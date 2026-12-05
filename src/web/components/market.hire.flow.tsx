@@ -7,25 +7,31 @@ import type { Notice } from "@/lib/agent.write.ts";
 import { toFailure } from "@/lib/agent.write.ts";
 import { getJson } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
-import { changeRoster, divisionFailure } from "@/lib/divisions.client.ts";
+import { defaultFirst } from "@/lib/divisions.view.ts";
 import { MARKET_API } from "@/lib/market.view.ts";
 
 /** What was hired, for the success toast. */
 export interface Hired { name: string; market: string; divisions: string[] }
 export interface HireTarget { market: string; id: string }
 
-/** Divisions an agent can be added to at hire time: the implicit Default already follows the whole pool. */
-export const pickableDivisions = (items: readonly DivisionView[]) => items.filter((d) => !d.implicit);
+/** Teams an agent can join when it is installed: every division, Default first. */
+export const pickableDivisions = (items: readonly DivisionView[]) => defaultFirst(items);
 
-/** Checkboxes of the owner's divisions; nothing ticked = the agent joins the pool only. */
+/** Label of the install button: "Install", or "Install and add to team" once a team is ticked. */
+export const installLabel = (picked: readonly string[]): string => (picked.length ? "Install and add to team" : "Install");
+
+/** Divisions as an install request sends them: omitted when none is ticked. */
+export const divisionsBody = (picked: readonly string[]): { divisions?: string[] } => (picked.length ? { divisions: [...picked] } : {});
+
+/** "Add to team" checkboxes (Default first, nothing ticked); nothing ticked = installed only, listed under Available. */
 export function DivisionChoice({ divisions, picked, onChange }: { divisions: DivisionView[] | null | Error; picked: string[]; onChange: (ids: string[]) => void }) {
-  if (divisions === null) return <p className="text-muted-foreground">Loading divisions…</p>;
-  if (divisions instanceof Error) return <p className="text-muted-foreground">Divisions are unavailable ({divisions.message}); add it to one later.</p>;
+  if (divisions === null) return <p className="text-muted-foreground">Loading teams…</p>;
+  if (divisions instanceof Error) return <p className="text-muted-foreground">Teams are unavailable ({divisions.message}); add it to one later.</p>;
   return (
-    <fieldset className="flex flex-col gap-1 text-foreground">
-      <legend className="mb-1 font-medium">Add to divisions <span className="font-normal text-muted-foreground">(optional)</span></legend>
+    <fieldset className="flex min-w-0 flex-col gap-1 text-foreground">
+      <legend className="mb-1 font-medium">Add to team <span className="font-normal text-muted-foreground">(optional)</span></legend>
       {divisions.length === 0
-        ? <p className="text-muted-foreground">No divisions besides Default yet; it joins your team and Default.</p>
+        ? <p className="text-muted-foreground">No teams yet; it is installed and listed under Available.</p>
         : divisions.map((d) => (
             <label key={d.id} className="flex min-h-11 items-center gap-2 rounded-md px-1 hover:bg-muted/40 sm:min-h-9">
               <input type="checkbox" className="size-4" checked={picked.includes(d.id)} onChange={(e) => onChange(e.target.checked ? [...picked, d.id] : picked.filter((x) => x !== d.id))} />
@@ -38,7 +44,7 @@ export function DivisionChoice({ divisions, picked, onChange }: { divisions: Div
 
 interface Props { target: HireTarget | null; etag: string; onClose: () => void; onHired: (h: Hired) => void; onNotice: (n: Notice) => void; onReload: () => void }
 
-/** Hire one market agent: preview (tools, risk, what is not copied, divisions), then hire and add it to the ticked divisions. */
+/** Install one market agent: preview (tools, risk, what is not copied, teams), then install it onto the ticked teams in one write. */
 export function HireDialog({ target, etag, onClose, onHired, onNotice, onReload }: Props) {
   const [preview, setPreview] = useState<MarketHirePreview | null>(null);
   const [divisions, setDivisions] = useState<DivisionView[] | null | Error>(null);
@@ -63,19 +69,8 @@ export function HireDialog({ target, etag, onClose, onHired, onNotice, onReload 
     if (!target || !preview) return;
     setBusy(true);
     try {
-      const r = await sendJson<{ name: string; etag: string }>("POST", `${MARKET_API}/hire`, { market: target.market, id: target.id, name: preview.name }, etag);
-      const added: string[] = [];
-      let tag = r.etag;
-      for (const id of picked) {
-        try {
-          tag = (await changeRoster(id, { assign: [r.name] }, tag)).etag;
-          added.push(id);
-        } catch (err) {
-          onNotice({ tone: "danger", text: `Hired ${r.name}, but could not add it to division ${id}: ${divisionFailure(err).text}` });
-          break;
-        }
-      }
-      const names = Array.isArray(divisions) ? added.map((id) => divisions.find((d) => d.id === id)?.name ?? id) : added;
+      const r = await sendJson<{ name: string; etag: string }>("POST", `${MARKET_API}/hire`, { market: target.market, id: target.id, name: preview.name, ...divisionsBody(picked) }, etag);
+      const names = Array.isArray(divisions) ? picked.map((id) => divisions.find((d) => d.id === id)?.name ?? id) : picked;
       onHired({ name: r.name, market: target.market, divisions: names });
       close();
       onReload();
@@ -88,7 +83,7 @@ export function HireDialog({ target, etag, onClose, onHired, onNotice, onReload 
 
   return (
     <ConfirmDialog
-      open={!!target && !!preview} busy={busy} title={`Hire ${preview?.name ?? "agent"}?`} confirmLabel="Hire" onCancel={close} onConfirm={() => void confirm()}
+      open={!!target && !!preview} busy={busy} title={`Install ${preview?.name ?? "agent"}?`} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
       body={preview && (
         <div className="flex flex-col gap-4">
           <MarketHireBody preview={preview} />

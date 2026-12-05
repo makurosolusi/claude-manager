@@ -90,12 +90,16 @@ describe("team tab", () => {
     expect(html).toContain("Add agents");
     expect(html).not.toContain("<table");
   });
-  test("Default is read-only: the note, links, no select, Remove or Add agents", () => {
-    const html = team({ ...base, id: "default", name: "Default", implicit: true }, false);
-    expect(html).toContain("Default always includes every enabled agent. Turn agents on or off on the Agents page.");
-    expect(html).toContain('href="#/agents/coder"');
-    expect(html).not.toContain("Select coder");
-    expect(html).not.toContain("Add agents");
+  test("Default's team is edited like any division when writable; read-only shows the note and links only", () => {
+    const dflt = { ...base, id: "default", name: "Default", implicit: true };
+    const ro = team(dflt, false);
+    expect(ro).toContain("Agents you create or install join no team until you add them here or to a division.");
+    expect(ro).toContain('href="#/agents/coder"');
+    expect(ro).not.toContain("Select coder");
+    expect(ro).not.toContain("Add agents");
+    const rw = team(dflt, true);
+    expect(rw).toContain('aria-label="Select coder"');
+    expect(rw).toContain("Add agents");
   });
   test("empty team: says so and offers Add agents", () => {
     const html = team({ ...base, roster: [] }, true);

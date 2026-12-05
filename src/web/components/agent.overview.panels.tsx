@@ -25,17 +25,17 @@ export function AboutPanel({ agent }: { agent: AgentDetail }) {
 
 interface DivisionsProps { agent: AgentDetail; divisions: readonly DivisionView[] | undefined; error?: Error; write: boolean; ops: AgentOps }
 
-/** Divisions this agent is on, each a link with a remove button, plus "Add to division…". Default (every enabled agent) is named, not listed. */
+/** Divisions this agent is on (Default included), each a link with a remove button, plus "Add to division…". */
 export function AgentDivisionsPanel({ agent, divisions, error, write, ops }: DivisionsProps) {
   if (!inPool(agent)) return null;
-  const list = divisions?.filter((d) => !d.implicit) ?? [];
+  const list = divisions ?? [];
   const mine = divisionIdsOf(agent.name, list).map((id) => list.find((d) => d.id === id)!);
   return (
     <Panel title="Divisions" count={divisions ? mine.length : undefined}
       action={write && <Button size="sm" variant="outline" onClick={() => ops.askDivisions([agent.name])}><Plus aria-hidden />Add to division…</Button>}>
       {error ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load divisions. {error.message}</p>
         : !divisions ? <div role="status" aria-label="Loading divisions" className="h-8 w-2/3 rounded-md bg-muted motion-safe:animate-pulse" />
-        : !mine.length ? <p className="text-sm text-muted-foreground">{agent.status === "enabled" ? "Only in Default, which holds every enabled agent." : "In no division."}</p>
+        : !mine.length ? <p className="text-sm text-muted-foreground">On no team yet. Add it to Default or a division to hire it.</p>
         : <ul aria-label={`Divisions of ${agent.name}`} className="flex flex-wrap gap-2">
             {mine.map((d) => (
               <li key={d.id} className="inline-flex h-8 items-center rounded-full border text-sm max-sm:h-[2.875rem]">

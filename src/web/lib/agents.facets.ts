@@ -38,12 +38,12 @@ export const marketByName = (items: readonly InstalledView[] | undefined): Marke
 /** True when something newer waits: a market update or a changed plugin/file upstream. */
 export const hasUpdate = (r: Pick<AgentRow, "name" | "upstream_changed">, market: MarketByName): boolean => !!market.get(r.name)?.update || !!r.upstream_changed;
 
-/** Ids of the explicit divisions whose roster names this agent (Default is implicit and never listed). */
-export const divisionIdsOf = (name: string, divisions: readonly Pick<DivisionView, "id" | "implicit" | "roster">[]): string[] =>
-  divisions.filter((d) => !d.implicit && d.roster.includes(name)).map((d) => d.id);
+/** Ids of the divisions (Default included) whose roster names this agent. */
+export const divisionIdsOf = (name: string, divisions: readonly Pick<DivisionView, "id" | "roster">[]): string[] =>
+  divisions.filter((d) => d.roster.includes(name)).map((d) => d.id);
 
 /** Lookups the Agents list needs beyond the row itself. */
-export interface AgentsCtx { market: MarketByName; divisions: readonly Pick<DivisionView, "id" | "implicit" | "roster">[] }
+export interface AgentsCtx { market: MarketByName; divisions: readonly Pick<DivisionView, "id" | "roster">[] }
 
 /** Table options with the Source and Has update facets on top of the base ones. */
 export const agentOptions = (ctx: AgentsCtx): ClientTableOptions<AgentRow> => ({
@@ -117,8 +117,8 @@ export function copyName(name: string, taken: ReadonlySet<string>): string {
 }
 
 /** Roster changes for `names`: `want` maps a division id to in (true) or out (false); divisions not in `want` or already right are omitted. */
-export function rosterPlan(names: readonly string[], divisions: readonly Pick<DivisionView, "id" | "implicit" | "roster">[], want: ReadonlyMap<string, boolean>): { id: string; assign: string[]; unassign: string[] }[] {
-  return divisions.filter((d) => !d.implicit && want.has(d.id)).flatMap((d) => {
+export function rosterPlan(names: readonly string[], divisions: readonly Pick<DivisionView, "id" | "roster">[], want: ReadonlyMap<string, boolean>): { id: string; assign: string[]; unassign: string[] }[] {
+  return divisions.filter((d) => want.has(d.id)).flatMap((d) => {
     const on = want.get(d.id)!;
     const assign = on ? names.filter((n) => !d.roster.includes(n)) : [];
     const unassign = on ? [] : names.filter((n) => d.roster.includes(n));

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DivisionView } from "../src/server/divisions.types.ts";
 import type { InstalledView, LocalMarketResponse, MarketCandidateView, MarketView } from "../src/server/market.types.ts";
 import { AddMarketDialog, CandidateBody } from "../src/web/components/market.add.dialog.tsx";
-import { DivisionChoice, pickableDivisions } from "../src/web/components/market.hire.flow.tsx";
+import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "../src/web/components/market.hire.flow.tsx";
 import { InstalledTab, installedMenu } from "../src/web/components/market.installed.tab.tsx";
 import { MarketsTab } from "../src/web/components/market.markets.tab.tsx";
 import { HiredToast } from "../src/web/components/market.toast.tsx";
@@ -91,15 +91,23 @@ describe("Browse helpers", () => {
 });
 
 describe("Hire with divisions", () => {
-  test("Default is not offered (it follows the whole pool); each other division is a checkbox", () => {
-    const list = pickableDivisions([division({ id: "default", name: "Default", implicit: true }), division({ id: "sec", name: "Security", purpose: "Red team" }), division({ id: "web", name: "Web" })]);
-    expect(list.map((d) => d.id)).toEqual(["sec", "web"]);
+  test("Add to team offers Default first with nothing ticked; each division is a checkbox", () => {
+    const list = pickableDivisions([division({ id: "sec", name: "Security", purpose: "Red team" }), division({ id: "default", name: "Default", implicit: true }), division({ id: "web", name: "Web" })]);
+    expect(list.map((d) => d.id)).toEqual(["default", "sec", "web"]);
+    const fresh = renderToStaticMarkup(<DivisionChoice divisions={list} picked={[]} onChange={noop} />);
+    expect(fresh).toContain("Add to team");
+    expect(fresh.match(/type="checkbox"/g)).toHaveLength(3);
+    expect(fresh).not.toContain('checked=""');
     const html = renderToStaticMarkup(<DivisionChoice divisions={list} picked={["sec"]} onChange={noop} />);
-    expect(html.match(/type="checkbox"/g)).toHaveLength(2);
     expect(html).toMatch(/checked=""[^>]*\/><span[^>]*><span[^>]*>Security/);
     expect(html).toContain("Red team");
-    expect(renderToStaticMarkup(<DivisionChoice divisions={[]} picked={[]} onChange={noop} />)).toContain("No divisions besides Default");
+    expect(renderToStaticMarkup(<DivisionChoice divisions={[]} picked={[]} onChange={noop} />)).toContain("No teams yet");
     expect(renderToStaticMarkup(<DivisionChoice divisions={new Error("offline")} picked={[]} onChange={noop} />)).toContain("offline");
+  });
+  test("the request carries the ticked teams as divisions; the button says Install, or Install and add to team", () => {
+    expect(divisionsBody([])).toEqual({});
+    expect(divisionsBody(["default", "sec"])).toEqual({ divisions: ["default", "sec"] });
+    expect([installLabel([]), installLabel(["default"])]).toEqual(["Install", "Install and add to team"]);
   });
   test("success toast links to the agent and to divisions, and names the divisions it joined", () => {
     const html = renderToStaticMarkup(<HiredToast hired={{ name: "auditor", market: "Acme Market", divisions: ["Security"] }} onClose={noop} />);

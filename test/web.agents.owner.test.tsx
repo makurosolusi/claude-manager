@@ -12,10 +12,12 @@ import { isTableLayout } from "../src/web/components/agents.list.tsx";
 import { AgentsTabs } from "../src/web/components/agents.tabs.tsx";
 import type { Notice } from "../src/web/lib/agent.write.ts";
 import { builtinInsight, INSIGHT_MIN_USD, PREFER_CODER_NOTE } from "../src/web/lib/agents.insight.ts";
+import type { DivisionView } from "../src/server/divisions.types.ts";
 import { agentTab, deleteAnswer, editAnswer, hiredAsMap, hiredLabel, modelText, openTab, ownerLabel, ownerLink, parseCompare, purposeText, statusText, tabTotals, toggleCompare, usesByAgent } from "../src/web/lib/agents.owner.ts";
 import { AGENTS_SPEC } from "../src/web/lib/agents.table.ts";
 import type { GlobalBrainApi } from "../src/web/lib/brain.global.client.ts";
 import { parseTableQuery } from "../src/web/lib/table.query.ts";
+import { teamNames } from "../src/web/lib/agents.owner.ts";
 
 const usage = { requests: 0, cost_usd: 0, unpriced: 0, last_ts: null, rerouted_pct: null };
 const mk = (o: Partial<AgentRow> & { name: string }): AgentRow => ({
@@ -33,10 +35,14 @@ const project = mk({ name: "cart", source: "file", origin: { project: "shop", pa
 const own = mk({ name: "mine", source: "file", origin: { path: "/h/.claude/agents/mine.md" } });
 const ghost = mk({ name: "ghost", source: "unknown", description: null });
 const all = [preset, custom, builtin, plugin, pluginGone, project, own, ghost];
+const roster = (manager: string, names: string[]) => ({ manager, roster: names } as Pick<DivisionView, "manager" | "roster">);
+// Default holds coder and ui-ux; a division holds the loose file "mine". The manager preset is on a team as Default's manager.
+const onTeam = teamNames([roster("manager", ["coder", "ui-ux"]), roster("manager", ["mine"])]);
+const tabOf = (r: AgentRow) => agentTab(r, onTeam);
 
 describe("ownership", () => {
   test("every agent has one owner and one tab", () => {
-    expect(all.map((r) => [ownerLabel(r), agentTab(r)])).toEqual([
+    expect(all.map((r) => [ownerLabel(r), tabOf(r)])).toEqual([
       ["claude-manager", "team"], ["Yours", "team"], ["Claude Code", "available"], ["Plugin: acme", "available"], ["Plugin: old", "available"],
       ["Project: shop", "available"], ["Yours", "team"], ["Owner unknown", "available"],
     ]);
@@ -73,14 +79,27 @@ describe("ownership", () => {
   });
 });
 
+describe("tabs follow the rosters", () => {
+  test("the manager preset stays in My team; an agent on no roster is Available", () => {
+    const manager = mk({ name: "manager", kind: "preset", scopes: installed });
+    const fresh = mk({ name: "fresh", kind: "custom", scopes: installed });
+    expect([tabOf(manager), tabOf(fresh), tabOf(preset)]).toEqual(["team", "available", "team"]);
+    expect(agentTab(manager, teamNames([]))).toBe("available");
+  });
+  test("a built-in on a roster is on the team; Default and divisions count alike", () => {
+    expect(agentTab(builtin, teamNames([roster("frontend-base", ["general-purpose"])]))).toBe("team");
+    expect([...teamNames([roster("manager", ["a"]), roster("lead", ["a", "b"])])]).toEqual(["manager", "a", "lead", "b"]);
+  });
+});
+
 describe("tabs", () => {
-  const open = (q: string) => { const p = new URLSearchParams(q); return openTab(p, all, parseTableQuery(p, AGENTS_SPEC)); };
+  const open = (q: string) => { const p = new URLSearchParams(q); return openTab(p, all, parseTableQuery(p, AGENTS_SPEC), onTeam); };
   test("named tab wins, old filters open the first tab they match", () => {
     expect([open(""), open("tab=plugins"), open("tab=usage&q=coder"), open("tab=nope")]).toEqual(["team", "available", "usage", "team"]);
     expect([open("kind=preset"), open("tier=work"), open("q=general"), open("q=acme"), open("q=zzz"), open("kind=external&q=cart")]).toEqual(["team", "team", "available", "available", "team", "available"]);
   });
   test("totals stay apart", () => {
-    const of = (id: string) => tabTotals(all.filter((r) => agentTab(r) === id));
+    const of = (id: string) => tabTotals(all.filter((r) => tabOf(r) === id));
     expect(of("team")).toEqual({ count: 3, requests: 4, cost: 5, unpriced: 0 });
     expect(of("available")).toEqual({ count: 5, requests: 4, cost: 98, unpriced: 0 });
   });
@@ -116,7 +135,8 @@ describe("hired agents in the pool", () => {
   const card = (row: AgentRow, extra: { hiredAs?: string } = {}) => renderToStaticMarkup(<AgentCard {...cardProps(row)} {...extra} />);
 
   test("a hired copy stays in My team with a Hired from badge; labels follow the source", () => {
-    expect(agentTab(hired)).toBe("team");
+    expect(agentTab(hired, new Set(["acme-lint"]))).toBe("team");
+    expect(tabOf(hired)).toBe("available");
     expect(hiredLabel(hired)).toBe("Hired from acme");
     expect(hiredLabel(hiredFile)).toBe("Hired from mine");
     expect(hiredLabel(custom)).toBeNull();
