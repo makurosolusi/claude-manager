@@ -39,4 +39,25 @@ Every download is checked for size, sha256 and Ed25519 signature, against a sign
 
 Agents run with your tools. Review the preview before you hire.
 
+## Publish your own agents and divisions
+
+You can upload an agent or a division you made here, instead of rebuilding it on the market. Only your own custom agents go up; preset, built-in and hired agents are listed as not included, and a division's custom manager is not carried.
+
+1. Create a token with the `publish` scope on the market (its Settings > Tokens), then save it: **Settings > Market** in the dashboard, or `claude-manager market token set` (it reads the token from stdin or a hidden prompt, never the command line). It is kept in `~/.claude-manager/market-credentials.json` (0600) and never shown again: pages show only whether it is set, its last four characters and your handle, and privacy mode hides those too.
+2. Publish from the agent page (**Publish to market**) or the division page (**Publish division**), or the CLI:
+
+```bash
+claude-manager market publish coder --dry-run              # exactly what is uploaded, the market's lint and the scrub
+claude-manager market publish coder                         # asks first; --yes off a terminal
+claude-manager market publish --division backend --dry-run
+claude-manager market token clear
+```
+
+- **The dry run comes first.** It shows the exact agent.md, the listing, the market's lint and the scrub. Publishing confirms what the dry run showed; if the agent changed in between, nothing is uploaded and you review it again.
+- **The scrub refuses** secrets, absolute home paths (including `C:\Users\…`) and email addresses, and warns on your user or host name.
+- **Versions:** the first publish is 1.0.0; a change of tools or tier is a minor bump, anything else a patch; `--bump major` asks for a major. An unchanged agent has nothing to publish.
+- **Already on the market:** if you have an agent of that name there (made by hand), you are offered **Link to existing** (`--link`), which publishes onto it.
+- **Divisions:** every member is checked before anything goes up. Members go up one by one, then the pack. If the market queues a member for review, the run stops with "Waiting for review"; run it again once it is approved. If the market asks you to slow down, you are told how long to wait; a rerun resumes. Nothing is rolled back.
+- Only you can publish or set the token: an agent session is refused, the dashboard accepts it only from this computer, and with protection on the hook asks before `market publish` or `market token` runs.
+
 Run `claude-manager guide market` for the full options.

@@ -14,8 +14,9 @@ import { fingerprint } from "../market/market.verify.ts";
 import { makeMarketReads, pickMarket } from "../server/market.read.api.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
+import { PUBLISH_USAGE, publishVerbs } from "./market.publish.command.ts";
 
-const USAGE = `Usage: claude-manager market <add|list|remove|search|show|hire|update|fire> [options]
+const USAGE = `Usage: claude-manager market <add|list|remove|search|show|hire|update|fire|publish|token> [options]
 
   market add <url> [--yes]                  Add an agent market; shows its name and key fingerprint first (the key is pinned)
   market list [--refresh]                   Markets and the agents you hired from them; --refresh checks for updates and revocations now
@@ -28,6 +29,7 @@ const USAGE = `Usage: claude-manager market <add|list|remove|search|show|hire|up
   market update <name> [--keep|--take] [--accept-new-tools] [--yes]
                                             Update a hired agent; an edited copy needs --keep (keep yours) or --take (yours is backed up)
   market fire <name> [--force] [--yes]      Remove an agent hired from a market; --force removes an edited one (backed up first)
+${PUBLISH_USAGE}
 
   Every command takes --json. Agents run with your tools: review the preview before you hire.
 
@@ -39,6 +41,7 @@ const OPTIONS = {
   yes: { type: "boolean", default: false }, json: { type: "boolean", default: false }, refresh: { type: "boolean", default: false },
   market: { type: "string" }, as: { type: "string" }, divisions: { type: "string" }, limit: { type: "string" }, keep: { type: "boolean", default: false },
   take: { type: "boolean", default: false }, force: { type: "boolean", default: false }, "accept-new-tools": { type: "boolean", default: false },
+  division: { type: "string" }, "dry-run": { type: "boolean", default: false }, bump: { type: "string" }, link: { type: "boolean", default: false },
 } as const;
 const SEARCH_LIMIT = 20;
 
@@ -168,6 +171,7 @@ const VERBS: Record<string, Verb> = {
   },
 };
 VERBS.rm = VERBS.remove!;
+Object.assign(VERBS, publishVerbs());
 
 export const marketCommand: Command = {
   name: "market",

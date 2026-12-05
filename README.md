@@ -105,6 +105,7 @@ claude-manager jobs list
 claude-manager market add https://agents.example.com
 claude-manager market search reviewer
 claude-manager market hire acme/code-reviewer
+claude-manager market publish coder --dry-run   # upload your own agent (or --division <id>) after a token is set
 ```
 
 The dashboard has a Divisions, a Jobs and a Market page. Run `claude-manager guide <command>` for the options. More: [Divisions](docs/divisions.md), [Jobs](docs/jobs.md), [Market](docs/market.md).

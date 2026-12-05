@@ -16,6 +16,8 @@ export interface MarketView {
   fetchedAt: string | null;
   /** Agents in the cached catalogue. */
   agents: number;
+  /** The publish token: whether one is saved, its last four characters and the account handle (both null in privacy mode). */
+  token: { set: boolean; last4: string | null; handle: string | null };
 }
 export interface MarketsResponse { markets: MarketView[]; etag: string }
 

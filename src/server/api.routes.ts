@@ -20,6 +20,7 @@ import { grantsModule } from "./grants.api.ts";
 import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
 import { machineModule } from "./machine.api.ts";
 import { marketModule } from "./market.api.ts";
+import { marketPublishModule } from "./market.publish.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
 import { modeModule } from "./managers.mode.api.ts";
 import { switchModule } from "./managers.switch.api.ts";
@@ -78,6 +79,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },
   divisionsModule, // /api/divisions and /api/divisions/:id[/roster] (own prefix, no overlap)
+  marketPublishModule, // exact paths /api/market/{publish,token,published}; before the market module, whose prefix would match first
   marketModule, // /api/market/* (no overlap)
   agentUseModule, // /api/agent-use (exact path, read-only)
   teamSpendModule, // /api/usage/teams (exact path, read-only)

@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { MarketEntry } from "../src/market/market.types.ts";
 
 // A fake agent-market built from the shared contract fixtures (test/fixtures/market, synced from agent-market):
-// routes.json maps "GET <path>" to a file, so the fake is a lookup table and no test touches the network.
+// routes.json maps "GET <path>" to a file, so the fake is a lookup table and no test touches the network. Overrides key by
+// "<METHOD> <path>" (POST/PATCH for publish), and every call records its method, headers and body.
 
 export const FIXTURES = join(import.meta.dir, "fixtures", "market");
 export const MARKET_URL = "https://market.example.com";
@@ -15,9 +16,9 @@ export type Handler = Response | ((req: URL, init?: RequestInit) => Response | P
 
 export interface FakeMarket {
   fetchFn: typeof fetch;
-  /** Every request seen, "GET /path?query", with its headers. */
-  calls: { key: string; headers: Headers }[];
-  /** Replace the response of a route (matched on path without the query); a function may throw to simulate an outage. */
+  /** Every request seen, "<METHOD> /path?query", with its headers and body (text, undefined for none). */
+  calls: { key: string; headers: Headers; body?: string }[];
+  /** Replace the response of "<METHOD> <path>" (path without the query); a function may throw to simulate an outage. */
   override: Record<string, Handler>;
 }
 
@@ -27,8 +28,10 @@ export function fakeMarket(): FakeMarket {
     override: {},
     fetchFn: (async (input: URL | string, init?: RequestInit) => {
       const url = new URL(String(input));
-      m.calls.push({ key: `GET ${url.pathname}${url.search}`, headers: new Headers(init?.headers) });
-      const key = `GET ${url.pathname}`;
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? init.body : undefined;
+      m.calls.push({ key: `${method} ${url.pathname}${url.search}`, headers: new Headers(init?.headers), body });
+      const key = `${method} ${url.pathname}`;
       const custom = m.override[key];
       if (custom) return typeof custom === "function" ? custom(url, init) : custom.clone();
       const file = routes[key];

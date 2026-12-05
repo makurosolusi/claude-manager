@@ -20,6 +20,7 @@ import { UsedByPanel } from "@/components/agent.usedby.tsx";
 import { FilesPanel, ModelPanel, OwnerPanel, ToolsPanel, UsagePanel, WarningsPanel } from "@/components/agent.panels.tsx";
 import { PermissionsPanel } from "@/components/agent.permissions.tsx";
 import { ManagerProfile } from "@/components/managers.profile.tsx";
+import { PublishControl } from "@/components/market.publish.button.tsx";
 import { SleepBanner } from "@/components/sleep.banner.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { getJson, isNotFound, useApi } from "@/lib/api.client.ts";
@@ -101,6 +102,7 @@ function HeaderActions({ agent, write, onRetryWrite, market, ops }: { agent: Age
       {write === "write" && agent.kind !== "external" && <a href={`#${AGENTS_PATH}/${encodeURIComponent(agent.name)}?edit=1`} className={`${buttonVariants()} max-sm:flex-1`}><Pencil aria-hidden />Edit<span className="sr-only"> {agent.name}</span></a>}
       {write === "read-only" && agent.kind !== "external" && <ReadOnlyBadge />}
       {write === "error" && <PermissionError onRetry={onRetryWrite} />}
+      {agent.kind === "custom" && !agent.hired_from && <PublishControl target={{ kind: "agent", local: agent.name }} write={write === "write"} />}
       <AgentMenu row={agent} write={write === "write"} ops={ops} market={market} here />
     </>
   );
