@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { API_MODULES } from "../src/server/api.routes.ts";
 import { remindersModule as mod } from "../src/server/reminders.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
-import { reminderHistory } from "../src/reminders/reminder.store.ts";
+import { listReminders, reminderHistory } from "../src/reminders/reminder.store.ts";
+import { privatePath, setPrivacy } from "../src/server/privacy.state.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -98,6 +99,21 @@ describe("reminders API", () => {
     expect((await json(send("PATCH", "/api/reminders/r1", { global: true, project: "/tmp/proj" }))).error).toContain("not both");
     expect((await send("PATCH", "/api/reminders/r1", { global: "yes" })).status).toBe(400);
     expect((await json(send("PATCH", "/api/reminders/r1", {}))).error).toContain("send text, at, status, global or project");
+  });
+
+  test("privacy mode: a masked project sent back unchanged is dropped, never stored", async () => {
+    await json(send("POST", "/api/reminders", { text: "here", at: FUTURE, global: false, project: "/tmp/proj" }));
+    setPrivacy(true);
+    try {
+      const masked = (await json(get("/api/reminders"))).items[0].project;
+      expect(masked).toBe(privatePath("/tmp/proj"));
+      expect(masked).not.toBe("/tmp/proj");
+      const r = await json(send("PATCH", "/api/reminders/r1", { text: "here too", project: masked }));
+      expect(r.reminder).toMatchObject({ text: "here too", scope: "project" });
+    } finally {
+      setPrivacy(false);
+    }
+    expect((await listReminders()).items[0]).toMatchObject({ text: "here too", project: "/tmp/proj" });
   });
 
   test("paging by cursor, newest first", async () => {

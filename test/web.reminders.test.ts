@@ -121,6 +121,8 @@ describe("form model", () => {
     expect(draftBody({ ...draftOf(r), text: "New text" }, r, now)).toEqual({ text: "New text" });
     expect(draftBody({ ...draftOf(r), pick: "2026-12-06T08:00" }, r, now)).toEqual({ text: r.text, at: at(6, 8) });
     expect(draftBody({ ...draftOf(r), global: false, project: "/w" }, r, now)).toEqual({ text: r.text, project: "/w" });
+    const masked = rem({ scope: "project", project: "~/<private:ab12>", due: at(5, 14) }); // as the API shows it in privacy mode
+    expect(draftBody({ ...draftOf(masked), text: "Edited" }, masked, now)).toEqual({ text: "Edited" });
   });
 
   test("snooze presets drop This evening once the evening is close", () => {

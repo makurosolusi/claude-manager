@@ -101,6 +101,11 @@ function scopeOf(b: Record<string, unknown>): Pick<ReminderPatch, "scope" | "pro
 async function patch(id: string, b: Record<string, unknown>): Promise<Reminder> {
   const { text, at, status } = b;
   const scope = scopeOf(b);
+  // A project sent back masked (privacy mode) is the reminder's own: dropped, so the masked name is never stored.
+  if (isPrivacy() && scope.project !== undefined) {
+    const cur = (await everything()).find((r) => r.id === id);
+    if (cur?.project && scope.project === privatePath(cur.project)) { delete scope.scope; delete scope.project; }
+  }
   if (text === undefined && at === undefined && status === undefined && !scope.scope) throw new CliError("send text, at, status, global or project");
   if (status !== undefined && status !== "done" && status !== "open") throw new CliError(`status: expected "done" or "open"`);
   if (text !== undefined && typeof text !== "string") throw new CliError("text: expected a string");
