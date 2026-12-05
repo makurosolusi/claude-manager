@@ -68,7 +68,8 @@ export const invalidHidden = (text: string | undefined): string[] =>
   text ? sanitizeHidden((JSON.parse(text) as { hiddenProjects?: unknown }).hiddenProjects).invalid : [];
 
 /** True when `cwd` is a hidden entry or lies under one (entry + "/" prefix, so `/a/bc` is not under `/a/b`). */
-export const isHidden = (cwd: string, hidden: readonly string[]): boolean => hidden.some((h) => cwd === h || cwd.startsWith(`${h}/`));
+export const isHidden = (cwd: string, hidden: readonly string[], platform: string = process.platform): boolean =>
+  hidden.some((h) => cwd === h || cwd.startsWith(`${h}/`) || (platform === "win32" && cwd.startsWith(`${h}\\`))); // Windows folders nest with `\`
 
 const sortedUnique = (list: Iterable<string>): string[] => [...new Set(list)].sort();
 
