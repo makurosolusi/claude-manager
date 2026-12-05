@@ -117,7 +117,7 @@ claude-manager guide grant --json     # one command, for scripts
 
 `guide` is read-only and offline, and works without the host. Host managers have the same text as the `guide` tool. A wrong command or flag prints a `Try:` line with the correct one.
 
-A user-scope `install` (and each update) also writes the Claude Code skill `~/.claude/skills/claude-manager/SKILL.md`, so a session knows it is the manager and looks commands up before using them. A skill of your own with that name is never replaced, one you edited is kept, and `uninstall` removes only the file it wrote.
+A user-scope `install` (and each update) also writes the Claude Code skill `~/.claude/skills/claude-manager/SKILL.md`, so a session knows it is the manager and looks commands up before using them. A skill of your own with that name is never replaced, one you edited is kept, and `uninstall` removes only the file it wrote. It also writes the `/division` command, `~/.claude/commands/division.md`, under the same rules ([Divisions](divisions.md#division-in-claude-code)).
 
 ## Workers status and hooks
 

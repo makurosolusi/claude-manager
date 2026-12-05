@@ -64,23 +64,23 @@ export function groupRecents<T>(items: readonly T[], timeOf: (item: T) => string
 /** Key of the model last picked in a project (localStorage), so a new chat there starts on it. */
 export const lastModelKey = (rootId: string): string => `cm-workspace-model:${rootId}`;
 /** The remembered model of a project; undefined when none or storage is unavailable. */
-export function readLastModel(rootId: string, store: Pick<Storage, "getItem"> = localStorage): string | undefined {
-  try { return store.getItem(lastModelKey(rootId)) || undefined; } catch { return undefined; }
+export function readLastModel(rootId: string, store?: Pick<Storage, "getItem">): string | undefined {
+  try { return (store ?? localStorage).getItem(lastModelKey(rootId)) || undefined; } catch { return undefined; }
 }
 /** Remembers (or with null forgets) the model picked in a project; storage failures only lose the memory. */
-export function rememberModel(rootId: string, model: string | null, store: Pick<Storage, "setItem" | "removeItem"> = localStorage): void {
-  try { if (model) store.setItem(lastModelKey(rootId), model); else store.removeItem(lastModelKey(rootId)); } catch { /* private mode or quota: the pick just is not remembered */ }
+export function rememberModel(rootId: string, model: string | null, store?: Pick<Storage, "setItem" | "removeItem">): void {
+  try { if (model) (store ?? localStorage).setItem(lastModelKey(rootId), model); else (store ?? localStorage).removeItem(lastModelKey(rootId)); } catch { /* private mode or quota: the pick just is not remembered */ }
 }
 
 /** Key of the agent last picked in a project (localStorage), so a new chat there starts with it. */
 export const lastAgentKey = (rootId: string): string => `cm-workspace-agent:${rootId}`;
 /** The remembered agent of a project; undefined when none, unreadable or not an agent key. */
-export function readLastAgent(rootId: string, store: Pick<Storage, "getItem"> = localStorage): AgentKey | undefined {
-  try { const v = store.getItem(lastAgentKey(rootId)); return isAgentKey(v) ? v : undefined; } catch { return undefined; }
+export function readLastAgent(rootId: string, store?: Pick<Storage, "getItem">): AgentKey | undefined {
+  try { const v = (store ?? localStorage).getItem(lastAgentKey(rootId)); return isAgentKey(v) ? v : undefined; } catch { return undefined; }
 }
 /** Remembers the agent picked in a project (plain Claude is the default, so it is forgotten); storage failures only lose the memory. */
-export function rememberAgent(rootId: string, key: AgentKey, store: Pick<Storage, "setItem" | "removeItem"> = localStorage): void {
-  try { if (key === "claude") store.removeItem(lastAgentKey(rootId)); else store.setItem(lastAgentKey(rootId), key); } catch { /* private mode or quota: the pick just is not remembered */ }
+export function rememberAgent(rootId: string, key: AgentKey, store?: Pick<Storage, "setItem" | "removeItem">): void {
+  try { if (key === "claude") (store ?? localStorage).removeItem(lastAgentKey(rootId)); else (store ?? localStorage).setItem(lastAgentKey(rootId), key); } catch { /* private mode or quota: the pick just is not remembered */ }
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);

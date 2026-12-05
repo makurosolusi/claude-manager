@@ -30,6 +30,8 @@ export interface InstallRecord {
   skipped?: string[];
   /** The Claude Code skill file written (user scope); absent = none, so older manifests stay valid. */
   skill?: import("../guide/guide.skill.ts").SkillRecord;
+  /** The /division command file written (user scope); absent = none, so older manifests stay valid. */
+  slash?: import("./install.owned.ts").OwnedFileRecord;
   /** backup absent = settings file did not exist before the first install. */
   settings: { backup?: string; keys: Record<string, KeyRecord> };
   installedAt: string;

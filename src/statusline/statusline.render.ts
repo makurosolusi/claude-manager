@@ -18,6 +18,8 @@ export interface Facts {
   brainSaved?: boolean;
   /** The manager this session runs as: its division's name and its enabled agents, in roster order. */
   team?: { division: string; agents: string[] };
+  /** How many divisions exist, Default included; above one the line hints at /division. */
+  divisions?: number;
 }
 export interface RenderOpts { style: StatusLineStyle; columns?: number; color?: boolean; links?: boolean }
 
@@ -32,12 +34,13 @@ const NAME_MAX = 40;
 const BAR_CELLS = 10;
 const SEP = " · ";
 const ESC = "\x1b";
+const DIM = "2";
 const COLOR: Record<Exclude<ContextLevel, "ok">, string> = { warn: "33", danger: "31" };
 /** The word that goes with the colour, so the meaning never depends on it. */
 const WORD: Record<ContextLevel, string> = { ok: "", warn: " high", danger: " very high" };
 
 /** One item; the lowest `keep` is dropped first when the line is too long. */
-interface Part { text: string; keep: number; level?: ContextLevel; href?: string }
+interface Part { text: string; keep: number; level?: ContextLevel; href?: string; dim?: boolean }
 
 const SEQUENCES = /(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)?|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]?|\x1b[PX^_][^\x1b\x9c]*(?:\x1b\\|\x9c)?/g;
 /** `v` as one short plain word: no escape sequence, control, bidi or other invisible character; undefined when nothing is left. */
@@ -88,7 +91,8 @@ function parts(input: Obj, f: Facts, style: StatusLineStyle, now: Date, max: num
   const agent = clean(obj(input.agent).name);
   const division = f.team ? clean(f.team.division) : undefined;
   const n = f.team?.agents.length ?? 0;
-  const who = (size: string): Part[] => (agent && division ? [{ text: agent, keep: 3 }, { text: `${division} (${size})`, keep: 3 }] : []);
+  const hint: Part[] = (f.divisions ?? 0) > 1 ? [{ text: "/division", keep: 0, dim: true }] : [];
+  const who = (size: string): Part[] => (agent && division ? [{ text: agent, keep: 3 }, { text: `${division} (${size})`, keep: 3 }, ...hint] : []);
   if (style === "minimal") return [[...who(String(n)), ...modelPart, ...context(false), ...sleep, ...need], [], []];
 
   const ws = obj(input.workspace);
@@ -131,7 +135,8 @@ function fit(line: Part[], max: number): Part[] {
 }
 
 function paint(p: Part, o: RenderOpts): string {
-  const text = o.color && p.level && p.level !== "ok" ? `${ESC}[${COLOR[p.level]}m${p.text}${ESC}[0m` : p.text;
+  const code = p.level && p.level !== "ok" ? COLOR[p.level] : p.dim ? DIM : undefined;
+  const text = o.color && code ? `${ESC}[${code}m${p.text}${ESC}[0m` : p.text;
   return o.links && p.href ? `${ESC}]8;;${p.href}\x07${text}${ESC}]8;;\x07` : text;
 }
 

@@ -109,7 +109,7 @@ describe("install / uninstall", () => {
 
   test("dry-run writes nothing", async () => {
     const ops = await install(resolveTarget("user"), await loadConfig(), { dryRun: true });
-    expect(ops.filter((o) => o.op === "create")).toHaveLength(12); // 10 roles + settings + the skill
+    expect(ops.filter((o) => o.op === "create")).toHaveLength(13); // 10 roles + settings + the skill + /division
     expect(existsSync(ctx.claude)).toBe(false);
     expect(existsSync(ctx.app)).toBe(false);
   });

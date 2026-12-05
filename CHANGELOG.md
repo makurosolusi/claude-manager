@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A memory summary that was still waiting when the engine stopped runs the next time that session is active.
 - **Privacy mode** now also hides division project folders.
 - **Machine and ⌘K** show Windows project names correctly.
+- **Workspace** reopens the project and chat you were last in, instead of the first project.
+- **Rate limits:** when your Claude account hits its rate limit, chats now say so ("Your Claude account hit its rate limit") instead of "Something went wrong on Claude's side". A message sent meanwhile shows as queued instead of "Sending…" forever.
 
 ## [3.13.1] - 2026-12-05
 

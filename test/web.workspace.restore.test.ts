@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { lastChatKey, LAST_ROOT_KEY, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot, workspaceNavHref } from "../src/web/lib/workspace.restore.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Sidebar } from "../src/web/components/shell.sidebar.tsx";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";import { lastChatKey, LAST_ROOT_KEY, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot, workspaceNavHref } from "../src/web/lib/workspace.restore.ts";
 
 // test-only fixtures
 const store = () => {
@@ -53,4 +56,28 @@ describe("sidebar link", () => {
   });
   test("nothing remembered: bare link", () => expect(workspaceNavHref({}, store())).toBe("#/workspace"));
   test("keys are stable", () => { expect(LAST_ROOT_KEY).toBe("cm-workspace-last-root"); expect(lastChatKey("p")).toBe("cm-workspace-last-chat:p"); });
+});
+
+describe("no localStorage at all (server render)", () => {
+  const g = globalThis as { localStorage?: unknown };
+  test("reads give nothing, writes are no-ops, the sidebar link is bare and the Sidebar renders", () => {
+    const had = Object.getOwnPropertyDescriptor(g, "localStorage");
+    delete g.localStorage;
+    const loc = globalThis as { location?: unknown };
+    const hadLoc = "location" in loc;
+    if (!hadLoc) loc.location = { protocol: "http:", host: "127.0.0.1:5755", hostname: "127.0.0.1", port: "5755", hash: "" }; // test-only
+    try {
+      expect(typeof localStorage).toBe("undefined");
+      expect(readLastRoot()).toBeUndefined();
+      expect(readLastChat("p")).toBeUndefined();
+      expect(() => { rememberRoot("p"); rememberChat("p", "c"); }).not.toThrow();
+      expect(workspaceNavHref()).toBe("#/workspace");
+      const html = renderToStaticMarkup(createElement(Sidebar, { path: "/", range: "30d", rail: false, canToggle: false, onToggle: () => {}, meta: undefined }));
+      expect(html).toContain("#/workspace");
+    } finally {
+      if (had) Object.defineProperty(g, "localStorage", had);
+      if (!hadLoc) delete loc.location;
+      closeManagersSocket();
+    }
+  });
 });
