@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PolicySnapshot } from "../src/policy/policy.types.ts";
+import { removeTempDir } from "./test.home.ts";
 
 // test-only: hand-written snapshot so these tests don't depend on how the matrix is compiled.
 export function makeSnapshot(over: Partial<PolicySnapshot> = {}): PolicySnapshot {
@@ -31,7 +32,7 @@ export function hookEnv(withSnapshot = true, over: Partial<PolicySnapshot> = {})
       throw err;
     }
   };
-  return { root, home, app, project, env, auditLines, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, home, app, project, env, auditLines, cleanup: () => removeTempDir(root) }; // tolerant of a Windows file still held open
 }
 
 export async function runHookProc(cmd: string[], env: Record<string, string>, stdin: string) {
