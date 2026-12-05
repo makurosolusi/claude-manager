@@ -10,6 +10,7 @@ import {
   assignAgents, assignToDivisions, defaultRoster, dropFromRosters, removeDivision, unassignAgents, withDefaultSnapshot,
 } from "../src/divisions/divisions.service.ts";
 import { switchTarget } from "../src/host/manager.switch.ts";
+import { PRESET_ROLES } from "../src/roles/roles.presets.ts";
 import { allRoles } from "../src/roles/roles.registry.ts";
 import { addRole } from "../src/roles/roles.service.ts";
 import { teamOf } from "../src/statusline/statusline.team.ts";
@@ -100,6 +101,27 @@ describe("Default snapshot", () => {
     expect(dropFromRosters(on, "ux").divisions!.defaultRoster).not.toContain("ux");
     const withDiv = { ...on, divisions: { ...on.divisions!, list: [{ id: "web", name: "Web", purpose: "", manager: "manager", roster: [] }] } };
     expect(removeDivision(withDiv, "web").divisions!.defaultRoster).toEqual(on.divisions!.defaultRoster!);
+  });
+});
+
+describe("install stores the snapshot", () => {
+  test("a legacy config plus install writes defaultRoster; a preset added later is not on Default", async () => {
+    expect((await loadConfig()).divisions).toBeUndefined();
+    await quiet(["install"]);
+    const stored = (await loadConfig()).divisions!.defaultRoster!;
+    expect(stored).toContain("coder");
+    expect(stored).not.toContain("manager");
+    // test-only: a preset that a later release ships
+    PRESET_ROLES.push({ ...PRESET_ROLES.find((r) => r.name === "coder")!, name: "newbie", description: "A preset from a later release" });
+    try {
+      await quiet(["install"]);
+      expect((await loadConfig()).divisions!.defaultRoster).toEqual(stored);
+      expect(read("newbie")).toContain("name: newbie");
+      expect(team(read("manager"))).not.toContain("newbie");
+      expect(teamOf("manager", await loadConfig())!.agents).not.toContain("newbie");
+    } finally {
+      PRESET_ROLES.pop();
+    }
   });
 });
 

@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { ConfigBuild } from "../config/config.apply.ts";
+import { DEFAULT_DIVISION_ID } from "../config/config.divisions.ts";
 import { findDivision, removeDivision } from "../divisions/divisions.service.ts";
 import { removeRole } from "../roles/roles.service.ts";
 import { isEdited } from "./market.installed.ts";
@@ -12,7 +13,7 @@ export interface PackRemoveDone {
 
 /**
  * Config transform that deletes a division. With `fireHired` it also fires the agents its pack hired, except those still on
- * another division's roster and those edited since the hire (both listed in `done.kept`).
+ * another division's roster (Default's too) and those edited since the hire (both listed in `done.kept`).
  */
 export function packRemoveBuild(divisionId: string, fireHired: boolean): { build: ConfigBuild; done: PackRemoveDone } {
   const done: PackRemoveDone = { fired: [], kept: [] };
@@ -30,8 +31,8 @@ export function packRemoveBuild(divisionId: string, fireHired: boolean): { build
         done.kept.push({ name, why: "no longer a hire from this market" });
         continue;
       }
-      const user = next.divisions?.list.find((d) => d.roster.includes(name));
-      if (user) done.kept.push({ name, why: `still on the "${user.id}" division` });
+      const user = next.divisions?.list.find((d) => d.roster.includes(name))?.id ?? (next.divisions?.defaultRoster?.includes(name) ? DEFAULT_DIVISION_ID : undefined);
+      if (user) done.kept.push({ name, why: `still on the "${user}" division` });
       else if (await isEdited(next, name)) done.kept.push({ name, why: "edited after it was hired" });
       else {
         next = removeRole(next, name, manifest);
