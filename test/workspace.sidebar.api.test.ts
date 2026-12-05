@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { markActor } from "../src/server/access.guard.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
@@ -8,6 +8,7 @@ import { sidebarModule, SIDEBAR_PATH, GIT_PATH } from "../src/server/workspace.s
 import { LIMITS, parseDoc, sidebarPath } from "../src/server/workspace.sidebar.store.ts";
 import { SIDEBAR_MAX_BYTES } from "../src/server/workspace.sidebar.types.ts";
 import { BASE, get, makeProject, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
+import { expectMode } from "./test.platform.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -39,7 +40,7 @@ describe("PUT/GET /api/workspace/sidebar", () => {
     expect((await read()).etag).toBe(saved.body.etag);
     expect((await put(doc({ groups: [] }), "none")).status).toBe(412);
     expect((await put(doc({ groups: [] }), `"${saved.body.etag}"`)).status).toBe(200); // a quoted ETag works as sent back
-    expect(statSync(sidebarPath()).mode & 0o777).toBe(0o600);
+    expectMode(sidebarPath(), 0o600);
   });
 
   test("If-Match is required, writes need the token and origin, read-only refuses, and an agent may not change it", async () => {
@@ -73,8 +74,9 @@ describe("PUT/GET /api/workspace/sidebar", () => {
     const first = await put(doc({ order: [real], pins: [real], member: { [real]: "g1" } }), "none");
     setPrivacy(true);
     const masked = await read();
-    expect(masked.doc.order).toEqual(["~/code/acme"]);
-    expect(masked.doc.member).toEqual({ "~/code/acme": "g1" });
+    const shown = join("~", "code", "acme"); // displayPath keeps the host's separator: `~\code\acme` on Windows
+    expect(masked.doc.order).toEqual([shown]);
+    expect(masked.doc.member).toEqual({ [shown]: "g1" });
     expect(masked.doc.groups[0].name).toBe("Work");
     expect(JSON.stringify(masked)).not.toContain(ctx.home);
     const back = await put({ ...masked.doc, pins: [] }, masked.etag);
