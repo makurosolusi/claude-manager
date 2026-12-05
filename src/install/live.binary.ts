@@ -1,7 +1,8 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { appDir, claudeDir, home } from "../app.paths.ts";
+import { replaceExecutable } from "./exec.replace.ts";
 import { wrapHook } from "./hook.command.form.ts";
 import { type DoctorCheck, fixRun } from "../commands/doctor.types.ts";
 import type { InstallPaths } from "../policy/policy.hook.env.ts";
@@ -13,7 +14,9 @@ import { isCompiledBinary } from "../update/update.service.ts";
  * Only `install` and `update` promote a binary to it, so rebuilding a checkout's `dist/claude-manager` (or any other
  * build) never changes the owner's hooks. QA builds go elsewhere: `bun run build -- --out dist/qa/claude-manager`.
  */
-export const liveBinPath = () => join(appDir(), "bin", "claude-manager");
+export const liveBinPath = (platform: string = process.platform) => join(appDir(), "bin", `claude-manager${exeSuffix(platform)}`);
+/** ".exe" on Windows, where only that extension makes a file a program on PATH (PATHEXT). */
+export const exeSuffix = (platform: string = process.platform) => (platform === "win32" ? ".exe" : "");
 const liveInfoPath = () => join(appDir(), "bin", "live.json");
 
 /** The paths are what hooks trust instead of their environment (policy.hook.env.ts). */
@@ -48,7 +51,7 @@ export async function probeVersion(bin: string, timeoutMs = VERSION_TIMEOUT_MS):
 export async function promoteBinary(src: string): Promise<LiveInfo> {
   const live = liveBinPath();
   wrapHook(live, []); // refuses a path the hooks couldn't run from, before anything is written
-  const tmp = `${live}.${process.pid}.tmp`;
+  const tmp = `${live}.${process.pid}.tmp${exeSuffix()}`;
   const dir = join(live, "..");
   mkdirSync(dir, { recursive: true, mode: BIN_DIR_MODE });
   chmodSync(dir, BIN_DIR_MODE); // mkdir's mode is ignored for an existing dir (older installs, umask)
@@ -58,7 +61,7 @@ export async function promoteBinary(src: string): Promise<LiveInfo> {
     const version = await probeVersion(tmp);
     const sha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(tmp).arrayBuffer()).digest("hex");
     const configDirs = [...new Set([...((await liveInfo())?.configDirs ?? []), resolve(claudeDir())])];
-    renameSync(tmp, live);
+    replaceExecutable(tmp, live);
     const info: LiveInfo = { version, sha256, from: src, at: new Date().toISOString(), app: resolve(appDir()), home: resolve(home()), configDirs };
     await writeJson(liveInfoPath(), info);
     return info;
