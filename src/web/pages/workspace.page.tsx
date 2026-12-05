@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CircleAlert, FolderOpen, FolderPlus } from "lucide-react";
 import { ActiveChat } from "@/components/workspace.active.tsx";
 import { WorkspacePanel } from "@/components/workspace.panel.tsx";
+import type { ComposerInsert } from "@/components/workspace.composer.tsx";
 import { WorkspaceFrame } from "@/components/workspace.frame.tsx";
 import { NewChat } from "@/components/workspace.new.tsx";
 import { NewProjectDialog, OpenFolderDialog, type FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
@@ -17,7 +18,8 @@ import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
 import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
-import { mentionText, usePanelController } from "@/lib/workspace.panel.ts";
+import { mentionToken } from "@/lib/workspace.mention.ts";
+import { usePanelController } from "@/lib/workspace.panel.ts";
 import { classifyProblem, isAgentKey, readLastAgent, rememberAgent, type AgentKey } from "@/lib/workspace.model.ts";
 import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
@@ -37,7 +39,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // A read-only dashboard has no token for the files routes (decision 2): no panel there.
   const showPanel = !readOnly && !!root && !!roots;
   const changes = useChanges(root?.id, showPanel);
-  const [mention, setMention] = useState<{ text: string; n: number }>();
+  const [mention, setMention] = useState<ComposerInsert>();
   const [divisions, setDivisions] = useState<{ id: string; name: string }[]>([]);
   const agentParam = params.get("agent");
   // Who answers a new chat: the link's `agent`, else the one last picked in this project (remembered like the model), else Claude.
@@ -132,7 +134,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       onDelete={writable ? deleteChat : undefined}
       newChatHref={workspaceHref(root?.id)}
       details={chat ? `#/managers/${encodeURIComponent(chat)}` : undefined}
-      panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} changes={changes} onMention={(path) => setMention((m) => ({ text: mentionText(path), n: (m?.n ?? 0) + 1 }))} /> } : undefined}
+      panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >
       {headerFailure && (

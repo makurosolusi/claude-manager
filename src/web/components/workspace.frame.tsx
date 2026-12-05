@@ -4,6 +4,7 @@ import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatMenu, EditableTitle, FOCUS, HEADER_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
+import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 
 /** Full screen below 1024 px; from there the whole canvas beside the dashboard's icon sidebar. */
@@ -82,7 +83,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
           </aside>
         </div>
       )}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div id={CHAT_COLUMN_ID} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-12 flex-none items-center gap-1 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
           {wide
             ? <IconButton label={railShown ? "Hide chats" : "Show chats"} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>

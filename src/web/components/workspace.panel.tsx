@@ -10,6 +10,7 @@ import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { baseName } from "@/lib/workspace.files.ts";
 import { isUnder, renamedPath, withoutTabs, withTab, type PanelController, type PanelTab } from "@/lib/workspace.panel.ts";
+import { pathProblem, type Mention } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 
 /** DOM ids shared with the header toggle in the frame. */
@@ -20,11 +21,11 @@ const TABS: { id: PanelTab; label: string }[] = [{ id: "files", label: "Files" }
 /** Above this the Changes badge reads "99+". */
 const BADGE_MAX = 99;
 
-interface Props { ctl: PanelController; rootId: string; changes: ChangesState; onMention: (path: string) => void }
+interface Props { ctl: PanelController; rootId: string; changes: ChangesState; onMention: (path: string) => void; /** A selection's "Mention in chat": chips in the composer. */ onMentionItems: (items: Mention[]) => void }
 
 /** Files / Editor / Changes beside the chat from 1024 px, a full-screen sheet below. It is built on first open and then only hidden,
  *  and every open file keeps its own editor, so unsaved edits survive closing the panel and switching files. */
-export function WorkspacePanel({ ctl, rootId, changes, onMention }: Props) {
+export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems }: Props) {
   const wide = useWide();
   const [built, setBuilt] = useState(ctl.open);
   const [files, setFiles] = useState<string[]>([]);
@@ -57,7 +58,13 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention }: Props) {
 
   /** Opens a file in its own Editor tab (or shows the tab it already has). */
   const openFile = (path: string) => { setFile(path); setTab("editor"); };
-  const mention = (path: string) => { onMention(path); if (!wide) setOpen(false); };
+  const mention = (path: string) => {
+    const why = pathProblem(path);
+    if (why) { onToast(`This path can't be mentioned: ${why}.`); return; }
+    onMention(path);
+    if (!wide) setOpen(false);
+  };
+  const mentionItems = (items: Mention[]) => { onMentionItems(items); if (!wide) setOpen(false); };
   /** Drops the tabs at or under `path` without asking (closed with ×, or the file was deleted). */
   const dropTabs = (path: string) => {
     const next = withoutTabs(files, file, path);
@@ -103,7 +110,7 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention }: Props) {
       </div>
       {built && TABS.map((t) => (
         <div key={t.id} id={`${PANEL_ID}-pane-${t.id}`} role="tabpanel" aria-labelledby={`${PANEL_ID}-tab-${t.id}`} hidden={tab !== t.id} className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
-          {t.id === "files" && <FileTree root={rootId} current={file} onOpenFile={openFile} onMention={mention} onRenamed={onRenamed} onDeleted={dropTabs} onToast={onToast} />}
+          {t.id === "files" && <FileTree root={rootId} current={file} onOpenFile={openFile} onMention={mention} onMentionItems={mentionItems} onRenamed={onRenamed} onDeleted={dropTabs} onToast={onToast} />}
           {t.id === "editor" && (
             <>
               <EditorTabs idBase={PANEL_ID} files={files} active={file} dirty={dirtyMap} onSelect={setFile} onClose={askClose} />
