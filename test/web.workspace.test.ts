@@ -275,7 +275,7 @@ describe("approval card: Always and Protection", () => {
     expect(notice.text).toBe(`${BLOCKED_PREFIX}Bash`);
     const html = renderToStaticMarkup(createElement(ChatThread, { view: { ...emptyView(), chat: state }, earlier: { items: [], before: null, loading: false, error: null }, onLoadEarlier: noop, hasTranscript: false, pending: [], onDismissPending: noop, running: false }));
     expect(html).toContain("Blocked by Protection");
-    expect(html).toContain('href="#/policy"');
+    expect(html).toContain('href="#/settings/protection"');
   });
 });
 

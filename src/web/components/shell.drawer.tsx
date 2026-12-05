@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
-import { NavGroups, navTick } from "@/components/shell.sidebar.tsx";
+import { NavGroups, navTick, SettingsLink } from "@/components/shell.sidebar.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
 import { BotFace } from "@/bots/index.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import type { Range } from "@/lib/range.ts";
 
-interface Props { open: boolean; onClose: () => void; path: string; range: Range; meta: SyncMeta | undefined; onDevices?: () => void }
+interface Props { open: boolean; onClose: () => void; path: string; range: Range; meta: SyncMeta | undefined }
 
 /** Viewport (Tailwind `lg`) where the sidebar replaces the drawer. */
 export const DRAWER_WIDE = "(min-width: 1024px)";
@@ -19,7 +19,7 @@ export const closeWhenWide = (close: () => void) => (e: { matches: boolean }): v
  * menu button on close. Children mount only while open, so the nav's ids and badge subscription are not duplicated behind the sidebar.
  * It also closes when the window widens to lg, where the sidebar takes over.
  */
-export function Drawer({ open, onClose, path, range, meta, onDevices }: Props) {
+export function Drawer({ open, onClose, path, range, meta }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -60,7 +60,7 @@ export function Drawer({ open, onClose, path, range, meta, onDevices }: Props) {
             </button>
           </div>
           <NavGroups path={path} range={range} tall tick={navTick(meta)} />
-          <SidebarFooter meta={meta} onDevices={onDevices && (() => { onClose(); onDevices(); })} />
+          <SidebarFooter meta={meta}><SettingsLink path={path} range={range} tall /></SidebarFooter>
         </div>
       )}
     </dialog>

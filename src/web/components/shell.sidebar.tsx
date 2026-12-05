@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { isMac } from "@/components/command.palette.tsx";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { DueBadge } from "@/components/reminders.badge.tsx";
 import { NoticesBadge } from "@/components/notices.badge.tsx";
@@ -10,7 +11,7 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
-import { activeNav, NAV_GROUPS, type NavItem } from "@/lib/shell.routes.ts";
+import { activeNav, NAV_GROUPS, SETTINGS_NAV, type NavItem } from "@/lib/shell.routes.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -59,31 +60,43 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
   );
 }
 
-interface Props { path: string; range: Range; rail: boolean; canToggle: boolean; onToggle: () => void; meta: SyncMeta | undefined; onDevices?: () => void }
+/** The pinned Settings link, for the sidebar and drawer footers. */
+export const SettingsLink = ({ path, range, rail, tall }: { path: string; range: Range; rail?: boolean; tall?: boolean }) =>
+  <NavLink item={SETTINGS_NAV} active={activeNav(path) === SETTINGS_NAV.path} range={range} rail={rail} tall={tall} />;
 
-/** Desktop sidebar (lg and up): 56px rail or 240px expanded, sticky to the viewport height. */
-export function Sidebar({ path, range, rail, canToggle, onToggle, meta, onDevices }: Props) {
-  const Toggle = rail ? SHELL_ICON.expand : SHELL_ICON.collapse;
+interface Props { path: string; range: Range; rail: boolean; canToggle: boolean; onToggle: () => void; meta: SyncMeta | undefined }
+
+/** Collapse / expand, at the top beside the logo (⌘\ or Ctrl+\ does the same). */
+function CollapseButton({ rail, onToggle }: { rail: boolean; onToggle: () => void }) {
+  const Icon = rail ? SHELL_ICON.expand : SHELL_ICON.collapse;
+  const label = rail ? "Expand sidebar" : "Collapse sidebar";
+  return (
+    <Tooltip side={rail ? "right" : "bottom"} content={`${label} (${isMac() ? "⌘\\" : "Ctrl+\\"})`}>
+      <button
+        type="button" aria-label={label} aria-expanded={!rail} aria-keyshortcuts="Meta+\ Control+\" onClick={onToggle}
+        className={cn("inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground", FOCUS)}
+      >
+        <Icon aria-hidden className="size-4" />
+      </button>
+    </Tooltip>
+  );
+}
+
+/** Desktop sidebar (lg and up): 56px rail or 240px expanded, sticky to the viewport height. Collapsed, the top holds only the expand button. */
+export function Sidebar({ path, range, rail, canToggle, onToggle, meta }: Props) {
   return (
     <aside className={cn("sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex", rail ? "w-14" : "w-60")}>
-      <a href={hashHref("/", { range: rangeParam(range) })} className={cn("flex h-12 shrink-0 items-center gap-2 border-b px-5", rail && "justify-center px-0", FOCUS)}>
-        <BotFace id="manager" size={20} title="claude-manager" className="shrink-0" />
-        <span className={cn("font-mono text-[13px] font-semibold", rail && "sr-only")}>claude-manager</span>
-      </a>
+      <div className={cn("flex h-12 shrink-0 items-center border-b", rail ? "justify-center" : "pr-2")}>
+        {!(rail && canToggle) && (
+          <a href={hashHref("/", { range: rangeParam(range) })} className={cn("flex h-full min-w-0 flex-1 items-center gap-2 px-5", rail && "justify-center px-0", FOCUS)}>
+            <BotFace id="manager" size={20} title="claude-manager" className="shrink-0" />
+            <span className={cn("truncate font-mono text-[13px] font-semibold", rail && "sr-only")}>claude-manager</span>
+          </a>
+        )}
+        {canToggle && <CollapseButton rail={rail} onToggle={onToggle} />}
+      </div>
       <NavGroups path={path} range={range} rail={rail} tick={navTick(meta)} />
-      <SidebarFooter rail={rail} meta={meta} onDevices={onDevices} />
-      {canToggle && (
-        <button
-          type="button"
-          aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
-          aria-pressed={rail}
-          onClick={onToggle}
-          className={cn("flex h-10 shrink-0 items-center gap-2 border-t px-5 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground", rail && "justify-center px-0", FOCUS)}
-        >
-          <Toggle aria-hidden className="size-4 shrink-0" />
-          {!rail && <span aria-hidden>Collapse</span>}
-        </button>
-      )}
+      <SidebarFooter rail={rail} meta={meta}><SettingsLink path={path} range={range} rail={rail} /></SidebarFooter>
     </aside>
   );
 }

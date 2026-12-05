@@ -5,6 +5,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { usePolicy, rowForAgent } from "@/lib/policy.use.ts";
 import { CAP_PLAIN, DECISION_LABEL, handSet } from "@/lib/protection.text.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import type { Decision, PolicyRow } from "../../server/policy.types.ts";
 
 const DECISION_VIEW: Record<Decision, { tone: ToneKey; icon: typeof Check }> = {
@@ -12,7 +13,7 @@ const DECISION_VIEW: Record<Decision, { tone: ToneKey; icon: typeof Check }> = {
 };
 
 /** Link to the cells, a full-height target on phones. */
-export const EditProtection = () => <a href="#/policy?view=advanced" className="inline-flex items-center text-xs underline-offset-2 hover:underline max-sm:min-h-11">Change</a>;
+export const EditProtection = () => <a href={settingsHref("protection", { view: "advanced" })} className="inline-flex items-center text-xs underline-offset-2 hover:underline max-sm:min-h-11">Change</a>;
 
 /** The cells the owner set by hand for an agent; nothing when there are none. */
 export function HandSetCells({ row, agent }: { row: PolicyRow | undefined; agent: string }) {

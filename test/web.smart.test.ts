@@ -61,7 +61,7 @@ describe("budget bar", () => {
       expect(out).toContain("Paused by budget");
       expect(out).toContain("+$5 today");
       expect(out).toContain("bg-tone-danger");
-      expect(out).toContain('href="#/managers/budget"');
+      expect(out).toContain('href="#/settings/budget"');
     }
   });
 

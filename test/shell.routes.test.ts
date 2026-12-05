@@ -24,15 +24,15 @@ const ROUTES: [string, string | undefined][] = [
   ["/", "/"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/memory"], ["/memory/proj", "/memory"], ["/memory/_global", "/memory"],
   ["/projects", "/projects"], ["/sessions", "/sessions"], ["/sessions/abc-123", "/sessions"],
   ["/roles", "/agents"], ["/agents", "/agents"], ["/agents/reviewer", "/agents"],
-  ["/policy", "/policy"], ["/policy/audit", "/policy"], ["/policy/activity", "/policy"], ["/policy/decisions", "/policy"], ["/reminders", "/reminders"], ["/jobs", "/jobs"], ["/jobs/j3", "/jobs"],
-  ["/managers", "/managers"], ["/managers/needs-you", "/managers"], ["/managers/budget", "/managers"],
+  ["/settings", "/settings"], ["/settings/protection", "/settings"], ["/settings/claude-code", "/settings"], ["/reminders", "/reminders"], ["/jobs", "/jobs"], ["/jobs/j3", "/jobs"],
+  ["/managers", "/managers"], ["/managers/needs-you", "/managers"],
   ["/managers/brain/proj", "/managers"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
-  ["/claude", "/claude"], ["/machine", "/machine"], ["/nope", undefined],
+  ["/machine", "/machine"], ["/nope", undefined],
 ];
 
-test("every route highlights exactly its nav item; Agents no longer lights up on /policy", () => {
+test("every route highlights exactly its nav item; Settings lights up on each of its sections", () => {
   for (const [path, want] of ROUTES) expect([path, activeNav(path)]).toEqual([path, want]);
-  expect(activeNav("/policy")).not.toBe("/agents");
+  expect(activeNav("/settingsx")).toBeUndefined();
   expect(activeNav("/projectsx")).toBeUndefined();
 });
 
@@ -44,12 +44,11 @@ test("every old and new hash renders its own page, never the 404; an unknown one
     .toEqual(["HomePage", "HomePage", "AnalyticsPage", "BrainPage", "MemoryGlobalPage", "BrainPage", "RolesPage"]);
 });
 
-test("nav groups are Work, Protection, Analytics, System; Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {
+test("nav groups are Work, Analytics, System (Protection and Claude moved into Settings); Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
     ["Work", ["Workspace", "Home", "Managers", "Agents", "Divisions", "Market", "Logs", "Reminders", "Jobs", "Memory"]],
-    ["Protection", ["Protection"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
-    ["System", ["Claude", "Machine"]],
+    ["System", ["Machine"]],
   ]);
   expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Logs", "notices"], ["Reminders", "reminders"]]);
 });
@@ -77,7 +76,6 @@ test("the old Protection tabs activity and decisions redirect to Logs, keeping t
   expect(to("#/policy/activity")).toEqual(["ActivityRedirect", "#/logs"]);
   expect(to("#/policy/decisions")).toEqual(["ActivityRedirect", "#/logs?source=decisions"]);
   expect(to("#/policy/decisions?range=7d")).toEqual(["ActivityRedirect", "#/logs?source=decisions&range=7d"]);
-  expect((renderPage(parseHash("#/policy/audit"), ctx) as { type: { name: string } }).type.name).toBe("PolicyPage");
   expect((renderPage(parseHash("#/reminders"), ctx) as { type: { name: string } }).type.name).toBe("RemindersPage");
 });
 
@@ -92,21 +90,21 @@ test("Roles has no sidebar row but the palette still finds it", () => {
   expect(mergeItems("roles", [], []).map((i) => i.href)).toContain("#/roles");
 });
 
-test("the range picker shows on analytics pages, Protection and Logs (notices only)", () => {
-  for (const p of ["/analytics", "/projects", "/sessions", "/roles", "/policy", "/logs"]) expect(showRange(p)).toBe(true);
+test("the range picker shows on analytics pages and Logs (notices only)", () => {
+  for (const p of ["/analytics", "/projects", "/sessions", "/roles", "/logs"]) expect(showRange(p)).toBe(true);
   expect(showRange("/logs", new URLSearchParams("source=decisions"))).toBe(false);
   expect(showRange("/logs", new URLSearchParams("source=answers"))).toBe(false);
   expect(showRange("/logs", new URLSearchParams("source=x"))).toBe(true);
   expect(showRange("/agents", new URLSearchParams("tab=usage"))).toBe(true);
   expect(showRange("/agents", new URLSearchParams("tab=team"))).toBe(false);
-  for (const p of ["/", "/memory", "/agents", "/live", "/managers", "/sessions/abc", "/claude", "/machine"]) expect(showRange(p)).toBe(false);
+  for (const p of ["/", "/memory", "/agents", "/live", "/managers", "/sessions/abc", "/settings/protection", "/machine"]) expect(showRange(p)).toBe(false);
 });
 
 test("detail routes show the parent crumb as a link", () => {
   expect(crumbs("/sessions/abc")).toEqual([{ label: "Sessions", path: "/sessions" }, { label: "abc" }]);
   expect(crumbs("/managers/m-1")).toEqual([{ label: "Managers", path: "/managers" }, { label: "m-1" }]);
   expect(crumbs("/agents/code%20reviewer")).toEqual([{ label: "Agents", path: "/agents" }, { label: "code reviewer" }]);
-  expect(crumbs("/policy/audit")).toEqual([{ label: "Protection" }]);
+  expect(crumbs("/settings/protection")).toEqual([{ label: "Settings" }]);
   expect(crumbs("/live")[0]).toEqual({ label: "Managers", path: "/managers" });
   expect(crumbs("/")).toEqual([{ label: "Home" }]);
   expect(crumbs("/roles")).toEqual([{ label: "Agents", path: "/agents" }, { label: "Roles" }]);
@@ -115,13 +113,13 @@ test("detail routes show the parent crumb as a link", () => {
 });
 
 test("sidebar links keep a non-default range, mark the active link, and use the grouped markup", () => {
-  const html = renderToStaticMarkup(createElement(NavGroups, { path: "/policy", range: "7d" }));
+  const html = renderToStaticMarkup(createElement(NavGroups, { path: "/sessions", range: "7d" }));
   expect(html).toContain('aria-label="Main"');
   expect(html).toContain('href="#/projects?range=7d"');
-  expect(html).toMatch(/<a href="#\/policy\?range=7d" aria-current="page"/);
+  expect(html).toMatch(/<a href="#\/sessions\?range=7d" aria-current="page"/);
   expect(html.match(/aria-current="page"/g)).toHaveLength(1);
-  expect(html.match(/<h2/g)).toHaveLength(4);
-  expect(html.match(/<ul aria-labelledby/g)).toHaveLength(4);
+  expect(html.match(/<h2/g)).toHaveLength(3);
+  expect(html.match(/<ul aria-labelledby/g)).toHaveLength(3);
   // The default range stays out of the URL.
   expect(renderToStaticMarkup(createElement(NavGroups, { path: "/", range: "30d" }))).toContain('href="#/projects"');
 });

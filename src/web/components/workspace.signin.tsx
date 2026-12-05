@@ -6,7 +6,7 @@ import { ClaudeLocation } from "@/components/claude.location.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { SignInStep, useAuth } from "@/lib/claude.auth.ts";
 import { focusInitial } from "@/lib/dialog.focus.ts";
-import { hashHref } from "@/lib/hash.route.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 
 /** What `useAuth()` returns; the page owns one so the sheet and the rail status agree. */
 export type Auth = ReturnType<typeof useAuth>;
@@ -73,7 +73,7 @@ export function SignInSheet({ open, auth, onClose, onDone }: Props) {
           <div className="flex items-center gap-1 rounded-md bg-muted px-2 py-1"><code className="font-mono text-sm">{LOGIN_COMMAND}</code><CopyButton text={LOGIN_COMMAND} label="Copy the command" /></div>
         )}
         {shown === "missing" && <ClaudeLocation compact readOnly={false} onFound={() => void refresh()} />}
-        {shown === "connection" && <a href={hashHref("/claude", {})} onClick={onClose} className="text-sm underline underline-offset-4">Open the Claude page</a>}
+        {shown === "connection" && <a href={settingsHref("claude-code")} onClick={onClose} className="text-sm underline underline-offset-4">Open Claude Code settings</a>}
         <div className="mt-2 flex flex-wrap justify-center gap-2">
           {shown === "ready" && <Button ref={primary} onClick={() => void signIn()}>Sign in</Button>}
           {(shown === "ready" || shown === "missing") && <Button variant="outline" onClick={() => void refresh()}>Try again</Button>}

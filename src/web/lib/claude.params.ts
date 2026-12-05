@@ -1,4 +1,4 @@
-import { hashHref } from "./hash.route.ts";
+import { settingsHref } from "./settings.routes.ts";
 
 /** Tabs of the Claude page, in display order; ids stay stable so old links open the same tab. */
 export const CLAUDE_TABS = [
@@ -22,9 +22,9 @@ export const parseProject = (v: string | null): string | undefined => v || undef
 /** The search text named by `?q=`, trimmed; "" when absent. */
 export const parseQuery = (v: string | null): string => (v ?? "").trim();
 
-/** Hash link to a tab of the Claude page; the default tab, an empty project and an empty search are left out of the URL. */
+/** Hash link to a tab of Settings › Claude Code; the default tab, an empty project and an empty search are left out of the URL. */
 export const claudeHref = (tab: ClaudeTab, project?: string, q?: string): string =>
-  hashHref("/claude", { tab: tab === "settings" ? undefined : tab, project, q: q?.trim() || undefined });
+  settingsHref("claude-code", { tab: tab === "settings" ? undefined : tab, project, q: q?.trim() || undefined });
 
 /** True when every word of `q` appears (case-insensitive) in one of `texts`; an empty `q` matches everything. */
 export function matchesQuery(q: string, ...texts: (string | null | undefined)[]): boolean {

@@ -13,7 +13,6 @@ import { NeedsYouStrip } from "../src/web/components/managers.needs.tsx";
 import { SelectBox } from "../src/web/components/project.select.tsx";
 import { managerIdOf, withName } from "../src/web/components/shell.breadcrumb.tsx";
 import { Input } from "../src/web/components/ui/input.tsx";
-import { deliver, emptyDraft } from "../src/web/lib/home.draft.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { NO_ANSWER, sendMessage, whyOf } from "../src/web/lib/managers.client.ts";
 import { managerStatus, runningOf } from "../src/web/lib/managers.status.ts";
@@ -88,9 +87,6 @@ describe("plain words", () => {
     }) as unknown as typeof fetch;
     const err = await sendMessage(ID, "hi").catch((e: unknown) => e);
     expect(whyOf(err)).toBe(NO_ANSWER);
-    const said: string[] = [];
-    await deliver({ ...emptyDraft(), target: ID, text: "hi" }, () => "Login", (a) => { if (a.type === "failed") said.push(a.error); });
-    expect(said).toEqual(["Couldn't send to Login. The dashboard did not answer. Your text is kept. Try again."]);
   });
   test("the trail shows the manager's name, other pages keep theirs", () => {
     expect(withName(crumbs(`/managers/${ID}`), "Payments").map((c) => c.label)).toEqual(["Managers", "Payments"]);

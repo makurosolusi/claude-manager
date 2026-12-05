@@ -25,7 +25,7 @@ test("sleepBanner: null without a sleep; asleep, expired and ended variants", ()
   expect(sleepBanner(null, false)).toBeNull();
   expect(sleepBanner(policy(), false)).toBeNull();
   const asleep = sleepBanner(policy({ sleep: view("asleep") }), false)!;
-  expect(asleep).toMatchObject({ tone: "info", cta: { label: "Wake now", action: "wake", href: "#/policy" } });
+  expect(asleep).toMatchObject({ tone: "info", cta: { label: "Wake now", action: "wake", href: "#/settings/protection" } });
   expect(asleep.text).toBe(`Sleeping until ${clockOf(iso(8))}. Agents keep working; anything that would ask you is saved for the morning report.`);
   expect(sleepBanner(policy({ sleep: view("expired") }), false)).toMatchObject({
     tone: "warning", text: "Sleep time is over, but agents still can't ask you until you wake.", cta: { label: "Wake now", action: "finish" },
@@ -33,7 +33,7 @@ test("sleepBanner: null without a sleep; asleep, expired and ended variants", ()
   const ended = sleepBanner(policy({ sleep: view("ended", { endedAt: iso(0) }) }), false)!;
   expect(ended.tone).toBe("success");
   expect(ended.text).toBe(`While you slept (${clockOf(iso(-1))}–${clockOf(iso(0))}): 3 decisions, 2 things saved for you.`);
-  expect(ended.cta).toEqual({ label: "View report", action: "report", href: "#/policy?sleep=report" });
+  expect(ended.cta).toEqual({ label: "View report", action: "report", href: "#/settings/protection?sleep=report" });
 });
 
 test("sleepBanner read-only: same text, no button, CLI hint for asleep and expired; the report link stays", () => {
@@ -93,7 +93,7 @@ test("asleep: the card is a status with Wake now (primary) and View report, no f
   expect(html).toContain(`Sleeping until ${clockOf(iso(8))} · 2 things saved for you`);
   expect(html).toMatch(/role="status"[^>]*>Sleeping until/);
   expect(html).toMatch(/<button[^>]*data-variant="default"[^>]*>Wake now<\/button>/);
-  expect(html).toContain('href="#/policy?sleep=report"');
+  expect(html).toContain('href="#/settings/protection?sleep=report"');
   expect(html).toContain(">View report</a>");
   expect(html).not.toContain("<form");
   const ro = render(policy({ sleep: view("asleep") }), false);

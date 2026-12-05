@@ -5,8 +5,8 @@ import { SelfWorkMeter } from "@/components/selfwork.meter.tsx";
 import { abilities, type AbilitySource } from "@/lib/abilities.text.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { AUTHORITY_PATH, byLabel, timeLeft, type AuthorityResponse } from "@/lib/authority.client.ts";
-import { hashHref } from "@/lib/hash.route.ts";
 import { overlaysOf } from "@/lib/manager.rules.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { CAP_PLAIN } from "@/lib/protection.text.ts";
 import { useSelfWork, type SelfWork } from "@/lib/selfwork.ts";
 import { useBudget } from "@/lib/smart.client.ts";
@@ -35,7 +35,7 @@ export function AbilitiesView({ work, errors = [], ...s }: Props) {
           </ul>
         </Section>
       )}
-      <a className={LINK} href={hashHref("/policy")}>Change on the Protection page</a>
+      <a className={LINK} href={settingsHref("protection")}>Change in Protection settings</a>
       {!noWork(work) && <SelfWorkMeter work={work} />}
     </div>
   );

@@ -69,7 +69,7 @@ describe("ownership", () => {
   });
   test("only plugin and project agents link to their owner", () => {
     expect(all.map((r) => ownerLink(r)?.label ?? null)).toEqual([null, null, null, "Open in plugin", "Open in plugin", "Open in project", null, null]);
-    expect(ownerLink(plugin)!.href).toBe("#/claude?tab=plugins&q=acme");
+    expect(ownerLink(plugin)!.href).toBe("#/settings/claude-code?tab=plugins&q=acme");
   });
 });
 
