@@ -1,4 +1,5 @@
-import { hidden, ownGroup } from "../machine/process.group.ts";
+import { launchHidden } from "../machine/launch.win.ts";
+import { hidden } from "../machine/process.group.ts";
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
@@ -43,13 +44,14 @@ function browse(url: string): void {
   Bun.spawn(argv, { stdio: ["ignore", "ignore", "ignore"], ...hidden() }).unref();
 }
 
-/** The installed service when there is one, else a dashboard in its own session (hidden on Windows); returns once it has registered. */
+/** The installed service when there is one, else a dashboard in its own session (Windows: launchHidden); returns once it has registered. */
 async function startDashboard(running: typeof runningDashboard): Promise<void> {
   const port = (await loadConfig()).dashboardPort ?? DEFAULT_DASHBOARD_PORT;
   if ((await serviceStatus()).installed) await serviceOp("start", port);
   else {
     const { command, args } = hookCommand(process.execPath, false, ["dashboard"]);
-    Bun.spawn([command, ...args], { stdio: ["ignore", "ignore", "ignore"], ...ownGroup() }).unref();
+    if (process.platform === "win32") await launchHidden([command, ...args], { cwd: process.cwd(), env: process.env, log: null });
+    else Bun.spawn([command, ...args], { stdio: ["ignore", "ignore", "ignore"], detached: true }).unref();
   }
   for (const until = Date.now() + START_WAIT_MS; !running(); ) {
     if (Date.now() > until) throw new CliError("the dashboard did not start in time; run: claude-manager dashboard");

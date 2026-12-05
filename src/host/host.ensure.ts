@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { autopilotOn, recordAutopilot } from "../policy/autopilot.record.ts";
 import { canApplyHook, DEV_POLICY_ENV, hookCommand } from "../policy/policy.hook.ts";
-import { ownGroup } from "../machine/process.group.ts";
+import { launchHidden } from "../machine/launch.win.ts";
 import { winProcess, type WinProcRun } from "../machine/process.list.win.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
@@ -33,12 +33,14 @@ export function hostSpawnArgv(): string[] {
 
 /**
  * True when `pid` runs `… host serve` (guards against a recycled pid in a stale host.pid). On Windows a failed process
- * listing answers true: a live host's pid and socket files must never be deleted on a guess.
+ * listing, or a live pid whose command line Windows does not show, answers true: a live host's pid and socket files must
+ * never be deleted on a guess. The listing is fresh: an older one may predate the host.
  */
 export function isHostProcess(pid: number, platform: string = process.platform, run?: WinProcRun): boolean {
   if (platform === "win32") {
     try {
-      return winProcess(pid, run)?.command.includes(SERVE_ARGS.join(" ")) ?? false;
+      const p = winProcess(pid, { fresh: true, run });
+      return p !== null && (!p.command || p.command.includes(SERVE_ARGS.join(" ")));
     } catch (err) {
       hostLog(`host pid ${pid}: could not read its command line, treating it as the host: ${err instanceof Error ? err.message : String(err)}`);
       return true;
@@ -182,31 +184,37 @@ function claimStart(now = Date.now()): void {
   writeStarts([...recent, new Date(now).toISOString()]);
 }
 
+/** A started host: its pid, and why it ended (null while it runs). */
+interface Started { pid: number; ended: () => string | null }
+
 /**
- * Spawns the daemon in its own session (Unix: detached; Windows: attached but hidden, spike S4), so it survives the
- * caller; stdout/stderr appended to host.log. The fd is O_APPEND,
- * so it stays valid across rotation: `hostLog` rotates by copy + truncate in place, never by rename.
+ * Spawns the daemon in its own session so it survives the caller (Unix: detached; Windows: launchHidden, its own
+ * hidden console); stdout/stderr appended to host.log. The Unix fd is O_APPEND, so it stays valid across rotation:
+ * `hostLog` rotates by copy + truncate in place, never by rename.
  */
-function spawnHost(): Bun.Subprocess {
+async function spawnHost(): Promise<Started> {
   const argv = hostSpawnArgv();
+  if (process.platform === "win32") {
+    const pid = await launchHidden(argv, { cwd: hostDir(), env: process.env, log: hostLogPath() });
+    return { pid, ended: () => (pidAlive(pid) ? null : "its launcher ended") };
+  }
   const fd = openSync(hostLogPath(), "a", 0o600);
   try {
-    const proc = Bun.spawn(argv, { cwd: hostDir(), stdin: "ignore", stdout: fd, stderr: fd, env: process.env, ...ownGroup() });
+    const proc = Bun.spawn(argv, { cwd: hostDir(), detached: true, stdin: "ignore", stdout: fd, stderr: fd, env: process.env });
     proc.unref();
-    return proc;
+    return { pid: proc.pid, ended: () => (proc.exitCode !== null || proc.signalCode !== null ? `${proc.signalCode ?? `code ${proc.exitCode}`}` : null) };
   } finally {
     closeSync(fd);
   }
 }
 
-async function waitForHost(proc: Bun.Subprocess): Promise<number> {
+async function waitForHost(proc: Started): Promise<number> {
   const deadline = Date.now() + HOST_START_TIMEOUT_MS;
   while (Date.now() < deadline) {
     const live = await pingHost({ timeoutMs: PROBE_TIMEOUT_MS });
     if (live) return live.pid;
-    if (proc.exitCode !== null || proc.signalCode !== null) {
-      throw new HostDownError(withCause(`claude-manager host exited during start (${proc.signalCode ?? `code ${proc.exitCode}`})`));
-    }
+    const ended = proc.ended();
+    if (ended) throw new HostDownError(withCause(`claude-manager host exited during start (${ended})`));
     await Bun.sleep(POLL_MS);
   }
   throw new HostDownError(withCause(`claude-manager host (pid ${proc.pid}) did not answer within ${HOST_START_TIMEOUT_MS / 1000} s`));
@@ -283,7 +291,7 @@ export async function ensureHost({ allowStart, explicit = true }: { allowStart: 
       if (slow) return { started: false, pid: slow.pid };
       if (!allowStart) throw new HostDownError(withCause("claude-manager host is not running"));
       claimStart();
-      const proc = spawnHost();
+      const proc = await spawnHost();
       return { started: true, pid: await waitForHost(proc) };
     },
     // A waiter outlasts the holder's worst case: slow probe, wedged-host stop, then a start.
