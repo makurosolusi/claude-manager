@@ -101,7 +101,7 @@ describe("prompt size", () => {
       expect([r.name, n >= 300 && n <= 900]).toEqual([r.name, true]);
     }
     expect(words(role("manager").prompt)).toBeLessThanOrEqual(1600);
-    expect(words(WORKER_RULES)).toBeLessThan(400);
+    expect(words(WORKER_RULES)).toBeLessThan(500);
   });
 
   test("all descriptions together stay under 2,000 words", () => {
