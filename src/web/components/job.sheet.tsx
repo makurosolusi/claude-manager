@@ -1,0 +1,40 @@
+import { useEffect, useId, useRef, type ReactNode } from "react";
+import { X } from "lucide-react";
+
+/**
+ * Right-side sheet on a native modal `<dialog>` (the page behind is inert, so focus stays inside; the browser returns it to the
+ * opener on close). Full screen below `sm`. Esc, the X and a backdrop click all ask `onClose`, which may confirm first.
+ * `children` fill the rest of the height: put a scrolling body and a sticky footer in them.
+ */
+export function Sheet({ open, title, description, onClose, children }: { open: boolean; title: string; description?: ReactNode; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    else if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} aria-labelledby={`${id}-t`} aria-describedby={description ? `${id}-d` : undefined}
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="m-0 ml-auto h-dvh max-h-dvh w-full max-w-none overflow-clip border-l bg-background p-0 text-foreground backdrop:bg-black/40 sm:w-[36rem] motion-safe:transition-transform motion-safe:duration-200 motion-safe:starting:open:translate-x-full">
+      {open && (
+        <div className="flex h-full flex-col">
+          <header className="flex shrink-0 items-start gap-3 border-b px-4 py-3 sm:px-6">
+            <div className="min-w-0 flex-1">
+              <h2 id={`${id}-t`} className="text-base font-semibold">{title}</h2>
+              {description && <p id={`${id}-d`} className="text-sm text-muted-foreground">{description}</p>}
+            </div>
+            <button type="button" aria-label="Close" onClick={onClose}
+              className="-mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:size-9">
+              <X aria-hidden className="size-4" />
+            </button>
+          </header>
+          {children}
+        </div>
+      )}
+    </dialog>
+  );
+}

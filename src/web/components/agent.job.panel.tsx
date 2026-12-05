@@ -1,15 +1,23 @@
-import { Check, X } from "lucide-react";
+import { CalendarClock, Check, X } from "lucide-react";
 import { Panel } from "@/components/panel.tsx";
+import { hashHref } from "@/lib/hash.route.ts";
 import { personaOf } from "../../roles/roles.persona.ts";
 import { AGENTS_PATH } from "@/lib/agents.table.ts";
 
-/** The agent's job in plain words: three things to hand it and one to hand someone else. Presets only (customs have no persona). */
+/** Opens the New job sheet on the Jobs page with this agent picked. */
+const ScheduleLink = ({ name }: { name: string }) => (
+  <a href={hashHref("/jobs", { new: name })} className="inline-flex items-center gap-1.5 text-sm font-medium underline-offset-2 hover:underline max-sm:min-h-11">
+    <CalendarClock aria-hidden className="size-4" />Schedule a job
+  </a>
+);
+
+/** The agent's job in plain words: three things to hand it and one to hand someone else (presets only; customs have no persona), with a link that schedules it. */
 export function JobPanel({ name, kind }: { name: string; kind?: "preset" | "custom" | "external" }) {
   const p = personaOf(name, kind);
   if (!p.goodFor[0]) return null;
   const other = p.notFor ? personaOf(p.notFor.role, "preset") : null;
   return (
-    <Panel title="Job" className="max-lg:order-1">
+    <Panel title="Job" className="max-lg:order-1" action={<ScheduleLink name={name} />}>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <h3 className="mb-1.5 text-sm font-medium">Hand me…</h3>

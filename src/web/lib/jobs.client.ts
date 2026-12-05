@@ -1,20 +1,19 @@
-import { DAY_MS, DEFAULT_CAPS, CAP_CEILINGS, DEFAULT_EXPIRY_DAYS } from "../../jobs/job.limits.ts";
+import { DAY_MS } from "../../jobs/job.limits.ts";
 import type { JobRun, JobType } from "../../jobs/job.types.ts";
 import type { JobListResponse, JobRunsResponse, JobView } from "../../server/jobs.types.ts";
-import { daysLabel, whenLabel } from "../../commands/job.format.ts";
+import { whenLabel } from "../../commands/job.format.ts";
 import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
 import { fmtRelative, fmtTime } from "./format.ts";
 import type { ToneKey } from "./color.tokens.ts";
 
 export const JOBS_PATH = "/api/jobs";
-export { DEFAULT_CAPS, CAP_CEILINGS, DEFAULT_EXPIRY_DAYS, daysLabel, whenLabel };
 export type { JobRun, JobView };
 
 export const fetchJobs = (before?: number) => getJson<JobListResponse>(JOBS_PATH, { before });
 export const fetchJobRuns = (id: string, before?: number) => getJson<JobRunsResponse>(`${JOBS_PATH}/${id}/runs`, { before });
 /** One write to /api/jobs; the store has no etag, so If-Match is the wildcard the header check needs. */
-export const writeJob = (method: "POST" | "DELETE", path: string, body?: unknown) => sendJson<{ job: JobView }>(method, path, body, "*");
+export const writeJob = (method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) => sendJson<{ job: JobView }>(method, path, body, "*");
 
 export const TYPE_LABEL: Record<JobType, string> = { schedule: "Schedule", loop: "Loop" };
 
@@ -49,45 +48,9 @@ export function runTook(r: JobRun): string {
   return min < 1 ? "<1m" : `${min}m`;
 }
 
-export type SchedulePreset = "daily" | "weekdays" | "hours" | "custom";
-export const PRESET_LABEL: Record<SchedulePreset, string> = { daily: "Every day at…", weekdays: "Weekdays at…", hours: "Every N hours", custom: "Advanced" };
-export const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-/** What the New job form holds; every text field is a string as typed. */
-export interface JobForm {
-  type: JobType; agent: string; project: string; brief: string;
-  preset: SchedulePreset; at: string; hours: string; everyMin: string; days: number[];
-  checkCmd: string; gap: string;
-  maxRuns: string; maxRuntimeMin: string; usdPerDay: string; failPause: string; expiresDays: string;
-}
-export const EMPTY_FORM: JobForm = {
-  type: "schedule", agent: "", project: "", brief: "", preset: "daily", at: "09:00", hours: "1", everyMin: "30", days: [],
-  checkCmd: "", gap: "5",
-  maxRuns: String(DEFAULT_CAPS.maxRuns), maxRuntimeMin: String(DEFAULT_CAPS.maxRuntimeMin), usdPerDay: String(DEFAULT_CAPS.usdPerDay), failPause: String(DEFAULT_CAPS.failPause), expiresDays: String(DEFAULT_EXPIRY_DAYS),
-};
-const WEEKDAYS = [1, 2, 3, 4, 5];
-const MIN_PER_HOUR = 60;
-
-/** The POST body of a form; the server (the store) is the one that checks the numbers against the limits. */
-export function jobBody(f: JobForm, now: number = Date.now()): Record<string, unknown> {
-  const n = (v: string) => (v.trim() === "" ? NaN : Number(v));
-  const schedule = f.preset === "hours" ? { every: n(f.hours) * MIN_PER_HOUR }
-    : f.preset === "custom" ? (f.everyMin.trim() ? { every: n(f.everyMin) } : { at: f.at, ...(f.days.length ? { days: f.days } : {}) })
-    : { at: f.at, ...(f.preset === "weekdays" ? { days: WEEKDAYS } : {}) };
-  return {
-    type: f.type, agent: f.agent, project: f.project, brief: f.brief,
-    ...(f.type === "schedule" ? { schedule } : { loop: { ...(f.checkCmd.trim() ? { checkCmd: f.checkCmd.trim() } : {}), gapMin: n(f.gap) } }),
-    caps: { maxRuns: n(f.maxRuns), maxRuntimeMin: n(f.maxRuntimeMin), usdPerDay: n(f.usdPerDay), failPause: n(f.failPause) },
-    expiresAt: new Date(now + n(f.expiresDays) * DAY_MS).toISOString(),
-  };
-}
-
-/** The ceilings an owner can raise a cap to, in words. */
-export const capsHint = (): string => `Most you can set: ${CAP_CEILINGS.maxRuns} runs, ${CAP_CEILINGS.maxRuntimeMin} min each, $${CAP_CEILINGS.usdPerDay} a day, pause after ${CAP_CEILINGS.failPause} failures.`;
-
 const EXTEND_DAYS = 7;
 /** Runs a row action against the API. */
-export const jobAction = (a: "pause" | "resume" | "extend" | "delete", id: string) =>
+export const jobAction = (a: "pause" | "resume" | "extend" | "run" | "delete", id: string) =>
   a === "delete" ? writeJob("DELETE", `${JOBS_PATH}/${id}`) : writeJob("POST", `${JOBS_PATH}/${id}/${a}`, a === "extend" ? { days: EXTEND_DAYS } : {});
 
 /** "Schedule: Mon-Fri 09:00" or "Loop until `bun test` passes, gap 5m". */

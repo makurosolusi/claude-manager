@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DataTable } from "../src/web/components/data.table.tsx";
 import { jobColumns } from "../src/web/components/job.row.tsx";
 import { NO_RUNS, runColumns } from "../src/web/components/job.runs.tsx";
-import { EMPTY_FORM, fmtNext, jobBody, runTook, spendText, statusOf, type JobRun, type JobView } from "../src/web/lib/jobs.client.ts";
+import { fmtNext, runTook, spendText, statusOf, type JobRun, type JobView } from "../src/web/lib/jobs.client.ts";
 import { NO_JOBS } from "../src/web/pages/jobs.page.tsx";
 
 const NOW = Date.parse("2026-12-02T10:00:00.000Z");
@@ -71,19 +71,4 @@ test("the run history shows status, duration, cost, summary and the session link
   for (const t of ["OK", "Timed out", "all green", "$0.31", "12m", 'href="#/sessions/m-1"']) expect(html).toContain(t);
   expect(runTook({ ...run({}), status: "running", endedAt: undefined })).toBe("running");
   expect(renderToStaticMarkup(createElement(DataTable<JobRun>, { label: "Runs", rows: [], columns: runColumns, rowKey: (r) => r.id, empty: NO_RUNS }))).toContain("No runs yet");
-});
-
-test("the form turns presets into the schedule the API takes", () => {
-  const body = (over: object) => jobBody({ ...EMPTY_FORM, agent: "researcher", project: "/p", brief: "b", ...over }, NOW) as { schedule?: unknown; loop?: unknown; caps: unknown; expiresAt: string };
-  expect(body({ preset: "daily", at: "09:00" }).schedule).toEqual({ at: "09:00" });
-  expect(body({ preset: "weekdays", at: "08:30" }).schedule).toEqual({ at: "08:30", days: [1, 2, 3, 4, 5] });
-  expect(body({ preset: "hours", hours: "3" }).schedule).toEqual({ every: 180 });
-  expect(body({ preset: "custom", everyMin: "45" }).schedule).toEqual({ every: 45 });
-  expect(body({ preset: "custom", everyMin: "", at: "07:00", days: [0, 6] }).schedule).toEqual({ at: "07:00", days: [0, 6] });
-  const loop = body({ type: "loop", checkCmd: " bun test ", gap: "10" });
-  expect(loop.loop).toEqual({ checkCmd: "bun test", gapMin: 10 });
-  expect(loop.schedule).toBeUndefined();
-  expect(body({ type: "loop" }).loop).toEqual({ gapMin: 5 });
-  expect(loop.caps).toEqual({ maxRuns: 20, maxRuntimeMin: 30, usdPerDay: 1, failPause: 2 });
-  expect(loop.expiresAt).toBe(new Date(NOW + 7 * 86_400_000).toISOString());
 });

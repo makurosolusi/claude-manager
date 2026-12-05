@@ -1,8 +1,8 @@
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { listRuns } from "../jobs/job.ledger.ts";
-import { createJob, DEFAULT_LIMIT, extendJob, getJob, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob } from "../jobs/job.store.ts";
+import { createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, runJobNow } from "../jobs/job.store.ts";
 import { isWaitingForOk, JOB_STATUSES, type Job, type JobRun, type JobStatus } from "../jobs/job.types.ts";
-import type { JobInput } from "../jobs/job.validate.ts";
+import type { JobInput, JobPatch } from "../jobs/job.validate.ts";
 import type { ApiModule } from "./api.routes.ts";
 import type { JobListResponse, JobRunsResponse, JobView } from "./jobs.types.ts";
 import { isObject } from "./managers.service.ts";
@@ -10,13 +10,13 @@ import { isPrivacy, privatePath } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // /api/jobs: GET list (?status=&project=&limit=&before=), GET /:id, GET /:id/runs (?limit=&before=), POST add,
-// POST /:id/{pause,resume,extend}, DELETE /:id (soft). Every dashboard write is the owner's. There is no edit and no
-// run-now yet: the store has no edit, and a run starts only from the host's tick.
+// PATCH /:id (edit, create's rules), POST /:id/{pause,resume,extend,run}, DELETE /:id (soft). Every dashboard write is the
+// owner's. "run" only makes the job due now: the host's tick starts it, with every cap, so there is no second runner.
 
 const BASE = "/api/jobs";
 const ITEM = /^\/api\/jobs\/(j\d{1,9})$/;
 const RUNS = /^\/api\/jobs\/(j\d{1,9})\/runs$/;
-const ACT = /^\/api\/jobs\/(j\d{1,9})\/(pause|resume|extend)$/;
+const ACT = /^\/api\/jobs\/(j\d{1,9})\/(pause|resume|extend|run)$/;
 const OWNER = "owner";
 const RUNS_MAX = 200;
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
@@ -28,7 +28,7 @@ const failed = (err: unknown) => err instanceof CliError ? bad(err.message, / no
 function isWritePath(method: string, p: string): boolean {
   const path = clean(p);
   if (method === "POST") return path === BASE || ACT.test(path);
-  return method === "DELETE" && ITEM.test(path);
+  return (method === "DELETE" || method === "PATCH") && ITEM.test(path);
 }
 
 /** Cost recorded by the job's runs that started today (UTC). Reads the ledger tail, which holds a job's recent runs. */
@@ -72,16 +72,26 @@ function inputOf(b: Record<string, unknown>): JobInput {
   return { type, agent, project, division, brief, schedule, loop, caps, expiresAt } as JobInput;
 }
 
+/** The edit fields the body has; a project sent back masked (privacy mode) is the job's own and stays. */
+async function patchOf(id: string, b: Record<string, unknown>): Promise<JobPatch> {
+  const all = inputOf(b) as unknown as Record<string, unknown>;
+  const patch = Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as JobPatch;
+  if (isPrivacy() && patch.project !== undefined && patch.project === privatePath((await getJob(id)).project)) delete patch.project;
+  return patch;
+}
+
 async function apply(method: string, path: string, b: Record<string, unknown>): Promise<{ job: JobView }> {
   const act = ACT.exec(path);
   if (act) {
     const id = act[1]!;
     if (act[2] === "pause") return { job: view(await pauseJob(id, OWNER)) };
     if (act[2] === "resume") return { job: view(await resumeJob(id, OWNER)) };
+    if (act[2] === "run") return { job: view(await runJobNow(id, OWNER)) };
     return { job: view(await extendJob(id, b.days as number, OWNER)) };
   }
   const id = ITEM.exec(path)?.[1];
   if (id && method === "DELETE") return { job: view(await removeJob(id, OWNER)) };
+  if (id && method === "PATCH") return { job: view(await editJob(id, await patchOf(id, b), OWNER)) };
   return { job: view(await createJob(inputOf(b), OWNER)) };
 }
 
