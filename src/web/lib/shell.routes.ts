@@ -6,15 +6,19 @@ export interface NavGroup { id: string; label: string; items: NavItem[] }
 /** One breadcrumb; a crumb without `path` is the current page. */
 export interface Crumb { label: string; path?: string }
 
-/** Sidebar and drawer destinations, grouped by what the owner does there. */
+/** Sidebar and drawer destinations, grouped by what the owner does there: start work, the team that does it, what happened. */
 export const NAV_GROUPS: NavGroup[] = [
   { id: "work", label: "Work", items: [
-    { path: "/workspace", label: "Workspace", icon: NAV_ICON.workspace },
     { path: "/", label: "Home", icon: NAV_ICON.home },
+    { path: "/workspace", label: "Workspace", icon: NAV_ICON.workspace },
+  ] },
+  { id: "team", label: "Team", items: [
     { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: "needs" },
     { path: "/agents", label: "Agents", icon: NAV_ICON.agents },
     { path: "/divisions", label: "Divisions", icon: NAV_ICON.divisions },
     { path: "/market", label: "Market", icon: NAV_ICON.market },
+  ] },
+  { id: "activity", label: "Activity", items: [
     { path: "/logs", label: "Logs", icon: NAV_ICON.logs, badge: "notices" },
     { path: "/reminders", label: "Reminders", icon: NAV_ICON.reminders, badge: "reminders" },
     { path: "/jobs", label: "Jobs", icon: NAV_ICON.jobs },
@@ -54,6 +58,10 @@ export const showRange = (path: string, params?: URLSearchParams): boolean =>
   RANGE_PATHS.includes(path) || (path === "/agents" && params?.get("tab") === "usage")
   || (path === "/logs" && !["decisions", "answers", "reminders"].includes(params?.get("source") ?? ""));
 
+/** Pages that show estimated costs; the shell's cost note appears only there. */
+export const showsCost = (path: string, params?: URLSearchParams): boolean =>
+  ["/analytics", "/projects", "/sessions", "/roles"].some((p) => under(path, p)) || (path === "/agents" && params?.get("tab") === "usage");
+
 const MANAGERS: Crumb = { label: "Managers", path: "/managers" };
 const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 
@@ -79,6 +87,9 @@ export function crumbs(path: string): Crumb[] {
   const item = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_NAV, ...OFF_NAV_PAGES].find((i) => i.path === path);
   return [{ label: item?.label ?? "Not found" }];
 }
+
+/** True when the trail says more than the page title: detail pages, not top-level lists (whose h1 already names them). */
+export const showCrumbs = (path: string): boolean => crumbs(path).length > 1;
 
 type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 type TargetLike = { tagName?: string; isContentEditable?: boolean } | null;

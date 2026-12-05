@@ -133,8 +133,8 @@ describe("Hire, update and fire previews", () => {
 });
 
 describe("Route and nav", () => {
-  test("Market sits under Work with its own nav entry and crumb", () => {
-    const work = NAV_GROUPS.find((g) => g.id === "work")!;
+  test("Market sits under Team with its own nav entry and crumb", () => {
+    const work = NAV_GROUPS.find((g) => g.id === "team")!;
     expect(work.items.some((i) => i.path === "/market" && i.label === "Market")).toBe(true);
     expect(activeNav("/market")).toBe("/market");
     expect(crumbs("/market")).toEqual([{ label: "Market" }]);

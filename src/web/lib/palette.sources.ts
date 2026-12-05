@@ -1,22 +1,43 @@
 import { useEffect, useReducer, useState } from "react";
 import type { Page, SessionRow } from "../../server/dashboard.types.ts";
+import type { DivisionsResponse } from "../../server/divisions.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
+import type { LucideIcon } from "lucide-react";
 import { getJson } from "./api.client.ts";
+import { managerPersona, personaFor } from "./bot.persona.ts";
 import { listManagers } from "./managers.client.ts";
 import { fuzzyScore } from "./palette.match.ts";
 import { NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "./shell.routes.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "./table.query.ts";
 
-export const PALETTE_GROUPS = ["Pages", "Managers", "Sessions"] as const;
+export const PALETTE_GROUPS = ["Pages", "Managers", "Agents", "Divisions", "Sessions"] as const;
 export type PaletteGroup = (typeof PALETTE_GROUPS)[number];
-export interface PaletteItem { id: string; group: PaletteGroup; label: string; hint?: string; href: string }
+export interface PaletteItem {
+  id: string;
+  group: PaletteGroup;
+  label: string;
+  hint?: string;
+  href: string;
+  /** Extra words the query also matches (role id, project, manager nickname); never shown. */
+  keywords?: string;
+  /** A bot face for the row: agent or role name, and whether it runs as a manager. */
+  face?: { name: string; manager?: boolean; icon?: string | null };
+  /** Icon for rows without a face (pages). */
+  icon?: LucideIcon;
+  /** Division colour key, tinting the division icon. */
+  color?: string | null;
+}
+/** Agents and divisions for the palette, from one /api/divisions read. */
+export type PaletteTeam = Pick<DivisionsResponse, "items" | "pool">;
 
 /** Rows shown per group; sessions are capped by the request's pageSize. */
-const GROUP_MAX: Record<PaletteGroup, number> = { Pages: 6, Managers: 5, Sessions: 8 };
+const GROUP_MAX: Record<PaletteGroup, number> = { Pages: 6, Managers: 5, Agents: 6, Divisions: 4, Sessions: 8 };
 /** Wait after the last keystroke before asking the server for sessions. */
 export const SESSION_DEBOUNCE_MS = 200;
 
-const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
+/** Last folder of a path, POSIX or Windows (`C:\\work\\shop` → shop). */
+export const baseName = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+const base = baseName;
 
 /** Pages with no sidebar row of their own; `hint` is the row they open under. */
 const HIDDEN_PAGES = [
@@ -25,25 +46,53 @@ const HIDDEN_PAGES = [
   { path: SETTINGS_NAV.path, label: SETTINGS_NAV.label }, { path: `${SETTINGS_NAV.path}/protection`, label: "Protection", hint: "Settings" },
   { path: `${SETTINGS_NAV.path}/claude-code`, label: "Claude Code", hint: "Settings" },
 ];
-const pageItems = (): PaletteItem[] =>
-  [...NAV_GROUPS.flatMap((g) => g.items.map((i) => ({ path: i.path, label: i.label, hint: g.label }))), ...HIDDEN_PAGES]
-    .map((p) => ({ id: `p:${p.path}`, group: "Pages" as const, label: p.label, hint: p.hint, href: `#${p.path}` }));
+const pageItems = (): PaletteItem[] => [
+  ...NAV_GROUPS.flatMap((g) => g.items.map((i): PaletteItem => ({ id: `p:${i.path}`, group: "Pages", label: i.label, href: `#${i.path}`, icon: i.icon, keywords: g.label }))),
+  ...HIDDEN_PAGES.map((p): PaletteItem => ({ id: `p:${p.path}`, group: "Pages", label: p.label, hint: p.hint, href: `#${p.path}` })),
+];
+/** A manager by its persona ("Max · shop-web"), or the name the owner gave it; the hint says which team and project, never a path. */
 const managerItems = (ms: ManagerRow[]): PaletteItem[] =>
-  ms.map((m) => ({ id: `m:${m.id}`, group: "Managers" as const, label: m.name ?? base(m.cwd), hint: m.cwd, href: `#/managers/${encodeURIComponent(m.id)}` }));
+  ms.map((m) => {
+    const who = managerPersona(m.agent ?? "manager");
+    const project = base(m.cwd);
+    return {
+      id: `m:${m.id}`, group: "Managers", label: m.name ?? `${who.nickname} · ${project}`, hint: `${m.division ? `${m.division} manager` : who.title} · ${project}`,
+      href: `#/managers/${encodeURIComponent(m.id)}`, keywords: [who.nickname, project, m.division, m.agent].filter(Boolean).join(" "), face: { name: m.agent ?? "manager", manager: true, icon: who.icon },
+    };
+  });
+/** Agents by nickname (Cody), found by their role id too; Claude Code's own built-ins are left out. */
+const agentItems = (team: PaletteTeam | undefined): PaletteItem[] =>
+  (team?.pool ?? []).filter((a) => a.kind !== "builtin").map((a) => {
+    const nick = personaFor(a.name, team!.pool).nickname;
+    return { id: `a:${a.name}`, group: "Agents", label: nick, hint: nick === a.name ? a.description : a.name, href: `#/agents/${encodeURIComponent(a.name)}`, keywords: a.name, face: { name: a.name } };
+  });
+/** Divisions by name, found by their manager's nickname too. */
+const divisionItems = (team: PaletteTeam | undefined): PaletteItem[] =>
+  (team?.items ?? []).map((d) => {
+    const nick = personaFor(d.manager, team!.pool).nickname;
+    return { id: `d:${d.id}`, group: "Divisions", label: d.name, hint: `${nick} · ${d.roster.length} ${d.roster.length === 1 ? "agent" : "agents"}`, href: `#/divisions/${encodeURIComponent(d.id)}`, keywords: `${nick} ${d.id}`, color: d.color ?? "slate" };
+  });
 const sessionItems = (ss: SessionRow[]): PaletteItem[] =>
   ss.map((s) => ({ id: `s:${s.id}`, group: "Sessions" as const, label: s.title ?? s.id.slice(0, 8), hint: s.project_cwd ? base(s.project_cwd) : undefined, href: `#/sessions/${encodeURIComponent(s.id)}` }));
 
+/** A keyword hit ranks just below the same hit on the label; -1 = no hit. */
+const keywordScore = (q: string, words: string | undefined): number => {
+  const s = words ? fuzzyScore(q, words) : -1;
+  return s < 0 ? -1 : Math.max(0, s - 1);
+};
 const rank = (q: string, items: PaletteItem[]) => q.replace(/\s+/g, "") === "" ? items : items
-  .map((it) => ({ it, s: fuzzyScore(q, it.label) }))
+  .map((it) => ({ it, s: Math.max(fuzzyScore(q, it.label), keywordScore(q, it.keywords)) }))
   .filter((x) => x.s >= 0)
   .sort((a, b) => b.s - a.s)
   .map((x) => x.it);
 
-/** Merges the three sources into one flat list ordered Pages, Managers, Sessions. Pages and managers are fuzzy-filtered here; sessions arrive already filtered by the server. */
-export function mergeItems(q: string, managers: ManagerRow[], sessions: SessionRow[]): PaletteItem[] {
+/** Merges the sources into one flat list in PALETTE_GROUPS order. Pages, managers, agents and divisions are fuzzy-filtered here (name or keywords); sessions arrive already filtered by the server. */
+export function mergeItems(q: string, managers: ManagerRow[], sessions: SessionRow[], team?: PaletteTeam): PaletteItem[] {
   return [
     ...rank(q, pageItems()).slice(0, GROUP_MAX.Pages),
     ...rank(q, managerItems(managers)).slice(0, GROUP_MAX.Managers),
+    ...rank(q, agentItems(team)).slice(0, GROUP_MAX.Agents),
+    ...rank(q, divisionItems(team)).slice(0, GROUP_MAX.Divisions),
     ...sessionItems(sessions).slice(0, GROUP_MAX.Sessions),
   ];
 }
@@ -70,18 +119,20 @@ export function paletteReducer(s: PaletteState, a: PaletteAction): PaletteState 
   }
 }
 
-export type FailState = Record<"managers" | "sessions", boolean>;
+export type FailState = Record<"managers" | "sessions" | "team", boolean>;
 /** Tracks a load failure per source, so a later success of one source never hides the other's failure. */
 export const failReducer = (s: FailState, a: { src: keyof FailState; failed: boolean }): FailState => ({ ...s, [a.src]: a.failed });
 
-/** Managers (once, on mount) and sessions (debounced, stale requests aborted) for the palette; `failed` is true when either request errored. */
+/** Managers, agents and divisions (once, on mount) and sessions (debounced, stale requests aborted) for the palette; `failed` is true when any request errored. */
 export function usePaletteData(query: string) {
   const [managers, setManagers] = useState<ManagerRow[]>([]);
+  const [team, setTeam] = useState<PaletteTeam>();
   const [sessions, setSessions] = useState<SessionRow[]>([]);
-  const [fail, setFail] = useReducer(failReducer, { managers: false, sessions: false });
+  const [fail, setFail] = useReducer(failReducer, { managers: false, sessions: false, team: false });
   useEffect(() => {
     let live = true;
     listManagers().then((r) => { if (live) setManagers(r.managers); }, () => { if (live) setFail({ src: "managers", failed: true }); });
+    getJson<DivisionsResponse>("/api/divisions").then((r) => { if (live) setTeam(r); }, (e) => { if (live) { console.warn("palette: agents and divisions failed to load", e); setFail({ src: "team", failed: true }); } });
     return () => { live = false; };
   }, []);
   useEffect(() => {
@@ -95,5 +146,5 @@ export function usePaletteData(query: string) {
     }, SESSION_DEBOUNCE_MS);
     return () => { clearTimeout(timer); ctl.abort(); };
   }, [query]);
-  return { managers, sessions, failed: fail.managers || fail.sessions };
+  return { managers, sessions, team, failed: fail.managers || fail.sessions || fail.team };
 }

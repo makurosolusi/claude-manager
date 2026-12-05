@@ -14,6 +14,7 @@ import type { ToolCall } from "../src/web/lib/managers.model.ts";
 import { heroOf } from "../src/web/lib/workspace.hero.ts";
 import { mentionSegments } from "../src/web/lib/workspace.mention.ts";
 import { botLabel, CLAUDE_SPEAKER, speakerOf } from "../src/web/lib/workspace.persona.ts";
+import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { planOf, planProgress } from "../src/web/lib/workspace.plan.ts";
 import { activityOf, attributionOf, botNamesOf, callsOf, fmtSpan, recapOf, repliesOf, spanOf, stepWords, summaryOf, toolTally, totalsOf, workersOf } from "../src/web/lib/workspace.turn.ts";
 
@@ -52,7 +53,7 @@ describe("persona: one helper for names and faces", () => {
     expect(hero.bots.map((b) => b.nickname)).toEqual(["Cody", "Tess"]);
     expect(botLabel("coder", pool)).toBe("Cody (coder)");
     expect(botLabel("scraper", pool)).toBe("scraper");
-    expect(speakerOf(div({ id: "web", name: "Frontend", implicit: false }))).toMatchObject({ nickname: "Max", title: "Frontend manager" });
+    expect(speakerOf(div({ id: "web", name: "Frontend", implicit: false }))).toMatchObject({ nickname: managerPersona("web").nickname, title: "Frontend manager", icon: managerPersona("web").icon });
     expect(speakerOf(undefined)).toBe(CLAUDE_SPEAKER);
   });
 });

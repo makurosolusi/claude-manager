@@ -3,6 +3,7 @@ import { Folder, Info, Shield } from "lucide-react";
 import type { AuditResponse } from "../../server/policy.types.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { NoMatchState } from "@/components/client.table.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
 import type { FacetDef } from "@/components/facet.filter.tsx";
 import { NoticeRow } from "@/components/notice.row.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -53,13 +54,16 @@ export function WhatHappened({ since, range, dataVersion, params, path, seen = f
         </div>
       )}
       {!data && !error && loading && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
-      {groups?.length === 0 && <div className="py-6 text-center text-sm text-muted-foreground">{filtered ? <NoMatchState noun="notices" onReset={reset} /> : NOTHING_YET}</div>}
+      {groups?.length === 0 && (filtered
+        ? <div className="py-6 text-center text-sm text-muted-foreground"><NoMatchState noun="notices" onReset={reset} /></div>
+        : <EmptyState size="compact" bot="manager" title="All quiet" line={NOTHING_YET} />)}
       {groups && groups.length > 0 && (
         <ul aria-label="What happened" aria-busy={stale || undefined} className={`flex flex-col divide-y transition-opacity ${stale ? "opacity-60" : ""}`}>
           {groups.map((g) => <NoticeRow key={g.row.id} group={g} />)}
         </ul>
       )}
-      {!error && <TablePagination label="What happened" noun="notices" page={state.page} pageSize={state.size} total={data?.total ?? 0} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />}
+      {/* One page needs no pager: its count already sits in the toolbar. */}
+      {!error && (data?.total ?? 0) > state.size && <TablePagination label="What happened" noun="notices" page={state.page} pageSize={state.size} total={data?.total ?? 0} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />}
     </Panel>
   );
 }

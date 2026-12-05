@@ -1,7 +1,7 @@
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { FAMILIES, type DayModelRow } from "../../server/dashboard.types.ts";
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart.tsx";
-import { fmtModel, fmtUsd, fmtUsdAxis } from "@/lib/format.ts";
+import { fmtModel, fmtUsd, fmtUsdAxis, plural } from "@/lib/format.ts";
 import { FAMILY_ICON } from "@/lib/icon.map.ts";
 import { FAMILY_COLOR, FAMILY_LABEL, modelFamily, type ModelFamily } from "@/lib/model.tier.ts";
 
@@ -101,11 +101,22 @@ function DayTooltip({ active, label, payload, models }: TipProps & { models: Day
 const BAR_GAP_PX = 2;
 const BAR_TOP_RADIUS: [number, number, number, number] = [4, 4, 0, 0];
 
-/** Stacked daily cost bars, one series per model family; no animation. */
+/** Total of one day across the drawn families. */
+const dayTotal = (p: DayPoint, series: readonly Series[]) => series.reduce((s, f) => s + Number(p[f.key] ?? 0), 0);
+
+/** What the chart shows, for screen readers: the period total and the busiest day. */
+export function chartSummary(series: readonly Series[], points: readonly DayPoint[]): string {
+  const totals = points.map((p) => ({ day: p.day, usd: dayTotal(p, series) }));
+  const total = totals.reduce((s, d) => s + d.usd, 0);
+  const peak = totals.reduce<{ day: string; usd: number } | null>((m, d) => (d.usd > (m?.usd ?? 0) ? d : m), null);
+  return `Cost per day: ${fmtUsd(total)} over ${plural(totals.length, "day")}${peak ? `, highest on ${fmtDay(peak.day)} at ${fmtUsd(peak.usd)}` : ""}.`;
+}
+
+/** Stacked daily cost bars, one series per model family; hover or tap a day for its models and total; no animation. */
 export function CostChart({ series, points, models }: { series: Series[]; points: DayPoint[]; models: DayModels }) {
   const config = Object.fromEntries(series.map((s) => [s.key, { label: FAMILY_LABEL[s.key], color: s.color }])) satisfies ChartConfig;
   return (
-    <ChartContainer config={config} className="aspect-auto h-56 w-full">
+    <ChartContainer config={config} role="img" aria-label={chartSummary(series, points)} className="aspect-auto h-56 w-full">
       <BarChart data={points} margin={{ left: 0, right: 0, top: 4 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" />
         <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={X_TICK_GAP_PX} tickFormatter={fmtDay} />

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PageTabs, tabStep } from "../src/web/components/page.header.tsx";
 import { Toast, TOASTER_ID } from "../src/web/components/toaster.tsx";
-import { managerPersona } from "../src/web/lib/bot.persona.ts";
+import { botIcon, botName, managerPersona } from "../src/web/lib/bot.persona.ts";
 import { useUrlPref } from "../src/web/lib/use.layout.pref.ts";
 
 // The repo has no DOM library (and WP1 adds no dependency): handlers are driven directly with small fakes here, and the
@@ -92,9 +92,18 @@ describe("useUrlPref.set", () => {
 });
 
 describe("managerPersona", () => {
-  test("a division or its manager agent maps to the manager persona and names which manager", () => {
-    expect(managerPersona("frontend-manager")).toEqual({ nickname: "Max", title: "frontend manager", division: "frontend" });
-    expect(managerPersona("frontend")).toEqual(managerPersona("frontend-manager"));
-    for (const id of ["manager", "main", "default"]) expect(managerPersona(id)).toEqual({ nickname: "Max", title: "Default manager", division: null });
+  test("Default keeps Max; a division manager gets its own stable nickname and face, never a preset agent's", () => {
+    for (const id of ["manager", "main", "default"]) expect(managerPersona(id)).toEqual({ nickname: "Max", title: "Default manager", division: null, icon: null });
+    const fe = managerPersona("frontend-manager");
+    expect([fe.title, fe.division]).toEqual(["frontend manager", "frontend"]);
+    expect(fe.icon).toMatch(/^bot:[a-z]+:[a-z]+$/);
+    expect(fe.nickname).not.toBe("Max");
+    expect(managerPersona("frontend")).toEqual(fe); // division id or agent id, same persona
+    expect(managerPersona("frontend-manager")).toEqual(fe); // stable across calls
+    const presets = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger"];
+    for (const d of ["frontend", "backend", "docs", "security", "rnd"]) expect(presets).not.toContain(managerPersona(d).icon!.split(":")[1]);
+    expect(botName("frontend-manager")).toBe(fe.nickname);
+    expect(botIcon("frontend-manager")).toBe(fe.icon);
+    expect([botName("manager"), botIcon("manager"), botIcon("coder")]).toEqual(["Max", null, null]);
   });
 });

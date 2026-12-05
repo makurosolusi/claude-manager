@@ -54,6 +54,7 @@ const MONEY: Op[] = [
     body: ({ routing, planGuard, ...budget }) => ({ ...(routing === undefined ? {} : { routing }), ...(planGuard === undefined ? {} : { planGuard }), ...(Object.keys(budget).length ? { budget } : {}) }) },
   { id: "budget.add", method: "POST", path: "/api/budget/override", summary: "Raise today's limit by $5 (until midnight)", destructive: true, before: () => "/api/budget", body: () => ({ confirm: true }) },
   { id: "usage.overview", method: "GET", path: "/api/overview", summary: "The Overview page: totals, previous window, by day, model and role", fields: RANGE },
+  { id: "usage.teams", method: "GET", path: "/api/usage/teams", summary: "Spend per team (division) with each team's top agents", fields: RANGE },
   { id: "usage.meta", method: "GET", path: "/api/meta", summary: "Tiers and roles of this install" },
 ];
 

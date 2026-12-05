@@ -58,7 +58,7 @@ test("the view renders one section per manager with cards and an Open link", () 
 });
 
 test("empty view says nothing is waiting", () => {
-  expect(renderToStaticMarkup(createElement(NeedsView, { groups: [], cwds: {}, deviceNames: {} }))).toContain("Nothing is waiting for you.");
+  expect(renderToStaticMarkup(createElement(NeedsView, { groups: [], cwds: {}, deviceNames: {} }))).toContain("Nothing is waiting for you");
 });
 
 test("history lists answered items newest first", () => {

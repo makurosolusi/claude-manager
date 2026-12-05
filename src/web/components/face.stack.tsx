@@ -2,7 +2,7 @@ import type { PoolAgent } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { andList, botName, type Presence } from "@/lib/bot.persona.ts";
+import { andList, botIcon, botName, type Presence } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 
 /** One face in a stack. */
@@ -46,7 +46,7 @@ export function FaceStack({ bots, label, max = 4, size = 24, live, className }: 
       <span className="relative flex items-center">
         {shown.map((b, i) => (
           <span key={`${b.name}-${i}`} className={cn("inline-flex rounded-full ring-2 ring-background", i > 0 && "-ml-2")} title={names[i]}>
-            <AgentAvatar role={b.name} icon={b.icon} manager={b.manager} size={size} decorative />
+            <AgentAvatar role={b.name} icon={b.icon ?? botIcon(b.name)} manager={b.manager} size={size} decorative />
           </span>
         ))}
       </span>

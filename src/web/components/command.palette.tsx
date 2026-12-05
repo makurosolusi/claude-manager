@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, type Dispatch, type KeyboardEvent } from "react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { cn } from "@/lib/cn.ts";
-import { UI_ICON } from "@/lib/icon.map.ts";
-import { groupItems, mergeItems, usePaletteData, type PaletteAction, type PaletteState } from "@/lib/palette.sources.ts";
+import { colorOf } from "@/lib/divisions.view.ts";
+import { NAV_ICON, UI_ICON } from "@/lib/icon.map.ts";
+import { groupItems, mergeItems, usePaletteData, type PaletteAction, type PaletteItem, type PaletteState } from "@/lib/palette.sources.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -20,10 +21,23 @@ export function SearchButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** The row's lead: a bot face, a tinted division tile, or the page/session icon. */
+function Lead({ item }: { item: PaletteItem }) {
+  if (item.face) return <AgentAvatar role={item.face.name} manager={item.face.manager} icon={item.face.icon} size={24} decorative />;
+  const Icon = item.group === "Divisions" ? NAV_ICON.divisions : item.group === "Sessions" ? NAV_ICON.sessions : item.icon ?? UI_ICON.search;
+  return (
+    <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", item.group === "Divisions" ? colorOf(item) : "text-muted-foreground")}>
+      <Icon className="size-4" />
+    </span>
+  );
+}
+
+const Kbd = ({ children }: { children: string }) => <kbd className="rounded-sm border bg-muted px-1 font-mono text-[11px]">{children}</kbd>;
+
 function Body({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<PaletteAction> }) {
   const id = useId();
-  const { managers, sessions, failed } = usePaletteData(state.query);
-  const items = useMemo(() => mergeItems(state.query, managers, sessions), [state.query, managers, sessions]);
+  const { managers, sessions, team, failed } = usePaletteData(state.query);
+  const items = useMemo(() => mergeItems(state.query, managers, sessions, team), [state.query, managers, sessions, team]);
   const active = Math.min(state.active, items.length - 1);
   const listRef = useRef<HTMLDivElement>(null);
   const optId = (i: number) => `${id}-opt-${i}`;
@@ -38,7 +52,7 @@ function Body({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<Pal
       <input
         autoFocus
         role="combobox"
-        aria-label="Search pages, managers and sessions"
+        aria-label="Search pages, bots, divisions and sessions"
         aria-autocomplete="list"
         aria-expanded={items.length > 0}
         aria-controls={`${id}-list`}
@@ -46,7 +60,7 @@ function Body({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<Pal
         value={state.query}
         onChange={(e) => dispatch({ type: "query", query: e.target.value })}
         onKeyDown={onKey}
-        placeholder="Search pages, managers and sessions"
+        placeholder="Search pages, bots (try “Cody”), divisions, sessions"
         className="h-12 shrink-0 border-b bg-transparent px-4 text-sm outline-hidden placeholder:text-muted-foreground"
       />
       <div ref={listRef} className="overflow-y-auto p-1">
@@ -63,23 +77,28 @@ function Body({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<Pal
                   onClick={() => go(index)}
                   className={cn("flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-sm hover:bg-surface-hover", index === active && "bg-surface-hover")}
                 >
-                  <span className="flex min-w-0 items-center gap-2">{item.group === "Managers" && <AgentAvatar role="manager" size={20} decorative />}<span className="truncate">{item.label}</span></span>
-                  {item.hint && <span className="truncate font-mono text-xs text-muted-foreground">{item.hint}</span>}
+                  <span className="flex min-w-0 items-center gap-2.5"><Lead item={item} /><span className="truncate">{item.label}</span></span>
+                  {item.hint && <span className="min-w-0 truncate text-xs text-muted-foreground">{item.hint}</span>}
                 </div>
               ))}
             </div>
           ))}
         </div>
         <p role="status" className={items.length ? "sr-only" : "px-3 py-6 text-center text-sm text-muted-foreground"}>
-          {items.length ? `${items.length} ${items.length === 1 ? "result" : "results"}` : "No matches. Try a page, project or session name."}
+          {items.length ? `${items.length} ${items.length === 1 ? "result" : "results"}` : "No matches. Try a page, a bot's name, a division or a session."}
           {failed && " Some results could not load."}
         </p>
+      </div>
+      <div aria-hidden className="flex shrink-0 items-center gap-4 border-t px-4 py-2 text-[11px] text-muted-foreground max-sm:hidden">
+        <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> move</span>
+        <span className="flex items-center gap-1"><Kbd>↵</Kbd> open</span>
+        <span className="flex items-center gap-1"><Kbd>esc</Kbd> close</span>
       </div>
     </div>
   );
 }
 
-/** ⌘K / Ctrl+K command palette on a native `<dialog>`: pages, managers and sessions in one fuzzy list. The body mounts only while open, so data loads on open. */
+/** ⌘K / Ctrl+K command palette on a native `<dialog>`: pages, managers, agents (by nickname), divisions and sessions in one fuzzy list. The body mounts only while open, so data loads on open. */
 export function CommandPalette({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<PaletteAction> }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {

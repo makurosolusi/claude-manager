@@ -6,6 +6,7 @@ import type { DivisionView } from "../src/server/divisions.types.ts";
 import { Composer } from "../src/web/components/manager.chat.composer.tsx";
 import { DivisionSwitch, divisionOf } from "../src/web/components/manager.session.division.tsx";
 import { LiveWorkers } from "../src/web/components/manager.session.worker.list.tsx";
+import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { busyByRole, TeamPanel } from "../src/web/components/manager.team.tsx";
 
 // test-only fixtures
@@ -27,7 +28,7 @@ describe("division switch", () => {
     expect(h).not.toContain("<select");
     expect(h).toContain('aria-label="Division: Frontend. Change division"');
     expect(h).toMatch(/role="menuitemradio" aria-checked="true"[^>]*>.*Frontend/);
-    expect(h).toContain("Max leads");
+    expect(h).toContain(`${managerPersona("frontend").nickname} leads`); // a division is led by its own manager persona
   });
   test("read-only shows the chip only; the id comes from the agent", () => {
     const h = renderToStaticMarkup(<DivisionSwitch manager={rec()} teams={TEAMS} readOnly />);
@@ -43,7 +44,7 @@ describe("team tab", () => {
   });
   test("the manager by persona on top; no path as its name", () => {
     const h = renderToStaticMarkup(<TeamPanel manager={rec()} workers={[]} workerViews={[worker()]} tools={{}} readOnly />);
-    expect(h).toContain(">Max<");
+    expect(h).toContain(`>${managerPersona("frontend").nickname}<`);
     expect(h).toContain("Manager · shop-web"); // the division list is not loaded in a static render
     expect(h).toContain("Cody");
   });

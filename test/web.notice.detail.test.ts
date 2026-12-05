@@ -5,6 +5,7 @@ import type { Approval } from "../src/host/approvals.ts";
 import type { AuditRow, PolicyResponse } from "../src/server/policy.types.ts";
 import type { RequestView } from "../src/server/policy.requests.api.ts";
 import { NoticeRow } from "../src/web/components/notice.row.tsx";
+import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { answerRows, approvalAnswer, changeText, policyAnswer, PROTECTION_HREF } from "../src/web/lib/answer.detail.ts";
 import { actionSentence, chatHref, detailsText, groupNotices, LOG_DETAIL_NOTE, NOT_RECORDED, outcomeOf, ruleOf, UNKNOWN_AGENT, whoOf } from "../src/web/lib/notice.detail.ts";
 
@@ -46,7 +47,7 @@ describe("What happened rows", () => {
     expect(whoOf(row())).toEqual({ name: "Rex", face: "releaser" });
     expect(whoOf(row({ role: "unknown", detail: { agent: "general-purpose" } }))).toEqual({ name: "general-purpose", face: "general-purpose", role: "not in your agents" });
     expect(whoOf(row({ role: "unknown", detail: null })).name).toBe(UNKNOWN_AGENT);
-    expect(whoOf(row({ role: "manager", rule: "manager-change:managers.start", detail: { agent: "frontend-manager" } }))).toEqual({ name: "Max (frontend manager)", face: "manager" });
+    expect(whoOf(row({ role: "manager", rule: "manager-change:managers.start", detail: { agent: "frontend-manager" } }))).toEqual({ name: `${managerPersona("frontend").nickname} (frontend manager)`, face: "frontend-manager" });
     expect(whoOf(row({ role: "manager", rule: "manager-change:managers.start", detail: null })).name).toBe("A manager");
   });
 

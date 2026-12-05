@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { NoticeBar } from "@/components/notice.bar.tsx";
+import { Toast } from "@/components/toaster.tsx";
 import { cn } from "@/lib/cn.ts";
 
 /** How long a "Saved" / "Uploaded" / "Undone" toast stays. */
@@ -27,12 +27,8 @@ export function Skeleton({ label, rows = 6, className }: { label: string; rows?:
   );
 }
 
-/** One short confirmation floating at the bottom of the panel; it closes itself. */
+/** One short confirmation in the shared toast stack; it closes itself. */
 export function PanelToast({ text, onClose }: { text: ReactNode; onClose: () => void }) {
   if (!text) return null;
-  return (
-    <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex justify-center [&>div]:pointer-events-auto [&>div]:bg-card [&>div]:shadow-lg">
-      <NoticeBar tone="success" onClose={onClose} autoDismissMs={TOAST_MS}>{text}</NoticeBar>
-    </div>
-  );
+  return <Toast tone="success" onClose={onClose} autoDismissMs={TOAST_MS}>{text}</Toast>;
 }

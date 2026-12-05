@@ -12,6 +12,7 @@ import { PastRow } from "../src/web/components/workspace.recents.tsx";
 import { STARTERS } from "../src/web/lib/workspace.model.ts";
 import { askDirectly, heroOf, pendingReason, isTeamAgent, placeholderFor, sendLabelFor, startersFor, STARTERS_MAX, startOfDay, teamCards, teamSpend } from "../src/web/lib/workspace.hero.ts";
 import { BUSY_CHATS_MAX, busyAgents } from "../src/web/lib/workspace.hero.use.ts";
+import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { duplicateStamps } from "../src/web/lib/workspace.recents.ts";
 
 // test-only fixtures
@@ -171,7 +172,7 @@ describe("components", () => {
     expect(html.match(/type="radio"/g)).toHaveLength(3);
     expect(html).toContain('checked="" value="division:frontend"');
     expect(html).toContain("Plain Claude");
-    expect(html).toContain("Max + 3 bots");
+    expect(html).toContain(`${managerPersona("frontend").nickname} + 3 bots`); // a division manager goes by its own persona
   });
   test("starters show who takes part", () => {
     const html = renderToStaticMarkup(createElement(TeamStarters, { starters: startersFor(hero, "p"), onPick: () => {} }));

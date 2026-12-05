@@ -155,7 +155,7 @@ A manager can use the same commands for you. Each change it makes is recorded. S
 
 ## Dashboard
 
-`claude-manager dashboard` serves a local web app. The sidebar has these groups: Work (Workspace, Home, Managers, Agents, Divisions, Market, Logs, Reminders, Jobs, Memory), Analytics (Usage, Projects, Sessions) and System (Machine), with Settings (every setting in one place, ⌘,) pinned at the foot. A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).
+`claude-manager dashboard` serves a local web app. The sidebar has these groups: Work (Home, Workspace), Team (Managers, Agents, Divisions, Market), Activity (Logs, Reminders, Jobs, Memory), Analytics (Usage, Projects, Sessions) and System (Machine), with Settings (every setting in one place, ⌘,) pinned at the foot. A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).
 
 ### Workspace
 

@@ -39,7 +39,7 @@ export function ManagerProfile({ team, teams, tick }: Props) {
     <div className="flex flex-col gap-4">
       <a href={hashHref("/agents")} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11"><ChevronLeft aria-hidden className="size-4" />Agents</a>
       <section aria-labelledby="mp-name" className="flex flex-wrap items-center gap-4 rounded-xl border bg-card p-4 sm:p-6">
-        <AgentAvatar role={f.role} manager size={96} decorative className="max-sm:size-16" />
+        <AgentAvatar role={f.role} icon={f.icon} manager size={96} decorative className="max-sm:size-16" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 id="mp-name" className="text-2xl font-semibold tracking-[-0.01em]">{f.nickname}</h1>
           <p className="text-sm text-muted-foreground">{f.line}{persona.title !== "Custom agent" ? ` · ${persona.title}` : ""}</p>

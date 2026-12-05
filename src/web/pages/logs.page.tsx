@@ -13,7 +13,7 @@ import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 
 export const LOGS_PATH = "/logs";
 const SOURCES = [
-  ["notices", "What happened", "What your agents did; for your information, nothing here waits for you."],
+  ["notices", "What happened", "What your agents did, in plain sentences, newest first."],
   ["decisions", "Manager decisions", "What managers decided on their own, and why."],
   ["answers", "Your answers", "Approvals and requests you answered."],
   ["reminders", "Reminders", "Every change to reminders."],

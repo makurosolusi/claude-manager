@@ -5,16 +5,19 @@ import { Drawer } from "@/components/shell.drawer.tsx";
 import { Sidebar } from "@/components/shell.sidebar.tsx";
 import { Topbar } from "@/components/shell.topbar.tsx";
 import { bindNote } from "@/lib/app.bind.ts";
+import { useApi } from "@/lib/api.client.ts";
+import { setDivisionOrder } from "@/lib/division.persona.ts";
+import type { DivisionsResponse } from "../server/divisions.types.ts";
 import { useHashRoute } from "@/lib/hash.route.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
 import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
-import { shellShortcut } from "@/lib/shell.routes.ts";
+import { shellShortcut, showsCost } from "@/lib/shell.routes.ts";
 import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
 
-/** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, range, status), page switch, footer. The page scrolls on the window. */
+/** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, presence, range, status), page switch, footer (the cost note only on cost pages). The page scrolls on the window. */
 export function App() {
   const route = useHashRoute();
   const { path, params } = route;
@@ -28,6 +31,9 @@ export function App() {
   const [palette, dispatchPalette] = useReducer(paletteReducer, PALETTE_INIT);
   const closeMenu = useCallback(() => setMenu(false), []);
   const shownMeta = withPollError(meta, error);
+  // Division managers' nicknames and faces depend on which divisions exist; set the order before any page renders a manager.
+  const divisions = useApi<DivisionsResponse>("/api/divisions", {}, dataVersion).data?.items;
+  if (divisions) setDivisionOrder(divisions.filter((d) => !d.implicit).map((d) => d.id));
   // The Workspace is an app of its own: icon-only sidebar, no top bar or footer, and it owns the whole height.
   const full = path === "/workspace";
   const canToggle = sidebar.canToggle && !full;
@@ -53,7 +59,7 @@ export function App() {
         </main>
         {!full && <footer className="mt-auto border-t">
           <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">
-            <span>Costs · {COST_NOTE}</span>
+            {showsCost(path, params) ? <span>Costs · {COST_NOTE}</span> : <span />}
             <span>{bindNote(location.hostname, location.port)}</span>
           </div>
         </footer>}

@@ -68,7 +68,7 @@ export function DivisionSwitch({ manager: m, teams, readOnly }: Props) {
                 <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center rounded-md border", colorOf(d))}><Icon className="size-3.5" /></span>
                 <span className="flex min-w-0 flex-1 flex-col leading-tight">
                   <span className="truncate">{nameOf(d)}</span>
-                  <span className="truncate text-xs text-muted-foreground">{botName(d.manager)} leads · {d.roster.length} on the team</span>
+                  <span className="truncate text-xs text-muted-foreground">{d.implicit ? botName(d.manager) : botName(d.agent)} leads · {d.roster.length} on the team</span>
                 </span>
                 {id === value && <Check aria-hidden className="size-4 shrink-0" />}
               </button>

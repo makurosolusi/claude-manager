@@ -1,5 +1,6 @@
 import { ChevronRight, Scale } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { botIcon } from "@/lib/bot.persona.ts";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { DetailList } from "@/components/detail.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -22,7 +23,7 @@ export function NoticeRow({ group }: { group: NoticeGroup }) {
       <details className="group/row">
         <summary className={`flex cursor-pointer list-none flex-wrap items-start gap-x-3 gap-y-1 rounded-sm py-2.5 text-sm [&::-webkit-details-marker]:hidden ${FOCUS}`}>
           <ChevronRight aria-hidden className="mt-1.5 size-3.5 shrink-0 text-muted-foreground transition-transform group-open/row:rotate-90" />
-          <AgentAvatar role={who.face} size={28} decorative />
+          <AgentAvatar role={who.face} icon={botIcon(who.face)} manager={who.face === "manager"} size={28} decorative />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex flex-wrap items-baseline gap-x-1.5">
               <span className="font-medium">{who.name}</span>
