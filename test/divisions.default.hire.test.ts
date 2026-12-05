@@ -104,19 +104,20 @@ describe("market hire and pack removal", () => {
   const fake = fakeMarket();
   const deps = () => ({ fetchFn: fake.fetchFn, now: () => new Date("2026-08-01T12:00:00Z") });
 
-  test("market hire onto Default; firing the pack clears it from defaultRoster", async () => {
+  test("market hire onto Default; a pack removal keeps an agent the owner put on Default and fires the rest", async () => {
     await addMarketEntry(pinned());
-    const plan = await planHire(pinned(), "acme/test-writer", {}, deps());
-    const { build } = marketHireBuild(plan, undefined, ["default"]);
-    await applyConfig(build);
+    const hire = async (id: string, divisions?: string[]) => applyConfig(marketHireBuild(await planHire(pinned(), id, {}, deps()), undefined, divisions).build);
+    await hire("acme/test-writer", ["default"]);
+    await hire("acme/code-reviewer");
     expect((await rosters()).default).toContain("test-writer");
-    const pack = { ref: `${new URL(MARKET_URL).host}/acme/web`, version: "1.0.0", hiredAt: "2026-08-01T12:00:00Z", hired: ["test-writer"] };
+    expect((await rosters()).default).not.toContain("code-reviewer");
+    const pack = { ref: `${new URL(MARKET_URL).host}/acme/web`, version: "1.0.0", hiredAt: "2026-08-01T12:00:00Z", hired: ["test-writer", "code-reviewer"] };
     await applyConfig((c) => addDivision(c, { id: "web", pack }).config);
     const { build: remove, done } = packRemoveBuild("web", true);
     await applyConfig(remove);
-    expect(done.fired).toEqual(["test-writer"]);
-    expect((await rosters()).default).not.toContain("test-writer");
-    expect((await rosters()).default).toContain("coder");
+    expect(done).toEqual({ fired: ["code-reviewer"], kept: [{ name: "test-writer", why: 'still on the "default" division' }] });
+    expect((await loadConfig()).customRoles["code-reviewer"]).toBeUndefined();
+    expect((await rosters()).default).toContain("test-writer");
   });
 
   test("an unknown division on market hire writes nothing", async () => {
