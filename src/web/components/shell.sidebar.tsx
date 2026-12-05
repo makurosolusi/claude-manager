@@ -11,6 +11,7 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
+import { workspaceNavHref } from "@/lib/workspace.restore.ts";
 import { activeNav, NAV_GROUPS, SETTINGS_NAV, type NavItem } from "@/lib/shell.routes.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -19,7 +20,7 @@ function NavLink({ item, active, range, rail, tall, tick = 0 }: { item: NavItem;
   const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";
   const link = (
     <a
-      href={hashHref(item.path, { range: rangeParam(range) })}
+      href={item.path === "/workspace" ? (active ? location.hash : workspaceNavHref({ range: rangeParam(range) })) : hashHref(item.path, { range: rangeParam(range) })}
       aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex w-full items-center gap-2.5 text-[13px]", tall ? "min-h-11" : "h-9", rail ? "justify-center" : "px-3", FOCUS,
