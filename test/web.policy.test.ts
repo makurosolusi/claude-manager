@@ -82,16 +82,18 @@ describe("cells set by hand", () => {
 describe("What happened", () => {
   const n = (role: string, decision: string, cap: string | null, rule: string) => noticeText({ role, decision, cap, rule });
   test("every kind of row is a plain sentence", () => {
-    expect(n("coder", "notice", "push", "notice:push")).toBe("coder pushed or published");
+    expect(n("coder", "notice", "push", "notice:push")).toBe("Cody pushed or published");
     expect(n("main", "notice", "delete", "notice:delete")).toBe("Your session deleted a folder");
     expect(n("unknown", "notice", "secrets", "notice:secrets")).toBe("An agent used a secret file");
-    expect(n("manager", "allow", null, "manager-change:config.dashboardHost")).toBe("A manager changed config.dashboardHost");
-    expect(n("manager", "error", null, "manager-change:agents.delete")).toBe("A manager could not change agents.delete");
+    expect(n("manager", "allow", null, "manager-change:config.dashboardHost")).toBe("Max changed the setting dashboardHost");
+    expect(n("manager", "error", null, "manager-change:agents.delete")).toBe("Max could not delete an agent");
+    expect(n("manager", "allow", null, "manager-change:managers.start")).toBe("Max started a manager");
+    expect(n("manager", "allow", null, "manager-change:brain.merge")).toBe("Max made a change (brain)");
     expect(n("main", "notice", null, "notice:two-writers")).toContain("opened twice");
-    expect(n("coder", "ask", "push", "protect:push")).toBe("coder asked you to push");
-    expect(n("coder", "deny", "push", "to-manager:protect:push")).toBe("coder was sent to its manager to push");
-    expect(n("coder", "deny", "web", "role:coder.web")).toBe("coder was not allowed to use the web");
-    expect(n("coder", "allow", "push", "order-worker:push")).toBe("coder was allowed to push by your order");
+    expect(n("coder", "ask", "push", "protect:push")).toBe("Cody asked you to push");
+    expect(n("coder", "deny", "push", "to-manager:protect:push")).toBe("Cody was sent to its manager to push");
+    expect(n("coder", "deny", "web", "role:coder.web")).toBe("Cody was not allowed to use the web");
+    expect(n("coder", "allow", "push", "order-worker:push")).toBe("Cody was allowed to push by your order");
     expect(n("unknown", "deny", null, "worker:drain")).toBe("An agent was stopped, as you asked");
   });
   test("a first look counts the last day; looking moves the mark forward, never back", () => {

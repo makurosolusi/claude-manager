@@ -1,6 +1,7 @@
 import type { Capability, Decision, PolicyMatrix, Protect } from "../../policy/policy.types.ts";
 import { CAPABILITIES } from "../../policy/policy.presets.ts";
 import type { AuditRow, PolicyRow } from "../../server/policy.types.ts";
+import { botName } from "./bot.persona.ts";
 
 /** UI words for the stored decisions; `deny` shows as "Block". */
 export const DECISION_LABEL: Record<Decision, string> = { allow: "Allow", ask: "Ask", deny: "Block", default: "Default" };
@@ -39,13 +40,42 @@ export function withCell(overrides: PolicyMatrix, row: string, cap: Capability, 
 /** "main" and "unknown" as the owner knows them. */
 export const agentLabel = (row: string): string => (row === "main" ? "Your session" : row === "unknown" ? "Any other agent" : row);
 
+/** [done, tried] per change a manager makes through claude-manager (`manager-change:<op id>`). Ops not listed read "made a change (<area>)". */
+const CHANGE_TEXT: Readonly<Record<string, [done: string, base: string]>> = {
+  "managers.start": ["started a manager", "start a manager"], "managers.stop": ["stopped a manager", "stop a manager"],
+  "managers.resume": ["resumed a manager", "resume a manager"], "managers.continue": ["continued a session as a manager", "continue a session as a manager"],
+  "managers.message": ["sent a manager a message", "send a manager a message"], "managers.interrupt": ["interrupted a manager", "interrupt a manager"],
+  "managers.rename": ["renamed a manager", "rename a manager"], "managers.forget": ["removed a manager from the list", "remove a manager from the list"],
+  "managers.dismiss": ["dismissed a manager's card", "dismiss a manager's card"], "managers.division": ["moved a manager to another division", "move a manager to another division"],
+  "managers.mode": ["changed a manager's mode", "change a manager's mode"], "managers.model": ["changed a manager's model", "change a manager's model"],
+  "managers.default": ["changed the default manager", "change the default manager"], "managers.self-work": ["changed whether a manager works by itself", "change whether a manager works by itself"],
+  "managers.checkpoint": ["saved a manager checkpoint", "save a manager checkpoint"], "managers.host-start": ["started the host", "start the host"],
+  "agents.create": ["created an agent", "create an agent"], "agents.edit": ["edited an agent", "edit an agent"], "agents.delete": ["deleted an agent", "delete an agent"],
+  "agents.enable": ["turned an agent on", "turn an agent on"], "agents.disable": ["turned an agent off", "turn an agent off"],
+  "budget.set": ["changed the daily budget", "change the daily budget"], "budget.add": ["added to today's budget", "add to today's budget"],
+  "tiers.set": ["changed which model a tier uses", "change which model a tier uses"],
+  "policy.delegation": ["changed what managers may allow", "change what managers may allow"], "policy.revoke-all": ["took back every grant", "take back every grant"],
+  "workers.stop-all": ["stopped every worker", "stop every worker"], "machine.kill": ["stopped a process", "stop a process"], "machine.trash": ["moved files to the trash", "move files to the trash"],
+  "service.install": ["installed the background service", "install the background service"], "service.restart": ["restarted the background service", "restart the background service"],
+};
+
+/** A manager's change in plain words: "started a manager", "changed the setting dashboardHost", or "made a change (brain)". */
+export function changeWords(op: string, failed = false): string {
+  const known = CHANGE_TEXT[op];
+  if (known) return failed ? `could not ${known[1]}` : known[0];
+  const setting = /^config\.(.+)$/.exec(op)?.[1];
+  if (setting) return failed ? `could not change the setting ${setting}` : `changed the setting ${setting}`;
+  const area = op.split(".")[0] || op;
+  return failed ? `could not make a change (${area})` : `made a change (${area})`;
+}
+
+/** Who did it in a sentence: the persona nickname ("Cody"), "Your session" for main, "An agent" when unknown. */
+const whoName = (role: string): string => (role === "unknown" ? "An agent" : role === "main" ? agentLabel(role) : botName(role));
+
 /** What one recorded row says, as a sentence without its time. */
 export function noticeText(r: Pick<AuditRow, "role" | "cap" | "decision" | "rule">): string {
-  const who = r.role === "unknown" ? "An agent" : agentLabel(r.role);
-  if (r.rule.startsWith("manager-change:")) {
-    const what = r.rule.slice("manager-change:".length);
-    return r.decision === "error" ? `A manager could not change ${what}` : `A manager changed ${what}`;
-  }
+  const who = whoName(r.role);
+  if (r.rule.startsWith("manager-change:")) return `${who} ${changeWords(r.rule.slice("manager-change:".length), r.decision === "error")}`;
   if (r.rule === "notice:two-writers") return "A session was opened twice; both write the same conversation";
   if (r.rule === "worker:drain") return `${who} was stopped, as you asked`;
   const cap = r.cap && Object.hasOwn(CAP_VERB, r.cap) ? (r.cap as Capability) : null;
