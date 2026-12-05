@@ -49,3 +49,11 @@ export function projectColumns(totalCost: number, now: number): Column<ProjectRo
     ...usageColumns<ProjectRow>((r) => r, totalCost, now),
   ];
 }
+
+/** Phones: the name column sticks to the left while the table scrolls sideways (classes are literal so Tailwind sees them). */
+const STICKY_NAME = "max-sm:sticky max-sm:left-0 max-sm:z-[5] max-sm:min-w-40 max-sm:bg-[var(--table-bg,var(--background))]";
+
+/** List-view columns for phones: every column stays (the table scrolls horizontally) and the name column is sticky. */
+export function scrollingColumns<T>(columns: Column<T>[]): Column<T>[] {
+  return columns.map((c) => (c.primary ? { ...c, width: cn(c.width, STICKY_NAME) } : { ...c, hideBelow: undefined }));
+}

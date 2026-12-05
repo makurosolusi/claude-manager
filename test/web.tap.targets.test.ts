@@ -15,9 +15,9 @@ const targets = (el: ReactElement, tag = "button|a") => renderToStaticMarkup(el)
 const TALL = /(?:^|[\s"])(?:max-sm:)?(?:min-h-11|size-11)\b/;
 
 test("every button and link named by QA is 44 px high on phones", () => {
-  const mode = { view: "tree", temp: false, hidden: false } as never;
+  const mode = { view: "tree", temp: false, hidden: false, open: null } as never;
   const all: [number, string[]][] = [
-    [6, targets(createElement(ProjectsModeBar, { mode, onMode: noop, tempCount: 1, hiddenCount: 1, onExpandAll: noop, onCollapseAll: noop }))],
+    [7, targets(createElement(ProjectsModeBar, { mode, onMode: noop, sort: "last", onSort: noop, tempCount: 1, hiddenCount: 1, onExpandAll: noop, onCollapseAll: noop }))],
     [3, targets(createElement(ViewSwitch, { value: "role", onChange: noop }))],
     [1, targets(createElement(ExpandAllButton, { allOpen: false, onClick: noop }))],
     [1, targets(createElement(EditProtection))],

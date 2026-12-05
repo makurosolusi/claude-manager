@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { DEFAULT_TIER_MODELS } from "../config/config.store.ts";
 import * as repo from "../db/dashboard.repository.ts";
-import { costByDayModel, totals, usageBy, type StatsFilter } from "../db/stats.repository.ts";
+import { costByDayModel, prevFilter, totals, usageBy, type StatsFilter } from "../db/stats.repository.ts";
 import { contextWindow } from "./context.window.ts";
 import { filter, HTTP, HttpError, pageQuery } from "./dashboard.params.ts";
 import type { ApiError, DashboardMeta, LiveSession, Overview } from "./dashboard.types.ts";
@@ -35,13 +35,6 @@ const NO_META: MetaProvider = () => ({ synced_at: null, changed_at: null, error:
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const fail = (status: number, error: string) => json({ error } satisfies ApiError, status);
-
-/** Window `since..until` of equal length right before `f.since`; null for all-time (since = epoch 0). */
-function prevFilter(f: StatsFilter, now: number): StatsFilter | null {
-  const since = Date.parse(f.since);
-  if (since <= 0) return null;
-  return { ...f, since: new Date(since - (now - since)).toISOString(), until: f.since };
-}
 
 /** Overview for the filter window, with the previous window's totals for deltas. */
 export function overview(db: Database, f: StatsFilter, now = Date.now()): Overview {

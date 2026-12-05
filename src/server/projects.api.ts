@@ -3,6 +3,8 @@ import { CliError } from "../cli.error.ts";
 import { applyConfig, assertEtag, configEtag } from "../config/config.apply.ts";
 import { configPath, loadConfig, loadConfigSync } from "../config/config.store.ts";
 import { type HiddenMode, projectsPage } from "../db/dashboard.repository.ts";
+import { firstRequestTs, projectAgents, projectSparks } from "../db/projects.insight.repository.ts";
+import { prevFilter, totals } from "../db/stats.repository.ts";
 import { readText } from "../install/install.target.ts";
 import { hiddenBuild, type HiddenListResponse, invalidHidden, MAX_HIDDEN_PROJECTS } from "../projects/projects.hidden.ts";
 import { filter, pageQuery } from "./dashboard.params.ts";
@@ -34,10 +36,19 @@ function configuredHidden(): string[] {
 }
 
 /** GET /api/projects: usage rows with a `hidden` flag, filtered by `?hidden=exclude|only|include` (default exclude). */
-export function projectsResponse(db: Database, url: URL): ProjectsResponse {
+export function projectsResponse(db: Database, url: URL, now = Date.now()): ProjectsResponse {
   const mode = enumParam(url, "hidden", HIDDEN_MODES, "exclude");
-  const { hidden_count, ...page } = projectsPage(db, filter(url), pageQuery(url), configuredHidden(), mode);
-  return { ...withProjectPaths(page), hidden_count };
+  const f = filter(url);
+  const { hidden_count, ...page } = projectsPage(db, f, pageQuery(url), configuredHidden(), mode);
+  // All time has no natural start: the sparkline begins at the oldest request instead of 1970.
+  const sparkSince = Date.parse(f.since) > 0 ? f.since : firstRequestTs(db, f) ?? new Date(now).toISOString();
+  const keys = page.items.map((r) => r.project);
+  const sparks = projectSparks(db, f, keys, sparkSince, new Date(now).toISOString());
+  const agents = projectAgents(db, f, keys);
+  const items = page.items.map((r) => ({ ...r, spark: sparks.get(r.project) ?? [], agents: agents.get(r.project) ?? [] }));
+  const prev = prevFilter(f, now);
+  const period = { cost_usd: totals(db, f).cost_usd, prev_cost_usd: prev && totals(db, prev).cost_usd };
+  return { ...withProjectPaths({ ...page, items }), hidden_count, spark_since: sparkSince, period };
 }
 
 /** GET /api/projects/hidden: fresh list and etag; works in read-only mode. */

@@ -1,36 +1,42 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Inbox } from "lucide-react";
 import type { PageProps } from "@/lib/page.props.ts";
 import type { ProjectRow, ProjectsResponse } from "../../server/dashboard.types.ts";
 import { PermissionError, ReadOnlyBadge } from "@/components/agent.readonly.tsx";
+import type { RowMenuItem } from "@/components/claude.row.menu.tsx";
 import { ClientTable, NoMatchState } from "@/components/client.table.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { ProjectCell } from "@/components/project.cells.tsx";
+import { ProjectDetailSheet } from "@/components/project.detail.tsx";
 import { projectFacets, projectGrouping } from "@/components/project.groups.tsx";
+import { ProjectGrid } from "@/components/project.grid.tsx";
 import { listSelectColumns } from "@/components/project.select.columns.tsx";
 import { useHiddenFlow } from "@/components/project.select.flow.tsx";
 import { useSelection } from "@/components/project.select.state.tsx";
 import { BulkBar, SelectBox } from "@/components/project.select.tsx";
+import { ProjectsSummaryStrip } from "@/components/project.summary.tsx";
 import { useExpansion } from "@/components/project.tree.state.tsx";
 import { ProjectsModeBar } from "@/components/project.tree.toolbar.tsx";
 import { ProjectTreeView } from "@/components/project.tree.view.tsx";
-import { PROJECT_HIDEABLE, projectColumns } from "@/components/projects.columns.tsx";
+import { PROJECT_HIDEABLE, projectColumns, scrollingColumns } from "@/components/projects.columns.tsx";
 import { TableToolbar } from "@/components/table.toolbar.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { fmtInt } from "@/lib/format.ts";
-import { hashHref, withParams } from "@/lib/hash.route.ts";
+import { withParams } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
+import { useProjectExtras } from "@/lib/projects.extras.ts";
 import { hiddenVia, viaLabel } from "@/lib/projects.hidden.ts";
-import { groupFromUrl, groupToUrl, orderBuckets, orderGroups, parseProjectsMode, PROJECTS_FETCH_LIMIT, PROJECTS_PATH, PROJECTS_SPEC, projectsModeParams, projectTableOptions, type ProjectsMode } from "@/lib/projects.table.ts";
+import { cacheHealth, groupFromUrl, groupToUrl, orderBuckets, orderGroups, parseProjectsMode, PROJECTS_FETCH_LIMIT, PROJECTS_PATH, PROJECTS_SPEC, projectsModeParams, projectTableOptions, type ProjectsMode } from "@/lib/projects.table.ts";
 import { buildTree, checkState, homeOf, selectionPaths } from "@/lib/projects.tree.ts";
+import { foldWorktrees, projectLinks, projectsSummary, type ProjectCardModel } from "@/lib/projects.view.ts";
 import { DEFAULT_RANGE, RANGE_LABEL } from "@/lib/range.ts";
 import { NO_GROUP } from "@/lib/table.query.ts";
 import { runClientTable } from "@/lib/table.client.ts";
 import { useTableView } from "@/lib/use.table.view.ts";
 
-/** Projects as a directory tree (default) or a grouped list; search, facets, sort, hide / unhide run over one fetch. */
+/** Projects as cards (default), a dense list or the folder tree; summary strip, search, facets, sort and a deep-linked side panel over one fetch. */
 export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   const [retry, setRetry] = useState(0);
   const [writes, setWrites] = useState(0);
@@ -38,6 +44,7 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   const view = useTableView({ id: "projects", path: PROJECTS_PATH, params, spec: PROJECTS_SPEC, hideable: PROJECT_HIDEABLE });
   const query = { since, range, page: 1, pageSize: PROJECTS_FETCH_LIMIT, hidden: mode.hidden ? "only" : undefined };
   const { data, error, loading, stale } = useApi<ProjectsResponse>("/api/projects", query, dataVersion + retry + writes);
+  const extras = useProjectExtras(dataVersion + retry);
   const now = useNow(NOW_TICK_MS);
   const write = useWriteStatus();
   const selection = useSelection();
@@ -47,7 +54,8 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   // The Hidden view lists everything hidden, temp dirs included; elsewhere temp waits behind its toggle (or an explicit Kind = Temp).
   const showTemp = mode.temp || mode.hidden || (state.filters.kind ?? []).includes("temp");
   const tempCount = useMemo(() => items?.filter((r) => r.kind === "temp").length ?? 0, [items]);
-  const rows = useMemo(() => items && (showTemp ? items : items.filter((r) => r.kind !== "temp")), [items, showTemp]);
+  const real = useMemo(() => items?.filter((r) => r.kind !== "temp"), [items]);
+  const rows = showTemp ? items : real;
   const home = useMemo(() => homeOf(items ?? []), [items]);
   const paths = useMemo(() => items?.map((r) => r.project) ?? [], [items]);
   const flow = useHiddenFlow({ projects: paths, home, tick: dataVersion + retry, onWritten: () => { setWrites((n) => n + 1); selection.clear(); } });
@@ -63,11 +71,14 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   const opts = useMemo(() => projectTableOptions(now), [now]);
   const result = useMemo(() => {
     const r = rows ? runClientTable(rows, state, opts) : undefined;
-    if (!r || mode.view === "tree" || group === "none") return r;
+    if (!r || mode.view !== "list" || group === "none") return r;
     return { ...r, filtered: group === "kind" ? orderGroups(r.filtered, (p) => p.kind) : orderBuckets(r.filtered) }; // groups run by total cost
   }, [rows, opts, group, mode.view, JSON.stringify(state)]);
   const totalCost = useMemo(() => items?.reduce((a, r) => a + r.cost_usd, 0) ?? 0, [items]);
   const fullTree = useMemo(() => buildTree(items ?? [], { key: "cost", dir: "desc" }, true), [items]);
+  const cards = useMemo(() => result && foldWorktrees(result.filtered), [result]);
+  const summary = useMemo(() => (real && data ? projectsSummary(real, data.period, now) : undefined), [real, data, now]);
+  const poorCache = useMemo(() => real?.filter((r) => r.requests > 0 && cacheHealth(r) === "poor").length ?? 0, [real]);
   const shown = useMemo(() => {
     const on = new Set(result?.filtered.map((r) => r.project));
     return new Set([...selection.selected].filter((p) => on.has(p)));
@@ -80,20 +91,42 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
     flow.ask("add", s.paths, s.folders, sel);
   };
   const viaOf = (r: ProjectRow) => { const v = hiddenVia(r.project, flow.entries); return v ? viaLabel(v, home) : null; };
-  const hrefOf = (r: ProjectRow) => hashHref("/sessions", { project: r.project, range: range === DEFAULT_RANGE ? undefined : range });
-  const onMode = (m: Partial<ProjectsMode>) => { location.hash = withParams({ path: PROJECTS_PATH, params }, projectsModeParams(m)); };
+  const route = { path: PROJECTS_PATH, params };
+  const openHref = useCallback((project: string) => withParams({ path: PROJECTS_PATH, params }, projectsModeParams({ open: project })), [params]);
+  const onMode = (m: Partial<ProjectsMode>) => { location.hash = withParams(route, projectsModeParams(m)); };
+  const toggleFilter = (id: string, value: string) => {
+    const on = (state.filters[id] ?? []).includes(value);
+    view.go({ filters: { ...state.filters, [id]: on ? [] : [value] } });
+  };
+  const rangeParam = range === DEFAULT_RANGE ? undefined : range;
+  const menuOf = (c: ProjectCardModel): RowMenuItem[] => {
+    const r = c.row;
+    const links = projectLinks(r.project, extras.managers.get(r.project), rangeParam, extras.memory.get(r.project)?.key);
+    const go = (href: string) => () => { location.hash = href.slice(1); };
+    return [
+      { id: "workspace", label: "Open in Workspace", onSelect: go(links.workspace) },
+      { id: "chat", label: extras.managers.has(r.project) ? "Open manager chat" : "Chat with a manager", onSelect: go(links.chat) },
+      { id: "sessions", label: "Sessions", onSelect: go(links.sessions) },
+      { id: "memory", label: "Memory", onSelect: go(links.memory) },
+      { id: "copy", label: "Copy path", onSelect: () => void navigator.clipboard?.writeText(r.project).catch((e: unknown) => console.warn(`projects: could not copy the path of ${r.name}`, e)) },
+      ...(selectable ? [{ id: "hide", label: mode.hidden ? "Unhide" : "Hide", destructive: !mode.hidden, onSelect: () => apply(new Set([r.project, ...c.worktrees.map((w) => w.project)])) }] : []),
+    ];
+  };
 
   const facets = projectFacets(view, result?.counts);
   const total = data?.total ?? 0;
-  const summary = error ? undefined : `${fmtInt(result?.filtered.length ?? 0)} of ${fmtInt(total)} ${mode.hidden ? "hidden " : ""}projects${total > PROJECTS_FETCH_LIMIT ? ` · Top ${PROJECTS_FETCH_LIMIT} projects by cost` : ""}`;
+  const count = error ? undefined : `${fmtInt(result?.filtered.length ?? 0)} of ${fmtInt(total)} ${mode.hidden ? "hidden " : ""}projects${total > PROJECTS_FETCH_LIMIT ? ` · Top ${PROJECTS_FETCH_LIMIT} projects by cost` : ""}`;
   const filtering = state.q !== "" || Object.values(state.filters).some((v) => v.length);
-  const noData = <span className="inline-flex flex-col items-center gap-2"><Inbox aria-hidden className="size-5" />{mode.hidden ? "No hidden projects in this range. Try a longer range." : "No projects in this range. Try a longer range."}</span>;
+  const noData = <span className="inline-flex flex-col items-center gap-2"><Inbox aria-hidden className="size-5" />{mode.hidden ? "No hidden projects in this range. Try a longer range." : "No projects in this range. Try a longer range, or start a chat in Workspace."}</span>;
+  const empty = filtering ? <NoMatchState noun="projects" onReset={view.reset} /> : noData;
   const status = write.status === "read-only" ? <ReadOnlyBadge /> : write.status === "error" ? <PermissionError onRetry={write.retry} />
     : write.status === "write" && flow.loadError ? <span role="alert" className="text-xs text-muted-foreground">Couldn't load the hidden list, so Hide is off.</span> : undefined;
   const loadError = error && new Error(`Couldn't load projects. ${error.message}`);
+  const toolbar = <TableToolbar search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: "Search name or path…  ( / )", label: "Search projects" }} facets={facets} view={mode.view === "tree" ? view.viewProps : undefined} onReset={view.reset} summary={count} />;
+  const openRow = mode.open ? items?.find((r) => r.project === mode.open) ?? null : null;
 
   const columns = useMemo(() => {
-    const base = projectColumns(totalCost, now).map((c) => (c.id === "project" ? { ...c, cell: (r: ProjectRow) => <ProjectCell r={r} hideKind={group === "kind"} via={mode.hidden ? viaOf(r) : null} /> } : c));
+    const base = scrollingColumns(projectColumns(totalCost, now)).map((c) => (c.id === "project" ? { ...c, cell: (r: ProjectRow) => <ProjectCell r={r} hideKind={group === "kind"} via={mode.hidden ? viaOf(r) : null} /> } : c));
     if (!selectable) return base;
     const page = result?.page ?? [];
     const pick = page.map((r) => ({ node: { paths: [r.project] } }));
@@ -104,26 +137,42 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Projects" icon={NAV_ICON.projects} description={RANGE_LABEL[range]} />
+      <PageHeader title="Projects" icon={NAV_ICON.projects} description={`What you work on and what's happening there · ${RANGE_LABEL[range]}`} />
       {flow.notice}
-      <ProjectsModeBar mode={mode} onMode={onMode} tempCount={tempCount} hiddenCount={data?.hidden_count} status={status}
+      {!mode.hidden && (
+        <ProjectsSummaryStrip summary={error ? undefined : summary} period={RANGE_LABEL[range].replace(/^Last /, "").toLowerCase()} poorCache={poorCache}
+          liveOn={(state.filters.status ?? []).join() === "live"} costOn={state.sort === "cost"} poorOn={(state.filters.cache ?? []).join() === "poor"}
+          onLive={() => toggleFilter("status", "live")} onCost={() => view.go({ sort: "cost", dir: "desc" })} onTop={(p) => { location.hash = openHref(p).slice(1); }} onPoor={() => toggleFilter("cache", "poor")} />
+      )}
+      <ProjectsModeBar mode={mode} onMode={onMode} sort={state.sort} onSort={(sort, dir) => view.go({ sort, dir })} tempCount={tempCount} hiddenCount={data?.hidden_count} status={status}
         onExpandAll={mode.view === "tree" ? exp.expandAll : undefined} onCollapseAll={mode.view === "tree" ? exp.collapseAll : undefined} />
-      {selectable && <BulkBar count={shown.size} unhide={mode.hidden} onApply={() => apply(shown)} onClear={selection.clear} />}
-      {mode.view === "tree" ? (
+      {selectable && mode.view !== "grid" && <BulkBar count={shown.size} unhide={mode.hidden} onApply={() => apply(shown)} onClear={selection.clear} />}
+      {mode.view === "grid" && (
         <div className="flex flex-col gap-3">
-          <TableToolbar search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: "Search name or path…", label: "Search projects" }} facets={facets} view={view.viewProps} onReset={view.reset} summary={summary} />
+          {toolbar}
+          <ProjectGrid cards={error ? undefined : cards} now={now} totalCost={totalCost} managers={extras.managers} hrefOf={openHref} menuOf={menuOf}
+            stale={stale} error={loadError} onRetry={() => setRetry((n) => n + 1)} empty={empty} />
+        </div>
+      )}
+      {mode.view === "tree" && (
+        <div className="flex flex-col gap-3">
+          {toolbar}
           <ProjectTreeView
             rows={error ? undefined : result?.filtered} q={state.q} sort={{ key: state.sort, dir: state.dir }} onSort={(s) => view.go({ sort: s.key, dir: s.dir })}
             expansion={exp.expansion} onToggle={exp.toggle} selection={selection} selectable={selectable} hiddenMode={mode.hidden}
-            viaOf={viaOf} onAction={(n) => apply(new Set(n.paths))} hrefOf={hrefOf} now={now} totalCost={totalCost} hiddenCols={view.hidden} density={view.density}
-            stale={stale} error={loadError} onRetry={() => setRetry((n) => n + 1)} empty={filtering ? <NoMatchState noun="projects" onReset={view.reset} /> : noData}
+            viaOf={viaOf} onAction={(n) => apply(new Set(n.paths))} hrefOf={(r) => openHref(r.project)} now={now} totalCost={totalCost} hiddenCols={view.hidden} density={view.density}
+            stale={stale} error={loadError} onRetry={() => setRetry((n) => n + 1)} empty={empty}
           />
         </div>
-      ) : (
+      )}
+      {mode.view === "list" && (
         <ClientTable label="Projects" noun="projects" empty={noData} view={tableView} columns={columns} facets={facets} searchPlaceholder="Search name or path…"
-          grouping={projectGrouping(group)} result={result} summary={summary} rowKey={(r) => r.project} rowHref={hrefOf}
+          grouping={projectGrouping(group)} result={result} summary={count} rowKey={(r) => r.project} rowHref={(r) => openHref(r.project)}
           loading={loading} stale={stale} error={loadError} onRetry={() => setRetry((n) => n + 1)} />
       )}
+      <ProjectDetailSheet row={openRow} missing={!!mode.open && !!items && !openRow} since={since} range={rangeParam} now={now}
+        managers={openRow ? extras.managers.get(openRow.project) ?? [] : []} memory={openRow ? extras.memory.get(openRow.project) : undefined} tick={dataVersion + retry}
+        onHide={selectable && openRow && !mode.hidden ? () => apply(new Set([openRow.project])) : undefined} onClose={() => onMode({ open: null })} />
       {flow.dialog}
     </div>
   );

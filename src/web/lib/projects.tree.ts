@@ -81,6 +81,7 @@ function trie(rows: readonly ProjectRow[], home: string | null): TreeNode[] {
 
 const SORT_KEY: Record<string, (a: Agg) => number | string> = {
   cost: (a) => a.cost_usd, sessions: (a) => a.sessions, requests: (a) => a.requests, tokens: tokensOf, last: (a) => a.last_ts ?? "",
+  name: () => "", // every node ties, so the label tie-break orders them A-Z
 };
 
 /** Sorts siblings at every level by the sort column (default cost), ties by label. */
@@ -115,7 +116,7 @@ export function buildTree(rows: readonly ProjectRow[], sort: TreeSort, temp: boo
   return [...main, ...buckets.filter((b): b is TreeNode => b !== null)];
 }
 
-/** Expansion: a base (default = top two levels open, buckets closed; or all / none) plus the ids the user flipped from it. */
+/** Expansion: a base (default = top level open, projects open to DEFAULT_OPEN_LEVELS, plain folders and buckets closed; or all / none) plus the ids the user flipped from it. */
 export interface Expansion { base: "default" | "all" | "none"; flips: string[] }
 export const DEFAULT_EXPANSION: Expansion = { base: "default", flips: [] };
 /** Levels open by default (0 and 1, so level-2 rows show). */
@@ -123,7 +124,8 @@ export const DEFAULT_OPEN_LEVELS = 2;
 
 /** Whether `node` at `level` is open under `e`. */
 export function isOpen(e: Expansion, node: TreeNode, level: number): boolean {
-  const base = e.base === "all" ? true : e.base === "none" ? false : !node.bucket && level < DEFAULT_OPEN_LEVELS;
+  // Plain folders below the top start closed so they read as folders, not as rows that dominate the list.
+  const base = e.base === "all" ? true : e.base === "none" ? false : !node.bucket && (level === 0 || (node.row !== null && level < DEFAULT_OPEN_LEVELS));
   return base !== e.flips.includes(node.id);
 }
 

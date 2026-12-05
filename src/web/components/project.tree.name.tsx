@@ -49,7 +49,7 @@ export function TreeName({ r, q, href, via, onToggle }: Props) {
         {node.row && href ? (
           <a href={href} tabIndex={-1} title={node.row.path_display} className="min-w-0 truncate hover:underline max-sm:-my-3 max-sm:py-3">{name}</a>
         ) : (
-          <span title={node.display} className={cn("min-w-0 truncate", !node.row && "font-medium")}>{name}</span>
+          <span title={node.display} className={cn("min-w-0 truncate", !node.row && (node.bucket ? "font-medium" : "font-mono text-xs text-muted-foreground"))}>{name}</span>
         )}
         {kids && <span className="shrink-0 text-xs text-muted-foreground tabular-nums" title={`${fmtInt(node.agg.count)} projects`}>{fmtInt(node.agg.count)}</span>}
         {node.row && node.row.kind !== "project" && <span className="shrink-0 max-sm:hidden"><KindBadge kind={node.row.kind} repo={node.row.repo} /></span>}
