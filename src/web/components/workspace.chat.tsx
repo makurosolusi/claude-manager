@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { pendingLabel, retryNote } from "@/lib/claude.retry.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { BlockedRow, messageAnchor } from "@/components/approval.parts.tsx";
@@ -167,13 +168,13 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         </li>
       ))}
       {running && streaming.length === 0 && <li><p className="text-sm text-muted-foreground">Working…</p></li>}
-      {chat.retry && <li><SystemRow text={`Something went wrong on Claude's side. Trying again (${chat.retry.attempt} of ${chat.retry.max}).`} /></li>}
+      {chat.retry && <li><SystemRow text={retryNote(chat.retry)} /></li>}
       {after && <li className="flex flex-col gap-2">{after}</li>}
       {shownPending.map((p) => (
         <li key={p.key}>
           <UserBubble><MentionText text={p.text} known={crew.known} /></UserBubble>
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
-            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : "Sending…"}
+            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running)}
           </p>
         </li>
       ))}
