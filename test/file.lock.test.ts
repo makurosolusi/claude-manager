@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { withFileLock } from "../src/storage/file.lock.ts";
-import { tryCreate } from "../src/storage/file.lock.owner.ts";
+import { deletePending, tryCreate } from "../src/storage/file.lock.owner.ts";
 import { useTempHome } from "./test.home.ts";
 import { sleepArgv } from "./test.platform.ts";
 
@@ -158,4 +158,12 @@ describe("tryCreate", () => {
     expect(await tryCreate(lockPath(), { ...theirs, pid: process.pid })).toBe(false);
     expect(JSON.parse(readFileSync(lockPath(), "utf8"))).toEqual(theirs);
   });
+});
+
+test("only a Windows EPERM, bare or wrapped by the lock helpers, reads as a delete in progress", () => {
+  const eperm = Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+  const wrapped = new Error("open lock x: operation not permitted", { cause: eperm });
+  expect([deletePending(eperm, "win32"), deletePending(wrapped, "win32")]).toEqual([true, true]);
+  expect([deletePending(eperm, "darwin"), deletePending(wrapped, "linux")]).toEqual([false, false]); // a Unix EPERM is a real error
+  expect(deletePending(Object.assign(new Error("busy"), { code: "EBUSY" }), "win32")).toBe(false);
 });
