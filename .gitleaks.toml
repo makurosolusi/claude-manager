@@ -1,0 +1,8 @@
+# gitleaks config for the CI secret scan (.github/workflows/ci.yml): the default rules, minus the redaction tests'
+# fixtures, which are fake keys on purpose.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "fake secrets that test the redaction itself"
+paths = ['''^test/secret\.redact\.test\.ts$''']

@@ -46,8 +46,6 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" "$url"
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           mkdir "$RUNNER_TEMP/gl" && tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gl" gitleaks
-          # A manual run has no pushed range: scan what this branch adds over main, not the whole history.
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then RANGE_BASE=$(git merge-base origin/main "$RANGE_HEAD"); fi
           if [ -z "$RANGE_BASE" ] || [ "$RANGE_BASE" = 0000000000000000000000000000000000000000 ]; then
             range="$RANGE_HEAD"
           else
