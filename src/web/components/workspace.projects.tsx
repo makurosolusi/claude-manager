@@ -58,7 +58,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
   const onStatus = useCallback((m: ManagerRecord) => setPatch((p) => ({ ...p, [m.id]: m })), []);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { setMounted(true); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
-  useEffect(() => setPatch({}), [managers]); // a fresh list replaces the socket's patches
+  useEffect(() => setPatch((p) => (Object.keys(p).length ? {} : p)), [managers]); // a fresh list replaces the socket's patches (same object when none: no render loop)
   const live = managers.map((m) => (patch[m.id] ? { ...m, ...patch[m.id] } : m));
 
   const model = buildSidebar({ roots, doc, managers: live, titleOf, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now });
