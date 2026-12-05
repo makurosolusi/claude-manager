@@ -73,16 +73,17 @@ describe("no quick-send box", () => {
 
   test("a card's Open goes to that manager's chat in Workspace; a terminal manager keeps its own page", () => {
     expect(openHref(rec("app"))).toBe("#/workspace?root=%2Fw%2Fapp&chat=app");
-    expect(view()).toContain('href="#/workspace?root=%2Fw%2Fapp&amp;chat=app" aria-label="Open app"');
+    expect(view()).toContain('href="#/workspace?root=%2Fw%2Fapp&amp;chat=app" aria-label="Open Max (app)"');
     expect(openHref(rec("app", { mode: "terminal" }))).toBe("#/managers/app");
   });
 });
 
 describe("states", () => {
   test("no managers, or the first run: a note that points at New chat, and no host failure", () => {
-    expect(view({ live: liveOf([]) })).toContain("No managers yet. Start a chat with New chat");
+    expect(view({ live: liveOf([]) })).toContain("No managers yet");
+    expect(view({ live: liveOf([]) })).toMatch(/<a href="#\/workspace"[^>]*>New chat<\/a>/);
     const first = view({ live: liveOf([], { data: undefined, error: down() }), firstRun: true });
-    expect(first).toContain("No managers yet.");
+    expect(first).toContain("No managers yet");
     expect(first).not.toContain("Start host");
   });
 
@@ -100,12 +101,12 @@ describe("states", () => {
       expect(html).not.toContain("<button");
       expect(html).not.toContain("New chat");
     }
-    expect(view({ canWrite: false })).toContain('aria-label="Open app"');
+    expect(view({ canWrite: false })).toContain('aria-label="Open Max (app)"');
   });
 
   test("an inbox that did not load never says nothing needs you", () => {
-    expect(view()).toContain("Nothing needs you.");
-    expect(view({ inboxKnown: false })).not.toContain("Nothing needs you.");
+    expect(view()).toContain("Nothing needs you");
+    expect(view({ inboxKnown: false })).not.toContain("Nothing needs you");
   });
 });
 
@@ -116,21 +117,22 @@ describe("manager cards and feed", () => {
       detail: { app: { workers: [worker(), worker({ taskId: "s", type: "reviewer", stalled: true, idleMin: 7 }), worker({ taskId: "d", type: "writer", status: "completed" })] } },
       budget: { perManager: { app: { level: "ok", spentTodayUsd: 1.5 } } },
     });
-    for (const s of ["Using Read", "Plan is ready", "coder", "running", "stalled, idle 7 min", "est. $1.50", 'aria-label="Stop app"', 'data-avatar="coder"']) expect(html).toContain(s);
+    for (const s of ["Using Read", "Plan is ready", "coder", "running", "stalled, idle 7 min", "est. $1.50", 'aria-label="Stop Max (app)"', 'data-avatar="coder"']) expect(html).toContain(s);
     expect(html).not.toContain(">writer<");
   });
 
   test("an unknown cost is a dash; a suspended manager offers Resume; what it was doing is not shown once idle", () => {
     const html = view({ live: liveOf([rec("app", { status: "suspended" })], { activity: { app: { doing: "Using Read", last: null } } }) });
-    expect(html).toContain("— today");
-    expect(html).toContain('aria-label="Resume app"');
+    expect(html).not.toContain("today"); // no estimate shown until it is known
+    expect(html).toContain('aria-label="Resume Max (app)"');
     expect(html).not.toContain("Using Read");
   });
 
   test("five notices and See all", () => {
-    const items = Array.from({ length: 7 }, (_, i) => ({ id: i, ts: "2026-11-28T10:00:00.000Z", role: "coder", cap: "push", decision: "notice", rule: "x" }) as unknown as AuditRow);
+    const roles = ["coder", "tester", "writer", "reviewer", "architect", "debugger", "researcher"];
+    const items = roles.map((role, i) => ({ id: i, ts: "2026-11-28T10:00:00.000Z", role, cap: "push", decision: "notice", rule: "x" }) as unknown as AuditRow);
     const html = view({ feed: { data: { items }, error: undefined } });
-    expect(html.match(/<li class="flex items-start justify-between/g)).toHaveLength(5);
+    expect(html.match(/<li class="flex items-center gap-3 py-2/g)).toHaveLength(5);
     expect(html).toContain('href="#/logs"');
   });
 
