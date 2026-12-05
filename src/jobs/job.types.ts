@@ -33,6 +33,10 @@ export interface Job {
   createdBy: JobActor;
   /** Set at the owner's first resume; a manager's job waits for the owner's OK only until then. */
   approvedAt?: string;
+  /** A manager changed the job: it waits for the owner's OK again, even after runs (cleared by the owner's resume). */
+  needsOk?: true;
+  /** Set by Run now: the due time the host's boot rebase keeps (no catch-up does not apply); cleared when a run starts. */
+  runNowAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -52,6 +56,6 @@ export interface JobRun {
 
 export interface JobPage { items: Job[]; next?: number }
 
-/** A manager-created job still paused for the owner's first OK. */
+/** A manager-made job, or a manager-edited one, paused for the owner's OK. */
 export const isWaitingForOk = (j: Job): boolean =>
-  j.status === "paused" && j.pauseReason === "owner" && j.createdBy.startsWith("manager:") && j.runs === 0 && !j.approvedAt;
+  j.status === "paused" && j.pauseReason === "owner" && (j.needsOk === true || (j.createdBy.startsWith("manager:") && j.runs === 0 && !j.approvedAt));

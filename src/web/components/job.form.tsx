@@ -1,131 +1,155 @@
-import { useState, type FormEvent, type ReactNode } from "react";
-import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { ReminderModal } from "@/components/reminder.modal.tsx";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { CircleAlert } from "lucide-react";
+import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { LimitsSection } from "@/components/job.form.limits.tsx";
+import { agentOptions, projectOptions, WhatSection } from "@/components/job.form.what.tsx";
+import { WhenSection } from "@/components/job.form.when.tsx";
+import { Sheet } from "@/components/job.sheet.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { ApiWriteError } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
-import { capsHint, DEFAULT_CAPS, EMPTY_FORM, jobBody, PRESET_LABEL, WEEKDAY_SHORT, type JobForm, type SchedulePreset } from "@/lib/jobs.client.ts";
-import { BRIEF_MAX, MIN_EVERY_MIN } from "../../jobs/job.limits.ts";
+import { blockedReason, clearDraft, closeRelay, editBody, EMPTY_FORM, formOf, isDirty, jobBody, LIMITS, loadDraft, saveDraft, serverField, validateForm, type CloseRelay, type FieldErrors, type FieldKey, type JobForm } from "@/lib/job.form.model.ts";
+import { browserTimeZone } from "@/lib/job.schedule.ts";
+import { jobAction, JOBS_PATH, writeJob, type JobView } from "@/lib/jobs.client.ts";
+import { useNow } from "@/lib/now.ts";
 import type { AgentsResponse } from "../../server/agents.types.ts";
 import type { ClaudeProject } from "../../server/claude.types.ts";
+import type { DivisionsResponse } from "../../server/divisions.types.ts";
 
-const FIELD = "min-h-11 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9 sm:text-sm dark:bg-input/30";
-const LABEL = "flex flex-col gap-1.5 text-sm font-medium";
-const TAP = "flex min-h-11 items-center gap-2 text-sm sm:min-h-0";
-const PRESETS = Object.keys(PRESET_LABEL) as SchedulePreset[];
+const WHEN_KEYS: readonly (keyof JobForm)[] = ["preset", "at", "hours", "days", "cron", "type"];
+/** The form field a key's edit touches (schedule parts all count as "when"). */
+const touchedKey = (k: keyof JobForm): FieldKey => (WHEN_KEYS.includes(k) ? "when" : (k as FieldKey));
+/** The element to focus for a field with a problem. */
+const focusId = (k: FieldKey, f: JobForm): string =>
+  k === "when" ? (f.preset === "custom" ? "job-cron" : f.preset === "hourly" ? "job-hours" : "job-at") : k === "checkCmd" ? "job-check" : `job-${k}`;
+const LIMIT_KEYS = new Set<FieldKey>(LIMITS.map((l) => l.key));
 
-const Num = ({ label, value, onChange, hint }: { label: string; value: string; onChange: (v: string) => void; hint: ReactNode }) => (
-  <label className={LABEL}>{label}
-    <input type="number" inputMode="decimal" min={0} step="any" value={value} onChange={(e) => onChange(e.target.value)} className={FIELD} />
-    <span className="text-xs font-normal text-muted-foreground">{hint}</span>
-  </label>
-);
+/** The form start: `initial` (from an agent page or an example) over the defaults, else this tab's draft. */
+export const startForm = (initial?: Partial<JobForm>): JobForm => (initial ? { ...EMPTY_FORM, ...initial } : loadDraft() ?? EMPTY_FORM);
 
-function Form({ onSubmit, onClose }: { onSubmit: (body: Record<string, unknown>) => Promise<void>; onClose: () => void }) {
-  const [f, setF] = useState<JobForm>(EMPTY_FORM);
+/** How a sheet ended: the job, what happened, and a warning when "run now" did not take after the create. */
+export interface JobDone { job: JobView; how: "created" | "started" | "edited"; warning?: string }
+interface FormProps { initial?: Partial<JobForm>; editing?: JobView; usedProjects: readonly string[]; onDone: (d: JobDone) => void; onClose: () => void; relay: CloseRelay }
+
+function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormProps) {
+  // Fixed for this opening: a refetched job (the detail page polls) must not move the baseline under the owner's edits.
+  const [start] = useState(() => (editing ? formOf(editing) : { ...EMPTY_FORM, ...initial }));
+  const [f, setF] = useState<JobForm>(() => (editing ? start : startForm(initial)));
+  const [touched, setTouched] = useState<ReadonlySet<FieldKey>>(new Set());
+  const [submitted, setSubmitted] = useState(false);
+  const [server, setServer] = useState<FieldErrors>({});
+  const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const agents = (useApi<AgentsResponse>("/api/agents").data?.items ?? []).filter((a) => a.status === "enabled");
-  const projects = useApi<ClaudeProject[]>("/api/claude/projects").data ?? [];
-  const set = <K extends keyof JobForm>(k: K, v: JobForm[K]) => setF((x) => ({ ...x, [k]: v }));
+  const [limitsOpen, setLimitsOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const now = useNow();
+  const tz = useMemo(browserTimeZone, []);
 
+  const agentsApi = useApi<AgentsResponse>("/api/agents");
+  const divisions = useApi<DivisionsResponse>("/api/divisions").data?.items ?? [];
+  const projectsApi = useApi<ClaudeProject[]>("/api/claude/projects");
+  const agents = useMemo(() => agentOptions((agentsApi.data?.items ?? []).filter((a) => a.status === "enabled"),
+    (n) => divisions.filter((d) => !d.implicit && d.roster.includes(n)).map((d) => d.name), agentsApi.data?.tiers), [agentsApi.data, divisions]);
+  const projects = useMemo(() => {
+    const list = projectOptions(projectsApi.data ?? [], usedProjects);
+    // An edited job's folder may have left the recent list: keep it choosable.
+    return editing && !list.some((o) => o.value === editing.project)
+      ? [{ value: editing.project, label: editing.project.split("/").filter(Boolean).at(-1) ?? editing.project, hint: editing.project, search: editing.project, group: "Recent" }, ...list] : list;
+  }, [projectsApi.data, usedProjects, editing]);
+
+  const all = validateForm(f);
+  const errors: FieldErrors = { ...Object.fromEntries(Object.entries(all).filter(([k]) => submitted || touched.has(k as FieldKey))), ...server };
+  const dirty = isDirty(f, start);
+  useEffect(() => { if (dirty && !editing) saveDraft(f); }, [f, dirty, editing]);
+  // The sheet's X, Esc and backdrop come here while this form is open: close at once when clean, else confirm.
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(() => relay.attach(() => (dirtyRef.current ? setAsking(true) : onClose())), [relay, onClose]);
+
+  const set = <K extends keyof JobForm>(k: K, v: JobForm[K]) => {
+    setF((x) => ({ ...x, [k]: v }));
+    const t = touchedKey(k);
+    setTouched((s) => new Set(s).add(t));
+    setServer(({ [t]: _gone, ...rest }) => rest);
+  };
+  const showFirst = (e: FieldErrors) => {
+    const k = Object.keys(e)[0] as FieldKey | undefined;
+    if (!k) return;
+    if (LIMIT_KEYS.has(k)) setLimitsOpen(true);
+    requestAnimationFrame(() => document.getElementById(focusId(k, f))?.focus());
+  };
+
+  const save = async (): Promise<JobDone> => {
+    if (editing) return { job: (await writeJob("PATCH", `${JOBS_PATH}/${editing.id}`, editBody(f, start, editing, tz))).job, how: "edited" };
+    const { job } = await writeJob("POST", JOBS_PATH, jobBody(f, tz));
+    clearDraft();
+    if (!runNow.current) return { job, how: "created" };
+    try {
+      return { job: (await jobAction("run", job.id)).job, how: "started" };
+    } catch (err) {
+      return { job, how: "created", warning: couldnt(`start job ${job.id} now`, err instanceof ApiWriteError ? err.serverMessage : String(err)) };
+    }
+  };
+  const runNow = useRef(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    const submitter = (e.nativeEvent as SubmitEvent).submitter;
+    runNow.current = submitter?.dataset.run === "now";
+    setSubmitted(true);
+    if (Object.keys(all).length) return showFirst(all);
     setBusy(true);
-    setError(null);
+    setFailure(null);
     try {
-      await onSubmit(jobBody(f));
-      onClose();
+      onDone(await save());
     } catch (err) {
-      setError(couldnt("add the job", err instanceof Error ? err.message : String(err)));
+      const msg = err instanceof ApiWriteError ? err.serverMessage : err instanceof Error ? err.message : String(err);
+      const field = err instanceof ApiWriteError && err.status === 400 ? serverField(msg) : null;
+      if (field) { setServer({ [field]: msg.replace(/^./, (c) => c.toUpperCase()) }); showFirst({ [field]: msg }); }
+      else setFailure(couldnt(editing ? `save job ${editing.id}` : "create the job", msg));
     } finally {
       setBusy(false);
     }
   };
-  const days = (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Weekdays">
-      {WEEKDAY_SHORT.map((d, i) => (
-        <label key={d} className="flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border px-2 text-sm sm:min-h-9 sm:min-w-0">
-          <input type="checkbox" checked={f.days.includes(i)} onChange={(e) => set("days", e.target.checked ? [...f.days, i].sort() : f.days.filter((x) => x !== i))} className="size-4 accent-primary" />{d}
-        </label>
-      ))}
-    </div>
-  );
+  const onKey = (e: KeyboardEvent) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); formRef.current?.requestSubmit(); } };
+  const reason = blockedReason(all);
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="mt-3 flex flex-col gap-4">
-      <div className="flex items-center gap-2">
-        {f.agent && <AgentAvatar role={f.agent} size={32} decorative />}
-        <label className={`${LABEL} flex-1`}>Agent
-          <select required value={f.agent} onChange={(e) => set("agent", e.target.value)} className={FIELD}>
-            <option value="">Choose an agent…</option>
-            {agents.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
-          </select>
-        </label>
-      </div>
-      <label className={LABEL}>Project
-        <select required value={f.project} onChange={(e) => set("project", e.target.value)} className={FIELD}>
-          <option value="">Choose a project…</option>
-          {projects.map((p) => <option key={p.cwd} value={p.cwd}>{p.name}</option>)}
-        </select>
-      </label>
-      <label className={LABEL}>Brief
-        <textarea required value={f.brief} onChange={(e) => set("brief", e.target.value)} maxLength={BRIEF_MAX} rows={3} placeholder="What the agent should do on every run" className={FIELD} />
-      </label>
-      <div className="flex gap-2" role="group" aria-label="Type">
-        {(["schedule", "loop"] as const).map((t) => <Button key={t} type="button" className="max-sm:min-h-11" variant={f.type === t ? "default" : "outline"} aria-pressed={f.type === t} onClick={() => set("type", t)}>{t === "schedule" ? "Schedule" : "Loop"}</Button>)}
-      </div>
-      {f.type === "schedule" ? (
-        <fieldset className="flex flex-col gap-3">
-          <legend className="text-sm font-medium">When</legend>
-          <select aria-label="Schedule" value={f.preset} onChange={(e) => set("preset", e.target.value as SchedulePreset)} className={FIELD}>
-            {PRESETS.map((p) => <option key={p} value={p}>{PRESET_LABEL[p]}</option>)}
-          </select>
-          {(f.preset === "daily" || f.preset === "weekdays" || (f.preset === "custom" && !f.everyMin.trim())) && (
-            <label className={LABEL}>Time<input type="time" required value={f.at} onChange={(e) => set("at", e.target.value)} className={FIELD} /></label>
-          )}
-          {f.preset === "hours" && <Num label="Every how many hours" value={f.hours} onChange={(v) => set("hours", v)} hint="Whole hours, from 1." />}
-          {f.preset === "custom" && (
-            <>
-              <Num label="Every N minutes (leave empty to use a time and weekdays)" value={f.everyMin} onChange={(v) => set("everyMin", v)} hint={`At least ${MIN_EVERY_MIN} minutes.`} />
-              {!f.everyMin.trim() && days}
-            </>
-          )}
-        </fieldset>
-      ) : (
-        <fieldset className="flex flex-col gap-3">
-          <legend className="text-sm font-medium">Loop</legend>
-          <label className={LABEL}>Check command
-            <input value={f.checkCmd} onChange={(e) => set("checkCmd", e.target.value)} placeholder="bun test" className={`${FIELD} font-mono`} />
-            <span className="text-xs font-normal text-muted-foreground">Runs in the project after each run; exit 0 ends the job.</span>
-          </label>
-          {!f.checkCmd.trim() && <p role="note" className="text-sm text-tone-warning-fg">With no check command the loop stops only at the max runs.</p>}
-          <Num label="Minutes between runs" value={f.gap} onChange={(v) => set("gap", v)} hint="At least 1." />
-        </fieldset>
-      )}
-      <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <legend className="mb-2 text-sm font-medium">Limits (defaults shown)</legend>
-        <Num label="Max runs" value={f.maxRuns} onChange={(v) => set("maxRuns", v)} hint={`Default ${DEFAULT_CAPS.maxRuns}.`} />
-        <Num label="Max minutes per run" value={f.maxRuntimeMin} onChange={(v) => set("maxRuntimeMin", v)} hint={`Default ${DEFAULT_CAPS.maxRuntimeMin}.`} />
-        <Num label="Max dollars per day" value={f.usdPerDay} onChange={(v) => set("usdPerDay", v)} hint={`Default $${DEFAULT_CAPS.usdPerDay}.`} />
-        <Num label="Pause after failures in a row" value={f.failPause} onChange={(v) => set("failPause", v)} hint={`Default ${DEFAULT_CAPS.failPause}.`} />
-        <Num label="Expires in days" value={f.expiresDays} onChange={(v) => set("expiresDays", v)} hint="Default 7; you can extend it later." />
-        <p className="self-end text-xs text-muted-foreground">{capsHint()} Runs never push or deploy.</p>
-      </fieldset>
-      {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={onClose}>Cancel</Button>
-        <Button type="submit" className="max-sm:min-h-11" disabled={busy}>{busy ? "Working…" : "Add job"}</Button>
-      </div>
-    </form>
+    <>
+      <form ref={formRef} noValidate onSubmit={(e) => void submit(e)} onKeyDown={onKey} className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain">
+          <WhatSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} submitHint={editing ? "saves your changes" : "creates the job"} />
+          <WhenSection f={f} set={set} errors={errors} tz={tz} now={now} editing={!!editing} />
+          <LimitsSection f={f} set={set} errors={errors} open={limitsOpen} onToggle={setLimitsOpen} />
+        </div>
+        <footer className="flex shrink-0 flex-col gap-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+          {failure && <p role="alert" className="flex items-start gap-1.5 text-sm text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{failure}</p>}
+          <div className="flex items-center gap-2">
+            <p id="job-blocked" aria-live="polite" className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{reason ?? (dirty && !editing ? "Draft kept for this tab." : "")}</p>
+            <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => (dirty ? setAsking(true) : onClose())}>Cancel</Button>
+            {!editing && <Button type="submit" variant="outline" data-run="now" className="max-sm:hidden" disabled={busy || reason !== null} title={reason ?? "Create it, then start the first run on the host's next tick"}>Create and run now</Button>}
+            <Button type="submit" className="max-sm:min-h-11" disabled={busy || reason !== null || (editing && !dirty)} aria-describedby={reason ? "job-blocked" : undefined} title={reason ?? undefined}>
+              {busy ? (editing ? "Saving…" : "Creating…") : editing ? "Save changes" : "Create job"}
+            </Button>
+          </div>
+        </footer>
+      </form>
+      <ConfirmDialog open={asking} title={editing ? "Discard your changes?" : "Discard this job?"} destructive confirmLabel="Discard" cancelLabel="Keep editing"
+        body={editing ? `Job ${editing.id} stays as it was.` : "Your changes to this job will be lost."} onCancel={() => setAsking(false)} onConfirm={() => { clearDraft(); setAsking(false); onClose(); }} />
+    </>
   );
 }
 
-/** The New job form in a dialog; `onSubmit` throws to show its message in the dialog. The form mounts only while open. */
-export function JobDialog({ open, onSubmit, onClose }: { open: boolean; onSubmit: (body: Record<string, unknown>) => Promise<void>; onClose: () => void }) {
+interface Props { open: boolean; initial?: Partial<JobForm>; editing?: JobView; usedProjects: readonly string[]; onDone: (d: JobDone) => void; onClose: () => void }
+
+/** The job sheet: New job (from scratch, an example or an agent), or Edit job with `editing`. A new job's draft is kept for the tab; a changed form asks before it is dropped. */
+export function JobSheet({ open, initial, editing, usedProjects, onDone, onClose }: Props) {
+  const relay = useMemo(closeRelay, []);
   return (
-    <ReminderModal open={open} title="New job" onClose={onClose} wide>
-      <Form onSubmit={onSubmit} onClose={onClose} />
-    </ReminderModal>
+    <Sheet open={open} title={editing ? `Edit job ${editing.id}` : "New job"} onClose={() => relay.request(onClose)}
+      description={editing ? "Changes apply from the next run; a new schedule moves the next run." : "An agent that runs on its own, on a schedule or in a loop, within limits you set."}>
+      <Form initial={initial} editing={editing} usedProjects={usedProjects} onDone={onDone} onClose={onClose} relay={relay} />
+    </Sheet>
   );
 }

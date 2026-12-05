@@ -1,32 +1,30 @@
 import { useEffect, useState } from "react";
-import { Info, Shield } from "lucide-react";
-import type { AuditResponse, AuditRow } from "../../server/policy.types.ts";
+import { Folder, Info, Shield } from "lucide-react";
+import type { AuditResponse } from "../../server/policy.types.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { NoMatchState } from "@/components/client.table.tsx";
-import { type Column, DataTable } from "@/components/data.table.tsx";
 import type { FacetDef } from "@/components/facet.filter.tsx";
+import { NoticeRow } from "@/components/notice.row.tsx";
 import { Panel } from "@/components/panel.tsx";
-import { RelativeTime } from "@/components/relative.time.tsx";
 import { TablePagination } from "@/components/table.pagination.tsx";
 import { TableToolbar } from "@/components/table.toolbar.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { fmtProject } from "@/lib/format.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
+import { groupNotices, LOG_DETAIL_NOTE } from "@/lib/notice.detail.ts";
 import { markSeen } from "@/lib/notices.unread.ts";
 import { AUDIT_FACET_IDS, AUDIT_SPEC, auditApi, auditCountLabel, auditFacet, auditHref } from "@/lib/policy.audit.query.ts";
-import { agentLabel, CAP_PLAIN, noticeText } from "@/lib/protection.text.ts";
+import { agentLabel, CAP_PLAIN } from "@/lib/protection.text.ts";
 import { parseTableQuery, patchTable, type TableState } from "@/lib/table.query.ts";
 
 export const NOTHING_YET = "Nothing yet. Pushes, folder deletes, secret files and a manager's changes appear here.";
-const FACET = { decision: ["Outcome", Info], role: ["Agent", NAV_ICON.roles], cap: ["What", Shield] } as const;
-const OUTCOME: Record<string, string> = { notice: "Happened", ask: "Asked you", allow: "Allowed", deny: "Stopped", block: "Sent back to work", error: "Failed" };
-const label = (id: keyof typeof FACET, v: string) => (id === "decision" ? OUTCOME[v] : id === "role" ? agentLabel(v) : CAP_PLAIN[v as keyof typeof CAP_PLAIN]) ?? v;
+const FACET = { decision: ["Outcome", Info], role: ["Agent", NAV_ICON.roles], cap: ["What", Shield], project: ["Project", Folder] } as const;
+const OUTCOME: Record<string, string> = { notice: "Happened", ask: "Asked you", allow: "Allowed", deny: "Blocked", block: "Sent back to work", error: "Failed" };
+const label = (id: keyof typeof FACET, v: string) =>
+  (id === "decision" ? OUTCOME[v] : id === "role" ? agentLabel(v) : id === "project" ? fmtProject(v) : CAP_PLAIN[v as keyof typeof CAP_PLAIN]) ?? v;
 
-export const NOTICE_COLUMNS: Column<AuditRow>[] = [
-  { id: "what", header: "What", primary: true, fill: true, cell: (r) => <span className="block whitespace-normal">{noticeText(r)}</span>, hideable: false },
-  { id: "time", header: "When", cell: (r) => <RelativeTime iso={r.ts} />, width: "w-28" },
-];
-
-/** "What happened": every recorded notice and decision, newest first. Only Activity passes `seen`: looking at it there reads the sidebar's count. */
+/** "What happened": every recorded notice and decision, newest first, identical neighbours grouped. Only Activity passes `seen`: looking at it there reads the sidebar's count. */
 export function WhatHappened({ since, range, dataVersion, params, path, seen = false }: PageProps & { path?: string; seen?: boolean }) {
   const state = parseTableQuery(params, AUDIT_SPEC);
   const go = (patch: Partial<TableState>) => (location.hash = auditHref(patchTable(state, patch), range, path));
@@ -42,14 +40,25 @@ export function WhatHappened({ since, range, dataVersion, params, path, seen = f
     onChange: (next) => go({ filters: { ...state.filters, [id]: next } }),
   }));
   const reset = () => go({ q: "", filters: {} });
+  const groups = data ? groupNotices(data.items) : undefined;
   return (
     <Panel title="What happened">
-      <p className="text-sm text-muted-foreground">For your information; nothing here waits for you. Commands and paths are never recorded.</p>
-      <TableToolbar search={{ value: state.q, onChange: (q) => go({ q }), placeholder: "Search agent or rule…", label: "Search what happened" }} facets={facets} onReset={reset}
+      <p className="min-h-5 text-sm text-muted-foreground">{data && LOG_DETAIL_NOTE[data.logDetail]}</p>
+      <TableToolbar search={{ value: state.q, onChange: (q) => go({ q }), placeholder: "Search agent, file, folder or command…", label: "Search what happened" }} facets={facets} onReset={reset}
         summary={<span className="tabular-nums">{auditCountLabel(data?.total, !!error)}</span>} />
-      <DataTable label="What happened" rows={data?.items} columns={NOTICE_COLUMNS} rowKey={(r) => r.id} loading={loading} stale={stale}
-        error={error && new Error(`Couldn't load what happened. ${error.message}`)} onRetry={() => setRetry((n) => n + 1)}
-        empty={filtered ? <NoMatchState noun="notices" onReset={reset} /> : NOTHING_YET} />
+      {error && !data && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-tone-danger-fg">Couldn't load what happened. {error.message}</span>
+          <Button size="sm" variant="outline" onClick={() => setRetry((n) => n + 1)}>Try again</Button>
+        </div>
+      )}
+      {!data && !error && loading && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+      {groups?.length === 0 && <div className="py-6 text-center text-sm text-muted-foreground">{filtered ? <NoMatchState noun="notices" onReset={reset} /> : NOTHING_YET}</div>}
+      {groups && groups.length > 0 && (
+        <ul aria-label="What happened" aria-busy={stale || undefined} className={`flex flex-col divide-y transition-opacity ${stale ? "opacity-60" : ""}`}>
+          {groups.map((g) => <NoticeRow key={g.row.id} group={g} />)}
+        </ul>
+      )}
       {!error && <TablePagination label="What happened" noun="notices" page={state.page} pageSize={state.size} total={data?.total ?? 0} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />}
     </Panel>
   );

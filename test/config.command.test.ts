@@ -55,6 +55,19 @@ test("set writes a plain key, reset removes it, and both report from and to", as
   expect(raw()).not.toHaveProperty("hostMaxManagers");
   await cli(["set", "storePromptText", "off"]);
   expect(raw().storePromptText).toBe(false);
+  expect((await cli(["set", "logDetail", "basic", "--json"])).json).toMatchObject({ from: "full", to: "basic", applies: "now" });
+  expect(raw().logDetail).toBe("basic");
+  expect((await cli(["set", "logDetail", "everything"])).code).not.toBe(0);
+});
+
+test("logDetail is owner-only: a host session or any Claude Code session can't lower the audit trail", async () => {
+  for (const env of [{ CLAUDE_MANAGER_HOST_SESSION: "m1" }, { CLAUDECODE: "1" }]) {
+    for (const args of [["set", "logDetail", "off"], ["set", "logDetail", "off", "--dry-run"], ["reset", "logDetail"]]) {
+      const r = await cli(args, env);
+      expect([r.code, r.text]).toEqual([1, "logDetail is owner-only: the owner sets it on the dashboard, or with config set in their own terminal (not an agent session)"]);
+    }
+  }
+  expect(raw()).not.toHaveProperty("logDetail");
 });
 
 test("tiers, routing, budget and archived sessions go through the page's operations", async () => {

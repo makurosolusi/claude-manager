@@ -89,7 +89,7 @@ function withSmart(c: Config, key: string, value: unknown): Config {
 export async function changeSetting(key: string | undefined, raw: { value: unknown } | null, o: { db: Database; caller: Caller; dryRun: boolean; /** If-Match of the dashboard: a plain key is written only while config.json still hashes to it. */ expectedEtag?: string }): Promise<ConfigChange> {
   const s = settingOf(key);
   // Before anything else, also a dry run: an agent may not choose which program the host runs.
-  if (s.ownerOnly && o.caller.agent) throw new CliError(`${s.key} is owner-only: the owner sets it on the dashboard's Claude page, or with config set in their own terminal (not an agent session)`, 1, "conflict");
+  if (s.ownerOnly && o.caller.agent) throw new CliError(`${s.key} is owner-only: the owner sets it on ${s.ownerOnly}, or with config set in their own terminal (not an agent session)`, 1, "conflict");
   const to = raw ? parseSetting(s, raw.value) : s.default;
   const config = await loadConfig();
   const from = s.get(config);

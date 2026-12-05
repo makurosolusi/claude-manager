@@ -1,10 +1,11 @@
 /** /api/policy contract (spec PLAN/08 §5). Shared by the server routes and the web client; pure types. */
 import type { AuditFacets, AuditRow as DbAuditRow } from "../db/policy.repository.ts";
 import type { SleepCounts } from "../db/policy.sleep.repository.ts";
+import type { AuditDetail, LogDetail } from "../policy/audit.detail.ts";
 import type { SettingsChange } from "../policy/policy.apply.ts";
 import type { Capability, Decision, PolicyConfig, PolicyRow, Protect, SleepScope } from "../policy/policy.types.ts";
 
-export type { AuditFacets, Capability, Decision, PolicyConfig, PolicyRow, Protect, SettingsChange, SleepScope };
+export type { AuditDetail, AuditFacets, Capability, LogDetail, Decision, PolicyConfig, PolicyRow, Protect, SettingsChange, SleepScope };
 
 /** GET /api/policy. `etag` is the If-Match of every write. */
 export interface PolicyResponse {
@@ -52,8 +53,8 @@ export interface PolicyInput {
 /** Result of every write. */
 export interface PolicyWriteResult { policy: PolicyResponse; changes: SettingsChange[]; etag: string }
 
-/** One audit table row (no agent_id: the UI never shows it). */
-export type AuditRow = Omit<DbAuditRow, "agent_id">;
+/** One audit table row (no agent_id: the UI never shows it). `detail` null = not recorded (before v3.13.0, or `logDetail` off); paths masked in privacy mode. */
+export type AuditRow = Omit<DbAuditRow, "agent_id" | "detail"> & { detail: AuditDetail | null };
 
-/** GET /api/policy/audit?q&role&decision&tool&cap&since&page&size (size ≤ 100, default 50; role/decision/tool/cap repeatable). */
-export interface AuditResponse { items: AuditRow[]; total: number; page: number; size: number; facets: AuditFacets }
+/** GET /api/policy/audit?q&role&decision&tool&cap&project&since&page&size (size ≤ 100, default 50; role/decision/tool/cap/project repeatable). `logDetail` = what is being recorded now. */
+export interface AuditResponse { items: AuditRow[]; total: number; page: number; size: number; facets: AuditFacets; logDetail: LogDetail }
