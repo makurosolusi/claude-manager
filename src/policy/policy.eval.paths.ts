@@ -13,7 +13,8 @@ const DIR_HARMLESS_RE = /^(?:config|known_hosts(?:\.old)?)$/;
 
 /** True for a path that holds a secret: `.env` files, private keys, credential files. Name only, the file is not read. */
 export function isSecretPath(p: string): boolean {
-  const parts = p.toLowerCase().split(/[\\/]+/);
+  // Windows opens `.env.`, `.env ` and the stream `.env::$DATA` as `.env`.
+  const parts = p.toLowerCase().split(/[\\/]+/).map((s) => s.replace(/:.*$/, "").replace(/[. ]+$/, ""));
   const base = parts.at(-1)!;
   if (HARMLESS_RE.test(base)) return false;
   return SECRET_RE.test(base) || (parts.some((s) => SECRET_DIRS.includes(s)) && !DIR_HARMLESS_RE.test(base));

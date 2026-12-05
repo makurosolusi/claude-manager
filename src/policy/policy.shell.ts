@@ -1,9 +1,16 @@
 // One pass over a shell command: the simple commands it runs, with quotes resolved. Text is never a command: heredoc
 // bodies, comments, quoted words. Hook fast path: no imports.
-// ponytail: a seat belt, not a sandbox. Variables, aliases, functions and scripts on disk are not followed.
+// ponytail: a seat belt, not a sandbox. Variables (`$x`, `%x%`, `$env:x`), aliases, functions, scripts on disk, stdin fed
+// to a shell, here-strings and `Start-Process -ArgumentList` are not followed.
 
 /** One simple command: its words, and the files it redirects from or to. `raw` words keep launchers and assignments. */
-export interface Call { argv: string[]; raw: string[]; ins: string[]; outs: string[] }
+export interface Call {
+  argv: string[]; raw: string[]; ins: string[]; outs: string[];
+  /** Runs code the parser cannot read (`powershell -EncodedCommand`, `-Command -`): the policy asks. */
+  opaque?: true;
+}
+/** Quoting rules: POSIX sh (Bash tool, Git Bash), PowerShell (`\` is literal, `` ` `` escapes), cmd (`^` escapes, `'` and `#` are text). */
+export type Dialect = "sh" | "ps" | "cmd";
 
 const MAX_DEPTH = 20;
 const OPERATORS = " \t\n;&|()<>";
@@ -12,18 +19,29 @@ const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", 
 /** Programs that run the rest of their words, with the options that take a separate value. */
 const LAUNCHERS: Record<string, string[]> = {
   sudo: ["-u", "-g"], env: ["-u", "-C"], nohup: [], timeout: ["-s", "-k"], nice: ["-n"], xargs: ["-I", "-n", "-P", "-L", "-d"],
-  command: [], exec: ["-a"], npx: ["-p"], bunx: [], pnpx: [], caffeinate: [],
+  command: [], exec: ["-a"], npx: ["-p"], bunx: [], pnpx: [], caffeinate: [], call: [], wsl: ["-d", "--distribution", "-u", "--user", "--cd"],
 };
 const SHELL_RE = /^(?:sh|bash|zsh|dash|ksh)$/;
+/** PowerShell parameters (any unambiguous prefix, `-` or `/`) that take a value, and their aliases. */
+const PS_VALUE_PARAMS = ["executionpolicy", "windowstyle", "workingdirectory", "version", "inputformat", "outputformat", "configurationname", "configurationfile", "custompipename", "settingsfile"];
+const PS_VALUE_ALIASES = ["ep", "ex", "wd", "of", "if", "w", "v", "o"];
+const prefixOf = (p: string, full: string, min: number) => p.length >= min && full.startsWith(p);
+/** Nested `start`s read both ways (2^n calls): deeper ones are read once. */
+const START_DEPTH = 4;
+const noSwitches = (w: string[]) => {
+  const k = w.findIndex((x) => !x.startsWith("/"));
+  return k < 0 ? [] : w.slice(k);
+};
 
 /** Program name of a command word: last `/` or `\\` segment, lower case, without a Windows `.exe/.cmd/.bat/.com` (case-insensitive file systems run `RM` and `CLAUDE-MANAGER.EXE` too). */
 export const baseName = (word: string) =>
   word.slice(Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\")) + 1).toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, "");
 
-/** Reads `text` into calls, launchers unwrapped (`sudo`, `env X=1`, `sh -c '…'`). */
-export function shellCalls(text: string, depth = 0): Call[] {
+/** Reads `text` into calls, launchers unwrapped (`sudo`, `env X=1`, `sh -c '…'`, `cmd /c`, `powershell -Command`). */
+export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Call[] {
   const out: Call[] = [];
   let i = 0;
+  const escape = dialect === "sh" ? "\\" : dialect === "ps" ? "`" : "^";
 
   const run = (end: "" | ")" | "`", level: number): void => {
     let call: Call = { argv: [], raw: [], ins: [], outs: [] };
@@ -50,12 +68,13 @@ export function shellCalls(text: string, depth = 0): Call[] {
       add("$()");
     };
     const expansion = (): boolean => {
-      if (text.startsWith("$((", i)) {
+      if (dialect === "cmd") return false;
+      if (dialect === "sh" && text.startsWith("$((", i)) {
         const close = text.indexOf("))", i);
         add("0");
         i = close < 0 ? text.length : close + 2;
       } else if (text.startsWith("$(", i)) nested(")", 2);
-      else if (text[i] === "`" && end !== "`") nested("`", 1);
+      else if (dialect === "sh" && text[i] === "`" && end !== "`") nested("`", 1);
       else return false;
       return true;
     };
@@ -63,7 +82,8 @@ export function shellCalls(text: string, depth = 0): Call[] {
       i++;
       add("");
       while (i < text.length && text[i] !== '"') {
-        if (text[i] === "\\") {
+        // sh keeps a `\` before anything but $ ` " \ newline ("C:\x" stays C:\x); cmd has no escape inside quotes.
+        if ((dialect === "sh" && text[i] === "\\" && '$`"\\\n'.includes(text[i + 1] ?? "")) || (dialect === "ps" && text[i] === "`")) {
           if (text[i + 1] !== "\n") add(text[i + 1] ?? "");
           i += 2;
         } else if (!expansion()) add(text[i++]!);
@@ -91,16 +111,19 @@ export function shellCalls(text: string, depth = 0): Call[] {
     while (i < text.length) {
       const c = text[i]!;
       if (c === end) break;
-      if (c === "\\") {
-        if (text[i + 1] !== "\n") add(text[i + 1] ?? "");
+      if (c === escape) {
+        if (text[i + 1] !== "\n" && !(dialect === "cmd" && text[i + 1] === "\r")) add(text[i + 1] ?? "");
         i += 2;
-      } else if (c === "'") {
+      } else if (dialect === "ps" && text.startsWith("<#", i)) {
+        const close = text.indexOf("#>", i + 2);
+        i = close < 0 ? text.length : close + 2;
+      } else if (c === "'" && dialect !== "cmd") {
         const close = text.indexOf("'", i + 1);
         add(text.slice(i + 1, close < 0 ? text.length : close));
         i = close < 0 ? text.length : close + 1;
       } else if (c === '"') doubleQuoted();
       else if (expansion()) continue;
-      else if (c === "#" && word === null) {
+      else if (c === "#" && word === null && dialect !== "cmd") {
         while (i < text.length && text[i] !== "\n") i++;
       } else if (c === "\n") {
         endCall();
@@ -113,8 +136,8 @@ export function shellCalls(text: string, depth = 0): Call[] {
       } else if (c === "<" || c === ">") {
         if (word !== null && /^\d+$/.test(word)) word = null;
         endWord();
-        if (text.startsWith("<<<", i)) (redirect = "skip"), (i += 3);
-        else if (text.startsWith("<<", i)) readHeredocDelim();
+        if (dialect === "sh" && text.startsWith("<<<", i)) (redirect = "skip"), (i += 3);
+        else if (dialect === "sh" && text.startsWith("<<", i)) readHeredocDelim();
         else if (text[i + 1] === "(") nested(")", 2);
         else {
           const fd = /^[<>]&(?:\d+|-)/.exec(text.slice(i, i + 8));
@@ -128,7 +151,7 @@ export function shellCalls(text: string, depth = 0): Call[] {
         endCall();
         i++;
         run(")", level + 1);
-      } else if (c === ";" || c === "&" || c === "|" || c === "(" || c === ")") {
+      } else if (c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || (dialect === "ps" && (c === "{" || c === "}"))) {
         endCall();
         i++;
       } else if (c === " " || c === "\t") {
@@ -147,6 +170,29 @@ export function shellCalls(text: string, depth = 0): Call[] {
   return depth > MAX_DEPTH ? out : out.flatMap((c) => unwrap(c, depth));
 }
 
+/** `cmd /c …` and `/k …` (also `/r`, glued `/c…`, other switches first, `//c` from Git Bash): the script, or null. */
+function cmdScript(a: string[]): string | null {
+  for (let n = 1; n < a.length && a[n]!.startsWith("/"); n++) {
+    const m = /\/\/?[ckr]/i.exec(a[n]!);
+    if (m) return [a[n]!.slice(m.index + m[0].length), ...a.slice(n + 1)].filter(Boolean).join(" ");
+  }
+  return null;
+}
+
+/** `powershell`/`pwsh` arguments: the script it runs (`-Command`, or the first plain word), "opaque", or null (`-File`, none). */
+function psScript(a: string[]): string | "opaque" | null {
+  for (let n = 1; n < a.length; n++) {
+    const w = a[n]!;
+    if (!/^[-/]/.test(w)) return a.slice(n).join(" ");
+    const p = w.replace(/^(?:--|-|\/)/, "").toLowerCase();
+    if (p === "c" || p === "cwa" || prefixOf(p, "command", 3) || prefixOf(p, "commandwithargs", 3)) return a[n + 1] === "-" ? "opaque" : a.slice(n + 1).join(" ");
+    if (p === "e" || p === "ec" || p === "ea" || prefixOf(p, "encodedcommand", 2) || prefixOf(p, "encodedarguments", 2)) return "opaque";
+    if (p === "f" || prefixOf(p, "file", 2)) return null;
+    if ((PS_VALUE_ALIASES.includes(p) || PS_VALUE_PARAMS.some((full) => prefixOf(p, full, 3))) && a[n + 1] && !/^[-/]/.test(a[n + 1]!)) n++;
+  }
+  return null;
+}
+
 /** The call with assignments, keywords and launchers removed; `sh -c` and `eval` become the calls of their script. */
 function unwrap(call: Call, depth: number): Call[] {
   let a = call.raw;
@@ -158,10 +204,25 @@ function unwrap(call: Call, depth: number): Call[] {
       a = a.slice(1);
       continue;
     }
-    if (name === "eval") return shellCalls(a.slice(1).join(" "), depth + 1);
+    if (name === "eval") return shellCalls(a.slice(1).join(" "), "sh", depth + 1);
+    if (name === "iex" || name === "invoke-expression") return shellCalls(a.slice(1).join(" "), "ps", depth + 1);
     if (SHELL_RE.test(name)) {
       const c = a.findIndex((w, n) => n > 0 && /^-[a-z]*c$/.test(w));
-      if (c > 0 && a[c + 1]) return [...shellCalls(a[c + 1]!, depth + 1), { ...call, argv: [name] }];
+      if (c > 0 && a[c + 1]) return [...shellCalls(a[c + 1]!, "sh", depth + 1), { ...call, argv: [name] }];
+    }
+    if (name === "cmd") {
+      const script = cmdScript(a);
+      if (script !== null) return [...shellCalls(script, "cmd", depth + 1), { ...call, argv: [name] }];
+    }
+    if (name === "powershell" || name === "pwsh") {
+      const script = psScript(a);
+      if (script === "opaque") return [{ ...call, argv: a, opaque: true }];
+      if (script !== null) return [...shellCalls(script, "ps", depth + 1), { ...call, argv: [name] }];
+    }
+    if (name === "start" && depth < START_DEPTH) {
+      // cmd `start ["title"] [/b …] prog args`: the title can't be told from the program once quotes are gone, so read both.
+      const first = noSwitches(a.slice(1));
+      return [...unwrap({ ...call, raw: first }, depth + 1), ...unwrap({ ...call, raw: noSwitches(first.slice(1)) }, depth + 1)];
     }
     const values = Object.hasOwn(LAUNCHERS, name) ? LAUNCHERS[name]! : null;
     if (!values) break;

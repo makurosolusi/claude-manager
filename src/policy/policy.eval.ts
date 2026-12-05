@@ -61,7 +61,7 @@ function touches(input: HookInput, snap: PolicySnapshot): Capability[] {
   const cwd = absDir(input.cwd);
   const guard = snap.protect !== "off";
   if (SHELL_TOOLS.includes(tool)) {
-    const calls = typeof ti.command === "string" ? shellCalls(ti.command) : [];
+    const calls = typeof ti.command === "string" ? shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh") : [];
     const caps = shellCaps(calls, snap.testCommands);
     if (calls.some(touchesSecret)) caps.push("secrets");
     if (guard && calls.some((c) => changesProtection(c, worker, cwd))) caps.push("control");

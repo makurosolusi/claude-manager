@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import nodePath from "node:path";
 import { appDir } from "../app.paths.ts";
 import { isSecretPath } from "./policy.eval.paths.ts";
 import { baseName, type Call } from "./policy.shell.ts";
@@ -35,10 +35,14 @@ export function pushes({ argv: [head = "", ...args] }: Call): boolean {
   return Object.hasOwn(PUBLISHES, name) && PUBLISHES[name]!(args);
 }
 
-/** `rm` with a recursive flag (PowerShell: `Remove-Item -Recurse`). */
+/** PowerShell's `Remove-Item` and its aliases, and cmd's `rd`/`rmdir`/`del`/`erase`. */
+const WIN_REMOVE = new Set(["remove-item", "ri", "del", "erase", "rd", "rmdir"]);
+
+/** `rm` with a recursive flag; `Remove-Item -Recurse` (any prefix, any alias); cmd `rd /s`, `del /s`. */
 export function deletesFolder({ argv: [head = "", ...args] }: Call): boolean {
-  if (/^remove-item$/i.test(head)) return args.some((w) => /^-r(?:ecurse)?$/i.test(w));
-  return baseName(head) === "rm" && args.some((w) => w === "--recursive" || /^-[a-zA-Z]*[rR]/.test(w));
+  const name = baseName(head);
+  if (WIN_REMOVE.has(name)) return args.some((w) => /^\/s$/i.test(w) || (/^-r/i.test(w) && "-recurse".startsWith(w.toLowerCase())));
+  return name === "rm" && args.some((w) => w === "--recursive" || /^-[a-zA-Z]*[rR]/.test(w));
 }
 
 /** Programs whose plain words are files they read or write. */
@@ -65,11 +69,18 @@ export const touchesSecret = (call: Call): boolean => fileOperands(call).some(is
 
 /** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything else are free. */
 const STATE = ["config.json", "policy.compiled.json", "host", "orders"];
-/** True when `path` (absolute, `~`, `$HOME` or relative to `cwd`) is one of the files that hold the protection. */
-export function isProtectionFile(path: string, cwd: string | undefined, home = process.env.HOME || homedir()): boolean {
-  const p = path.replace(/^(?:~|\$HOME|\$\{HOME\})(?=$|\/)/, home);
-  const rel = relative(appDir(), isAbsolute(p) ? resolve(p) : join(cwd ?? "/", p));
-  return STATE.includes(rel.split(/[\\/]/)[0]!);
+/** How a command names the home folder: `~`, `$HOME`, cmd's `%USERPROFILE%`, PowerShell's `$env:USERPROFILE`. */
+const HOME_RE = /^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\$\{?env:(?:USERPROFILE|HOME)\}?)(?=$|[\\/])/i;
+
+/**
+ * True when `path` (absolute, home-relative or relative to `cwd`) is one of the files that hold the protection. Names
+ * compare without case (Windows and macOS disks ignore it); `p` is the platform's path module (win32: `\`, `C:`).
+ */
+export function isProtectionFile(path: string, cwd: string | undefined, home = process.env.HOME || homedir(), p: typeof nodePath = nodePath): boolean {
+  // Git Bash names C:\x as /c/x.
+  const abs = path.replace(HOME_RE, home).replace(p.sep === "\\" ? /^\/([a-z])(?=\/|$)/i : /^$/, "$1:");
+  const rel = p.relative(appDir(), p.isAbsolute(abs) ? p.resolve(abs) : p.join(cwd ?? p.sep, abs));
+  return STATE.includes(rel.split(/[\\/]/)[0]!.toLowerCase());
 }
 
 const READERS = new Set(["cat", "less", "more", "head", "tail", "bat", "ls", "stat", "wc", "file", "grep", "egrep", "rg", "jq", "diff", "du", "find", "cd", "echo", "printf", "git"]);
@@ -94,11 +105,11 @@ function callsApi(name: string, argv: string[]): boolean {
   return HTTP_PROGRAM_RE.test(name) && argv.some((w) => API_RE.test(w) && /[:('"`]/.test(w)) && (argv.some((w) => METHOD_RE.test(w)) || (/^h|^x/.test(name) && argv.some((w) => /^[\w-]+:?=/.test(w))));
 }
 /** The host's socket, which takes the owner's answers and messages; named as a path, inside a longer word, or from its folder. */
-const SOCKET_RE = /host\/host\.sock\b|(?:^|[:=])host\.sock$/;
+const SOCKET_RE = /host[\\/]host\.sock\b|(?:^|[:=])host\.sock$/i;
 
 /** A `claude-manager` (or `bun src/cli.ts`) call that changes the protection; everything else the CLI does is free. */
 function changesByCli(argv: string[], worker: boolean): boolean {
-  const viaBun = baseName(argv[0] ?? "") === "bun" && /(?:^|\/)src\/cli\.ts$/.test(argv[1] ?? "");
+  const viaBun = baseName(argv[0] ?? "") === "bun" && /(?:^|[\\/])src[\\/]cli\.ts$/i.test(argv[1] ?? "");
   if (!viaBun && baseName(argv[0] ?? "") !== "claude-manager") return false;
   const [cmd, ...args] = argv.slice(viaBun ? 2 : 1);
   if (args.some((w) => HELP.includes(w))) return false;
@@ -111,9 +122,10 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   return cmd === "grant" && worker && args[0] !== "list"; // a main session's grant is its job
 }
 
-/** A call that changes this protection: its CLI, its state files, the dashboard's policy API. */
+/** A call that changes this protection: its CLI, its state files, the dashboard's policy API; or code it can't read. */
 export function changesProtection(call: Call, worker: boolean, cwd: string | undefined): boolean {
   const { argv, outs } = call;
+  if (call.opaque) return true; // `powershell -EncodedCommand …` may do anything: ask
   const name = baseName(argv[0] ?? "");
   if (changesByCli(argv, worker)) return true;
   if (outs.some((p) => isProtectionFile(p, cwd))) return true;
