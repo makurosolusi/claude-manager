@@ -56,7 +56,8 @@ export function listenPipe<T>(path: string, h: HostSockHandlers<T>): { stop(): P
   const server: Server = createServer((sock) => {
     conns.add(sock);
     sock.on("close", () => conns.delete(sock));
-    h.open?.(wrap(sock, h));
+    const s = wrap(sock, h); // always: `h.open?.(wrap(...))` would skip the wrap, and so every handler, without `open`
+    h.open?.(s);
   });
   // A server that just stopped releases its pipe name a moment later (node closes asynchronously), so a name in use is
   // retried for a short while before it counts as another host's.

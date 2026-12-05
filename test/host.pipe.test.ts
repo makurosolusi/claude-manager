@@ -49,3 +49,16 @@ test("connecting to a missing pipe rejects with the cause; a name already listen
     first.stop();
   }
 });
+
+test("a server without an open handler still gets data and can answer", async () => {
+  const path = sockIn(root, "noopen.sock");
+  const server = listenPipe<undefined>(path, { data: (s, chunk) => void s.write(chunk) });
+  await server.ready;
+  const got: string[] = [];
+  const client = await connectPipe(path, { data: (_s, d) => void got.push(Buffer.from(d).toString()) });
+  client.write(Buffer.from("ping\n"));
+  for (let i = 0; i < 300 && got.join("") !== "ping\n"; i++) await Bun.sleep(10);
+  expect(got.join("")).toBe("ping\n");
+  client.end();
+  await server.stop();
+});
