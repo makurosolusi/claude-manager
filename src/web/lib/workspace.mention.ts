@@ -1,5 +1,3 @@
-import { mentionText } from "./workspace.panel.ts";
-
 // Project files and folders dragged from the Files panel into the chat: the drag payload, the chips it becomes, and the
 // `@path` text they are sent as (the same text the "Mention in chat" action types into the box).
 
@@ -15,37 +13,51 @@ export interface Mention { path: string; kind: "file" | "dir" }
 
 /** True when the drag came from this page's tree or tabs. */
 export const isMentionDrag = (types: readonly string[]): boolean => types.includes(MENTION_MIME);
-/** True for files dragged in from the OS (upload or attach); never for an internal drag. */
-export const isOsFileDrag = (types: readonly string[]): boolean => types.includes("Files") && !isMentionDrag(types);
 
 /**
  * `path` as a project-relative path ("src/a.ts"), or null when it could point outside the project. The same lexical rules as
  * the Files API's confine() (src/server/workspace.path.ts), which cannot run in the browser: no NUL, no absolute or `~` path,
- * no `..` segment. Trailing slashes are dropped; "" (the project root) is refused, there is nothing to mention.
+ * no `..` segment. Also refused: control characters and newlines (they would put lines of their own into the prompt) and
+ * `"` (Claude Code's quoted `@"a b"` form has no escape for it). Trailing slashes are dropped; "" (the project root) is refused.
  */
 export function projectPath(path: unknown): string | null {
   if (typeof path !== "string") return null;
   const p = path.replace(/\/+$/, "");
-  if (!p || p.includes("\0") || p.startsWith("/") || p.startsWith("\\") || p.startsWith("~") || /^[a-zA-Z]:/.test(p)) return null;
+  if (!p || /[\u0000-\u001f\u007f"]/.test(p) || p.startsWith("/") || p.startsWith("\\") || p.startsWith("~") || /^[a-zA-Z]:/.test(p)) return null;
   const parts = p.split(/[\\/]/);
   return parts.some((s) => s === "" || s === "." || s === "..") ? null : p;
 }
 
-/** Puts `items` on a drag as the internal mention type. */
+/** The tree rows or editor tab this page is dragging now. A drop is checked against it, so a drag from another page
+ *  (which can set any data under our type) never adds a path: the payload is only a list of keys into this. */
+let dragging: readonly Mention[] = [];
+
+/** Starts an internal drag of `items` (loaded tree rows or an open tab): the drag carries only their paths, as keys. */
 export function setMentionDrag(dt: DataTransfer, items: readonly Mention[]): void {
-  dt.setData(MENTION_MIME, JSON.stringify(items.map(({ path, kind }) => ({ path, kind }))));
+  dragging = items.filter((m) => projectPath(m.path) === m.path);
+  dt.setData(MENTION_MIME, JSON.stringify(dragging.map((m) => m.path)));
   dt.effectAllowed = "copy";
 }
 
-/** The mentions a drop carries: anything malformed or outside the project is left out. */
-export function readMentionDrag(raw: string): Mention[] {
-  let data: unknown;
-  try { data = JSON.parse(raw); } catch { return []; } // not our payload (another page used the type): nothing to add
-  if (!Array.isArray(data)) return [];
-  return data.flatMap((d: { path?: unknown; kind?: unknown }) => {
-    const path = projectPath(d?.path);
-    return path && (d.kind === "file" || d.kind === "dir") ? [{ path, kind: d.kind }] : [];
-  });
+/** Ends the internal drag (dragend or drop). */
+export const endMentionDrag = (): void => { dragging = []; };
+
+/** The items a drop names: keys of the drag this page started, nothing else (unknown keys, objects and text are ignored). */
+export function readMentionDrop(raw: string): Mention[] {
+  let keys: unknown;
+  try { keys = JSON.parse(raw); } catch { return []; } // not a key list (another page used the type): nothing to add
+  if (!Array.isArray(keys)) return [];
+  const wanted = new Set(keys.filter((k): k is string => typeof k === "string"));
+  return dragging.filter((m) => wanted.has(m.path));
+}
+
+/** The text one mention puts in the prompt: `@src/a.ts `, `@docs/ ` for a folder (trailing "/"), `@"my notes.md" ` when the
+ *  path has a space (the quoted form Claude Code reads). Null for a path that could leave the project or break out of the quotes. */
+export function mentionToken(path: string): string | null {
+  const p = projectPath(path);
+  if (!p) return null;
+  const shown = path.endsWith("/") ? `${p}/` : p;
+  return /\s/.test(shown) ? `@"${shown}" ` : `@${shown} `;
 }
 
 /** `incoming` added after `current`: duplicates are ignored and the list stops at MENTION_MAX; `notice` says what was left out. */
@@ -53,18 +65,24 @@ export function addMentions(current: readonly Mention[], incoming: readonly Ment
   const items = [...current];
   const seen = new Set(items.map((m) => m.path));
   let over = 0;
+  let unsafe = 0;
   for (const m of incoming) {
+    if (projectPath(m.path) !== m.path) { unsafe++; continue; }
     if (seen.has(m.path)) continue;
     if (items.length >= max) { over++; continue; }
     seen.add(m.path);
     items.push(m);
   }
-  return { items, notice: over ? `A message can mention up to ${max} files and folders; ${over} more ${over === 1 ? "was" : "were"} not added.` : null };
+  const notes = [
+    over ? `A message can mention up to ${max} files and folders; ${over} more ${over === 1 ? "was" : "were"} not added.` : "",
+    unsafe ? `${unsafe} ${unsafe === 1 ? "path has" : "paths have"} a quote or control character and can't be mentioned.` : "",
+  ].filter(Boolean);
+  return { items, notice: notes.length ? notes.join(" ") : null };
 }
 
-/** The message as sent: one `@path` per chip (folders end in "/", as Claude Code's `@dir/`), then the text. */
+/** The message as sent: one mention per chip (folders end in "/", as Claude Code's `@dir/`), then the text. */
 export const withMentions = (text: string, items: readonly Mention[]): string =>
-  items.length ? `${items.map((m) => mentionText(m.kind === "dir" ? `${m.path}/` : m.path)).join("")}${text}` : text;
+  `${items.map((m) => mentionToken(m.kind === "dir" ? `${m.path}/` : m.path) ?? "").join("")}${text}`;
 
 /** `path` shortened in the middle to `max` characters, keeping the end (the file name) longer than the start. */
 export function middleEllipsis(path: string, max = 40): string {

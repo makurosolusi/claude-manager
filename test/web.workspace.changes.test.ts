@@ -5,7 +5,7 @@ import type { ChangeEntry } from "../src/host/shadow.types.ts";
 import { ChangesPill } from "../src/web/components/workspace.changes.pill.tsx";
 import { groupByReply, pillText, UNTRACKED_REPLY_NOTE, UNTRACKED_SAVE_NOTE, upsertEntry } from "../src/web/lib/workspace.changes.ts";
 import { flatten, type DirState } from "../src/web/lib/workspace.tree.ts";
-import { mentionText } from "../src/web/lib/workspace.panel.ts";
+import { mentionToken } from "../src/web/lib/workspace.mention.ts";
 
 // test-only fixture
 const file = (path: string, added = 1, removed = 0) => ({ path, status: "modified" as const, added, removed, binary: false });
@@ -55,7 +55,7 @@ describe("copy", () => {
     expect(UNTRACKED_SAVE_NOTE).toBe("Undo isn't available for this save because Claude's background service is off.");
   });
   test("a mention is @path plus a space", () => {
-    expect(mentionText("src/a.ts")).toBe("@src/a.ts ");
+    expect(mentionToken("src/a.ts")).toBe("@src/a.ts ");
   });
 });
 

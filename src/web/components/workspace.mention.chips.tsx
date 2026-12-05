@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AtSign, X } from "lucide-react";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
-import { addMentions, CHAT_COLUMN_ID, isMentionDrag, MENTION_MIME, middleEllipsis, readMentionDrag, type Mention } from "@/lib/workspace.mention.ts";
+import { addMentions, CHAT_COLUMN_ID, endMentionDrag, isMentionDrag, MENTION_MIME, middleEllipsis, readMentionDrop, type Mention } from "@/lib/workspace.mention.ts";
 
 /** The files and folders the message being written mentions (from a drop or the tree's selection bar). */
 export function useMentions() {
   const [items, setItems] = useState<Mention[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const add = (incoming: readonly Mention[]) => setItems((cur) => { const r = addMentions(cur, incoming); setNotice(r.notice); return r.items; });
+  const add = (incoming: readonly Mention[]) => { const r = addMentions(items, incoming); setItems(r.items); setNotice(r.notice); };
   return { items, notice, add, remove: (path: string) => setItems((l) => l.filter((m) => m.path !== path)), clear: () => { setItems([]); setNotice(null); } };
 }
 
@@ -30,12 +30,13 @@ export function useMentionDrop(onDrop: (items: Mention[]) => void): { zone: DOMR
       setOver(here);
       if (here) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; }
     };
-    const end = () => { setZone(null); setOver(false); };
+    const end = () => { setZone(null); setOver(false); endMentionDrag(); };
     const drop = (e: DragEvent) => {
       if (!isMentionDrag(types(e)) || !inZone(e)) return;
       e.preventDefault();
+      const items = readMentionDrop(e.dataTransfer?.getData(MENTION_MIME) ?? "");
       end();
-      cb.current(readMentionDrag(e.dataTransfer?.getData(MENTION_MIME) ?? ""));
+      if (items.length) cb.current(items);
     };
     window.addEventListener("dragstart", start);
     window.addEventListener("dragover", move);
@@ -63,18 +64,29 @@ export function MentionDropZone({ zone, over }: { zone: DOMRect | null; over: bo
   );
 }
 
-/** One chip per mentioned file or folder: icon, the path shortened in the middle (whole in the tooltip), Remove. */
-export function MentionChips({ items, onRemove }: { items: readonly Mention[]; onRemove: (path: string) => void }) {
+/** One chip per mentioned file or folder: icon, the path shortened in the middle (whole in the tooltip), Remove.
+ *  After a Remove, focus goes to the next chip's Remove (else the previous one), or to `onEmpty` when none is left. */
+export function MentionChips({ items, onRemove, onEmpty }: { items: readonly Mention[]; onRemove: (path: string) => void; onEmpty: () => void }) {
+  const list = useRef<HTMLUListElement>(null);
   if (items.length === 0) return null;
+  const remove = (path: string, i: number) => {
+    onRemove(path);
+    requestAnimationFrame(() => {
+      const left = list.current?.querySelectorAll<HTMLButtonElement>("button");
+      const next = left?.[i] ?? left?.[i - 1];
+      if (next) next.focus();
+      else onEmpty();
+    });
+  };
   return (
-    <ul aria-label="Mentioned files" className="flex flex-wrap gap-1.5 px-3 pt-3">
-      {items.map((m) => {
+    <ul ref={list} aria-label="Mentioned files" className="flex flex-wrap gap-1.5 px-3 pt-3">
+      {items.map((m, i) => {
         const shown = m.kind === "dir" ? `${m.path}/` : m.path;
         return (
           <li key={m.path} title={shown} className="flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border bg-background py-1 pr-1 pl-2 font-mono text-xs">
             <FileIcon name={m.path.split("/").pop() ?? m.path} kind={m.kind} />
             <span className="min-w-0 whitespace-nowrap">{middleEllipsis(shown)}</span>
-            <button type="button" aria-label={`Remove ${shown}`} onClick={() => onRemove(m.path)} className="inline-flex size-7 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
+            <button type="button" aria-label={`Remove ${shown}`} onClick={() => remove(m.path, i)} className="inline-flex size-7 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
               <X aria-hidden className="size-3.5" />
             </button>
           </li>

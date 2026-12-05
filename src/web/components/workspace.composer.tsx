@@ -188,7 +188,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
       <MentionDropZone {...drag} />
       {menu && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
-        <MentionChips items={mentions.items} onRemove={mentions.remove} />
+        <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={attach.remove} />
         <textarea
           id={COMPOSER_ID}

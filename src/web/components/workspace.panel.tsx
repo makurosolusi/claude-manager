@@ -10,7 +10,7 @@ import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { baseName } from "@/lib/workspace.files.ts";
 import { isUnder, renamedPath, withoutTabs, withTab, type PanelController, type PanelTab } from "@/lib/workspace.panel.ts";
-import type { Mention } from "@/lib/workspace.mention.ts";
+import { mentionToken, type Mention } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 
 /** DOM ids shared with the header toggle in the frame. */
@@ -58,7 +58,11 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
 
   /** Opens a file in its own Editor tab (or shows the tab it already has). */
   const openFile = (path: string) => { setFile(path); setTab("editor"); };
-  const mention = (path: string) => { onMention(path); if (!wide) setOpen(false); };
+  const mention = (path: string) => {
+    if (!mentionToken(path)) { onToast("This path has a quote or control character, so it can't be mentioned."); return; }
+    onMention(path);
+    if (!wide) setOpen(false);
+  };
   const mentionItems = (items: Mention[]) => { onMentionItems(items); if (!wide) setOpen(false); };
   /** Drops the tabs at or under `path` without asking (closed with ×, or the file was deleted). */
   const dropTabs = (path: string) => {

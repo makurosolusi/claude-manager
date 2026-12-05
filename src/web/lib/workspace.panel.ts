@@ -22,9 +22,6 @@ export function usePanelController(rootId?: string) {
 }
 export type PanelController = ReturnType<typeof usePanelController>;
 
-/** The text an `@` mention puts in the message box. */
-export const mentionText = (path: string): string => `@${path} `;
-
 /** Open-file tabs after `path` is opened: appended once, order kept. */
 export const withTab = (files: readonly string[], path: string): string[] => (files.includes(path) ? [...files] : [...files, path]);
 
