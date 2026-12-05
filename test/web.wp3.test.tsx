@@ -18,7 +18,7 @@ import { MarketPage } from "../src/web/pages/market.page.tsx";
 import { liveByAgent, liveLine } from "../src/web/lib/agents.live.ts";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { cardProps } from "./web.agents.fixture.ts";
-import { accentEdge, accentKey, accentTile } from "../src/web/lib/division.accent.ts";
+import { accentDot, accentKey, accentTile } from "../src/web/lib/division.accent.ts";
 
 const html = renderToStaticMarkup;
 const NOW = Date.parse("2026-12-05T12:00:00Z"); // test-only
@@ -65,7 +65,7 @@ describe("division accents", () => {
     const auto = accentKey({ id: "backend", color: null, implicit: false });
     expect(auto).not.toBe("slate");
     expect(accentKey({ id: "backend", color: null, implicit: false })).toBe(auto);
-    expect(accentEdge({ id: "x", color: "blue", implicit: false })).toBe("border-l-blue-500");
+    expect(accentDot({ id: "x", color: "blue", implicit: false })).toBe("bg-blue-500");
     expect(accentTile({ id: "x", color: "blue", implicit: false })).toContain("bg-blue-500/15");
   });
 });
@@ -77,7 +77,7 @@ describe("division squad card and peek", () => {
     expect(out).toContain("Frontend manager · idle on proj/shop-web");
     expect(out).toContain('aria-label="Peek at Frontend"');
     expect(out).toContain("motion-safe:animate-pulse");
-    expect(out).toContain("border-l-");
+    expect(out).not.toMatch(/border-l-|border-l"/); // colour lives on the icon tile, not a left border
   });
   test("lead line: unknown, not running, or where it works", () => {
     expect(leadLine(division)).toBe("Frontend manager");
@@ -181,6 +181,10 @@ describe("choice menu", () => {
     expect(out).not.toContain('role="dialog"'); // the menu is the popover itself
     expect(out).toMatch(/aria-checked="true" tabindex="0"/);
     expect(out).toMatch(/aria-checked="false" tabindex="-1"/);
+  });
+  test("the menu starts closed: no display utility on the popover itself may override the UA display:none", () => {
+    const tag = html(<ChoiceMenu label="Sort" value="a" options={[{ value: "a", label: "Name" }]} onChange={() => {}} />).match(/<div[^>]*popover="auto"[^>]*>/)![0];
+    expect(tag).not.toMatch(/\b(flex|grid|block|inline-flex|contents)\b/);
   });
 });
 

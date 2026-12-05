@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { FaceStack } from "@/components/face.stack.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { LiveBot } from "@/lib/agents.live.ts";
-import { accentEdge } from "@/lib/division.accent.ts";
+import { accentDot } from "@/lib/division.accent.ts";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -51,7 +51,8 @@ export function AgentsTeamHeader({ rows, divisions = [], live = new Map() }: Age
           {teams.map((d) => {
             const bots = d.roster.map((name) => ({ name, icon: kind.get(name)?.icon, from: kind.get(name)?.kind, presence: live.get(name)?.presence }));
             return (
-              <li key={d.id} className={cn("flex min-w-0 items-center gap-3 rounded-lg border border-l-4 py-2 pr-3 pl-2.5", accentEdge(d))}>
+              <li key={d.id} className={cn("flex min-w-0 items-center gap-3 rounded-lg border py-2 pr-3 pl-2.5")}>
+                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", accentDot(d))} />
                 <a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={LINK}>{d.name}</a>
                 <FaceStack bots={bots} label={`${d.name} team`} max={TEAM_FACES} size={24} live={bots.some((b) => b.presence === "working")} />
               </li>

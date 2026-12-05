@@ -7,9 +7,9 @@ import { DIVISION_COLORS } from "./divisions.view.ts";
 /** Colours a division without a chosen one cycles through (slate is the "none" look, so it is left out). */
 const AUTO = ["blue", "green", "amber", "purple", "red"] as const;
 
-/** Left-border class per colour key. */
-const EDGE: Record<string, string> = {
-  slate: "border-l-border", blue: "border-l-blue-500", green: "border-l-green-500", amber: "border-l-amber-500", red: "border-l-red-500", purple: "border-l-purple-500",
+/** Solid dot class per colour key. */
+const DOT: Record<string, string> = {
+  slate: "bg-muted-foreground", blue: "bg-blue-500", green: "bg-green-500", amber: "bg-amber-500", red: "bg-red-500", purple: "bg-purple-500",
 };
 
 /** The colour key a division shows: its own, slate for Default, else a stable pick from its id. */
@@ -24,5 +24,5 @@ export function accentKey(d: Pick<DivisionView, "id" | "color" | "implicit">): s
 /** Tinted icon tile classes (background and text) of a division. */
 export const accentTile = (d: Pick<DivisionView, "id" | "color" | "implicit">): string => DIVISION_COLORS[accentKey(d)]!.cls;
 
-/** Coloured left-border class of a division's card or chip. */
-export const accentEdge = (d: Pick<DivisionView, "id" | "color" | "implicit">): string => EDGE[accentKey(d)]!;
+/** Solid colour class for a small round dot marking a division in chips and rows (cards use the tinted icon tile). */
+export const accentDot = (d: Pick<DivisionView, "id" | "color" | "implicit">): string => DOT[accentKey(d)]!;
