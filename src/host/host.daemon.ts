@@ -38,7 +38,7 @@ export interface DaemonOptions {
   /** Runs first at shutdown, before the socket closes (so close handlers can tell a shutdown from a hang-up). */
   onStopping?: () => void;
   /** Kills what is still running, without waiting (child process groups): the deadline passed, or a second stop request came. */
-  onForceStop?: () => void;
+  onForceStop?: () => void | Promise<void>;
   /** test-only: replaces SHUTDOWN_STOP_TIMEOUT_MS. */
   shutdownTimeoutMs?: number;
 }
@@ -108,7 +108,7 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
         await step("stopping managers", async () => {
           const ms = opts.shutdownTimeoutMs ?? SHUTDOWN_STOP_TIMEOUT_MS;
           if ((await within(Promise.resolve(opts.onShutdown?.()), ms)) !== "timeout") return;
-          opts.onForceStop?.();
+          await opts.onForceStop?.();
           throw new Error(`not done after ${ms} ms; killed what was left; saving state anyway`);
         });
         await step("saving state", flushState);

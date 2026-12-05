@@ -72,6 +72,8 @@ export interface ManagerHostOptions {
   loadInstalls?: () => Promise<InstallRecord[]>;
   /** test-only: replaces the mod state file write. */
   writeModState?: (s: ModState) => void;
+  /** test-only: replaces SHUTDOWN_STOP_TIMEOUT_MS. */
+  shutdownTimeoutMs?: number;
 }
 
 /** The smart-settings warnings last logged by `modBase`; the same set is not logged again on every write. */
@@ -274,9 +276,10 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       approvals.dispose();
       await reg.stopAll();
     },
-    onForceStop: () => {
+    onForceStop: async () => {
       brain.beginClose();
-      reg.killAll();
+      await reg.killAll();
     },
+    ...(o.shutdownTimeoutMs === undefined ? {} : { shutdownTimeoutMs: o.shutdownTimeoutMs }),
   };
 }

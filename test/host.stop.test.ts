@@ -6,9 +6,11 @@ import { CANCELLED_CAUSE, defaultRun } from "../src/claude/claude.oneshot.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
 import { hostCall, pingHost } from "../src/host/host.client.ts";
-import { startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
+import { SHUTDOWN_STOP_TIMEOUT_MS, startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
+import { STOP_SIGINT_AFTER_MS } from "../src/host/chat.timeouts.ts";
 import { endHost } from "../src/host/host.restart.ts";
 import { hostPidPath } from "../src/host/host.paths.ts";
+import { loadState } from "../src/host/host.state.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { brainFixture, disposers, KEY, message, turnEnd } from "./host.brain.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -19,7 +21,10 @@ import { posixOnly } from "./test.platform.ts";
 const REPO = join(import.meta.dir, "..");
 const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
 const unix = posixOnly("process groups, signals and a `sh` stand-in for claude");
+/** Hosts, busy children and one-shots this file started: each leads its own process group. */
 const spawned: number[] = [];
+/** A stop that waited for anything (a child's 10 s SIGINT wait, a 60 s one-shot) takes longer than this. */
+const PROMPT_MS = STOP_SIGINT_AFTER_MS;
 let daemon: DaemonHandle | undefined;
 const alive = (pid: number) => {
   try {
@@ -40,7 +45,15 @@ afterEach(async () => {
   for (const d of disposers.splice(0).reverse()) await d();
 });
 afterAll(() => {
-  for (const pid of spawned) if (alive(pid)) process.kill(pid, "SIGKILL");
+  for (const pid of spawned) {
+    for (const target of [-pid, pid]) {
+      try {
+        process.kill(target, "SIGKILL");
+      } catch {
+        continue; // ESRCH: that group or process is already gone
+      }
+    }
+  }
 });
 const home = useTempHome();
 const { rec, setup, projectTranscript } = brainFixture(home);
@@ -68,6 +81,7 @@ function fakeClaudeBin(): { bin: string; oneshots: () => { pid: number; ppid: nu
   chmodSync(bin, 0o755);
   const oneshots = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => {
     const [pid, ppid] = l.split(" ").map(Number);
+    if (!spawned.includes(pid!)) spawned.push(pid!);
     return { pid: pid!, ppid: ppid! };
   }) : []);
   return { bin, oneshots };
@@ -157,17 +171,20 @@ describe("host stop deadline (in process)", () => {
     const { bin } = fakeClaudeBin();
     process.env.FAKE_CLAUDE_FIXTURE = busyFixture();
     const N = 6;
+    const DEADLINE_MS = 1500;
     daemon = await startManagerHost({
       settings: { ...MANAGERS_DEFAULTS, approvalTimeoutMin: 0, hostMaxManagers: N },
       claudeVersion: async () => MIN_CLAUDE,
       registry: { claudeBin: [bin], timeouts: { sigintAfterMs: 60_000 } },
       brain: { summarize: async () => { throw new Error("test-only: no model run expected"); } },
+      shutdownTimeoutMs: DEADLINE_MS,
     });
     const cwd = project();
     const pids: number[] = [];
     for (let i = 0; i < N; i++) {
       const m = await hostCall<ManagerRecord>({ verb: "start", args: { cwd, separate: true, prompt: "work" } });
       pids.push(m.pid!);
+      spawned.push(m.pid!);
     }
     expect(pids.every((p) => typeof p === "number" && alive(p))).toBe(true);
     const d = daemon;
@@ -175,25 +192,45 @@ describe("host stop deadline (in process)", () => {
     const t0 = Date.now();
     await d.shutdown("test");
     await d.closed;
-    // shutdownTimeoutMs is not set: 60 s of SIGINT wait per child would pass the 20 s deadline; the deadline kills them.
-    expect(Date.now() - t0).toBeLessThan(22_000);
+    // 60 s of SIGINT wait per child would pass the deadline: the deadline kills them, and their exits are recorded.
+    expect(Date.now() - t0).toBeLessThan(DEADLINE_MS + PROMPT_MS);
     for (const p of pids) expect(await gone(p, 3000)).toBe(true);
+    expect(loadState().managers.map((m) => [m.status, m.pid])).toEqual(pids.map(() => ["suspended", null]));
     expect(existsSync(hostPidPath())).toBe(false);
-  }, 40_000);
+  }, 30_000);
 });
 
 describe("end a host by pid", () => {
-  test("waits, then SIGTERM, then SIGKILL; a host that exits in time gets no signal", async () => {
+  test("a stopping host is waited for, then SIGTERM, then SIGKILL after the grace; a host that exits in time gets no signal", async () => {
     const sent: string[] = [];
     let living = true;
-    const deps = { alive: () => living, signal: (_p: number, s: NodeJS.Signals) => void sent.push(s), waitMs: 50, graceMs: 50 };
-    await expect(endHost(4242, deps)).rejects.toThrow("host pid 4242 is still stopping");
+    const deps = { alive: () => living, isHost: () => true, signal: (_p: number, s: NodeJS.Signals) => void sent.push(s), waitMs: 50, graceMs: 50, killWaitMs: 50 };
+    await expect(endHost(4242, true, deps)).rejects.toThrow("host pid 4242 is still stopping");
     expect(sent).toEqual(["SIGTERM", "SIGKILL"]);
     sent.length = 0;
-    await endHost(4242, { ...deps, signal: (_p, s) => (sent.push(s), void (living = s !== "SIGTERM")) });
+    await endHost(4242, true, { ...deps, signal: (_p, s) => (sent.push(s), void (living = s !== "SIGTERM")) });
     expect(sent).toEqual(["SIGTERM"]);
     sent.length = 0;
-    await endHost(4242, deps); // living is false now
+    await endHost(4242, true, deps); // living is false now
+    expect(sent).toEqual([]);
+  });
+
+  test("a host that is not stopping gets SIGTERM first (its stop request); SIGKILL only after a grace past the shutdown deadline", async () => {
+    const sent: { sig: string; at: number }[] = [];
+    const t0 = Date.now();
+    let living = true;
+    const deps = { alive: () => living, isHost: () => true, signal: (_p: number, sig: NodeJS.Signals) => void (sent.push({ sig, at: Date.now() - t0 }), sig === "SIGKILL" && (living = false)), waitMs: 60_000, graceMs: 300, killWaitMs: 50 };
+    await endHost(4242, false, deps);
+    expect(sent.map((x) => x.sig)).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(sent[0]!.at).toBeLessThan(1000); // no wait for a stop that was never asked
+    expect(sent[1]!.at).toBeGreaterThanOrEqual(300);
+    const { HOST_TERM_GRACE_MS } = await import("../src/host/host.restart.ts");
+    expect(HOST_TERM_GRACE_MS).toBeGreaterThan(SHUTDOWN_STOP_TIMEOUT_MS);
+  });
+
+  test("a pid that is no longer the host is never signalled", async () => {
+    const sent: string[] = [];
+    await endHost(4242, false, { alive: () => true, isHost: () => false, signal: (_p, s) => void sent.push(s), waitMs: 50, graceMs: 50, killWaitMs: 50 });
     expect(sent).toEqual([]);
   });
 });
@@ -226,7 +263,7 @@ unix.describe("real host process", () => {
     expect(r).toMatchObject({ code: 0, err: "" });
     const fresh = Number(/host restarted \(pid (\d+)\)/.exec(r.out)?.[1]);
     spawned.push(fresh);
-    expect(Date.now() - t0).toBeLessThan(10_000);
+    expect(Date.now() - t0).toBeLessThan(PROMPT_MS); // the 60 s one-shot was killed, not waited for
     expect(alive(old)).toBe(false);
     expect(await gone(oneshots()[0]!.pid, 3000)).toBe(true);
     expect(alive(fresh)).toBe(true);
@@ -245,14 +282,15 @@ unix.describe("real host process", () => {
 
     const pid = await startHost(env);
     const m = await hostCall<ManagerRecord>({ verb: "start", args: { cwd: project(), prompt: "work" } });
+    spawned.push(m.pid!);
     expect(alive(m.pid!)).toBe(true);
     await hostCall({ verb: "shutdown", args: {} }); // the child ignores SIGINT/SIGTERM: this stop would take 18 s
     await Bun.sleep(300);
     expect(alive(pid)).toBe(true);
     const t0 = Date.now();
     process.kill(pid, "SIGTERM");
-    expect(await gone(pid, 3000)).toBe(true);
-    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(await gone(pid, PROMPT_MS)).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(PROMPT_MS); // the graceful stop of this child would take 18 s
     expect(await gone(m.pid!, 2000)).toBe(true);
     expect(readFileSync(join(home.app, "host", "host.log"), "utf8")).toContain("stopping now: SIGTERM while stopping");
   }, 30_000);
@@ -261,7 +299,7 @@ unix.describe("real host process", () => {
     const { bin } = fakeClaudeBin();
     const env = hostEnv(bin);
     const pid = await startHost(env);
-    await hostCall<ManagerRecord>({ verb: "start", args: { cwd: project(), prompt: "work" } });
+    spawned.push((await hostCall<ManagerRecord>({ verb: "start", args: { cwd: project(), prompt: "work" } })).pid!);
     await hostCall({ verb: "shutdown", args: {} }); // socket closed, still stopping (busy child)
     await Bun.sleep(300);
     const serve = Bun.spawn([process.execPath, join(REPO, "src", "cli.ts"), "host", "serve"], { cwd: REPO, env, stdout: "pipe", stderr: "pipe" });
@@ -271,6 +309,6 @@ unix.describe("real host process", () => {
     expect(err).toContain(`host pid ${pid} is still running`);
     expect(alive(pid)).toBe(true);
     process.kill(pid, "SIGTERM"); // stopping: exits at once
-    expect(await gone(pid, 3000)).toBe(true);
+    expect(await gone(pid, PROMPT_MS)).toBe(true);
   }, 30_000);
 });
