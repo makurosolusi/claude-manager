@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { loadConfig } from "../config/config.store.ts";
+import { winProcess } from "../machine/process.list.win.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
 import { listDashboards, unregisterDashboard, type DashboardEntry } from "../server/dashboard.registry.ts";
@@ -24,7 +25,9 @@ export interface OrphansDeps {
   remove: (pid: number) => void;
 }
 
+/** Windows has no `ps`: Win32_Process instead. A failed listing throws, so the caller kills nothing on a guess. */
 function psCommand(pid: number): string | null {
+  if (process.platform === "win32") return winProcess(pid)?.command || null;
   const r = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
   const out = r.stdout.toString().trim();
   return r.exitCode === 0 && out ? out : null;

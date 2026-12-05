@@ -5,6 +5,7 @@ import { claudeDir } from "../app.paths.ts";
 import { sha256 } from "../storage/json.file.ts";
 import type { MdEntry } from "../server/claude.types.ts";
 import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
+import { MANAGED_SETTINGS_DIRS } from "../policy/policy.managed.ts";
 import { isSecretPath } from "../policy/policy.eval.paths.ts";
 import { displayPath } from "./path.display.ts";
 import { maskText } from "./secret.mask.ts";
@@ -27,6 +28,10 @@ const ID_CHARS = 16;
 const DESCRIPTION_CHARS = 120;
 const MANAGED_MAC = "/Library/Application Support/ClaudeCode/CLAUDE.md";
 const MANAGED_LINUX = "/etc/claude-code/CLAUDE.md";
+/** Windows keeps the managed CLAUDE.md next to the managed settings. */
+const MANAGED_WIN = `${MANAGED_SETTINGS_DIRS.win32}\\CLAUDE.md`;
+/** The managed (organization) CLAUDE.md for `platform`. */
+export const managedClaudeMd = (platform: string = process.platform) => (platform === "darwin" ? MANAGED_MAC : platform === "win32" ? MANAGED_WIN : MANAGED_LINUX);
 /** `@path` outside code; the path must look like one (a `/` or a `.`), so `@mentions` are skipped. */
 const IMPORT_RE = /(?<![\w@/.-])@([~/.\w][^\s]*)/g;
 const FENCE_RE = /^\s*(?:```|~~~)/;
@@ -246,7 +251,7 @@ function ancestors(cwd: string): string[] {
  */
 export async function listMemoryFiles(cwd: string | null): Promise<MemoryFile[]> {
   const l = new Lister(cwd);
-  await l.add(process.platform === "darwin" ? MANAGED_MAC : MANAGED_LINUX, { kind: "claude-md", name: "CLAUDE.md", scope: "managed" });
+  await l.add(managedClaudeMd(), { kind: "claude-md", name: "CLAUDE.md", scope: "managed" });
   await l.add(join(claudeDir(), "CLAUDE.md"), { kind: "claude-md", name: "CLAUDE.md", scope: "user" });
   await l.rules(join(claudeDir(), "rules"), "user");
   if (cwd !== null) {

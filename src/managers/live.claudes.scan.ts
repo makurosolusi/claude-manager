@@ -107,10 +107,10 @@ export function settingsAgent(cwd: string): string | null {
   return null;
 }
 
-/** Cwds of `pids` (Linux: /proc; else one `lsof` run). A pid it cannot read is left out. */
-export async function cwdsOf(pids: readonly number[], platform = process.platform): Promise<Map<number, string>> {
+/** Cwds of `pids` (Linux: /proc; Windows: unsupported, none; else one `lsof` run). A pid it cannot read is left out. */
+export async function cwdsOf(pids: readonly number[], platform: string = process.platform): Promise<Map<number, string>> {
   const out = new Map<number, string>();
-  if (!pids.length) return out;
+  if (!pids.length || platform === "win32") return out; // Windows has no lsof: the sessions are listed without a cwd
   if (platform === "linux") {
     for (const pid of pids) {
       try {
@@ -138,7 +138,7 @@ export async function scanLiveClaudes(now = Date.now(), rows?: PsRow[]): Promise
   if (!procs) {
     const r = await listPsRows();
     if (r.error) throw new Error(r.error);
-    if (!r.supported) throw new Error("live sessions: no process table on this platform");
+    if (!r.supported) throw new Error(`live sessions: unsupported on ${process.platform} (no process table); falling back to quiet-time rules`);
     procs = r.rows;
   }
   const registry = readRegistry();

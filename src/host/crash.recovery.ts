@@ -1,4 +1,5 @@
 import { isClaude } from "../machine/orphans.ts";
+import { listWinProcs, winProcess } from "../machine/process.list.win.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { shellCalls } from "../policy/policy.shell.ts";
 import { pushes } from "../policy/policy.three.ts";
@@ -128,8 +129,16 @@ function exists(pid: number): boolean {
   }
 }
 
-/** The command line of `pid`, or null when `ps` doesn't list it. */
+/** The command line of `pid`, or null when `ps` doesn't list it (or, on Windows, the listing failed: nothing is killed on a guess). */
 export function processCommand(pid: number): string | null {
+  if (process.platform === "win32") {
+    try {
+      return winProcess(pid)?.command || null;
+    } catch (err) {
+      console.error(`boot: pid ${pid} not verified, left alone: ${msg(err)}`);
+      return null;
+    }
+  }
   const r = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
   const text = r.stdout.toString().trim();
   return r.exitCode === 0 && text ? text : null;
@@ -161,8 +170,9 @@ export function reapOrphans(
   return hits.map((h) => h.id);
 }
 
-/** `pid ppid command` of every process, from `ps`; throws when `ps` fails. */
+/** `pid ppid command` of every process, from `ps` (Windows: Win32_Process); throws when the listing fails. */
 export function listProcesses(): { pid: number; ppid: number; command: string }[] {
+  if (process.platform === "win32") return listWinProcs();
   const r = Bun.spawnSync(["ps", "-axo", "pid=,ppid=,command="], { stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`ps exited ${r.exitCode}: ${r.stderr.toString().trim()}`);
   return r.stdout.toString().split("\n").flatMap((line) => {
@@ -174,11 +184,11 @@ export function listProcesses(): { pid: number; ppid: number; command: string }[
 /**
  * Pid of the previous host's leftover child for each id, so `reapOrphans` can kill it once state.json (which held the
  * pids) is gone. Only a Claude Code process (`isClaude`) whose argv names the id and whose parent is init counts: the
- * dead host's detached children are reparented there, while an owner's terminal `claude --resume <id>` keeps its shell
+ * dead host's detached children are reparented there (Windows does not reparent: there the parent pid must no longer exist), while an owner's terminal `claude --resume <id>` keeps its shell
  * as parent and is never matched. A failed `ps` finds none (logged): nothing is killed on a guess.
  */
 // ponytail: init (pid 1) only; a Linux subreaper (systemd --user) adopting the orphan hides it. Match the subreaper pid if that bites.
-function leftoverPids(ids: string[], o: { log: (line: string) => void; scan?: typeof listProcesses }): Map<string, number> {
+function leftoverPids(ids: string[], o: { log: (line: string) => void; scan?: typeof listProcesses; platform?: string }): Map<string, number> {
   const found = new Map<string, number>();
   if (!ids.length) return found;
   let procs: ReturnType<typeof listProcesses>;
@@ -188,8 +198,10 @@ function leftoverPids(ids: string[], o: { log: (line: string) => void; scan?: ty
     o.log(`rebuild: listing processes failed, leftover children are not reaped: ${msg(err)}`);
     return found;
   }
+  const live = new Set(procs.map((p) => p.pid));
+  const orphaned = (ppid: number) => ((o.platform ?? process.platform) === "win32" ? !live.has(ppid) : ppid === 1);
   for (const p of procs) {
-    if (p.ppid !== 1 || !isClaude(p.command)) continue;
+    if (!orphaned(p.ppid) || !isClaude(p.command)) continue;
     const id = ids.find((i) => p.command.includes(i));
     if (id && !found.has(id)) found.set(id, p.pid);
   }
@@ -202,7 +214,7 @@ function leftoverPids(ids: string[], o: { log: (line: string) => void; scan?: ty
  * record whose child outlived the host gets that pid (`leftoverPids`), so the boot reap kills it.
  */
 export function rebuildFromOwned(o: {
-  now: Date; log: (line: string) => void; owned?: () => OwnedMap; find?: (id: string) => string | null; scan?: typeof listProcesses;
+  now: Date; log: (line: string) => void; owned?: () => OwnedMap; find?: (id: string) => string | null; scan?: typeof listProcesses; platform?: string;
 }): ManagerRecord[] {
   let ids: string[];
   try {

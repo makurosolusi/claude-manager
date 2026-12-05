@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { autopilotOn, recordAutopilot } from "../policy/autopilot.record.ts";
 import { canApplyHook, DEV_POLICY_ENV, hookCommand } from "../policy/policy.hook.ts";
+import { ownGroup } from "../machine/process.group.ts";
+import { winProcess, type WinProcRun } from "../machine/process.list.win.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostCall, HostDownError, pingHost } from "./host.client.ts";
@@ -29,8 +31,19 @@ export function hostSpawnArgv(): string[] {
   return [command, ...args];
 }
 
-/** True when `pid` runs `… host serve` (guards against a recycled pid in a stale host.pid). */
-function isHostProcess(pid: number): boolean {
+/**
+ * True when `pid` runs `… host serve` (guards against a recycled pid in a stale host.pid). On Windows a failed process
+ * listing answers true: a live host's pid and socket files must never be deleted on a guess.
+ */
+export function isHostProcess(pid: number, platform: string = process.platform, run?: WinProcRun): boolean {
+  if (platform === "win32") {
+    try {
+      return winProcess(pid, run)?.command.includes(SERVE_ARGS.join(" ")) ?? false;
+    } catch (err) {
+      hostLog(`host pid ${pid}: could not read its command line, treating it as the host: ${err instanceof Error ? err.message : String(err)}`);
+      return true;
+    }
+  }
   const out = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
   return new TextDecoder().decode(out.stdout).includes(SERVE_ARGS.join(" "));
 }
@@ -81,6 +94,14 @@ export interface WedgeDeps {
 }
 
 function psInfo(pid: number): { ppid: number; command: string } | null {
+  if (process.platform === "win32") {
+    try {
+      return winProcess(pid);
+    } catch (err) {
+      hostLog(`wedged host: pid ${pid} not verified, left alone: ${err instanceof Error ? err.message : String(err)}`);
+      return null; // unverified: never signalled
+    }
+  }
   const out = Bun.spawnSync(["ps", "-o", "ppid=,command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
   const m = /^\s*(\d+)\s+(.*)$/.exec(new TextDecoder().decode(out.stdout).trim());
   return m ? { ppid: Number(m[1]), command: m[2]! } : null;
@@ -162,14 +183,15 @@ function claimStart(now = Date.now()): void {
 }
 
 /**
- * Spawns the daemon detached (own session, survives the caller), stdout/stderr appended to host.log. The fd is O_APPEND,
+ * Spawns the daemon in its own session (Unix: detached; Windows: attached but hidden, spike S4), so it survives the
+ * caller; stdout/stderr appended to host.log. The fd is O_APPEND,
  * so it stays valid across rotation: `hostLog` rotates by copy + truncate in place, never by rename.
  */
 function spawnHost(): Bun.Subprocess {
   const argv = hostSpawnArgv();
   const fd = openSync(hostLogPath(), "a", 0o600);
   try {
-    const proc = Bun.spawn(argv, { cwd: hostDir(), detached: true, stdin: "ignore", stdout: fd, stderr: fd, env: process.env });
+    const proc = Bun.spawn(argv, { cwd: hostDir(), stdin: "ignore", stdout: fd, stderr: fd, env: process.env, ...ownGroup() });
     proc.unref();
     return proc;
   } finally {
