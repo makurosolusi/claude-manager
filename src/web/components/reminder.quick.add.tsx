@@ -1,0 +1,90 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { CornerDownLeft, Plus, SlidersHorizontal } from "lucide-react";
+import { DueChip, ScopeChip } from "@/components/reminder.chips.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { couldnt } from "@/lib/error.copy.ts";
+import { useNow } from "@/lib/now.ts";
+import { quickBody } from "@/lib/reminder.form.model.ts";
+import { REMINDERS_PATH, writeReminder, type Reminder } from "@/lib/reminders.client.ts";
+import { splitQuickAdd } from "../../reminders/reminder.time.ts";
+import { NEXT_SESSION, REMINDER_TEXT_MAX } from "../../reminders/reminder.types.ts";
+
+export const QUICK_PLACEHOLDER = "Remind me to…";
+/** A line with no time in it reminds at the next session, like `remind add` without `--at`. */
+const DEFAULT_DUE = NEXT_SESSION;
+const PREVIEW_TICK_MS = 15_000;
+
+interface Props {
+  /** Text to start with (an empty-state example); remount with a new `key` to apply another. */
+  initial?: string;
+  /** The project the page is filtered to (quick add goes there), else undefined for Global. */
+  project?: string;
+  onAdded: (r: Reminder) => void;
+  /** Opens the full sheet with the typed text. */
+  onMore: (text: string) => void;
+}
+
+/** One-line add with natural times ("tomorrow 9am", "in 2h", "next mon", "next session") and a live preview; `/` focuses it. */
+export function QuickAdd({ initial = "", project, onAdded, onMore }: Props) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const now = useNow(PREVIEW_TICK_MS);
+  const parsed = splitQuickAdd(value, new Date(now));
+  const due = parsed.due ?? DEFAULT_DUE;
+  const text = parsed.text.trim();
+  const preview: Reminder = { id: "preview", text, due, scope: project ? "project" : "global", ...(project ? { project } : {}), author: "owner", status: "open", createdAt: "", updatedAt: "" };
+
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || t?.closest("input,textarea,select,[contenteditable],dialog")) return;
+      e.preventDefault();
+      ref.current?.focus();
+    };
+    document.addEventListener("keydown", on);
+    if (initial) ref.current?.focus();
+    return () => document.removeEventListener("keydown", on);
+  }, []);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!text || busy) return;
+    if (text.length > REMINDER_TEXT_MAX) return setError(`Keep it under ${REMINDER_TEXT_MAX} characters (now ${text.length}).`);
+    setBusy(true);
+    setError(null);
+    try {
+      onAdded((await writeReminder("POST", REMINDERS_PATH, quickBody(text, due, project))).reminder);
+      setValue("");
+    } catch (err) {
+      setError(couldnt("add the reminder", err instanceof Error ? err.message : String(err)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2 rounded-lg border bg-card p-2 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30">
+      <div className="flex items-center gap-2">
+        <Plus aria-hidden className="ml-1 size-4 shrink-0 text-muted-foreground" />
+        <input ref={ref} value={value} onChange={(e) => { setValue(e.target.value); setError(null); }} placeholder={QUICK_PLACEHOLDER} aria-label="New reminder, with an optional time such as tomorrow 9am"
+          aria-describedby="quick-add-preview" aria-invalid={!!error || undefined} maxLength={REMINDER_TEXT_MAX + 60} enterKeyHint="done" autoComplete="off"
+          className="h-11 min-w-0 flex-1 bg-transparent text-base outline-hidden placeholder:text-muted-foreground sm:h-9 sm:text-sm" />
+        <kbd aria-hidden className="hidden rounded border px-1.5 text-[11px] text-muted-foreground sm:inline">/</kbd>
+        <Button type="button" size="icon-sm" variant="ghost" aria-label="More options" title="More options" className="max-sm:size-11" onClick={() => onMore(value)}><SlidersHorizontal aria-hidden /></Button>
+      </div>
+      {value.trim() && (
+        <div id="quick-add-preview" aria-live="polite" className="flex flex-wrap items-center gap-2 px-1 pb-0.5 text-xs text-muted-foreground">
+          <span className="sr-only">Will remind</span>
+          <DueChip r={preview} now={now} />
+          <ScopeChip r={preview} />
+          {!parsed.due && <span>No time found: reminds at your next session.</span>}
+          {parsed.phrase && <span>Read “{parsed.phrase}” as the time.</span>}
+          <Button type="submit" size="sm" className="ml-auto max-sm:min-h-11" disabled={!text || busy}>{busy ? "Adding…" : <>Add<CornerDownLeft aria-hidden /></>}</Button>
+        </div>
+      )}
+      {error && <p role="alert" className="px-1 text-sm text-tone-danger-fg">{error}</p>}
+    </form>
+  );
+}

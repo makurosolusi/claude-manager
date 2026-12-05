@@ -77,10 +77,12 @@ interface Props {
   starting?: boolean;
   /** Opens the project's files to mention one (the + menu offers it when set). */
   onBrowse?: () => void;
+  /** Words on Send ("Send to team"); shown next to the arrow from 640 px. Default: an arrow labelled "Send message". */
+  sendLabel?: string;
 }
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
-export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse }: Props) {
+export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel }: Props) {
   const [text, setText] = useState("");
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
@@ -102,7 +104,8 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
   useEffect(() => {
     if (!fill) return;
     setText(fill.text);
-    ref.current?.focus();
+    // After the frame: a popover that filled the box hands focus back to its trigger as it closes.
+    requestAnimationFrame(() => { const el = ref.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
   }, [fill?.n]);
   // A mention made before this composer existed (another chat's) is not inserted again.
   const inserted = useRef(insert?.n);
@@ -214,7 +217,8 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
               </button>
             </Tooltip>
           ) : (
-            <button type="button" aria-label="Send message" disabled={!canSend} onClick={submit} className={`${SEND} ml-auto bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`}>
+            <button type="button" aria-label={sendLabel ?? "Send message"} disabled={!canSend} onClick={submit} className={`${SEND} ml-auto bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted ${sendLabel ? "gap-1.5 sm:w-auto sm:px-3" : ""}`}>
+              {sendLabel && <span aria-hidden className="text-[13px] font-medium max-sm:hidden">{sendLabel}</span>}
               <ArrowUp aria-hidden className="size-4" />
             </button>
           )}

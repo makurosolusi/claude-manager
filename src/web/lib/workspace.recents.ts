@@ -89,3 +89,19 @@ export function usePastNames(): { names: Readonly<Names>; setName: (sessionId: s
 
 /** "Clear 12 chats from Older?" text for the confirm. */
 export const clearTitle = (n: number, group: string): string => `Clear ${plural(n, "chat")} from ${group}?`;
+
+/** "3:05 PM" today, else "Dec 3, 3:05 PM" (with seconds when two chats share the minute): the time a duplicate title is told apart by. */
+const stampOf = (iso: string, now: Date, seconds: boolean): string => {
+  const d = new Date(iso);
+  const today = d.toDateString() === now.toDateString();
+  return d.toLocaleString([], { ...(today ? {} : { month: "short", day: "numeric" }), hour: "numeric", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
+};
+
+/** Per row, the time that tells apart a title shared by several chats ("3:05 PM"); null for unique titles and chats without a time. */
+export function duplicateStamps(items: readonly { title: string; at: string | null }[], now: Date): (string | null)[] {
+  const count = new Map<string, number>();
+  for (const i of items) count.set(i.title, (count.get(i.title) ?? 0) + 1);
+  const first = items.map((i) => ((count.get(i.title) ?? 0) > 1 && i.at && !Number.isNaN(Date.parse(i.at)) ? stampOf(i.at, now, false) : null));
+  const clash = (n: number) => items.some((o, k) => k !== n && o.title === items[n]!.title && first[k] === first[n]);
+  return first.map((s, n) => (s && clash(n) ? stampOf(items[n]!.at!, now, true) : s));
+}
