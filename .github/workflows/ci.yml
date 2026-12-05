@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, feat/win-ci]
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
