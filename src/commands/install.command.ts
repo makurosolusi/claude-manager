@@ -5,7 +5,7 @@ import { CliError } from "../cli.error.ts";
 import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig, saveConfig } from "../config/config.store.ts";
 import { withDefaultSnapshot } from "../divisions/divisions.service.ts";
-import { restartHost } from "../host/host.ensure.ts";
+import { restartHost } from "../host/host.restart.ts";
 import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.service.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { wrapHook } from "../install/hook.command.form.ts";

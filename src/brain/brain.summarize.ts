@@ -26,6 +26,8 @@ export interface SummarizeInput {
   timeoutMs?: number;
   /** Replaces the process spawn; tests only. */
   run?: SummarizeRun;
+  /** Aborted when the host stops: the run is killed (see `oneshot`). */
+  signal?: AbortSignal;
 }
 
 const RULES = [
@@ -73,7 +75,7 @@ export async function summarize(inp: SummarizeInput): Promise<{ ops: BrainOp[]; 
   const prompt = `Current brain:\n${renderBrain(inp.brain)}\n\nNew activity:\n${inp.delta}\n`;
   const r = await oneshot({
     prompt, systemPrompt: RULES, schema: OPS_SCHEMA, model: inp.model, budgetUsd: MAX_BUDGET_USD,
-    timeoutMs: inp.timeoutMs, claudeBin: inp.claudeBin, run: inp.run,
+    timeoutMs: inp.timeoutMs, claudeBin: inp.claudeBin, run: inp.run, signal: inp.signal,
   }).catch((err) => {
     throw err instanceof OneshotError ? new SummarizeError(err.cause, err.costUsd) : err;
   });

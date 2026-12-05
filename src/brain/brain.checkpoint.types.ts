@@ -12,7 +12,7 @@ export interface DeltaResult {
   lastAssistantText: string | null;
 }
 export interface CheckpointDeps {
-  summarize: (args: { brain: BrainView; delta: string; model: string; claudeBin: string; timeoutMs?: number }) => Promise<{ ops: BrainOp[]; costUsd: number; model: string }>;
+  summarize: (args: { brain: BrainView; delta: string; model: string; claudeBin: string; timeoutMs?: number; signal?: AbortSignal }) => Promise<{ ops: BrainOp[]; costUsd: number; model: string }>;
   readDelta: (path: string, offset: number, opts: { maxBytes: number; showUserText?: boolean }) => DeltaResult;
   parseBrainUpdate: (text: string) => BrainOp[] | null;
   store?: Pick<typeof realStore, "readBrain" | "writeBrain" | "appendHistory" | "readMeta" | "writeMeta">;
@@ -38,7 +38,7 @@ export interface EnqueueInput {
 }
 export interface EnqueueResult {
   queued: boolean;
-  reason?: "throttled" | "coalesced";
+  reason?: "throttled" | "coalesced" | "closing";
 }
 export interface CheckpointStatus {
   running: boolean;

@@ -8,7 +8,9 @@ import { pingHost } from "./host.client.ts";
 import { guardHandlers } from "./host.dispatch.ts";
 import { ensureHostDir, hostPidPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
 import { serveHost, sockPathProblem, type HostHandlers } from "./host.socket.ts";
-import { emptyState, flushState, hostLog, loadState, removePidIf, writePid } from "./host.state.ts";
+import { emptyState, flushState, hostLog, loadState, readPid, removePidIf, writePid } from "./host.state.ts";
+import { isHostProcess } from "./host.ensure.ts";
+import { pidAlive } from "../storage/file.lock.owner.ts";
 import type { ManagerRecord, PingResult } from "./host.types.ts";
 import { wireManagerHost, type ManagerHostOptions } from "./host.wiring.ts";
 
@@ -17,10 +19,11 @@ export { REAP_INTERVAL_MS, VAULT_COPY_INTERVAL_MS, type ManagerHostOptions } fro
 /** How long a starting daemon probes an existing socket before treating it as dead. */
 const PROBE_TIMEOUT_MS = 1000;
 /**
- * Longest wait for `onShutdown` (stopping every child) before the state is saved and the daemon exits anyway. A chat
- * child's own stop escalation (SIGINT 10 s, SIGTERM 5 s, SIGKILL 3 s) ends well inside it; the children stop in parallel.
+ * Deadline of `onShutdown` (stopping every child, in parallel). Past it `onForceStop` kills what is left, the state is
+ * saved and the daemon closes. A chat child's own stop escalation (SIGINT 10 s, SIGTERM 5 s, SIGKILL 3 s) ends inside
+ * it, and it ends well inside the HOST_STOP_WAIT_MS a `stop` or `restart` waits for the process to exit.
  */
-export const SHUTDOWN_STOP_TIMEOUT_MS = 30_000;
+export const SHUTDOWN_STOP_TIMEOUT_MS = 20_000;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export interface DaemonOptions {
@@ -34,6 +37,8 @@ export interface DaemonOptions {
   health?: () => Warning[];
   /** Runs first at shutdown, before the socket closes (so close handlers can tell a shutdown from a hang-up). */
   onStopping?: () => void;
+  /** Kills what is still running, without waiting (child process groups): the deadline passed, or a second stop request came. */
+  onForceStop?: () => void;
   /** test-only: replaces SHUTDOWN_STOP_TIMEOUT_MS. */
   shutdownTimeoutMs?: number;
 }
@@ -45,6 +50,10 @@ export interface DaemonHandle {
   closed: Promise<void>;
   /** Graceful stop (idempotent). */
   shutdown(why: string): Promise<void>;
+  /** True once a stop began. */
+  stopping(): boolean;
+  /** Immediate stop (a second stop request): kills what is left, saves state, removes host.pid. The caller then exits. */
+  forceStop(why: string): Promise<void>;
 }
 
 /**
@@ -98,7 +107,9 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
         await step("closing the socket", () => server?.stop());
         await step("stopping managers", async () => {
           const ms = opts.shutdownTimeoutMs ?? SHUTDOWN_STOP_TIMEOUT_MS;
-          if ((await within(Promise.resolve(opts.onShutdown?.()), ms)) === "timeout") throw new Error(`not done after ${ms} ms; saving state anyway`);
+          if ((await within(Promise.resolve(opts.onShutdown?.()), ms)) !== "timeout") return;
+          opts.onForceStop?.();
+          throw new Error(`not done after ${ms} ms; killed what was left; saving state anyway`);
         });
         await step("saving state", flushState);
         await step("removing host.pid", () => removePidIf(process.pid));
@@ -108,9 +119,22 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
       }
     })());
 
+  const forceStop = async (why: string) => {
+    hostLog(`stopping now: ${why}`);
+    await step("killing what is left", () => opts.onForceStop?.());
+    await step("saving state", flushState);
+    await step("removing host.pid", () => removePidIf(process.pid));
+    hostLog("stopped (forced)");
+  };
+
   await withFileLock(hostServeLockPath(), async () => {
     const live = await pingHost({ timeoutMs: PROBE_TIMEOUT_MS });
     if (live) throw new CliError(`claude-manager host is already running (pid ${live.pid})`, 1, "conflict");
+    // A stopping host closed its socket first but runs (and owns its children) until it exits: one host per state dir.
+    const prev = readPid();
+    if (prev !== null && prev !== process.pid && pidAlive(prev) && isHostProcess(prev)) {
+      throw new CliError(`claude-manager host pid ${prev} is still running (stopping or not answering); not starting a second one`, 1, "conflict");
+    }
     rmSync(hostPidPath(), { force: true });
     if (typeof input === "function") opts = await input();
     const handlers: HostHandlers = {
@@ -127,7 +151,7 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
     writePid(process.pid);
   });
   hostLog(`started pid ${process.pid} (v${pkg.version})`);
-  return { pid: process.pid, startedAt: startedAt.toISOString(), closed, shutdown };
+  return { pid: process.pid, startedAt: startedAt.toISOString(), closed, shutdown, stopping: () => stopping !== null, forceStop };
 }
 
 /**

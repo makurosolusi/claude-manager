@@ -31,6 +31,8 @@ export interface RunOptions {
   env: Record<string, string>;
   stdin: string;
   timeoutMs: number;
+  /** Aborting kills the run's process group (the host is stopping). */
+  signal?: AbortSignal;
 }
 export type OneshotRun = (argv: string[], opts: RunOptions) => Promise<RunResult>;
 
@@ -47,6 +49,8 @@ export interface OneshotInput {
   run?: OneshotRun;
   /** Environment the child inherits and where the API key is looked up; defaults to `process.env`. */
   env?: Record<string, string | undefined>;
+  /** Aborted: no run starts, and a running one is killed with its process group. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -63,26 +67,33 @@ export const oneshotArgs = (o: { model: string; systemPrompt: string; schema: ob
   ...(o.bare ? ["--bare"] : []),
 ];
 
+export const CANCELLED_CAUSE = "cancelled: the host is stopping";
+
 export const defaultRun: OneshotRun = async (argv, o) => {
-  // Its own process group, so a timeout can kill grandchildren that hold the pipes.
+  if (o.signal?.aborted) throw new OneshotError(CANCELLED_CAUSE);
+  // Its own process group, so a timeout or a cancel can kill grandchildren that hold the pipes.
   const child = Bun.spawn(argv, { cwd: o.cwd, env: o.env, stdin: new Blob([o.stdin]), stdout: "pipe", stderr: "pipe", ...ownGroup() });
   const outP = new Response(child.stdout).text();
   const errP = new Response(child.stderr).text();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<"timeout">((resolve) => (timer = setTimeout(() => resolve("timeout"), o.timeoutMs)));
+  let onAbort = () => {};
+  const cancelled = new Promise<"cancelled">((resolve) => (onAbort = () => resolve("cancelled")));
+  o.signal?.addEventListener("abort", onAbort, { once: true });
   const grace = <T>(p: Promise<T>, fallback: T) => Promise.race([p, Bun.sleep(STREAM_GRACE_MS).then(() => fallback)]);
   try {
-    const first = await Promise.race([child.exited, timeout]);
-    if (first === "timeout") {
+    const first = await Promise.race([child.exited, timeout, cancelled]);
+    if (first === "timeout" || first === "cancelled") {
       signalGroup(child.pid, "SIGKILL"); // falls back to the child itself when the group is gone
       await grace(child.exited, null);
-      throw new OneshotError(`timed out after ${o.timeoutMs} ms`);
+      throw new OneshotError(first === "timeout" ? `timed out after ${o.timeoutMs} ms` : CANCELLED_CAUSE);
     }
     // A grandchild may still hold a pipe after the child exited: take what arrived within the grace period.
     const [stdout, stderr] = await grace(Promise.all([outP, errP]), ["", ""]);
     return { code: first, stdout, stderr };
   } finally {
     clearTimeout(timer);
+    o.signal?.removeEventListener("abort", onAbort);
   }
 };
 
@@ -117,7 +128,7 @@ export async function oneshot(inp: OneshotInput): Promise<{ value: unknown; cost
     const argv = [inp.claudeBin, ...oneshotArgs({ model: inp.model, systemPrompt: inp.systemPrompt, schema: inp.schema, budgetUsd: inp.budgetUsd, bare })];
     let res: RunResult;
     try {
-      res = await (inp.run ?? defaultRun)(argv, { cwd: dir, env, stdin: inp.prompt, timeoutMs: inp.timeoutMs ?? DEFAULT_TIMEOUT_MS });
+      res = await (inp.run ?? defaultRun)(argv, { cwd: dir, env, stdin: inp.prompt, timeoutMs: inp.timeoutMs ?? DEFAULT_TIMEOUT_MS, signal: inp.signal });
     } catch (err) {
       if (err instanceof OneshotError) throw err;
       throw new OneshotError(`spawn ${inp.claudeBin}: ${(err as Error).message}`.slice(0, ERROR_CHARS));

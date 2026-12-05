@@ -181,18 +181,19 @@ describe("host daemon (in process)", () => {
     expect(readFileSync(hostLogPath(), "utf8")).toContain("shutdown: saving state failed");
   });
 
-  test("a manager stop that never ends times out: state is saved, the daemon closes; onStopping runs before the socket closes", async () => {
+  test("a manager stop that never ends times out: what is left is killed, state is saved, the daemon closes; onStopping runs before the socket closes", async () => {
     const order: string[] = [];
     const d = await runDaemon({
       onStopping: () => void order.push(`stopping, socket ${existsSync(hostSockPath())}`),
       onShutdown: () => (order.push("onShutdown"), new Promise<void>(() => {})),
+      onForceStop: () => void order.push("onForceStop"),
       shutdownTimeoutMs: 50,
     });
     await d.shutdown("test");
     await d.closed;
-    expect(order).toEqual(["stopping, socket true", "onShutdown"]);
+    expect(order).toEqual(["stopping, socket true", "onShutdown", "onForceStop"]);
     expect(existsSync(hostPidPath())).toBe(false);
-    expect(readFileSync(hostLogPath(), "utf8")).toContain("shutdown: stopping managers failed: not done after 50 ms; saving state anyway");
+    expect(readFileSync(hostLogPath(), "utf8")).toContain("shutdown: stopping managers failed: not done after 50 ms; killed what was left; saving state anyway");
   });
 
   test("from source, starting the host needs the dev opt-in", () => {

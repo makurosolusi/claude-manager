@@ -44,6 +44,9 @@ export class Checkpointer {
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
   private readonly settings: Pick<ManagersSettings, "brainCheckpointMinIntervalMin">;
+  /** Set by `close()`: nothing new runs and the running model call is killed. */
+  private closed = false;
+  private readonly abort = new AbortController();
 
   constructor(private readonly deps: CheckpointDeps) {
     this.store = deps.store ?? realStore;
@@ -60,6 +63,7 @@ export class Checkpointer {
 
   /** Accepts a checkpoint request, or drops it when it is throttled (turn_end) or coalesced (forced). */
   enqueue(input: EnqueueInput): EnqueueResult {
+    if (this.closed) return { queued: false, reason: "closing" };
     const state = this.state(input.key);
     const at = this.now();
     const forced = input.forced ?? input.trigger !== "turn_end";
@@ -86,6 +90,19 @@ export class Checkpointer {
     for (const s of this.states.values()) for (const tag of s.forcedAt.keys()) if (tag.startsWith(`${session}:`)) s.forcedAt.delete(tag);
   }
 
+  /**
+   * The host is stopping: refuses new requests, drops queued and retry runs, and kills the model run in flight (its
+   * process group). Their offsets stay put, so the next host's checkpoint covers the same activity.
+   */
+  close(): void {
+    this.closed = true;
+    for (const s of this.states.values()) {
+      for (const h of s.retries.values()) this.clearTimer(h);
+      s.retries.clear();
+    }
+    this.abort.abort();
+  }
+
   /** Resolves when everything queued for `key` so far has run. */
   whenIdle(key: string): Promise<void> {
     return this.state(key).chain;
@@ -108,6 +125,7 @@ export class Checkpointer {
 
   /** One checkpoint; never rejects, so a failure can't break the key's queue. */
   private async run(state: KeyState, job: Job): Promise<void> {
+    if (this.closed) return;
     state.running = true;
     try {
       await this.checkpoint(job);
@@ -127,6 +145,7 @@ export class Checkpointer {
 
   private failed(state: KeyState, job: Job, err: unknown): void {
     const cause = msg(err);
+    if (this.closed) return void this.deps.log?.("info", `brain checkpoint for ${job.key} dropped, the host is stopping: ${cause}`);
     const delay = RETRY_DELAYS_MIN[job.attempt];
     this.deps.log?.("warn", `brain checkpoint for ${job.key} failed (attempt ${job.attempt + 1}): ${cause}`);
     if (delay !== undefined) {
@@ -178,7 +197,7 @@ export class Checkpointer {
       const current = this.store.readBrain(key);
       if (!fast && !model) {
         try {
-          model = await this.deps.summarize({ brain: current, delta: delta.text, model: this.deps.model ?? loadConfigSync().tiers.basic, claudeBin: claudeCmd(this.deps.claudeBin ?? DEFAULT_CLAUDE_BIN) });
+          model = await this.deps.summarize({ brain: current, delta: delta.text, model: this.deps.model ?? loadConfigSync().tiers.basic, claudeBin: claudeCmd(this.deps.claudeBin ?? DEFAULT_CLAUDE_BIN), signal: this.abort.signal });
         } catch (err) {
           spent.usd = Number((err as { costUsd?: unknown }).costUsd) || 0; // SummarizeError carries what the failed run cost
           throw err;
