@@ -16,7 +16,9 @@ const LAUNCHERS: Record<string, string[]> = {
 };
 const SHELL_RE = /^(?:sh|bash|zsh|dash|ksh)$/;
 
-export const baseName = (word: string) => word.slice(word.lastIndexOf("/") + 1);
+/** Program name of a command word: last `/` or `\\` segment, lower case, without a Windows `.exe/.cmd/.bat/.com` (case-insensitive file systems run `RM` and `CLAUDE-MANAGER.EXE` too). */
+export const baseName = (word: string) =>
+  word.slice(Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\")) + 1).toLowerCase().replace(/\.(?:exe|cmd|bat|com)$/, "");
 
 /** Reads `text` into calls, launchers unwrapped (`sudo`, `env X=1`, `sh -c '…'`). */
 export function shellCalls(text: string, depth = 0): Call[] {

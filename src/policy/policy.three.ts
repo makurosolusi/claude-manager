@@ -44,7 +44,7 @@ export function deletesFolder({ argv: [head = "", ...args] }: Call): boolean {
 /** Programs whose plain words are files they read or write. */
 const FILE_PROGRAMS = new Set([
   "cat", "less", "more", "head", "tail", "bat", "nl", "tac", "strings", "xxd", "od", "hexdump", "base64", "cp", "mv", "scp", "rsync", "tee",
-  "source", ".", "diff", "open", "vim", "vi", "nano", "sort", "cut", "Get-Content",
+  "source", ".", "diff", "open", "vim", "vi", "nano", "sort", "cut", "get-content",
 ]);
 /** Same, after a first word that is a pattern or a program, unless `-e`/`-f` gave it. */
 const PATTERN_PROGRAMS = new Set(["grep", "egrep", "fgrep", "rg", "sed", "awk", "jq", "yq"]);
