@@ -2,8 +2,8 @@ import type { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { encodePath } from "../src/brain/brain.names.ts";
 import { knownProjects } from "../src/claude/claude.projects.ts";
+import { listMemoryFiles } from "../src/claude/memory.read.ts";
 import { listSkills } from "../src/claude/md.catalog.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { hostStatePath } from "../src/host/host.paths.ts";
@@ -45,6 +45,8 @@ const getJson = async <T>(path: string, project: string | null = cwd, extra = ""
 };
 const list = async (project: string | null = cwd) => (await getJson<MdEntry[]>("memory", project)).body;
 const names = (rows: MdEntry[]) => rows.filter((r) => r.scope !== "managed").map((r) => slash(r.path_display));
+/** Claude Code's projects/ folder name for a cwd, written out here (not the product's encodePath): every character but A-Z, a-z and 0-9 becomes "-". */
+const claudeFolder = (cwd: string) => cwd.replace(/[^A-Za-z0-9]/g, "-");
 const view = async (id: string) => (await getJson<FileView>("file", cwd, `&id=${id}`)).body;
 const idOf = async (path: string) => (await list()).find((e) => e.path_display === path.replace(home.home, "~"))!.id;
 
@@ -66,10 +68,10 @@ describe("load order", () => {
     put(join(cwd, "CLAUDE.local.md"), "# local\n");
     put(join(cwd, ".claude", "rules", "x.md"), "rule\n");
     put(join(cwd, "notes", "n.md"), "# imported\n");
-    put(join(home.claude, "projects", encodePath(cwd), "memory", "MEMORY.md"), "# memory\n");
+    put(join(home.claude, "projects", claudeFolder(cwd), "memory", "MEMORY.md"), "# memory\n");
     expect(names(await list())).toEqual([
       "~/.claude/CLAUDE.md", "~/.claude/rules/r.md", "~/CLAUDE.md", "~/proj/CLAUDE.md", "~/proj/.claude/CLAUDE.md",
-      "~/proj/CLAUDE.local.md", "~/proj/.claude/rules/x.md", "~/proj/notes/n.md", `~/.claude/projects/${encodePath(cwd)}/memory/MEMORY.md`,
+      "~/proj/CLAUDE.local.md", "~/proj/.claude/rules/x.md", "~/proj/notes/n.md", `~/.claude/projects/${claudeFolder(cwd)}/memory/MEMORY.md`,
     ]);
     const rows = await list();
     expect(rows.at(-1)!.kind).toBe("memory");
@@ -224,4 +226,10 @@ describe("line counts and prose masking", () => {
     expect(row.flags).toContain("secret");
     expect(row.editable).toBe(false);
   });
+});
+
+test("auto memory is read from Claude Code's folder name: dots, underscores and separators all become -", async () => {
+  put(join(home.claude, "projects", "-u-my-proj-x", "memory", "MEMORY.md"), "# memory\n"); // as Claude Code names /u/my.proj_x
+  const rows = await listMemoryFiles("/u/my.proj_x");
+  expect(rows.filter((r) => r.entry.kind === "memory").map((r) => slash(r.entry.path_display))).toEqual(["~/.claude/projects/-u-my-proj-x/memory/MEMORY.md"]);
 });
