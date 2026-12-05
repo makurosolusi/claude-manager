@@ -7,7 +7,7 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 import { AgentCard } from "../src/web/components/agent.card.tsx";
 import { untitled } from "../src/web/components/agent.usedby.tsx";
 import { AgentsTeamHeader } from "../src/web/components/agents.team.header.tsx";
-import { ChoiceMenu } from "../src/web/components/choice.menu.tsx";
+import { choiceStep, ChoiceMenu, onChoiceKey } from "../src/web/components/choice.menu.tsx";
 import { DivisionCard, leadLine } from "../src/web/components/division.card.tsx";
 import { DivisionPeek } from "../src/web/components/division.peek.tsx";
 import { rosterNote } from "../src/web/components/division.overview.tsx";
@@ -37,6 +37,13 @@ describe("live bots", () => {
     expect(live.get("coder")).toMatchObject({ presence: "working", manager: "frontend-manager", task: "Fix the header" });
     expect(live.has("tester")).toBe(false);
     expect(live.has("writer")).toBe(false);
+  });
+  test("a cached worker list stops counting once the manager reports no running workers (1 → 0)", () => {
+    const cached = { m1: [worker("coder")] };
+    expect(liveByAgent([mgr({ workers: 1 })], cached, NOW).get("coder")?.presence).toBe("working");
+    const after = liveByAgent([mgr({ workers: 0 })], cached, NOW);
+    expect(after.has("coder")).toBe(false);
+    expect(after.get("frontend-manager")?.presence).toBe("idle");
   });
   test("the busiest entry wins when a bot works for two managers", () => {
     const live = liveByAgent([mgr({ id: "a", agent: "manager" }), mgr({ id: "b" })], { b: [worker("manager")] }, NOW);
@@ -130,12 +137,49 @@ describe("agent card", () => {
 });
 
 describe("choice menu", () => {
+  const g = globalThis as Record<string, unknown>;
+  /** Presses `key` in an open menu of fake items with `at` focused; returns the focused index, tab stops and whether it closed. */
+  function press(key: string, at: number, labels = ["Name", "Newest", "Most requests", "Cost"]) {
+    const saved = g.document;
+    const focused: number[] = [];
+    let closed = false, prevented = false, triggerFocused = false;
+    const items = labels.map((textContent, i) => ({ textContent, tabIndex: -1, focus: () => focused.push(i) }));
+    g.document = { activeElement: items[at] };
+    try {
+      onChoiceKey({ key, preventDefault: () => { prevented = true; }, currentTarget: { querySelectorAll: () => items, hidePopover: () => { closed = true; } } } as never,
+        () => ({ focus: () => { triggerFocused = true; } }) as never);
+    } finally {
+      g.document = saved;
+    }
+    return { focused, tabs: items.map((i) => i.tabIndex), closed, prevented, triggerFocused };
+  }
+  test("arrows wrap with a roving tabindex; Home and End jump", () => {
+    expect(press("ArrowDown", 0)).toMatchObject({ focused: [1], tabs: [-1, 0, -1, -1], prevented: true });
+    expect(press("ArrowUp", 0).focused).toEqual([3]);
+    expect(press("End", 1).focused).toEqual([3]);
+    expect(press("Home", 2).focused).toEqual([0]);
+  });
+  test("a letter jumps to the next item starting with it, cycling; other keys are left alone", () => {
+    expect(press("n", 0).focused).toEqual([1]);
+    expect(press("n", 1).focused).toEqual([0]);
+    expect(press("M", 0).focused).toEqual([2]);
+    expect(press("z", 0)).toMatchObject({ focused: [], prevented: false });
+    expect(press("Tab", 0)).toMatchObject({ focused: [], prevented: false });
+    expect(choiceStep("ArrowDown", 0, [])).toBeNull();
+  });
+  test("Esc closes the menu and returns focus to its button", () => {
+    expect(press("Escape", 1)).toMatchObject({ closed: true, triggerFocused: true, prevented: true });
+  });
   test("a button names the choice; the menu offers radio items with the current one checked", () => {
     const out = html(<ChoiceMenu label="Sort" value="b" options={[{ value: "a", label: "Name" }, { value: "b", label: "Newest" }]} onChange={() => {}} />);
     expect(out).toContain('aria-label="Sort: Newest"');
     expect(out.match(/role="menuitemradio"/g)).toHaveLength(2);
     expect(out).toMatch(/aria-checked="true"[^>]*>.*Newest/);
     expect(out).not.toContain("<select");
+    expect(out).toContain('aria-haspopup="menu"');
+    expect(out).not.toContain('role="dialog"'); // the menu is the popover itself
+    expect(out).toMatch(/aria-checked="true" tabindex="0"/);
+    expect(out).toMatch(/aria-checked="false" tabindex="-1"/);
   });
 });
 

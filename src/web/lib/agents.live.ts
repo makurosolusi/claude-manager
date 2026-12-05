@@ -32,7 +32,8 @@ export function liveByAgent(managers: readonly ManagerRow[], workers: Readonly<R
   for (const m of managers.filter(isRunning)) {
     const base = { manager: m.agent, managerId: m.id, project: fmtProject(m.cwd) };
     put(m.agent, { ...base, presence: presenceOf(managerStatus(m, now, m.workers ?? 0).key) });
-    for (const w of workers[m.id] ?? []) if (ACTIVE.has(w.status)) put(w.type, { ...base, presence: "working", ...(w.description ? { task: w.description } : {}) });
+    // A cached list outlives its workers: trust it only while the heartbeat count says some still run.
+    if ((m.workers ?? 0) > 0) for (const w of workers[m.id] ?? []) if (ACTIVE.has(w.status)) put(w.type, { ...base, presence: "working", ...(w.description ? { task: w.description } : {}) });
   }
   return out;
 }

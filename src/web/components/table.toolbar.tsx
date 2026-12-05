@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn.ts";
 import { FunnelX, Search } from "lucide-react";
+import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { ColumnMenu, type ColumnMenuProps } from "@/components/column.menu.tsx";
 import { FacetFilter, type FacetDef } from "@/components/facet.filter.tsx";
 
@@ -60,7 +61,7 @@ export function SearchField({ value, onChange, placeholder, label, shortcut = tr
   );
 }
 
-/** Search, facet filters, group select, View menu and a Reset shown only when filters are active. */
+/** Search, facet filters, group menu, View menu and a Reset shown only when filters are active. */
 export function TableToolbar({ search, facets, group, view, onReset, summary, actions, more }: TableToolbarProps) {
   const active = (search?.value ?? "") !== "" || !!facets?.some((f) => f.selected.length) || (!!group && group.options[0]?.value !== group.value);
 
@@ -82,12 +83,7 @@ export function TableToolbar({ search, facets, group, view, onReset, summary, ac
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {actions}
           {group && (
-            <label className="flex items-center gap-2 text-sm text-muted-foreground">
-              Group
-              <select value={group.value} onChange={(e) => group.onChange(e.target.value)} className={`${FIELD} px-2 text-foreground`}>
-                {group.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            </label>
+            <ChoiceMenu label="Group" showLabel value={group.value} options={group.options} onChange={group.onChange} className="sm:h-8" />
           )}
           {view && <ColumnMenu {...view} />}
           {more}

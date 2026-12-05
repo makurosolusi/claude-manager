@@ -6,6 +6,7 @@ import { run } from "../src/cli.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import type { DivisionsResponse } from "../src/server/divisions.types.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -90,6 +91,22 @@ describe("writes", () => {
     expect((await send("POST", "/api/divisions/docs/projects", { add: "relative/dir" })).status).toBe(400);
     expect((await send("POST", "/api/divisions/docs/projects", { remove: join(ctx.home, "work", "other") })).status).toBe(404);
     expect((await send("POST", "/api/divisions/docs/projects", { remove: app })).status).toBe(200);
+    expect((await get()).items.find((d) => d.id === "docs")!.projects).toEqual([]);
+  });
+
+  test("privacy mode shows project defaults as ~ paths, and a write with that name reaches the real folder", async () => {
+    await send("POST", "/api/divisions", { id: "docs", template: "docs" });
+    const app = join(ctx.home, "work", "app");
+    expect((await send("POST", "/api/divisions/docs/projects", { add: app })).status).toBe(200);
+    setPrivacy(true);
+    try {
+      const shown = (await get()).items.find((d) => d.id === "docs")!.projects;
+      expect(shown).toEqual([join("~", "work", "app")]);
+      expect(JSON.stringify(await get())).not.toContain(ctx.home);
+      expect((await send("POST", "/api/divisions/docs/projects", { remove: shown[0] })).status).toBe(200);
+    } finally {
+      setPrivacy(false);
+    }
     expect((await get()).items.find((d) => d.id === "docs")!.projects).toEqual([]);
   });
 

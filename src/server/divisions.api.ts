@@ -12,7 +12,7 @@ import { allRoles, BUILTIN_AGENTS } from "../roles/roles.registry.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import type { DivisionCreateBody, DivisionsResponse, DivisionView, PoolAgent } from "./divisions.types.ts";
-import { maskPaths } from "./privacy.state.ts";
+import { maskPaths, pathOfId, privatePath } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // GET|POST /api/divisions, PATCH|DELETE /api/divisions/:id, POST /api/divisions/:id/roster {assign, unassign},
@@ -54,7 +54,8 @@ function poolOf(config: Config): PoolAgent[] {
 
 function viewOf(config: Config): DivisionView[] {
   const defaults = config.divisions?.projectDefaults ?? {};
-  const projectsOf = (id: string) => Object.entries(defaults).filter(([, v]) => v === id).map(([p]) => p);
+  // Privacy mode shows `~/...` or a `[path …]` name, never the real folder; a write maps it back with pathOfId.
+  const projectsOf = (id: string) => Object.entries(defaults).filter(([, v]) => v === id).map(([p]) => privatePath(p));
   const implicit: DivisionView = {
     id: DEFAULT_DIVISION_ID, name: "Default", purpose: "The team of the plain manager. Add or remove agents like any division.",
     manager: "manager", agent: divisionAgentName(DEFAULT_DIVISION_ID), implicit: true, roster: defaultRoster(config),
@@ -98,7 +99,8 @@ function change(method: string, id: string | undefined, sub: string | undefined,
     if (!isObject(body)) throw new CliError("body must be a JSON object");
     if (sub === "/projects") {
       const folder = (k: "add" | "remove") => {
-        const v = body[k];
+        const raw = body[k];
+        const v = typeof raw === "string" ? pathOfId(raw) : raw;
         if (v !== undefined && (typeof v !== "string" || !isAbsolute(v))) throw new CliError(`${k} must be an absolute project folder`);
         return v as string | undefined;
       };

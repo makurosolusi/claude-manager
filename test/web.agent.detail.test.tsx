@@ -27,6 +27,8 @@ describe("agent hero", () => {
     const out = html(<AgentHero agent={detail()} />);
     expect(out).toMatch(/<h1[^>]*aria-label="Cody, coder"[^>]*>.*Cody.*coder/s);
     expect(out).not.toContain("Effort: high"); // model and effort live on their own tab now
+    expect(out).toContain('title="Off"'); // one status instead (the fixture has no installed file)
+    expect(out).toContain(">Preset<");
     expect(out).toContain('data-avatar');
   });
   test("a custom agent's h1 is just its name", () => {
