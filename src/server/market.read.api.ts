@@ -8,6 +8,7 @@ import { installId, readCatalogue } from "../market/market.cache.ts";
 import { findMarket, listMarkets } from "../market/market.config.ts";
 import { marketGetJson } from "../market/market.fetch.ts";
 import { isEdited, marketInstalls, type MarketInstall } from "../market/market.installed.ts";
+import { marketTokenOf } from "./market.publish.api.ts";
 import { fingerprint, revocationFor } from "../market/market.verify.ts";
 import { MarketError, type MarketDeps, type MarketEntry } from "../market/market.types.ts";
 import type {
@@ -83,7 +84,7 @@ export function makeMarketReads(deps: MarketDeps = {}) {
       return {
         markets: await Promise.all(markets.map(async (m) => {
           const c = await readCatalogue(m.url);
-          return { name: m.name, url: m.url, host: new URL(m.url).host, keyId: m.keyId, fingerprint: fingerprint(m.publicKey), addedAt: m.addedAt, fetchedAt: c?.fetchedAt ?? null, agents: Object.keys(c?.agents ?? {}).length };
+          return { name: m.name, url: m.url, host: new URL(m.url).host, keyId: m.keyId, fingerprint: fingerprint(m.publicKey), addedAt: m.addedAt, fetchedAt: c?.fetchedAt ?? null, agents: Object.keys(c?.agents ?? {}).length, token: marketTokenOf(m.url) };
         })),
         etag: await etag(),
       };

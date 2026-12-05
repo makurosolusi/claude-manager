@@ -12,7 +12,7 @@ import { agentCountText, categoriesOf, detailTabOf, installedStatuses, MARKET_SO
 
 const noop = () => {};
 const candidate: MarketCandidateView = { name: "Agent Market", url: "http://localhost:3000", keyId: "k1", fingerprint: "AB12 CD34", minClientVersion: "3.0.0", agents: 12, agentsMore: false };
-const market: MarketView = { name: "Acme Market", url: "https://m.example", host: "m.example", keyId: "k1", fingerprint: "AB12 CD34", addedAt: "2026-01-01T00:00:00Z", fetchedAt: null, agents: 7 };
+const market: MarketView = { name: "Acme Market", url: "https://m.example", host: "m.example", keyId: "k1", fingerprint: "AB12 CD34", addedAt: "2026-01-01T00:00:00Z", fetchedAt: null, agents: 7, token: { set: false, last4: null, handle: null } };
 const view = (over: Partial<InstalledView> = {}): InstalledView => ({
   name: "auditor", id: "acme/auditor", market: { name: "Acme Market", url: "https://m.example" }, version: "1.0.0", latest: "1.2.0", update: false, revoked: null, edited: false, disabled: false, ...over,
 });
