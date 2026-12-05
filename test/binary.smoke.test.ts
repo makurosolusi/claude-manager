@@ -155,7 +155,7 @@ describe("compiled dashboard", () => {
       proc.kill("SIGINT");
       const code = await proc.exited;
       proc = undefined;
-      expect(code).toBe(0); // clean shutdown on Ctrl+C
+      expect(code).toBe(process.platform === "win32" ? 1 : 0); // clean shutdown on Ctrl+C; Windows: kill is TerminateProcess, exit 1
     }
     rmSync(home, { recursive: true, force: true });
   });

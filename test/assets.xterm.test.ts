@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { XTERM_PATH, XTERM_URL, XTERM_VERSION } from "../src/server/assets.xterm.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
+import { exeSuffix } from "../src/install/live.binary.ts";
 
 const PORT = 5757; // test-only
 const NO_DB = null as unknown as Database; // test-only: the xterm route never touches the db
@@ -40,7 +41,7 @@ describe("compiled binary", () => {
   afterAll(() => rmSync(out, { recursive: true, force: true }));
 
   test("embeds xterm.mjs and serves it", async () => {
-    const bin = join(out, "claude-manager");
+    const bin = join(out, `claude-manager${exeSuffix()}`); // Bun adds .exe on Windows
     const build = Bun.spawnSync(["bun", "build", "--compile", join(import.meta.dir, "..", "src", "cli.ts"), "--outfile", bin], { cwd: join(import.meta.dir, "..") });
     expect(build.exitCode).toBe(0);
     expect(existsSync(bin)).toBe(true);

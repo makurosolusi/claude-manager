@@ -28,6 +28,10 @@ export function watchdogVerdict(s: { startPpid: number; ppid: number; elapsedMs:
   return null;
 }
 
+// Windows: %TEMP% is often an 8.3 short path (C:\Users\RUNNER~1\...), and the policy treats any 8.3 segment as a
+// possible secret (policy.eval.paths.ts). The long form keeps every temp path the tests make an ordinary one.
+if (process.platform === "win32") process.env.TEMP = process.env.TMP = realpathSync.native(tmpdir());
+
 /** True when `path` lies under os.tmpdir() (symlinked or resolved: macOS /var is /private/var). */
 const inTmp = (path: string | undefined) => !!path && [tmpdir(), realpathSync(tmpdir())].some((r) => path.startsWith(r + sep));
 

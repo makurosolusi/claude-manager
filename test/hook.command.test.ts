@@ -77,7 +77,7 @@ describe("hook pre-tool-use: decisions", () => {
     rmSync(join(e.app, "config.json"));
     await call(del);
     const [full, basic, off, unset] = e.auditLines().map((l) => JSON.parse(l));
-    expect(full).toMatchObject({ decision: "notice", rule: "notice:delete", role: "releaser", detail: { project: e.project, target: "dist/qa", command: "GH_TOKEN=*** rm -rf dist/qa", tool: "Bash" } });
+    expect(full).toMatchObject({ decision: "notice", rule: "notice:delete", role: "releaser", detail: { project: e.project, target: join("dist", "qa"), command: "GH_TOKEN=*** rm -rf dist/qa", tool: "Bash" } });
     expect(basic.detail).toEqual({ project: "project", target: "qa", tool: "Bash" });
     expect(off).not.toHaveProperty("detail");
     expect(unset.detail).toEqual(full.detail);

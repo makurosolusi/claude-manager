@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DEFAULT_WALK_CAPS, displayPath, walkSize } from "../src/machine/disk.walk.ts";
 import { usageJob } from "../src/machine/usage.job.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const put = (path: string, bytes: number) => { mkdirSync(join(path, ".."), { recursive: true }); writeFileSync(path, "x".repeat(bytes)); };
@@ -123,7 +124,7 @@ describe("usageJob", () => {
     expect(v.totalBytes).toBe(v.rows.reduce((n, r) => n + r.bytes, 0));
     const file = join(ctx.app, "machine", "usage.json");
     expect(existsSync(file)).toBe(true);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     expect(JSON.parse(await Bun.file(file).text()).scannedAt).toBe(v.scannedAt);
     cleanup();
   });

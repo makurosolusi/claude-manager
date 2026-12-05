@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { readOwned } from "../src/host/host.owned.ts";
@@ -8,6 +8,7 @@ import { WriterLocks } from "../src/host/host.writer.ts";
 import { mcpConfigPath } from "../src/host/manager.registry.ts";
 import { MIN, one, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 afterEach(async () => {
   await Promise.all(regs.splice(0).map((r) => r.stopAll()));
@@ -116,8 +117,8 @@ describe("writer lock and MCP config", () => {
     const s = setup();
     const m = await s.reg.start({ cwd: project() });
     const path = mcpConfigPath(m.id);
-    expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(statSync(join(path, "..")).mode & 0o777).toBe(0o700);
+    expectMode(path, 0o600);
+    expectMode(join(path, ".."), 0o700);
     const cm = JSON.parse(readFileSync(path, "utf8")).mcpServers.cm;
     expect(cm.command).toBe(process.execPath);
     expect(cm.args.slice(-4)).toEqual(["mcp", "serve", "--manager", m.id]);

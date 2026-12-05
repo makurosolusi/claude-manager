@@ -3,33 +3,35 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { checkClaude, claudeVersionOnce } from "../src/commands/doctor.command.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly, scriptBin } from "./test.platform.ts";
 
 const ctx = useTempHome();
 
-/** A stub `claude` (never the real one) that appends a line to `calls` each time it runs. */
-function stubClaude(): { dir: string; calls: string } {
+/** A stub `claude` (never the real one) that appends a line to `calls` each time it runs; `bin` is the path to spawn. */
+async function stubClaude(): Promise<{ dir: string; calls: string; bin: string }> {
   const dir = join(ctx.home, "stub");
   const calls = join(ctx.home, "claude-calls");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "claude"), `#!/bin/sh\necho run >> "${calls}"\necho "2.1.332 (Claude Code)"\n`, { mode: 0o755 });
+  const bin = await scriptBin(join(dir, "claude"), `require("node:fs").appendFileSync(${JSON.stringify(calls)}, "run\\n");\nconsole.log("2.1.332 (Claude Code)");\n`);
   writeFileSync(calls, "");
-  return { dir, calls };
+  return { dir, calls, bin };
 }
 
 const runs = (calls: string) => readFileSync(calls, "utf8").split("\n").filter(Boolean).length;
 
 test("claude --version is spawned once however many checks ask", async () => {
-  const { dir, calls } = stubClaude();
-  const version = claudeVersionOnce(join(dir, "claude"));
+  const { calls, bin } = await stubClaude();
+  const version = claudeVersionOnce(bin);
   const v = "2.1.332 (Claude Code)";
   expect(await Promise.all([version(), version(), version()])).toEqual([v, v, v]);
   expect(runs(calls)).toBe(1);
   expect(await checkClaude(version)).toEqual({ ok: true, label: "claude 2.1.332 (Claude Code)" });
   expect((await checkClaude(claudeVersionOnce(null))).ok).toBe(false);
-});
+}, 60_000); // Windows compiles the stub
 
-test("doctor prints sections, ends every warn/FAIL with a Fix, and spawns claude once", () => {
-  const { dir, calls } = stubClaude();
+// A #!/bin/sh `ps` and a ":" PATH; the Windows doctor runs in windows.smoke.test.ts.
+posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/FAIL with a Fix, and spawns claude once", async () => {
+  const { dir, calls } = await stubClaude();
   // doctor adds a "Leftover processes" section when the host runs a QA browser; an empty `ps` keeps this test off the machine's process list.
   writeFileSync(join(dir, "ps"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const env = {

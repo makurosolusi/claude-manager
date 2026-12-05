@@ -10,6 +10,7 @@ import { CONFIG_ELSEWHERE, SETTINGS } from "../src/control/config.settings.ts";
 import { serveHost } from "../src/host/host.socket.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 useTempHome();
 let host: { stop(): void } | null = null;
@@ -182,7 +183,8 @@ test("a manager's change is in the audit; an edit by hand of another key stays",
   expect(raw().crashMaxResumes).toBe(5);
 });
 
-test("claudePath: set runs <path> --version first and refuses what is not Claude Code; reset goes back to automatic", async () => {
+// A #!/bin/sh fake and /bin/echo; the Windows resolver rules are in windows.spawn.test.ts.
+posixOnly("a #!/bin/sh fake claude").test("claudePath: set runs <path> --version first and refuses what is not Claude Code; reset goes back to automatic", async () => {
   const bin = `${process.env.HOME}/cc/claude`;
   mkdirSync(dirname(bin), { recursive: true });
   writeFileSync(bin, "#!/bin/sh\necho '2.1.336 (Claude Code)'\n", { mode: 0o755 }); // test-only fake Claude Code

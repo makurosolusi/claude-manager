@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_IDLE_MS, KILL_GRACE_MS, orphansTick, type OrphansDeps } from "../src/commands/dashboard.orphans.tick.ts";
 import { dashboardsDir, listDashboards, registerDashboard, unregisterDashboard, type DashboardEntry } from "../src/server/dashboard.registry.ts";
 import { useTempHome } from "./test.home.ts";
 import { WATCHDOG_MAX_RUN_MS, watchdogVerdict } from "./test.preload.ts";
+import { expectMode } from "./test.platform.ts";
 
 const NOW = Date.parse("2026-11-28T12:00:00Z"); // test-only
 const OWNER_PORT = 5757; // test-only
@@ -145,8 +146,8 @@ describe("dashboard registry", () => {
     try {
       const e = registerDashboard(5799, new Date(NOW));
       expect(e).toMatchObject({ pid: process.pid, port: 5799, startedAt: new Date(NOW).toISOString(), agentSession: "abc" });
-      expect(statSync(dashboardsDir()).mode & 0o777).toBe(0o700);
-      expect(statSync(join(dashboardsDir(), `${process.pid}.json`)).mode & 0o777).toBe(0o600);
+      expectMode(dashboardsDir(), 0o700);
+      expectMode(join(dashboardsDir(), `${process.pid}.json`), 0o600);
       expect(listDashboards()).toEqual([e]);
       unregisterDashboard();
       expect(listDashboards()).toEqual([]);

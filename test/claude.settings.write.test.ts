@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { displayPath } from "../src/claude/path.display.ts";
 import { PARSE_ERROR_HINT, patchSettingsFile } from "../src/claude/settings.write.ts";
@@ -10,6 +10,7 @@ import type { SettingsView } from "../src/server/claude.types.ts";
 import { MAX_BODY_BYTES } from "../src/server/write.guard.ts";
 import { get, makeProject, projectQuery, put, write } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const managedPath = () => join(ctx.home, "managed", "managed-settings.json");
@@ -123,8 +124,8 @@ describe("text.file and settings.write mechanics", () => {
     symlinkSync(real, userPath());
     const out = await patchSettingsFile(userPath(), etag(real), (o) => void (o.model = "m"), { scope: "user" });
     expect(readFileSync(real, "utf8")).toBe('{\n  "a": 1,\n  "model": "m"\n}\n');
-    expect(statSync(real).mode & 0o777).toBe(0o640);
-    expect(statSync(out.backup!).mode & 0o777).toBe(0o640); // the backup keeps the source mode
+    expectMode(real, 0o640);
+    expectMode(out.backup!, 0o640); // the backup keeps the source mode
     expect(lstatSync(userPath()).isSymbolicLink()).toBe(true);
   });
 

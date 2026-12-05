@@ -9,6 +9,7 @@ import { childLaunch } from "../src/host/manager.spawn.ts";
 import { claudeBinModule } from "../src/server/claude.bin.api.ts";
 import { BASE, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 /** What a GUI app or a launchd service gets: no ~/.local/bin. test-only */
@@ -32,9 +33,11 @@ function fake(path: string, out = "2.1.336 (Claude Code)"): string {
   chmodSync(path, 0o755);
   return path;
 }
+// The Unix resolver with #!/bin/sh fakes and a ":" PATH; the Windows rules (PATHEXT, ";", .cmd) are in windows.spawn.test.ts.
+const posix = posixOnly("Unix resolver rules with #!/bin/sh fakes");
 const installed = () => fake(join(ctx.home, ".local", "bin", "claude")); // where the official installer puts it
 
-describe("the missing-PATH bug", () => {
+posix.describe("the missing-PATH bug", () => {
   test("reproduction: claude in ~/.local/bin, PATH without it; the old lookups miss it, the resolver finds it", async () => {
     const bin = installed();
     // Before: every caller did Bun.which("claude") or spawned the bare name with the process PATH.
@@ -64,7 +67,7 @@ describe("the missing-PATH bug", () => {
   });
 });
 
-describe("resolver order", () => {
+posix.describe("resolver order", () => {
   test("config, then CLAUDE_MANAGER_CLAUDE_BIN, then PATH, then the known folders", () => {
     const home = ctx.home;
     const known = installed();
@@ -121,7 +124,7 @@ describe("resolver order", () => {
   });
 });
 
-describe("checkClaudeBin", () => {
+posix.describe("checkClaudeBin", () => {
   test("accepts Claude Code and returns its version", async () => {
     expect(await checkClaudeBin(installed())).toBe("2.1.336");
   });
@@ -134,7 +137,7 @@ describe("checkClaudeBin", () => {
   });
 });
 
-describe("PUT /api/claude/binary", () => {
+posix.describe("PUT /api/claude/binary", () => {
   const db = new Database(":memory:");
   const put = (body: unknown, o: { origin?: string; session?: typeof RW } = {}) =>
     claudeBinModule.write(new Request(`${BASE}/api/claude/binary`, {

@@ -52,7 +52,7 @@ describe("the guide line always reaches the manager", () => {
     test(`home of ${home.length} characters, ${onPath ? "on" : "off"} PATH`, () => {
       process.env.CLAUDE_MANAGER_HOME = join(home, ".claude-manager");
       const cli = resolveAgentCli(onPath ? "/usr/bin/claude-manager" : null);
-      expect(cli).toBe(onPath ? "claude-manager" : `${home}/.claude-manager/bin/claude-manager`);
+      expect(cli).toBe(onPath ? "claude-manager" : join(home, ".claude-manager", "bin", "claude-manager"));
       for (const s of [null, snap("off"), snap("ask"), snap("manager")]) for (const env of [{}, { CLAUDE_MANAGER_HOST_SESSION: SID }]) {
         const text = managerIdentity(s, env, cli);
         expect(text).toContain(`Run \`${cli} guide\` before using any claude-manager command.`);

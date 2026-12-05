@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { releaseUrlProblem } from "../src/update/update.config.ts";
 import { createProgress } from "../src/update/update.progress.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, type ReleaseSource } from "../src/update/update.service.ts";
+import { expectMode } from "./test.platform.ts";
 
 process.env.CLAUDE_MANAGER_UPDATE_TEST = "1"; // test-only: lets the fake release server on loopback http be used
 const REPO = "test-owner/claude-manager"; // test-only
@@ -177,7 +178,7 @@ describe("release download", () => {
     publish(NEW_TAG);
     await installRelease(NEW_TAG, target, ASSET, src);
     expect(readFileSync(target, "utf8")).toBe(NEW_BIN);
-    expect(statSync(target).mode & 0o777).toBe(0o755);
+    expectMode(target, 0o755);
   });
 
   test("a verified download that does not run, or reports another version, never replaces the target", async () => {

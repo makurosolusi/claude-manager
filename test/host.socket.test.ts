@@ -10,6 +10,7 @@ import { HOST_CALL_TIMEOUT_MS, HOST_VERB_TIMEOUT_MS, HostCallError, HostDownErro
 import { lineReader, MAX_LINE_BYTES } from "../src/host/host.socket.io.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { HostEvent, HostWireMessage, ManagerRecord } from "../src/host/host.types.ts";
+import { expectMode, isWin } from "./test.platform.ts";
 
 const root = mkdtempSync(join(tmpdir(), "hs-"));
 const stops: Array<() => void> = [];
@@ -84,8 +85,8 @@ describe("lineReader", () => {
 describe("serveHost", () => {
   test("socket is 0600 in a 0700 dir; requests split across writes get replies in order", async () => {
     const path = serve({ ping, list: () => ({ managers: [] }) });
-    expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(statSync(join(path, "..")).mode & 0o777).toBe(0o700);
+    expectMode(path, 0o600);
+    expectMode(join(path, ".."), 0o700);
     const c = await raw(path);
     c.sock.write('{"id":"1","verb":"pi');
     await Bun.sleep(20);
@@ -143,7 +144,7 @@ describe("serveHost", () => {
     writeFileSync(path, "");
     const server = serveHost({ handlers: { ping }, path, log: () => {} });
     stops.push(() => server.stop());
-    expect(statSync(path).isSocket()).toBe(true);
+    if (!isWin) expect(statSync(path).isSocket()).toBe(true); // Windows: stat of a socket fails with EACCES
   });
 });
 

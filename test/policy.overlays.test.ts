@@ -6,6 +6,7 @@ import { assertDelegation, DEFAULT_DELEGATE_CAPS } from "../src/policy/policy.de
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import { activeOverlays, delegationProblem, type Overlay, overlaysPath, readOverlays, updateOverlays, writeOverlays } from "../src/policy/policy.overlays.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 useTempHome();
 const NOW = new Date("2026-11-29T10:00:00.000Z"); // test-only
@@ -30,7 +31,7 @@ describe("activeOverlays", () => {
 
   test("the file is 0600 and a malformed file reads as no overlay", () => {
     writeOverlays([ov()], NOW);
-    expect(statSync(overlaysPath()).mode & 0o777).toBe(0o600);
+    expectMode(overlaysPath(), 0o600);
     Bun.write(overlaysPath(), "{not json");
     expect(readOverlays(nodePolicyFs)).toEqual([]);
   });

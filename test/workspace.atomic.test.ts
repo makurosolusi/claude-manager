@@ -5,6 +5,7 @@ import { atomicWrite } from "../src/server/workspace.atomic.ts";
 import { applyOp, writeText } from "../src/server/workspace.files.ts";
 import { saveIntoProject } from "../src/server/workspace.upload.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const project = () => {
@@ -22,7 +23,7 @@ describe("atomic writes", () => {
     chmodSync(join(root, "run.sh"), 0o755);
     writeText(root, "run.sh", "new", "*");
     expect(readFileSync(join(root, "run.sh"), "utf8")).toBe("new");
-    expect(statSync(join(root, "run.sh")).mode & 0o777).toBe(0o755);
+    expectMode(join(root, "run.sh"), 0o755);
     expect(leftovers(root)).toEqual([]);
   });
 

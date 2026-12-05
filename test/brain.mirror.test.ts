@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { brainFile } from "../src/brain/brain.paths.ts";
 import { MIRROR_FILE, writeMirror } from "../src/brain/brain.mirror.ts";
 import { applyOps } from "../src/brain/brain.ops.ts";
 import { emptyBrain } from "../src/brain/brain.types.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const home = useTempHome();
 const KEY = "-proj";
@@ -20,7 +21,7 @@ describe("writeMirror", () => {
     expect(text).toContain("ship v0.6.1");
     expect(text).toContain("write tests");
     expect(text).toContain(`Full brain: ${brainFile(KEY)}`);
-    expect(statSync(join(memDir(), MIRROR_FILE)).mode & 0o777).toBe(0o600);
+    expectMode(join(memDir(), MIRROR_FILE), 0o600);
     expect(readFileSync(join(memDir(), "MEMORY.md"), "utf8")).toBe("- [Project brain (claude-manager)](claude_manager_brain.md): goal, state, decisions; kept by claude-manager\n");
   });
 

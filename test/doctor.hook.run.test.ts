@@ -9,8 +9,11 @@ import { unwrapHook, wrapHook } from "../src/install/hook.command.form.ts";
 import { promoteBinary } from "../src/install/live.binary.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 const TAIL = ["hook", "pre-tool-use"];
+// #!/bin/sh hook stand-ins and the /usr/bin/env + /usr/bin/nice form; the Windows form is in windows.hook.test.ts.
+const posix = posixOnly("#!/bin/sh hooks and the /usr/bin/env form");
 
 describe("checkHookRuns", () => {
   let e: ReturnType<typeof hookEnv>;
@@ -41,14 +44,14 @@ describe("checkHookRuns", () => {
     expect(e.auditLines()).toEqual([]);
   });
 
-  test("a hook that exits 1: FAIL", async () => {
+  posix.test("a hook that exits 1: FAIL", async () => {
     const [c] = await check(script("exit 1"));
     expect(c!.ok).toBe(false);
     expect(c!.label).toContain("hook exits 1, so nothing is recorded or asked");
     expect(c!.label).toEndWith('Fix: run "claude-manager install"');
   });
 
-  test("a missing program, a slow one and an env operand with =: FAIL", async () => {
+  posix.test("a missing program, a slow one and an env operand with =: FAIL", async () => {
     expect((await check({ command: join(e.root, "gone"), args: TAIL }))[0]!.label).toContain("can't be started (ENOENT)");
     expect((await check(script("exec sleep 5"), 200))[0]!.label).toContain("was stopped by");
     const bad = join(e.root, "a=b", "claude-manager");
@@ -60,7 +63,7 @@ describe("checkHookRuns", () => {
   });
 });
 
-describe("a path with =", () => {
+posix.describe("a path with =", () => {
   useTempHome();
   test("wraps through nice and unwraps to the same command; a plain path doesn't", () => {
     const w = wrapHook("/h/a=b/claude-manager", TAIL, "linux");

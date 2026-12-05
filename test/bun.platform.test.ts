@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { expectMode, isWin } from "./test.platform.ts";
 
 const BUN = process.execPath;
 const root = mkdtempSync(join(tmpdir(), "bp-"));
@@ -75,7 +76,7 @@ describe("B2 unix domain socket via Bun.listen", () => {
 
   test("stale socket file blocks listen; removing it allows listen; mode 0600 in 0700 dir; NDJSON round-trip", async () => {
     Bun.spawnSync(["mkdir", "-m", "700", dir]);
-    expect(statSync(dir).mode & 0o777).toBe(0o700);
+    expectMode(dir, 0o700);
 
     // Create a real stale socket: a child listens, then is SIGKILLed (no unlink on exit).
     const child = await script(
@@ -100,8 +101,8 @@ describe("B2 unix domain socket via Bun.listen", () => {
     const server = Bun.listen({ unix: path, socket: handlers(true) });
     cleanups.push(() => server.stop(true));
     chmodSync(path, 0o600);
-    expect(statSync(path).isSocket()).toBe(true);
-    expect(statSync(path).mode & 0o777).toBe(0o600);
+    if (!isWin) expect(statSync(path).isSocket()).toBe(true); // Windows: stat of a socket fails with EACCES
+    expectMode(path, 0o600);
 
     // Client side: buffer chunks and split on "\n" (NDJSON framing).
     const lines: string[] = [];

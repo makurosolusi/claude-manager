@@ -1,32 +1,30 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OneshotError, STREAM_GRACE_MS, oneshot, type OneshotRun } from "../src/claude/claude.oneshot.ts";
+import { scriptBin } from "./test.platform.ts";
 
 let dir: string;
 let bin: string;
 let log: string;
 
 // Fake claude: records argv, env markers, cwd and stdin to FAKE_LOG, then prints FAKE_STDOUT (or sleeps) and exits FAKE_EXIT.
-beforeAll(() => {
+beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "cm-oneshot-test-"));
-  bin = join(dir, "fake-claude.ts");
   log = join(dir, "log.json");
-  writeFileSync(
-    bin,
-    `#!/usr/bin/env bun
-import { writeFileSync } from "node:fs";
+  bin = await scriptBin(
+    join(dir, "fake-claude.ts"),
+    `import { writeFileSync } from "node:fs";
 const stdin = await new Response(Bun.stdin.stream()).text();
 writeFileSync(process.env.FAKE_LOG!, JSON.stringify({ argv: process.argv.slice(2), oneshot: process.env.CLAUDE_MANAGER_ONESHOT, brainRun: process.env.CLAUDE_MANAGER_BRAIN_RUN, cwd: process.cwd(), stdin }));
-if (process.env.FAKE_GRANDCHILD) Bun.spawn(["sleep", "30"], { stdin: "ignore", stdout: "ignore", stderr: "inherit" });
+if (process.env.FAKE_GRANDCHILD) Bun.spawn(process.platform === "win32" ? ["ping", "-n", "31", "127.0.0.1"] : ["sleep", "30"], { stdin: "ignore", stdout: "ignore", stderr: "inherit" });
 if (process.env.FAKE_SLEEP) await Bun.sleep(Number(process.env.FAKE_SLEEP));
 process.stdout.write(process.env.FAKE_STDOUT ?? "");
 process.exit(Number(process.env.FAKE_EXIT ?? 0));
 `,
   );
-  chmodSync(bin, 0o755);
-});
+}, 60_000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 afterEach(() => {
   for (const k of ["FAKE_STDOUT", "FAKE_EXIT", "FAKE_SLEEP", "FAKE_GRANDCHILD"]) delete process.env[k];

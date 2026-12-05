@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { openDb } from "../src/db/db.schema.ts";
 import { type AskCount, askCounts } from "../src/db/policy.repository.ts";
 import { loadConfig, type Config } from "../src/config/config.store.ts";
@@ -18,6 +18,7 @@ import { setCell } from "../src/policy/policy.service.ts";
 import type { PolicyChange, PolicyRequest } from "../src/policy/policy.types.ts";
 import { baseConfig, disablePolicy, withCells } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const NOW = new Date("2026-11-28T12:00:00.000Z"); // test-only
@@ -188,7 +189,7 @@ describe("policy-requests.json store", () => {
     const list = [req([shell])];
     expect(writeRequests(list, NOW)).toEqual(list);
     expect(readRequests()).toEqual(list);
-    expect(statSync(policyRequestsPath()).mode & 0o777).toBe(0o600);
+    expectMode(policyRequestsPath(), 0o600);
     expect(readdirSync(ctx.app).filter((n) => n.endsWith(".tmp"))).toEqual([]);
   });
   test("prune: old answered dropped, newest answered capped, pending always kept", () => {

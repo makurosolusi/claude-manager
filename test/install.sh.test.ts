@@ -1,20 +1,9 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assetName } from "../src/update/update.service.ts";
+import { expectMode } from "./test.platform.ts";
 
 const REPO = "test-owner/claude-manager"; // test-only
 const asset = assetName(); // the script picks the host's asset via uname
@@ -113,7 +102,7 @@ for (const sh of shells) {
       const r = await install({ sh });
       expect(r.code).toBe(0);
       expect(readFileSync(r.bin, "utf8")).toBe(BIN);
-      expect(statSync(r.bin).mode & 0o777).toBe(0o755);
+      expectMode(r.bin, 0o755);
       expect(r.err).toContain("is not in PATH");
       for (const s of ["Detecting platform", "Resolving version", "Installing claude-manager 1.2.3", "Downloading", "Verifying checksum", "Installing to"]) {
         expect(r.out).toContain(s);

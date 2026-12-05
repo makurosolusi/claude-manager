@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../src/config/config.store.ts";
 import { loadManifest } from "../src/install/install.manifest.ts";
@@ -8,6 +8,7 @@ import { sha256 } from "../src/storage/json.file.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const settingsFile = () => join(ctx.claude, "settings.json");
@@ -195,7 +196,7 @@ describe("install / uninstall", () => {
     await install(target, await loadConfig());
     expect(lstatSync(settingsFile()).isSymbolicLink()).toBe(true);
     expect(JSON.parse(readFileSync(real, "utf8")).env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-5");
-    expect(statSync(real).mode & 0o777).toBe(0o600); // the file mode is kept
+    expectMode(real, 0o600); // the file mode is kept
     await uninstall(target);
     expect(lstatSync(settingsFile()).isSymbolicLink()).toBe(true);
     expect(readFileSync(real, "utf8")).toBe(original);

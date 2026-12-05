@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { previewCleanup, runCleanup, type CleanupDeps } from "../src/machine/cleanup.service.ts";
 import { moveToTrash, trash, trashDir, TRASH_RETENTION_DAYS } from "../src/machine/trash.store.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const DAY = 86_400_000;
@@ -45,9 +46,9 @@ describe("trash", () => {
     expect(await Bun.file(plan("a.md")).exists()).toBe(false);
     const dir = join(trashDir(), batch);
     expect(batch).toMatch(/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-plans-[0-9a-f]{8}$/);
-    expect(statSync(dir).mode & 0o777).toBe(0o700);
-    expect(statSync(trashDir()).mode & 0o777).toBe(0o700);
-    expect(statSync(join(dir, "manifest.json")).mode & 0o777).toBe(0o600);
+    expectMode(dir, 0o700);
+    expectMode(trashDir(), 0o700);
+    expectMode(join(dir, "manifest.json"), 0o600);
     const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     expect(m.item).toBe("plans");
     expect(m.entries.map((e: { root: string; rel: string }) => `${e.root}:${e.rel}`).sort()).toEqual(["claude:plans/a.md", "claude:plans/sub"]);

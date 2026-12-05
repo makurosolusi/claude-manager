@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeSettingsAtomic } from "../src/install/settings.atomic.ts";
+import { expectMode } from "./test.platform.ts";
 
 const dirs: string[] = [];
 const scratch = () => {
@@ -25,7 +26,7 @@ test("writes a new file and replaces an existing one, keeping its mode", async (
   chmodSync(path, 0o640);
   await writeSettingsAtomic(path, '{"a":1}\n');
   expect(readFileSync(path, "utf8")).toBe('{"a":1}\n');
-  expect(statSync(path).mode & 0o777).toBe(0o640);
+  expectMode(path, 0o640);
   expect(readdirSync(dir)).toEqual(["settings.json"]); // no tmp file left behind
 });
 

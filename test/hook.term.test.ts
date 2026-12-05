@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { handleTerm, TERM_LINE_MAX_BYTES, termLine } from "../src/commands/hook.term.ts";
 import { CliError } from "../src/cli.error.ts";
 import { serveHost } from "../src/host/host.socket.ts";
@@ -10,6 +11,7 @@ import { termSettings, TERM_NOTIFY_MATCHER } from "../src/install/term.hooks.ts"
 import { hookGroup } from "../src/policy/policy.hook.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 useTempHome();
 const MID = "aaaaaaaa-0000-4000-8000-0000000000aa"; // test-only
@@ -59,8 +61,8 @@ describe("term ledger lines", () => {
 
   test("file 0600, dir 0700", () => {
     handleTerm({ hook_event_name: "Stop" }, ENV);
-    expect(statSync(termLedgerPath(MID)).mode & 0o777).toBe(0o600);
-    expect(statSync(dirname(termLedgerPath(MID))).mode & 0o777).toBe(0o700);
+    expectMode(termLedgerPath(MID), 0o600);
+    expectMode(dirname(termLedgerPath(MID)), 0o700);
   });
 
   test("the CLI fails open: bad stdin prints nothing and exits 0", async () => {
@@ -104,7 +106,7 @@ describe("hook speed and relay refusal", () => {
 
   test("a 429 from the host (too many waiting approvals): permission-request prints nothing and exits 0", async () => {
     const e = hookEnv(false);
-    const app = mkdtempSync("/tmp/cmh-"); // test-only: a short path, the temp-dir one is over the unix socket limit on macOS
+    const app = mkdtempSync(process.platform === "win32" ? join(tmpdir(), "cmh-") : "/tmp/cmh-"); // test-only: a short path, the temp-dir one is over the unix socket limit on macOS
     mkdirSync(join(app, "host"), { recursive: true });
     const server = serveHost({
       path: join(app, "host", "host.sock"), log: () => {},

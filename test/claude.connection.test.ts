@@ -12,6 +12,7 @@ import { makeClaudeConnectionModule } from "../src/server/claude.connection.api.
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 useTempHome();
 beforeEach(resetTestGate);
@@ -26,7 +27,7 @@ describe("store", () => {
 
   test("the file is 0600 and the view never carries the token", () => {
     const v = saveConnection({ mode: "custom", baseUrl: `${URL_OK}/`, token: SECRET }, "none");
-    expect(statSync(connectionPath()).mode & 0o777).toBe(0o600);
+    expectMode(connectionPath(), 0o600);
     expect(v).toMatchObject({ mode: "custom", baseUrl: URL_OK, tokenSet: true, tokenLast4: "abcd" });
     expect(JSON.stringify(v)).not.toContain(SECRET);
     expect(JSON.stringify(connectionView())).not.toContain(SECRET);

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { modStatePath, readModState, writeModState, type ModState } from "../src/mod/mod.state.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const state: ModState = {
@@ -18,8 +19,8 @@ describe("mod state", () => {
     expect(readModState()).toBeUndefined();
     writeModState(state);
     expect(modStatePath()).toBe(join(ctx.app, "host", "mod", "state.json"));
-    expect(statSync(modStatePath()).mode & 0o777).toBe(0o600);
-    expect(statSync(dirname(modStatePath())).mode & 0o777).toBe(0o700);
+    expectMode(modStatePath(), 0o600);
+    expectMode(dirname(modStatePath()), 0o700);
     expect(readModState()).toEqual(state);
   });
 

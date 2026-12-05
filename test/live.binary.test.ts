@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, mkdirSync, openSync, readdirSync, readFileSync, closeSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, openSync, readdirSync, readFileSync, closeSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkLifecycle } from "../src/commands/doctor.command.ts";
 import { goLive } from "../src/commands/install.command.ts";
@@ -11,6 +11,7 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { liveBinPath, liveExecPath, liveInfo, promoteBinary } from "../src/install/live.binary.ts";
 import { hookCommand, hookGroup, sleepHooks } from "../src/policy/policy.hook.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 
@@ -78,7 +79,7 @@ test("an existing bin dir with a loose mode is tightened to 0700", async () => {
   mkdirSync(bin, { recursive: true, mode: 0o755 });
   chmodSync(bin, 0o755); // test-only: mkdir's mode is masked, so force the loose state
   await promoteBinary(standIn("dist", "1.2.3"));
-  expect(statSync(bin).mode & 0o777).toBe(0o700);
+  expectMode(bin, 0o700);
 });
 
 test("first install on an empty app dir: goLive re-points the lifecycle hooks from the downloaded file to the live path", async () => {

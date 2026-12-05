@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, loadCarried, saveCarried } from "../src/host/workers.carry.ts";
 import { WorkerRegistry } from "../src/host/workers.registry.ts";
 import type { CarriedWorker } from "../src/host/workers.types.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const MID = "11111111-2222-4333-8444-555555555555"; // test-only
 const T0 = Date.parse("2026-11-28T10:00:00.000Z"); // test-only
@@ -24,8 +25,8 @@ describe("carried workers file", () => {
     const list = Array.from({ length: WORKERS_CARRY_MAX + 3 }, (_, i) => carried(i));
     list[WORKERS_CARRY_MAX + 2] = carried(WORKERS_CARRY_MAX + 2, "x".repeat(WORKER_PROMPT_MAX_BYTES + 10));
     saveCarried(MID, list);
-    expect(statSync(path()).mode & 0o777).toBe(0o600);
-    expect(statSync(join(home.app, "host", "workers")).mode & 0o777).toBe(0o700);
+    expectMode(path(), 0o600);
+    expectMode(join(home.app, "host", "workers"), 0o700);
     expect(JSON.parse(readFileSync(path(), "utf8")).version).toBe(1);
     const back = loadCarried(MID);
     expect(back.map((w) => w.view.taskId)).toEqual(list.slice(-WORKERS_CARRY_MAX).map((w) => w.view.taskId));

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { auditDetail, COMMAND_MAX, readLogDetail, shownPath } from "../src/policy/audit.detail.ts";
 import { checkLogDetail } from "../src/commands/doctor.policy.ts";
 import { loadConfig, logDetailOf } from "../src/config/config.store.ts";
@@ -39,7 +39,7 @@ describe("readLogDetail", () => {
 describe("auditDetail", () => {
   test("full: project, the deleted folder relative to the project, a redacted command, the manager", () => {
     const d = auditDetail(bash("cd x && API_KEY=abc123 rm -rf dist/qa"), "releaser", "full", env());
-    expect(d).toEqual({ project: project(), tool: "Bash", manager: "mgr-1", target: "dist/qa", command: "cd x && API_KEY=*** rm -rf dist/qa" });
+    expect(d).toEqual({ project: project(), tool: "Bash", manager: "mgr-1", target: join("dist", "qa"), command: "cd x && API_KEY=*** rm -rf dist/qa" });
   });
 
   test("basic: names only and no command", () => {
@@ -54,9 +54,9 @@ describe("auditDetail", () => {
 
   test("file tools name the file; outside the project it is shown under ~ or absolute", () => {
     const edit = (file_path: string) => auditDetail({ tool_name: "Edit", tool_input: { file_path }, cwd: project() }, "coder", "full", {});
-    expect(edit(join(project(), "src/a.ts"))?.target).toBe("src/a.ts");
-    expect(edit(join(ctx.home, ".env"))?.target).toBe("~/.env");
-    expect(edit("/etc/hosts")?.target).toBe("/etc/hosts");
+    expect(edit(join(project(), "src/a.ts"))?.target).toBe(join("src", "a.ts")); // the platform's separator
+    expect(edit(join(ctx.home, ".env"))?.target).toBe(`~${sep}.env`);
+    expect(edit(resolve("/etc/hosts"))?.target).toBe(resolve("/etc/hosts")); // Windows: on the current drive
   });
 
   test("the web shows the host only (a query string can carry a token); MCP keeps its full tool name", () => {
@@ -78,6 +78,6 @@ describe("auditDetail", () => {
 
   test("shownPath", () => {
     expect(shownPath(".", project(), project())).toBe(".");
-    expect(shownPath("../other", project(), project())).toBe("~/work/other");
+    expect(shownPath("../other", project(), project())).toBe(`~${sep}${join("work", "other")}`);
   });
 });

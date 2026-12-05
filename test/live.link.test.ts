@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { goLive } from "../src/commands/install.command.ts";
 import { liveBinPath, promoteBinary } from "../src/install/live.binary.ts";
 import { isOurLink, linkDir, linkLive, unlinkLive, unlinkLiveWindows } from "../src/install/live.link.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 
@@ -35,7 +36,7 @@ test("creates the missing dir (0755) and the link to the live binary, and is ide
   const dir = await setup();
   const lines = await linkLive({ dir, pathEnv: dir });
   expect(lines).toEqual([`Linked ${target(dir)} -> ${liveBinPath()}`]);
-  expect(statSync(dir).mode & 0o777).toBe(0o755);
+  expectMode(dir, 0o755);
   expect(readlinkSync(target(dir))).toBe(liveBinPath());
   expect(isOurLink(target(dir))).toBe(true);
   expect(await linkLive({ dir, pathEnv: dir })).toEqual([]); // second run: nothing to do, nothing printed

@@ -8,6 +8,7 @@ import {
 import { OpenCalls, Ring } from "../src/host/chat.ring.ts";
 import type { ToolUse, UiEvent } from "../src/host/chat.events.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 const home = useTempHome();
 
@@ -140,11 +141,14 @@ describe("crashNote", () => {
   });
 });
 
+// Real children whose argv `ps` reads; the Windows reap (rows from Win32_Process) is in windows.process.test.ts.
+const posix = posixOnly("reads a child's argv with ps and kills its process group");
+
 describe("host boot recovery", () => {
   const ID = "aaaaaaaa-1111-4222-8333-444444444444"; // test-only
   const sleeper = (...argv: string[]) => Bun.spawn(["bun", "-e", "setInterval(() => {}, 1000)", ...argv], { detached: true, stdout: "ignore", stderr: "ignore" });
 
-  test("a leftover claude child of a record is killed; other pids are left alone", async () => {
+  posix.test("a leftover claude child of a record is killed; other pids are left alone", async () => {
     const orphan = sleeper("claude", "--resume", ID); // claims to be the host's claude child for this session
     const stranger = sleeper("claude", "--resume", "someone-else");
     await Bun.sleep(300);
@@ -174,7 +178,7 @@ describe("host boot recovery", () => {
     expect(rebuildFromOwned({ now: new Date(0), log: () => undefined, owned: () => { throw new Error("broken"); } })).toEqual([]);
   });
 
-  test("several orphans share one grace period instead of waiting per orphan", async () => {
+  posix.test("several orphans share one grace period instead of waiting per orphan", async () => {
     const ids = ["cccccccc-1111-4222-8333-444444444444", "dddddddd-1111-4222-8333-444444444444"]; // test-only
     // Ignores SIGTERM, so each one needs the full wait before its SIGKILL.
     const stubborn = (id: string) => Bun.spawn(["bun", "-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)", "claude", id], { detached: true, stdout: "ignore", stderr: "ignore" });
@@ -198,10 +202,10 @@ describe("host boot recovery", () => {
       { pid: 102, ppid: 4242, command: "claude --resume b" }, // the owner's terminal: its shell is the parent
       { pid: 103, ppid: 1, command: "bun -e x claude c" }, // not Claude Code
     ];
-    const recs = rebuildFromOwned({ now: new Date(0), log: () => undefined, owned: () => ({ a: 1, b: 1, c: 1 }), find, scan });
+    const recs = rebuildFromOwned({ now: new Date(0), log: () => undefined, owned: () => ({ a: 1, b: 1, c: 1 }), find, scan, platform: "linux" }); // the Unix rule; Windows: windows.process.test.ts
     expect(recs.map((r) => [r.id, r.pid])).toEqual([["a", 101], ["b", null], ["c", null]]);
     const logs: string[] = [];
-    const failed = rebuildFromOwned({ now: new Date(0), log: (l) => logs.push(l), owned: () => ({ a: 1 }), find, scan: () => { throw new Error("no ps"); } });
+    const failed = rebuildFromOwned({ now: new Date(0), log: (l) => logs.push(l), owned: () => ({ a: 1 }), find, scan: () => { throw new Error("no ps"); }, platform: "linux" });
     expect(failed.map((r) => r.pid)).toEqual([null]); // fail safe: nothing to kill
     expect(logs[0]).toContain("listing processes failed");
   });

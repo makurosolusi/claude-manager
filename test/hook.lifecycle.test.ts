@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { handleLifecycle, isManagerSession, PRESERVE_INSTRUCTIONS, QUEUE_LINE_MAX_BYTES, type LifecycleEvent } from "../src/commands/hook.lifecycle.ts";
@@ -15,6 +15,7 @@ import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const SID = "11111111-2222-4333-8444-555555555555";
@@ -184,7 +185,7 @@ describe("queue lines", () => {
       transcript_path: `/p/.claude/projects/x/${SID}.jsonl`, trigger: "pre-compact", forced: true,
     });
     expect(Buffer.byteLength(readFileSync(brainQueueFile(), "utf8"))).toBeLessThan(QUEUE_LINE_MAX_BYTES);
-    expect(statSync(brainQueueFile()).mode & 0o777).toBe(0o600);
+    expectMode(brainQueueFile(), 0o600);
   });
 
   test("stop and session-end queue unforced lines for terminal sessions, appending", () => {

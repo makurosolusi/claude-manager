@@ -5,6 +5,7 @@ import { buildBinary } from "../scripts/build.ts";
 import { isPrivacy, setPrivacy } from "../src/server/privacy.state.ts";
 import { FALLBACK } from "../src/statusline/statusline.render.ts";
 import { hookEnv } from "./hook.fixture.ts";
+import { exeSuffix } from "../src/install/live.binary.ts";
 
 // The compiled binary as Claude Code runs it.
 const RUNS = 40;
@@ -29,7 +30,7 @@ const put = (rel: string, v: unknown) => {
 
 beforeAll(async () => {
   e = hookEnv();
-  bin = join(e.root, "claude-manager");
+  bin = join(e.root, `claude-manager${exeSuffix()}`); // Bun adds .exe on Windows
   await buildBinary(bin);
 }, 180_000);
 // Tests share one build, never each other's files: they must pass in any order.

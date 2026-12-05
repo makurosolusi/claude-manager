@@ -11,6 +11,7 @@ import { listWinProcs, parseWinProcs, resetWinProcCache, WIN_PROC_ARGV, WIN_PROC
 import { cwdsOf } from "../src/managers/live.claudes.scan.ts";
 import { unsupportedMessage } from "../src/service/service.manager.ts";
 import { useTempHome } from "./test.home.ts";
+import { sleepArgv } from "./test.platform.ts";
 
 // The Windows process table and the host's use of it, run on any OS with a fake PowerShell.
 
@@ -119,8 +120,8 @@ describe("crash recovery on Windows", () => {
   });
 
   test("the boot reap on Windows leaves an owner's claude --resume alone and kills only our marked child", async () => {
-    const mine = Bun.spawn(["sleep", "30"]); // test-only stand-ins, both spawned here
-    const owners = Bun.spawn(["sleep", "30"]);
+    const mine = Bun.spawn(sleepArgv(30)); // test-only stand-ins, both spawned here
+    const owners = Bun.spawn(sleepArgv(30));
     const created = Date.now() - process.uptime() * 1000 - 60_000; // before this host (test) process started
     const rows = new Map([
       [mine.pid, { command: `claude.exe --resume m1 --mcp-config ${mcpConfigPath("m1")}`, createdMs: created }],
