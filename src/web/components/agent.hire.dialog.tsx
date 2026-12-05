@@ -4,7 +4,7 @@ import type { HirePreview } from "../../agents/agents.hire.ts";
 import type { AgentRow } from "../../server/agents.types.ts";
 import type { DivisionsResponse } from "../../server/divisions.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "@/components/market.hire.flow.tsx";
+import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "@/components/division.choice.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { holdNotice, toFailure, type Notice } from "@/lib/agent.write.ts";

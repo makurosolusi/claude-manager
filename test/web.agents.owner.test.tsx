@@ -17,7 +17,7 @@ import { agentTab, deleteAnswer, editAnswer, hiredAsMap, hiredLabel, modelText, 
 import { AGENTS_SPEC } from "../src/web/lib/agents.table.ts";
 import type { GlobalBrainApi } from "../src/web/lib/brain.global.client.ts";
 import { parseTableQuery } from "../src/web/lib/table.query.ts";
-import { teamNames } from "../src/web/lib/agents.owner.ts";
+import { poolRows, tabRows, teamNames } from "../src/web/lib/agents.owner.ts";
 
 const usage = { requests: 0, cost_usd: 0, unpriced: 0, last_ts: null, rerouted_pct: null };
 const mk = (o: Partial<AgentRow> & { name: string }): AgentRow => ({
@@ -89,6 +89,23 @@ describe("tabs follow the rosters", () => {
   test("a built-in on a roster is on the team; Default and divisions count alike", () => {
     expect(agentTab(builtin, teamNames([roster("frontend-base", ["general-purpose"])]))).toBe("team");
     expect([...teamNames([roster("manager", ["a"]), roster("lead", ["a", "b"])])]).toEqual(["manager", "a", "lead", "b"]);
+  });
+});
+
+describe("tab rows and the pool", () => {
+  const onBuiltin = teamNames([roster("manager", ["coder", "ui-ux", "general-purpose", "mine"])]);
+  test("the manager header and tier lanes keep the pool only: a built-in or loose file on a roster never becomes a worker", () => {
+    expect(tabRows(all, "team", onBuiltin, new Map(), false).map((r) => r.name)).toEqual(["coder", "ui-ux", "general-purpose", "mine"]);
+    expect(poolRows(all).map((r) => r.name)).toEqual(["coder", "ui-ux"]);
+    const idle = mk({ name: "idle", kind: "custom", scopes: installed });
+    expect(poolRows([...all, idle]).map((r) => r.name)).toContain("idle");
+  });
+  test("Available hides hired originals, and external rows unless privacy mode is known off", () => {
+    const names = (privacy: boolean | undefined) => tabRows(all, "available", onTeam, new Map([["acme:lint", "acme-lint"]]), privacy).map((r) => r.name);
+    expect(names(false)).toEqual(["general-purpose", "old:lint", "cart", "ghost"]);
+    const fresh = mk({ name: "fresh", kind: "custom", scopes: installed });
+    expect(tabRows([...all, fresh], "available", onTeam, new Map(), true).map((r) => r.name)).toEqual(["fresh"]);
+    expect(names(undefined)).toEqual([]);
   });
 });
 
