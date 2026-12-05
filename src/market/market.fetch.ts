@@ -38,7 +38,7 @@ export function normalizeMarketUrl(raw: string): string {
 }
 
 /** Reads at most `cap` bytes; a longer body throws "too-large" and the stream is cancelled. */
-async function readCapped(res: Response, cap: number, where: string): Promise<Uint8Array> {
+export async function readCapped(res: Response, cap: number, where: string): Promise<Uint8Array> {
   const declared = Number(res.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > cap) {
     await res.body?.cancel();
