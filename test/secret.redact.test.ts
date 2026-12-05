@@ -100,6 +100,36 @@ describe("redactSecrets: review cases (P1)", () => {
     expect(out).not.toContain(hidden);
   });
 
+  test.each([
+    ["URL password with @", "git clone https://bob:p@ss@example.com/r.git", "https://***@example.com/r.git", "p@ss"],
+    ["URL password with /", "curl https://bob:pa/ss@example.com/x", "https://***@example.com/x", "pa/ss"],
+    ["URL token only after :", "git clone https://:tok123@example.com/r", "https://***@example.com/r", "tok123"],
+    ["URL user name only", "git clone https://tok123@example.com/r", "https://***@example.com/r", "tok123"],
+    ["sshpass -p v", "sshpass -p hunter2 ssh host", "-p ***", "hunter2"],
+    ["sshpass -pv", "sshpass -phunter2 ssh host", "-p***", "hunter2"],
+    ["curl -uuser:pass", "curl -ubob:hunter2 https://x", "-u***", "hunter2"],
+    ["YAML password", "printf 'password: hunter2\n' > c.yml", "password: ***", "hunter2"],
+    ["INI secret", "echo secret = hunter2 >> c.ini", "secret = ***", "hunter2"],
+    ["YAML api_token, quoted", `echo 'api_token: "a b"'`, "api_token: ***", "a b"],
+    ["short Bearer", "http x Bearer ab12", "Bearer ***", "ab12"],
+  ])("%s", (_name, input, shows, hidden) => {
+    const out = redactSecrets(input);
+    expect(out).toContain(shows);
+    expect(out).not.toContain(hidden);
+  });
+
+  test("scp-style SSH remotes and @ in a URL path survive", () => {
+    for (const cmd of ["git clone git@github.com:org/repo.git", "git remote add origin git@github.com:org/repo", "npm view https://registry.npmjs.org/@scope/pkg"]) {
+      expect(redactSecrets(cmd)).toBe(cmd);
+    }
+  });
+
+  test("a long run of header-name characters stays fast", () => {
+    const start = performance.now();
+    redactSecrets(`${"a-".repeat(2000)}x`);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
   test("leaves paths, ports and options of other programs alone", () => {
     for (const cmd of [
       "mkdir -p dist/qa && cp -p a b",

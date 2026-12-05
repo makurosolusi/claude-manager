@@ -12,30 +12,35 @@ const NAME = "[A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|PASS|CREDENTI
 /** JSON/dict keys that hold a secret (any case): *pass*, *secret*, *token*, *key*, *auth*, cookie, session. */
 const JSON_KEY = String.raw`[^"'\s:]*(?:pass|secret|token|key|auth|cookie|session)[^"'\s:]*`;
 /** Programs whose `-p` carries a password (psql's is the port: over-redacting it is harmless). */
-const P_FLAG_PROGRAMS = String.raw`(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump|psql|pg_dump|(?:docker|podman|nerdctl|buildah)\s+login)`;
+const P_FLAG_PROGRAMS = String.raw`(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump|psql|pg_dump|sshpass|(?:docker|podman|nerdctl|buildah)\s+login)`;
 const UNTIL_NEXT_COMMAND = "[^;&|]*?";
 
 const PATTERNS: [RegExp, string][] = [
   // Whole PEM blocks (a cut-off one up to the end).
   [/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?(?:-----END [A-Z0-9 ]+-----|$)/g, REDACTED],
-  // https://user:pass@host → https://***@host
-  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, `$1${REDACTED}@`],
+  // https://user:pass@host → https://***@host, up to the last `@` before the host (the password may hold `@` or `/`);
+  // a user name alone counts too. scp-style `git@github.com:org/repo` has no scheme and is left alone.
+  [/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/@:]*:\S*|[^\s/@:]+)@(?=[^\s@/]*(?:[/?#\s]|$))/gi, `$1${REDACTED}@`],
   // Headers: Authorization, Proxy-Authorization, Cookie, Set-Cookie, X-*-Key, *-Token; the value runs to the closing quote.
-  [/\b((?:Proxy-)?Authorization|Set-Cookie|Cookie|X-[A-Za-z0-9-]*-?Key|[A-Za-z0-9-]*-Token)(\s*:\s*)[^"'\n]+/gi, `$1$2${REDACTED}`],
+  // Name parts are bounded ({0,64}) so a long run of name characters can't make the scan quadratic.
+  [/(?<![A-Za-z0-9-])((?:Proxy-)?Authorization|Set-Cookie|Cookie|X-[A-Za-z0-9-]{0,64}?-?Key|[A-Za-z0-9-]{0,64}-Token)(\s*:\s*)[^"'\n]+/gi, `$1$2${REDACTED}`],
   // "password": "v", 'api_key': v, "authToken":123
   [new RegExp(String.raw`(["'])(${JSON_KEY})\1(\s*:\s*)("[^"]*"|'[^']*'|[^\s,}\]]+)`, "gi"), `$1$2$1$3${REDACTED}`],
   // API_KEY=v, export GH_TOKEN="v", PASSWORD=a\ b
   [new RegExp(String.raw`\b(${NAME})=${VALUE}`, "gi"), `$1=${REDACTED}`],
   // --password v, --pass=v, --passphrase v, --api-key=v, --token v, --client-secret v
   [new RegExp(String.raw`(--?(?:[a-z0-9]+-)*(?:pass(?:word|wd|phrase)?|token|secret|api-?key|access-?key|auth)(?:=|\s+))${VALUE}`, "gi"), `$1${REDACTED}`],
-  // mysql -pv / -p v, docker login -p v, psql …
+  // password: v / secret = v / api_token: "v" (YAML, INI, TOML)
+  [/(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{0,64}(?:password|passwd|secret|token)[A-Za-z0-9_-]{0,64})(\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)/gi, `$1$2${REDACTED}`],
+  // mysql -pv / -p v, sshpass -p v, docker login -p v, psql …
   [new RegExp(String.raw`\b(${P_FLAG_PROGRAMS}\b${UNTIL_NEXT_COMMAND}\s-p)(\s*)${VALUE}`, "gi"), `$1$2${REDACTED}`],
   // redis-cli -a v
   [new RegExp(String.raw`\b(redis-cli\b${UNTIL_NEXT_COMMAND}\s-a)(\s*)${VALUE}`, "gi"), `$1$2${REDACTED}`],
   // curl -u user:pass, --user user:pass (a bare user name prompts for the password, so only user:pass is masked)
-  [/(\s(?:-u|--user)(?:=|\s+))("[^"]*:[^"]*"|'[^']*:[^']*'|[^\s:]+:\S*)/g, `$1${REDACTED}`],
-  // Bearer v / Basic v / Token v outside a header
-  [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/g, `$1 ${REDACTED}`],
+  [/(\s(?:-u\s*|--user(?:=|\s+)))("[^"]*:[^"]*"|'[^']*:[^']*'|[^\s:]+:\S*)/g, `$1${REDACTED}`],
+  // Bearer v (any length) / Basic v / Token v outside a header
+  [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/g, `$1 ${REDACTED}`],
+  [/\b(Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/g, `$1 ${REDACTED}`],
   // Well-known token shapes: OpenAI/Anthropic sk-, GitHub, GitLab, Slack, AWS access key ids, Google API keys, JWTs.
   [/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})/g, REDACTED],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, REDACTED],
