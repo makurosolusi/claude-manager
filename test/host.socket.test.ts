@@ -7,6 +7,7 @@ import { relayTimeoutMs } from "../src/commands/hook.permission.ts";
 import { MANAGERS_RANGES } from "../src/config/config.managers.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "../src/host/chat.process.ts";
 import { HOST_CALL_TIMEOUT_MS, HOST_VERB_TIMEOUT_MS, HostCallError, HostDownError, hostCall, hostSubscribe } from "../src/host/host.client.ts";
+import { hostKeyPath, readHostKey } from "../src/host/host.key.ts";
 import { connectPipe } from "../src/host/host.pipe.ts";
 import { lineReader, MAX_LINE_BYTES } from "../src/host/host.socket.io.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
@@ -42,7 +43,7 @@ async function raw(path: string) {
   const read = lineReader((l) => lines.push(JSON.parse(l)), 4 * MAX_LINE_BYTES);
   const socket = { drain: () => flush(), data: (_s: unknown, d: Uint8Array) => void read(d), close: () => void (closed = true) };
   // The host's transport: a named pipe through node:net on Windows (host.pipe.ts), Bun's unix socket elsewhere.
-  const sock: { write(d: Uint8Array | string): number; end(): void } = isWin ? await connectPipe(path, socket) : await Bun.connect({ unix: path, socket });
+  const sock: { write(d: Uint8Array | string): number; end(): void } = isWin ? await connectPipe(path, socket, readHostKey(hostKeyPath(path))!) : await Bun.connect({ unix: path, socket });
   const until = async (pred: () => boolean, ms = 3000) => {
     const end = Date.now() + ms;
     while (!pred() && Date.now() < end) await Bun.sleep(10);

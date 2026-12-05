@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { HostDownError } from "../src/host/host.client.ts";
 import { ensureHost, HOST_WEDGED_MS, isHostProcess, stopWedgedHost, wedgedLongEnough, type WedgeDeps } from "../src/host/host.ensure.ts";
 import { ensureHostDir, hostDir, hostPidPath, hostSockPath, hostStatePath } from "../src/host/host.paths.ts";
+import { hostKeyPath, writeHostKey } from "../src/host/host.key.ts";
 import { listenPipe } from "../src/host/host.pipe.ts";
 import { pidAlive } from "../src/storage/file.lock.owner.ts";
 import { readDecisions } from "../src/policy/decisions.log.ts";
@@ -49,7 +50,7 @@ function fakeHost(delayMs: number, ignore = 0) {
   };
   // The host's transport: a named pipe on Windows (host.pipe.ts).
   if (!isWin) return void servers.push(Bun.listen({ unix: hostSockPath(), socket }));
-  const pipe = listenPipe(hostSockPath(), socket);
+  const pipe = listenPipe(hostSockPath(), socket, { key: writeHostKey(hostKeyPath(hostSockPath())) }); // the key clients read
   servers.push(pipe);
   return pipe.ready;
 }

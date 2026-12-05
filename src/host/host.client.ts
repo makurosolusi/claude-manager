@@ -2,6 +2,7 @@ import { MANAGERS_RANGES } from "../config/config.managers.ts";
 import { CLAUDE_UPDATE_TIMEOUT_MS } from "./claude.update.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { hostSockPath } from "./host.paths.ts";
+import { hostKeyPath, IDENTITY_FAILED, readHostKey } from "./host.key.ts";
 import { connectPipe, type HostSock, type HostSockHandlers } from "./host.pipe.ts";
 import { lineReader, socketWriter } from "./host.socket.io.ts";
 import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
@@ -61,12 +62,19 @@ export interface CallOptions {
   path?: string;
 }
 
-/** A connection to the host: the unix socket, or on Windows the named pipe (host.pipe.ts). */
-const connectHost = (path: string, socket: HostSockHandlers<undefined>): Promise<unknown> =>
-  process.platform === "win32" ? connectPipe(path, socket) : Bun.connect({ unix: path, socket });
+/** A connection to the host: the unix socket, or on Windows the named pipe, after the key check (host.pipe.ts). */
+async function connectHost(path: string, socket: HostSockHandlers<undefined>): Promise<unknown> {
+  if (process.platform !== "win32") return Bun.connect({ unix: path, socket });
+  const key = readHostKey(hostKeyPath(path));
+  // No key: no host has started for this state dir. ENOENT, like a missing socket file, reads as "not running".
+  if (!key) throw Object.assign(new Error(`no host key at ${hostKeyPath(path)}`), { code: "ENOENT" });
+  return connectPipe(path, socket, key);
+}
 
 const connectFailed = (path: string, err: unknown) =>
-  new HostDownError(`claude-manager host is not running (${path}): ${(err as NodeJS.ErrnoException)?.code ?? (err as Error)?.message}`, { cause: err });
+  (err as Error)?.message?.startsWith(IDENTITY_FAILED) // a pipe whose owner can't prove the key: not ours, so not "not running"
+    ? new HostDownError(`claude-manager ${(err as Error).message} (${path})`, { cause: err })
+    : new HostDownError(`claude-manager host is not running (${path}): ${(err as NodeJS.ErrnoException)?.code ?? (err as Error)?.message}`, { cause: err });
 
 function parse(line: string): HostWireMessage {
   try {

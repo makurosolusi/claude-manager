@@ -6,6 +6,7 @@ import type { Warning } from "./health.ts";
 import { within } from "./chat.lines.ts";
 import { pingHost } from "./host.client.ts";
 import { guardHandlers } from "./host.dispatch.ts";
+import { checkKeyAcl, hostKeyPath, writeHostKey } from "./host.key.ts";
 import { ensureHostDir, hostPidPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
 import { serveHost, sockPathProblem, type HostHandlers } from "./host.socket.ts";
 import { emptyState, flushState, hostLog, loadState, removePidIf, writePid } from "./host.state.ts";
@@ -45,6 +46,18 @@ export interface DaemonHandle {
   closed: Promise<void>;
   /** Graceful stop (idempotent). */
   shutdown(why: string): Promise<void>;
+}
+
+/**
+ * Windows: a fresh host key, written atomically, then refused unless only the owner, SYSTEM and Administrators can read
+ * it (host.key.ts). Written only here, after the live-host probe, so a running host's key is never replaced.
+ */
+function windowsHostKey(): Buffer | undefined {
+  if (process.platform !== "win32") return undefined;
+  const path = hostKeyPath(hostSockPath());
+  const key = writeHostKey(path);
+  checkKeyAcl(path);
+  return key;
 }
 
 /**
@@ -122,7 +135,7 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
         return { stopping: true };
       },
     };
-    server = serveHost({ handlers, path: hostSockPath(), log: hostLog });
+    server = serveHost({ handlers, path: hostSockPath(), log: hostLog, key: windowsHostKey() });
     await server.ready; // a Windows pipe reports a name already in use here, not by throwing
     writePid(process.pid);
   });

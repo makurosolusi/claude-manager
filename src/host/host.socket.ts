@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import type { UnixSocketListener } from "bun";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { hostSockPath } from "./host.paths.ts";
+import { hostKeyPath, writeHostKey } from "./host.key.ts";
 import { listenPipe, type HostSock, type HostSockHandlers } from "./host.pipe.ts";
 import { lineReader, MAX_LINE_BYTES, OUTBOX_MAX_BYTES, socketWriter } from "./host.socket.io.ts";
 import { HOST_VERBS, type HostArgs, type HostEvent, type HostResult, type HostVerb, type HostWireMessage } from "./host.types.ts";
@@ -40,6 +41,8 @@ export interface ServeOptions {
   /** Defaults to `hostSockPath()`. The caller has made sure no live host owns it: a leftover file is removed. */
   path?: string;
   log?: (line: string) => void;
+  /** Windows: the host key clients must prove they know (host.key.ts); a fresh one is written when not given. */
+  key?: Buffer;
 }
 
 /**
@@ -125,7 +128,7 @@ export function serveHost(opts: ServeOptions): { stop(): void | Promise<void>; p
       log(`host socket: connection error: ${err.message}`);
     },
   };
-  if (win) return { path, ...listenPipe(path, socket) };
+  if (win) return { path, ...listenPipe(path, socket, { key: opts.key ?? writeHostKey(hostKeyPath(path)), onReject: log }) };
   const listen = (): UnixSocketListener<Conn> => Bun.listen<Conn>({ unix: path, socket });
 
   let server: UnixSocketListener<Conn>;
