@@ -53,10 +53,10 @@ export function moveIndex(i: number, key: string, n: number): number | null {
 }
 
 /** The parent New project… used last, else `DEFAULT_PARENT`. */
-export function readLastParent(store: Pick<Storage, "getItem"> = localStorage): string {
-  try { return store.getItem(PARENT_KEY) || DEFAULT_PARENT; } catch { return DEFAULT_PARENT; }
+export function readLastParent(store?: Pick<Storage, "getItem">): string {
+  try { return (store ?? localStorage).getItem(PARENT_KEY) || DEFAULT_PARENT; } catch { return DEFAULT_PARENT; }
 }
 /** Remembers the parent for the next New project…; a storage failure only loses the memory. */
-export function rememberParent(parent: string, store: Pick<Storage, "setItem"> = localStorage): void {
-  try { store.setItem(PARENT_KEY, parent); } catch { /* private mode or quota: the location is just not remembered */ }
+export function rememberParent(parent: string, store?: Pick<Storage, "setItem">): void {
+  try { (store ?? localStorage).setItem(PARENT_KEY, parent); } catch { /* private mode or quota: the location is just not remembered */ }
 }
