@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { goLive } from "../src/commands/install.command.ts";
 import { liveBinPath, promoteBinary } from "../src/install/live.binary.ts";
-import { isOurLink, linkDir, linkLive, unlinkLive } from "../src/install/live.link.ts";
+import { isOurLink, linkDir, linkLive, unlinkLive, unlinkLiveWindows } from "../src/install/live.link.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -99,12 +99,17 @@ test("a file that hangs on --help is not claude-manager (2 s probe timeout) and 
   expect(lstatSync(target(dir)).isSymbolicLink()).toBe(false);
 }, 20_000);
 
-test("Windows (injected platform) skips with one line and creates nothing", async () => {
+test("Windows (injected platform) puts the live folder on the user PATH instead of a link", async () => {
   const dir = await setup();
-  const lines = await linkLive({ dir, platform: "win32" });
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toContain("Windows");
-  expect(existsSync(dir)).toBe(false);
+  const calls: string[] = [];
+  const userPath = async (d: string, op: "add" | "remove") => (calls.push(`${op} ${d}`), calls.length === 1);
+  const bin = dirname(liveBinPath("win32"));
+  expect(await linkLive({ dir, platform: "win32", pathEnv: "", userPath })).toEqual([`Added ${bin} to your user PATH. Open a new terminal to run claude-manager.`]);
+  expect(await linkLive({ dir, platform: "win32", pathEnv: bin, userPath })).toEqual([]); // already there and in this shell
+  expect(await linkLive({ dir, platform: "win32", pathEnv: "", userPath })).toEqual([`${bin} is on your user PATH; open a new terminal to run claude-manager.`]);
+  expect(await unlinkLiveWindows(userPath)).toBe(false);
+  expect(calls).toEqual([`add ${bin}`, `add ${bin}`, `add ${bin}`, `remove ${bin}`]);
+  expect(existsSync(dir)).toBe(false); // no link folder on Windows
 });
 
 test("unlink removes only a symlink to the live binary", async () => {
