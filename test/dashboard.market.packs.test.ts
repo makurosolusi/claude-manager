@@ -66,7 +66,7 @@ describe("division packs API", () => {
     const removed = await post("/api/market/remove-division", { divisionId: "review-team", fireHired: true });
     expect(removed.body).toMatchObject({ divisionId: "review-team", fired: ["code-reviewer", "test-writer"], kept: [] });
     const c = await loadConfig();
-    expect(c.divisions).toBeUndefined();
+    expect(c.divisions?.list).toEqual([]); // only Default's stored team is left
     expect(c.customRoles["test-writer"]).toBeUndefined();
   });
 

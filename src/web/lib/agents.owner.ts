@@ -1,4 +1,5 @@
 import type { AgentRow, AgentUseRow } from "../../server/agents.types.ts";
+import type { DivisionView } from "../../server/divisions.types.ts";
 import { agentTableOptions } from "@/lib/agents.table.ts";
 import { claudeHref } from "@/lib/claude.params.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -9,29 +10,38 @@ import { BUILTIN_AGENT_INFO } from "../../roles/roles.builtins.ts";
 import type { SmartSettings } from "../../config/config.smart.ts";
 import type { Tier } from "../../config/config.store.ts";
 
-/** Tabs of the Agents page: your pool (presets, yours and hired), agents you could hire or add, and usage by role and model. */
+/** Tabs of the Agents page: agents on a team, agents you could add to one, and usage by role and model. */
 export const AGENT_TABS = [
-  { id: "team", label: "My team", noun: "agents on your team", about: "Your pool: claude-manager presets, agents you made and agents you hired." },
-  { id: "available", label: "Available", noun: "agents you can hire or add", about: "Claude Code built-ins and agents from plugins and projects. Hire one to copy it into your team." },
+  { id: "team", label: "My team", noun: "agents on your team", about: "Agents on a team: Default or a division." },
+  { id: "available", label: "Available", noun: "agents you can hire or add", about: "Installed but on no team, plus Claude Code built-ins and plugin or project agents. Add one to a team to hire it." },
   { id: "usage", label: "Usage", noun: "roles", about: "Spend and usage by agent role and model." },
 ] as const;
 export type AgentTab = (typeof AGENT_TABS)[number]["id"];
 /** Tab ids of older links, now inside Available. */
 const OLD_TABS = new Set(["builtin", "plugins"]);
 
-/** Pool agents (and your own loose files) are the team; built-ins, plugin and project agents are available. */
-export function agentTab(r: Pick<AgentRow, "kind" | "source" | "origin">): Exclude<AgentTab, "usage"> {
-  if (r.kind !== "external") return "team";
-  return r.source === "file" && !r.origin?.project ? "team" : "available";
-}
+/** Names on a team: every division's roster (Default included) plus each division's manager role. */
+export const teamNames = (divisions: readonly Pick<DivisionView, "roster" | "manager">[]): ReadonlySet<string> =>
+  new Set(divisions.flatMap((d) => [d.manager, ...d.roster]));
+
+/** An agent on a team is in My team; everything else (installed but unassigned, built-ins, plugin and project agents) is Available. */
+export const agentTab = (r: Pick<AgentRow, "name">, onTeam: ReadonlySet<string>): Exclude<AgentTab, "usage"> =>
+  onTeam.has(r.name) ? "team" : "available";
+
+/** Rows of a tab. Available drops originals already hired (their copy shows instead) and, unless privacy mode is known off, external rows. */
+export const tabRows = (items: readonly AgentRow[], tab: Exclude<AgentTab, "usage">, onTeam: ReadonlySet<string>, hiredAs: ReadonlyMap<string, string>, privacy: boolean | undefined): AgentRow[] =>
+  items.filter((r) => agentTab(r, onTeam) === tab && (tab === "team" || (!hiredAs.has(r.name) && (privacy === false || r.kind !== "external"))));
+
+/** Pool agents (presets, yours, hired) on a team or not: the manager header and tier lanes show these, never built-ins or loose files. */
+export const poolRows = (items: readonly AgentRow[]): AgentRow[] => items.filter((r) => r.kind !== "external");
 
 /** The open tab: `?tab=` (old Built-in and Plugins links open Available), else the first tab an old filter or search link matches, else My team. */
-export function openTab(params: URLSearchParams, rows: AgentRow[], state: TableState): AgentTab {
+export function openTab(params: URLSearchParams, rows: AgentRow[], state: TableState, onTeam: ReadonlySet<string>): AgentTab {
   if (OLD_TABS.has(params.get("tab") ?? "")) return "available";
   const named = AGENT_TABS.find((t) => t.id === params.get("tab"));
   if (named) return named.id;
   if (!state.q && !Object.values(state.filters).some((f) => f.length)) return "team";
-  const hits = new Set(runClientTable(rows, state, agentTableOptions).filtered.map(agentTab));
+  const hits = new Set(runClientTable(rows, state, agentTableOptions).filtered.map((r) => agentTab(r, onTeam)));
   return AGENT_TABS.find((t) => t.id !== "usage" && hits.has(t.id))?.id ?? "team";
 }
 

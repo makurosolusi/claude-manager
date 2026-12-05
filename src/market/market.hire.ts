@@ -2,6 +2,7 @@ import { type HirePreview, hireName, mapUpstream, originOf, previewHire, slugNam
 import { CliError } from "../cli.error.ts";
 import type { ConfigBuild } from "../config/config.apply.ts";
 import { type Config, loadConfig } from "../config/config.store.ts";
+import { assignToDivisions } from "../divisions/divisions.service.ts";
 import { addHiredRole } from "../roles/roles.service.ts";
 import { fetchVerifiedVersion, refreshCatalogue, type VerifiedVersion } from "./market.client.ts";
 import { assertAgentId, asCliError } from "./market.error.ts";
@@ -54,15 +55,15 @@ export async function planHire(market: MarketEntry, id: string, o: { version?: s
   return { market, id, version, ref, verified, preview: { ...base, market: { name: market.name, id, version, sha256, size, stale: verified.stale } } };
 }
 
-/** Config transform of a hire; `done` is filled when it ran. The name is chosen again under the lock, against the config as it is then. */
-export function marketHireBuild(plan: HirePlan, asName?: string): { build: ConfigBuild; done: { name: string; mapped?: HiredMapping } } {
+/** Config transform of a hire onto `divisions` (ids; none = no team); `done` is filled when it ran. The name is chosen again under the lock, against the config as it is then. */
+export function marketHireBuild(plan: HirePlan, asName?: string, divisions?: unknown): { build: ConfigBuild; done: { name: string; mapped?: HiredMapping } } {
   const done: { name: string; mapped?: HiredMapping } = { name: "" };
   const build: ConfigBuild = (config) => {
     const { text, manifest } = plan.verified;
     done.name = localName(config, plan.ref, plan.id, asName);
     done.mapped = mapUpstream(text);
     const origin = { ...originOf({ source: "market", ref: plan.ref, version: plan.version }, text), upstreamSha256: manifest.sha256 };
-    return addHiredRole(config, done.name, done.mapped, origin);
+    return assignToDivisions(addHiredRole(config, done.name, done.mapped, origin), done.name, divisions);
   };
   return { build, done };
 }

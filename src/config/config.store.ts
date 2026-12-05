@@ -47,7 +47,7 @@ export interface Config extends Partial<ManagersSettings> {
   /** Owner edits of role defaults (see config.roles.ts); omitted when empty. */
   roleOverrides?: RoleOverrides;
   disabledRoles: string[];
-  /** Divisions (PLAN/plan.hire-divisions.md §3); absent = only the implicit Default division. */
+  /** Divisions (PLAN/plan.hire-divisions.md §3) and Default's stored team; absent = Default only, its team not stored yet (every pool role). */
   divisions?: DivisionsConfig;
   /** Agent markets the owner added (PLAN/plan.market-client.md §2); absent = none. Written by src/market/market.config.ts. */
   markets?: MarketEntry[];

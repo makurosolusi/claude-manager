@@ -35,7 +35,7 @@ const fails = async (...argv: string[]): Promise<string> => {
 describe("divisions command", () => {
   test("list shows the implicit Default first, without any config", async () => {
     const out = await cm("divisions");
-    expect(out).toContain("default  Default (implicit)");
+    expect(out).toContain("default  Default  ");
     expect(out).toContain("agent: manager");
   });
 

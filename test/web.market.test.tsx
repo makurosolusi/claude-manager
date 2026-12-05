@@ -44,7 +44,7 @@ describe("Browse", () => {
     expect(html).toContain("#/market?market=Acme+Market&amp;agent=acme%2Fauditor");
     expect(html).toContain("verified author");
     expect(html.match(/<a /g)).toHaveLength(1);
-    expect(html).toContain('aria-label="Hire Code Auditor"');
+    expect(html).toContain('aria-label="Install Code Auditor"');
     expect(html).toMatch(/<a [^>]*>Code Auditor<\/a>/);
     expect(renderToStaticMarkup(<MarketCard card={card} market="m" />)).not.toContain("<button");
     expect(renderToStaticMarkup(<MarketCard card={{ ...card, tools: ["Read", "Grep"] }} market="m" />)).toContain("Read-only tools");

@@ -3,7 +3,8 @@ import { parseArgs } from "node:util";
 import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { withConfigLock } from "../config/config.apply.ts";
-import { loadConfig } from "../config/config.store.ts";
+import { loadConfig, saveConfig } from "../config/config.store.ts";
+import { withDefaultSnapshot } from "../divisions/divisions.service.ts";
 import { restartHost } from "../host/host.ensure.ts";
 import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.service.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
@@ -68,7 +69,10 @@ export async function installClaudeSetup(opts: InstallClaudeOptions = {}) {
   if (!opts.dryRun) assertAwake(await loadConfig());
   // One lock for the whole write phase (install.service never takes it, so nothing re-enters): a dashboard write can't interleave.
   const write = async () => {
-    const config = await loadConfig();
+    const loaded = await loadConfig();
+    // Store Default's team on the first real install, so a preset a later release adds joins no team by itself.
+    const config = opts.dryRun ? loaded : withDefaultSnapshot(loaded);
+    if (config !== loaded) await saveConfig(config);
     const ops = await install(target, config, { mainAgent: opts.mainAgent, force: opts.force, dryRun: opts.dryRun, execPath: opts.binary });
     // New agent files must enter the snapshot's matrix as rows, or their calls read the `unknown` row.
     if (!opts.dryRun) await refreshPolicySnapshot(config);

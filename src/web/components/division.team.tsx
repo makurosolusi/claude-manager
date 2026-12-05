@@ -21,7 +21,7 @@ export const MEMBER_GRID = "grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fil
 interface Props {
   division: DivisionView;
   data: DivisionsResponse;
-  /** Select, Remove and Add agents show only with edit rights, and never on Default. */
+  /** Select, Remove and Add agents show only with edit rights (Default included). */
   editable: boolean;
   busy: boolean;
   onWrite: DivisionWrite;

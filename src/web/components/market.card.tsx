@@ -59,9 +59,9 @@ export function MarketCard({ card, market, onHire, hiring }: { card: AgentCard; 
           <span className="inline-flex items-center gap-1" title={`${card.downloads} downloads`}><Download aria-hidden className="size-3.5" />{fmtTokens(card.downloads)}<span className="sr-only"> downloads</span></span>
         </span>
         {onHire && !card.installed && (
-          <Button size="sm" disabled={hiring} aria-label={`Hire ${card.title}`} onClick={() => onHire(card)}
+          <Button size="sm" disabled={hiring} aria-label={`Install ${card.title}`} onClick={() => onHire(card)}
             className="relative z-10 max-sm:min-h-11 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 sm:focus-visible:opacity-100">
-            <UserPlus aria-hidden />{hiring ? "Checking…" : "Hire"}
+            <UserPlus aria-hidden />{hiring ? "Checking…" : "Install"}
           </Button>
         )}
       </div>

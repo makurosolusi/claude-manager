@@ -29,11 +29,24 @@ const fail = (message: string, reason: CliError["reason"] = "invalid"): never =>
 
 const divisionsOf = (config: Config): DivisionsConfig => config.divisions ?? { list: [] };
 
-/** `divisions` with the list replaced; an empty list and no project defaults drops the key. */
+/** `divisions` with the list replaced; an empty list, no project defaults and no Default snapshot drops the key. */
 function withDivisions(config: Config, next: DivisionsConfig): Config {
   const { divisions: _old, ...rest } = config;
-  return next.list.length || next.projectDefaults ? { ...rest, divisions: next } : rest;
+  return next.list.length || next.projectDefaults || next.defaultRoster ? { ...rest, divisions: next } : rest;
 }
+
+const DEFAULT_MANAGER = divisionAgentName(DEFAULT_DIVISION_ID);
+
+/** The Default division's team: the stored roster, else (before the first save) every pool role but `manager`, disabled ones included. */
+export const defaultRoster = (config: Config): string[] =>
+  config.divisions?.defaultRoster ?? allRoles(config).map((r) => r.name).filter((n) => n !== DEFAULT_MANAGER);
+
+/**
+ * Stores Default's derived team once, so agents added later (created, hired, new presets) join no team by themselves.
+ * Idempotent: a stored roster, also `[]`, is kept as it is.
+ */
+export const withDefaultSnapshot = (config: Config): Config =>
+  config.divisions?.defaultRoster !== undefined ? config : withDivisions(config, { ...divisionsOf(config), defaultRoster: defaultRoster(config) });
 
 /** Names an owner may put on a roster: every pool role (also disabled ones, membership is kept) and the built-in agents. */
 const assignable = (config: Config): Set<string> => new Set([...allRoles(config).map((r) => r.name), ...BUILTIN_AGENTS]);
@@ -110,10 +123,18 @@ export function removeDivision(config: Config, id: string): Config {
   findDivision(config, id);
   const current = divisionsOf(config);
   const defaults = Object.fromEntries(Object.entries(current.projectDefaults ?? {}).filter(([, v]) => v !== id));
-  return withDivisions(config, { list: current.list.filter((d) => d.id !== id), ...(Object.keys(defaults).length ? { projectDefaults: defaults } : {}) });
+  const { projectDefaults: _old, ...kept } = current;
+  return withDivisions(config, { ...kept, list: current.list.filter((d) => d.id !== id), ...(Object.keys(defaults).length ? { projectDefaults: defaults } : {}) });
 }
 
+const rosterOf = (config: Config, id: string): string[] => (id === DEFAULT_DIVISION_ID ? defaultRoster(config) : findDivision(config, id).roster);
+
 function updateRoster(config: Config, id: string, change: (roster: string[]) => string[]): { config: Config; warning?: string } {
+  if (id === DEFAULT_DIVISION_ID) {
+    const roster = parseRoster(change(defaultRoster(config)), Infinity);
+    assertRoster(config, roster, DEFAULT_MANAGER);
+    return { config: withDivisions(config, { ...divisionsOf(config), defaultRoster: roster }), warning: rosterWarning({ id, roster }) };
+  }
   const d = findDivision(config, id);
   const roster = parseRoster(change(d.roster));
   assertRoster(config, roster, d.manager);
@@ -122,12 +143,13 @@ function updateRoster(config: Config, id: string, change: (roster: string[]) => 
   return { config: withDivisions(config, { ...current, list: current.list.map((x) => (x.id === id ? next : x)) }), warning: rosterWarning(next) };
 }
 
-/** Adds pool agents or built-ins to a roster; more than ROSTER_MAX is a CliError, more than ROSTER_WARN a `warning`. */
+/** Adds pool agents or built-ins to a roster ("default" too); more than ROSTER_MAX is a CliError (not for Default), more than ROSTER_WARN a `warning`. */
 export const assignAgents = (config: Config, id: string, names: string[]) => updateRoster(config, id, (r) => [...r, ...names]);
 
 /** Removes agents from a roster (names not on it are a 404 so a typo is not silent). */
 export function unassignAgents(config: Config, id: string, names: string[]): Config {
-  const off = names.filter((n) => !findDivision(config, id).roster.includes(n));
+  const roster = rosterOf(config, id);
+  const off = names.filter((n) => !roster.includes(n));
   if (off.length) fail(`not on the "${id}" roster: ${off.join(", ")}`, "not_found");
   return updateRoster(config, id, (r) => r.filter((n) => !names.includes(n))).config;
 }
@@ -149,11 +171,19 @@ export function clearProjectDefault(config: Config, id: string, project: string)
   return withDivisions(config, Object.keys(rest).length ? { ...list, projectDefaults: rest } : list);
 }
 
-/** Drops `name` from every roster; T1's fire calls this when it removes a hired or custom agent. */
+/** Drops `name` from every roster, Default's included; T1's fire calls this when it removes a hired or custom agent. */
 export function dropFromRosters(config: Config, name: string): Config {
   const current = divisionsOf(config);
-  if (!current.list.some((d) => d.roster.includes(name))) return config;
-  return withDivisions(config, { ...current, list: current.list.map((d) => ({ ...d, roster: d.roster.filter((n) => n !== name) })) });
+  if (!current.list.some((d) => d.roster.includes(name)) && !current.defaultRoster?.includes(name)) return config;
+  const list = current.list.map((d) => ({ ...d, roster: d.roster.filter((n) => n !== name) }));
+  return withDivisions(config, { ...current, list, ...(current.defaultRoster ? { defaultRoster: current.defaultRoster.filter((n) => n !== name) } : {}) });
+}
+
+/** Puts a just-added agent on each division in `ids` ("default" too) in the same config write; an unknown id is a 404 and fails the whole write. */
+export function assignToDivisions(config: Config, name: string, ids: unknown): Config {
+  if (ids === undefined) return config;
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) fail("divisions must be an array of division ids");
+  return (ids as string[]).reduce((c, id) => assignAgents(c, id, [name]).config, config);
 }
 
 /** Edits a division's text fields and manager; an empty string clears `rules`/`scope`/`purpose`. The roster changes only through assign/unassign. */

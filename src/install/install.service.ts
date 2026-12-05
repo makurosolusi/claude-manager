@@ -10,7 +10,10 @@ import { compileSnapshot } from "../policy/policy.compile.ts";
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { backupPath, type InstallRecord, loadManifest, type Manifest, saveManifest } from "./install.manifest.ts";
 import { canApplyHook, SOURCE_HOOK_ERROR } from "../policy/policy.hook.ts";
-import { divisionFiles } from "./install.divisions.ts";
+import { DEFAULT_DIVISION_ID, divisionAgentName } from "../config/config.divisions.ts";
+import { defaultRoster } from "../divisions/divisions.service.ts";
+import type { Role } from "../roles/roles.presets.ts";
+import { builtinRole, divisionFiles } from "./install.divisions.ts";
 import { lifecycleHooks } from "./lifecycle.hooks.ts";
 import { writeSettingsAtomic } from "./settings.atomic.ts";
 import { planExtraHooks } from "./settings.hooks.ts";
@@ -27,6 +30,15 @@ export interface InstallOptions {
 
 /** Presets added after 2.3.x: an agent file of the owner's with the same name is left alone and the preset is not installed. */
 const SKIPPABLE_PRESETS = ["releaser"];
+
+const DEFAULT_MANAGER = divisionAgentName(DEFAULT_DIVISION_ID);
+
+/** The `## Team` of `manager.md`: Default's roster entries that are enabled and installed, in pool order (byte-identical at migration), then its built-ins. */
+function defaultTeam(config: Config, installable: Role[]): Role[] {
+  const roster = defaultRoster(config);
+  const builtins = roster.filter((n) => !installable.some((r) => r.name === n)).map(builtinRole).filter((r): r is Role => r !== undefined);
+  return [...installable.filter((r) => roster.includes(r.name)), ...builtins];
+}
 
 /** One planned change: `run` touches disk (absent = nothing to write), `done` records it in the manifest once it succeeded. */
 type Step = { run?: () => Promise<unknown>; done: (rec: InstallRecord) => void };
@@ -72,7 +84,8 @@ export async function install(target: Target, config: Config, opts: InstallOptio
   if (skipped.length) record.skipped = skipped;
   const installable = roles.filter((r) => !skipped.includes(r.name));
 
-  const files = [...installable.map((role) => ({ name: role.name, content: renderRole(role, installable) })), ...divisionFiles(config, installable)];
+  const team = defaultTeam(config, installable);
+  const files = [...installable.map((role) => ({ name: role.name, content: renderRole(role, role.name === DEFAULT_MANAGER ? team : installable) })), ...divisionFiles(config, installable)];
   for (const { name, content } of files) {
     const path = join(target.agentsDir, `${name}.md`);
     const owned = prior?.files[path];
