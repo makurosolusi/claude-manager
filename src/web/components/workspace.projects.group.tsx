@@ -1,0 +1,82 @@
+import type { DragEvent, ReactNode } from "react";
+import { ChevronRight, Ellipsis } from "lucide-react";
+import { cn } from "@/lib/cn.ts";
+import { LIMITS } from "@/lib/workspace.sidebar.ops.ts";
+import type { GroupNode } from "@/lib/workspace.sidebar.model.ts";
+import { DropLine, StatusGlyph, SWATCH, TREE_ROW, UnreadDot, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+
+// A group header of the sidebar tree: colour dot, bold name, count, aggregate markers; click or ←/→ folds it, double-click
+// or F2 renames it inline, and it is both a drag handle (reorder groups) and a drop target (move a project into it).
+
+/** Key of a group in folded lists and tree ids; Ungrouped is "". */
+export const groupKey = (g: GroupNode) => g.group?.id ?? "";
+export const UNGROUPED = "Ungrouped";
+
+export interface GroupDrag {
+  draggable: boolean;
+  onDragStart: (e: DragEvent, key: string) => void;
+  onDragOver: (e: DragEvent, key: string) => void;
+  onDrop: (e: DragEvent, key: string) => void;
+  onDragEnd: () => void;
+  /** Where the drop line or highlight goes for this header. */
+  stateOf: (key: string) => { edge: "before" | "after" | null; into: boolean };
+}
+
+/** Inline name box: Enter or blur saves, Esc cancels. */
+export function GroupNameField({ name, label, onDone }: { name: string; label: string; onDone: (name: string | null) => void }) {
+  const done = (el: HTMLInputElement, save: boolean) => { const v = el.value.trim(); onDone(save && v && v !== name ? v : null); };
+  return (
+    <input autoFocus aria-label={label} defaultValue={name} maxLength={LIMITS.name} onFocus={(e) => e.currentTarget.select()} onBlur={(e) => done(e.currentTarget, true)}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") done(e.currentTarget, true); else if (e.key === "Escape") { e.preventDefault(); done(e.currentTarget, false); } }}
+      className="h-7 min-w-0 flex-1 rounded border bg-background px-1.5 text-[13px] font-semibold outline-hidden focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30" />
+  );
+}
+
+export function GroupHeader({ g, open, renaming, editable, single, h, drag, onToggle, onRename, onStartRename, onMenu, children }: {
+  g: GroupNode; open: boolean; renaming: boolean; editable: boolean; /** The only list (no groups made yet): no header row. */ single: boolean;
+  h: RowHandlers; drag?: GroupDrag; onToggle: () => void; onRename: (name: string | null) => void; onStartRename: () => void;
+  onMenu: (at: { x: number; y: number }) => void; children: ReactNode;
+}) {
+  const key = groupKey(g);
+  const id = `group:${key}`;
+  const name = g.group?.name ?? UNGROUPED;
+  const st = drag?.stateOf(key) ?? { edge: null, into: false };
+  if (single) return <>{children}</>;
+  return (
+    <li role="none" className={cn("rounded-lg", st.into && "bg-primary/10 ring-2 ring-primary/50")}>
+      <div role="treeitem" aria-level={1} aria-expanded={open} aria-label={`${name}, ${g.count} project${g.count === 1 ? "" : "s"}${g.markers.needs ? ", needs you" : g.markers.working ? ", working" : ""}`}
+        data-tree-id={id} tabIndex={h.focusId === id ? 0 : -1} onFocus={() => h.onFocusItem(id)}
+        draggable={!!drag?.draggable && !!g.group && !renaming} onDragStart={drag && ((e) => drag.onDragStart(e, key))} onDragOver={drag && ((e) => drag.onDragOver(e, key))}
+        onDrop={drag && ((e) => drag.onDrop(e, key))} onDragEnd={drag?.onDragEnd}
+        onClick={onToggle} onDoubleClick={g.group && editable ? (e) => { e.preventDefault(); onStartRename(); } : undefined}
+        onContextMenu={g.group && editable ? (e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }); } : undefined}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(); }
+          else if (e.key === "F2" && g.group && editable) { e.preventDefault(); onStartRename(); }
+          else if (g.group && editable && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); onMenu({ x: r.left + 24, y: r.bottom }); }
+        }}
+        className={cn(TREE_ROW, "mt-1 font-semibold")}>
+        <DropLine edge={st.edge} />
+        <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
+        {g.group ? <span aria-hidden className={cn("size-2.5 flex-none rounded-full ring-2 ring-background", SWATCH[g.group.color])} /> : <span aria-hidden className="size-2.5 flex-none rounded-full border border-dashed border-muted-foreground" />}
+        {renaming && g.group ? <GroupNameField name={name} label="Group name" onDone={onRename} /> : <span className={cn("min-w-0 truncate", !g.group && "text-muted-foreground")}>{name}</span>}
+        <span className="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">{g.count}</span>
+        <span className="flex-1" />
+        {(g.markers.working || g.markers.needs) && <StatusGlyph m={g.markers} />}
+        {g.markers.unread && <UnreadDot />}
+        {g.group && editable && !renaming && (
+          <button type="button" tabIndex={-1} aria-label={`More for group ${name}`} onClick={(e) => { e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY }); }}
+            className="hidden size-6 flex-none items-center justify-center rounded group-hover/row:inline-flex hover:bg-accent max-sm:inline-flex"><Ellipsis aria-hidden className="size-3.5" /></button>
+        )}
+      </div>
+      {open && (
+        <ul role="group" className="flex flex-col gap-px pl-2">
+          {children}
+          {g.count === 0 && <li role="none" className="px-3 py-1.5 text-xs text-muted-foreground">{editable ? "Drag a project here, or use a project's menu › Move to group." : "No projects in this group."}</li>}
+        </ul>
+      )}
+    </li>
+  );
+}

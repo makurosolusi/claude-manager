@@ -3,36 +3,16 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { atomicWrite } from "./workspace.atomic.ts";
+import { GROUP_COLORS, GROUP_ID, ISO_MAX, LIMITS, type GroupColor, type SidebarDoc, type SidebarGroup } from "./workspace.sidebar.types.ts";
+
+export { GROUP_COLORS, LIMITS };
+export type { GroupColor, SidebarDoc, SidebarGroup };
 
 // The Workspace projects sidebar's shared state (PLAN/workspace.projects-sidebar §6): groups, membership, manual order, pins and
 // per-chat last-seen times, in one small JSON file of the app dir so it follows the owner across browsers and devices.
 // Project keys are real folder paths on disk; the API turns them into page ids (privacy masking) on the way out and back.
 
 export const SIDEBAR_FILE = "workspace-sidebar.json";
-/** Colours a group may take; the page maps each to a swatch. */
-export const GROUP_COLORS = ["gray", "red", "orange", "amber", "green", "teal", "blue", "violet", "pink"] as const;
-export type GroupColor = (typeof GROUP_COLORS)[number];
-
-export const LIMITS = { groups: 100, name: 60, projects: 1000, pins: 500, seen: 2000, key: 4096, chat: 128 } as const;
-const GROUP_ID = /^[A-Za-z0-9_-]{1,40}$/;
-const ISO_MAX = 40;
-
-/** A group (tag) of projects. A project belongs to at most one (`member`), kept as a single id so multi-labels can come later. */
-export interface SidebarGroup { id: string; name: string; color: GroupColor }
-
-/** The stored document. `seen[chat]` is when the owner last looked at that chat; `""` means marked as unread. */
-export interface SidebarDoc {
-  v: 1;
-  groups: SidebarGroup[];
-  /** Manual project order (Manual sort); projects not listed follow, newest first. */
-  order: string[];
-  /** Project → group id; a project without an entry is Ungrouped. */
-  member: Record<string, string>;
-  pins: string[];
-  pinnedChats: string[];
-  seen: Record<string, string>;
-}
-
 export const emptyDoc = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], seen: {} });
 
 export const sidebarPath = (): string => join(appDir(), SIDEBAR_FILE);

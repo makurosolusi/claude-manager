@@ -48,7 +48,7 @@ describe("recents grouping", () => {
     expect(html).toContain(">Older<");
     expect(html).toContain("First question");
     expect(html).toContain('aria-label="Working"');
-    expect(html.match(/aria-label="More for /g)).toHaveLength(2); // open and past
+    expect(html.match(/aria-label="More for (First question|Old chat)"/g)).toHaveLength(2); // open and past
     expect(html).toContain("Find a project");
   });
 

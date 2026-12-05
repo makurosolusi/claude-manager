@@ -1,0 +1,171 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Search } from "lucide-react";
+import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
+import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
+import { ProjectsStrip } from "@/components/workspace.projects.strip.tsx";
+import { groupTreeId, ProjectsTree } from "@/components/workspace.projects.tree.tsx";
+import { useManagersSocket } from "@/lib/use.managers.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { plural } from "@/lib/format.ts";
+import { addGroup, deleteGroup, markSeen, newGroupId, nextColor, restoreGroup, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
+import { buildSidebar, isWorking, nextNeedsYou } from "@/lib/workspace.sidebar.model.ts";
+import { sidebarKey } from "@/lib/workspace.sidebar.keys.ts";
+import { useProjectFacts, useSidebarDoc, useSidebarPrefs } from "@/lib/workspace.sidebar.use.ts";
+import { useWide } from "@/lib/workspace.use.ts";
+import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import type { ManagerRecord } from "../../host/host.types.ts";
+
+// The Workspace projects pane (PLAN/workspace.projects-sidebar): header, project search, the grouped tree; collapsed, an
+// icon strip beside the chats. Groups, order, pins and unread live on the server; the collapsed and folded state, sort
+// and filters in this browser. Markers come from the live chats list and the managers socket, never a per-project poll.
+
+const UNDO_MS = 8000;
+export const FIND_ID = "workspace-find-project";
+
+interface Props {
+  roots: WorkspaceRoot[]; root: WorkspaceRoot | undefined; chatId: string | undefined;
+  /** Every live chat (all projects). */ managers: ManagerRow[]; titleOf: (m: ManagerRow) => string;
+  onNavigate: () => void; onFolder?: (kind: FolderDialogKind) => void;
+  /** The chats of the selected project, shown below the tree, or beside the strip when collapsed. */
+  children: ReactNode;
+}
+
+/** Status frames of the shared socket (chats someone has open), merged over the polled list. Mounted after the first paint only: a static render must not open a socket. */
+function LiveStatus({ onStatus }: { onStatus: (m: ManagerRecord) => void }) {
+  const socket = useManagersSocket();
+  useEffect(() => socket.on("status", (f: { manager: ManagerRecord }) => onStatus(f.manager)), [socket, onStatus]);
+  return null;
+}
+
+export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigate, onFolder, children }: Props) {
+  const editable = onFolder !== undefined; // absent in a read-only dashboard
+  const { doc, loaded, error, apply, clearError } = useSidebarDoc();
+  const [prefs, setPrefs] = useSidebarPrefs();
+  const wide = useWide(); // below 1024 px the rail is a drawer: always the full pane
+  const facts = useProjectFacts();
+  const [q, setQ] = useState("");
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [ask, setAsk] = useState<SidebarGroup | null>(null);
+  const [undo, setUndo] = useState<{ text: string; edit: Edit } | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [patch, setPatch] = useState<Record<string, ManagerRecord>>({});
+  const lastFocus = useRef<HTMLElement | null>(null);
+  const onStatus = useCallback((m: ManagerRecord) => setPatch((p) => ({ ...p, [m.id]: m })), []);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { setMounted(true); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
+  useEffect(() => setPatch({}), [managers]); // a fresh list replaces the socket's patches
+  const live = managers.map((m) => (patch[m.id] ? { ...m, ...patch[m.id] } : m));
+
+  const model = buildSidebar({ roots, doc, managers: live, titleOf, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now });
+  const folded = new Set(q.trim() ? [] : prefs.folded); // a search opens every group
+  const open = (r: string, chat?: string) => { location.hash = hashHref("/workspace", { root: r, chat }); onNavigate(); };
+  const collapse = (on: boolean) => setPrefs((p) => ({ ...p, collapsed: on }));
+
+  // The open chat counts as seen: on opening, and whenever a turn ends while it is shown.
+  const current = chatId ? live.find((m) => m.id === chatId) : undefined;
+  const seenAt = current && (current.lastEventAt ?? current.createdAt);
+  const busy = current ? isWorking(current) : false;
+  useEffect(() => {
+    if (!loaded || !editable || !chatId || !seenAt) return;
+    const was = doc.seen[chatId];
+    if (was === undefined || was === "" || (!busy && was < seenAt)) apply(markSeen(chatId, seenAt > new Date().toISOString() ? seenAt : new Date().toISOString()));
+  }, [loaded, editable, chatId, seenAt, busy]); // doc is read, not watched: a save must not re-trigger it
+
+  const latest = useRef({ model, collapsed: prefs.collapsed, chatId });
+  latest.current = { model, collapsed: prefs.collapsed, chatId };
+  const collapsed = prefs.collapsed && wide;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = sidebarKey(e);
+      if (!k || document.querySelector("dialog[open]")) return;
+      const { model: m, collapsed, chatId: cur } = latest.current;
+      e.preventDefault();
+      if (k.kind === "find") { collapse(false); requestAnimationFrame(() => document.getElementById(FIND_ID)?.focus()); }
+      else if (k.kind === "collapse") collapse(!collapsed);
+      else if (k.kind === "jump") { const p = m.flat[k.n - 1]; if (p) open(p.root.id); }
+      else { const a = nextNeedsYou(m.attention, cur); if (a) open(a.root, a.chat); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []); // reads `latest`: one listener for the pane's life
+
+  const newGroup = (projects: string[] = []) => {
+    const g = { id: newGroupId(), name: "New group", color: nextColor(doc) };
+    apply(addGroup(g, projects));
+    setPrefs((p) => ({ ...p, folded: p.folded.filter((k) => k !== g.id) }));
+    setRenaming(g.id);
+  };
+  const removeGroup = (g: SidebarGroup) => {
+    const members = Object.entries(doc.member).filter(([, id]) => id === g.id).map(([p]) => p);
+    const at = doc.groups.findIndex((x) => x.id === g.id);
+    apply(deleteGroup(g.id));
+    setUndo({ text: `Deleted “${g.name}”. ${plural(members.length, "project")} moved to Ungrouped.`, edit: restoreGroup(g, at, members) });
+  };
+  useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), UNDO_MS); return () => clearTimeout(t); }, [undo]);
+  const memberCount = (g: SidebarGroup | null) => (g ? Object.values(doc.member).filter((id) => id === g.id).length : 0);
+
+  const remember = () => { lastFocus.current = document.activeElement as HTMLElement | null; };
+
+  if (collapsed) {
+    return (
+      <div className="flex h-full min-h-0 w-full">
+        {mounted && <LiveStatus onStatus={onStatus} />}
+        <ProjectsStrip model={model} selected={root?.id} onOpen={(r) => open(r)} onExpand={() => collapse(false)}
+          onInbox={() => { const a = model.attention[0]; if (a) open(a.root, a.chat); else collapse(false); }} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-full min-h-0 w-full flex-col">
+      {mounted && <LiveStatus onStatus={onStatus} />}
+      <section aria-label="Projects" className="flex max-h-[58%] min-h-0 flex-none flex-col border-b">
+        <ProjectsHeader attention={model.attention} now={now} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
+          onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
+          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} onFolder={onFolder} onNavigate={onNavigate} />
+        <div className="px-2 pb-1.5">
+          <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
+            <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
+            <input id={FIND_ID} type="search" aria-label="Find a project" aria-keyshortcuts="Meta+P" placeholder="Find a project" value={q} onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); document.querySelector<HTMLElement>('[role=tree][aria-label="Projects"] [role=treeitem]')?.focus(); } }}
+              className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
+            <kbd className="hidden flex-none font-sans text-[11px] text-muted-foreground sm:inline">⌘P</kbd>
+          </label>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}>
+          {model.groups.length > 0 && (
+            <ProjectsTree model={model} selected={root?.id} chatId={chatId} now={now} editable={editable}
+              folded={folded} onFold={(key, on) => setPrefs((p) => ({ ...p, folded: on ? p.folded.filter((k) => k !== key) : [...new Set([...p.folded, key])] }))}
+              renaming={renaming} setRenaming={setRenaming} apply={apply}
+              onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
+              onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
+              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: (at, node) => setMenu({ kind: "project", at, node }), onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }) }} />
+          )}
+          {model.groups.length === 0 && (
+            <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : q.trim() ? `No project matches “${q.trim()}”.` : "No project matches the filters."}</p>
+          )}
+          {(error || undo) && (
+            <div role={error ? "alert" : "status"} className="mx-1 mt-2 flex items-center gap-2 rounded-md border bg-card px-2 py-1.5 text-xs">
+              <span className={error ? "flex-1 text-tone-danger-fg" : "flex-1"}>{error ?? undo?.text}</span>
+              {undo && !error && <button type="button" onClick={() => { apply(undo.edit); setUndo(null); }} className={`rounded px-1.5 py-0.5 font-medium text-primary hover:bg-accent ${FOCUS}`}>Undo</button>}
+              <button type="button" aria-label="Dismiss" onClick={() => { clearError(); setUndo(null); }} className={`rounded px-1.5 py-0.5 text-muted-foreground hover:bg-accent ${FOCUS}`}>✕</button>
+            </div>
+          )}
+        </div>
+      </section>
+      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply}
+        onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
+        onNewChat={(r) => open(r)} onNewGroup={newGroup} onRename={(id) => setRenaming(id)} onDelete={(g) => setAsk(g)}
+        onClosed={() => lastFocus.current?.closest<HTMLElement>("[role=treeitem]")?.focus()} />
+      <ConfirmDialog open={ask !== null} destructive title={`Delete the group “${ask?.name ?? ""}”?`} confirmLabel="Delete group"
+        body={`Its ${plural(memberCount(ask), "project")} move to Ungrouped. Nothing else changes, and you can undo right after.`}
+        onCancel={() => setAsk(null)} onConfirm={() => { const g = ask; setAsk(null); if (g) { removeGroup(g); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-tree-id="${CSS.escape(groupTreeId(""))}"]`)?.focus()); } }} />
+    </div>
+  );
+}

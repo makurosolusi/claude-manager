@@ -1,20 +1,18 @@
 import { useRef, useState } from "react";
-import { Archive, Check, ChevronsUpDown, FolderOpen, FolderPlus, House, Search, SquarePen } from "lucide-react";
+import { Archive, House, Search, SquarePen } from "lucide-react";
 import { ArchivedList } from "@/components/workspace.archived.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
-import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
+import { ProjectsPane } from "@/components/workspace.projects.tsx";
 import { LiveRow, PastRow, ROW } from "@/components/workspace.recents.tsx";
 import { SelectionBar } from "@/components/workspace.recents.parts.tsx";
 import type { Auth } from "@/components/workspace.signin.tsx";
-import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { runContinue } from "@/lib/continue.session.ts";
 import { rename, whyOf } from "@/lib/managers.client.ts";
-import { hasNativeBridge } from "@/lib/native.bridge.ts";
 import { plural } from "@/lib/format.ts";
 import { rangeIds, toggleIds } from "@/lib/sessions.archive.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
@@ -44,48 +42,7 @@ interface Props {
   onFolder?: (kind: FolderDialogKind) => void;
 }
 
-const MENU_ROW = "flex min-h-11 w-full items-center gap-2 px-3 text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-60 sm:min-h-9";
-
 type Item = { kind: "live"; m: ManagerRow; title: string; at: string | null } | { kind: "past"; o: PastChat; title: string; at: string | null };
-
-/** Project picker with a filter box: a combobox over the known projects. */
-function ProjectSwitcher({ roots, root, onNavigate, onFolder }: Pick<Props, "roots" | "root" | "onNavigate" | "onFolder">) {
-  const [q, setQ] = useState("");
-  const shown = roots.filter((r) => `${r.name} ${r.path_display}`.toLowerCase().includes(q.trim().toLowerCase()));
-  return (
-    <Popover label="Switch project" trigger={(p) => (
-      <button type="button" aria-haspopup="dialog" aria-label={`Project: ${root?.name ?? "none"}`} {...p} className={cn(ROW, "flex-1 font-medium aria-expanded:bg-accent")}>
-        <FolderOpen aria-hidden className="size-4 flex-none text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate">{root?.name ?? "No project"}</span>
-        <ChevronsUpDown aria-hidden className="size-3.5 flex-none text-muted-foreground" />
-      </button>
-    )}>
-      <div className="w-72">
-        <div className="flex items-center gap-2 border-b px-3">
-          <Search aria-hidden className="size-4 flex-none text-muted-foreground" />
-          <input type="search" aria-label="Find a project" placeholder="Find a project" value={q} onChange={(e) => setQ(e.target.value)} className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground max-sm:h-11" />
-        </div>
-        <div role="menu" aria-label="Projects" className="max-h-80 overflow-y-auto py-1">
-          {shown.map((r) => (
-            <a key={r.id} role="menuitemradio" aria-checked={r.id === root?.id} href={workspaceHref(r.id)} onClick={onNavigate} className="flex min-h-11 flex-col justify-center gap-0.5 px-3 py-1.5 text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover sm:min-h-9">
-              <span className="flex items-center gap-2"><span className="flex-1 truncate">{r.name}</span>{r.id === root?.id && <Check aria-hidden className="size-4" />}</span>
-              <span className="truncate text-xs text-muted-foreground">{r.path_display}</span>
-            </a>
-          ))}
-          {shown.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : "No matching project"}</p>}
-        </div>
-        {onFolder && (
-          <div className="border-t py-1">
-            {hasNativeBridge()
-              ? <OpenFolderButton onDone={onNavigate} className={MENU_ROW}><FolderOpen aria-hidden className="size-4 text-muted-foreground" />Open folder…</OpenFolderButton>
-              : <button type="button" onClick={() => { onNavigate(); onFolder("open"); }} className={MENU_ROW}><FolderOpen aria-hidden className="size-4 text-muted-foreground" />Open folder…<kbd className="ml-auto font-sans text-xs text-muted-foreground">⌘O</kbd></button>}
-            <button type="button" onClick={() => { onNavigate(); onFolder("new"); }} className={MENU_ROW}><FolderPlus aria-hidden className="size-4 text-muted-foreground" />New project…</button>
-          </div>
-        )}
-      </div>
-    </Popover>
-  );
-}
 
 /** The rail's bottom line for a sign-in state: text, dot tone, and whether a click opens the sign-in sheet (else the Claude page). */
 export const CONNECTION_TEXT = "Claude connected · via custom endpoint";
@@ -125,7 +82,7 @@ export const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.m.id, 
 
 interface Ask { title: string; body: string; label: string; picks: ChatPick[] }
 
-/** Left rail: project switcher and New chat, a chat filter, Recents grouped by day (rename, delete, clear, multi-select), Archived, and the Claude sign-in status. */
+/** Left rail: the projects pane (groups, markers, drag and drop; collapses to a strip), then New chat, a chat filter, Recents grouped by day (rename, delete, clear, multi-select), Archived, and the Claude sign-in status. */
 export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged, auth, onSignIn, onFolder }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -169,9 +126,10 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   const confirmRemove = (title: string, list: Item[]) => setAsk({ title, label: "Delete", picks: list.map(pickOf),
     body: `They leave Recents${list.some((i) => i.kind === "live") ? " and Claude stops working on any that are open" : ""}. The conversations stay saved on this computer, and you can bring them back from Archived.` });
   return (
+    <ProjectsPane roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder}>
     <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
-      <div className="flex h-12 flex-none items-center gap-1 border-b px-2 max-lg:pr-14">
-        <ProjectSwitcher roots={roots} root={root} onNavigate={onNavigate} onFolder={onFolder} />
+      <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1">
+        <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-medium text-fg-subtle" title={root?.path_display}>{root ? <>Chats in <span className="font-semibold text-foreground">{root.name}</span></> : "Chats"}</h2>
         <Tooltip side="bottom" content={<span className="flex items-center gap-2">New chat<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
           <a href={workspaceHref(root?.id)} onClick={onNavigate} aria-label="New chat" aria-keyshortcuts="Meta+Shift+O"
             className={`inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}>
@@ -179,7 +137,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
           </a>
         </Tooltip>
       </div>
-      <div className="px-2 pt-2">
+      <div className="px-2">
         <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
           <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
           <input type="search" aria-label="Search chats" placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
@@ -232,5 +190,6 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
       <ConfirmDialog open={ask !== null} destructive title={ask?.title ?? ""} body={ask?.body ?? ""} confirmLabel={ask?.label ?? "Delete"} onCancel={() => setAsk(null)}
         onConfirm={() => { const a = ask; setAsk(null); if (a) remove(a.picks); }} />
     </nav>
+    </ProjectsPane>
   );
 }

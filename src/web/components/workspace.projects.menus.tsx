@@ -1,0 +1,85 @@
+import { ArrowDown, ArrowUp, Check, Circle, FolderInput, MailOpen, Mail, Palette, Pencil, Pin, PinOff, Plus, SquarePen, Trash2 } from "lucide-react";
+import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
+import { SWATCH } from "@/components/workspace.projects.row.tsx";
+import { cn } from "@/lib/cn.ts";
+import {
+  GROUP_COLORS, markSeen, markUnread, moveGroup, moveProjectBy, recolorGroup, setGroup, togglePin, togglePinChat, type Edit, type SidebarDoc, type SidebarGroup,
+} from "@/lib/workspace.sidebar.ops.ts";
+import type { ChatLine, GroupNode, ProjectNode, SidebarModel } from "@/lib/workspace.sidebar.model.ts";
+
+// Row menus of the sidebar: project (New chat, Pin, Move to group…, Move up/down), chat (Pin, Mark as unread/read) and
+// group (Rename, Change colour…, Move up/down, Delete). "Move to group…" and "Change colour…" open a second menu in place.
+
+export type MenuState =
+  | { kind: "project"; at: { x: number; y: number }; node: ProjectNode }
+  | { kind: "move"; at: { x: number; y: number }; node: ProjectNode }
+  | { kind: "chat"; at: { x: number; y: number }; chat: ChatLine }
+  | { kind: "group"; at: { x: number; y: number }; g: GroupNode }
+  | { kind: "color"; at: { x: number; y: number }; g: SidebarGroup };
+
+interface Props {
+  menu: MenuState | null; doc: SidebarDoc; model: SidebarModel; editable: boolean;
+  setMenu: (m: MenuState | null) => void; apply: (edit: Edit) => void; onReorder: () => void;
+  onNewChat: (root: string) => void; onNewGroup: (projects: string[]) => void; onRename: (groupId: string) => void; onDelete: (g: SidebarGroup) => void;
+  /** Puts focus back on the row the menu was opened from. */ onClosed: () => void;
+}
+
+const sub = (fn: () => void) => () => setTimeout(fn, 0); // the first menu closes (popover toggle) before the second opens
+
+export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReorder, onNewChat, onNewGroup, onRename, onDelete, onClosed }: Props) {
+  if (!menu) return null;
+  const shown = model.flat.map((p) => p.root.id);
+  let label = "";
+  let items: MenuItem[] = [];
+  if (menu.kind === "project") {
+    const n = menu.node;
+    const id = n.root.id;
+    const siblings = model.groups.find((g) => g.projects.includes(n))?.projects.map((p) => p.root.id) ?? [];
+    const move = (d: -1 | 1) => { apply(moveProjectBy(id, d, siblings, shown)); onReorder(); };
+    label = `${n.root.name} actions`;
+    items = [
+      { id: "new", label: "New chat", icon: <SquarePen />, onSelect: () => onNewChat(id) },
+      ...(editable ? [
+        { id: "pin", label: n.pinned ? "Unpin" : "Pin to top", icon: n.pinned ? <PinOff /> : <Pin />, onSelect: () => apply(togglePin(id)) },
+        { id: "move", label: "Move to group…", icon: <FolderInput />, onSelect: sub(() => setMenu({ kind: "move", at: menu.at, node: n })) },
+        { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => move(-1) },
+        { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => move(1) },
+      ] : []),
+    ];
+  } else if (menu.kind === "move") {
+    const id = menu.node.root.id;
+    const cur = doc.member[id] ?? null;
+    label = `Move ${menu.node.root.name} to a group`;
+    items = [
+      ...doc.groups.map((g) => ({ id: g.id, label: g.name, icon: cur === g.id ? <Check /> : <span aria-hidden className={cn("size-2.5 rounded-full", SWATCH[g.color])} />, onSelect: () => apply(setGroup(id, g.id)) })),
+      { id: "none", label: "Ungrouped", icon: cur === null ? <Check /> : <Circle />, onSelect: () => apply(setGroup(id, null)) },
+      { id: "new", label: "New group…", icon: <Plus />, onSelect: () => onNewGroup([id]) },
+    ];
+  } else if (menu.kind === "chat") {
+    const c = menu.chat;
+    label = `${c.title} actions`;
+    items = editable ? [
+      { id: "pin", label: c.pinned ? "Unpin chat" : "Pin chat", icon: c.pinned ? <PinOff /> : <Pin />, onSelect: () => apply(togglePinChat(c.id)) },
+      c.unread
+        ? { id: "read", label: "Mark as read", icon: <MailOpen />, onSelect: () => apply(markSeen(c.id, c.at ?? new Date().toISOString())) }
+        : { id: "unread", label: "Mark as unread", icon: <Mail />, onSelect: () => apply(markUnread(c.id)) },
+    ] : [];
+  } else if (menu.kind === "group" && menu.g.group) {
+    const g = menu.g.group;
+    const at = doc.groups.findIndex((x) => x.id === g.id);
+    label = `Group ${g.name} actions`;
+    items = [
+      { id: "rename", label: "Rename", icon: <Pencil />, hint: "F2", onSelect: () => onRename(g.id) },
+      { id: "color", label: "Change colour…", icon: <Palette />, onSelect: sub(() => setMenu({ kind: "color", at: menu.at, g })) },
+      { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => apply(moveGroup(g.id, at - 1)) },
+      { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => apply(moveGroup(g.id, at + 1)) },
+      { id: "delete", label: "Delete group…", icon: <Trash2 />, danger: true, onSelect: () => onDelete(g) },
+    ];
+  } else if (menu.kind === "color") {
+    const g = menu.g;
+    label = `Colour of ${g.name}`;
+    items = GROUP_COLORS.map((c) => ({ id: c, label: c[0]!.toUpperCase() + c.slice(1), icon: g.color === c ? <Check /> : <span aria-hidden className={cn("size-3 rounded-full", SWATCH[c])} />, onSelect: () => apply(recolorGroup(g.id, c)) }));
+  }
+  if (!items.length) return null;
+  return <ContextMenu key={`${menu.kind}:${menu.at.x}:${menu.at.y}`} at={menu.at} label={label} items={items} onClose={(() => { let done = false; return () => { if (!done) { done = true; setMenu(null); onClosed(); } }; })()} />;
+}

@@ -29,6 +29,8 @@ const within = (cwd: string | null | undefined, root: string | undefined) => !ro
 export type PastChat = Pick<OutsideSession, "sessionId" | "title" | "cwd" | "lastTs" | "continueOptions"> & { agent: string; /** Reopened as a Workspace chat (short idle pause). */ workspace?: true };
 export interface Recents {
   live: ManagerRow[]; past: PastChat[]; loaded: boolean; more: boolean; loadMore: () => void;
+  /** Every live chat of every project (the projects sidebar's markers); absent in older callers' fixtures. */
+  all?: ManagerRow[];
   /** History titles by session id (Claude's title, else the first prompt): names a live chat that was never named. */
   titles?: Readonly<Record<string, string>>;
 }
@@ -43,11 +45,11 @@ const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h
 
 /** Live chats and the project's full history (paged, newest first); live refreshes by a visibility-gated poll, history on `reload` and `loadMore`. */
 export function useRecents(root: string | undefined): Recents & { reload: () => void } {
-  const [live, setLive] = useState<ManagerRow[]>([]);
+  const [all, setAll] = useState<ManagerRow[]>([]);
   const [hist, setHist] = useState<{ items: HistoryItem[]; next: string | null }>({ items: [], next: null });
   const [loaded, setLoaded] = useState(false);
   const loadLive = useCallback(() => listManagers().then(
-    (r) => setLive(r.managers.filter((m) => within(m.cwd, root))),
+    (r) => setAll(r.managers),
     (e: unknown) => console.warn(`recents unavailable: ${(e as Error).message}`),
   ), [root]);
   const loadHistory = useCallback((before?: string) => (root ? listHistory(root, before) : Promise.resolve({ items: [], next: null })).then(
@@ -59,9 +61,10 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
     void Promise.all([loadLive(), loadHistory()]).then(() => setLoaded(true));
     return startVisiblePoll(loadLive, RECENTS_POLL_MS);
   }, [loadLive, loadHistory]);
+  const live = all.filter((m) => within(m.cwd, root));
   const held = new Set(live.flatMap((m) => [m.id, m.sessionId ?? m.id]));
   return {
-    live, past: hist.items.filter((h) => !held.has(h.sessionId)).map(asPast), loaded, more: hist.next !== null,
+    live, all, past: hist.items.filter((h) => !held.has(h.sessionId)).map(asPast), loaded, more: hist.next !== null,
     titles: Object.fromEntries(hist.items.map((h) => [h.sessionId, h.title])),
     loadMore: () => hist.next && void loadHistory(hist.next), reload: () => void Promise.all([loadLive(), loadHistory()]),
   };

@@ -1,0 +1,137 @@
+import type { DragEvent, KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, SquarePen } from "lucide-react";
+import { cn } from "@/lib/cn.ts";
+import { fmtUsd } from "@/lib/format.ts";
+import { modelShort } from "@/lib/workspace.model.ts";
+import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
+import { CHAT_LINES, shortAgo, type ChatLine, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+
+// One project of the sidebar tree, Orca-style: a status glyph, the name in bold, the git chip, a plug when a manager is
+// connected and the relative time; its live chats as sub-rows ("+N" for the rest) and its worktrees below.
+
+export const SWATCH: Record<GroupColor, string> = {
+  gray: "bg-zinc-400", red: "bg-red-500", orange: "bg-orange-500", amber: "bg-amber-500", green: "bg-green-500",
+  teal: "bg-teal-500", blue: "bg-blue-500", violet: "bg-violet-500", pink: "bg-pink-500",
+};
+/** Row base: 32 px (44 px touch), a left accent bar when selected. */
+export const TREE_ROW = "group/row relative flex h-8 w-full cursor-default select-none items-center gap-2 rounded-md px-2 text-[13px] outline-hidden hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11";
+const SPIN = "size-3.5 flex-none text-amber-500 motion-safe:animate-spin";
+
+/** The marker glyph of a project, group or strip icon: spinner = working, amber dot = needs you, green dot = live, branch = idle repo. */
+export function StatusGlyph({ m, live, repo }: { m: Markers; live?: boolean; repo?: boolean }) {
+  if (m.working) return <Loader2 role="img" aria-label="Working" className={SPIN} />;
+  if (m.needs) return <span role="img" aria-label="Needs you" className="size-2 flex-none rounded-full bg-amber-500 ring-2 ring-amber-500/30 motion-safe:animate-pulse" />;
+  if (live) return <span role="img" aria-label="Connected" className="size-2 flex-none rounded-full bg-green-500" />;
+  return repo ? <GitBranch aria-hidden className="size-3.5 flex-none text-muted-foreground" /> : <Folder aria-hidden className="size-3.5 flex-none text-muted-foreground" />;
+}
+
+export const UnreadDot = () => <span role="img" aria-label="Unread" className="size-1.5 flex-none rounded-full bg-primary" />;
+
+/** Drop line drawn above or below a row while dragging. */
+export const DropLine = ({ edge }: { edge: "before" | "after" | null }) =>
+  edge && <span aria-hidden className={cn("pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-primary", edge === "before" ? "-top-px" : "-bottom-px")} />;
+
+const chatGlyph = (c: ChatLine) =>
+  c.status === "working" ? <Loader2 role="img" aria-label="Working" className={SPIN} />
+  : c.status === "needs_you" ? <span role="img" aria-label="Needs you" className="mx-0.5 size-2 flex-none rounded-full bg-amber-500" />
+  : c.status === "starting" ? <CircleDashed role="img" aria-label="Starting" className="size-3.5 flex-none text-amber-500" />
+  : c.unread ? <CircleCheck role="img" aria-label="Finished" className="size-3.5 flex-none text-green-600 dark:text-green-500" />
+  : <span aria-hidden className="mx-1 size-1.5 flex-none rounded-full bg-muted-foreground/50" />;
+
+export interface RowHandlers {
+  focusId: string | null;
+  onFocusItem: (id: string) => void;
+  onOpen: (root: string, chat?: string) => void;
+  onMenu: (at: { x: number; y: number }, node: ProjectNode) => void;
+  onChatMenu: (at: { x: number; y: number }, chat: ChatLine) => void;
+  onNewChat: (root: string) => void;
+  drag?: { draggable: boolean; onDragStart: (e: DragEvent, id: string) => void; onDragOver: (e: DragEvent, id: string) => void; onDrop: (e: DragEvent, id: string) => void; onDragEnd: () => void; edgeOf: (id: string) => "before" | "after" | null };
+}
+
+const menuAt = (e: MouseEvent | KeyboardEvent): { x: number; y: number } => {
+  if ("clientX" in e && e.clientX) return { x: e.clientX, y: e.clientY };
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  return { x: r.left + 24, y: r.bottom };
+};
+
+function Item({ id, level, label, current, expanded, h, children, className, onActivate, onMenu, extra }: {
+  id: string; level: number; label: string; current?: boolean; expanded?: boolean; h: RowHandlers; children: ReactNode; className?: string;
+  onActivate: () => void; onMenu?: (at: { x: number; y: number }) => void; extra?: Record<string, unknown>;
+}) {
+  return (
+    <div role="treeitem" aria-level={level} aria-label={label} aria-current={current ? "page" : undefined} aria-selected={current ?? false} aria-expanded={expanded}
+      data-tree-id={id} tabIndex={h.focusId === id ? 0 : -1} onFocus={() => h.onFocusItem(id)} onClick={onActivate}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onActivate(); }
+        else if (onMenu && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) { e.preventDefault(); onMenu(menuAt(e)); }
+      }}
+      onContextMenu={onMenu && ((e) => { e.preventDefault(); onMenu(menuAt(e)); })}
+      className={cn(TREE_ROW, className)} {...extra}>
+      {children}
+    </div>
+  );
+}
+
+/** A project with its chat sub-rows and worktrees; `selected` draws the Orca card around them. */
+export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: { node: ProjectNode; level: number; selected: string | undefined; chatId: string | undefined; now: number; h: RowHandlers; worktree?: boolean }) {
+  const { root, markers, git } = node;
+  const id = root.id;
+  const isSel = selected === id;
+  const extraChats = Math.max(0, node.chats.length - CHAT_LINES);
+  const d = h.drag;
+  const dragProps = d && !worktree ? {
+    draggable: d.draggable, onDragStart: (e: DragEvent) => d.onDragStart(e, id), onDragOver: (e: DragEvent) => d.onDragOver(e, id),
+    onDrop: (e: DragEvent) => d.onDrop(e, id), onDragEnd: d.onDragEnd,
+  } : {};
+  const name = worktree && git?.branch ? git.branch : root.name;
+  const hasKids = node.chats.length > 0 || node.worktrees.length > 0;
+  return (
+    <li role="none" className={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")}>
+      <Item id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel}
+        expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(id)} onMenu={(at) => h.onMenu(at, node)} extra={dragProps}
+        className={cn(worktree && "pl-6", isSel && "bg-accent/60 before:absolute before:inset-y-1.5 before:-left-px before:w-0.5 before:rounded-full before:bg-primary")}>
+        <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
+        <StatusGlyph m={markers} live={node.live} repo={!!git} />
+        <span title={root.path_display} className={cn("min-w-0 truncate", worktree ? "font-medium" : "font-semibold")}>{name}</span>
+        {!worktree && git?.branch && (
+          <span className="flex min-w-0 max-w-[40%] items-center gap-1 rounded border px-1 text-[11px] text-muted-foreground" title={`Branch ${git.branch}${git.dirty ? ", uncommitted changes" : ""}`}>
+            <span className="truncate">{git.branch}</span>{git.dirty && <span role="img" aria-label="Uncommitted changes" className="size-1.5 flex-none rounded-full bg-amber-500" />}
+          </span>
+        )}
+        {worktree && git?.dirty && <span role="img" aria-label="Uncommitted changes" className="size-1.5 flex-none rounded-full bg-amber-500" />}
+        {git?.main && node.worktrees.length > 0 && <House role="img" aria-label="Main checkout" className="size-3 flex-none text-muted-foreground" />}
+        {node.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
+        <span className="flex-1" />
+        {node.live && <Plug role="img" aria-label="Manager connected" className="size-3 flex-none text-muted-foreground group-hover/row:hidden" />}
+        {markers.unread && <UnreadDot />}
+        <span className="flex-none text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden group-focus-visible/row:hidden">{shortAgo(node.at, now)}</span>
+        <span className="hidden flex-none items-center gap-0.5 group-hover/row:flex group-focus-visible/row:flex">
+          {node.costToday > 0 && <span className="text-[11px] text-muted-foreground tabular-nums" title="Spent today">{fmtUsd(node.costToday)}</span>}
+          <button type="button" tabIndex={-1} aria-label={`New chat in ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onNewChat(id); }} className="inline-flex size-6 items-center justify-center rounded hover:bg-accent"><SquarePen aria-hidden className="size-3.5" /></button>
+          <button type="button" tabIndex={-1} aria-label={`More for ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className="inline-flex size-6 items-center justify-center rounded hover:bg-accent"><Ellipsis aria-hidden className="size-3.5" /></button>
+        </span>
+      </Item>
+      {hasKids && (
+        <ul role="group" className="flex flex-col pb-0.5">
+          {node.chats.slice(0, CHAT_LINES).map((c) => (
+            <li role="none" key={c.id}>
+              <Item id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={(at) => h.onChatMenu(at, c)} className="h-7 pl-6 max-sm:h-11">
+                {chatGlyph(c)}
+                <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : "text-muted-foreground")}>{c.title}</span>
+                {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
+                {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}
+                <span className="flex-1" />
+                <span className="flex-none text-[11px] text-muted-foreground tabular-nums">{shortAgo(c.at, now)}</span>
+              </Item>
+            </li>
+          ))}
+          {extraChats > 0 && (
+            <li role="none"><Item id={`more:${id}`} level={level + 1} label={`${extraChats} more chats in ${root.name}`} h={h} onActivate={() => h.onOpen(id)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">+{extraChats} more</Item></li>
+          )}
+          {node.worktrees.map((w) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} chatId={chatId} now={now} h={h} worktree />)}
+        </ul>
+      )}
+    </li>
+  );
+}
