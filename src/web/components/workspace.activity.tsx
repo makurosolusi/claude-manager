@@ -1,0 +1,69 @@
+import { CircleCheck } from "lucide-react";
+import { Elapsed, Face } from "@/components/workspace.team.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { SpeakerFace } from "@/components/workspace.speaker.tsx";
+import type { Speaker } from "@/lib/workspace.persona.ts";
+import type { ActiveBot, Mood } from "@/lib/workspace.turn.ts";
+
+/** DOM id of a delegation card, so the strip can jump to it. */
+export const delegationAnchor = (toolUseId: string): string => `delegation-${toolUseId}`;
+
+/** Scrolls to a bot's delegation card and opens it. */
+export function jumpToDelegation(toolUseId: string): void {
+  const card = document.getElementById(delegationAnchor(toolUseId));
+  if (!card) return;
+  if (card instanceof HTMLDetailsElement) card.open = true;
+  card.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  card.querySelector("summary")?.focus({ preventScroll: true });
+}
+
+interface Props {
+  speaker: Speaker;
+  /** A turn runs or a bot still works. */
+  live: boolean;
+  mood: Mood;
+  label: string;
+  bots: ActiveBot[];
+  /** The last turn in one line ("3 bots · 4m 12s · $0.38"), shown once nothing runs. */
+  summary?: string;
+}
+
+/**
+ * Above the composer: while the team works, the manager's state and each working bot (face, step, time; a click jumps to its
+ * card); after, the turn in one line. On phones the bots fold into their faces. Status changes are announced politely.
+ */
+export function ActivityStrip({ speaker, live, mood, label, bots, summary }: Props) {
+  if (!live && !summary) return null;
+  return (
+    <section aria-label="Team activity" className="flex min-w-0 items-center gap-2 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
+      <p role="status" aria-live="polite" className="sr-only">{live ? `${speaker.nickname}: ${label}` : `Finished. ${summary}`}</p>
+      {live ? (
+        <>
+          <SpeakerFace speaker={speaker} size={22} mood={mood} />
+          <span aria-hidden className="shrink-0 font-medium">{speaker.nickname}<span className="font-normal text-muted-foreground"> · {label}</span></span>
+          {bots.length > 0 && (
+            <ul aria-label="Bots working" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto max-sm:-space-x-1.5 max-sm:gap-0">
+              {bots.map((b) => (
+                <li key={b.taskId} className="shrink-0">
+                  <button type="button" disabled={!b.toolUseId} onClick={() => b.toolUseId && jumpToDelegation(b.toolUseId)}
+                    aria-label={`${b.nickname}, ${b.step}. Show its card`}
+                    className={`flex h-7 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 hover:bg-accent disabled:cursor-default max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:bg-transparent max-sm:p-0 ${FOCUS}`}>
+                    <Face role={b.name} size={22} working />
+                    <span className="font-medium max-sm:hidden">{b.nickname}</span>
+                    <span className="max-w-40 truncate text-muted-foreground max-sm:hidden">{b.step}</span>
+                    <span className="text-muted-foreground max-sm:hidden"><Elapsed since={b.since} /></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : (
+        <span aria-hidden className="flex min-w-0 items-center gap-1.5 text-muted-foreground tabular-nums">
+          <CircleCheck className="size-4 shrink-0 text-tone-success-fg" />
+          <span className="truncate">{summary}</span>
+        </span>
+      )}
+    </section>
+  );
+}

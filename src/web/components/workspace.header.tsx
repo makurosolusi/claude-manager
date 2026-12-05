@@ -4,6 +4,7 @@ import { Ellipsis, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { cn } from "@/lib/cn.ts";
 
 export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -41,7 +42,7 @@ export const closeMenu = (e: { currentTarget: Element }, then: () => void) => {
 
 /** Click-to-rename title: a button that turns into a text box (Enter or leaving saves, Esc cancels). */
 export function EditableTitle({ title, onRename, editing, setEditing, className }: { title: string; onRename?: (name: string) => void; editing: boolean; setEditing: (on: boolean) => void; className?: string }) {
-  if (!onRename) return <h1 className={cn("truncate text-sm font-medium", className)}>{title}</h1>;
+  if (!onRename) return <h1 className={cn("truncate text-sm font-medium", className)}><MentionText text={title} /></h1>;
   if (editing) {
     const done = (el: HTMLInputElement, save: boolean) => {
       setEditing(false);
@@ -63,7 +64,7 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
   }
   return (
     <h1 className={cn("min-w-0", className)}>
-      <button type="button" title="Rename chat" onClick={() => setEditing(true)} className={`block h-8 max-w-full truncate rounded-md px-1.5 text-left text-sm font-medium hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>{title}</button>
+      <button type="button" title="Rename chat" onClick={() => setEditing(true)} className={`block h-8 max-w-full truncate rounded-md px-1.5 text-left text-sm font-medium hover:bg-accent max-sm:min-h-11 ${FOCUS}`}><MentionText text={title} /></button>
     </h1>
   );
 }

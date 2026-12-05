@@ -107,7 +107,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
   else if (!roots) body = <ConnectingSkeleton />;
-  else if (chat) body = <ActiveChat key={chat} id={chat} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
+  else if (chat) body = <ActiveChat key={chat} id={chat} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <h2 className="text-lg font-medium">No projects yet</h2>

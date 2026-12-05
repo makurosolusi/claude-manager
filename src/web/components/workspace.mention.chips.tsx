@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AtSign, X } from "lucide-react";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
-import { CHAT_COLUMN_ID, endMentionDrag, isMentionDrag, MENTION_MIME, mentionUpdate, middleEllipsis, readMentionDrop, type Mention } from "@/lib/workspace.mention.ts";
+import { CHAT_COLUMN_ID, endMentionDrag, isMentionDrag, MENTION_MIME, mentionSegments, mentionUpdate, middleEllipsis, readMentionDrop, type Mention } from "@/lib/workspace.mention.ts";
 
 /** The files and folders the message being written mentions (from a drop or the tree's selection bar). */
 export function useMentions() {
@@ -94,4 +94,18 @@ export function MentionChips({ items, onRemove, onEmpty }: { items: readonly Men
       })}
     </ul>
   );
+}
+
+const INLINE_CHIP = "mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md border bg-background/70 px-1.5 align-baseline font-mono text-[0.85em] leading-5";
+
+/** Sent text with each `@path` as a file chip; with `onOpen` a chip is a button that opens the file (a folder stays a label). */
+export function MentionText({ text, onOpen }: { text: string; onOpen?: (path: string) => void }) {
+  return mentionSegments(text).map((s, i) => {
+    if (s.kind === "text") return s.text;
+    const shown = s.dir ? `${s.path}/` : s.path;
+    const body = <><FileIcon name={s.path.split("/").pop() ?? s.path} kind={s.dir ? "dir" : "file"} /><span className="truncate">{middleEllipsis(shown, 32)}</span></>;
+    return onOpen && !s.dir
+      ? <button key={i} type="button" title={`Open ${shown}`} onClick={(e) => { e.stopPropagation(); onOpen(s.path); }} className={`${INLINE_CHIP} cursor-pointer outline-hidden hover:border-ring/60 hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring`}>{body}</button>
+      : <span key={i} title={shown} className={INLINE_CHIP}>{body}</span>;
+  });
 }

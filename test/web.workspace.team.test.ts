@@ -6,7 +6,7 @@ import type { WorkerView } from "../src/host/workers.types.ts";
 import { resolveStartAgent } from "../src/host/manager.spawn.ts";
 import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
-import { ContextMeter, TeamView, WorkingFaces } from "../src/web/components/workspace.team.tsx";
+import { ContextMeter, TeamView } from "../src/web/components/workspace.team.tsx";
 import { agentKeyOf, isAgentKey, MODES, modeLabel, readLastAgent, rememberAgent, replySegments, riskyMode, startFields } from "../src/web/lib/workspace.model.ts";
 import { botsOf, contextLeft, delegationOf, spendByType, startSpendPoll, TEAM_SPEND_POLL_MS, teamOf, workingNow } from "../src/web/lib/workspace.team.ts";
 
@@ -84,7 +84,7 @@ describe("team view data", () => {
 });
 
 describe("team components", () => {
-  test("the chat shows a hand-off as a 'Delegated to' card with the worker's live state, not as a generic tool line", () => {
+  test("the chat shows a hand-off as a 'Delegated to' card with the bot's face, task, live state and step in plain words, not as a generic tool line", () => {
     const view = emptyView();
     view.chat.messages = [{ id: "m1", role: "assistant", text: "On it.", toolIds: ["tu1"] } as never];
     view.chat.tools = { tu1: { id: "tu1", name: "Agent", input: { subagent_type: "researcher", description: "Find 2025 sales data" }, status: "running" } as never };
@@ -92,21 +92,20 @@ describe("team components", () => {
     const html = renderToStaticMarkup(createElement(ChatThread, { view, earlier: { items: [], before: null, loading: false, error: null } as never, onLoadEarlier: () => {}, hasTranscript: false, pending: [], onDismissPending: () => {}, running: true }));
     expect(html).toContain("Delegated to ");
     expect(html).toContain("researcher");
-    expect(html).toContain(": Find 2025 sales data");
+    expect(html).toContain("Find 2025 sales data");
     expect(html).toContain("Working");
-    expect(html).toContain("WebSearch");
+    expect(html).toContain("Looking things up online");
+    expect(html).toContain('id="delegation-tu1"');
     expect(html).not.toContain("Delegated a task");
   });
 
-  test("Team view lists each bot with its state and task; the faces row names who works; the meter says context left", () => {
+  test("Team view lists each bot with its state and task; the meter says context left", () => {
     const bots = botsOf(division(), pool, [worker({})], {});
     const team = renderToStaticMarkup(createElement(TeamView, { team: division(), bots, managerId: "m1", workers: [worker({})], readOnly: true }));
     expect(team).toContain("pencari data");
     expect(team).toContain("2 bots · 1 working now");
     expect(team).toContain("Find 2025 sales data");
     expect(team).toContain("no spend yet");
-    expect(renderToStaticMarkup(createElement(WorkingFaces, { workers: [worker({}), worker({ taskId: "t2", type: "analyst" })] }))).toContain("researcher and analyst are working");
-    expect(renderToStaticMarkup(createElement(WorkingFaces, { workers: [] }))).toBe("");
     const meter = renderToStaticMarkup(createElement(ContextMeter, { usedPct: 38, costUsd: 0.42 }));
     expect(meter).toContain("62% left");
     expect(meter).toContain("$0.42");

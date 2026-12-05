@@ -107,3 +107,28 @@ export function middleEllipsis(path: string, max = 40): string {
 
 /** Rows and tabs are draggable only with a fine pointer: on touch, long-press selects instead. */
 export const canDragMentions = (): boolean => typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches;
+
+/** A piece of sent text: plain text, or one `@path` mention. */
+export type MentionSegment = { kind: "text"; text: string } | { kind: "mention"; path: string; dir: boolean };
+
+/** `@"a b"` or `@path` at the start or after a space; `@name` without a dot or slash (a person, a bot) is not a path. */
+const MENTION_RE = /(^|\s)@(?:"([^"\n]+)"|([^\s"]+))/g;
+
+/** Sent text cut into text and the `@path` mentions it holds (the tokens `mentionToken` writes), so they show as file chips. */
+export function mentionSegments(text: string): MentionSegment[] {
+  const out: MentionSegment[] = [];
+  let at = 0;
+  for (const m of text.matchAll(MENTION_RE)) {
+    // Sentence punctuation after a bare path ("see @a.ts, then") stays text.
+    const tail = m[3] === undefined ? "" : (/[.,;:!?)\]]+$/.exec(m[3])?.[0] ?? "");
+    const raw = m[2] ?? m[3]!.slice(0, m[3]!.length - tail.length);
+    const path = projectPath(raw);
+    if (!path || (m[3] !== undefined && !/[./]/.test(raw))) continue;
+    const start = m.index + m[1]!.length;
+    if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
+    out.push({ kind: "mention", path, dir: raw.endsWith("/") });
+    at = m.index + m[0].length - tail.length;
+  }
+  if (at < text.length) out.push({ kind: "text", text: text.slice(at) });
+  return out;
+}

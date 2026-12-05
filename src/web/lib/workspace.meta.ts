@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useManagersSocket } from "./use.managers.ts";
 
-/** What the CLI announced at start: commands and skills for the `/` menu, and the permission mode in force. */
-export interface ChatMeta { slashCommands: string[]; skills: string[]; permissionMode: string | null }
+/** What the CLI announced at start: commands and skills for the `/` menu, the permission mode in force and the model it runs. */
+export interface ChatMeta { slashCommands: string[]; skills: string[]; permissionMode: string | null; model: string | null }
 
-export const EMPTY_META: ChatMeta = { slashCommands: [], skills: [], permissionMode: null };
+export const EMPTY_META: ChatMeta = { slashCommands: [], skills: [], permissionMode: null, model: null };
 
 const names = (v: unknown): string[] =>
   Array.isArray(v) ? v.flatMap((x) => (typeof x === "string" ? [x] : typeof (x as { name?: unknown })?.name === "string" ? [(x as { name: string }).name] : [])) : [];
@@ -18,7 +18,7 @@ export function metaOf(events: readonly unknown[]): ChatMeta | undefined {
   const mode = events.slice(at + 1).findLast((e) => typeOf(e) === "mode") as { permissionMode?: unknown } | undefined;
   if (!m && !mode) return undefined;
   const base: ChatMeta = m
-    ? { slashCommands: names(m.slashCommands), skills: names(m.skills), permissionMode: typeof m.permissionMode === "string" ? m.permissionMode : null }
+    ? { slashCommands: names(m.slashCommands), skills: names(m.skills), permissionMode: typeof m.permissionMode === "string" ? m.permissionMode : null, model: typeof m.model === "string" && m.model ? m.model : null }
     : EMPTY_META;
   return typeof mode?.permissionMode === "string" ? { ...base, permissionMode: mode.permissionMode } : base;
 }

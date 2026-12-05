@@ -67,11 +67,11 @@ describe("workspace copy rules", () => {
   });
 
   test("meta takes the newest meta event; names or objects both work", () => {
-    const m = metaOf([{ type: "meta", slashCommands: ["compact"] }, { type: "message" }, { type: "meta", slashCommands: ["/compact", "review"], skills: [{ name: "pdf" }], permissionMode: "plan" }]);
-    expect(m).toEqual({ slashCommands: ["/compact", "review"], skills: ["pdf"], permissionMode: "plan" });
+    const m = metaOf([{ type: "meta", slashCommands: ["compact"] }, { type: "message" }, { type: "meta", slashCommands: ["/compact", "review"], skills: [{ name: "pdf" }], permissionMode: "plan", model: "claude-sonnet-4-6" }]);
+    expect(m).toEqual({ slashCommands: ["/compact", "review"], skills: ["pdf"], permissionMode: "plan", model: "claude-sonnet-4-6" });
     expect(metaOf([{ type: "message" }])).toBeUndefined();
     expect(metaOf([{ type: "meta", permissionMode: "default" }, { type: "mode", permissionMode: "acceptEdits" }])?.permissionMode).toBe("acceptEdits");
-    expect(metaOf([{ type: "mode", permissionMode: "plan" }])).toEqual({ slashCommands: [], skills: [], permissionMode: "plan" });
+    expect(metaOf([{ type: "mode", permissionMode: "plan" }])).toEqual({ slashCommands: [], skills: [], permissionMode: "plan", model: null });
   });
 });
 

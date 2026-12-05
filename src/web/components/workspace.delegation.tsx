@@ -1,13 +1,22 @@
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight, FileDiff } from "lucide-react";
+import type { PoolAgent } from "../../server/divisions.types.ts";
+import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { delegationAnchor } from "@/components/workspace.activity.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { MentionText } from "@/components/workspace.mention.chips.tsx";
+import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
-import { fmtDuration } from "@/lib/format.ts";
+import { fmtUsd, plural } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
+import { mentionToken } from "@/lib/workspace.mention.ts";
+import { personaFor } from "@/lib/workspace.persona.ts";
 import { botStateOf, delegationOf, type BotState } from "@/lib/workspace.team.ts";
+import { changesOfWorker, fmtSpan, stepWords } from "@/lib/workspace.turn.ts";
 
-const SUMMARY = "group flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-1.5 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring [&::-webkit-details-marker]:hidden";
+const SUMMARY = "group flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring [&::-webkit-details-marker]:hidden";
 
 /** The card's state: the host's worker when it lists one, else the Agent call's own status (an older host, or a foreground call). */
 function stateOf(call: ToolCall, worker: WorkerView | undefined): BotState {
@@ -15,37 +24,81 @@ function stateOf(call: ToolCall, worker: WorkerView | undefined): BotState {
   return call.status === "running" ? "working" : call.status === "error" ? "failed" : "done";
 }
 
-/** "Delegated to <face> <bot>: <task>" with live status; opens to what the bot did (its last tool, step counts and what it reported). */
-export function DelegatedCard({ call, worker, steps }: { call: ToolCall; worker?: WorkerView; steps?: WorkerGroup }) {
+/** What the cards read besides the call: the change history, each bot's spend in this chat, and where a file or change opens. */
+export interface CardContext {
+  pool?: readonly PoolAgent[];
+  entries?: readonly ChangeEntry[];
+  spend?: Record<string, { usd: number }>;
+  onOpenFile?: (path: string) => void;
+  onOpenChanges?: (entryId: string) => void;
+}
+
+/** A small "✓ Handed back" moment once a bot finishes (one ping, none under reduced motion). */
+const HandedBack = () => (
+  <span className="relative inline-flex items-center gap-1 rounded-full bg-tone-success-bg px-2 py-0.5 text-xs font-medium text-tone-success-fg">
+    <span aria-hidden className="absolute inset-0 rounded-full ring-2 ring-tone-success-fg/40 motion-safe:animate-[ping_0.9s_ease-out_1] motion-reduce:hidden" />
+    <Check aria-hidden className="size-3" strokeWidth={3} />Handed back
+  </span>
+);
+
+/** One hand-off: the bot's face and name, its task and live state; opens to its steps, the files it touched, its cost and its result. */
+export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCall; worker?: WorkerView; steps?: WorkerGroup; ctx?: CardContext }) {
   const d = delegationOf(call)!;
   const state = stateOf(call, worker);
   const s = STATE_TONE[state];
-  const ended = worker?.endedAt ? Date.parse(worker.endedAt) - Date.parse(worker.startedAt) : null;
+  const nick = personaFor(d.bot, ctx.pool).nickname;
+  const took = worker?.endedAt ? Date.parse(worker.endedAt) - Date.parse(worker.startedAt) : null;
+  const entry = worker && ctx.entries ? changesOfWorker(worker, ctx.entries) : undefined;
+  const spend = ctx.spend?.[d.bot]?.usd;
   return (
-    <details className="min-w-0 rounded-lg border bg-card motion-safe:transition-colors">
+    <details id={delegationAnchor(call.id)} className="min-w-0 scroll-mt-24 rounded-xl border bg-card shadow-xs motion-safe:transition-colors">
       <summary className={SUMMARY}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
-        <Face role={d.bot} size={22} working={state === "working"} />
-        <span className="min-w-0 flex-1 truncate"><span className="text-muted-foreground">Delegated to </span><span className="font-medium">{d.bot}</span>{d.task && <span className="text-muted-foreground">: {d.task}</span>}</span>
-        <ToneBadge tone={s.tone} className="shrink-0">{state === "working" && worker ? <>{s.label} · <Elapsed since={worker.startedAt} /></> : s.label}</ToneBadge>
+        <Face role={d.bot} size={26} working={state === "working"} />
+        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+          <span className="truncate"><span className="sr-only">Delegated to </span><span className="font-medium">{nick}</span>{nick !== d.bot && <span className="text-muted-foreground"> · {d.bot}</span>}</span>
+          {d.task && <span className="truncate text-xs text-muted-foreground">{d.task}</span>}
+        </span>
+        <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
+          {entry && entry.files.length > 0 && <span className="max-sm:hidden">{plural(entry.files.length, "file")}</span>}
+          {took !== null && took >= 0 && <span className="max-sm:hidden">{fmtSpan(took)}</span>}
+          {state === "done" ? <HandedBack /> : <ToneBadge tone={s.tone}>{state === "working" && worker ? <>{s.label} · <Elapsed since={worker.startedAt} /></> : s.label}</ToneBadge>}
+        </span>
       </summary>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t px-3 py-2 text-xs text-muted-foreground">
-        {worker?.lastTool && <><dt>Last step</dt><dd className="font-mono break-all">{worker.lastTool}</dd></>}
-        {steps && <><dt>Steps</dt><dd>{steps.count} ({Object.entries(steps.kinds).map(([k, n]) => `${k} ${n}`).join(", ")})</dd></>}
-        {ended !== null && ended >= 0 && <><dt>Took</dt><dd className="tabular-nums">{fmtDuration(ended)}</dd></>}
-        {worker?.result && <><dt>Reported</dt><dd className="line-clamp-6 whitespace-pre-wrap text-foreground">{worker.result}</dd></>}
-        {!worker && !steps && <><dt>Steps</dt><dd>The bot's steps show here once it reports them.</dd></>}
-      </dl>
+      <div className="flex flex-col gap-3 border-t px-3 py-2.5 text-xs text-muted-foreground">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          {worker && state === "working" && <><dt>Now</dt><dd className="text-foreground">{stepWords(worker.lastTool)}</dd></>}
+          {worker?.lastTool && state !== "working" && <><dt>Last step</dt><dd>{stepWords(worker.lastTool)}</dd></>}
+          {steps && <><dt>Steps</dt><dd className="tabular-nums">{steps.count}</dd></>}
+          {took !== null && took >= 0 && <><dt>Took</dt><dd className="tabular-nums">{fmtSpan(took)}</dd></>}
+          {spend !== undefined && <><dt>Cost</dt><dd className="tabular-nums" title={`${nick}'s spend in this chat`}>{fmtUsd(spend)}</dd></>}
+          {!worker && !steps && <><dt>Steps</dt><dd>{nick}'s steps show here once it reports them.</dd></>}
+        </dl>
+        {entry && entry.files.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <p className="flex items-center gap-2 font-medium text-foreground">Files touched <span className="font-normal text-muted-foreground tabular-nums">+{entry.added} −{entry.removed}</span>
+              {ctx.onOpenChanges && <button type="button" onClick={() => ctx.onOpenChanges!(entry.id)} className={`ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 hover:bg-accent hover:text-foreground max-sm:h-11 ${FOCUS}`}><FileDiff aria-hidden className="size-3.5" />Open changes</button>}
+            </p>
+            <p className="leading-7"><MentionText text={entry.files.map((f) => mentionToken(f.path) ?? "").join("")} onOpen={ctx.onOpenFile} /></p>
+          </div>
+        )}
+        {worker?.result && (
+          <div className="flex flex-col gap-1 rounded-lg bg-muted/50 p-2.5">
+            <p className="font-medium text-foreground">Result</p>
+            <div className="line-clamp-[12] text-foreground [&_*]:text-sm"><Prose text={worker.result} /></div>
+          </div>
+        )}
+      </div>
     </details>
   );
 }
 
 /** The delegation cards of one reply, matched to the host's workers by the Agent call id. */
-export function DelegatedCards({ calls, workers, groups }: { calls: ToolCall[]; workers: WorkerView[] | null; groups: WorkerGroup[] }) {
+export function DelegatedCards({ calls, workers, groups, ctx }: { calls: ToolCall[]; workers: WorkerView[] | null; groups: WorkerGroup[]; ctx?: CardContext }) {
   if (calls.length === 0) return null;
   return (
-    <div className="flex flex-col gap-1.5">
-      {calls.map((c) => <DelegatedCard key={c.id} call={c} worker={workers?.find((w) => w.toolUseId === c.id)} steps={groups.find((g) => g.parentToolUseId === c.id)} />)}
+    <div className="flex flex-col gap-2">
+      {calls.map((c) => <DelegatedCard key={c.id} call={c} worker={workers?.find((w) => w.toolUseId === c.id)} steps={groups.find((g) => g.parentToolUseId === c.id)} ctx={ctx} />)}
     </div>
   );
 }

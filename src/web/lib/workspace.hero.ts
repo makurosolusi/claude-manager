@@ -1,10 +1,10 @@
 import { DIVISION_MANAGER_SUFFIX } from "../../config/config.divisions.ts";
-import { personaOf } from "../../roles/roles.persona.ts";
 import type { RoleRow } from "../../server/dashboard.types.ts";
 import type { DivisionsResponse, DivisionView, PoolAgent } from "../../server/divisions.types.ts";
 import { modelChip } from "./divisions.team.ts";
 import { defaultFirst, jobOf } from "./divisions.view.ts";
 import { STARTERS, type AgentKey } from "./workspace.model.ts";
+import { personaFor, speakerOf } from "./workspace.persona.ts";
 
 // The new-chat screen's view model: who is on the team the next chat runs, what to suggest, and the composer's words.
 // Pure, so it is tested without a DOM; every fact comes from the divisions snapshot (GET /api/divisions).
@@ -37,12 +37,10 @@ export interface Hero {
 /** The agent choice that starts a chat with this division: Default is the `manager` preset. */
 export const keyOfDivision = (d: Pick<DivisionView, "id" | "implicit">): AgentKey => (d.implicit ? "manager" : `division:${d.id}`);
 
-const kindOf = (p: PoolAgent | undefined) => (p?.kind === "builtin" ? "external" : p?.kind);
-
 /** A pool agent as a hero bot: nickname and "good for" from its persona, else its own description. */
 function botOf(name: string, pool: readonly PoolAgent[]): HeroBot {
   const p = pool.find((x) => x.name === name);
-  const persona = personaOf(name, kindOf(p));
+  const persona = personaFor(name, pool);
   const job = p ? jobOf(p) : "";
   return {
     name, nickname: persona.nickname, job, goodFor: persona.goodFor.filter(Boolean).join(", ") || job,
@@ -54,10 +52,10 @@ export const PLAIN: Hero = { key: "claude", name: "Plain Claude", purpose: "One 
 
 /** A division as a hero; disabled agents keep their roster place but do not run, so they are left out. */
 export function heroOfDivision(d: DivisionView, pool: readonly PoolAgent[]): Hero {
-  const persona = personaOf(d.manager);
+  const { role, nickname, title } = speakerOf(d);
   return {
     key: keyOfDivision(d), name: d.name, purpose: d.purpose || "Your general team for any kind of work.", agent: d.agent,
-    manager: { role: d.manager, nickname: persona.nickname, title: d.implicit ? "Manager" : `${d.name} manager` },
+    manager: { role, nickname, title },
     bots: d.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled).map((n) => botOf(n, pool)),
   };
 }
