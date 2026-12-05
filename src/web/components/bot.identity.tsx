@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn.ts";
 
 /** Face size in px and the text classes per BotIdentity size. */
 const SIZE = {
-  sm: { face: 20, name: "text-sm", line: "text-xs", gap: "gap-1.5" },
+  sm: { face: 20, name: "text-sm", line: "text-xs", gap: "gap-2" },
   md: { face: 32, name: "text-sm font-medium", line: "text-xs", gap: "gap-2" },
   lg: { face: 56, name: "text-lg font-semibold", line: "text-sm", gap: "gap-3" },
 } as const;
@@ -49,7 +49,7 @@ export function BotIdentity({ name, line, size = "md", presence, manager, icon, 
       <span className="relative inline-flex shrink-0">
         <AgentAvatar role={name} size={s.face} manager={manager} icon={icon} decorative
           className={cn("rounded-full", presence && "ring-2 ring-offset-1 ring-offset-background", presence && RING[presence])} />
-        {presence === "working" && <span aria-hidden className="absolute inset-0 rounded-full ring-2 ring-tone-info motion-safe:animate-ping motion-reduce:hidden" />}
+        {presence === "working" && <span aria-hidden className="absolute -inset-1 rounded-full ring-2 ring-tone-info/50 motion-safe:animate-pulse motion-reduce:hidden" />}
       </span>
       <span className="flex min-w-0 flex-col leading-tight">
         <Name {...(href ? { href } : {})}

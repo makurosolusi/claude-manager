@@ -18,7 +18,7 @@ export interface StatusPillProps {
 export function StatusPill({ status, pending, variant = "pill", className }: StatusPillProps) {
   const s = typeof status === "string" ? { ...PRESENCE[status], working: status === "working" } : { label: status.label, tone: status.tone, working: status.key === "working" };
   return (
-    <span className={cn("inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap", variant === "pill" && cn("h-6 rounded-full border px-2 text-xs", TONE_CLASSES[s.tone].badge), className)}>
+    <span className={cn("inline-flex w-fit items-center gap-1.5 text-sm font-medium whitespace-nowrap", variant === "pill" && cn("h-6 rounded-full border px-2 text-xs", TONE_CLASSES[s.tone].badge), className)}>
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[s.tone].dot, s.working && "motion-safe:animate-pulse")} />
       {pending ?? s.label}
     </span>

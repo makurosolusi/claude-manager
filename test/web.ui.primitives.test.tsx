@@ -50,11 +50,11 @@ describe("BotIdentity", () => {
   test("presence: a ring and a spoken label; only working pulses", () => {
     const working = html(<BotIdentity name="coder" presence="working" />);
     expect(working).toContain("ring-tone-info");
-    expect(working).toContain("animate-ping");
+    expect(working).toContain("animate-pulse");
     expect(working).toContain('<span class="sr-only">, Working</span>');
     const idle = html(<BotIdentity name="coder" presence="idle" />);
     expect(idle).toContain("ring-tone-success");
-    expect(idle).not.toContain("animate-ping");
+    expect(idle).not.toContain("animate-pulse");
   });
   test("main running as a manager is Max, never 'main'; href makes the name a link", () => {
     expect(html(<BotIdentity name="main" manager />)).toContain(">Max<");
