@@ -12,7 +12,7 @@ import { chainSegments, TIER_PINNED } from "@/lib/agents.table.ts";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { personaOf } from "../../roles/roles.persona.ts";
+import { personaFor } from "@/lib/workspace.persona.ts";
 
 /** Owner badge: whose agent this is. */
 export const OwnerBadge = ({ row }: { row: Parameters<typeof ownerLabel>[0] }) => <ToneBadge>{ownerLabel(row)}</ToneBadge>;
@@ -90,7 +90,7 @@ const CHIP = "relative z-10 inline-flex h-7 items-center gap-1 rounded-full bord
  * The name's link covers the whole card; the checkbox, chips, "⋯" and the footer action sit above it, so no control is nested in a link.
  */
 export function AgentCard({ row, write, ops, market, compare, divisions, selected, onSelect, routed, hiredAs, action }: AgentCardProps) {
-  const persona = personaOf(row.name, row.kind);
+  const persona = personaFor(row.name, row.kind);
   const off = statusText(row).word === "Off";
   const edit = editAnswer(row, write);
   const goodFor = persona.goodFor[0];

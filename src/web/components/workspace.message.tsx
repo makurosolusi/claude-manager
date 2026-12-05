@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Brain, Check, ChevronRight, Copy, LoaderCircle, RotateCcw } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { renderMarkdown } from "@/components/claude.md.preview.tsx";
+import { Markdown } from "@/components/claude.md.preview.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import type { ToolCall } from "@/lib/managers.model.ts";
@@ -13,7 +13,7 @@ const COPIED_MS = 1500;
 /** A reply in the page's reading style: headings, lists and code from the dashboard's markdown renderer (text nodes only, no HTML). */
 export const Prose = ({ text, caret = false }: { text: string; caret?: boolean }) => (
   <div className="flex min-w-0 flex-col gap-3 text-[15px] leading-[1.7] break-words [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0">
-    {renderMarkdown(text)}
+    <Markdown text={text} />
     {caret && <p className="-mt-3"><StreamCaret /></p>}
   </div>
 );
@@ -25,7 +25,8 @@ export const UserBubble = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
-const ACTION = "inline-flex size-8 items-center justify-center rounded-md text-muted-foreground opacity-100 outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/reply:opacity-100 [@media(hover:hover)]:group-hover/reply:opacity-100";
+/** A reply action button: always visible on touch and under the last reply, on hover or focus with a mouse elsewhere. */
+export const ACTION = "inline-flex size-8 items-center justify-center rounded-md text-muted-foreground opacity-100 outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/reply:opacity-100 [@media(hover:hover)]:group-hover/reply:opacity-100 [@media(hover:hover)]:group-data-[last]/reply:opacity-100";
 
 /** Copy of a whole reply; always visible on touch, on hover or focus with a mouse. */
 export function CopyReply({ text }: { text: string }) {

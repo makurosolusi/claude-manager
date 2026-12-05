@@ -3,7 +3,7 @@ import type { AgentDetail } from "../../server/agents.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { AgentStatus } from "@/components/agent.card.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
-import { personaOf } from "../../roles/roles.persona.ts";
+import { personaFor } from "@/lib/workspace.persona.ts";
 import { sourceBadge } from "@/lib/agents.facets.ts";
 import { hiredDetail, purposeText } from "@/lib/agents.owner.ts";
 import { EXT_CLASSES, ROLE_CLASSES, roleColor, type RoleMeta } from "@/lib/color.tokens.ts";
@@ -24,7 +24,7 @@ function Face({ name, icon, roles }: { name: string; icon?: string; roles?: read
 
 /** Sticky header of the agent page: face, "Nickname · role" h1, tagline, state, source, model and effort, and the actions slot (Edit and "⋯"). */
 export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles?: readonly RoleMeta[]; actions?: ReactNode }) {
-  const p = personaOf(agent.name, agent.kind);
+  const p = personaFor(agent.name, agent.kind);
   const named = p.nickname !== agent.name;
   const hired = hiredDetail(agent);
   const model = agent.pin ?? agent.model_id ?? agent.alias ?? agent.tier;

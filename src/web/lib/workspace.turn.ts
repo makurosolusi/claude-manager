@@ -1,0 +1,144 @@
+import type { PoolAgent } from "../../server/divisions.types.ts";
+import type { WorkerView } from "../../host/workers.types.ts";
+import type { ChangeEntry } from "../../host/shadow.types.ts";
+import { fmtUsd, plural } from "./format.ts";
+import type { ChatState, ToolCall } from "./managers.model.ts";
+import { andList, botLabel, personaFor, type Speaker } from "./workspace.persona.ts";
+import { botStateOf, delegationOf, workingNow } from "./workspace.team.ts";
+
+// Who did what in one reply, and what the team is doing right now: pure, from the chat state the page already holds
+// (messages, tool calls, the host's worker list, the turn footers and the change history). Tested without a DOM.
+
+const HOST_NOTE = "[claude-manager]";
+
+/** One reply: the owner message that started it (null before the first) and its assistant message ids, in order. */
+export interface Reply { user: string | null; ids: string[] }
+
+/** The chat cut into replies at each owner message (host notes do not start a reply). */
+export function repliesOf(messages: ChatState["messages"]): Reply[] {
+  const out: Reply[] = [];
+  let cur: Reply | null = null;
+  for (const m of messages) {
+    if (m.role === "user" && !m.text.startsWith(HOST_NOTE)) out.push((cur = { user: m.id, ids: [] }));
+    else if (m.role === "assistant") (cur ??= out[out.push({ user: null, ids: [] }) - 1]!).ids.push(m.id);
+  }
+  return out;
+}
+
+/** Every tool call of a reply, in stream order. */
+export function callsOf(reply: Pick<Reply, "ids">, chat: Pick<ChatState, "messages" | "tools">): ToolCall[] {
+  return reply.ids.flatMap((id) => chat.messages.find((m) => m.id === id)?.toolIds ?? []).flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []));
+}
+
+/** The bots a reply handed work to (sub-agent types, first call first, each once). */
+export const botNamesOf = (calls: readonly ToolCall[]): string[] => [...new Set(calls.flatMap((c) => delegationOf(c)?.bot ?? []))];
+
+/** "Max delegated to Cody (coder) and Tess (tester)"; a team manager alone "answered directly"; plain Claude says nothing. */
+export function attributionOf(speaker: Speaker, bots: readonly string[], pool: readonly PoolAgent[] = []): string | null {
+  if (bots.length) return `${speaker.nickname} delegated to ${andList(bots.map((b) => botLabel(b, pool)))}`;
+  return speaker.manager ? `${speaker.nickname} answered directly` : null;
+}
+
+/** The workers the calls started, matched by the Agent call id. */
+export const workersOf = (calls: readonly ToolCall[], workers: readonly WorkerView[] | null): WorkerView[] =>
+  (workers ?? []).filter((w) => w.toolUseId && calls.some((c) => c.id === w.toolUseId));
+
+/** How a turn ended: finished, stopped by the owner, or ended in an error. */
+export type Outcome = "done" | "stopped" | "failed";
+/** What the manager is doing (or how its last turn ended), as its face and the strip show it. */
+export type Mood = "planning" | "waiting" | "checking" | Outcome;
+
+/** How the last turn ended; null when this page did not see it end (a reload), so nothing claims it went well. */
+export function outcomeOf(t: { ms?: number; isError?: boolean }, stopped: boolean, errored: boolean): Outcome | null {
+  if (stopped) return "stopped";
+  if (t.isError || errored) return "failed";
+  return t.ms === undefined ? null : "done";
+}
+
+/** What the screen reader hears: the turn starting, the first "Waiting on N bots" of it, and how it ended; null for nothing. */
+export interface TurnSignal { live: boolean; waiting: number; outcome: Outcome | null }
+export function announcement(name: string, prev: TurnSignal, next: TurnSignal, waited: boolean): string | null {
+  if (next.live && !prev.live) return `${name} is working`;
+  if (!next.live && prev.live) return next.outcome === "stopped" ? `${name} stopped` : next.outcome === "failed" ? `${name} ran into a problem` : `${name} finished`;
+  return next.live && next.waiting > 0 && !waited ? `Waiting on ${plural(next.waiting, "bot")}` : null;
+}
+
+/** A bot at work, as the strip shows it. */
+export interface ActiveBot { taskId: string; name: string; nickname: string; step: string; since: string; toolUseId?: string }
+
+const STEP: [string[], string][] = [
+  [["Read", "NotebookRead"], "Reading files"], [["Edit", "MultiEdit", "Write", "NotebookEdit"], "Editing files"],
+  [["Bash", "BashOutput", "KillShell"], "Running commands"], [["Grep", "Glob", "LS"], "Searching the project"],
+  [["WebSearch", "WebFetch"], "Looking things up online"], [["TodoWrite", "TaskCreate", "TaskUpdate"], "Updating its plan"],
+  [["Agent", "Task"], "Handing off a task"],
+];
+/** A worker's last tool in plain words ("Reading files"); no tool yet is "Getting started". */
+export function stepWords(tool: string | null | undefined): string {
+  if (!tool) return "Getting started";
+  return STEP.find(([names]) => names.includes(tool))?.[1] ?? `Using ${tool.startsWith("mcp__") ? tool.split("__").at(-1) : tool}`;
+}
+
+/** The live strip: the manager's mood and words, and each working bot. `turnWorkers` are the current reply's. */
+export function activityOf(running: boolean, workers: readonly WorkerView[] | null, turnWorkers: readonly WorkerView[], pool: readonly PoolAgent[] = []): { mood: Mood; label: string; bots: ActiveBot[] } {
+  const now = workingNow(workers);
+  const bots = now.map((w) => ({ taskId: w.taskId, name: w.type, nickname: personaFor(w.type, pool).nickname, step: stepWords(w.lastTool), since: w.startedAt, toolUseId: w.toolUseId }));
+  if (now.length) return { mood: "waiting", label: `Waiting on ${plural(now.length, "bot")}`, bots };
+  if (!running) return { mood: "done", label: "Done", bots };
+  const handedBack = turnWorkers.some((w) => botStateOf(w.status) === "done");
+  return handedBack ? { mood: "checking", label: "Checking results", bots } : { mood: "planning", label: "Planning…", bots };
+}
+
+/** How long a reply took: the turn itself, or from its first bot's start to its last bot's end when that ran longer. */
+export function spanOf(turnMs: number | undefined, turnWorkers: readonly WorkerView[]): number | undefined {
+  const starts = turnWorkers.map((w) => Date.parse(w.startedAt));
+  const ends = turnWorkers.flatMap((w) => (w.endedAt ? [Date.parse(w.endedAt)] : []));
+  const bots = starts.length && ends.length ? Math.max(...ends) - Math.min(...starts) : 0;
+  const best = Math.max(turnMs ?? 0, bots);
+  return best > 0 ? best : turnMs;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** A span to the second: "12s", "4m 12s", "1h 05m". */
+export function fmtSpan(ms: number): string {
+  const s = Math.floor(Math.max(0, ms) / 1000);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${pad(s % 60)}s`;
+  return `${Math.floor(s / 3600)}h ${pad(Math.floor((s % 3600) / 60))}m`;
+}
+
+/** "3 bots · 4m 12s · $0.38" once a turn ends; parts the host did not report are left out. */
+export function summaryOf(bots: number, ms: number | undefined, costUsd: number | undefined): string {
+  return [bots ? plural(bots, "bot") : "Answered directly", ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
+}
+
+/** The worker's own change entry (the host files it as `task:<taskId>`). */
+export const changesOfWorker = (w: Pick<WorkerView, "taskId">, entries: readonly ChangeEntry[]): ChangeEntry | undefined => entries.find((e) => e.id === `task:${w.taskId}`);
+
+/** The end-of-turn recap: "Cody wrote 2 files · Tess reported back ✓". Bots still working are left out; empty when none finished. */
+export function recapOf(turnWorkers: readonly WorkerView[], entries: readonly ChangeEntry[], pool: readonly PoolAgent[] = []): string {
+  return turnWorkers.flatMap((w) => {
+    const nick = personaFor(w.type, pool).nickname;
+    const state = botStateOf(w.status);
+    const files = changesOfWorker(w, entries)?.files.length ?? 0;
+    if (state === "done") return [files ? `${nick} wrote ${plural(files, "file")}` : `${nick} reported back ✓`];
+    if (state === "failed") return [`${nick} hit a problem`];
+    return state === "stopped" ? [`${nick} was stopped`] : [];
+  }).join(" · ");
+}
+
+/** Tool names a reply used with their counts, most used first (the footer's icons). Delegations are counted as Agent. */
+export function toolTally(calls: readonly ToolCall[]): { name: string; count: number }[] {
+  const n = new Map<string, number>();
+  for (const c of calls) n.set(c.name === "Task" ? "Agent" : c.name, (n.get(c.name === "Task" ? "Agent" : c.name) ?? 0) + 1);
+  return [...n].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+}
+
+/** Composer text that asks one bot to pick up the last answer (the manager hands it straight over). */
+export const followUp = (bot: string): string => `Ask the ${bot} agent to follow up on your last answer: `;
+
+/** A reply's turns added up (a team reply often ends in more than one turn: the owner's, then one per bot handing back). */
+export function totalsOf(footers: readonly { afterId: string | null; costUsd: number; durationMs: number; isError?: boolean }[], ids: readonly string[]): { ms?: number; costUsd?: number; isError?: boolean } {
+  const mine = footers.filter((f) => f.afterId !== null && ids.includes(f.afterId));
+  if (mine.length === 0) return {};
+  return { ms: mine.reduce((n, f) => n + f.durationMs, 0), costUsd: mine.reduce((n, f) => n + f.costUsd, 0), isError: mine.some((f) => f.isError) };
+}

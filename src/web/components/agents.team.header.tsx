@@ -7,7 +7,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { statusText } from "@/lib/agents.owner.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { personaOf } from "../../roles/roles.persona.ts";
+import { personaFor } from "@/lib/workspace.persona.ts";
 
 export const INSTALL_COMMAND = "claude-manager install";
 
@@ -18,7 +18,7 @@ export function AgentsTeamHeader({ rows }: { rows: readonly AgentRow[] }) {
   const active = workers.filter((r) => statusText(r).word === "Active").length;
   const cost = rows.reduce((a, r) => a + r.usage.cost_usd, 0);
   const unpriced = rows.reduce((a, r) => a + r.usage.unpriced, 0);
-  const max = personaOf("manager", "preset");
+  const max = personaFor("manager", "preset");
   return (
     <section aria-label="Your team" className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border bg-card p-4">
       <div className="flex min-w-0 items-center gap-3">

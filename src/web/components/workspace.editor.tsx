@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AtSign, ChevronRight, Download, FileQuestion, LoaderCircle, Save, TriangleAlert } from "lucide-react";
-import { renderMarkdown } from "@/components/claude.md.preview.tsx";
+import { Markdown } from "@/components/claude.md.preview.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
@@ -167,7 +167,7 @@ function TextEditor({ root, path, initial, onDirty, onReload, onSaved, actions, 
         </div>
       )}
       <div ref={host} hidden={state !== "ready" || preview !== null} className="min-h-0 flex-1" />
-      {preview !== null && <article aria-label={`Preview of ${baseName(path)}`} className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm leading-relaxed break-words [&>*+*]:mt-3 [&_h1]:text-xl [&_h2]:border-b [&_h2]:pb-1 [&_pre]:p-3">{renderMarkdown(preview)}</article>}
+      {preview !== null && <article aria-label={`Preview of ${baseName(path)}`} className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm leading-relaxed break-words [&>*+*]:mt-3 [&_h1]:text-xl [&_h2]:border-b [&_h2]:pb-1 [&_pre]:p-3"><Markdown text={preview} /></article>}
     </div>
   );
 }

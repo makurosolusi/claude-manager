@@ -69,8 +69,8 @@ interface Props {
   onNewChat: () => void;
   meta: ChatMeta;
   attach: ReturnType<typeof useAttachments>;
-  /** A starter picked elsewhere: replaces the text; `n` changes on every pick. */
-  fill?: { text: string; n: number };
+  /** A starter picked elsewhere: replaces the text (`prefix`: goes in front of a draft instead); `n` changes on every pick. */
+  fill?: ComposerFill;
   insert?: ComposerInsert;
   /** Chips row (agent, model, mode). */
   chips?: ReactNode;
@@ -84,6 +84,11 @@ interface Props {
   /** Words on Send ("Send to team"); shown next to the arrow from 640 px. Default: an arrow labelled "Send message". */
   sendLabel?: string;
 }
+
+/** Text a fill takes over or goes in front of. */
+export interface ComposerFill { text: string; n: number; prefix?: boolean }
+/** The box after a fill: a starter replaces the text; a prefix ("Ask the coder agent to follow up…: ") keeps the draft after it. */
+export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix">): string => (fill.prefix && cur.trim() ? `${fill.text}${cur.trimStart()}` : fill.text);
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
 export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel }: Props) {
@@ -109,7 +114,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
   }, [text]);
   useEffect(() => {
     if (!fill) return;
-    setText(fill.text);
+    setText((cur) => withFill(cur, fill));
     // After the frame: a popover that filled the box hands focus back to its trigger as it closes.
     requestAnimationFrame(() => { const el = ref.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
   }, [fill?.n]);

@@ -18,7 +18,9 @@ export function usePanelController(rootId?: string) {
   const setFile = useCallback((f: string | null) => setSelection((s) => ({ ...selectionFor(s, rootId), file: f })), [rootId]);
   /** The pill under a reply: show that reply's changes. */
   const openChanges = useCallback((entryId: string) => { setSelection((s) => ({ ...selectionFor(s, rootId), entry: entryId })); setTab("changes"); setOpen(true); }, [rootId]);
-  return { open, setOpen, tab, setTab, file, setFile, entry, openChanges, toggle: () => setOpen((o) => !o) };
+  /** A file chip in the chat: open that file in the editor. */
+  const openFile = useCallback((path: string) => { setFile(path); setTab("editor"); setOpen(true); }, [setFile]);
+  return { open, setOpen, tab, setTab, file, setFile, entry, openChanges, openFile, toggle: () => setOpen((o) => !o) };
 }
 export type PanelController = ReturnType<typeof usePanelController>;
 

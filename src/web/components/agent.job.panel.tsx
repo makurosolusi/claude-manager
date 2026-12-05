@@ -1,7 +1,7 @@
 import { CalendarClock, Check, X } from "lucide-react";
 import { Panel } from "@/components/panel.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
-import { personaOf } from "../../roles/roles.persona.ts";
+import { personaFor } from "@/lib/workspace.persona.ts";
 import { AGENTS_PATH } from "@/lib/agents.table.ts";
 
 /** Opens the New job sheet on the Jobs page with this agent picked. */
@@ -13,9 +13,9 @@ const ScheduleLink = ({ name }: { name: string }) => (
 
 /** The agent's job in plain words: three things to hand it and one to hand someone else (presets only; customs have no persona), with a link that schedules it. */
 export function JobPanel({ name, kind }: { name: string; kind?: "preset" | "custom" | "external" }) {
-  const p = personaOf(name, kind);
+  const p = personaFor(name, kind);
   if (!p.goodFor[0]) return null;
-  const other = p.notFor ? personaOf(p.notFor.role, "preset") : null;
+  const other = p.notFor ? personaFor(p.notFor.role, "preset") : null;
   return (
     <Panel title="Job" className="max-lg:order-1" action={<ScheduleLink name={name} />}>
       <div className="grid gap-4 sm:grid-cols-2">

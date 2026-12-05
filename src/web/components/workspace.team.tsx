@@ -10,8 +10,10 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { colorOf, iconOf } from "@/lib/divisions.view.ts";
-import { fmtDuration, fmtModel, fmtUsd, plural } from "@/lib/format.ts";
+import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
+import type { Speaker } from "@/lib/workspace.persona.ts";
+import { fmtSpan } from "@/lib/workspace.turn.ts";
 import { contextLeft, workingNow, type Bot, type BotState } from "@/lib/workspace.team.ts";
 
 /** Tone and plain word of each bot state; colour is never the only cue. */
@@ -29,10 +31,10 @@ export function Face({ role, size, working, className }: { role: string; size: n
   );
 }
 
-/** "for 2m 05s" since an ISO time, ticking each second. */
+/** "2m 05s" since an ISO time, ticking each second. */
 export function Elapsed({ since }: { since: string }) {
   const now = useNow(SECOND_TICK_MS);
-  return <span className="tabular-nums">{fmtDuration(Math.max(0, now - Date.parse(since)))}</span>;
+  return <span className="tabular-nums">{fmtSpan(now - Date.parse(since))}</span>;
 }
 
 function BotRow({ bot: b }: { bot: Bot }) {
@@ -64,20 +66,20 @@ interface TeamProps {
   onWorkers?: (list: WorkerView[]) => void;
 }
 
-/** The division as a header badge (face, name, bot count, a pulse while bots work); a click opens the Team view. */
-export function TeamBadge({ team, bots, managerId, workers, readOnly, onWorkers }: TeamProps) {
-  const Icon = iconOf(team);
+/** The team as one header control: the manager's face with its bots' faces, "Default · Max + 10 bots", a pulse while bots work;
+ *  a click opens the Team view. */
+export function TeamBadge({ team, speaker, bots, managerId, workers, readOnly, onWorkers }: TeamProps & { speaker: Speaker }) {
   const busy = workingNow(workers).length;
   return (
     <Popover align="end" label={`${team.name} team`} trigger={(p) => (
-      <button type="button" aria-haspopup="dialog" aria-label={`Team: ${team.name}, ${plural(bots.length, "bot")}${busy ? `, ${busy} working` : ""}`} {...p}
-        className={`inline-flex h-8 max-w-56 flex-none items-center gap-1.5 rounded-full border bg-card py-0.5 pr-2.5 pl-0.5 text-[13px] hover:bg-accent aria-expanded:bg-accent max-sm:min-h-11 max-sm:pr-1 ${FOCUS}`}>
-        <span aria-hidden className={cn("relative flex size-6 flex-none items-center justify-center rounded-full", colorOf(team))}>
-          <Icon className="size-3.5" />
+      <button type="button" aria-haspopup="dialog" aria-label={`Team: ${team.name}, ${speaker.nickname} and ${plural(bots.length, "bot")}${busy ? `, ${busy} working` : ""}`} {...p}
+        className={`inline-flex h-8 max-w-72 flex-none items-center gap-1.5 rounded-full border bg-card py-0.5 pr-2.5 pl-0.5 text-[13px] hover:bg-accent aria-expanded:bg-accent max-sm:min-h-11 max-sm:pr-1 ${FOCUS}`}>
+        <span aria-hidden className="relative flex flex-none -space-x-1.5">
+          <AgentAvatar role={speaker.role} size={24} manager decorative className="rounded-full ring-2 ring-card" />
+          {bots.slice(0, 3).map((b) => <AgentAvatar key={b.name} role={b.name} size={24} decorative className="rounded-full ring-2 ring-card max-sm:hidden" />)}
           {busy > 0 && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card bg-tone-info-fg motion-safe:animate-pulse" />}
         </span>
-        <span className="truncate font-medium max-sm:sr-only">{team.name}</span>
-        <span className="flex-none text-xs text-muted-foreground tabular-nums max-sm:hidden">{busy ? `${busy}/${bots.length} working` : plural(bots.length, "bot")}</span>
+        <span className="truncate font-medium max-sm:sr-only">{team.name}<span className="font-normal text-muted-foreground"> · {speaker.nickname} + {plural(bots.length, "bot")}</span></span>
         <ChevronDown aria-hidden className="size-3 flex-none opacity-60 max-sm:hidden" />
       </button>
     )}>
@@ -109,19 +111,6 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers }
         </details>
       )}
     </section>
-  );
-}
-
-/** Faces of the bots working right now, with a pulse, above the composer; nothing while none work. */
-export function WorkingFaces({ workers }: { workers: WorkerView[] | null }) {
-  const now = workingNow(workers);
-  if (now.length === 0) return null;
-  const names = [...new Set(now.map((w) => w.type))];
-  return (
-    <div role="status" className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-      <span className="flex -space-x-1.5">{now.slice(0, 5).map((w) => <Face key={w.taskId} role={w.type} size={22} working className="rounded-full ring-2 ring-background" />)}</span>
-      <span className="truncate">{names.length === 1 ? `${names[0]} is working` : `${names.slice(0, -1).join(", ")} and ${names.at(-1)} are working`}{now.length > 5 && ` (+${now.length - 5})`}</span>
-    </div>
   );
 }
 

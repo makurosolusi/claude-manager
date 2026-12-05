@@ -1,14 +1,22 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import type { ChangeEntry } from "../../host/shadow.types.ts";
+import type { PoolAgent } from "../../server/divisions.types.ts";
 import { BlockedRow, messageAnchor } from "@/components/approval.parts.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
 import { isHostNote, olderThanLive, type ChatView } from "@/components/manager.session.model.tsx";
-import { DelegatedCards } from "@/components/workspace.delegation.tsx";
-import { CopyReply, Prose, RetryReply, ThoughtRow, ToolSummary, UserBubble } from "@/components/workspace.message.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { DelegatedCards, type CardContext } from "@/components/workspace.delegation.tsx";
+import { MentionText } from "@/components/workspace.mention.chips.tsx";
+import { Prose, ThoughtRow, ToolSummary, UserBubble } from "@/components/workspace.message.tsx";
+import { PlanCard } from "@/components/workspace.plan.tsx";
+import { RecapChip, ReplyFooter } from "@/components/workspace.reply.tsx";
+import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import { BLOCKED_PREFIX, type ChatState } from "@/lib/managers.model.ts";
 import { replySegments } from "@/lib/workspace.model.ts";
-import { delegationOf } from "@/lib/workspace.team.ts";
+import { CLAUDE_SPEAKER, type Speaker } from "@/lib/workspace.persona.ts";
+import { planOf } from "@/lib/workspace.plan.ts";
+import { delegationOf, workingNow } from "@/lib/workspace.team.ts";
+import { botNamesOf, callsOf, recapOf, repliesOf, spanOf, toolTally, totalsOf, workersOf, type Mood } from "@/lib/workspace.turn.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
@@ -35,6 +43,22 @@ export function useThoughts(streaming: ChatState["streaming"]): Record<string, {
   return done;
 }
 
+/** Who answers and what the replies can reach: the team's faces, the change history, where files open, the composer. */
+export interface Crew extends CardContext {
+  speaker: Speaker;
+  /** The team's bots, for "Ask a bot to follow up…". */
+  roster?: readonly string[];
+  /** The model the chat runs on. */
+  model?: string;
+  /** The manager's state while the last reply is live (its face reacts). */
+  mood?: Mood;
+  onAsk?: (text: string) => void;
+  /** True for a project path that exists, so a bare `@Makefile` shows as a chip. */
+  known?: (path: string) => boolean;
+  entries?: readonly ChangeEntry[];
+  pool?: readonly PoolAgent[];
+}
+
 interface Props {
   view: ChatView;
   earlier: Earlier;
@@ -46,83 +70,97 @@ interface Props {
   after?: ReactNode;
   /** A turn is in flight (the page decides: a chat whose child died is not running, whatever its last event said). */
   running: boolean;
-  /** Shown under the last Claude message of each reply; `userUuid` is the owner message that started it. */
+  /** Shown in the footer of each reply; `userUuid` is the owner message that started it. */
   footer?: (userUuid: string) => ReactNode;
   /** Sends a question again; offered under the last reply while nothing runs. */
   onRetry?: (text: string) => void;
+  crew?: Crew;
 }
 
-/** For each reply's last Claude message, the id of the owner message that started it. */
-function replyOwners(messages: ChatState["messages"]): Map<string, string> {
-  const owners = new Map<string, string>();
-  let user: string | undefined;
-  messages.forEach((m, i) => {
-    if (m.role === "user" && !isHostNote(m.text)) user = m.id;
-    else if (m.role === "assistant" && user && (messages[i + 1] === undefined || messages[i + 1]!.role === "user")) owners.set(m.id, user);
-  });
-  return owners;
-}
-
-/** The conversation, claude.ai style: owner bubbles on the right, Claude's replies full width with Copy, thoughts and tool calls collapsed, hand-offs to bots as cards. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after, running, footer, onRetry }: Props) {
+/** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
+ *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after, running, footer, onRetry, crew = { speaker: CLAUDE_SPEAKER } }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   const older = olderThanLive(earlier.items, chat);
   const streaming = Object.entries(chat.streaming);
-  const owners = replyOwners(chat.messages);
+  const replies = repliesOf(chat.messages);
+  const replyOf = new Map(replies.flatMap((r) => r.ids.map((id) => [id, r] as const)));
   const last = chat.messages.at(-1);
-  const retryText = onRetry && !running && streaming.length === 0 && last?.role === "assistant" ? chat.messages.find((x) => x.id === owners.get(last.id))?.text : undefined;
-  /** All of a reply's text, from the owner's message to its last Claude message. */
-  const replyText = (lastId: string) => {
-    const end = chat.messages.findIndex((x) => x.id === lastId);
-    const start = chat.messages.findIndex((x) => x.id === owners.get(lastId));
-    return chat.messages.slice(start + 1, end + 1).filter((x) => x.role === "assistant" && x.text).map((x) => x.text).join("\n\n");
-  };
+  const lastReply = replies.at(-1);
+  const working = new Set(workingNow(view.workerViews).map((w) => w.type));
+  const userText = (id: string | null) => chat.messages.find((x) => x.id === id)?.text;
+  const retryText = onRetry && !running && streaming.length === 0 && last?.role === "assistant" ? userText(lastReply?.user ?? null) : undefined;
+  /** All of a reply's text, for Copy. */
+  const replyText = (ids: string[]) => ids.map((id) => chat.messages.find((x) => x.id === id)?.text ?? "").filter(Boolean).join("\n\n");
   const toolsOf = (ids: string[]) => ids.flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []));
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
+  const moodOf = (r: unknown) => (r === lastReply ? crew.mood ?? (running ? "planning" : undefined) : undefined);
+  // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
+  const headless = running && (!last || last.role === "user");
   return (
     <ol className="flex flex-col gap-6" aria-label="Conversation">
       {hasTranscript && earlier.before !== null && (
         <li className="flex flex-col items-center gap-1">
-          <Button size="sm" variant="ghost" className="max-sm:min-h-11" disabled={earlier.loading} onClick={onLoadEarlier}>{earlier.loading ? "Loading…" : "Load earlier"}</Button>
+          <div className="flex w-full items-center gap-3 text-xs text-muted-foreground">
+            <span aria-hidden className="h-px flex-1 bg-border" />
+            <button type="button" disabled={earlier.loading} onClick={onLoadEarlier} className="h-7 rounded-full border bg-background px-3 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60 max-sm:h-11">{earlier.loading ? "Loading…" : "Load earlier messages"}</button>
+            <span aria-hidden className="h-px flex-1 bg-border" />
+          </div>
           {earlier.error && <p role="alert" className="text-xs text-tone-danger-fg">{earlier.error}</p>}
         </li>
       )}
       {older.map((m) => (
         <li key={`t:${m.id}`} className={ROW}>
-          {m.role === "user" ? <UserBubble>{m.text || "(prompt text not stored)"}</UserBubble> : <div className="flex flex-col gap-2">{m.text && <Prose text={m.text} />}{m.tools.length > 0 && <p className="text-sm text-muted-foreground">Used {m.tools.length} {m.tools.length === 1 ? "tool" : "tools"}</p>}</div>}
+          {m.role === "user" ? <UserBubble><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : <div className="flex flex-col gap-2">{m.text && <Prose text={m.text} />}{m.tools.length > 0 && <p className="text-sm text-muted-foreground">Used {m.tools.length} {m.tools.length === 1 ? "tool" : "tools"}</p>}</div>}
         </li>
       ))}
-      {chat.messages.map((m) => (
-        <li key={m.id} id={messageAnchor(m.id)} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-1.5`}>
-          {m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
-            <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} />
-          ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
-            <SystemRow text={m.text} />
-          ) : m.role === "user" ? (
-            <UserBubble>{m.text}</UserBubble>
-          ) : (
-            <>
-              {thoughts[m.id] && <ThoughtRow {...thoughts[m.id]!} />}
-              {replySegments(m).map((seg, i) => (seg.kind === "text" ? <Prose key={i} text={seg.text} /> : (
-                <Fragment key={i}>
-                  <ToolSummary tools={toolsOf(seg.ids).filter((t) => !delegationOf(t))} />
-                  <DelegatedCards calls={toolsOf(seg.ids).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} />
-                </Fragment>
-              )))}
-              {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
-              {/* Copy and Retry sit once under a whole reply, not under each of its messages (an empty row there is a gap). */}
-              {owners.has(m.id) && (replyText(m.id) || (m === last && retryText)) && (
-                <div className="-ml-2 flex items-center">
-                  {replyText(m.id) && <CopyReply text={replyText(m.id)} />}
-                  {m === last && retryText && <RetryReply onRetry={() => onRetry!(retryText)} />}
-                </div>
-              )}
-              {footer && owners.has(m.id) && footer(owners.get(m.id)!)}
-            </>
-          )}
-        </li>
-      ))}
+      {chat.messages.map((m) => {
+        const reply = replyOf.get(m.id);
+        const first = reply?.ids[0] === m.id;
+        const end = reply && reply.ids.at(-1) === m.id && (m !== last || !running) ? reply : undefined;
+        const calls = reply && (first || end) ? callsOf(reply, chat) : [];
+        const plan = first ? planOf(calls, crew.pool) : null;
+        const turnWorkers = end ? workersOf(calls, view.workerViews) : [];
+        const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool) : "";
+        const foot = end ? totalsOf(view.footers, end.ids) : {};
+        const text = end ? replyText(end.ids) : "";
+        return (
+          <li key={m.id} id={messageAnchor(m.id)} data-last={(end && end === lastReply) || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
+            {m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
+              <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} />
+            ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
+              <SystemRow text={m.text} />
+            ) : m.role === "user" ? (
+              <UserBubble><MentionText text={m.text} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble>
+            ) : (
+              <>
+                {first && <SpeakerLine speaker={crew.speaker} bots={botNamesOf(calls)} pool={crew.pool} mood={moodOf(reply)} />}
+                {plan && <PlanCard items={plan} speaker={crew.speaker} working={working} pool={crew.pool} />}
+                {thoughts[m.id] && <ThoughtRow {...thoughts[m.id]!} />}
+                {replySegments(m).map((seg, i) => (seg.kind === "text" ? <Prose key={i} text={seg.text} /> : (
+                  <Fragment key={i}>
+                    <ToolSummary tools={toolsOf(seg.ids).filter((t) => !delegationOf(t))} />
+                    <DelegatedCards calls={toolsOf(seg.ids).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} ctx={crew} />
+                  </Fragment>
+                )))}
+                {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
+                {recap && <RecapChip text={recap} />}
+                {/* One footer under a whole reply, not under each of its messages. */}
+                {end && (
+                  <ReplyFooter
+                    model={crew.model} ms={spanOf(foot.ms, turnWorkers)} costUsd={foot.costUsd}
+                    tokens={end === lastReply ? chat.lastModels?.reduce((n, x) => n + (x.inputTokens ?? 0) + (x.outputTokens ?? 0), 0) : undefined}
+                    tools={toolTally(calls)} copyText={text || undefined} onRetry={end === lastReply && retryText ? () => onRetry!(retryText) : undefined}
+                    bots={crew.roster ?? []} pool={crew.pool} onAsk={crew.onAsk} changes={footer && end.user ? footer(end.user) : undefined}
+                  />
+                )}
+              </>
+            )}
+          </li>
+        );
+      })}
+      {headless && <li><SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} mood={crew.mood ?? "planning"} /></li>}
       {streaming.map(([mid, s]) => (
         <li key={`s:${mid}`} className="flex flex-col gap-1.5">
           {s.text ? <Prose text={s.text} caret /> : <p className="text-sm text-muted-foreground">{s.thinking ? "Thinking…" : "Working…"}</p>}
@@ -133,7 +171,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {after && <li className="flex flex-col gap-2">{after}</li>}
       {shownPending.map((p) => (
         <li key={p.key}>
-          <UserBubble>{p.text}</UserBubble>
+          <UserBubble><MentionText text={p.text} known={crew.known} /></UserBubble>
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
             {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : "Sending…"}
           </p>
