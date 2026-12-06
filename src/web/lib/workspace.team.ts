@@ -6,6 +6,7 @@ import { getJson, isNotFound } from "./api.client.ts";
 import { modelChip } from "./divisions.team.ts";
 import { jobOf } from "./divisions.view.ts";
 import type { ToolCall } from "./managers.model.ts";
+import type { TranscriptAgentCall } from "../../managers/transcript.read.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 
 // The team behind a Workspace chat: which division it runs, its bots and what each is doing. Pure helpers plus one hook;
@@ -73,12 +74,40 @@ export function botsOf(d: Pick<DivisionView, "roster">, pool: readonly PoolAgent
 /** Workers running right now (the faces row above the composer). */
 export const workingNow = (workers: readonly WorkerView[] | null): WorkerView[] => (workers ?? []).filter((w) => w.status === "running" || w.status === "stopping");
 
-/** What the manager handed over in an Agent/Task call: the bot (its sub-agent type) and the task in its own words. Null for any other tool. */
-export function delegationOf(t: Pick<ToolCall, "name" | "input">): { bot: string; task: string } | null {
+/** What the manager handed over in an Agent/Task call: the bot (its sub-agent type), the task in its own words and the worker's
+ *  own name when the call gave one ("wkr-tester-qa-01"). Null for any other tool. */
+export function delegationOf(t: Pick<ToolCall, "name" | "input">): { bot: string; task: string; worker?: string } | null {
   if (t.name !== "Agent" && t.name !== "Task") return null;
   const i = (t.input && typeof t.input === "object" ? t.input : {}) as Record<string, unknown>;
-  return { bot: typeof i.subagent_type === "string" && i.subagent_type ? i.subagent_type : "general-purpose", task: typeof i.description === "string" ? i.description : "" };
+  const worker = typeof i.name === "string" && i.name ? i.name : undefined;
+  return { bot: typeof i.subagent_type === "string" && i.subagent_type ? i.subagent_type : "general-purpose", task: typeof i.description === "string" ? i.description : "", ...(worker ? { worker } : {}) };
 }
+
+const ABS_PATH = /(?<![\w.~-])(?:~|[A-Za-z]:)?(?:[\\/][^\s\\/'"`]+){2,}/g;
+/** A task line for display: in privacy mode each absolute or home path keeps only its last part ("…/hero.tsx"). */
+export const taskText = (text: string, hidePaths: boolean | undefined): string =>
+  hidePaths === false ? text : text.replace(ABS_PATH, (p) => (/^(?:~|[A-Za-z]:)?[\\/]/.test(p) ? `…/${p.split(/[\\/]/).at(-1)}` : p));
+
+/**
+ * Cards for a reloaded chat's earlier hand-offs (transcript Agent/Task calls), by call id: each matched to the host's worker by
+ * call id, else (a terminal chat's workers carry no call id) the newest call of a type to that type's running worker. An
+ * unmatched call ended before this list began: it shows as done.
+ */
+export function earlierCalls(items: readonly { agents?: readonly TranscriptAgentCall[] }[], workers: readonly WorkerView[] | null): Map<string, { call: ToolCall; worker?: WorkerView }> {
+  const calls = items.flatMap((m) => m.agents ?? []);
+  const newest = new Map(calls.map((c) => [c.input.subagent_type || "general-purpose", c.id] as const));
+  const out = new Map<string, { call: ToolCall; worker?: WorkerView }>();
+  for (const c of calls) {
+    const bot = c.input.subagent_type || "general-purpose";
+    const worker = workers?.find((w) => w.toolUseId === c.id)
+      ?? (newest.get(bot) === c.id ? workers?.find((w) => w.type === bot && !w.toolUseId && STATE_OF[w.status] === "working") : undefined);
+    out.set(c.id, { call: { id: c.id, name: "Agent", input: c.input, status: "done" }, ...(worker ? { worker } : {}) });
+  }
+  return out;
+}
+
+/** Working bots first (the busiest news on top), the rest in roster order. */
+export const workingFirst = (bots: readonly Bot[]): Bot[] => [...bots.filter((b) => b.state === "working"), ...bots.filter((b) => b.state !== "working")];
 
 /** Context left in percent (0-100) from the share used; null while the host has not reported one. */
 export const contextLeft = (usedPct: number | null | undefined): number | null => (usedPct === null || usedPct === undefined ? null : Math.max(0, Math.min(100, Math.round(100 - usedPct))));

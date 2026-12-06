@@ -6,7 +6,7 @@ import { BlockedRow, messageAnchor } from "@/components/approval.parts.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
 import { isHostNote, olderThanLive, type ChatView } from "@/components/manager.session.model.tsx";
-import { DelegatedCards, type CardContext } from "@/components/workspace.delegation.tsx";
+import { DelegatedCard, DelegatedCards, type CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose, ThoughtRow, ToolSummary, UserBubble } from "@/components/workspace.message.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
@@ -16,7 +16,7 @@ import { BLOCKED_PREFIX, type ChatState } from "@/lib/managers.model.ts";
 import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
-import { delegationOf, workingNow } from "@/lib/workspace.team.ts";
+import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
 import { botNamesOf, callsOf, recapOf, repliesOf, spanOf, toolTally, totalsOf, workersOf, type Mood } from "@/lib/workspace.turn.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
@@ -84,6 +84,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   const older = olderThanLive(earlier.items, chat);
+  const earlierCards = earlierCalls(older, view.workerViews);
   const streaming = Object.entries(chat.streaming);
   const replies = repliesOf(chat.messages);
   const replyOf = new Map(replies.flatMap((r) => r.ids.map((id) => [id, r] as const)));
@@ -111,11 +112,20 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
           {earlier.error && <p role="alert" className="text-xs text-tone-danger-fg">{earlier.error}</p>}
         </li>
       )}
-      {older.map((m) => (
-        <li key={`t:${m.id}`} className={ROW}>
-          {m.role === "user" ? <UserBubble><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : <div className="flex flex-col gap-2">{m.text && <Prose text={m.text} />}{m.tools.length > 0 && <p className="text-sm text-muted-foreground">Used {m.tools.length} {m.tools.length === 1 ? "tool" : "tools"}</p>}</div>}
-        </li>
-      ))}
+      {older.map((m) => {
+        const others = m.tools.length - (m.agents?.length ?? 0);
+        return (
+          <li key={`t:${m.id}`} className={ROW}>
+            {m.role === "user" ? <UserBubble><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : (
+              <div className="flex flex-col gap-2">
+                {m.text && <Prose text={m.text} />}
+                {others > 0 && <p className="text-sm text-muted-foreground">Used {others} {others === 1 ? "tool" : "tools"}</p>}
+                {m.agents?.map((a) => earlierCards.get(a.id)).filter((c) => !!c).map((c) => <DelegatedCard key={c.call.id} call={c.call} worker={c.worker} steps={view.workers.find((g) => g.parentToolUseId === c.call.id)} ctx={crew} />)}
+              </div>
+            )}
+          </li>
+        );
+      })}
       {chat.messages.map((m) => {
         const reply = replyOf.get(m.id);
         const first = reply?.ids[0] === m.id;
