@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Workspace chats show live worker cards (bot, worker name, task, current step, elapsed time) instead of "Used 1 tool", a team strip above the composer, working bots first in the team list, and who is working on the sidebar spinner.
 
 - **Publish to agent-market.** Share bots and divisions you built locally without rebuilding them on the market.
   - **Connect:** add your market token once in Settings › Market. It is stored only for you and is never shown again.
@@ -27,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sidebar footer:** engine and sync status are now one System card. Click it for details and actions: Restart engine, Sync now, Logs and Machine. The theme is one button that cycles System, Light and Dark.
 
 ### Fixed
+- The chat's team list no longer shows every bot as Idle while workers run, and a terminal chat is no longer paused (stopping its workers) while a worker is still busy.
 - Sort and group menus (Divisions, Agents, Market) no longer open by themselves at the top-left when a page loads.
 - Division cards, team rows and team chips drop the coloured left border; a small colour dot marks the division instead.
 
