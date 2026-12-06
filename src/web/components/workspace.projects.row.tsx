@@ -125,10 +125,10 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   return (
     <Item itemClass={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel}
         expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(id)} onMenu={(at) => h.onMenu(at, node)} extra={dragProps} group={kids}
-        className={cn(worktree && "pl-6", isSel && "bg-accent/60 before:absolute before:inset-y-1.5 before:-left-px before:w-0.5 before:rounded-full before:bg-primary")}>
+        className={cn(worktree && "pl-6", isSel && "bg-accent/60")}>
         <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
         <StatusGlyph m={markers} live={node.live} repo={!!git} />
-        <span title={root.path_display} className={cn("min-w-0 truncate", worktree ? "font-medium" : "font-semibold")}>{name}</span>
+        <span title={root.path_display} className={cn("min-w-0 truncate", worktree && !isSel ? "font-medium" : "font-semibold text-foreground")}>{name}</span>
         {!worktree && git?.branch && (
           <span className="flex min-w-0 max-w-[40%] items-center gap-1 rounded border px-1 text-[11px] text-muted-foreground" title={`Branch ${git.branch}${git.dirty ? ", uncommitted changes" : ""}`}>
             <span className="truncate">{git.branch}</span>{git.dirty && <span role="img" aria-label="Uncommitted changes" className="size-1.5 flex-none rounded-full bg-amber-500" />}
