@@ -83,8 +83,8 @@ export function delegationOf(t: Pick<ToolCall, "name" | "input">): { bot: string
   return { bot: typeof i.subagent_type === "string" && i.subagent_type ? i.subagent_type : "general-purpose", task: typeof i.description === "string" ? i.description : "", ...(worker ? { worker } : {}) };
 }
 
-const ABS_PATH = /(?<![\w.~-])(?:~|[A-Za-z]:)?(?:[\\/][^\s\\/'"`]+){2,}/g;
-/** A task line for display: in privacy mode each absolute or home path keeps only its last part ("…/hero.tsx"). */
+const ABS_PATH = /(?<![\w.~:/-])(?:~|[A-Za-z]:)?(?:[\\/][^\s\\/'"`]+){2,}/g;
+/** A task line for display: in privacy mode each absolute or home path keeps only its last part ("…/hero.tsx"); URLs stay whole. */
 export const taskText = (text: string, hidePaths: boolean | undefined): string =>
   hidePaths === false ? text : text.replace(ABS_PATH, (p) => (/^(?:~|[A-Za-z]:)?[\\/]/.test(p) ? `…/${p.split(/[\\/]/).at(-1)}` : p));
 
@@ -93,6 +93,10 @@ export const taskText = (text: string, hidePaths: boolean | undefined): string =
  * call id, else (a terminal chat's workers carry no call id) the newest call of a type to that type's running worker. An
  * unmatched call ended before this list began: it shows as done.
  */
+/** The newest running worker of a type that no call id names (a terminal chat's). */
+const newestRunning = (type: string, workers: readonly WorkerView[]): WorkerView | undefined =>
+  workers.filter((w) => w.type === type && !w.toolUseId && STATE_OF[w.status] === "working").toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+
 export function earlierCalls(items: readonly { agents?: readonly TranscriptAgentCall[] }[], workers: readonly WorkerView[] | null): Map<string, { call: ToolCall; worker?: WorkerView }> {
   const calls = items.flatMap((m) => m.agents ?? []);
   const newest = new Map(calls.map((c) => [c.input.subagent_type || "general-purpose", c.id] as const));
@@ -100,7 +104,7 @@ export function earlierCalls(items: readonly { agents?: readonly TranscriptAgent
   for (const c of calls) {
     const bot = c.input.subagent_type || "general-purpose";
     const worker = workers?.find((w) => w.toolUseId === c.id)
-      ?? (newest.get(bot) === c.id ? workers?.find((w) => w.type === bot && !w.toolUseId && STATE_OF[w.status] === "working") : undefined);
+      ?? (newest.get(bot) === c.id ? newestRunning(bot, workers ?? []) : undefined);
     out.set(c.id, { call: { id: c.id, name: "Agent", input: c.input, status: "done" }, ...(worker ? { worker } : {}) });
   }
   return out;

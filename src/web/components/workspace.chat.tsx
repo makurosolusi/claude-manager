@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { pendingLabel, retryNote } from "@/lib/claude.retry.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
@@ -84,7 +84,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   const older = olderThanLive(earlier.items, chat);
-  const earlierCards = earlierCalls(older, view.workerViews);
+  // Every earlier item, not only the rows shown: the memo then changes only with the page of history or the worker list.
+  const earlierCards = useMemo(() => earlierCalls(earlier.items, view.workerViews), [earlier.items, view.workerViews]);
   const streaming = Object.entries(chat.streaming);
   const replies = repliesOf(chat.messages);
   const replyOf = new Map(replies.flatMap((r) => r.ids.map((id) => [id, r] as const)));
