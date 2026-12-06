@@ -64,7 +64,7 @@ export function announcement(name: string, prev: TurnSignal, next: TurnSignal, w
 }
 
 /** A bot at work, as the strip shows it. */
-export interface ActiveBot { taskId: string; name: string; nickname: string; step: string; since: string; toolUseId?: string }
+export interface ActiveBot { taskId: string; name: string; nickname: string; step: string; since: string; toolUseId?: string; task?: string }
 
 const STEP: [string[], string][] = [
   [["Read", "NotebookRead"], "Reading files"], [["Edit", "MultiEdit", "Write", "NotebookEdit"], "Editing files"],
@@ -79,9 +79,11 @@ export function stepWords(tool: string | null | undefined): string {
 }
 
 /** The live strip: the manager's mood and words, and each working bot. `turnWorkers` are the current reply's. */
-export function activityOf(running: boolean, workers: readonly WorkerView[] | null, turnWorkers: readonly WorkerView[], pool: readonly PoolAgent[] = []): { mood: Mood; label: string; bots: ActiveBot[] } {
+export function activityOf(running: boolean, workers: readonly WorkerView[] | null, turnWorkers: readonly WorkerView[], pool: readonly PoolAgent[] = [], groups: readonly { parentToolUseId: string; lastTool?: string }[] = []): { mood: Mood; label: string; bots: ActiveBot[] } {
   const now = workingNow(workers);
-  const bots = now.map((w) => ({ taskId: w.taskId, name: w.type, nickname: personaFor(w.type, pool).nickname, step: stepWords(w.lastTool), since: w.startedAt, toolUseId: w.toolUseId }));
+  // The live step comes from the worker's own events when the page saw them; the host's list is as of its last refetch.
+  const step = (w: WorkerView) => stepWords(groups.find((g) => g.parentToolUseId === w.toolUseId)?.lastTool ?? w.lastTool);
+  const bots = now.map((w) => ({ taskId: w.taskId, name: w.type, nickname: personaFor(w.type, pool).nickname, step: step(w), since: w.startedAt, toolUseId: w.toolUseId, ...(w.description ? { task: w.description } : {}) }));
   if (now.length) return { mood: "waiting", label: `Waiting on ${plural(now.length, "bot")}`, bots };
   if (!running) return { mood: "done", label: "Done", bots };
   const handedBack = turnWorkers.some((w) => botStateOf(w.status) === "done");
@@ -141,4 +143,13 @@ export function totalsOf(footers: readonly { afterId: string | null; costUsd: nu
   const mine = footers.filter((f) => f.afterId !== null && ids.includes(f.afterId));
   if (mine.length === 0) return {};
   return { ms: mine.reduce((n, f) => n + f.durationMs, 0), costUsd: mine.reduce((n, f) => n + f.costUsd, 0), isError: mine.some((f) => f.isError) };
+}
+
+/** Strip bots with a card to jump to: a terminal chat's worker has no call id, so its earlier hand-off card stands in. */
+export function withAnchors(bots: readonly ActiveBot[], cards: ReadonlyMap<string, { call: { id: string }; worker?: { taskId: string } }>): ActiveBot[] {
+  return bots.map((b) => {
+    if (b.toolUseId) return b;
+    const id = [...cards.values()].find((c) => c.worker?.taskId === b.taskId)?.call.id;
+    return id ? { ...b, toolUseId: id } : b;
+  });
 }

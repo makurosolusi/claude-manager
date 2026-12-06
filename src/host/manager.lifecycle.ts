@@ -117,9 +117,7 @@ export abstract class RegistryCore {
     if (l) return this.isQuiet(id, l);
     const t = this.terms.get(id);
     if (!t || t.working || this.pendingFor(id).length) return false;
-    const now = this.now().getTime();
-    const busyMs = workerBusyMaxMs(this.d.settings);
-    return !t.workers.cached().some((w) => (w.status === "running" || w.status === "stopping") && now - Date.parse(w.startedAt) < busyMs);
+    return !t.workers.busy(this.now().getTime(), workerBusyMaxMs(this.d.settings));
   }
 
   /** Stops the child with `reason` only if it is still quiet under the writer lock (a send that got the lock first wins). True when stopped. */

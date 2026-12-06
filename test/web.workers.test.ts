@@ -219,14 +219,16 @@ describe("live worker sync", () => {
     expect(got).toEqual([]);
   });
 
-  test("only task, turn_end and Agent/Task results touch workers", () => {
+  test("only task, turn_end and Agent/Task calls starting or returning touch workers", () => {
     const tools = { a: { name: "Agent" }, b: { name: "Read" } };
     const ev = (e: object) => e as never;
     expect(touchesWorkers(ev({ type: "task" }), tools)).toBe(true);
     expect(touchesWorkers(ev({ type: "turn_end" }), tools)).toBe(true);
     expect(touchesWorkers(ev({ type: "tool_result", toolUseId: "a" }), tools)).toBe(true);
     expect(touchesWorkers(ev({ type: "tool_result", toolUseId: "b" }), tools)).toBe(false);
-    expect(touchesWorkers(ev({ type: "message" }), tools)).toBe(false);
+    expect(touchesWorkers(ev({ type: "message", toolUses: [{ id: "c", name: "Read" }] }), tools)).toBe(false);
+    // A foreground worker has no task event: its start is the Agent call itself.
+    expect(touchesWorkers(ev({ type: "message", toolUses: [{ id: "c", name: "Agent" }] }), tools)).toBe(true);
   });
 
   test("mount refetch lands in the parent, and a remounted rail shows the parent's new state", async () => {

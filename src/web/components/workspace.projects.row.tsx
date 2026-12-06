@@ -33,8 +33,12 @@ export const UnreadDot = () => <span role="img" aria-label="Unread" className="s
 export const DropLine = ({ edge }: { edge: "before" | "after" | null }) =>
   edge && <span aria-hidden className={cn("pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-primary", edge === "before" ? "-top-px" : "-bottom-px")} />;
 
-const chatGlyph = (c: ChatLine) =>
-  c.status === "working" ? <Loader2 role="img" aria-label="Working" className={SPIN} />
+/** "coder, tester working" when the bots are known, else "Working". */
+export const workingLabel = (who: readonly string[] = []): string => (who.length ? `${who.join(", ")} working` : "Working");
+
+export const chatGlyph = (c: ChatLine, who?: readonly string[]) =>
+  // `who` only names a chat that is already working: needs_you and the rest keep their own glyph.
+  c.status === "working" ? <Loader2 role="img" aria-label={workingLabel(who)} className={SPIN}><title>{workingLabel(who)}</title></Loader2>
   : c.status === "needs_you" ? <span role="img" aria-label="Needs you" className="mx-0.5 size-2 flex-none rounded-full bg-amber-500" />
   : c.status === "starting" ? <CircleDashed role="img" aria-label="Starting" className="size-3.5 flex-none text-amber-500" />
   : c.unread ? <CircleCheck role="img" aria-label="Finished" className="size-3.5 flex-none text-green-600 dark:text-green-500" />
@@ -46,6 +50,8 @@ export interface RowHandlers {
   onOpen: (root: string, chat?: string) => void;
   onMenu: (at: { x: number; y: number }, node: ProjectNode) => void;
   onChatMenu: (at: { x: number; y: number }, chat: ChatLine) => void;
+  /** The bots working in a chat right now, by chat id (the spinner names them). */
+  workingOf?: (chatId: string) => string[];
   onNewChat: (root: string) => void;
   drag?: { draggable: boolean; onDragStart: (e: DragEvent, id: string) => void; onDragOver: (e: DragEvent, id: string) => void; onDrop: (e: DragEvent, id: string) => void; onDragEnd: () => void; edgeOf: (id: string) => "before" | "after" | null };
 }
@@ -96,7 +102,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
       <ul role="group" className="flex flex-col pb-0.5">
         {node.chats.slice(0, CHAT_LINES).map((c) => (
             <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={(at) => h.onChatMenu(at, c)} className="h-7 pl-6 max-sm:h-11">
-              {chatGlyph(c)}
+              {chatGlyph(c, h.workingOf?.(c.id))}
               <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : "text-muted-foreground")}>{c.title}</span>
               {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
               {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}
