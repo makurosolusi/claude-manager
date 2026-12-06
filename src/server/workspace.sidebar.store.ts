@@ -13,7 +13,7 @@ export type { GroupColor, SidebarDoc, SidebarGroup };
 // Project keys are real folder paths on disk; the API turns them into page ids (privacy masking) on the way out and back.
 
 export const SIDEBAR_FILE = "workspace-sidebar.json";
-export const emptyDoc = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], hidden: [], seen: {} });
+export const emptyDoc = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], hidden: [], alias: {}, removed: [], seen: {} });
 
 export const sidebarPath = (): string => join(appDir(), SIDEBAR_FILE);
 export const etagOf = (text: string | undefined): string => (text === undefined ? "none" : new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 32));
@@ -48,8 +48,13 @@ export function parseDoc(raw: unknown): SidebarDoc {
   const seenIn = Object.entries((raw.seen as Record<string, unknown> | undefined) ?? {});
   if (seenIn.some(([k, t]) => !k || k.length > LIMITS.chat || typeof t !== "string" || t.length > ISO_MAX)) bad("seen: chat ids up to 128 characters, times as ISO text");
   const seen = trimSeen(Object.fromEntries(seenIn) as Record<string, string>); // oldest look first out
+  if (raw.alias !== undefined && !isObj(raw.alias)) bad("alias must be an object of project to display name");
+  const aliasIn = Object.entries((raw.alias as Record<string, unknown> | undefined) ?? {});
+  if (aliasIn.some(([k, n]) => !k || k.length > LIMITS.key || typeof n !== "string" || !n.trim() || n.trim().length > LIMITS.name)) bad(`alias: names must be 1-${LIMITS.name} characters`);
+  const alias = Object.fromEntries(aliasIn.map(([k, n]) => [k, (n as string).trim()]).slice(0, LIMITS.projects));
   return {
-    v: 1, groups, member, seen,
+    v: 1, groups, member, seen, alias,
+    removed: strList(raw.removed, "removed", LIMITS.projects, LIMITS.key),
     order: strList(raw.order, "order", LIMITS.projects, LIMITS.key),
     pins: strList(raw.pins, "pins", LIMITS.pins, LIMITS.key),
     pinnedChats: strList(raw.pinnedChats, "pinnedChats", LIMITS.pins, LIMITS.chat),
@@ -88,4 +93,13 @@ export function saveSidebar(doc: SidebarDoc, ifMatch: string): string {
   const text = `${JSON.stringify(doc, null, 2)}\n`;
   atomicWrite(sidebarPath(), new TextEncoder().encode(text), { mode: 0o600 });
   return etagOf(text);
+}
+
+/** Takes `path` off the removed list (the owner opened that folder again). Same atomic write as a PUT; no-op when it is not listed or no file exists. */
+export function unremoveProject(path: string): void {
+  const text = readText();
+  if (text === undefined) return;
+  const { doc } = loadSidebar();
+  if (!doc.removed.includes(path)) return;
+  saveSidebar({ ...doc, removed: doc.removed.filter((p) => p !== path) }, etagOf(text));
 }

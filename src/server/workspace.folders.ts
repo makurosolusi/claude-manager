@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync, 
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { addOpenedFolder, openedFolders } from "../claude/projects.opened.ts";
+import { unremoveProject } from "./workspace.sidebar.store.ts";
 import { bunRunner, findGit, type GitProbe, type Runner } from "../host/shadow.git.ts";
 import { FileError } from "./workspace.files.ts";
 import { nameProblem } from "./workspace.name.ts";
@@ -29,6 +30,9 @@ const TEMP_AREAS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folder
 const homeDir = () => process.env.HOME || homedir();
 const realOr = (p: string) => { try { return realpathSync(p); } catch { return p; } }; // a missing root still compares by its own name
 const errno = (err: unknown) => (err as NodeJS.ErrnoException).code;
+
+/** Remembers an opened folder; a project the owner removed from the Workspace comes back. */
+const rememberFolder = (path: string): string => { const at = addOpenedFolder(path); unremoveProject(path); return at; };
 
 /** `~`, `~/x` and `~\\x` to the home folder; anything else must already be absolute. */
 export function expandPath(input: string): string {
@@ -107,7 +111,7 @@ export function openFolder(input: string): { path: string; openedAt: string } {
   const path = realFolder(expandPath(input));
   const problem = rootProblem(path);
   if (problem) throw new FileError(`${path}: ${problem}`, HTTP.badRequest, "refused");
-  return { path, openedAt: addOpenedFolder(path) };
+  return { path, openedAt: rememberFolder(path) };
 }
 
 /** Injectable git for tests: the probe (`findGit`) and the runner. */
@@ -153,5 +157,5 @@ export async function createProject(parentInput: string, name: string, git: bool
     throw new FileError(`${path}: ${refused}`, HTTP.badRequest, "refused");
   }
   const g = git ? await gitInit(path, deps) : { git: "skipped" as const };
-  return { path, openedAt: addOpenedFolder(path), ...g };
+  return { path, openedAt: rememberFolder(path), ...g };
 }

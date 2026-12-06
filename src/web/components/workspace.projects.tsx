@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { RemoveProjectDialog, RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
 import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
 import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
 import { ProjectsStrip } from "@/components/workspace.projects.strip.tsx";
@@ -11,7 +12,7 @@ import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useLiveWorkers, workingFor } from "@/lib/agents.live.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { plural } from "@/lib/format.ts";
-import { addGroup, deleteGroup, hideRows, markSeen, newGroupId, nextColor, restoreGroup, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
+import { addGroup, deleteGroup, hideRows, markSeen, newGroupId, nextColor, removeProjects, restoreGroup, restoreProjects, setAlias, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import { buildSidebar, isWorking, nextNeedsYou, type ChatLine, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { checkWorktree, isLinkedWorktree, removeWorktree, type WorktreeState } from "@/lib/workspace.worktree.ts";
@@ -59,6 +60,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
   const [undo, setUndo] = useState<{ text: string; edit?: Edit } | null>(null);
   const [worktree, setWorktree] = useState<WorktreeState | null>(null);
   const [removing, setRemoving] = useState<ProjectNode | null>(null);
+  const [renamingProject, setRenamingProject] = useState<ProjectNode | null>(null);
+  const [forgetting, setForgetting] = useState<ProjectNode | null>(null);
   const [mounted, setMounted] = useState(false);
   const [patch, setPatch] = useState<Record<string, ManagerRecord>>({});
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -135,6 +138,12 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
     );
   };
 
+  const forget = (node: ProjectNode) => {
+    const id = node.root.id;
+    apply(removeProjects([id]));
+    setUndo({ text: `Removed “${node.root.name}” from the Workspace. Its folder is untouched.`, edit: restoreProjects([id]) });
+  };
+
   const remember = () => { lastFocus.current = document.activeElement as HTMLElement | null; };
 
   if (collapsed) {
@@ -153,7 +162,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
       <section aria-label="Projects" className="flex max-h-[58%] min-h-0 flex-none flex-col border-b">
         <ProjectsHeader attention={model.attention} now={now} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
-          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} onFolder={onFolder} onNavigate={onNavigate} />
+          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate} />
         <div className="px-2 pb-1.5">
           <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
             <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
@@ -187,9 +196,13 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply} worktree={worktree} onRemoveWorktree={setRemoving}
         onArchiveChat={(c) => onArchiveChat?.(c)} onDeleteChat={(c) => onDeleteChat?.(c)} onHidden={(text, edit) => setUndo({ text, edit })}
+        onRenameProject={setRenamingProject} onRemoveProject={setForgetting} onCopied={(text) => setUndo({ text })}
         onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
         onNewChat={(r) => open(r)} onNewGroup={newGroup} onRename={(id) => setRenaming(id)} onDelete={(g) => setAsk(g)}
         onClosed={() => lastFocus.current?.closest<HTMLElement>("[role=treeitem]")?.focus()} />
+      <RenameProjectDialog node={renamingProject} current={renamingProject ? doc.alias[renamingProject.root.id] ?? "" : ""} onCancel={() => setRenamingProject(null)}
+        onSave={(id, name) => { setRenamingProject(null); apply(setAlias(id, name)); }} />
+      <RemoveProjectDialog node={forgetting} onCancel={() => setForgetting(null)} onConfirm={(n) => { setForgetting(null); forget(n); }} />
       <ConfirmDialog open={removing !== null} destructive title={`Remove the worktree “${removing?.git?.branch ?? removing?.root.name ?? ""}”?`} confirmLabel="Remove worktree"
         body={`This deletes its folder (${removing?.root.path_display ?? ""}) with git worktree remove. It has no uncommitted files and its commits are merged. The branch stays.`}
         onCancel={() => setRemoving(null)} onConfirm={() => { const n = removing; setRemoving(null); if (n) remove(n); }} />

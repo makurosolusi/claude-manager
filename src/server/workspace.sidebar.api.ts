@@ -34,6 +34,8 @@ export function mapKeys(doc: SidebarDoc, map: (key: string) => string): SidebarD
     order: doc.order.map(map),
     pins: doc.pins.map(map),
     hidden: doc.hidden.map(map),
+    removed: doc.removed.map(map),
+    alias: Object.fromEntries(Object.entries(doc.alias).map(([k, n]) => [map(k), n])),
     member: Object.fromEntries(Object.entries(doc.member).map(([k, g]) => [map(k), g])),
   };
 }
