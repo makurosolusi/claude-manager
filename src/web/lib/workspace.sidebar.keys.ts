@@ -1,10 +1,10 @@
 // Global shortcuts of the projects sidebar: ⌘P (Ctrl+P) finds a project, ⌘⇧\ collapses the pane (⌘\ alone is the app
 // sidebar's, see shell.routes.ts), ⌘1–9 jumps to the Nth
 // visible project (where the browser lets the page have it, as in the app), and with focus in the sidebar or on the page
-// body ⌥1–9 jumps and ⌥N opens the next chat that needs you. ⌥ combinations type characters on a Mac (German [ ] | { },
+// body ⌥1–9 jumps and ⌥N opens the next chat that needs you and ⌥H folds or opens the chats panel. ⌥ combinations type characters on a Mac (German [ ] | { },
 // UK £, dead keys), so they are never taken from a text field, from elsewhere on the page or while composing.
 
-export type SidebarKey = { kind: "find" } | { kind: "collapse" } | { kind: "jump"; n: number } | { kind: "next-needs" };
+export type SidebarKey = { kind: "find" } | { kind: "collapse" } | { kind: "jump"; n: number } | { kind: "next-needs" } | { kind: "chats" };
 type KeyLike = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing">;
 /** Where the key was pressed: in a text field (input, textarea, select, contenteditable), and in the sidebar or on the body. */
 export interface KeyPlace { editable: boolean; inSidebar: boolean }
@@ -33,5 +33,5 @@ export function sidebarKey(e: KeyLike, place: KeyPlace): SidebarKey | null {
   }
   if (!e.altKey || mod || place.editable || !place.inSidebar) return null;
   if (digit) return { kind: "jump", n: Number(digit[1]) };
-  return e.code === "KeyN" ? { kind: "next-needs" } : null;
+  return e.code === "KeyN" ? { kind: "next-needs" } : e.code === "KeyH" ? { kind: "chats" } : null;
 }

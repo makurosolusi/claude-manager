@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DivisionView } from "../src/server/divisions.types.ts";
 import type { OutsideSession } from "../src/managers/outside.sessions.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
+import { ChatsDivider } from "../src/web/components/workspace.chats.divider.tsx";
+import { CHATS_OPEN_KEY, clampTreeHeight, PANE_MIN_PX, paneKeyHeight, readChatsOpen, readTreeHeight, saveChatsOpen, saveTreeHeight } from "../src/web/lib/workspace.chats.panel.ts";
+import { sidebarKey } from "../src/web/lib/workspace.sidebar.keys.ts";
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import { ResizableRail } from "../src/web/components/workspace.rail.resize.tsx";
 import { managerMarkOf } from "../src/web/lib/workspace.manager.mark.ts";
@@ -93,5 +96,50 @@ describe("sidebar width", () => {
     expect(html).toContain('aria-valuemin="240"');
     expect(html).toContain('aria-valuemax="560"');
     expect(html).toContain("group-has-[[data-rail-collapsed]]/rail:hidden");
+  });
+});
+
+describe("chats panel", () => {
+  const store = new Map<string, string>();
+  const g = globalThis as unknown as { localStorage?: unknown };
+  const saved = g.localStorage;
+  afterEach(() => { store.clear(); g.localStorage = saved; });
+  const fake = () => { g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) }; };
+  test("the height keeps 120 px for both the tree and the chats", () => {
+    expect(clampTreeHeight(10, 800)).toBe(PANE_MIN_PX);
+    expect(clampTreeHeight(790, 800)).toBe(800 - PANE_MIN_PX);
+    expect(clampTreeHeight(333.4, 800)).toBe(333);
+    expect(clampTreeHeight(NaN, 800)).toBe(PANE_MIN_PX);
+    expect(paneKeyHeight("ArrowDown", 300)).toBe(316);
+    expect(paneKeyHeight("ArrowUp", 300)).toBe(284);
+    expect(clampTreeHeight(paneKeyHeight("End", 300)!, 800)).toBe(680);
+    expect(paneKeyHeight("x", 300)).toBeNull();
+  });
+  test("open state and height persist; reset removes the height; default is open", () => {
+    fake();
+    expect(readChatsOpen()).toBe(true);
+    expect(readTreeHeight()).toBeNull();
+    saveChatsOpen(false);
+    saveTreeHeight(340);
+    expect(store.get(CHATS_OPEN_KEY)).toBe("closed");
+    expect(readChatsOpen()).toBe(false);
+    expect(readTreeHeight()).toBe(340);
+    saveTreeHeight(null);
+    expect(readTreeHeight()).toBeNull();
+    saveChatsOpen(true);
+    expect(readChatsOpen()).toBe(true);
+  });
+  test("the divider is a horizontal separator", () => {
+    const html = renderToStaticMarkup(createElement(ChatsDivider, { tree: { current: null }, panel: { open: true, toggle: () => {}, height: 300, setHeight: () => {} } }));
+    expect(html).toContain('role="separator"');
+    expect(html).toContain('aria-orientation="horizontal"');
+    expect(html).toContain('aria-valuenow="300"');
+    expect(html).toContain('aria-valuemin="120"');
+  });
+  test("⌥H folds the chats from the sidebar or body only, never from a text field", () => {
+    const e = { key: "h", code: "KeyH", metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, isComposing: false };
+    expect(sidebarKey(e, { editable: false, inSidebar: true })).toEqual({ kind: "chats" });
+    expect(sidebarKey(e, { editable: true, inSidebar: true })).toBeNull();
+    expect(sidebarKey(e, { editable: false, inSidebar: false })).toBeNull();
   });
 });

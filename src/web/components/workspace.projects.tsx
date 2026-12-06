@@ -9,6 +9,8 @@ import { SidebarMenus, type MenuState } from "@/components/workspace.projects.me
 import { RAIL_COLLAPSED_ATTR } from "@/components/workspace.rail.resize.tsx";
 import { ProjectsStrip } from "@/components/workspace.projects.strip.tsx";
 import { groupTreeId, ProjectsTree } from "@/components/workspace.projects.tree.tsx";
+import { ChatsDivider } from "@/components/workspace.chats.divider.tsx";
+import { CHATS_PANEL_ID, type ChatsPanel } from "@/lib/workspace.chats.panel.ts";
 import { useTeams } from "@/components/managers.persona.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useLiveWorkers, workingFor } from "@/lib/agents.live.ts";
@@ -37,6 +39,7 @@ interface Props {
   roots: WorkspaceRoot[]; root: WorkspaceRoot | undefined; chatId: string | undefined;
   /** Every live chat (all projects). */ managers: ManagerRow[]; titleOf: (m: ManagerRow) => string;
   /** Sessions running in the owner's own terminal (all projects), from the same poll. */ terminal?: OutsideSession[];
+  /** Folded state and tree height of the chats panel below the tree (absent: the fixed layout). */ chats?: ChatsPanel;
   onNavigate: () => void; onFolder?: (kind: FolderDialogKind) => void;
   /** Archive / Delete of an open chat from its sub-row menu; the rail owns both (confirm, trash, Undo). */
   onArchiveChat?: (chat: ChatLine) => void; onDeleteChat?: (chat: ChatLine) => void;
@@ -51,7 +54,7 @@ function LiveStatus({ onStatus }: { onStatus: (m: ManagerRecord) => void }) {
   return null;
 }
 
-export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, onNavigate, onFolder, onArchiveChat, onDeleteChat, children }: Props) {
+export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, chats, onNavigate, onFolder, onArchiveChat, onDeleteChat, children }: Props) {
   const editable = onFolder !== undefined; // absent in a read-only dashboard
   const { doc, loaded, error, apply, clearError } = useSidebarDoc();
   const [prefs, setPrefs] = useSidebarPrefs();
@@ -92,16 +95,18 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     if (was === undefined || was === "" || (!busy && was < seenAt)) apply(markSeen(chatId, seenAt > new Date().toISOString() ? seenAt : new Date().toISOString()));
   }, [loaded, editable, chatId, seenAt, busy]); // doc is read, not watched: a save must not re-trigger it
 
-  const latest = useRef({ model, collapsed: prefs.collapsed, chatId });
-  latest.current = { model, collapsed: prefs.collapsed, chatId };
+  const tree = useRef<HTMLElement>(null);
+  const latest = useRef({ model, collapsed: prefs.collapsed, chatId, chats });
+  latest.current = { model, collapsed: prefs.collapsed, chatId, chats };
   const collapsed = prefs.collapsed && wide;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = sidebarKey(e, placeOf(e.target as HTMLElement | null, document.body));
       if (!k || document.querySelector("dialog[open]")) return;
-      const { model: m, collapsed, chatId: cur } = latest.current;
+      const { model: m, collapsed, chatId: cur, chats: panel } = latest.current;
       e.preventDefault();
       if (k.kind === "find") { collapse(false); requestAnimationFrame(() => document.getElementById(FIND_ID)?.focus()); }
+      else if (k.kind === "chats") panel?.toggle();
       else if (k.kind === "collapse") collapse(!collapsed);
       else if (k.kind === "jump") { const p = m.flat[k.n - 1]; if (p) open(p.root.id); }
       else { const a = nextNeedsYou(m.attention, cur); if (a) open(a.root, a.chat); }
@@ -164,7 +169,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   return (
     <div {...{ [SIDEBAR_ATTR]: "" }} className="flex h-full min-h-0 w-full flex-col">
       {mounted && <LiveStatus onStatus={onStatus} />}
-      <section aria-label="Projects" className="flex max-h-[58%] min-h-0 flex-none flex-col border-b">
+      <section ref={tree} aria-label="Projects" style={chats?.open && wide && chats.height !== null ? { height: chats.height } : undefined}
+        className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[58%] flex-none"}`}>
         <ProjectsHeader attention={model.attention} now={now} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
           onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate} />
@@ -198,7 +204,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           )}
         </div>
       </section>
-      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      {chats?.open && wide && <ChatsDivider tree={tree} panel={chats} />}
+      <div id={CHATS_PANEL_ID} className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-none" : "flex-1"}`}>{children}</div>
       <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply} worktree={worktree} onRemoveWorktree={setRemoving}
         onArchiveChat={(c) => onArchiveChat?.(c)} onDeleteChat={(c) => onDeleteChat?.(c)} onHidden={(text, edit) => setUndo({ text, edit })}
         onRenameProject={setRenamingProject} onRemoveProject={setForgetting} onCopied={(text) => setUndo({ text })}

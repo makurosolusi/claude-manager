@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, BrushCleaning, House, Search, SquarePen } from "lucide-react";
+import { Archive, BrushCleaning, ChevronDown, ChevronRight, House, Search, SquarePen } from "lucide-react";
 import { ArchivedList } from "@/components/workspace.archived.tsx";
 import { CleanupDialog } from "@/components/workspace.cleanup.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -19,6 +19,7 @@ import { plural } from "@/lib/format.ts";
 import { rangeIds, toggleIds } from "@/lib/sessions.archive.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { groupRecents } from "@/lib/workspace.model.ts";
+import { CHATS_PANEL_ID, useChatsPanel } from "@/lib/workspace.chats.panel.ts";
 import { useTeams } from "@/components/managers.persona.ts";
 import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
 import { deleteBlock, KEPT_NOTE } from "@/lib/workspace.chats.clean.ts";
@@ -98,6 +99,7 @@ const blockOf = (i: Item): string | null => (i.kind === "live" ? deleteBlock({ s
 /** Left rail: the projects pane (groups, markers, drag and drop; collapses to a strip), then New chat, a chat filter, Recents grouped by day (rename, archive, delete to the trash with Undo, clear, multi-select, Clean up…), Archived, and the Claude sign-in status. */
 export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged, auth, onSignIn, onFolder }: Props) {
   const teams = useTeams();
+  const panel = useChatsPanel();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -143,10 +145,16 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
     body: DELETE_BODY });
   const blocked = chosen.filter((i) => blockOf(i) !== null);
   return (
-    <ProjectsPane roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder}
+    <ProjectsPane chats={panel} roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder}
       onArchiveChat={(c) => clean.archive([chatPick(c)])} onDeleteChat={(c) => setAsk({ op: "delete", title: "Delete this chat?", label: "Delete chat", picks: [chatPick(c)], body: DELETE_BODY })}>
     <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
       <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1">
+        <Tooltip side="bottom" content={<span className="flex items-center gap-2">{panel.open ? "Fold chats" : "Show chats"}<kbd className="font-sans text-muted-foreground">⌥H</kbd></span>}>
+          <button type="button" aria-label={panel.open ? "Fold chats" : "Show chats"} aria-expanded={panel.open} aria-controls={CHATS_PANEL_ID} aria-keyshortcuts="Alt+H" onClick={panel.toggle}
+            className={`inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}>
+            {panel.open ? <ChevronDown aria-hidden className="size-4" /> : <ChevronRight aria-hidden className="size-4" />}
+          </button>
+        </Tooltip>
         <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-medium text-fg-subtle" title={root?.path_display}>{root ? <>Chats in <span className="font-semibold text-foreground">{root.name}</span></> : "Chats"}</h2>
         <Tooltip side="bottom" content={<span className="flex items-center gap-2">New chat<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
           <a href={workspaceHref(root?.id)} onClick={onNavigate} aria-label="New chat" aria-keyshortcuts="Meta+Shift+O"
@@ -161,13 +169,13 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
           </button>
         </Tooltip>
       </div>
-      <div className="px-2">
+      {panel.open && <div className="px-2">
         <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
           <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
           <input type="search" aria-label="Search chats" placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
         </label>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1 pb-2" onKeyDown={(e) => { if (e.key === "Escape" && picked.size) clearPicks(); }}>
+      </div>}
+      {panel.open && <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1 pb-2" onKeyDown={(e) => { if (e.key === "Escape" && picked.size) clearPicks(); }}>
         <h2 className="sr-only">Recents</h2>
         {archived && <ArchivedList key={clean.version} root={root?.id} names={names} query={q} onRestored={() => onChanged?.()} onTrash={(id, title) => clean.del([{ id, live: false, sessionId: id, title }])} />}
         {!archived && !recents.loaded && <div role="status" aria-label="Loading chats" className="flex flex-col gap-1.5 pt-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}</div>}
@@ -205,7 +213,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
           block={blocked.length ? `${plural(blocked.length, "selected chat")} can't be deleted while ${blocked.length === 1 ? "it is" : "they are"} working or waiting for you. Deselect ${blocked.length === 1 ? "it" : "them"}.` : null} />}
         {clean.toast && <UndoToast text={clean.toast.text} onUndo={clean.toast.undo && clean.undo} onClose={clean.dismiss} />}
         {failure && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
-      </div>
+      </div>}
       <div className="flex flex-none flex-col gap-px border-t p-2">
         <button type="button" aria-pressed={archived} onClick={() => { setArchived((a) => !a); clearPicks(); }} className={cn(ROW, "text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground")}>
           <Archive aria-hidden className="size-4 flex-none" />{archived ? "Back to chats" : "Archived"}
