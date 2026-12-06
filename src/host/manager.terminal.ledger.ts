@@ -107,6 +107,9 @@ export abstract class TerminalLedger extends RegistryCore {
       rec.lastEventAt = this.now().toISOString();
     }
     for (const l of lines) {
+      // A worker started or ended: tell clients, which refetch the worker list on a `task` event (phase `updated`, so the
+      // change tracker, which acts on `started`/`notification`, stays out of it). Without this a page shows every bot Idle.
+      if ((l.ev === "subagent_start" || l.ev === "subagent_stop") && l.agent_id) this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "task", phase: "updated", taskId: l.agent_id, agentId: l.agent_id } satisfies UiEvent });
       if (l.ev === "prompt") t.working = true;
       else if (l.ev === "stop") stopped = (this.turnEnded(rec, t), true);
       else if (l.ev === "notify" && l.kind === "idle_prompt") t.working = false; // the TUI waits for input: no turn runs
