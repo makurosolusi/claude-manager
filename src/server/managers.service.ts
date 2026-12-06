@@ -19,7 +19,7 @@ import { HttpError } from "./filter.params.ts";
 import type { Warning } from "../host/health.ts";
 import type { HostCall, PingResult } from "../host/host.types.ts";
 import { hostDownResponse, stoppedFlag } from "./host.down.ts";
-import type { HealthItem, HealthLink } from "./managers.types.ts";
+import type { HealthItem, HealthLink, ManagerRow } from "./managers.types.ts";
 import { isPrivacy, maskTitle, privatePath } from "./privacy.state.ts";
 import type { ClaudeUpdateResult } from "../host/claude.update.ts";
 
@@ -106,6 +106,31 @@ export const resetAgentsCache = (runner: () => Promise<AgentEntry[]> = scanLive)
   agentsRunner = runner;
 };
 
+/** The live-process scan, through the shared cache (one scan per AGENTS_CACHE_MS). */
+function scanCached(now: number): Promise<AgentEntry[] | null> {
+  if (!agents || now - agents.at >= AGENTS_CACHE_MS) agents = { at: now, value: agentsOrNull() };
+  return agents.value;
+}
+
+/**
+ * Live state of host records whose session another process holds while the host runs no child for them (the owner
+ * resumed it in a terminal), by manager id. `pid` is the host's own child, never counted as "another process".
+ */
+export async function heldOutside(managers: readonly { id: string; sessionId?: string | null; pid: number | null }[], now = Date.now()): Promise<Map<string, NonNullable<ManagerRow["outside"]>>> {
+  const out = new Map<string, NonNullable<ManagerRow["outside"]>>();
+  const idle = managers.filter((m) => m.pid === null);
+  if (idle.length === 0) return out;
+  const bySession = new Map((await scanCached(now) ?? []).flatMap((a) => (a.sessionId ? [[a.sessionId, a] as const] : [])));
+  for (const m of idle) {
+    const sid = m.sessionId ?? m.id;
+    const a = bySession.get(sid);
+    if (!a) continue;
+    const status = a.status === "busy" || a.status === "waiting" || a.status === "idle" ? a.status : "unknown";
+    out.set(m.id, { status, lastTs: a.lastActivity ?? null, workers: workerCounts(sid, now).workers });
+  }
+  return out;
+}
+
 /** The live sessions, or null when the scan fails (no `ps`): the list then falls back to quiet-time rules. */
 async function agentsOrNull(): Promise<AgentEntry[] | null> {
   try {
@@ -165,8 +190,7 @@ async function managerAgents(): Promise<{ mains: string[]; divisionOf: Map<strin
 
 /** Sessions the host doesn't own (live in the db or running as a process), for "Other live sessions", with kind, division and worker counts. */
 export async function outsideNow(db: Database, now = Date.now()): Promise<(OutsideSession & { stalledWorkers: number; bots: string[] })[]> {
-  if (!agents || now - agents.at >= AGENTS_CACHE_MS) agents = { at: now, value: agentsOrNull() };
-  const list = await agents.value;
+  const list = await scanCached(now);
   const cutoff = new Date(now - LIVE_WINDOW_MIN * MINUTE_MS).toISOString();
   const live = liveSessions(db, cutoff, LIVE_LIMIT).map(({ max_context, ...s }) => {
     const window = contextWindow(s.model, max_context);

@@ -140,6 +140,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...d.grants?.handlers(),
     ...d.changes?.handlers(),
     list: () => ({ managers: reg.list() }),
+    busy: () => ({ chats: reg.busyChats() }),
     start: async (args) => {
       const a = args as Record<string, unknown>;
       const o = { cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true, model: optStr(a, "model"), ...(a.workspace === true ? { workspace: true } : {}) };

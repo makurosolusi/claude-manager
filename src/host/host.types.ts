@@ -115,6 +115,8 @@ type ById = { managerId: string };
 export interface HostVerbs extends ChangesVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
+  /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
+  busy: { args: Empty; result: { chats: { id: string; name: string | null; workers: string[] }[] } };
   /** Continues the project's pinned manager unless `separate`; `model` is stored on a new record only. 400 bad cwd or model, 409 cap. */
   /** `division` (not with `agent`) starts that division's manager; "default" is the plain manager. */
   start: { args: { cwd: string; prompt?: string; agent?: string; division?: string; separate?: boolean; model?: string; workspace?: boolean }; result: ManagerRecord };
@@ -247,7 +249,7 @@ export type HostVerb = keyof HostVerbs;
 export type HostArgs<V extends HostVerb> = HostVerbs[V]["args"];
 export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
-  "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
+  "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "workers.list", "workers.control", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
@@ -255,7 +257,7 @@ export const HOST_VERBS = [
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
-  "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
+  "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
   "workers.list", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff",
 ]);
 

@@ -73,6 +73,8 @@ export interface WorkerRegistryOptions {
 /** One per manager. Feed it every chat event of that manager with `onEvent`. */
 export class WorkerRegistry {
   private readonly recs = new Map<string, Rec>(); // by Agent tool_use id, oldest first
+  /** Background tasks that are not Agent calls (a background shell): last event time by task id, until they end. */
+  private readonly shells = new Map<string, number>();
   private readonly stopCalls = new Map<string, Rec>(); // the manager's TaskStop calls on `stopping` workers, by tool_use id
   private readonly timeouts: StopTimeouts; // the pending `stopping` timeout of each worker, by tool_use id
   private readonly o: Required<WorkerRegistryOptions>;
@@ -112,7 +114,12 @@ export class WorkerRegistry {
       if (FINAL.has(r.status) && (ev.isError || !r.background)) r.result = workerResult(ev.preview) ?? r.result;
     } else if (ev.type === "task") {
       const r = (ev.toolUseId && this.recs.get(ev.toolUseId)) || this.lookup(ev.taskId) || (ev.agentId ? this.lookup(ev.agentId) : null);
-      if (!r) return; // a task that is not an Agent call (a background shell)
+      if (!r) {
+        // A task that is not an Agent call (a background shell): not a worker, but the chat isn't idle while it runs.
+        if (ev.status) this.shells.delete(ev.taskId);
+        else this.shells.set(ev.taskId, this.o.now());
+        return;
+      }
       r.taskId ??= ev.taskId;
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
       if (ev.runId && ev.runId !== r.runId) {
@@ -202,7 +209,8 @@ export class WorkerRegistry {
       const b = r.agentId ? beats.get(r.agentId) : undefined;
       return !!b && ["working", "waiting-shell"].includes(workerHealth(b, now).state);
     };
-    return [...this.recs.values()].some((r) => LIVE.has(r.status) && (now - r.activeAt < maxMs || beating(r)));
+    // A running background shell counts too, bounded by the same window (its end event may be missed).
+    return [...this.shells.values()].some((at) => now - at < maxMs) || [...this.recs.values()].some((r) => LIVE.has(r.status) && (now - r.activeAt < maxMs || beating(r)));
   }
 
   /** Every known id of each unsafe worker, so the hook guard matches whichever one TaskStop names. */

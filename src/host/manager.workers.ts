@@ -12,6 +12,13 @@ export abstract class RegistryWorkers extends RegistryDelivery {
   /** Sends one user turn (`ManagerRegistry.send`). */
   abstract send(id: string, text: string, uuid: string): Promise<void>;
 
+  /** Chats a host restart would cut now: a live child that is not quiet (`quietChild`), with its running workers' names. */
+  busyChats(): { id: string; name: string | null; workers: string[] }[] {
+    return this.state.managers.flatMap((m) => ((this.live.has(m.id) || this.terms.has(m.id)) && !this.quietChild(m.id)
+      ? [{ id: m.id, name: m.name ?? null, workers: this.workerList(m.id).filter((w) => w.status === "running" || w.status === "stopping").map((w) => w.name || w.type) }]
+      : []));
+  }
+
   /** Workers of the live child, or of the last one; 404 unknown manager. */
   workerList(id: string): WorkerView[] {
     const beats = readBeats(id);

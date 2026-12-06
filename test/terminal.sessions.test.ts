@@ -142,13 +142,13 @@ describe("GET /api/managers/:id/terminal", () => {
     expect(JSON.stringify(workers)).not.toContain("Brief"); // the brief only matches, it is never sent
   });
 
-  test("an agent is refused; a host-owned session is a Workspace chat (404); a bad id is 400", async () => {
+  test("an agent is refused; a host-owned session is readable (the owner may have resumed it in a terminal); a bad id is 400", async () => {
     fixture();
     const refused = await get(`/api/managers/${SID}/terminal`, true);
     expect(refused.status).toBe(403);
     expect((await get(`/api/managers/${SID}/terminal/workers/w1/log`, true)).status).toBe(403);
     writeOwned({ [SID]: process.pid });
-    expect((await get(`/api/managers/${SID}/terminal`)).status).toBe(404);
+    expect((await get(`/api/managers/${SID}/terminal`)).status).toBe(200);
     expect((await get("/api/managers/not-a-uuid/terminal")).status).toBe(400);
   });
 

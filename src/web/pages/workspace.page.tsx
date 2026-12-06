@@ -104,8 +104,9 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   }, [root?.id]);
 
   const live = chat ? recents.live.find((m) => m.id === chat) : undefined;
-  const termId = terminalSessionOf(chat);
-  const term = termId ? recents.terminal?.find((o) => o.sessionId === termId) : undefined;
+  // A chat whose session the owner resumed in a terminal shows that terminal's live view until the host runs it again.
+  const termId = terminalSessionOf(chat) ?? (live?.outside ? live.sessionId ?? live.id : null);
+  const term = termId ? live?.outside ?? recents.terminal?.find((o) => o.sessionId === termId) : undefined;
   const writable = !!live && !readOnly;
   // Header rename/delete: a failure shows above the chat, as the rail shows its own.
   const [headerFailure, setHeaderFailure] = useState<string | null>(null);
@@ -146,7 +147,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     <WorkspaceFrame
       open={open}
       setOpen={setOpen}
-      title={live ? chatTitle(live, recents.titles) : termId ? term?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat"}
+      title={live ? chatTitle(live, recents.titles) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat"}
       project={root?.name}
       onRename={writable ? renameChat : undefined}
       onDelete={writable ? deleteChat : undefined}

@@ -34,7 +34,7 @@ const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** What the poll knows changes the view: a new line, a worker starting or ending, the status. */
 export const terminalRev = (s: Pick<OutsideSession, "lastTs" | "workers" | "status"> | undefined): string => (s ? `${s.lastTs ?? ""}:${s.workers}:${s.status}` : "");
 
-export function TerminalChat({ sessionId, session }: { sessionId: string; session: OutsideSession | undefined }) {
+export function TerminalChat({ sessionId, session }: { sessionId: string; session: Pick<OutsideSession, "lastTs" | "workers" | "status"> | undefined }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [earlier, setEarlier] = useState<Earlier>({ items: [], before: undefined, loading: false, error: null });
   const [openWorker, setOpenWorker] = useState<string | null>(null);

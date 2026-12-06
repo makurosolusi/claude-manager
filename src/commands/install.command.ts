@@ -6,6 +6,7 @@ import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig, saveConfig } from "../config/config.store.ts";
 import { withDefaultSnapshot } from "../divisions/divisions.service.ts";
 import { restartHost } from "../host/host.restart.ts";
+import { busyChats, busyText } from "../host/host.busy.ts";
 import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.service.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { wrapHook } from "../install/hook.command.form.ts";
@@ -32,7 +33,7 @@ See what happens: claude-manager open`;
  * hooks on the downloaded file; the manifest holds the old hook groups, so they are replaced, not duplicated. Only
  * install and update call this: builds never go live. Must run in the binary being promoted (see update.command.ts).
  */
-export async function goLive(src: string, opts: { link?: boolean } = {}): Promise<LiveInfo & { protection: string; statusLine: string | null; hostPid: number | null; serviceRestarted: boolean; linkLines: string[] }> {
+export async function goLive(src: string, opts: { link?: boolean; force?: boolean } = {}): Promise<LiveInfo & { protection: string; statusLine: string | null; hostPid: number | null; hostDeferred: string | null; serviceRestarted: boolean; linkLines: string[] }> {
   const info = await promoteBinary(src);
   await withConfigLock(async () => {
     try {
@@ -44,9 +45,12 @@ export async function goLive(src: string, opts: { link?: boolean } = {}): Promis
   });
   const protection = await ensurePolicy();
   const statusLine = await autoStatusLine(src);
-  const hostPid = await restartHost();
+  // The host restart kills every chat child and its workers: deferred while any chat is busy, unless forced.
+  const busy = opts.force ? [] : await busyChats();
+  const hostDeferred = busy.length ? `host restart deferred: ${busyText(busy)}; run claude-manager host restart when they finish, or --force` : null;
+  const hostPid = hostDeferred ? null : await restartHost();
   const serviceRestarted = await restartServiceIfInstalled();
-  return { ...info, protection, statusLine, hostPid, serviceRestarted, linkLines: opts.link === false ? [] : await linkLive() };
+  return { ...info, protection, statusLine, hostPid, hostDeferred, serviceRestarted, linkLines: opts.link === false ? [] : await linkLive() };
 }
 
 export interface InstallClaudeOptions {
@@ -81,7 +85,7 @@ export async function installClaudeSetup(opts: InstallClaudeOptions = {}) {
   const ops = opts.dryRun ? await write() : await withConfigLock(write);
   if (opts.dryRun) return { ops, live: null, protection: null, statusLine: null, target };
   // After the lock is released: goLive and applyPolicy take the config lock themselves. Source runs keep the dev hook path.
-  const live = binary ? await goLive(binary, { link: opts.link !== false }) : null;
+  const live = binary ? await goLive(binary, { link: opts.link !== false, force: opts.force }) : null;
   const protection = live ? live.protection : canApplyHook() ? await ensurePolicy() : null;
   const statusLine = live ? live.statusLine : canApplyHook() ? await autoStatusLine() : null;
   return { ops, live, protection, statusLine, target };
@@ -106,7 +110,8 @@ Options:
   --no-link               Do not put the binary on PATH (skips the link in
                           $CLAUDE_MANAGER_INSTALL_DIR, default ~/.local/bin)
   --force                 Back up and overwrite files and settings keys not managed by
-                          claude-manager, or edited since it wrote them
+                          claude-manager, or edited since it wrote them; also restart
+                          the host while chats are busy (else that restart is deferred)
   --dry-run               Show what would change without writing`,
   async run(args) {
     const { values } = parseArgs({
@@ -132,6 +137,7 @@ Options:
       `Installed claude-manager ${pkg.version} (${target.scope} scope).`,
       ...(kept.length ? [`Kept ${kept.length} of your own file(s) as they are: ${kept.map((o) => o.path).join(", ")}`] : []),
       ...(live?.linkLines.length ? [live.linkLines.join(" ")] : []),
+      ...(live?.hostDeferred ? [live.hostDeferred] : []),
       ...(protection || statusLine ? [[statusLine, protection].filter(Boolean).join(" ")] : []),
       INSTALL_NEXT_STEPS,
     ].join("\n"));

@@ -1,4 +1,3 @@
-import { readOwned } from "../host/host.owned.ts";
 import { readSubagent } from "../managers/subagent.read.ts";
 import { linkWorkers, terminalWorkerLog, terminalWorkers } from "../managers/terminal.workers.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
@@ -20,12 +19,8 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 /** 403 for a request an agent sent (`claude-manager app`, MCP), else undefined; HTTP requests are the owner's page. */
 export const refuseAgent = (req: Request | undefined): Response | undefined => (req && callerOfRequest(req)?.agent ? fail(HTTP.forbidden, AGENT_REFUSED) : undefined);
 
-/** 400/404 for an id that is not a terminal session: invalid, or a chat the host owns (the Workspace chat view shows it). */
-function badSession(id: string): Response | undefined {
-  if (!isSafeSessionId(id)) return fail(HTTP.badRequest, "invalid session id");
-  if (Object.hasOwn(readOwned(), id)) return fail(HTTP.notFound, `session ${id} is a Workspace chat, not a terminal session`);
-  return undefined;
-}
+/** 400 for an invalid id. A host chat's session is allowed: the owner may have resumed it in a terminal. */
+const badSession = (id: string): Response | undefined => (isSafeSessionId(id) ? undefined : fail(HTTP.badRequest, "invalid session id"));
 
 function view(id: string, url: URL): Response {
   const path = findTranscript(id);
