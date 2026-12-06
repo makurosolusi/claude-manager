@@ -47,13 +47,15 @@ interface Props {
   /** The last turn in one line ("3 bots · 4m 12s · $0.38"), shown once nothing runs, with how it ended. */
   summary?: string;
   outcome?: Outcome | null;
+  /** Opens a working bot's live panel; without it a chip jumps to the bot's card. */
+  onOpenWorker?: (taskId: string) => void;
 }
 
 /**
  * Above the composer: while the team works, the manager's state and each working bot (face, step, time; a click jumps to its
  * card); after, the turn in one line and how it ended. On phones the bots fold into their faces. The page's one announcer speaks for it.
  */
-export function ActivityStrip({ speaker, live, mood, label, bots, summary, outcome }: Props) {
+export function ActivityStrip({ speaker, live, mood, label, bots, summary, outcome, onOpenWorker }: Props) {
   if (!live && (!summary || !outcome)) return null;
   const end = ENDED[outcome ?? "done"];
   return (
@@ -66,7 +68,9 @@ export function ActivityStrip({ speaker, live, mood, label, bots, summary, outco
             <ul aria-label="Bots working" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto max-sm:-space-x-1.5 max-sm:gap-0">
               {bots.map((b) => (
                 <li key={b.taskId} className="shrink-0">
-                  {b.toolUseId ? (
+                  {onOpenWorker ? (
+                    <button type="button" onClick={() => onOpenWorker(b.taskId)} aria-label={`${who(b)}. Open its live view`} title={tip(b)} className={`${CHIP} hover:bg-accent ${FOCUS}`}><BotChip bot={b} /></button>
+                  ) : b.toolUseId ? (
                     <button type="button" onClick={() => jumpToDelegation(b.toolUseId!)} aria-label={`${who(b)}. Show its card`} title={tip(b)} className={`${CHIP} hover:bg-accent ${FOCUS}`}><BotChip bot={b} /></button>
                   ) : (
                     // No card to jump to: plain text, not a dead button.
