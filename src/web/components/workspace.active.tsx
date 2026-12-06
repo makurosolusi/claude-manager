@@ -20,6 +20,7 @@ import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ConnectingSkeleton, CrashedStrip, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip, Strip, UsageStrip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { usePrivacy } from "@/lib/privacy.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { whyOf } from "@/lib/managers.client.ts";
 import { useSessionSmart } from "@/lib/smart.client.ts";
@@ -33,8 +34,8 @@ import { useWorkspaceSend } from "@/lib/workspace.send.ts";
 import { mentionCandidates } from "@/lib/workspace.mention.ts";
 import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
 import { speakerOf } from "@/lib/workspace.persona.ts";
-import { botsOf, teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
-import { activityOf, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
+import { botsOf, earlierCalls, taskText, teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
+import { activityOf, withAnchors, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
 import { SEND_TO_TEAM } from "@/lib/workspace.hero.ts";
 
 const CRASH_REASONS = ["crash", "crash-loop", "crash-unsafe", "startup-failed"];
@@ -67,6 +68,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const smart = useSessionSmart(id);
   const out = useWorkspaceSend(id);
   const meta = useChatMeta(id);
+  const hidePaths = usePrivacy();
   const attach = useAttachments(root?.id);
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
@@ -116,7 +118,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const lastReply = repliesOf(chat.messages).at(-1);
   const lastCalls = lastReply ? callsOf(lastReply, chat) : [];
   const turnWorkers = workersOf(lastCalls, s.view.workerViews);
-  const activity = activityOf(working, s.view.workerViews, turnWorkers, pool);
+  const activity = activityOf(working, s.view.workerViews, turnWorkers, pool, s.view.workers);
   const live = working || workingNow(s.view.workerViews).length > 0;
   const totals = lastReply ? totalsOf(s.view.footers, lastReply.ids) : {};
   const outcome = outcomeOf(totals, stopped, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error));
@@ -124,7 +126,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const ask = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true }));
   const crew: Crew = {
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: meta.model ?? m.model ?? undefined, mood: live ? activity.mood : outcome ?? undefined,
-    entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined,
+    entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
   };
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
     setModeError(null);
@@ -140,7 +142,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     <div className="flex min-h-0 flex-1 flex-col">
       <LiveAnnouncer name={speaker.nickname} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
       <HeaderSlot>
-        {team && <TeamBadge team={team} speaker={speaker} bots={botsOf(team, pool, s.view.workerViews, teamData.spend)} managerId={id} workers={s.view.workerViews} readOnly={readOnly} onWorkers={s.setWorkers} />}
+        {team && <TeamBadge team={team} speaker={speaker} bots={botsOf(team, pool, s.view.workerViews, teamData.spend)} managerId={id} workers={s.view.workerViews} readOnly={readOnly} onWorkers={s.setWorkers} hidePaths={hidePaths} />}
         <ContextMeter usedPct={chat.contextPct} costUsd={chat.costUsd} />
       </HeaderSlot>
       {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}
@@ -161,7 +163,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
-          {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={activity.bots} summary={summary} outcome={outcome} />}
+          {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => { setStopped(false); out.send(t, images); }}

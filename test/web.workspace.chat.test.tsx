@@ -119,7 +119,8 @@ describe("activity strip state from events", () => {
     const a = activityOf(true, [worker({})], [], pool);
     const live = renderToStaticMarkup(<ActivityStrip speaker={max} live mood={a.mood} label={a.label} bots={a.bots} />);
     expect(live).toContain("Waiting on 1 bot");
-    expect(live).toContain('aria-label="Cody, Editing files. Show its card"');
+    expect(live).toContain('aria-label="Cody, Build the form, Editing files. Show its card"');
+    expect(live).toContain(">Build the form</span>"); // the task, not only the tool step
     expect(live).not.toContain("aria-live"); // the page's LiveAnnouncer is the one voice
     const done = renderToStaticMarkup(<ActivityStrip speaker={max} live={false} mood="done" label="Done" bots={[]} summary="3 bots · 4m 12s · $0.38" outcome="done" />);
     expect(done).toContain("3 bots · 4m 12s · $0.38");

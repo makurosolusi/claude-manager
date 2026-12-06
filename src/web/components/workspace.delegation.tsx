@@ -13,7 +13,7 @@ import { fmtUsd, plural } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { mentionToken } from "@/lib/workspace.mention.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
-import { botStateOf, delegationOf, type BotState } from "@/lib/workspace.team.ts";
+import { botStateOf, delegationOf, taskText, type BotState } from "@/lib/workspace.team.ts";
 import { changesOfWorker, fmtSpan, stepWords } from "@/lib/workspace.turn.ts";
 
 const SUMMARY = "group flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring [&::-webkit-details-marker]:hidden";
@@ -31,6 +31,8 @@ export interface CardContext {
   spend?: Record<string, { usd: number }>;
   onOpenFile?: (path: string) => void;
   onOpenChanges?: (entryId: string) => void;
+  /** Privacy mode (undefined until known): task lines show paths by their last part only. */
+  hidePaths?: boolean;
 }
 
 /** A small "✓ Handed back" moment once a bot finishes (one ping, none under reduced motion). */
@@ -50,14 +52,18 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
   const took = worker?.endedAt ? Date.parse(worker.endedAt) - Date.parse(worker.startedAt) : null;
   const entry = worker && ctx.entries ? changesOfWorker(worker, ctx.entries) : undefined;
   const spend = ctx.spend?.[d.bot]?.usd;
+  const task = taskText(d.task, ctx.hidePaths);
+  // The live step: the worker's own events first (the page sees each one), else the host's list as of its last refetch.
+  const now = state === "working" ? stepWords(steps?.lastTool ?? worker?.lastTool) : null;
   return (
     <details id={delegationAnchor(call.id)} className="min-w-0 scroll-mt-24 rounded-xl border bg-card shadow-xs motion-safe:transition-colors">
       <summary className={SUMMARY}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
         <Face role={d.bot} size={26} working={state === "working"} />
         <span className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="truncate"><span className="sr-only">Delegated to </span><span className="font-medium">{nick}</span>{nick !== d.bot && <span className="text-muted-foreground"> · {d.bot}</span>}</span>
-          {d.task && <span className="truncate text-xs text-muted-foreground">{d.task}</span>}
+          <span className="truncate"><span className="sr-only">Delegated to </span><span className="font-medium">{nick}</span>{nick !== d.bot && <span className="text-muted-foreground"> · {d.bot}</span>}{d.worker && <span className="text-muted-foreground"> · {d.worker}</span>}</span>
+          {task && <span className="truncate text-xs text-muted-foreground">{task}</span>}
+          {now && <span className="truncate text-xs text-tone-info-fg">{now}…</span>}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
           {entry && entry.files.length > 0 && <span className="max-sm:hidden">{plural(entry.files.length, "file")}</span>}
@@ -67,7 +73,7 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
       </summary>
       <div className="flex flex-col gap-3 border-t px-3 py-2.5 text-xs text-muted-foreground">
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-          {worker && state === "working" && <><dt>Now</dt><dd className="text-foreground">{stepWords(worker.lastTool)}</dd></>}
+          {now && <><dt>Now</dt><dd className="text-foreground">{now}</dd></>}
           {worker?.lastTool && state !== "working" && <><dt>Last step</dt><dd>{stepWords(worker.lastTool)}</dd></>}
           {steps && <><dt>Steps</dt><dd className="tabular-nums">{steps.count}</dd></>}
           {took !== null && took >= 0 && <><dt>Took</dt><dd className="tabular-nums">{fmtSpan(took)}</dd></>}

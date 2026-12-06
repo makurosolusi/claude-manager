@@ -1,7 +1,7 @@
 import { awayDecision, BY_TERMINAL, toCliResult, type Approval } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import type { ManagerRecord, PermissionDecision } from "./host.types.ts";
-import { RegistryCore, SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
+import { RegistryCore, SHUTTING_DOWN_MESSAGE, workerBusyMaxMs } from "./manager.lifecycle.ts";
 import { kindOf } from "./manager.permission.ts";
 import { adoptTranscript } from "./manager.spawn.ts";
 import type { RelayRequest, TermLive } from "./manager.types.ts";
@@ -22,7 +22,6 @@ export const TERMINAL_WAITING_TEXT = "Waiting in terminal";
 export const ANSWERED_IN_TERMINAL = "answered in the terminal";
 /** `by` of a relay approval the host shutdown cut off (audited as a deny by it, not as a terminal answer). */
 export const BY_SHUTDOWN = "host-shutdown";
-const runningWorker = (t: TermLive) => t.workers.cached().some((w) => w.status === "running" || w.status === "stopping");
 
 /** The registry layer that reads terminal children's ledgers and files their approvals. */
 export abstract class TerminalLedger extends RegistryCore {
@@ -107,12 +106,16 @@ export abstract class TerminalLedger extends RegistryCore {
       rec.lastEventAt = this.now().toISOString();
     }
     for (const l of lines) {
+      // A worker started or ended: tell clients, which refetch the worker list on a `task` event (phase `updated`, so the
+      // change tracker, which acts on `started`/`notification`, stays out of it). Without this a page shows every bot Idle.
+      if ((l.ev === "subagent_start" || l.ev === "subagent_stop") && l.agent_id) this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "task", phase: "updated", taskId: l.agent_id, agentId: l.agent_id } satisfies UiEvent });
       if (l.ev === "prompt") t.working = true;
       else if (l.ev === "stop") stopped = (this.turnEnded(rec, t), true);
       else if (l.ev === "notify" && l.kind === "idle_prompt") t.working = false; // the TUI waits for input: no turn runs
       else if (l.ev === "notify" && l.kind === "permission_prompt" && !this.answeredSince(rec.id, ledgerTime(l))) this.addWaiting(rec);
     }
-    if (t.working && now - t.activeAt >= TERMINAL_QUIET_IDLE_MS && !runningWorker(t)) t.working = false;
+    // `busy`, not "any running record": a worker whose stop was missed stops counting after the busy window.
+    if (t.working && now - t.activeAt >= TERMINAL_QUIET_IDLE_MS && !t.workers.busy(now, workerBusyMaxMs(this.d.settings))) t.working = false;
     this.termRefresh(rec);
     if (stopped && t.held) this.flushHeld(rec.id);
   }

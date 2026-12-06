@@ -20,6 +20,8 @@ export interface WorkerGroup {
   parentToolUseId: string;
   count: number;
   kinds: Record<string, number>;
+  /** The tool the worker called last, live from its events (the host's list only refreshes on start and end). */
+  lastTool?: string;
 }
 
 export interface ChatView {
@@ -41,15 +43,21 @@ export const withWorkerViews = (v: ChatView, src: object): ChatView => {
 /** Replaces the worker list (an action result or a live refetch). */
 export const setWorkerViews = (v: ChatView, list: WorkerView[]): ChatView => ({ ...v, workerViews: list });
 
-/** True for an event after which the host's worker list may have changed: a task event, a turn end (the fallback path has no task events) or an Agent/Task call returning. */
+const AGENT_TOOLS = ["Agent", "Task"];
+/**
+ * True for an event after which the host's worker list may have changed: a task event (a terminal chat's ledger sends one per
+ * worker start and stop), a turn end, an Agent/Task call starting (a foreground worker has no task event) or returning.
+ */
 export const touchesWorkers = (ev: WireEvent, tools: Record<string, { name: string }>): boolean =>
-  ev.type === "task" || ev.type === "turn_end" || (ev.type === "tool_result" && ["Agent", "Task"].includes(tools[ev.toolUseId]?.name ?? ""));
+  ev.type === "task" || ev.type === "turn_end" || (ev.type === "message" && ev.toolUses.some((t) => AGENT_TOOLS.includes(t.name)))
+  || (ev.type === "tool_result" && AGENT_TOOLS.includes(tools[ev.toolUseId]?.name ?? ""));
 
 export const isWire = (v: unknown): v is WireEvent => typeof v === "object" && v !== null && typeof (v as { type?: unknown }).type === "string";
 
 function addWorker(groups: WorkerGroup[], ev: Extract<WireEvent, { type: "worker" }>): WorkerGroup[] {
   const cur = groups.find((g) => g.parentToolUseId === ev.parentToolUseId) ?? { parentToolUseId: ev.parentToolUseId, count: 0, kinds: {} };
-  const next = { ...cur, count: cur.count + 1, kinds: { ...cur.kinds, [ev.kind]: (cur.kinds[ev.kind] ?? 0) + 1 } };
+  const lastTool = ev.toolUses?.at(-1)?.name ?? cur.lastTool;
+  const next = { ...cur, count: cur.count + 1, kinds: { ...cur.kinds, [ev.kind]: (cur.kinds[ev.kind] ?? 0) + 1 }, ...(lastTool ? { lastTool } : {}) };
   return [...groups.filter((g) => g !== cur), next];
 }
 

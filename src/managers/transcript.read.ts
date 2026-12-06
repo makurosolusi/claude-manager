@@ -24,6 +24,14 @@ export interface UiMessage {
   text: string;
   /** Names of the tools the assistant called in this entry. */
   tools: string[];
+  /** Its Agent/Task calls (hand-offs to a worker), so a reloaded chat still shows who got which task; absent when none. */
+  agents?: TranscriptAgentCall[];
+}
+
+/** One hand-off as the transcript recorded it: the call id, and the input fields a worker card shows. */
+export interface TranscriptAgentCall {
+  id: string;
+  input: { subagent_type?: string; description?: string; name?: string };
 }
 
 export interface TranscriptPage {
@@ -98,8 +106,18 @@ export function toMessage(e: Json, offset: number, showUserText: boolean): UiMes
   if (e.type !== "assistant" || e.message?.model === "<synthetic>") return null;
   const blocks: Json[] = Array.isArray(e.message?.content) ? e.message.content : [];
   const text = blocks.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n");
-  const tools = blocks.filter((b) => b?.type === "tool_use" && str(b.name)).map((b) => b.name as string);
-  return text || tools.length ? { id, role: "assistant", ts, text: cut(text), tools } : null;
+  const uses = blocks.filter((b) => b?.type === "tool_use" && str(b.name));
+  const tools = uses.map((b) => b.name as string);
+  const agents = uses.filter((b) => (b.name === "Agent" || b.name === "Task") && str(b.id)).map((b) => ({ id: b.id as string, input: agentInput(b.input) }));
+  return text || tools.length ? { id, role: "assistant", ts, text: cut(text), tools, ...(agents.length ? { agents } : {}) } : null;
+}
+
+/** The card fields of an Agent/Task input (never the prompt, which can be long and private), each cut like message text. */
+function agentInput(input: unknown): TranscriptAgentCall["input"] {
+  const i = (input && typeof input === "object" ? input : {}) as Json;
+  const out: TranscriptAgentCall["input"] = {};
+  for (const k of ["subagent_type", "description", "name"] as const) if (typeof i[k] === "string" && i[k]) out[k] = cut(i[k]);
+  return out;
 }
 
 function readAt(fd: number, start: number, length: number): Buffer {
