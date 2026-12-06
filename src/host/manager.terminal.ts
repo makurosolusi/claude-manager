@@ -113,8 +113,7 @@ export abstract class TerminalChildren extends TerminalLedger {
     const window = this.d.settings.hostIdleSuspendMin * 60_000;
     if (!t || this.holderActive(t, now) || t.working || this.pendingFor(id).length) return false;
     if (now - t.activeAt < window) return false;
-    const busyMs = workerBusyMaxMs(this.d.settings);
-    return !t.workers.cached().some((w) => (w.status === "running" || w.status === "stopping") && now - Date.parse(w.startedAt) < busyMs);
+    return !t.workers.busy(now, workerBusyMaxMs(this.d.settings));
   }
 
   /** Raw input, held until the first frame. False when the hold queue would overflow or the PTY closed. */

@@ -1,6 +1,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { findTranscript } from "../managers/transcript.read.ts";
+import { readBeats, workerHealth } from "../policy/heartbeat.ts";
 import { termLedgerPath } from "./term.paths.ts";
 import { WORKER_PROMPT_MAX_BYTES, capBytes } from "./workers.carry.ts";
 import { STOP_NOT_CONFIRMED, StopTimeouts } from "./workers.control.ts";
@@ -144,6 +145,20 @@ export class TerminalWorkers {
   /** The workers as of the last read, without reading the ledger. */
   cached(): WorkerView[] {
     return [...this.recs.values()].map((r) => this.view(r));
+  }
+
+  /**
+   * A worker still runs as of the last read and either started within `maxMs` or its beat says it works (a long run
+   * stays busy while its hooks beat; a record whose stop was missed stops counting after `maxMs`). Same rule as chat mode.
+   */
+  busy(now: number, maxMs: number): boolean {
+    const live = [...this.recs.values()].filter((r) => LIVE.has(r.status));
+    if (live.length === 0) return false;
+    const beats = readBeats(this.o.managerId);
+    return live.some((r) => {
+      const b = beats.get(r.agentId);
+      return now - Date.parse(r.startedAt) < maxMs || (!!b && ["working", "waiting-shell"].includes(workerHealth(b, now).state));
+    });
   }
 
   find(id: string): WorkerView | null {
