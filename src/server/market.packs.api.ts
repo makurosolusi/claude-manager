@@ -75,6 +75,7 @@ const planView = (p: PackHirePlan): PackHirePlanView => ({
   market: head(p.market),
   pack: { id: p.id, version: p.version, ...p.pack.division },
   divisionId: p.divisionId,
+  warnings: p.warnings,
   members: p.members.map((m) => ({
     id: m.id, pinned: m.pinned, version: m.version, action: m.action, name: m.name, note: m.note, tier: m.mapped.tier, description: m.mapped.description,
     tools: m.mapped.tools ? m.mapped.tools.map(toolRisk) : null, dropped: m.mapped.dropped, droppedTools: m.mapped.droppedTools,
@@ -90,7 +91,7 @@ export async function hireDivision({ body, ifMatch, caller, deps }: WriteCtx): P
   if (dry) return Response.json({ preview: planView(plan) });
   const { build, done } = packHireBuild(plan);
   const { applied, etag } = await applyConfig(build, { expectedEtag: ifMatch!, caller });
-  const result: PackHireResult = { divisionId: done.divisionId, hired: done.hired, reused: done.reused, warning: done.warning ?? null, applied, etag };
+  const result: PackHireResult = { divisionId: done.divisionId, hired: done.hired, reused: done.reused, warning: done.warning ?? null, warnings: done.warnings, applied, etag };
   return Response.json(result, { status: CREATED });
 }
 

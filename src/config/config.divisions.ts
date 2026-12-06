@@ -41,15 +41,18 @@ export interface DivisionPack {
   version: string;
   hiredAt: string;
   hired: string[];
+  /** Roster members the hire could not match (a bundled agent missing here); shown on the division page until the owner deals with it. */
+  warnings?: string[];
 }
 
 /** A well-formed pack, else undefined (a malformed one is dropped, not an error: it is metadata only). */
 function parsePack(raw: unknown): DivisionPack | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
-  const { ref, version, hiredAt, hired } = raw as Record<string, unknown>;
+  const { ref, version, hiredAt, hired, warnings: rawWarnings } = raw as Record<string, unknown>;
   const str = (v: unknown): v is string => typeof v === "string" && v !== "";
   if (!str(ref) || !str(version) || !str(hiredAt) || !Array.isArray(hired) || !hired.every(str)) return undefined;
-  return { ref, version, hiredAt, hired: [...hired] };
+  const warnings = Array.isArray(rawWarnings) ? rawWarnings.filter(str) : [];
+  return { ref, version, hiredAt, hired: [...hired], ...(warnings.length ? { warnings } : {}) };
 }
 
 export interface DivisionsConfig {

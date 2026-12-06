@@ -46,6 +46,7 @@ export function PlanBody({ plan, divisionId, onDivisionId, disabled }: Props) {
         <Input ref={field} id={id} value={divisionId} disabled={disabled} autoComplete="off" spellCheck={false} onChange={(e) => onDivisionId(e.target.value)} />
         <p className="text-xs text-muted-foreground">The name of this division in your team. Change it if one with this id exists.</p>
       </div>
+      {plan.warnings.map((w) => <p key={w} role="alert" className="text-sm text-tone-warning-fg">{w}</p>)}
       <ul aria-label="Agents in this plan" tabIndex={0} className="flex max-h-72 flex-col divide-y overflow-y-auto rounded-lg border">{plan.members.map((m) => <PlanMember key={m.id} m={m} />)}</ul>
       <details className="rounded-lg border p-3">
         <summary className="min-h-6 cursor-pointer font-medium">Division rules</summary>

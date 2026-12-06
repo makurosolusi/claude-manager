@@ -6,6 +6,8 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 
 // The dry run as the owner reviews it: the market's lint, the scrub, the exact agent.md and its diff against the last publish.
 
+const ROSTER_LABEL = { packaged: "Packaged", bundled: "Included with claude-manager", "claude-code": "Built into Claude Code" } as const;
+
 function Scrub({ findings }: { findings: ScrubFinding[] }) {
   if (!findings.length) return <p className="text-sm text-muted-foreground">Scrub: nothing personal or secret found.</p>;
   return (
@@ -52,12 +54,15 @@ export function AgentReview({ p, previous }: { p: AgentPreview; previous: string
   );
 }
 
-/** A division's dry run: the pack, the members that go up, what is not included, and each member's own review. */
+/** A division's dry run: the pack, the whole team with where each member comes from, and each member's own review. */
 export function PackReview({ p }: { p: PackPreview }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm"><span className="font-semibold">{p.id ?? p.slug}</span> v{p.version}: {p.members.length} agent{p.members.length === 1 ? "" : "s"} go up one by one, then the pack.</p>
-      {p.notIncluded.length > 0 && <p className="text-sm text-muted-foreground">Not included: {p.notIncluded.map((n) => `${n.name} (${n.reason})`).join(", ")}.</p>}
+      <ul aria-label="Team" className="flex flex-col gap-1 text-sm">
+        {p.roster.map((r) => <li key={r.name}><span className="font-medium">{r.name}</span> <span className="text-muted-foreground">{ROSTER_LABEL[r.source]}</span></li>)}
+      </ul>
+      {p.notIncluded.length > 0 && <p className="text-sm text-muted-foreground">Left out: {p.notIncluded.map((n) => `${n.name} (${n.reason})`).join(", ")}.</p>}
       {p.warnings.map((w) => <p key={w} className="text-sm text-tone-warning-fg">{w}</p>)}
       <Scrub findings={p.scrub} />
       {p.members.map((m) => <AgentReview key={m.local} p={m} previous={null} />)}

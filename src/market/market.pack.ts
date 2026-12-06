@@ -13,6 +13,7 @@ import { marketRef } from "./market.installed.ts";
 import { resolveKey } from "./market.verify.ts";
 import { parsePackDetail, parseSignedPackManifest } from "./contract/contract.pack.validate.ts";
 import { type SignedPackManifest, verifyPackSignature } from "./contract/contract.pack.ts";
+import { parseRosterField, resolveRoster, type RosterEntry } from "./market.roster.ts";
 import { MarketError, type MarketDeps, type MarketEntry } from "./market.types.ts";
 
 /** One member of a pack hire: a new agent (`hire`) or one the pool already has from the same market ref (`reuse`, its version kept). */
@@ -36,7 +37,9 @@ export interface PackHirePlan {
   id: string;
   version: string;
   ref: string;
-  pack: SignedPackManifest;
+  pack: SignedPackManifest & { roster?: RosterEntry[] };
+  /** Roster members this claude-manager could not match (missing or older bundled agent); the hire goes on without them. */
+  warnings: string[];
   divisionId: string;
   members: PackMemberPlan[];
   now: Date;
@@ -53,13 +56,16 @@ async function notFound(market: MarketEntry, what: string, deps: MarketDeps): Pr
 export const NO_PACKS = (market: Pick<MarketEntry, "name">) => `This market doesn't offer divisions yet (${market.name})`;
 
 /** The signed pack manifest of `id`@`version` (newest when omitted), checked against the market's key; any failure throws and nothing is written. */
-export async function fetchVerifiedPack(market: MarketEntry, id: string, version: string | undefined, deps: MarketDeps = {}): Promise<SignedPackManifest> {
+export async function fetchVerifiedPack(market: MarketEntry, id: string, version: string | undefined, deps: MarketDeps = {}): Promise<PackHirePlan["pack"]> {
   assertAgentId(id);
   const host = new URL(market.url).host;
   try {
     const v = version ?? parsePackDetail((await marketGetJson(market.url, `/v1/packs/${id}`, "list", { deps })).json).latestVersion;
     const path = `/v1/packs/${id}/versions/${encodeURIComponent(v)}`;
-    const pack = parseSignedPackManifest((await marketGetJson(market.url, path, "manifest", { deps })).json);
+    const raw = (await marketGetJson(market.url, path, "manifest", { deps })).json;
+    // `roster` is not in the signed bytes (agent-market's contract); it can only name agents this machine already has.
+    const roster = parseRosterField((raw as { roster?: unknown } | null)?.roster, `${host}${path}`);
+    const pack = { ...parseSignedPackManifest(raw), ...(roster ? { roster } : {}) };
     if (pack.id !== id || pack.version !== v) throw new MarketError("id-mismatch", `${host}${path}: the manifest is for ${pack.id}@${pack.version}`);
     const key = await resolveKey(market, await loadWellKnown(market, deps), pack.keyId);
     if (!(await verifyPackSignature(pack, key))) throw new MarketError("bad-signature", `${host}: ${id}@${v}: pack signature is not valid`);
@@ -128,24 +134,33 @@ export async function planPackHire(market: MarketEntry, id: string, o: { version
   const free = freeDivisionId(config, pack.id);
   if (o.divisionId && (config.divisions?.list ?? []).some((d) => d.id === o.divisionId))
     throw new CliError(`division "${o.divisionId}" already exists; try "${free}"`, 1, "conflict");
-  const plan: PackHirePlan = { market, id, version: pack.version, ref: marketRef(market, id), pack, divisionId: o.divisionId ?? free, members, now: deps.now?.() ?? new Date() };
-  const planned = { ...plan, members: hireMembers(config, plan).members };
+  const plan: PackHirePlan = { market, id, version: pack.version, ref: marketRef(market, id), pack, divisionId: o.divisionId ?? free, members, warnings: [], now: deps.now?.() ?? new Date() };
+  const hired = hireMembers(config, plan);
+  const planned = { ...plan, members: hired.members, warnings: rosterOf(hired.config, plan, hired.members).warnings };
   packHireBuild(planned).build(config, undefined as never); // dry apply: the errors of the real hire (manager, names, roster) surface now; the result is dropped
   return planned;
 }
 
+/** The division's local team: the pack's roster when it has one (packaged agents by what they were hired as), else the members only. */
+function rosterOf(config: Config, plan: Pick<PackHirePlan, "pack">, members: PackMemberPlan[]): { names: string[]; warnings: string[] } {
+  if (!plan.pack.roster) return { names: members.map((m) => m.name), warnings: [] };
+  return resolveRoster(config, plan.pack.roster, new Map(members.map((m) => [m.id, m.name])));
+}
+
 /** Config transform of a pack hire: new members, then the division with `pack` provenance, all in one write (applyConfig rolls back on failure). */
-export function packHireBuild(plan: PackHirePlan, divisionId = plan.divisionId): { build: ConfigBuild; done: { divisionId: string; hired: string[]; reused: string[]; warning?: string } } {
-  const done: { divisionId: string; hired: string[]; reused: string[]; warning?: string } = { divisionId, hired: [], reused: [] };
+export function packHireBuild(plan: PackHirePlan, divisionId = plan.divisionId): { build: ConfigBuild; done: { divisionId: string; hired: string[]; reused: string[]; warning?: string; warnings: string[] } } {
+  const done: { divisionId: string; hired: string[]; reused: string[]; warning?: string; warnings: string[] } = { divisionId, hired: [], reused: [], warnings: [] };
   const build: ConfigBuild = (config) => {
     const { config: withAgents, members } = hireMembers(config, plan);
     done.hired = members.filter((m) => m.action === "hire").map((m) => m.name);
     done.reused = members.filter((m) => m.action === "reuse").map((m) => m.name);
     const { division } = plan.pack;
+    const team = rosterOf(withAgents, plan, members);
+    done.warnings = team.warnings;
     const added = addDivision(withAgents, {
       id: divisionId, name: division.name, purpose: division.purpose, rules: division.rules || undefined,
-      roster: members.map((m) => m.name),
-      pack: { ref: plan.ref, version: plan.version, hiredAt: plan.now.toISOString(), hired: done.hired },
+      roster: team.names,
+      pack: { ref: plan.ref, version: plan.version, hiredAt: plan.now.toISOString(), hired: done.hired, ...(team.warnings.length ? { warnings: team.warnings } : {}) },
     });
     done.warning = added.warning;
     return added.config;

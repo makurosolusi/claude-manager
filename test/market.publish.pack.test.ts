@@ -36,14 +36,20 @@ beforeEach(async () => {
 });
 
 describe("publish a division as a pack", () => {
-  test("members one by one, then the pack pinning their versions; built-ins are listed as not included", async () => {
+  test("members one by one, then the pack pinning their versions; the whole team travels as roster", async () => {
     const { preview, result } = await publish();
-    expect(preview).toMatchObject({ action: "create", version: "1.0.0", slug: "qa", ok: true, notIncluded: [{ name: "Explore", reason: "built-in Claude Code agent" }], warnings: [] });
+    expect(preview).toMatchObject({ action: "create", version: "1.0.0", slug: "qa", ok: true, notIncluded: [], warnings: [] });
+    expect(preview.roster.map((r) => [r.name, r.source])).toEqual([["bug-hunter", "packaged"], ["test-writer", "packaged"], ["Explore", "claude-code"]]);
     expect(preview.members.map((m) => m.local)).toEqual(["bug-hunter", "test-writer"]);
     expect(result).toEqual({ outcome: "published", id: "ana/qa", version: "1.0.0", members: ["bug-hunter", "test-writer"] });
     expect(market.packs[0]!.body).toMatchObject({
       slug: "qa", version: "1.0.0", name: "QA team", purpose: "Find bugs before release", rules: "Hunter reports first.", category: "general",
       members: [{ id: "ana/bug-hunter", version: "1.0.0" }, { id: "ana/test-writer", version: "1.0.0" }],
+      roster: [
+        { name: "bug-hunter", source: "packaged", listingId: "ana/bug-hunter", version: "1.0.0" },
+        { name: "test-writer", source: "packaged", listingId: "ana/test-writer", version: "1.0.0" },
+        { name: "Explore", source: "claude-code" },
+      ],
     });
     const writes = fake.calls.filter((c) => c.key.startsWith("POST /v1/agents") || c.key === "POST /v1/packs").map((c) => c.key);
     expect(writes.at(-1)).toBe("POST /v1/packs");
