@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { refreshWorkers } from "@/components/manager.session.worker.sync.ts";
+import { listWorkers } from "@/lib/workers.client.ts";
 import { botName, managerPersona, presenceOf, type Presence } from "./bot.persona.ts";
 import { isRunning } from "./divisions.view.ts";
 import { fmtProject } from "./format.ts";
@@ -38,9 +38,13 @@ export function liveByAgent(managers: readonly ManagerRow[], workers: Readonly<R
   return out;
 }
 
-/** The bots working for one manager right now (its workers, not the manager itself), by name. */
-export const workingFor = (live: ReadonlyMap<string, LiveBot>, managerId: string): string[] =>
-  [...live].filter(([name, b]) => b.managerId === managerId && b.presence === "working" && name !== b.manager).map(([name]) => name);
+/** The bots working for one manager right now, from its own worker list (a bot busy in two chats is named in both). */
+export function workingFor(managers: readonly ManagerRow[], workers: Readonly<Record<string, readonly WorkerView[]>>, managerId: string): string[] {
+  const m = managers.find((x) => x.id === managerId);
+  // Same trust rule as liveByAgent: a cached list counts only while the heartbeat count says workers still run.
+  if (!m || !isRunning(m) || (m.workers ?? 0) === 0) return [];
+  return [...new Set((workers[managerId] ?? []).filter((w) => ACTIVE.has(w.status)).map((w) => w.type))];
+}
 
 /** "Working for Max on proj/shop-web", "Idle on proj/shop-web" (a manager), or null when the bot is not live. */
 export function liveLine(name: string, live: LiveBot | undefined): string | null {
@@ -55,14 +59,29 @@ export function liveLine(name: string, live: LiveBot | undefined): string | null
  * heartbeat count), so an idle host costs no extra request. Refetches when that count or a status changes.
  */
 export function useLiveBots(managers: readonly ManagerRow[] | null | undefined): Map<string, LiveBot> {
+  const workers = useLiveWorkers(managers);
+  return useMemo(() => liveByAgent(managers ?? [], workers, Date.now()), [managers, workers]);
+}
+
+/** Fetches each manager's worker list into `onList`; a failure is one warning and leaves that list as it was. */
+export function fetchLiveWorkers(ids: readonly string[], onList: (id: string, list: WorkerView[]) => void, fetchList: typeof listWorkers = listWorkers): Promise<void[]> {
+  return Promise.all(ids.map((id) => fetchList(id).then(({ workers }) => onList(id, workers),
+    (e: unknown) => console.warn(`live workers of manager ${id} unavailable: ${e instanceof Error ? e.message : String(e)}`))));
+}
+
+/**
+ * The worker lists behind `useLiveBots`, by manager id. Its own requests, not `refreshWorkers`: that one's newest-request guard is
+ * per manager and shared, so a list fetched here would drop the chat page's own response for the same chat.
+ */
+export function useLiveWorkers(managers: readonly ManagerRow[] | null | undefined, fetchList: typeof listWorkers = listWorkers): Record<string, WorkerView[]> {
   const [workers, setWorkers] = useState<Record<string, WorkerView[]>>({});
   const busy = (managers ?? []).filter((m) => isRunning(m) && (m.workers ?? 0) > 0);
   const key = busy.map((m) => `${m.id}:${m.workers}:${m.status}`).join(",");
   useEffect(() => {
-    let live = true;
+    let live = true; // a newer key's effect supersedes this one's late responses
     // ponytail: one request per busy manager; the host caps managers at a handful, add a batch endpoint if that grows.
-    for (const m of busy) void refreshWorkers(m.id, (list) => { if (live) setWorkers((w) => ({ ...w, [m.id]: list })); });
+    fetchLiveWorkers(busy.map((m) => m.id), (id, list) => { if (live) setWorkers((w) => ({ ...w, [id]: list })); }, fetchList);
     return () => { live = false; };
   }, [key]);
-  return useMemo(() => liveByAgent(managers ?? [], workers, Date.now()), [managers, workers]);
+  return workers;
 }

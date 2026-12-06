@@ -8,7 +8,7 @@ import { SidebarMenus, type MenuState } from "@/components/workspace.projects.me
 import { ProjectsStrip } from "@/components/workspace.projects.strip.tsx";
 import { groupTreeId, ProjectsTree } from "@/components/workspace.projects.tree.tsx";
 import { useManagersSocket } from "@/lib/use.managers.ts";
-import { useLiveBots, workingFor } from "@/lib/agents.live.ts";
+import { useLiveWorkers, workingFor } from "@/lib/agents.live.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { plural } from "@/lib/format.ts";
 import { addGroup, deleteGroup, markSeen, newGroupId, nextColor, restoreGroup, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
@@ -61,7 +61,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
   useEffect(() => { setMounted(true); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
   useEffect(() => setPatch((p) => (Object.keys(p).length ? {} : p)), [managers]); // a fresh list replaces the socket's patches (same object when none: no render loop)
   const live = managers.map((m) => (patch[m.id] ? { ...m, ...patch[m.id] } : m));
-  const liveBots = useLiveBots(managers);
+  const liveWorkers = useLiveWorkers(managers);
 
   const model = buildSidebar({ roots, doc, managers: live, titleOf, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now });
   const folded = new Set(q.trim() ? [] : prefs.folded); // a search opens every group
@@ -146,7 +146,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
               renaming={renaming} setRenaming={setRenaming} apply={apply}
               onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: (at, node) => setMenu({ kind: "project", at, node }), onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(liveBots, id) }} />
+              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: (at, node) => setMenu({ kind: "project", at, node }), onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id) }} />
           )}
           {model.groups.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : q.trim() ? `No project matches “${q.trim()}”.` : "No project matches the filters."}</p>
