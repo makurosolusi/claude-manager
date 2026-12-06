@@ -26,6 +26,8 @@ interface Props {
   hidePaths?: boolean;
   /** No Stop button: a read-only dashboard, or a session the host does not own. */
   readOnly: boolean;
+  /** A worker of a session in the owner's terminal: its log comes from the terminal route. */
+  terminal?: boolean;
   onClose: () => void;
   onOpenWorker: (taskId: string) => void;
   onWorkers?: (list: WorkerView[]) => void;
@@ -49,10 +51,10 @@ function Step({ s, hide }: { s: SubagentStep; hide?: boolean }) {
  * A worker's live view beside the chat: its brief, tool calls with short results, its messages and final report, plus the
  * workers it started. It reloads on the worker's own events and list refetches (no polling); Refresh reads it now.
  */
-export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hidePaths, readOnly, onClose, onOpenWorker, onWorkers }: Props) {
+export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hidePaths, readOnly, terminal, onClose, onOpenWorker, onWorkers }: Props) {
   const group = groups.find((g) => g.parentToolUseId === w.toolUseId);
   const [manual, setManual] = useState(0);
-  const log = useWorkerLog(managerId, w.taskId, `${w.status}:${w.tokens ?? ""}:${w.endedAt ?? ""}:${group?.count ?? ""}:${group?.lastTool ?? ""}:${manual}`);
+  const log = useWorkerLog(managerId, w.taskId, `${w.status}:${w.tokens ?? ""}:${w.endedAt ?? ""}:${group?.count ?? ""}:${group?.lastTool ?? ""}:${manual}`, undefined, terminal);
   const [stopError, setStopError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const close = useRef<HTMLButtonElement>(null);

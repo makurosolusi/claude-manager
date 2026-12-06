@@ -41,6 +41,7 @@ import { autopilotModule } from "./autopilot.api.ts";
 import { smartModule } from "./smart.api.ts";
 import { statusLineModule } from "./statusline.api.ts";
 import { updateModule } from "./update.api.ts";
+import { terminalModule } from "./terminal.api.ts";
 import { workersModule } from "./workers.api.ts";
 import { workspaceModule } from "./workspace.api.ts";
 import { changesModule } from "./workspace.changes.api.ts";
@@ -118,6 +119,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   worktreeModule, // /api/workspace/worktree (exact path)
   smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart)
   selfWorkModule, // before the managers module: exact path /api/managers/self-work
+  terminalModule, // before the managers module: /api/managers/:id/terminal{,/workers/:agentId/log}
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers
   globalBrainModule, // before the brain module, whose /api/brain/ prefix would swallow /api/brain/_global
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint

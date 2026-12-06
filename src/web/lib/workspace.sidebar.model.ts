@@ -1,3 +1,4 @@
+import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { GitChip } from "../../server/workspace.git.ts";
 import type { SidebarDoc, SidebarGroup } from "../../server/workspace.sidebar.types.ts";
@@ -17,7 +18,11 @@ const DAY_MS = 86_400_000;
 
 /** What a row (or group header, or strip icon) signals. */
 export interface Markers { working: boolean; needs: boolean; unread: boolean }
-export interface ChatLine { id: string; /** The Claude session the chat is stored under (differs from `id` after /clear). */ sessionId: string; title: string; status: ManagerRow["status"]; model?: string; at: string | null; unread: boolean; pinned: boolean }
+export interface ChatLine {
+  id: string; /** The Claude session the chat is stored under (differs from `id` after /clear). */ sessionId: string; title: string; status: ManagerRow["status"]; model?: string; at: string | null; unread: boolean; pinned: boolean;
+  /** A session running in the owner's own terminal (read-only here); `bots` are its running workers' types. */
+  terminal?: true; bots?: string[];
+}
 export interface ProjectNode {
   root: WorkspaceRoot; group: string | null; pinned: boolean; markers: Markers; chats: ChatLine[];
   /** Latest activity: a live chat's last event, else the last recorded request. */
@@ -33,6 +38,8 @@ export interface SidebarModel { groups: GroupNode[]; flat: ProjectNode[]; attent
 
 export interface ModelInput {
   roots: readonly WorkspaceRoot[]; doc: SidebarDoc; managers: readonly ManagerRow[]; titleOf: (m: ManagerRow) => string;
+  /** Sessions outside the host (GET /api/managers `others`): live ones in the owner's terminal. */
+  terminal?: readonly OutsideSession[];
   git?: Readonly<Record<string, GitChip | null>>; cost?: Readonly<Record<string, number>>; lastActive?: Readonly<Record<string, string | null>>;
   sort: SortMode; filters: Filters; query: string; now: number;
 }
@@ -52,19 +59,33 @@ export function ownerOf(cwd: string, roots: readonly WorkspaceRoot[]): Workspace
 /** Case-insensitive match of the project search, on name (the alias when set) and path (which ends in the folder name). */
 export const matches = (r: WorkspaceRoot, q: string): boolean => !q || `${r.name}\n${r.path_display}`.toLowerCase().includes(q.toLowerCase());
 
+/** Chat ids of terminal sessions carry this prefix, so the page opens the read-only view instead of a Workspace chat. */
+export const TERMINAL_PREFIX = "term:";
+export const terminalChatId = (sessionId: string): string => `${TERMINAL_PREFIX}${sessionId}`;
+/** The session id of a terminal chat id, else null. */
+export const terminalSessionOf = (chatId: string | undefined): string | null => (chatId?.startsWith(TERMINAL_PREFIX) ? chatId.slice(TERMINAL_PREFIX.length) : null);
+/** Shown when a terminal session has no title or summary yet. */
+export const TERMINAL_UNTITLED = "Terminal session";
+
+/** A terminal session as a sub-row: waiting for permission = needs you; a turn or a worker running = working; else idle with its time. */
+export function terminalLine(o: OutsideSession): ChatLine {
+  const status: ChatLine["status"] = o.status === "waiting" ? "needs_you" : o.status === "busy" || o.workers > 0 ? "working" : "waiting";
+  return { id: terminalChatId(o.sessionId), sessionId: o.sessionId, title: o.title ?? TERMINAL_UNTITLED, status, at: o.lastTs, unread: false, pinned: false, terminal: true, bots: o.bots ?? [] };
+}
+
 const chatRank = (c: ChatLine) => (c.pinned ? 0 : c.status === "needs_you" ? 1 : WORKING.has(c.status) ? 2 : 3);
 const statusOf = (m: Markers): StatusFilter => (m.needs ? "needs" : m.working ? "working" : "idle");
 
-function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], i: ModelInput): ProjectNode {
-  const lines = chats.map((m): ChatLine => ({
+function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], terms: readonly OutsideSession[], i: ModelInput): ProjectNode {
+  const lines = [...chats.map((m): ChatLine => ({
     id: m.id, sessionId: m.sessionId ?? m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt,
     unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id),
-  })).sort((a, b) => chatRank(a) - chatRank(b) || (b.at ?? "").localeCompare(a.at ?? ""));
+  })), ...terms.map(terminalLine)].sort((a, b) => chatRank(a) - chatRank(b) || (b.at ?? "").localeCompare(a.at ?? ""));
   const markers = { working: lines.some((c) => c.status === "working"), needs: lines.some((c) => c.status === "needs_you"), unread: lines.some((c) => c.unread) };
   const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);
   return {
     root: r, group: i.doc.member[r.id] ?? null, pinned: i.doc.pins.includes(r.id), markers, chats: lines, at,
-    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length > 0 || !!r.manager, worktrees: [], hiddenWorktrees: [], hiddenNodes: [],
+    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length + terms.length > 0 || !!r.manager, worktrees: [], hiddenWorktrees: [], hiddenNodes: [],
   };
 }
 
@@ -103,7 +124,14 @@ export function buildSidebar(i: ModelInput): SidebarModel {
     const r = ownerOf(m.cwd, i.roots);
     if (r) byRoot.set(r.id, [...(byRoot.get(r.id) ?? []), m]);
   }
-  const nodes = new Map(i.roots.map((r) => [r.id, projectNode(i.doc.alias[r.id] ? { ...r, name: i.doc.alias[r.id]! } : r, byRoot.get(r.id) ?? [], i)]));
+  // A session the host holds is its Workspace chat already: never listed twice.
+  const held = new Set(i.managers.flatMap((m) => [m.id, m.sessionId ?? m.id]));
+  const termsOf = new Map<string, OutsideSession[]>();
+  for (const o of i.terminal ?? []) {
+    const r = o.cwd && !held.has(o.sessionId) ? ownerOf(o.cwd, i.roots) : undefined;
+    if (r) termsOf.set(r.id, [...(termsOf.get(r.id) ?? []), o]);
+  }
+  const nodes = new Map(i.roots.map((r) => [r.id, projectNode(i.doc.alias[r.id] ? { ...r, name: i.doc.alias[r.id]! } : r, byRoot.get(r.id) ?? [], termsOf.get(r.id) ?? [], i)]));
   // A linked worktree folds under its main checkout when that is listed too.
   for (const n of nodes.values()) {
     const main = n.git && !n.git.main && n.git.repo ? nodes.get(n.git.repo) : undefined;

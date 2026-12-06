@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, SquarePen } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, SquarePen, SquareTerminal } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
@@ -102,14 +102,15 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const kids = hasKids ? (
       <ul role="group" className="flex flex-col pb-0.5">
         {visibleChats(node.chats, allChats).map((c) => (
-            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={(at) => h.onChatMenu(at, c)} className="h-7 pl-6 max-sm:h-11">
-              {chatGlyph(c, h.workingOf?.(c.id))}
+            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} className="h-7 pl-6 max-sm:h-11">
+              {chatGlyph(c, c.terminal ? c.bots : h.workingOf?.(c.id))}
+              {c.terminal && <SquareTerminal role="img" aria-label="In terminal" className="size-3 flex-none text-muted-foreground"><title>Runs in a terminal</title></SquareTerminal>}
               <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : "text-muted-foreground")}>{c.title}</span>
               {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
               {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}
               <span className="flex-1" />
               <span className="flex-none text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden">{shortAgo(c.at, now)}</span>
-              <button type="button" tabIndex={-1} aria-label={`More for ${c.title}`} onClick={(e) => { e.stopPropagation(); h.onChatMenu(menuAt(e), c); }} className="hidden size-6 flex-none items-center justify-center rounded hover:bg-accent group-hover/row:inline-flex"><Ellipsis aria-hidden className="size-3.5" /></button>
+              {!c.terminal && <button type="button" tabIndex={-1} aria-label={`More for ${c.title}`} onClick={(e) => { e.stopPropagation(); h.onChatMenu(menuAt(e), c); }} className="hidden size-6 flex-none items-center justify-center rounded hover:bg-accent group-hover/row:inline-flex"><Ellipsis aria-hidden className="size-3.5" /></button>}
             </Item>
         ))}
         {extraChats > 0 && (

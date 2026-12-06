@@ -141,7 +141,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
     body: DELETE_BODY });
   const blocked = chosen.filter((i) => blockOf(i) !== null);
   return (
-    <ProjectsPane roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder}
+    <ProjectsPane roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder}
       onArchiveChat={(c) => clean.archive([chatPick(c)])} onDeleteChat={(c) => setAsk({ op: "delete", title: "Delete this chat?", label: "Delete chat", picks: [chatPick(c)], body: DELETE_BODY })}>
     <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
       <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1">

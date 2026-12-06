@@ -31,6 +31,8 @@ export interface Recents {
   live: ManagerRow[]; past: PastChat[]; loaded: boolean; more: boolean; loadMore: () => void;
   /** Every live chat of every project (the projects sidebar's markers); absent in older callers' fixtures. */
   all?: ManagerRow[];
+  /** Claude Code sessions running outside the host (the owner's terminal), every project; absent in older callers' fixtures. */
+  terminal?: OutsideSession[];
   /** History titles by session id (Claude's title, else the first prompt): names a live chat that was never named. */
   titles?: Readonly<Record<string, string>>;
 }
@@ -46,10 +48,11 @@ const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h
 /** Live chats and the project's full history (paged, newest first); live refreshes by a visibility-gated poll, history on `reload` and `loadMore`. */
 export function useRecents(root: string | undefined): Recents & { reload: () => void } {
   const [all, setAll] = useState<ManagerRow[]>([]);
+  const [terminal, setTerminal] = useState<OutsideSession[]>([]);
   const [hist, setHist] = useState<{ items: HistoryItem[]; next: string | null }>({ items: [], next: null });
   const [loaded, setLoaded] = useState(false);
   const loadLive = useCallback(() => listManagers().then(
-    (r) => setAll(r.managers),
+    (r) => { setAll(r.managers); setTerminal(r.others ?? []); },
     (e: unknown) => console.warn(`recents unavailable: ${(e as Error).message}`),
   ), [root]);
   const loadHistory = useCallback((before?: string) => (root ? listHistory(root, before) : Promise.resolve({ items: [], next: null })).then(
@@ -64,7 +67,7 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
   const live = all.filter((m) => within(m.cwd, root));
   const held = new Set(live.flatMap((m) => [m.id, m.sessionId ?? m.id]));
   return {
-    live, all, past: hist.items.filter((h) => !held.has(h.sessionId)).map(asPast), loaded, more: hist.next !== null,
+    live, all, terminal, past: hist.items.filter((h) => !held.has(h.sessionId)).map(asPast), loaded, more: hist.next !== null,
     titles: Object.fromEntries(hist.items.map((h) => [h.sessionId, h.title])),
     loadMore: () => hist.next && void loadHistory(hist.next), reload: () => void Promise.all([loadLive(), loadHistory()]),
   };

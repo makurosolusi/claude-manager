@@ -22,6 +22,7 @@ import { useWide } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
+import type { OutsideSession } from "../../managers/outside.sessions.ts";
 
 // The Workspace projects pane (PLAN/workspace.projects-sidebar): header, project search, the grouped tree; collapsed, an
 // icon strip beside the chats. Groups, order, pins and unread live on the server; the collapsed and folded state, sort
@@ -33,6 +34,7 @@ export const FIND_ID = "workspace-find-project";
 interface Props {
   roots: WorkspaceRoot[]; root: WorkspaceRoot | undefined; chatId: string | undefined;
   /** Every live chat (all projects). */ managers: ManagerRow[]; titleOf: (m: ManagerRow) => string;
+  /** Sessions running in the owner's own terminal (all projects), from the same poll. */ terminal?: OutsideSession[];
   onNavigate: () => void; onFolder?: (kind: FolderDialogKind) => void;
   /** Archive / Delete of an open chat from its sub-row menu; the rail owns both (confirm, trash, Undo). */
   onArchiveChat?: (chat: ChatLine) => void; onDeleteChat?: (chat: ChatLine) => void;
@@ -47,7 +49,7 @@ function LiveStatus({ onStatus }: { onStatus: (m: ManagerRecord) => void }) {
   return null;
 }
 
-export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigate, onFolder, onArchiveChat, onDeleteChat, children }: Props) {
+export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, onNavigate, onFolder, onArchiveChat, onDeleteChat, children }: Props) {
   const editable = onFolder !== undefined; // absent in a read-only dashboard
   const { doc, loaded, error, apply, clearError } = useSidebarDoc();
   const [prefs, setPrefs] = useSidebarPrefs();
@@ -72,7 +74,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
   const live = managers.map((m) => (patch[m.id] ? { ...m, ...patch[m.id] } : m));
   const liveWorkers = useLiveWorkers(managers);
 
-  const model = buildSidebar({ roots, doc, managers: live, titleOf, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now });
+  const model = buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now });
   const folded = new Set(q.trim() ? [] : prefs.folded); // a search opens every group
   const open = (r: string, chat?: string) => { location.hash = hashHref("/workspace", { root: r, chat }); onNavigate(); };
   const collapse = (on: boolean) => setPrefs((p) => ({ ...p, collapsed: on }));

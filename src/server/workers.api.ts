@@ -6,6 +6,7 @@ import type { WorkerView } from "../host/workers.types.ts";
 import { readSubagent } from "../managers/subagent.read.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { requestInfo } from "./access.guard.ts";
+import { refuseAgent } from "./terminal.api.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { deviceOf } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
@@ -90,9 +91,9 @@ export function makeWorkersModule(call: WorkersHostCaller): ApiModule {
   return {
     matches: (p) => LIST_ROUTE.test(clean(p)) || LOG_ROUTE.test(clean(p)) || isWritePath(p),
     isWrite: (method, p) => method === "POST" && isWritePath(p),
-    read(_db, url) {
+    read(_db, url, req) {
       const log = LOG_ROUTE.exec(clean(url.pathname));
-      if (log) return workerLog(call, log[1]!, log[2]!);
+      if (log) return refuseAgent(req) ?? workerLog(call, log[1]!, log[2]!);
       const m = LIST_ROUTE.exec(clean(url.pathname));
       if (!m) return undefined;
       if (!isSafeSessionId(m[1])) return fail("invalid manager id");

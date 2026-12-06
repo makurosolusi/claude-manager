@@ -11,6 +11,7 @@ import { loadConfig } from "../config/config.store.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
 import { outsideSessions, type AgentEntry, type OutsideSession } from "../managers/outside.sessions.ts";
+import { runningBots } from "../managers/terminal.workers.ts";
 import { readBeats, validBeatId, workerHealth } from "../policy/heartbeat.ts";
 import { contextWindow } from "./context.window.ts";
 import { LIVE_LIMIT, LIVE_WINDOW_MIN } from "./dashboard.types.ts";
@@ -140,6 +141,16 @@ export function workerCounts(sessionId: string, now: number): { stalledWorkers: 
   }
 }
 
+/** Bot types of a session's running workers, or none with one logged line (same rule as `workerCounts`). */
+function botsOf(sessionId: string, now: number): string[] {
+  try {
+    return runningBots(sessionId, now);
+  } catch (err) {
+    console.warn(`dashboard: worker types of session ${sessionId.slice(0, 100)} unreadable: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
+}
+
 /** Main agents set by `install --main-agent` and the `<id>-manager` of every division (sessions running as one are managers too), and division names by agent. */
 async function managerAgents(): Promise<{ mains: string[]; divisionOf: Map<string, string> }> {
   try {
@@ -153,7 +164,7 @@ async function managerAgents(): Promise<{ mains: string[]; divisionOf: Map<strin
 }
 
 /** Sessions the host doesn't own (live in the db or running as a process), for "Other live sessions", with kind, division and worker counts. */
-export async function outsideNow(db: Database, now = Date.now()): Promise<(OutsideSession & { stalledWorkers: number })[]> {
+export async function outsideNow(db: Database, now = Date.now()): Promise<(OutsideSession & { stalledWorkers: number; bots: string[] })[]> {
   if (!agents || now - agents.at >= AGENTS_CACHE_MS) agents = { at: now, value: agentsOrNull() };
   const list = await agents.value;
   const cutoff = new Date(now - LIVE_WINDOW_MIN * MINUTE_MS).toISOString();
@@ -167,6 +178,6 @@ export async function outsideNow(db: Database, now = Date.now()): Promise<(Outsi
   return outsideSessions(live, list, Object.keys(readOwned()), now, mains, readForgotten(), known)
     .map((o) => {
       const division = o.mainAgent ? divisionOf.get(o.mainAgent) : undefined;
-      return { ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(o.cwd), ...(division ? { division } : {}), ...(known[o.sessionId] ? { todayUsd: known[o.sessionId]!.today_usd } : {}), ...workerCounts(o.sessionId, now) };
+      return { ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(o.cwd), ...(division ? { division } : {}), ...(known[o.sessionId] ? { todayUsd: known[o.sessionId]!.today_usd } : {}), ...workerCounts(o.sessionId, now), bots: botsOf(o.sessionId, now) };
     });
 }

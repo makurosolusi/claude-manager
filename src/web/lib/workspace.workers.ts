@@ -54,22 +54,24 @@ export const workerLabel = (w: Pick<WorkerView, "name" | "description" | "type">
 export const findWorker = (id: string | null, workers: readonly WorkerView[] | null): WorkerView | undefined =>
   id ? (workers ?? []).find((w) => w.taskId === id || w.agentId === id || w.toolUseId === id) : undefined;
 
-export const workerLogPath = (managerId: string, taskId: string) => `/api/managers/${encodeURIComponent(managerId)}/workers/${encodeURIComponent(taskId)}/log`;
+/** The log route of a host worker, or with `terminal` of a worker of a session in the owner's terminal (read from its `subagents/` dir). */
+export const workerLogPath = (managerId: string, taskId: string, terminal = false) =>
+  `/api/managers/${encodeURIComponent(managerId)}/${terminal ? "terminal/" : ""}workers/${encodeURIComponent(taskId)}/log`;
 
 export type LogState = { state: "loading" } | { state: "ready"; log: SubagentLog | null } | { state: "error"; message: string };
 
 /** One worker's log, fetched on open and again whenever `rev` changes; a newer fetch supersedes an older one. */
-export function useWorkerLog(managerId: string, taskId: string | undefined, rev: string, fetchJson: typeof getJson = getJson): LogState {
+export function useWorkerLog(managerId: string, taskId: string | undefined, rev: string, fetchJson: typeof getJson = getJson, terminal = false): LogState {
   const [s, setS] = useState<LogState>({ state: "loading" });
   useEffect(() => { setS({ state: "loading" }); }, [managerId, taskId]);
   useEffect(() => {
     if (!taskId) return;
     let live = true;
-    fetchJson<{ log: SubagentLog | null }>(workerLogPath(managerId, taskId)).then(
+    fetchJson<{ log: SubagentLog | null }>(workerLogPath(managerId, taskId, terminal)).then(
       (r) => { if (live) setS({ state: "ready", log: r.log }); },
       (e: unknown) => { if (live) setS({ state: "error", message: `worker ${taskId}: ${e instanceof Error ? e.message : String(e)}` }); },
     );
     return () => { live = false; };
-  }, [managerId, taskId, rev]);
+  }, [managerId, taskId, rev, terminal]);
   return s;
 }
