@@ -16,6 +16,7 @@ import { mentionToken } from "@/lib/workspace.mention.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
 import { delegationOf, taskText, type BotState } from "@/lib/workspace.team.ts";
 import { cardStateOf, childrenOf, runningUnder } from "@/lib/workspace.workers.ts";
+import { noteLine, noteState, type TaskNote } from "@/lib/workspace.notify.ts";
 import { changesOfWorker, fmtSpan, stepWords } from "@/lib/workspace.turn.ts";
 
 const SUMMARY = "group flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring [&::-webkit-details-marker]:hidden";
@@ -34,6 +35,8 @@ export interface CardContext {
   groups?: readonly WorkerGroup[];
   /** Opens a worker's live panel. */
   onOpenWorker?: (taskId: string) => void;
+  /** The newest `<task-notification>` of each card, by Agent call id. */
+  notes?: ReadonlyMap<string, TaskNote>;
 }
 
 /** A small "✓ Handed back" moment once a bot finishes (one ping, none under reduced motion). */
@@ -50,8 +53,12 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
   const kids = childrenOf(call.id, ctx.workers ?? null);
   const waiting = runningUnder(call.id, ctx.workers ?? null).length;
   // A worker that handed back while its own workers still run is waiting on them, not done (Claude Code: "waiting on 2 subagents").
-  const own = cardStateOf(call, worker);
-  const state: BotState = own === "done" && waiting > 0 ? "working" : own;
+  const note = ctx.notes?.get(call.id);
+  const said = note ? noteState(note) : null;
+  // The worker's notification is newer than the list: completed = done, waiting on its own background work = waiting.
+  const own: BotState = said === "waiting" ? "done" : said ?? cardStateOf(call, worker);
+  const waitingOwn = said === "waiting";
+  const state: BotState = own === "done" && (waiting > 0 || waitingOwn) ? "working" : own;
   const s = STATE_TONE[state];
   const nick = personaFor(d.bot, ctx.pool).nickname;
   const took = worker?.endedAt ? Date.parse(worker.endedAt) - Date.parse(worker.startedAt) : null;
@@ -69,12 +76,13 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
           <span className="truncate"><span className="sr-only">Delegated to </span><span className="font-medium">{nick}</span>{nick !== d.bot && <span className="text-muted-foreground"> · {d.bot}</span>}{d.worker && <span className="text-muted-foreground"> · {d.worker}</span>}</span>
           {task && <span className="truncate text-xs text-muted-foreground">{task}</span>}
           {now && <span className="truncate text-xs text-tone-info-fg">{now}…</span>}
+          {note && <span className="truncate text-xs text-muted-foreground">{noteLine(note, d.worker ?? worker?.name ?? nick)}</span>}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
           {entry && entry.files.length > 0 && <span className="max-sm:hidden">{plural(entry.files.length, "file")}</span>}
           {took !== null && took >= 0 && <span className="max-sm:hidden">{fmtSpan(took)}</span>}
           {worker?.tokens !== undefined && <span className="max-sm:hidden">{fmtTokens(worker.tokens)} tokens</span>}
-          {state === "done" ? <HandedBack /> : <ToneBadge tone={s.tone}>{own === "done" ? `Waiting on ${plural(waiting, "worker")}` : state === "working" && worker ? <>{s.label} · <Elapsed since={worker.startedAt} /></> : s.label}</ToneBadge>}
+          {state === "done" ? <HandedBack /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? `Waiting on ${plural(waiting, "worker")}` : "Waiting on workers") : state === "working" && worker ? <>{s.label} · <Elapsed since={worker.startedAt} /></> : s.label}</ToneBadge>}
           {worker && ctx.onOpenWorker && <button type="button" aria-label={`Open ${nick}'s live view`} onClick={(e) => { e.preventDefault(); ctx.onOpenWorker!(worker.taskId); }} className={`inline-flex size-7 items-center justify-center rounded-md hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}><PanelRight aria-hidden className="size-4" /></button>}
         </span>
       </summary>
@@ -96,10 +104,10 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
             <p className="leading-7"><MentionText text={entry.files.map((f) => mentionToken(f.path) ?? "").join("")} onOpen={ctx.onOpenFile} /></p>
           </div>
         )}
-        {worker?.result && (
+        {(worker?.result ?? note?.result) && (
           <div className="flex flex-col gap-1 rounded-lg bg-muted/50 p-2.5">
             <p className="font-medium text-foreground">Result</p>
-            <div className="line-clamp-[12] text-foreground [&_*]:text-sm"><Prose text={worker.result} /></div>
+            <div className="line-clamp-[12] text-foreground [&_*]:text-sm"><Prose text={(worker?.result ?? note?.result)!} /></div>
           </div>
         )}
       </div>

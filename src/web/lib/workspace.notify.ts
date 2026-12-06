@@ -1,0 +1,69 @@
+import type { WorkerView } from "../../host/workers.types.ts";
+import { fmtTokens, plural } from "./format.ts";
+import { fmtSpan } from "./workspace.turn.ts";
+
+// Messages Claude Code injects as a "user" turn: `<task-notification>` (a background worker reports in) and
+// `<system-reminder>` and the like. Never an owner bubble: a notification becomes one event line on its worker's card,
+// the rest is hidden. The notification's output-file path is never read out.
+
+/** What a `<task-notification>` says, without its output file. */
+export interface TaskNote { taskId: string; status: string | null; summary: string | null; result: string | null; tokens: number | null; tools: number | null; ms: number | null }
+
+const NOTIFY = /^\s*<task-notification>/;
+/** Machine-only turns (system reminders, slash-command echoes, other sessions' messages). */
+const INJECTED = /^\s*<(system-reminder|local-command-stdout|local-command-caveat|command-name|command-message|cross-session|teammate-message)[\s>]/;
+const WAITING_OWN = /waiting on its own background work/i;
+
+const tag = (text: string, name: string): string | null => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1]?.trim() || null;
+const num = (usage: string, ...keys: string[]): number | null => {
+  for (const k of keys) {
+    const m = new RegExp(`${k}\\W+(\\d+)`).exec(usage);
+    if (m) return Number(m[1]);
+  }
+  return null;
+};
+
+/** The notification in a user turn, or null when the turn is not one. */
+export function parseNotification(text: string): TaskNote | null {
+  if (!NOTIFY.test(text)) return null;
+  const taskId = tag(text, "task-id");
+  if (!taskId) return null;
+  const usage = tag(text, "usage") ?? "";
+  return { taskId, status: tag(text, "status"), summary: tag(text, "summary"), result: tag(text, "result"), tokens: num(usage, "subagent_tokens", "total_tokens"), tools: num(usage, "tool_uses"), ms: num(usage, "duration_ms") };
+}
+
+/** A user turn that only the machine wrote: a notification or a reminder. */
+export const isInjected = (text: string): boolean => NOTIFY.test(text) || INJECTED.test(text);
+
+/** The card state a note implies: done once completed, waiting while its own workers run; null = the worker's own state stands. */
+export function noteState(n: TaskNote): "done" | "waiting" | "failed" | null {
+  if (n.summary && WAITING_OWN.test(n.summary)) return "waiting";
+  if (n.status === "completed") return "done";
+  return n.status === "failed" || n.status === "killed" ? "failed" : null;
+}
+
+/** Who a note is about, for a line no card claims: the worker named in its summary, else its task id. */
+export const noteWho = (n: TaskNote): string => (n.summary && /Agent\s+"?([\w.-]+)"?/.exec(n.summary)?.[1]) || n.taskId;
+
+/** "wkr-x · waiting on its own work · 55m 00s · 129.8k tokens · 53 tools". */
+export function noteLine(n: TaskNote, who: string): string {
+  const what = noteState(n) === "waiting" ? "waiting on its own work" : n.status ?? "reported";
+  return [who, what, n.ms !== null ? fmtSpan(n.ms) : null, n.tokens !== null ? `${fmtTokens(n.tokens)} tokens` : null, n.tools !== null ? plural(n.tools, "tool") : null].filter(Boolean).join(" · ");
+}
+
+/**
+ * The newest note of each card (Agent call id), from every turn in order; a note's task id is the worker's task or agent
+ * id. Notes no card claims come back in `loose` (shown as a plain event line).
+ */
+export function notesByCard(texts: readonly { id: string; text: string }[], workers: readonly WorkerView[] | null): { byCard: Map<string, TaskNote>; loose: Map<string, TaskNote> } {
+  const byCard = new Map<string, TaskNote>();
+  const loose = new Map<string, TaskNote>();
+  for (const t of texts) {
+    const n = parseNotification(t.text);
+    if (!n) continue;
+    const card = (workers ?? []).find((w) => (w.taskId === n.taskId || w.agentId === n.taskId) && w.toolUseId)?.toolUseId;
+    if (card) byCard.set(card, n);
+    else loose.set(t.id, n);
+  }
+  return { byCard, loose };
+}

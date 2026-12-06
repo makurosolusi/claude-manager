@@ -98,14 +98,16 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
     onDrop: (e: DragEvent) => d.onDrop(e, id), onDragEnd: d.onDragEnd,
   } : {};
   const name = worktree && git?.branch ? git.branch : root.name;
+  // The open chat's sub-row carries the selection when it is shown; the project row then steps back to a lighter fill.
+  const chatShown = isSel && visibleChats(node.chats, allChats).some((c) => c.id === chatId);
   const hasKids = node.chats.length > 0 || node.worktrees.length > 0;
   const kids = hasKids ? (
       <ul role="group" className="flex flex-col pb-0.5">
         {visibleChats(node.chats, allChats).map((c) => (
-            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} className="h-7 pl-6 max-sm:h-11">
+            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} className={cn("h-7 pl-6 max-sm:h-11", c.id === chatId && "bg-accent/60")}>
               {chatGlyph(c, c.terminal ? c.bots : h.workingOf?.(c.id))}
               {c.terminal && <SquareTerminal role="img" aria-label="In terminal" className="size-3 flex-none text-muted-foreground"><title>Runs in a terminal</title></SquareTerminal>}
-              <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : "text-muted-foreground")}>{c.title}</span>
+              <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : c.id === chatId ? "font-medium text-foreground" : "text-muted-foreground")}>{c.title}</span>
               {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
               {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}
               <span className="flex-1" />
@@ -125,9 +127,9 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
       </ul>
   ) : undefined;
   return (
-    <Item itemClass={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel}
+    <Item itemClass={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel && !chatShown}
         expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(id)} onMenu={(at) => h.onMenu(at, node)} extra={dragProps} group={kids}
-        className={cn(worktree && "pl-6", isSel && "bg-accent/60")}>
+        className={cn(worktree && "pl-6", isSel && (chatShown ? "bg-accent/25" : "bg-accent/60"))}>
         <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
         <StatusGlyph m={markers} live={node.live} repo={!!git} />
         <span title={root.path_display} className={cn("min-w-0 truncate", worktree && !isSel ? "font-medium" : "font-semibold text-foreground")}>{name}</span>
