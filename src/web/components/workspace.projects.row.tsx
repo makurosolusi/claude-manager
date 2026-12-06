@@ -1,7 +1,10 @@
+import type { DivisionView } from "../../server/divisions.types.ts";
 import { useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, SquarePen, SquareTerminal } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, Sparkles, SquarePen, SquareTerminal } from "lucide-react";
+import { ManagerMarkFace } from "@/components/workspace.manager.mark.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtUsd } from "@/lib/format.ts";
+import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
 import { CHAT_LINES, shortAgo, splitWorktrees, visibleChats, type ChatLine, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
@@ -44,6 +47,13 @@ export const chatGlyph = (c: ChatLine, who?: readonly string[]) =>
   : c.unread ? <CircleCheck role="img" aria-label="Finished" className="size-3.5 flex-none text-green-600 dark:text-green-500" />
   : <span aria-hidden className="mx-1 size-1.5 flex-none rounded-full bg-muted-foreground/50" />;
 
+/** The leading mark of a chat sub-row: its manager's face in the division colour, a neutral spark for plain Claude, nothing for a plain terminal session (its terminal icon says it). */
+function ChatMark({ c, teams }: { c: ChatLine; teams?: readonly DivisionView[] }) {
+  const mark = managerMarkOf(c.agent, teams);
+  if (mark) return <ManagerMarkFace mark={mark} />;
+  return c.terminal ? null : <Sparkles role="img" aria-label="Claude chat" className="size-3 flex-none text-muted-foreground"><title>Claude chat</title></Sparkles>;
+}
+
 export interface RowHandlers {
   focusId: string | null;
   onFocusItem: (id: string) => void;
@@ -52,6 +62,8 @@ export interface RowHandlers {
   onChatMenu: (at: { x: number; y: number }, chat: ChatLine) => void;
   /** The bots working in a chat right now, by chat id (the spinner names them). */
   workingOf?: (chatId: string) => string[];
+  /** The divisions, to tell which manager runs a chat (its face and colour); empty until loaded. */
+  teams?: readonly DivisionView[];
   onNewChat: (root: string) => void;
   drag?: { draggable: boolean; onDragStart: (e: DragEvent, id: string) => void; onDragOver: (e: DragEvent, id: string) => void; onDrop: (e: DragEvent, id: string) => void; onDragEnd: () => void; edgeOf: (id: string) => "before" | "after" | null };
 }
@@ -104,8 +116,9 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const kids = hasKids ? (
       <ul role="group" className="flex flex-col pb-0.5">
         {visibleChats(node.chats, allChats).map((c) => (
-            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} className={cn("h-7 pl-6 max-sm:h-11", c.id === chatId && "bg-accent/60")}>
+            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${managerMarkOf(c.agent, h.teams) ? `, ${managerMarkOf(c.agent, h.teams)!.label}` : ""}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} className={cn("h-7 pl-6 max-sm:h-11", c.id === chatId && "bg-accent/60")}>
               {chatGlyph(c, c.terminal ? c.bots : h.workingOf?.(c.id))}
+              <ChatMark c={c} teams={h.teams} />
               {c.terminal && <SquareTerminal role="img" aria-label="In terminal" className="size-3 flex-none text-muted-foreground"><title>Runs in a terminal</title></SquareTerminal>}
               <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : c.id === chatId ? "font-medium text-foreground" : "text-muted-foreground")}>{c.title}</span>
               {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}

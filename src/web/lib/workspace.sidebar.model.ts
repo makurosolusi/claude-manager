@@ -1,7 +1,9 @@
+import { MANAGER_AGENT } from "../../managers/manager.kind.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { GitChip } from "../../server/workspace.git.ts";
 import type { SidebarDoc, SidebarGroup } from "../../server/workspace.sidebar.types.ts";
+import { isTeamAgent } from "./workspace.hero.ts";
 import { isUnread } from "./workspace.sidebar.ops.ts";
 import type { WorkspaceRoot } from "./workspace.client.ts";
 
@@ -22,6 +24,8 @@ export interface ChatLine {
   id: string; /** The Claude session the chat is stored under (differs from `id` after /clear). */ sessionId: string; title: string; status: ManagerRow["status"]; model?: string; at: string | null; unread: boolean; pinned: boolean;
   /** A session running in the owner's own terminal (read-only here); `bots` are its running workers' types. */
   terminal?: true; bots?: string[];
+  /** The main agent of the chat when a manager runs it (`manager`, `<division>-manager`); absent for plain Claude. */
+  agent?: string;
 }
 export interface ProjectNode {
   root: WorkspaceRoot; group: string | null; pinned: boolean; markers: Markers; chats: ChatLine[];
@@ -70,7 +74,7 @@ export const TERMINAL_UNTITLED = "Terminal session";
 /** A terminal session as a sub-row: waiting for permission = needs you; a turn or a worker running = working; else idle with its time. */
 export function terminalLine(o: OutsideSession): ChatLine {
   const status: ChatLine["status"] = o.status === "waiting" ? "needs_you" : o.status === "busy" || o.workers > 0 ? "working" : "waiting";
-  return { id: terminalChatId(o.sessionId), sessionId: o.sessionId, title: o.title ?? TERMINAL_UNTITLED, status, at: o.lastTs, unread: false, pinned: false, terminal: true, bots: o.bots ?? [] };
+  return { id: terminalChatId(o.sessionId), sessionId: o.sessionId, title: o.title ?? TERMINAL_UNTITLED, status, at: o.lastTs, unread: false, pinned: false, terminal: true, bots: o.bots ?? [], ...(o.kind === "manager" ? { agent: isTeamAgent(o.mainAgent) ? o.mainAgent! : MANAGER_AGENT } : {}) };
 }
 
 const chatRank = (c: ChatLine) => (c.pinned ? 0 : c.status === "needs_you" ? 1 : WORKING.has(c.status) ? 2 : 3);
@@ -79,7 +83,7 @@ const statusOf = (m: Markers): StatusFilter => (m.needs ? "needs" : m.working ? 
 function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], terms: readonly OutsideSession[], i: ModelInput): ProjectNode {
   const lines = [...chats.map((m): ChatLine => ({
     id: m.id, sessionId: m.sessionId ?? m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt,
-    unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id),
+    unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id), agent: m.agent,
   })), ...terms.map(terminalLine)].sort((a, b) => chatRank(a) - chatRank(b) || (b.at ?? "").localeCompare(a.at ?? ""));
   const markers = { working: lines.some((c) => c.status === "working"), needs: lines.some((c) => c.status === "needs_you"), unread: lines.some((c) => c.unread) };
   const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);

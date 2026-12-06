@@ -6,8 +6,10 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { RemoveProjectDialog, RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
 import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
 import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
+import { RAIL_COLLAPSED_ATTR } from "@/components/workspace.rail.resize.tsx";
 import { ProjectsStrip } from "@/components/workspace.projects.strip.tsx";
 import { groupTreeId, ProjectsTree } from "@/components/workspace.projects.tree.tsx";
+import { useTeams } from "@/components/managers.persona.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useLiveWorkers, workingFor } from "@/lib/agents.live.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -73,6 +75,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   useEffect(() => setPatch((p) => (Object.keys(p).length ? {} : p)), [managers]); // a fresh list replaces the socket's patches (same object when none: no render loop)
   const live = managers.map((m) => (patch[m.id] ? { ...m, ...patch[m.id] } : m));
   const liveWorkers = useLiveWorkers(managers);
+  const teams = useTeams();
 
   const model = buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now });
   const folded = new Set(q.trim() ? [] : prefs.folded); // a search opens every group
@@ -150,7 +153,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
 
   if (collapsed) {
     return (
-      <div {...{ [SIDEBAR_ATTR]: "" }} className="flex h-full min-h-0 w-full">
+      <div {...{ [SIDEBAR_ATTR]: "", [RAIL_COLLAPSED_ATTR]: "" }} className="flex h-full min-h-0 w-full">
         {mounted && <LiveStatus onStatus={onStatus} />}
         <ProjectsStrip model={model} selected={root?.id} onOpen={(r) => open(r)} onExpand={() => collapse(false)}
           onInbox={() => { const a = model.attention[0]; if (a) open(a.root, a.chat); else collapse(false); }} />
@@ -181,7 +184,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
               renaming={renaming} setRenaming={setRenaming} apply={apply}
               onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id) }} />
+              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), teams }} />
           )}
           {model.groups.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : q.trim() ? `No project matches “${q.trim()}”.` : "No project matches the filters."}</p>
