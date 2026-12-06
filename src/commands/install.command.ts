@@ -6,7 +6,7 @@ import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig, saveConfig } from "../config/config.store.ts";
 import { withDefaultSnapshot } from "../divisions/divisions.service.ts";
 import { restartHost } from "../host/host.restart.ts";
-import { busyChats, busyText } from "../host/host.busy.ts";
+import { restartDeferral } from "../host/host.busy.ts";
 import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.service.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { wrapHook } from "../install/hook.command.form.ts";
@@ -46,8 +46,7 @@ export async function goLive(src: string, opts: { link?: boolean; force?: boolea
   const protection = await ensurePolicy();
   const statusLine = await autoStatusLine(src);
   // The host restart kills every chat child and its workers: deferred while any chat is busy, unless forced.
-  const busy = opts.force ? [] : await busyChats();
-  const hostDeferred = busy.length ? `host restart deferred: ${busyText(busy)}; run claude-manager host restart when they finish, or --force` : null;
+  const hostDeferred = await restartDeferral(opts.force === true);
   const hostPid = hostDeferred ? null : await restartHost();
   const serviceRestarted = await restartServiceIfInstalled();
   return { ...info, protection, statusLine, hostPid, hostDeferred, serviceRestarted, linkLines: opts.link === false ? [] : await linkLive() };

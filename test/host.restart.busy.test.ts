@@ -2,7 +2,9 @@ import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { restartEngine } from "../src/commands/host.command.ts";
 import { openDb } from "../src/db/db.schema.ts";
-import { busyText, waitIdle, type BusyChat } from "../src/host/host.busy.ts";
+import { busyChats, busyText, restartDeferral, waitIdle, type BusyChat } from "../src/host/host.busy.ts";
+import { HostCallError } from "../src/host/host.client.ts";
+import { writeBeat } from "../src/policy/heartbeat.ts";
 import { heldOutside, resetAgentsCache } from "../src/server/managers.service.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
 import { pausedNote } from "../src/web/lib/workspace.model.ts";
@@ -38,6 +40,35 @@ describe("host restart while chats are busy", () => {
     expect(slept).toEqual([10, 10]);
     expect(await waitIdle(async () => BUSY, 5, 10, async () => {})).toEqual(BUSY);
     expect(busyText([...BUSY, { id: "bbbbbbbb-1", name: null, workers: [] }])).toBe('2 chats are busy: "Fix login" (workers: coder, tester); bbbbbbbb');
+  });
+});
+
+describe("an older host without the busy verb", () => {
+  const ID = "dddddddd-0000-4000-8000-000000000001"; // test-only
+  const fake = (list: unknown) => (async (req: { verb: string }) => {
+    if (req.verb === "busy") throw new HostCallError('unknown verb "busy"', 400);
+    if (req.verb === "list") return list;
+    throw new Error(`unexpected verb ${req.verb}`);
+  }) as never;
+  const ping = (async () => ({ pid: 1 })) as never;
+
+  test("busy-ness comes from its chat list and the workers' heartbeats", async () => {
+    writeBeat(ID, "w1", { v: 1, ts: Date.now(), ev: "tool", type: "coder" });
+    const managers = [
+      { id: ID, name: "Fix login", status: "waiting", pid: 10 },
+      { id: "dddddddd-0000-4000-8000-000000000002", name: null, status: "working", pid: 11 },
+      { id: "dddddddd-0000-4000-8000-000000000003", name: null, status: "suspended", pid: null },
+    ];
+    expect(await busyChats(Date.now(), fake({ managers }), ping)).toEqual([
+      { id: ID, name: "Fix login", workers: ["coder"] }, { id: "dddddddd-0000-4000-8000-000000000002", name: null, workers: [] },
+    ]);
+  });
+
+  test("install defers the host restart when busy, or when busy-ness can't be told; --force goes", async () => {
+    expect(await restartDeferral(false, async () => [])).toBeNull();
+    expect(await restartDeferral(false, async () => BUSY)).toBe('host restart deferred: 1 chat is busy: "Fix login" (workers: coder, tester); run claude-manager host restart when they finish, or --force');
+    expect(await restartDeferral(false, async () => { throw new Error("socket closed"); })).toContain("could not tell which chats are busy (socket closed)");
+    expect(await restartDeferral(true, async () => { throw new Error("never asked"); })).toBeNull();
   });
 });
 
