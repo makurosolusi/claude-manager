@@ -89,7 +89,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const earlierCards = useMemo(() => earlierCalls(earlier.items, view.workerViews), [earlier.items, view.workerViews]);
   // Worker notifications attach to their card; one no card claims shows as a single event line, never an owner bubble.
   const notes = useMemo(() => notesByCard([...earlier.items, ...chat.messages].filter((m) => m.role === "user"), view.workerViews), [earlier.items, chat.messages, view.workerViews]);
-  const ctx = { ...crew, notes: notes.byCard };
+  const ctx = { ...crew, notes: notes.byCard, manager: crew.speaker.nickname };
   /** A machine-written user turn: its loose event line, or nothing. */
   const injected = (m: { id: string; text: string }) => { const n = notes.loose.get(m.id); return n ? <SystemRow text={noteLine(n, noteWho(n))} /> : null; };
   const streaming = Object.entries(chat.streaming);
@@ -127,7 +127,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             {m.role === "user" ? <UserBubble><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : (
               <div className="flex flex-col gap-2">
                 {m.text && <Prose text={m.text} />}
-                {others > 0 && <p className="text-sm text-muted-foreground">Used {others} {others === 1 ? "tool" : "tools"}</p>}
+                {m.steps?.length ? <ToolSummary tools={m.steps.map((t) => ({ ...t, status: "done" as const }))} />
+                  : others > 0 && <p className="text-sm text-muted-foreground">Used {others} {others === 1 ? "tool" : "tools"}</p>}
                 {m.agents?.map((a) => earlierCards.get(a.id)).filter((c) => !!c).map((c) => <DelegatedCard key={c.call.id} call={c.call} worker={c.worker} steps={view.workers.find((g) => g.parentToolUseId === c.call.id)} ctx={ctx} />)}
               </div>
             )}

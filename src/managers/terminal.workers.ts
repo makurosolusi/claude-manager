@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { WorkerStatus, WorkerView } from "../host/workers.types.ts";
 import { readBeats, validBeatId, workerHealth, type Beat, type WorkerState } from "../policy/heartbeat.ts";
-import { entries, readRange, SUBAGENT_HEAD_BYTES, SUBAGENT_READ_MAX_BYTES } from "./subagent.read.ts";
+import { entries, lastTokens, readRange, readSubagent, SUBAGENT_HEAD_BYTES, SUBAGENT_READ_MAX_BYTES } from "./subagent.read.ts";
 import { findTranscript, isSafeSessionId } from "./transcript.read.ts";
 
 // Workers of a Claude Code session the owner runs in his own terminal (not a host child). The hooks key their heartbeats
@@ -74,9 +74,15 @@ export function linkWorkers(workers: readonly WorkerView[], mainPath: string | n
   const taken = new Set(byAgent.values());
   return workers.map((w) => {
     let id = byAgent.get(w.taskId);
+    const log = join(dirname(mainPath), sessionId, "subagents", `agent-${w.taskId}.jsonl`);
+    const has = existsSync(log);
+    // Tokens from its own transcript; a running worker's live step is its newest tool call there (fresher than the beat).
+    const run = w.status === "running" && has ? readSubagent(log) : null;
+    const step = run?.steps.findLast((s) => s.kind === "tool");
+    const live = { ...(has ? { tokens: run?.tokens ?? lastTokens(log) ?? undefined } : {}), ...(step?.kind === "tool" ? { lastTool: step.name } : {}) };
+    w = { ...w, ...Object.fromEntries(Object.entries(live).filter(([, v]) => v !== undefined)) };
     if (!id) {
-      const log = join(dirname(mainPath), sessionId, "subagents", `agent-${w.taskId}.jsonl`);
-      const brief = existsSync(log) ? briefOf(log) : null;
+      const brief = has ? briefOf(log) : null;
       const hit = brief ? byPrompt.get(brief.trim()) : undefined;
       if (hit && !taken.has(hit)) { id = hit; taken.add(hit); }
     }

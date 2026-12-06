@@ -58,6 +58,31 @@ export const findWorker = (id: string | null, workers: readonly WorkerView[] | n
 export const workerLogPath = (managerId: string, taskId: string, terminal = false) =>
   `/api/managers/${encodeURIComponent(managerId)}/${terminal ? "terminal/" : ""}workers/${encodeURIComponent(taskId)}/log`;
 
+/**
+ * Workers of a session from its own files (heartbeats + `subagents/`), for a chat whose workers the host doesn't run
+ * (no child: suspended, or resumed in a terminal). Fetched when `sessionId` is set and again on `rev`; [] otherwise.
+ */
+export function useSessionWorkers(sessionId: string | undefined, rev: string, fetchJson: typeof getJson = getJson): WorkerView[] {
+  const [list, setList] = useState<WorkerView[]>([]);
+  useEffect(() => {
+    if (!sessionId) return void setList((l) => (l.length ? [] : l));
+    let live = true;
+    fetchJson<{ workers: WorkerView[] }>(`/api/managers/${encodeURIComponent(sessionId)}/terminal/workers`).then(
+      (r) => { if (live) setList(r.workers); },
+      (e: unknown) => console.warn(`workers of session ${sessionId}: ${e instanceof Error ? e.message : String(e)}`),
+    );
+    return () => { live = false; };
+  }, [sessionId, rev]);
+  return list;
+}
+
+/** Host workers first; session-file workers the host doesn't list (by agent id or call id) after them. */
+export const mergeWorkers = (host: readonly WorkerView[] | null, files: readonly WorkerView[]): WorkerView[] | null => {
+  if (files.length === 0) return host as WorkerView[] | null;
+  const known = new Set((host ?? []).flatMap((w) => [w.agentId, w.toolUseId].filter(Boolean)));
+  return [...(host ?? []), ...files.filter((w) => !known.has(w.agentId) && !(w.toolUseId && known.has(w.toolUseId)))];
+};
+
 export type LogState = { state: "loading" } | { state: "ready"; log: SubagentLog | null } | { state: "error"; message: string };
 
 /** One worker's log, fetched on open and again whenever `rev` changes; a newer fetch supersedes an older one. */

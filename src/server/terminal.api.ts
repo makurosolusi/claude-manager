@@ -9,6 +9,7 @@ import type { ApiModule } from "./api.routes.ts";
 // and Stop happen in that terminal, so there is no write route.
 
 const VIEW_ROUTE = /^\/api\/managers\/([^/]+)\/terminal$/;
+const WORKERS_ROUTE = /^\/api\/managers\/([^/]+)\/terminal\/workers$/;
 const LOG_ROUTE = /^\/api\/managers\/([^/]+)\/terminal\/workers\/([^/]+)\/log$/;
 const HTTP = { badRequest: 400, forbidden: 403, notFound: 404 } as const;
 export const AGENT_REFUSED = "An agent may not read a session's transcript or worker logs; they are the owner's.";
@@ -37,6 +38,15 @@ function view(id: string, url: URL): Response {
   }
 }
 
+/** Only the workers (heartbeats + `subagents/`, linked to their calls): what a host chat with no child of its own reads. */
+function workersOnly(id: string): Response {
+  try {
+    return Response.json({ workers: linkWorkers(terminalWorkers(id), findTranscript(id), id) });
+  } catch (err) {
+    throw new Error(`workers of session ${id}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
 function log(id: string, agentId: string): Response {
   const path = terminalWorkerLog(id, agentId);
   try {
@@ -47,16 +57,18 @@ function log(id: string, agentId: string): Response {
 }
 
 export const terminalModule: ApiModule = {
-  matches: (p) => VIEW_ROUTE.test(clean(p)) || LOG_ROUTE.test(clean(p)),
+  matches: (p) => VIEW_ROUTE.test(clean(p)) || WORKERS_ROUTE.test(clean(p)) || LOG_ROUTE.test(clean(p)),
   isWrite: () => false,
   read(_db, url, req) {
     const p = clean(url.pathname);
     const v = VIEW_ROUTE.exec(p);
-    const l = v ? null : LOG_ROUTE.exec(p);
-    const id = (v ?? l)?.[1];
+    const w = v ? null : WORKERS_ROUTE.exec(p);
+    const l = v || w ? null : LOG_ROUTE.exec(p);
+    const id = (v ?? w ?? l)?.[1];
     if (id === undefined) return undefined;
     const refused = refuseAgent(req) ?? badSession(id);
     if (refused) return refused;
+    if (w) return workersOnly(id);
     return v ? view(id, url) : log(id, l![2]!);
   },
   write: async () => fail(HTTP.notFound, "no write route"),

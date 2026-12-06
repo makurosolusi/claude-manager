@@ -50,7 +50,7 @@ describe("task notifications", () => {
     expect(waiting).not.toContain(OUTPUT);
     const done = notesByCard([{ id: "u9", text: note("completed", "Agent wkr-manager-web-client-01 completed") }], [W]).byCard;
     const html = renderToStaticMarkup(<DelegatedCard call={call} worker={W} ctx={{ notes: done }} />);
-    expect(html).toContain("Handed back");
+    expect(html).toContain("Done");
     expect(html).toContain("Shipped the web client.");
   });
 
@@ -80,6 +80,6 @@ test("the selected chat sub-row is current and filled; its project row steps bac
     handlers={{ onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop }} />);
   expect(html).toMatch(/aria-label="chat c1"[^>]*aria-current="page"/);
   expect(html).not.toMatch(/aria-label="api"[^>]*aria-current="page"/);
-  expect(html).toMatch(/bg-accent\/60[^"]*"><span[^>]*><\/span><span[^>]*font-medium text-foreground[^>]*>chat c1/);
+  expect(html).toMatch(/data-tree-id="chat:c1"[^>]*><div class="[^"]*bg-accent\/60"[\s\S]*?font-medium text-foreground[^>]*>chat c1/);
   expect(html).toContain("bg-accent/25");
 });

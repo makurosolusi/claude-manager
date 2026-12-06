@@ -83,7 +83,7 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className={`${COLUMN} py-6`}>
           <ChatThread view={{ ...emptyView(), workerViews: workers }} earlier={earlier} onLoadEarlier={loadEarlier} hasTranscript pending={[]} onDismissPending={() => {}} running={running}
-            crew={{ speaker: CLAUDE_SPEAKER, workers, groups: [], hidePaths, onOpenWorker: setOpenWorker }} />
+            crew={{ speaker: CLAUDE_SPEAKER, workers, groups: [], hidePaths, onOpenWorker: setOpenWorker, logFor: () => ({ managerId: sessionId, terminal: true }) }} />
         </div>
       </div>
       <div className="pb-[env(safe-area-inset-bottom)]">

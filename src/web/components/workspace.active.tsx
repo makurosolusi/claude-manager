@@ -10,7 +10,7 @@ import { SystemRow } from "@/components/manager.chat.list.tsx";
 import { useManagerSession } from "@/components/manager.session.state.tsx";
 import { ActivityStrip, jumpToDelegation } from "@/components/workspace.activity.tsx";
 import { WorkerPanel } from "@/components/workspace.worker.panel.tsx";
-import { findWorker } from "@/lib/workspace.workers.ts";
+import { findWorker, mergeWorkers, useSessionWorkers } from "@/lib/workspace.workers.ts";
 import { ChatThread, isEmptyChat, type Crew } from "@/components/workspace.chat.tsx";
 import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
@@ -61,11 +61,18 @@ interface Props {
   onOpenFile?: (path: string) => void;
   /** Opens the sign-in sheet; `retry` runs once the sign-in finished. */
   onSignIn?: (retry: () => void) => void;
+  /** Changes when the recents poll sees this chat's session move (its workers by heartbeat); re-reads the session-file workers. */
+  filesRev?: string;
 }
 
 /** One live chat: thread, approvals, banners for every state, and the composer with its chips. */
-export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, onOpenFile }: Props) {
-  const s = useManagerSession(id);
+export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, onOpenFile, filesRev = "" }: Props) {
+  const raw = useManagerSession(id);
+  // Without a child of its own the host lists none of the session's workers (they may run in a terminal that resumed
+  // it): the session's own files (heartbeats + subagents/) are the source, as in the terminal view.
+  const sid = raw.manager && raw.manager.pid === null ? raw.manager.sessionId ?? raw.manager.id : undefined;
+  const files = useSessionWorkers(sid, filesRev);
+  const s = files.length ? { ...raw, view: { ...raw.view, workerViews: mergeWorkers(raw.view.workerViews, files) } } : raw;
   const act = useSessionActions(id);
   const smart = useSessionSmart(id);
   const out = useWorkspaceSend(id);
@@ -132,6 +139,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: meta.model ?? m.model ?? undefined, mood: live ? activity.mood : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
     workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: setOpenWorker,
+    logFor: (w) => (files.includes(w) && sid ? { managerId: sid, terminal: true } : { managerId: id, terminal: false }),
   };
   const panelWorker = findWorker(openWorker, s.view.workerViews);
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
@@ -151,7 +159,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         {team && <TeamBadge team={team} speaker={speaker} bots={botsOf(team, pool, s.view.workerViews, teamData.spend)} managerId={id} workers={s.view.workerViews} readOnly={readOnly} onWorkers={s.setWorkers} hidePaths={hidePaths} onOpenWorker={setOpenWorker} onJump={jumpToDelegation} />}
         <ContextMeter usedPct={chat.contextPct} costUsd={chat.costUsd} />
       </HeaderSlot>
-      {panelWorker && <WorkerPanel managerId={id} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} />}
+      {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} />}
       {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className={`${COLUMN} py-6`}>

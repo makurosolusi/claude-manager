@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Check, ChevronRight, FileDiff, PanelRight } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
@@ -15,7 +16,7 @@ import type { ToolCall } from "@/lib/managers.model.ts";
 import { mentionToken } from "@/lib/workspace.mention.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
 import { delegationOf, taskText, type BotState } from "@/lib/workspace.team.ts";
-import { cardStateOf, childrenOf, runningUnder } from "@/lib/workspace.workers.ts";
+import { cardStateOf, childrenOf, runningUnder, useWorkerLog } from "@/lib/workspace.workers.ts";
 import { noteLine, noteState, type TaskNote } from "@/lib/workspace.notify.ts";
 import { changesOfWorker, fmtSpan, stepWords } from "@/lib/workspace.turn.ts";
 
@@ -37,13 +38,19 @@ export interface CardContext {
   onOpenWorker?: (taskId: string) => void;
   /** The newest `<task-notification>` of each card, by Agent call id. */
   notes?: ReadonlyMap<string, TaskNote>;
+  /** Who the workers report to, for the Done tooltip. */
+  manager?: string;
+  /** Where a worker's log is read (host chat or session files); absent = no inline steps. */
+  logFor?: (w: WorkerView) => { managerId: string; terminal: boolean };
 }
 
-/** A small "✓ Handed back" moment once a bot finishes (one ping, none under reduced motion). */
-const HandedBack = () => (
-  <span className="relative inline-flex items-center gap-1 rounded-full bg-tone-success-bg px-2 py-0.5 text-xs font-medium text-tone-success-fg">
-    <span aria-hidden className="absolute inset-0 rounded-full ring-2 ring-tone-success-fg/40 motion-safe:animate-[ping_0.9s_ease-out_1] motion-reduce:hidden" />
-    <Check aria-hidden className="size-3" strokeWidth={3} />Handed back
+/** Steps an open card shows inline while its worker runs. */
+export const CARD_STEPS = 5;
+
+/** "✓ Done": a status, not a button (plain text, no pill), with who it reported to on hover. */
+const DoneStatus = ({ manager }: { manager?: string }) => (
+  <span title={`Finished and reported back to ${manager ?? "the manager"}`} className="inline-flex items-center gap-1 text-xs font-medium text-tone-success-fg">
+    <Check aria-hidden className="size-3" strokeWidth={3} />Done
   </span>
 );
 
@@ -67,8 +74,13 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
   const task = taskText(d.task, ctx.hidePaths);
   // The live step: the worker's own events first (the page sees each one), else the host's list as of its last refetch.
   const now = own === "working" ? stepWords(steps?.lastTool ?? worker?.lastTool) : null;
+  // Open and running: its last few steps inline, re-read whenever the worker moves (never polled).
+  const [open, setOpen] = useState(false);
+  const where = worker && state === "working" && open ? ctx.logFor?.(worker) : undefined;
+  const log = useWorkerLog(where?.managerId ?? "", where ? worker!.taskId : undefined, `${worker?.lastActiveAt ?? ""}:${worker?.tokens ?? ""}:${worker?.lastTool ?? ""}:${steps?.count ?? ""}`, undefined, where?.terminal);
+  const recent = where && log.state === "ready" ? (log.log?.steps ?? []).slice(-CARD_STEPS) : [];
   return (
-    <details id={delegationAnchor(call.id)} className="min-w-0 scroll-mt-24 rounded-xl border bg-card shadow-xs motion-safe:transition-colors">
+    <details id={delegationAnchor(call.id)} onToggle={(e) => setOpen(e.currentTarget.open)} className="min-w-0 scroll-mt-24 rounded-xl border bg-card shadow-xs motion-safe:transition-colors">
       <summary className={SUMMARY}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
         <Face role={d.bot} size={26} working={state === "working"} />
@@ -82,7 +94,7 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
           {entry && entry.files.length > 0 && <span className="max-sm:hidden">{plural(entry.files.length, "file")}</span>}
           {took !== null && took >= 0 && <span className="max-sm:hidden">{fmtSpan(took)}</span>}
           {worker?.tokens !== undefined && <span className="max-sm:hidden">{fmtTokens(worker.tokens)} tokens</span>}
-          {state === "done" ? <HandedBack /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? `Waiting on ${plural(waiting, "worker")}` : "Waiting on workers") : state === "working" && worker ? <>{s.label} · <Elapsed since={worker.startedAt} /></> : s.label}</ToneBadge>}
+          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? `Waiting on ${plural(waiting, "worker")}` : "Waiting on workers") : state === "working" && worker ? <>{s.label} · <Elapsed since={worker.startedAt} /></> : s.label}</ToneBadge>}
           {worker && ctx.onOpenWorker && <button type="button" aria-label={`Open ${nick}'s live view`} onClick={(e) => { e.preventDefault(); ctx.onOpenWorker!(worker.taskId); }} className={`inline-flex size-7 items-center justify-center rounded-md hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}><PanelRight aria-hidden className="size-4" /></button>}
         </span>
       </summary>
@@ -96,6 +108,13 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
           {spend !== undefined && <><dt>Cost</dt><dd className="tabular-nums" title={`${nick}'s spend in this chat`}>{fmtUsd(spend)}</dd></>}
           {!worker && !steps && <><dt>Steps</dt><dd>{state === "working" ? `${nick} works in the background; its steps show here once the host lists it.` : `${nick}'s steps show here once it reports them.`}</dd></>}
         </dl>
+        {recent.length > 0 && (
+          <ol aria-label="Latest steps" className="flex flex-col gap-1">
+            {recent.map((st, i) => (
+              <li key={i} className="truncate">{st.kind === "tool" ? <><span className="font-medium text-foreground">{st.name}</span> {taskText(st.input, ctx.hidePaths)}</> : taskText(st.text, ctx.hidePaths)}</li>
+            ))}
+          </ol>
+        )}
         {entry && entry.files.length > 0 && (
           <div className="flex flex-col gap-1.5">
             <p className="flex items-center gap-2 font-medium text-foreground">Files touched <span className="font-normal text-muted-foreground tabular-nums">+{entry.added} −{entry.removed}</span>
