@@ -79,7 +79,7 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
   const activity = activityOf(running, workers, []);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {panelWorker && <WorkerPanel managerId={sessionId} worker={panelWorker} workers={workers} groups={[]} hidePaths={hidePaths} readOnly terminal onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} />}
+      {panelWorker && <WorkerPanel managerId={sessionId} worker={panelWorker} workers={workers} groups={[]} hidePaths={hidePaths} readOnly terminal onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} relayVia={CLAUDE_SPEAKER.nickname} />}
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className={`${COLUMN} py-6`}>
           <ChatThread view={{ ...emptyView(), workerViews: workers }} earlier={earlier} onLoadEarlier={loadEarlier} hasTranscript pending={[]} onDismissPending={() => {}} running={running}

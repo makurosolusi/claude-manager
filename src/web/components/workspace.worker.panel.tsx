@@ -10,6 +10,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
 import { WorkerTree } from "@/components/workspace.worker.tree.tsx";
+import { WorkerRelay } from "@/components/workspace.worker.relay.tsx";
 import { fmtTokens } from "@/lib/format.ts";
 import { listWorkers, workerAction, workerErrorText } from "@/lib/workers.client.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
@@ -31,6 +32,8 @@ interface Props {
   onClose: () => void;
   onOpenWorker: (taskId: string) => void;
   onWorkers?: (list: WorkerView[]) => void;
+  /** The chat's manager name: shows "Message <bot>" (sent through it) for a running worker. */
+  relayVia?: string;
 }
 
 const H = "text-xs font-medium tracking-wide text-muted-foreground uppercase";
@@ -51,7 +54,7 @@ function Step({ s, hide }: { s: SubagentStep; hide?: boolean }) {
  * A worker's live view beside the chat: its brief, tool calls with short results, its messages and final report, plus the
  * workers it started. It reloads on the worker's own events and list refetches (no polling); Refresh reads it now.
  */
-export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hidePaths, readOnly, terminal, onClose, onOpenWorker, onWorkers }: Props) {
+export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hidePaths, readOnly, terminal, onClose, onOpenWorker, onWorkers, relayVia }: Props) {
   const group = groups.find((g) => g.parentToolUseId === w.toolUseId);
   const [manual, setManual] = useState(0);
   const log = useWorkerLog(managerId, w.taskId, `${w.status}:${w.tokens ?? ""}:${w.endedAt ?? ""}:${group?.count ?? ""}:${group?.lastTool ?? ""}:${manual}`, undefined, terminal);
@@ -99,6 +102,7 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
           {stopError && <p role="alert" className="text-xs text-tone-danger-fg">{stopError}</p>}
         </div>
       )}
+      {relayVia && state === "working" && <WorkerRelay managerId={managerId} manager={relayVia} worker={w} nick={nick} terminal={!!terminal} readOnly={readOnly} />}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3" aria-live="polite" aria-busy={log.state === "loading"}>
         {kids.length > 0 && <section className="flex flex-col gap-1"><h3 className={H}>Workers it started</h3><WorkerTree list={kids} ctx={{ workers, groups, pool, hidePaths, onOpenWorker }} /></section>}
         {log.state === "loading" && <p className="text-sm text-muted-foreground">Loading its steps…</p>}
