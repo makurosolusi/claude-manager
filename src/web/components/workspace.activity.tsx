@@ -54,11 +54,11 @@ export function ActivityStrip({ speaker, live, mood, label, bots, summary, outco
               {bots.map((b) => (
                 <li key={b.taskId} className="shrink-0">
                   <button type="button" disabled={!b.toolUseId} onClick={() => b.toolUseId && jumpToDelegation(b.toolUseId)}
-                    aria-label={`${b.nickname}, ${b.step}. Show its card`}
+                    aria-label={`${b.nickname}${b.task ? `, ${b.task}` : ""}, ${b.step}. Show its card`} title={b.task ? `${b.task} · ${b.step}` : b.step}
                     className={`flex h-7 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 hover:bg-accent disabled:cursor-default max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:bg-transparent max-sm:p-0 ${FOCUS}`}>
                     <Face role={b.name} size={22} working />
                     <span className="font-medium max-sm:hidden">{b.nickname}</span>
-                    <span className="max-w-40 truncate text-muted-foreground max-sm:hidden">{b.step}</span>
+                    <span className="max-w-40 truncate text-muted-foreground max-sm:hidden">{b.task ?? b.step}</span>
                     <span className="text-muted-foreground max-sm:hidden"><Elapsed since={b.since} /></span>
                   </button>
                 </li>

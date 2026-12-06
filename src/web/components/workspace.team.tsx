@@ -14,7 +14,7 @@ import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import type { Speaker } from "@/lib/workspace.persona.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
-import { contextLeft, workingNow, type Bot, type BotState } from "@/lib/workspace.team.ts";
+import { contextLeft, taskText, workingFirst, workingNow, type Bot, type BotState } from "@/lib/workspace.team.ts";
 
 /** Tone and plain word of each bot state; colour is never the only cue. */
 export const STATE_TONE: Record<BotState, { tone: ToneKey; label: string }> = {
@@ -37,9 +37,9 @@ export function Elapsed({ since }: { since: string }) {
   return <span className="tabular-nums">{fmtSpan(now - Date.parse(since))}</span>;
 }
 
-function BotRow({ bot: b }: { bot: Bot }) {
+function BotRow({ bot: b, hidePaths }: { bot: Bot; hidePaths?: boolean }) {
   const s = STATE_TONE[b.state];
-  const task = b.worker?.description;
+  const task = b.worker?.description && taskText(b.worker.description, hidePaths);
   return (
     <li className="flex min-w-0 items-start gap-3 px-3 py-2.5">
       <Face role={b.name} size={32} working={b.state === "working"} />
@@ -64,11 +64,13 @@ interface TeamProps {
   workers: WorkerView[] | null;
   readOnly: boolean;
   onWorkers?: (list: WorkerView[]) => void;
+  /** Privacy mode (undefined until known): task lines show paths by their last part only. */
+  hidePaths?: boolean;
 }
 
 /** The team as one header control: the manager's face with its bots' faces, "Default · Max + 10 bots", a pulse while bots work;
  *  a click opens the Team view. */
-export function TeamBadge({ team, speaker, bots, managerId, workers, readOnly, onWorkers }: TeamProps & { speaker: Speaker }) {
+export function TeamBadge({ team, speaker, bots, managerId, workers, readOnly, onWorkers, hidePaths }: TeamProps & { speaker: Speaker }) {
   const busy = workingNow(workers).length;
   return (
     <Popover align="end" label={`${team.name} team`} trigger={(p) => (
@@ -76,20 +78,20 @@ export function TeamBadge({ team, speaker, bots, managerId, workers, readOnly, o
         className={`inline-flex h-8 max-w-72 flex-none items-center gap-1.5 rounded-full border bg-card py-0.5 pr-2.5 pl-0.5 text-[13px] hover:bg-accent aria-expanded:bg-accent max-sm:min-h-11 max-sm:pr-1 ${FOCUS}`}>
         <span aria-hidden className="relative flex flex-none -space-x-1.5">
           <AgentAvatar role={speaker.role} icon={speaker.icon} size={24} manager decorative className="rounded-full ring-2 ring-card" />
-          {bots.slice(0, 3).map((b) => <AgentAvatar key={b.name} role={b.name} size={24} decorative className="rounded-full ring-2 ring-card max-sm:hidden" />)}
+          {workingFirst(bots).slice(0, 3).map((b) => <AgentAvatar key={b.name} role={b.name} size={24} decorative className="rounded-full ring-2 ring-card max-sm:hidden" />)}
           {busy > 0 && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card bg-tone-info-fg motion-safe:animate-pulse" />}
         </span>
         <span className="truncate font-medium max-sm:sr-only">{team.name}<span className="font-normal text-muted-foreground"> · {speaker.nickname} + {plural(bots.length, "bot")}</span></span>
         <ChevronDown aria-hidden className="size-3 flex-none opacity-60 max-sm:hidden" />
       </button>
     )}>
-      <TeamView team={team} bots={bots} managerId={managerId} workers={workers} readOnly={readOnly} onWorkers={onWorkers} />
+      <TeamView team={team} bots={bots} managerId={managerId} workers={workers} readOnly={readOnly} onWorkers={onWorkers} hidePaths={hidePaths} />
     </Popover>
   );
 }
 
 /** Who is on the team and what each bot is doing; Stop, Pause and Resume come from the Managers page's own worker list. */
-export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers }: TeamProps) {
+export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths }: TeamProps) {
   const Icon = iconOf(team);
   const busy = bots.filter((b) => b.state === "working").length;
   return (
@@ -103,7 +105,7 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers }
         </div>
       </header>
       {bots.length === 0 ? <p className="p-3 text-sm text-muted-foreground">This team has no bots yet. Add some on the Divisions page.</p>
-        : <ul aria-label="Bots" className="flex flex-col divide-y">{bots.map((b) => <BotRow key={b.name} bot={b} />)}</ul>}
+        : <ul aria-label="Bots" className="flex flex-col divide-y">{workingFirst(bots).map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} />)}</ul>}
       {workers && workers.length > 0 && (
         <details className="border-t">
           <summary className={`flex min-h-10 cursor-pointer items-center px-3 text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>Workers in this chat ({workers.length})</summary>

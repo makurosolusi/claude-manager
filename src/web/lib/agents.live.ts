@@ -38,6 +38,10 @@ export function liveByAgent(managers: readonly ManagerRow[], workers: Readonly<R
   return out;
 }
 
+/** The bots working for one manager right now (its workers, not the manager itself), by name. */
+export const workingFor = (live: ReadonlyMap<string, LiveBot>, managerId: string): string[] =>
+  [...live].filter(([name, b]) => b.managerId === managerId && b.presence === "working" && name !== b.manager).map(([name]) => name);
+
 /** "Working for Max on proj/shop-web", "Idle on proj/shop-web" (a manager), or null when the bot is not live. */
 export function liveLine(name: string, live: LiveBot | undefined): string | null {
   if (!live || live.presence === "offline") return null;
