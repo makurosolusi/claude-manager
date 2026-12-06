@@ -1,5 +1,9 @@
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
+import { join, resolve, sep } from "node:path";
+import { claudeDir } from "../app.paths.ts";
+import type { WorkerView } from "../host/workers.types.ts";
+import { readSubagent } from "../managers/subagent.read.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { requestInfo } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -13,6 +17,7 @@ import { checkWrite } from "./write.guard.ts";
 const LIST_ROUTE = /^\/api\/managers\/([^/]+)\/workers$/;
 const ACTION_ROUTE = /^\/api\/managers\/([^/]+)\/workers\/([^/]+)\/(stop|pause|resume)$/;
 const STOP_ALL_ROUTE = /^\/api\/managers\/([^/]+)\/workers\/stop-all$/;
+const LOG_ROUTE = /^\/api\/managers\/([^/]+)\/workers\/([^/]+)\/log$/;
 /** A worker task id as the host mints it: letters, digits, `_` and `-`, capped. */
 export const TASK_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const LOOPBACK = "loopback";
@@ -56,12 +61,38 @@ function plan(pathname: string, body: unknown, by: string): Record<string, unkno
   return { managerId: act[1]!, taskId: act[2]!, action: act[3]!, ...force, by };
 }
 
+/**
+ * One worker's live log (`readSubagent`) from the transcript path the host lists for it; `{ log: null }` before it has one.
+ * Only a `.jsonl` under Claude's projects dir is read, whatever the host answered.
+ */
+async function workerLog(call: WorkersHostCaller, managerId: string, taskId: string): Promise<Response> {
+  if (!isSafeSessionId(managerId)) return fail("invalid manager id");
+  if (!TASK_ID_RE.test(taskId)) return fail("invalid task id");
+  let workers: WorkerView[];
+  try {
+    ({ workers } = (await call({ verb: "workers.list", args: { managerId } })) as { workers: WorkerView[] });
+  } catch (err) {
+    return hostFailure(err);
+  }
+  const w = workers.find((x) => x.taskId === taskId || x.agentId === taskId || x.toolUseId === taskId);
+  if (!w) return Response.json({ error: `worker ${taskId} not found` }, { status: 404 });
+  const path = w.transcriptPath;
+  if (!path || !path.endsWith(".jsonl") || !resolve(path).startsWith(join(claudeDir(), "projects") + sep)) return Response.json({ log: null });
+  try {
+    return Response.json({ log: readSubagent(path) });
+  } catch (err) {
+    throw new Error(`worker ${taskId} of manager ${managerId}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
 /** The module, with the host caller injectable for tests. */
 export function makeWorkersModule(call: WorkersHostCaller): ApiModule {
   return {
-    matches: (p) => LIST_ROUTE.test(clean(p)) || isWritePath(p),
+    matches: (p) => LIST_ROUTE.test(clean(p)) || LOG_ROUTE.test(clean(p)) || isWritePath(p),
     isWrite: (method, p) => method === "POST" && isWritePath(p),
     read(_db, url) {
+      const log = LOG_ROUTE.exec(clean(url.pathname));
+      if (log) return workerLog(call, log[1]!, log[2]!);
       const m = LIST_ROUTE.exec(clean(url.pathname));
       if (!m) return undefined;
       if (!isSafeSessionId(m[1])) return fail("invalid manager id");
