@@ -28,6 +28,8 @@ const WRITES = [TRASH, UNTRASH, ARCHIVE_STALE];
 const STATUS = { forbidden: 403, conflict: 409 } as const;
 const MAX_DAYS = 3650;
 const DAY_MS = 86_400_000;
+/** A chat active within this long may still be open in a terminal, so it is not deleted. */
+const RECENT_MS = 2 * 60_000;
 /** Statuses with a turn in flight (a chat waiting on an approval counts: its turn is not over). */
 const RUNNING = new Set(["starting", "working", "needs_you"]);
 /** Stale-chat windows the clean-up dialog previews. */
@@ -99,6 +101,8 @@ async function trash(db: Database, body: Record<string, unknown>, call: HostCall
   const batch = ids.slice(0, MAX_SESSION_IDS);
   assertIdCount(batch.length);
   const busy = runningReasons(await liveManagers(call), batch);
+  const recent = db.query<{ id: string }, [string, string]>("SELECT s.id FROM sessions s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.last_ts > ?").all(JSON.stringify(batch), new Date(Date.now() - RECENT_MS).toISOString());
+  for (const r of recent) if (!busy.has(r.id)) busy.set(r.id, "it was active a moment ago and may be open in a terminal");
   if (busy.size) return fail(STATUS.conflict, `Not deleted: ${[...busy].map(([id, why]) => `${id.slice(0, 8)} (${why})`).join(", ")}`, { ids: [...busy.keys()] });
   const archiveEmpty = archivesEmpty(await loadConfig());
   const result: TrashResult = trashSessions(db, batch, archiveEmpty);
@@ -108,7 +112,7 @@ async function trash(db: Database, body: Record<string, unknown>, call: HostCall
 async function archiveStale(db: Database, body: Record<string, unknown>, call: HostCaller): Promise<Response> {
   const paths = rootPaths(db, body.root);
   const live = new Set((await liveManagers(call)).flatMap((m) => [m.id, sessionOf(m)]));
-  const ids = staleIds(db, paths, days(body.days), live, Date.now()).slice(0, MAX_SESSION_IDS);
+  const ids = staleIds(db, paths, days(body.days), live, Date.now()); // all of them, so the count matches the preview
   return Response.json({ archived: ids.length ? archiveSessions(db, ids) : 0, ids });
 }
 

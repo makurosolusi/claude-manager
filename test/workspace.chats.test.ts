@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { markActor } from "../src/server/access.guard.ts";
 import { sync } from "../src/ingest/ingest.service.ts";
@@ -79,9 +79,38 @@ describe("delete to the trash and undo", () => {
     expect(existsSync(join(trashRoot(), del.body.batch, "files", "-proj", "aaaa.jsonl"))).toBe(true);
   });
 
+  test("a restore that failed midway can be retried: a file already back with no trash copy counts as done, a failed database step is redone", async () => {
+    await setup([["aaaa", 1], ["bbbb", 1]]);
+    const del = await post(mod(), T, { ids: ["aaaa", "bbbb"] });
+    const files = join(trashRoot(), del.body.batch, "files", "-proj");
+    renameSync(join(files, "aaaa.jsonl"), logPath("aaaa")); // the first try moved this one, then died
+    renameSync(join(files, "aaaa"), join(ctx.claude, "projects", "-proj", "aaaa"));
+    const retry = await post(mod(), "/api/workspace/chats/untrash", { batch: del.body.batch });
+    expect(retry.status).toBe(200);
+    expect(existsSync(logPath("bbbb"))).toBe(true);
+    expect(ids(db!)).toEqual(["aaaa", "bbbb"]);
+    // database step failed after the moves: files in place, trash copies gone, tombstones still there
+    const del2 = await post(mod(), T, { ids: ["aaaa"] });
+    renameSync(join(trashRoot(), del2.body.batch, "files", "-proj", "aaaa.jsonl"), logPath("aaaa"));
+    renameSync(join(trashRoot(), del2.body.batch, "files", "-proj", "aaaa"), join(ctx.claude, "projects", "-proj", "aaaa"));
+    expect((await post(mod(), "/api/workspace/chats/untrash", { batch: del2.body.batch })).status).toBe(200);
+    expect(db!.query("SELECT id FROM forgotten_sessions").all()).toEqual([]);
+    expect(ids(db!)).toEqual(["aaaa", "bbbb"]);
+  });
+
+  test("a chat active in the last two minutes is refused (it may be open in a terminal)", async () => {
+    const p = await setup([["aaaa", 1]]);
+    db!.run("UPDATE sessions SET last_ts = ? WHERE id = 'aaaa'", [new Date().toISOString()]);
+    const del = await post(mod(), T, { ids: ["aaaa"] });
+    expect(del.status).toBe(409);
+    expect(del.body.error).toContain("terminal");
+    expect(existsSync(logPath("aaaa"))).toBe(true);
+    expect(p.cwd).toBeTruthy();
+  });
+
   test("a chat with no transcript to keep is skipped, not forgotten", async () => {
     const p = await setup([["aaaa", 1]]);
-    db!.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('ghost', ?, ?)", [p.cwd, new Date().toISOString()]);
+    db!.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('ghost', ?, ?)", [p.cwd, new Date(Date.now() - 86_400_000).toISOString()]);
     const del = await post(mod(), T, { ids: ["ghost", "../x"] });
     expect(del.body.trashed).toEqual([]);
     expect(del.body.skipped.map((s: any) => s.id)).toEqual(["ghost", "../x"]);

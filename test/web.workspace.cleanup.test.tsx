@@ -50,6 +50,18 @@ describe("old agent worktrees fold into one row", () => {
     expect(html).toContain("central/ag-7a8b9c");
   });
 
+  test("a hidden worktree's chats still reach the project row, the group and the bell", () => {
+    const withChat = { ...input(["/p/api-human"]), managers: [mgr("hc", "/p/api-human", "needs_you")] };
+    const model = buildSidebar(withChat);
+    const api = model.flat.find((p) => p.root.id === "/p/api")!;
+    expect(api.worktrees.map((w) => w.root.id)).not.toContain("/p/api-human");
+    expect(api.markers.needs).toBe(false); // the row itself is quiet; its family is not:
+    expect(model.groups[0]!.markers.needs).toBe(true);
+    expect(model.attention.map((a) => [a.chat, a.kind])).toEqual([["hc", "needs"]]);
+    const filtered = buildSidebar({ ...withChat, filters: { ...NO_FILTERS, status: ["needs"] } });
+    expect(filtered.flat.map((p) => p.root.id)).toContain("/p/api"); // the status filter sees it too
+  });
+
   test("a hidden worktree leaves the rows but stays reachable: the project counts it and Show brings it back", () => {
     const api = buildSidebar(input(["/p/api-human"])).flat.find((p) => p.root.id === "/p/api")!;
     expect(api.worktrees.map((w) => w.root.id)).not.toContain("/p/api-human");

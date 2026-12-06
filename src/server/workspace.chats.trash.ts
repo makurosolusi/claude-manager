@@ -99,9 +99,11 @@ export function restoreTrash(db: Database, batch: string): { sessions: string[] 
     if ((err as NodeJS.ErrnoException).code === "ENOENT") throw new CliError(`restore ${batch}: that batch is gone (already restored?)`, 1, "not_found");
     throw new Error(`restore ${batch}: its manifest is unreadable: ${(err as Error).message}`, { cause: err });
   }
-  const taken = manifest.moved.filter((rel) => existsSync(join(projectsDir(), rel)));
+  // A retry after a failed restore: a file already in place whose trash copy is gone was moved by the earlier try (done).
+  const inTrash = (rel: string) => existsSync(join(dir, "files", rel));
+  const taken = manifest.moved.filter((rel) => existsSync(join(projectsDir(), rel)) && inTrash(rel));
   if (taken.length) throw new CliError(`restore ${batch}: ${taken.length} file(s) are back in place already (${taken[0]}…); nothing was changed`, 1, "conflict");
-  for (const rel of manifest.moved) move(join(dir, "files", rel), join(projectsDir(), rel));
+  for (const rel of manifest.moved.filter(inTrash)) move(join(dir, "files", rel), join(projectsDir(), rel));
   const paths = manifest.moved.flatMap((rel) => jsonlUnder(join(projectsDir(), rel)));
   db.transaction(() => {
     db.query("DELETE FROM forgotten_sessions WHERE id IN (SELECT value FROM json_each($ids))").run({ ids: JSON.stringify(manifest.sessions) });

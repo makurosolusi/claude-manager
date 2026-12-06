@@ -11,6 +11,10 @@ import { readGit } from "./workspace.git.ts";
 /** A git call that takes longer fails the check rather than holding the request. */
 export const GIT_TIMEOUT_MS = 10_000;
 
+/** Ignored top-level entries that a rebuild brings back; any other ignored file blocks the removal. */
+const REBUILDABLE: ReadonlySet<string> = new Set(["node_modules", "dist", "build", ".next", ".turbo", "coverage", ".cache"]);
+const IGNORED_LISTED = 3;
+
 export type Removable = { ok: true; repo: string; branch: string | null } | { ok: false; reason: string };
 
 interface Ran { code: number; out: string; err: string }
@@ -33,9 +37,13 @@ export async function checkRemovable(path: string): Promise<Removable> {
   const facts = readGit(path);
   if (!facts || facts.main || !facts.repo) return { ok: false, reason: "This is the main checkout, not a linked worktree" };
   if (!same(gitRoot(path), path)) return { ok: false, reason: "This folder is inside a worktree, not its top folder" };
-  const status = await git(path, ["status", "--porcelain"]);
+  const status = await git(path, ["status", "--porcelain", "--ignored"]);
   if (status.code !== 0) return { ok: false, reason: `Could not read its status: ${status.err || `git exit ${status.code}`}` };
-  if (status.out) return { ok: false, reason: "It has uncommitted or untracked files" };
+  const lines = status.out.split("\n").filter(Boolean);
+  if (lines.some((l) => !l.startsWith("!! "))) return { ok: false, reason: "It has uncommitted or untracked files" };
+  // `git worktree remove` also deletes ignored files (.env, local databases): only rebuildable folders may be there.
+  const keep = lines.map((l) => l.slice(3).replace(/\/$/, "")).filter((f) => !REBUILDABLE.has(f.split("/")[0]!));
+  if (keep.length) return { ok: false, reason: `It has ignored files that would be deleted: ${keep.slice(0, IGNORED_LISTED).join(", ")}${keep.length > IGNORED_LISTED ? ` and ${keep.length - IGNORED_LISTED} more` : ""}` };
   const [head, mainHead] = await Promise.all([git(path, ["rev-parse", "HEAD"]), git(facts.repo, ["rev-parse", "HEAD"])]);
   if (head.code !== 0 || mainHead.code !== 0) return { ok: false, reason: `Could not read the commits: ${head.err || mainHead.err}` };
   const merged = await git(facts.repo, ["merge-base", "--is-ancestor", head.out, mainHead.out]);

@@ -5,6 +5,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { isSelectClick, RenameField, RowMenu, SelectMark, type Select } from "@/components/workspace.recents.parts.tsx";
+import { KEPT_NOTE } from "@/lib/workspace.chats.clean.ts";
 import { cn } from "@/lib/cn.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 
@@ -35,7 +36,7 @@ const openMenu = (e: MouseEvent<HTMLLIElement>) => { e.preventDefault(); e.curre
 /** The confirm of a row's Delete: the transcript goes to the trash, never erased, and Undo follows. */
 const DeleteDialog = ({ open, onCancel, onConfirm }: { open: boolean; onCancel: () => void; onConfirm: () => void }) => (
   <ConfirmDialog open={open} destructive title="Delete this chat?" confirmLabel="Delete chat" onCancel={onCancel} onConfirm={onConfirm}
-    body="Claude stops working on it if it is open, and the chat is removed from the list. Its conversation file moves to claude-manager's trash, not erased, and Undo brings it back." />
+    body={`Claude stops working on it if it is open, and the chat is removed from the list. ${KEPT_NOTE}`} />
 );
 
 interface LiveProps { m: ManagerRow; title: string; /** The time shown after the title when another chat has the same one. */ stamp?: string | null; /** Run by a team: the manager's face leads the row. */ team?: boolean; href: string; current: boolean; onNavigate: () => void; onRename: (name: string) => void; onArchive: () => void; onDelete: () => void; /** Why Delete is off (a running turn or workers). */ block?: string | null; select: Select }

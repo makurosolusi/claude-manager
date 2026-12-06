@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArchiveRestore, Trash2 } from "lucide-react";
+import { KEPT_NOTE } from "@/lib/workspace.chats.clean.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -47,7 +48,7 @@ export function ArchivedList({ root, names, query, onRestored, onTrash }: Props)
       {more && <button type="button" onClick={loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>Show more</button>}
       {(error || failure) && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure ?? `Could not load archived chats: ${error}`}</p>}
       <ConfirmDialog open={asking !== null} destructive title="Delete this archived chat?" confirmLabel="Delete chat" onCancel={() => setAsking(null)}
-        body={`“${asking?.title ?? ""}” moves to claude-manager's trash, not erased, and Undo brings it back.`}
+        body={`“${asking?.title ?? ""}” leaves the archive. ${KEPT_NOTE}`}
         onConfirm={() => { const a = asking; setAsking(null); if (a) onTrash(a.id, a.title); }} />
     </section>
   );

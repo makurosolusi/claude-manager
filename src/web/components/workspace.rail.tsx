@@ -20,7 +20,7 @@ import { rangeIds, toggleIds } from "@/lib/sessions.archive.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { groupRecents } from "@/lib/workspace.model.ts";
 import { isTeamAgent } from "@/lib/workspace.hero.ts";
-import { deleteBlock } from "@/lib/workspace.chats.clean.ts";
+import { deleteBlock, KEPT_NOTE } from "@/lib/workspace.chats.clean.ts";
 import { useChatCleanup } from "@/lib/workspace.chats.use.ts";
 import { isWorking, type ChatLine } from "@/lib/workspace.sidebar.model.ts";
 import { clearTitle, duplicateStamps, usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
@@ -87,7 +87,7 @@ export const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.m.id, 
 
 interface Ask { op: "archive" | "delete"; title: string; body: string; label: string; picks: ChatPick[] }
 
-const DELETE_BODY = "They leave the list and Claude stops working on any that are open. The conversation files move to claude-manager's trash, not erased, and Undo brings them back.";
+const DELETE_BODY = `They leave the list and Claude stops working on any that are open. ${KEPT_NOTE}`;
 /** A sidebar sub-row chat (always an open one) as a pick. */
 const chatPick = (c: ChatLine): ChatPick => ({ id: c.id, live: true, sessionId: c.sessionId, title: c.title });
 

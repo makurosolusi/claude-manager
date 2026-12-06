@@ -5,7 +5,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { plural } from "@/lib/format.ts";
 import { whyOf } from "@/lib/managers.client.ts";
-import { CLEANUP_DAYS, cleanupPreview, type CleanupPreview } from "@/lib/workspace.chats.clean.ts";
+import { CLEANUP_DAYS, cleanupPreview, KEPT_NOTE, type CleanupPreview } from "@/lib/workspace.chats.clean.ts";
 
 interface Props {
   open: boolean; root: string | undefined; projectName: string | undefined;
@@ -43,7 +43,7 @@ export function CleanupDialog({ open, root, projectName, onArchive, onEmpty, onC
       <dialog ref={ref} aria-labelledby={`${id}-t`} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}
         className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-5 text-card-foreground shadow-lg backdrop:bg-black/50">
         <h2 id={`${id}-t`} className="text-base font-semibold">Clean up{projectName ? ` ${projectName}` : ""}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Chats with an open session, and pinned chats, are left alone. Archived chats can be restored; deleted ones can be undone right after.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Chats with an open session, and pinned chats, are left alone. Archived chats can be restored from Archived.</p>
         <div className="mt-3 flex flex-col gap-2">
           {CLEANUP_DAYS.map((n) => {
             const count = preview?.stale[String(n)];
@@ -65,7 +65,7 @@ export function CleanupDialog({ open, root, projectName, onArchive, onEmpty, onC
         <div className="mt-4 flex justify-end"><Button type="button" variant="outline" onClick={onClose} disabled={busy}>Close</Button></div>
       </dialog>
       <ConfirmDialog open={askEmpty} destructive busy={busy} title="Empty the archive?" confirmLabel="Delete archived chats" onCancel={() => setAskEmpty(false)}
-        body={`${plural(preview?.archived ?? 0, "archived chat")} move to the trash. You can undo right after; the transcripts are not erased.`}
+        body={`${plural(preview?.archived ?? 0, "archived chat")} leave the archive. ${KEPT_NOTE}`}
         onConfirm={() => { setAskEmpty(false); run(onEmpty); }} />
     </>
   );

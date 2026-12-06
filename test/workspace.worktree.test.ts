@@ -71,6 +71,22 @@ describe("remove worktree guard", () => {
     expect(existsSync(wt)).toBe(true);
   });
 
+  test("ignored files that would be deleted refuse the removal; rebuildable folders alone do not", async () => {
+    const { main, wt, db } = repo();
+    writeFileSync(join(main, ".gitignore"), ".env\nnode_modules/\n");
+    sh(main, "add", "."); sh(main, "commit", "-q", "-m", "ignore");
+    sh(wt, "merge", "-q", "main");
+    Bun.spawnSync(["mkdir", "-p", join(wt, "node_modules", "x")]);
+    writeFileSync(join(wt, "node_modules", "x", "i.js"), "1");
+    expect((await check(db, wt)).removable).toBe(true);
+    writeFileSync(join(wt, ".env"), "SECRET=1");
+    const c = await check(db, wt);
+    expect(c.removable).toBe(false);
+    expect(c.reason).toContain(".env");
+    expect((await post(db, wt)).status).toBe(409);
+    expect(existsSync(join(wt, ".env"))).toBe(true);
+  });
+
   test("an unmerged branch is refused", async () => {
     const { wt, db } = repo();
     writeFileSync(join(wt, "b.txt"), "b");

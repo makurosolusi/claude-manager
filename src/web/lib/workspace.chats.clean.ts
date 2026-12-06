@@ -6,6 +6,10 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 // Client of /api/workspace/chats/*: Delete (to the trash, with Undo), the clean-up of old chats, and why a chat cannot be deleted.
 
 const BASE = "/api/workspace/chats";
+/** Where deleted chats are kept (shown with ~; the app dir can be moved with CLAUDE_MANAGER_HOME). */
+export const TRASH_DISPLAY = "~/.claude-manager/trash/chats";
+/** The tail of every delete confirm: the files are kept, and Undo is only offered right after. */
+export const KEPT_NOTE = `The conversation files are kept in claude-manager's trash (${TRASH_DISPLAY}), not erased. Undo works only right after; there is no Trash view yet.`;
 /** The idle windows the Clean up dialog offers (the server previews the same two). */
 export const CLEANUP_DAYS = [7, 30] as const;
 

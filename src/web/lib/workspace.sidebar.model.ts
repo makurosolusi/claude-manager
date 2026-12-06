@@ -24,6 +24,8 @@ export interface ProjectNode {
   at: string | null; git: GitChip | null; costToday: number; live: boolean; worktrees: ProjectNode[];
   /** Worktrees folded under this project that the owner hid ("Hide from sidebar"); the project menu shows them again. */
   hiddenWorktrees: string[];
+  /** The hidden worktrees themselves: their chats still count in this row's markers, the group and the bell. */
+  hiddenNodes: ProjectNode[];
 }
 export interface GroupNode { group: SidebarGroup | null; projects: ProjectNode[]; markers: Markers; count: number }
 export interface AttentionItem { chat: string; root: string; project: string; title: string; kind: "needs" | "done"; at: string | null }
@@ -62,7 +64,7 @@ function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], i: ModelInp
   const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);
   return {
     root: r, group: i.doc.member[r.id] ?? null, pinned: i.doc.pins.includes(r.id), markers, chats: lines, at,
-    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length > 0 || !!r.manager, worktrees: [], hiddenWorktrees: [],
+    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length > 0 || !!r.manager, worktrees: [], hiddenWorktrees: [], hiddenNodes: [],
   };
 }
 
@@ -75,8 +77,11 @@ function sorter(i: ModelInput): (a: ProjectNode, b: ProjectNode) => number {
   return (a, b) => Number(b.pinned) - Number(a.pinned) || byMode(a, b);
 }
 
+/** A project with its worktrees, hidden ones included (hiding a row never hides its chats' state). */
+const familyOf = (n: ProjectNode): ProjectNode[] => [n, ...n.worktrees, ...n.hiddenNodes];
+
 function keep(n: ProjectNode, i: ModelInput): boolean {
-  const all = anyOf([n.markers, ...n.worktrees.map((w) => w.markers)]);
+  const all = anyOf(familyOf(n).map((x) => x.markers));
   if (i.filters.status.length && !i.filters.status.includes(statusOf(all))) return false;
   if (i.filters.idleDays !== null && statusOf(all) === "idle" && !n.pinned && (!n.at || i.now - Date.parse(n.at) > i.filters.idleDays * DAY_MS)) return false;
   return matches(n.root, i.query) || n.worktrees.some((w) => matches(w.root, i.query));
@@ -94,7 +99,7 @@ export function buildSidebar(i: ModelInput): SidebarModel {
   for (const n of nodes.values()) {
     const main = n.git && !n.git.main && n.git.repo ? nodes.get(n.git.repo) : undefined;
     if (!main || main === n) continue;
-    if (i.doc.hidden.includes(n.root.id)) main.hiddenWorktrees.push(n.root.id); else main.worktrees.push(n);
+    if (i.doc.hidden.includes(n.root.id)) { main.hiddenWorktrees.push(n.root.id); main.hiddenNodes.push(n); } else main.worktrees.push(n);
     nodes.delete(n.root.id);
   }
   const sort = sorter(i);
@@ -106,7 +111,7 @@ export function buildSidebar(i: ModelInput): SidebarModel {
     .filter((g) => i.filters.group === null || (g?.id ?? "") === i.filters.group)
     .map((g): GroupNode => {
       const projects = shown.filter((n) => (n.group && known.has(n.group) ? n.group : null) === (g?.id ?? null)).sort(sort);
-      return { group: g, projects, count: projects.length, markers: anyOf(projects.flatMap((p) => [p.markers, ...p.worktrees.map((w) => w.markers)])) };
+      return { group: g, projects, count: projects.length, markers: anyOf(projects.flatMap((p) => familyOf(p).map((x) => x.markers))) };
     })
     // While searching or filtering, empty groups step aside; otherwise an empty group still shows (a drop target).
     .filter((g) => g.count > 0 || (g.group !== null && !i.query && !i.filters.status.length));
@@ -116,7 +121,7 @@ export function buildSidebar(i: ModelInput): SidebarModel {
 
 /** The bell: chats waiting for the owner, then chats that finished while away, newest first. Derived, so an item leaves when its state resolves. */
 function attentionOf(i: ModelInput, nodes: Map<string, ProjectNode>): AttentionItem[] {
-  const all = [...nodes.values()].flatMap((n) => [n, ...n.worktrees]);
+  const all = [...nodes.values()].flatMap(familyOf);
   const items = all.flatMap((n) => n.chats.filter((c) => c.status === "needs_you" || c.unread).map((c): AttentionItem => ({
     chat: c.id, root: n.root.id, project: n.root.name, title: c.title, kind: c.status === "needs_you" ? "needs" : "done", at: c.at,
   })));
