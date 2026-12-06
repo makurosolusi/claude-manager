@@ -19,7 +19,8 @@ import { plural } from "@/lib/format.ts";
 import { rangeIds, toggleIds } from "@/lib/sessions.archive.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { groupRecents } from "@/lib/workspace.model.ts";
-import { isTeamAgent } from "@/lib/workspace.hero.ts";
+import { useTeams } from "@/components/managers.persona.ts";
+import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
 import { deleteBlock, KEPT_NOTE } from "@/lib/workspace.chats.clean.ts";
 import { useChatCleanup } from "@/lib/workspace.chats.use.ts";
 import { isWorking, type ChatLine } from "@/lib/workspace.sidebar.model.ts";
@@ -96,6 +97,7 @@ const blockOf = (i: Item): string | null => (i.kind === "live" ? deleteBlock({ s
 
 /** Left rail: the projects pane (groups, markers, drag and drop; collapses to a strip), then New chat, a chat filter, Recents grouped by day (rename, archive, delete to the trash with Undo, clear, multi-select, Clean up…), Archived, and the Claude sign-in status. */
 export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged, auth, onSignIn, onFolder }: Props) {
+  const teams = useTeams();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -188,10 +190,10 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
                   const k = keyOf(i);
                   const select = { mode: picked.size > 0, on: picked.has(k), pick: (range: boolean) => pick(k, range) };
                   return i.kind === "live"
-                    ? <LiveRow key={k} m={i.m} title={i.title} stamp={i.stamp} team={isTeamAgent(i.m.agent)} href={workspaceHref(root?.id, i.m.id)} current={i.m.id === chatId} onNavigate={onNavigate} select={select}
+                    ? <LiveRow key={k} m={i.m} title={i.title} stamp={i.stamp} mark={managerMarkOf(i.m.agent, teams)} href={workspaceHref(root?.id, i.m.id)} current={i.m.id === chatId} onNavigate={onNavigate} select={select}
                         onRename={(name) => act("rename the chat", () => rename(i.m.id, name))} block={blockOf(i)}
                         onArchive={() => clean.archive([pickOf(i)])} onDelete={() => clean.del([pickOf(i)])} />
-                    : <PastRow key={k} title={i.title} stamp={i.stamp} team={isTeamAgent(i.o.agent)} lastTs={i.o.lastTs} busy={busyId === k} disabled={busyId !== null} select={select} onOpen={() => void resume(i.o)}
+                    : <PastRow key={k} title={i.title} stamp={i.stamp} mark={managerMarkOf(i.o.agent, teams)} lastTs={i.o.lastTs} busy={busyId === k} disabled={busyId !== null} select={select} onOpen={() => void resume(i.o)}
                         onRename={(name) => setName(k, name)} onArchive={() => clean.archive([pickOf(i)])} onDelete={() => clean.del([pickOf(i)])} />;
                 })}
               </ul>

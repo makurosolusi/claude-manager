@@ -3,6 +3,7 @@ import { ChevronRight, Menu, PanelLeft, PanelRight, X } from "lucide-react";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatMenu, EditableTitle, FOCUS, HEADER_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
+import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
@@ -73,7 +74,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
     <div className={FRAME}>
       <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>Skip to chat</button>
       {/* With the panel open below 1280 px the chat needs the room: the rail steps aside until the panel closes. */}
-      {wide && railShown && <aside className={`w-[300px] flex-none border-r bg-card/40 ${panel?.open ? "max-[1279px]:hidden" : ""}`}>{rail(close)}</aside>}
+      {wide && railShown && <ResizableRail className={panel?.open ? "max-[1279px]:hidden" : ""}>{rail(close)}</ResizableRail>}
       {shown && (
         <div className="fixed inset-0 z-40">
           <button type="button" aria-label="Close chats" tabIndex={-1} onClick={() => { close(); button.current?.focus(); }} className="absolute inset-0 bg-foreground/40" />
