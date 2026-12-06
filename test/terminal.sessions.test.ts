@@ -122,6 +122,26 @@ describe("GET /api/managers/:id/terminal", () => {
     expect(await (await get(`/api/managers/${SID}/terminal/workers/nope/log`)).json()).toEqual({ log: null });
   });
 
+  test("each worker is linked to the Agent call that started it (result agentId, launch receipt, or brief), with its task", async () => {
+    mkdirSync(join(dir(), SID, "subagents"), { recursive: true });
+    const call = (id: string, n: number) => ({ type: "tool_use", id, name: "Agent", input: { subagent_type: "coder", description: `Task ${n}`, name: `wkr-coder-0${n}`, prompt: `Brief ${n}` } });
+    writeFileSync(join(dir(), `${SID}.jsonl`), lines(
+      { type: "user", uuid: "u1", message: { role: "user", content: "Go" } },
+      { type: "assistant", uuid: "a1", message: { role: "assistant", content: [call("t1", 1), call("t2", 2), call("t3", 3)] } },
+      { type: "user", uuid: "r1", toolUseResult: { agentId: "w1" }, message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "done" }] } },
+      { type: "user", uuid: "r2", message: { content: [{ type: "tool_result", tool_use_id: "t2", content: [{ type: "text", text: "Async agent launched successfully.\nagentId: w2" }] }] } },
+    ));
+    writeFileSync(join(dir(), SID, "subagents", "agent-w3.jsonl"), lines({ type: "user", isSidechain: true, message: { role: "user", content: "Brief 3" } }));
+    for (const id of ["w1", "w2", "w3", "w4"]) writeBeat(SID, id, { v: 1, ts: NOW, ev: "tool", type: "coder" });
+    const { workers } = (await (await get(`/api/managers/${SID}/terminal`)).json()) as { workers: { taskId: string; toolUseId?: string; description: string; name?: string }[] };
+    const by = Object.fromEntries(workers.map((w) => [w.taskId, w]));
+    expect(by.w1).toMatchObject({ toolUseId: "t1", description: "Task 1", name: "wkr-coder-01" });
+    expect(by.w2).toMatchObject({ toolUseId: "t2", description: "Task 2" });
+    expect(by.w3).toMatchObject({ toolUseId: "t3", description: "Task 3" });
+    expect(by.w4!.toolUseId).toBeUndefined();
+    expect(JSON.stringify(workers)).not.toContain("Brief"); // the brief only matches, it is never sent
+  });
+
   test("an agent is refused; a host-owned session is a Workspace chat (404); a bad id is 400", async () => {
     fixture();
     const refused = await get(`/api/managers/${SID}/terminal`, true);

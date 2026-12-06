@@ -8,15 +8,18 @@ import { useStickToEnd } from "@/components/manager.session.chat.tsx";
 import { emptyView } from "@/components/manager.session.model.tsx";
 import { ChatThread } from "@/components/workspace.chat.tsx";
 import { WorkerPanel } from "@/components/workspace.worker.panel.tsx";
-import { WorkerTree } from "@/components/workspace.worker.tree.tsx";
+import { ActivityStrip } from "@/components/workspace.activity.tsx";
 import { ConnectingSkeleton, ProblemCard, Strip } from "@/components/workspace.states.tsx";
 import { getJson } from "@/lib/api.client.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { CLAUDE_SPEAKER } from "@/lib/workspace.persona.ts";
+import { workingNow } from "@/lib/workspace.team.ts";
+import { activityOf } from "@/lib/workspace.turn.ts";
 import { findWorker } from "@/lib/workspace.workers.ts";
 
 // Read-only live view of a Claude Code session the owner runs in his own terminal: the transcript with the usual chat
-// components, its worker cards, tree and panel. No composer and no Stop: replies and stops happen in that terminal.
+// components (latest page first, "Load earlier" above), worker cards inline where each Agent call happened, running
+// workers in the live strip, and a worker's panel. No composer and no Stop: replies and stops happen in that terminal.
 // Refreshed when the recents poll sees the session move (`rev`), never by a poll of its own.
 
 const COLUMN = "mx-auto w-full max-w-[760px] px-4";
@@ -72,6 +75,8 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
   const workers = load.workers;
   const running = session?.status === "busy";
   const panelWorker = findWorker(openWorker, workers);
+  // Only running workers sit above the note; finished ones stay as their cards in the transcript.
+  const activity = activityOf(running, workers, []);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {panelWorker && <WorkerPanel managerId={sessionId} worker={panelWorker} workers={workers} groups={[]} hidePaths={hidePaths} readOnly terminal onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} />}
@@ -83,11 +88,7 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
       </div>
       <div className="pb-[env(safe-area-inset-bottom)]">
         <div className={`${COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
-          {workers.length > 0 && (
-            <section aria-label="Workers" className="rounded-md border px-2 py-1.5">
-              <WorkerTree list={workers} ctx={{ workers, hidePaths, onOpenWorker: setOpenWorker }} />
-            </section>
-          )}
+          <ActivityStrip speaker={CLAUDE_SPEAKER} live={workingNow(workers).length > 0} mood={activity.mood} label={activity.label} bots={activity.bots} onOpenWorker={setOpenWorker} />
           {session?.status === "waiting" && <Strip tone="warning" icon={CircleAlert}>It is waiting for you in the terminal (a permission or a question).</Strip>}
           <Strip tone="info" icon={SquareTerminal}>{TERMINAL_NOTE}</Strip>
         </div>

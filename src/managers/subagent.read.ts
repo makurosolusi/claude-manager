@@ -34,7 +34,7 @@ const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** `length` bytes at `start` (fewer at the end of the file). */
-function readRange(path: string, from: "start" | "end", length: number): { text: string; size: number; start: number } {
+export function readRange(path: string, from: "start" | "end", length: number): { text: string; size: number; start: number } {
   let fd: number;
   try {
     fd = openSync(path, "r");
@@ -53,7 +53,7 @@ function readRange(path: string, from: "start" | "end", length: number): { text:
 }
 
 /** Complete JSON lines of a chunk; a cut first line (mid-file start) and a line still being written are dropped. */
-function entries(text: string, midFile: boolean): Json[] {
+export function entries(text: string, midFile: boolean): Json[] {
   const lines = text.split("\n");
   if (midFile) lines.shift();
   if (!text.endsWith("\n")) lines.pop();
