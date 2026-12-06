@@ -47,7 +47,12 @@ function Inbox({ items, now, onOpen }: { items: AttentionItem[]; now: number; on
   );
 }
 
-function FilterMenu({ filters, sort, groups, onFilters, onSort }: { filters: Filters; sort: SortMode; groups: SidebarGroup[]; onFilters: (f: Filters) => void; onSort: (s: SortMode) => void }) {
+/** The last folder name of a project id (real or masked path), for a removed project that no longer has a row. */
+const folderOf = (id: string) => id.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || id;
+
+interface FilterProps { filters: Filters; sort: SortMode; groups: SidebarGroup[]; removed: string[]; editable: boolean; onFilters: (f: Filters) => void; onSort: (s: SortMode) => void; onRestore: (id: string) => void }
+
+function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSort, onRestore }: FilterProps) {
   const n = filterCount(filters);
   const toggle = (s: StatusFilter) => onFilters({ ...filters, status: filters.status.includes(s) ? filters.status.filter((x) => x !== s) : [...filters.status, s] });
   return (
@@ -76,6 +81,16 @@ function FilterMenu({ filters, sort, groups, onFilters, onSort }: { filters: Fil
         <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Sort</legend>
           {SORTS.map((s) => <label key={s.id} className={CHECK_ROW}><input type="radio" name="cm-sidebar-sort" checked={sort === s.id} onChange={() => onSort(s.id)} />{s.label}</label>)}
         </fieldset>
+        {removed.length > 0 && (
+          <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Removed projects</legend>
+            {removed.map((id) => (
+              <div key={id} className="flex min-h-11 items-center gap-2 px-2 text-sm sm:min-h-8">
+                <span className="min-w-0 flex-1 truncate" title={id}>{folderOf(id)}</span>
+                {editable && <button type="button" aria-label={`Restore ${folderOf(id)}`} onClick={() => onRestore(id)} className="rounded px-1.5 py-0.5 font-medium text-primary hover:bg-accent">Restore</button>}
+              </div>
+            ))}
+          </fieldset>
+        )}
         {n > 0 && <button type="button" onClick={() => onFilters({ status: [], group: null, idleDays: null })} className="h-8 rounded-md border text-sm hover:bg-accent max-sm:h-11">Clear filters</button>}
       </div>
     </Popover>
@@ -84,6 +99,7 @@ function FilterMenu({ filters, sort, groups, onFilters, onSort }: { filters: Fil
 
 export interface HeaderProps {
   attention: AttentionItem[]; now: number; filters: Filters; sort: SortMode; groups: SidebarGroup[]; editable: boolean;
+  /** Project ids the owner removed from the Workspace, listed under the filter menu with Restore. */ removed?: string[]; onRestore?: (id: string) => void;
   onFilters: (f: Filters) => void; onSort: (s: SortMode) => void; onOpenItem: (a: AttentionItem) => void;
   onCollapse?: () => void; onNewGroup: () => void; onFolder?: (kind: FolderDialogKind) => void; onNavigate: () => void;
 }
@@ -97,7 +113,7 @@ export function ProjectsHeader(p: HeaderProps) {
         : null}
       <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-muted-foreground max-sm:sr-only">Projects</h2><span aria-hidden className="flex-1 sm:hidden" />
       <Inbox items={p.attention} now={p.now} onOpen={p.onOpenItem} />
-      <FilterMenu filters={p.filters} sort={p.sort} groups={p.groups} onFilters={p.onFilters} onSort={p.onSort} />
+      <FilterMenu filters={p.filters} sort={p.sort} groups={p.groups} removed={p.removed ?? []} editable={p.editable} onFilters={p.onFilters} onSort={p.onSort} onRestore={p.onRestore ?? (() => undefined)} />
       {p.onFolder && (hasNativeBridge()
         ? <OpenFolderButton onDone={p.onNavigate} className={ICON_BTN}><FolderOpen aria-hidden className="size-4" /><span className="sr-only">Open folder…</span></OpenFolderButton>
         : <Tooltip side="bottom" content={tip("Open folder…", "⌘O")}><button type="button" aria-label="Open folder…" aria-keyshortcuts="Meta+O" onClick={() => { p.onNavigate(); p.onFolder!("open"); }} className={ICON_BTN}><FolderOpen aria-hidden className="size-4" /></button></Tooltip>)}

@@ -32,7 +32,7 @@ const read = async () => (await (await get(sidebarModule, undefined as never, SI
 describe("PUT/GET /api/workspace/sidebar", () => {
   test("an empty store reads as empty with etag none; a PUT with it saves, returns a new etag, and a stale etag is 412", async () => {
     const first = await read();
-    expect(first).toEqual({ doc: { v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], hidden: [], seen: {} }, etag: "none" });
+    expect(first).toEqual({ doc: { v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], hidden: [], alias: {}, removed: [], seen: {} }, etag: "none" });
     const saved = await put(doc(), "none");
     expect(saved.status).toBe(200);
     expect(saved.body.doc.groups).toEqual([{ id: "g1", name: "Work", color: "blue" }]);

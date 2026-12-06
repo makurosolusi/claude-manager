@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Archive, BrushCleaning, House, Search, SquarePen } from "lucide-react";
 import { ArchivedList } from "@/components/workspace.archived.tsx";
 import { CleanupDialog } from "@/components/workspace.cleanup.tsx";
@@ -100,6 +100,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   const [failure, setFailure] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [archived, setArchived] = useState(false);
+  useEffect(() => setArchived(false), [root?.id]); // another project opens on its chats, never on the previous project's archive
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [ask, setAsk] = useState<Ask | null>(null);
   const [cleaning, setCleaning] = useState(false);

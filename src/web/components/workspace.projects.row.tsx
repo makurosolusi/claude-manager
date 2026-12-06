@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
-import { CHAT_LINES, shortAgo, splitWorktrees, type ChatLine, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+import { CHAT_LINES, shortAgo, splitWorktrees, visibleChats, type ChatLine, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 
 // One project of the sidebar tree, Orca-style: a status glyph, the name in bold, the git chip, a plug when a manager is
 // connected and the relative time; its live chats as sub-rows ("+N" for the rest) and its worktrees below.
@@ -88,6 +88,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const id = root.id;
   const isSel = selected === id;
   const extraChats = Math.max(0, node.chats.length - CHAT_LINES);
+  const [allChats, setAllChats] = useState(false); // "+N more" shows every chat inline, per project, in memory only
   const [showOld, setShowOld] = useState(false); // old agent worktrees stay folded until asked
   const { fresh, old } = splitWorktrees(node.worktrees, now);
   const worktreeRow = (w: ProjectNode) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} chatId={chatId} now={now} h={h} worktree />;
@@ -100,7 +101,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const hasKids = node.chats.length > 0 || node.worktrees.length > 0;
   const kids = hasKids ? (
       <ul role="group" className="flex flex-col pb-0.5">
-        {node.chats.slice(0, CHAT_LINES).map((c) => (
+        {visibleChats(node.chats, allChats).map((c) => (
             <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={(at) => h.onChatMenu(at, c)} className="h-7 pl-6 max-sm:h-11">
               {chatGlyph(c, h.workingOf?.(c.id))}
               <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : "text-muted-foreground")}>{c.title}</span>
@@ -112,7 +113,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
             </Item>
         ))}
         {extraChats > 0 && (
-          <Item id={`more:${id}`} level={level + 1} label={`${extraChats} more chats in ${root.name}`} h={h} onActivate={() => h.onOpen(id)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">+{extraChats} more</Item>
+          <Item id={`more:${id}`} level={level + 1} label={allChats ? `Show fewer chats in ${root.name}` : `${extraChats} more chats in ${root.name}`} expanded={allChats} h={h} onActivate={() => setAllChats((s) => !s)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">{allChats ? "Show less" : `+${extraChats} more`}</Item>
         )}
         {fresh.map(worktreeRow)}
         {old.length > 0 && (

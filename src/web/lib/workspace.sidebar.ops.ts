@@ -8,7 +8,7 @@ export type { GroupColor, SidebarDoc, SidebarGroup };
 
 export type Edit = (doc: SidebarDoc) => SidebarDoc;
 
-export const emptySidebar = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], hidden: [], seen: {} });
+export const emptySidebar = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], hidden: [], alias: {}, removed: [], seen: {} });
 
 /** A fresh group id. */
 export const newGroupId = (): string => `g-${crypto.randomUUID().slice(0, 8)}`;
@@ -64,6 +64,15 @@ export const togglePin = (project: string): Edit => (doc) => ({ ...doc, pins: to
 /** Hides worktree rows from the sidebar (or shows them again). */
 export const hideRows = (ids: readonly string[]): Edit => (doc) => ({ ...doc, hidden: [...new Set([...doc.hidden, ...ids])].slice(0, LIMITS.projects) });
 export const showRows = (ids: readonly string[]): Edit => (doc) => ({ ...doc, hidden: doc.hidden.filter((h) => !ids.includes(h)) });
+/** Sets a project's display name; an empty name (or null) goes back to the folder name. The folder on disk is never renamed. */
+export const setAlias = (project: string, name: string | null): Edit => (doc) => {
+  const { [project]: _old, ...rest } = doc.alias;
+  const next = cleanName(name ?? "");
+  return { ...doc, alias: next ? { ...rest, [project]: next } : rest };
+};
+/** Removes projects from the Workspace lists (files stay on disk); keeps group, pin and alias so a restore is whole. */
+export const removeProjects = (ids: readonly string[]): Edit => (doc) => ({ ...doc, removed: [...new Set([...doc.removed, ...ids])].slice(0, LIMITS.projects) });
+export const restoreProjects = (ids: readonly string[]): Edit => (doc) => ({ ...doc, removed: doc.removed.filter((r) => !ids.includes(r)) });
 export const togglePinChat = (chat: string): Edit => (doc) => ({ ...doc, pinnedChats: toggle(doc.pinnedChats, chat) });
 
 /**

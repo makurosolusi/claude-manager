@@ -1,13 +1,13 @@
-import { Archive, ArrowDown, ArrowUp, Check, Circle, Eye, EyeOff, FolderInput, MailOpen, Mail, Palette, Pencil, Pin, PinOff, Plus, SquarePen, Trash2 } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, Check, Circle, Copy, Eye, EyeOff, FolderInput, FolderX, MailOpen, Mail, Palette, Pencil, Pin, PinOff, Plus, SquarePen, TextCursorInput, Trash2, Undo2 } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
 import { cn } from "@/lib/cn.ts";
 import {
-  GROUP_COLORS, hideRows, markSeen, markUnread, moveGroupBy, moveProjectBy, recolorGroup, setGroup, showRows, togglePin, togglePinChat, type Edit, type SidebarDoc, type SidebarGroup,
+  GROUP_COLORS, hideRows, markSeen, markUnread, moveGroupBy, moveProjectBy, recolorGroup, setAlias, setGroup, showRows, togglePin, togglePinChat, type Edit, type SidebarDoc, type SidebarGroup,
 } from "@/lib/workspace.sidebar.ops.ts";
 import { deleteBlock } from "@/lib/workspace.chats.clean.ts";
 import { isLinkedWorktree, removeBlock, type WorktreeState } from "@/lib/workspace.worktree.ts";
-import type { ChatLine, GroupNode, ProjectNode, SidebarModel } from "@/lib/workspace.sidebar.model.ts";
+import { removeProjectBlock, type ChatLine, type GroupNode, type ProjectNode, type SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 
 // Row menus of the sidebar: project (New chat, Pin, Move to group…, Move up/down; a worktree adds Hide and Remove…), chat (Pin,
 // Mark as unread/read, Archive, Delete) and
@@ -26,12 +26,14 @@ interface Props {
   /** The open worktree menu's removal check. */ worktree: WorktreeState | null; onRemoveWorktree: (node: ProjectNode) => void;
   onArchiveChat: (chat: ChatLine) => void; onDeleteChat: (chat: ChatLine) => void; onHidden: (text: string, undo: Edit) => void;
   onNewChat: (root: string) => void; onNewGroup: (projects: string[]) => void; onRename: (groupId: string) => void; onDelete: (g: SidebarGroup) => void;
+  /** Rename… and Remove from Workspace… of a project row: the pane owns the dialogs, Undo and Copy path's notice. */
+  onRenameProject?: (node: ProjectNode) => void; onRemoveProject?: (node: ProjectNode) => void; onCopied?: (text: string) => void;
   /** Puts focus back on the row the menu was opened from. */ onClosed: () => void;
 }
 
 const sub = (fn: () => void) => () => setTimeout(fn, 0); // the first menu closes (popover toggle) before the second opens
 
-export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReorder, worktree, onRemoveWorktree, onArchiveChat, onDeleteChat, onHidden, onNewChat, onNewGroup, onRename, onDelete, onClosed }: Props) {
+export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReorder, worktree, onRemoveWorktree, onArchiveChat, onDeleteChat, onHidden, onRenameProject, onRemoveProject, onCopied, onNewChat, onNewGroup, onRename, onDelete, onClosed }: Props) {
   if (!menu) return null;
   const shown = model.flat.map((p) => p.root.id);
   let label = "";
@@ -49,12 +51,16 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
         { id: "move", label: "Move to group…", icon: <FolderInput />, onSelect: sub(() => setMenu({ kind: "move", at: menu.at, node: n })) },
         { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => move(-1) },
         { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => move(1) },
+        ...(onRenameProject ? [{ id: "rename", label: "Rename…", icon: <TextCursorInput />, onSelect: () => onRenameProject(n) }] : []),
+        ...(doc.alias[id] ? [{ id: "reset", label: "Reset name", icon: <Undo2 />, onSelect: () => apply(setAlias(id, null)) }] : []),
         ...(n.hiddenWorktrees.length ? [{ id: "unhide", label: `Show ${n.hiddenWorktrees.length} hidden worktree${n.hiddenWorktrees.length === 1 ? "" : "s"}`, icon: <Eye />, onSelect: () => apply(showRows(n.hiddenWorktrees)) }] : []),
         ...(isLinkedWorktree(n) ? [
           { id: "hide", label: "Hide from sidebar", icon: <EyeOff />, onSelect: () => { apply(hideRows([id])); onHidden(`Hid “${n.git?.branch ?? n.root.name}” from the sidebar.`, showRows([id])); } },
           { id: "remove", label: "Remove worktree…", icon: <Trash2 />, danger: true, disabled: removeBlock(worktree, id), onSelect: () => onRemoveWorktree(n) },
         ] : []),
       ] : []),
+      { id: "copy", label: "Copy path", icon: <Copy />, onSelect: () => { navigator.clipboard.writeText(n.root.path_display).then(() => onCopied?.("Copied the path."), (e: unknown) => onCopied?.(`Could not copy the path: ${(e as Error).message}`)); } },
+      ...(editable && onRemoveProject ? [{ id: "forget", label: "Remove from Workspace…", icon: <FolderX />, danger: true, disabled: removeProjectBlock(n) ?? undefined, onSelect: () => onRemoveProject(n) }] : []),
     ];
   } else if (menu.kind === "move") {
     const id = menu.node.root.id;

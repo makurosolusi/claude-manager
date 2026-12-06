@@ -49,7 +49,7 @@ export function ownerOf(cwd: string, roots: readonly WorkspaceRoot[]): Workspace
   return best;
 }
 
-/** Case-insensitive match of the project search, on name and path. */
+/** Case-insensitive match of the project search, on name (the alias when set) and path (which ends in the folder name). */
 export const matches = (r: WorkspaceRoot, q: string): boolean => !q || `${r.name}\n${r.path_display}`.toLowerCase().includes(q.toLowerCase());
 
 const chatRank = (c: ChatLine) => (c.pinned ? 0 : c.status === "needs_you" ? 1 : WORKING.has(c.status) ? 2 : 3);
@@ -80,6 +80,15 @@ function sorter(i: ModelInput): (a: ProjectNode, b: ProjectNode) => number {
 /** A project with its worktrees, hidden ones included (hiding a row never hides its chats' state). */
 const familyOf = (n: ProjectNode): ProjectNode[] => [n, ...n.worktrees, ...n.hiddenNodes];
 
+/** The chat sub-rows to list: the first CHAT_LINES, or all of them once "+N more" was opened (the list is already newest first). */
+export const visibleChats = (chats: readonly ChatLine[], all: boolean): readonly ChatLine[] => (all ? chats : chats.slice(0, CHAT_LINES));
+
+/** Why a project cannot be removed from the Workspace right now (a chat or worker is running in it or its worktrees), else null. */
+export function removeProjectBlock(n: ProjectNode): string | null {
+  const busy = familyOf(n).flatMap((x) => x.chats).filter((c) => c.status === "working").length;
+  return busy ? `${busy === 1 ? "A chat is" : `${busy} chats are`} running here (a chat or its workers). Stop ${busy === 1 ? "it" : "them"} first.` : null;
+}
+
 function keep(n: ProjectNode, i: ModelInput): boolean {
   const all = anyOf(familyOf(n).map((x) => x.markers));
   if (i.filters.status.length && !i.filters.status.includes(statusOf(all))) return false;
@@ -94,7 +103,7 @@ export function buildSidebar(i: ModelInput): SidebarModel {
     const r = ownerOf(m.cwd, i.roots);
     if (r) byRoot.set(r.id, [...(byRoot.get(r.id) ?? []), m]);
   }
-  const nodes = new Map(i.roots.map((r) => [r.id, projectNode(r, byRoot.get(r.id) ?? [], i)]));
+  const nodes = new Map(i.roots.map((r) => [r.id, projectNode(i.doc.alias[r.id] ? { ...r, name: i.doc.alias[r.id]! } : r, byRoot.get(r.id) ?? [], i)]));
   // A linked worktree folds under its main checkout when that is listed too.
   for (const n of nodes.values()) {
     const main = n.git && !n.git.main && n.git.repo ? nodes.get(n.git.repo) : undefined;
