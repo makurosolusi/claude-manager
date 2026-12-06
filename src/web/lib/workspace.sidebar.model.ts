@@ -17,11 +17,13 @@ const DAY_MS = 86_400_000;
 
 /** What a row (or group header, or strip icon) signals. */
 export interface Markers { working: boolean; needs: boolean; unread: boolean }
-export interface ChatLine { id: string; title: string; status: ManagerRow["status"]; model?: string; at: string | null; unread: boolean; pinned: boolean }
+export interface ChatLine { id: string; /** The Claude session the chat is stored under (differs from `id` after /clear). */ sessionId: string; title: string; status: ManagerRow["status"]; model?: string; at: string | null; unread: boolean; pinned: boolean }
 export interface ProjectNode {
   root: WorkspaceRoot; group: string | null; pinned: boolean; markers: Markers; chats: ChatLine[];
   /** Latest activity: a live chat's last event, else the last recorded request. */
   at: string | null; git: GitChip | null; costToday: number; live: boolean; worktrees: ProjectNode[];
+  /** Worktrees folded under this project that the owner hid ("Hide from sidebar"); the project menu shows them again. */
+  hiddenWorktrees: string[];
 }
 export interface GroupNode { group: SidebarGroup | null; projects: ProjectNode[]; markers: Markers; count: number }
 export interface AttentionItem { chat: string; root: string; project: string; title: string; kind: "needs" | "done"; at: string | null }
@@ -53,14 +55,14 @@ const statusOf = (m: Markers): StatusFilter => (m.needs ? "needs" : m.working ? 
 
 function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], i: ModelInput): ProjectNode {
   const lines = chats.map((m): ChatLine => ({
-    id: m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt,
+    id: m.id, sessionId: m.sessionId ?? m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt,
     unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id),
   })).sort((a, b) => chatRank(a) - chatRank(b) || (b.at ?? "").localeCompare(a.at ?? ""));
   const markers = { working: lines.some((c) => c.status === "working"), needs: lines.some((c) => c.status === "needs_you"), unread: lines.some((c) => c.unread) };
   const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);
   return {
     root: r, group: i.doc.member[r.id] ?? null, pinned: i.doc.pins.includes(r.id), markers, chats: lines, at,
-    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length > 0 || !!r.manager, worktrees: [],
+    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length > 0 || !!r.manager, worktrees: [], hiddenWorktrees: [],
   };
 }
 
@@ -91,7 +93,9 @@ export function buildSidebar(i: ModelInput): SidebarModel {
   // A linked worktree folds under its main checkout when that is listed too.
   for (const n of nodes.values()) {
     const main = n.git && !n.git.main && n.git.repo ? nodes.get(n.git.repo) : undefined;
-    if (main && main !== n) { main.worktrees.push(n); nodes.delete(n.root.id); }
+    if (!main || main === n) continue;
+    if (i.doc.hidden.includes(n.root.id)) main.hiddenWorktrees.push(n.root.id); else main.worktrees.push(n);
+    nodes.delete(n.root.id);
   }
   const sort = sorter(i);
   for (const n of nodes.values()) n.worktrees.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
@@ -145,3 +149,16 @@ export function nextNeedsYou(items: readonly AttentionItem[], current: string | 
 
 /** How many filters are on, for the badge on the filter button. */
 export const filterCount = (f: Filters): number => f.status.length + Number(f.group !== null) + Number(f.idleDays !== null);
+
+/** Days an agent worktree may sit idle before it folds into "+N old worktrees". */
+export const OLD_WORKTREE_DAYS = 7;
+/** Branch of the worktrees agents create (`central/ag-<hash>`), or a folder under `.claude/worktrees/` (the app's own agent worktrees). */
+const AGENT_BRANCH = /^central\/ag-/;
+const AGENT_DIR = /[\\/]\.claude[\\/]worktrees[\\/]/;
+export const isAgentWorktree = (n: ProjectNode): boolean => AGENT_BRANCH.test(n.git?.branch ?? "") || AGENT_DIR.test(n.root.path_display);
+
+/** Worktrees split for display: the old ones are agent worktrees with nothing running or waiting and no activity for OLD_WORKTREE_DAYS. */
+export function splitWorktrees(list: readonly ProjectNode[], now: number): { fresh: ProjectNode[]; old: ProjectNode[] } {
+  const isOld = (w: ProjectNode) => isAgentWorktree(w) && !w.markers.working && !w.markers.needs && (!w.at || now - Date.parse(w.at) > OLD_WORKTREE_DAYS * DAY_MS);
+  return { fresh: list.filter((w) => !isOld(w)), old: list.filter(isOld) };
+}

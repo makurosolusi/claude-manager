@@ -8,7 +8,7 @@ export type { GroupColor, SidebarDoc, SidebarGroup };
 
 export type Edit = (doc: SidebarDoc) => SidebarDoc;
 
-export const emptySidebar = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], seen: {} });
+export const emptySidebar = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], hidden: [], seen: {} });
 
 /** A fresh group id. */
 export const newGroupId = (): string => `g-${crypto.randomUUID().slice(0, 8)}`;
@@ -61,6 +61,9 @@ export const setGroup = (project: string, group: string | null): Edit => (doc) =
 
 const toggle = (list: readonly string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 export const togglePin = (project: string): Edit => (doc) => ({ ...doc, pins: toggle(doc.pins, project) });
+/** Hides worktree rows from the sidebar (or shows them again). */
+export const hideRows = (ids: readonly string[]): Edit => (doc) => ({ ...doc, hidden: [...new Set([...doc.hidden, ...ids])].slice(0, LIMITS.projects) });
+export const showRows = (ids: readonly string[]): Edit => (doc) => ({ ...doc, hidden: doc.hidden.filter((h) => !ids.includes(h)) });
 export const togglePinChat = (chat: string): Edit => (doc) => ({ ...doc, pinnedChats: toggle(doc.pinnedChats, chat) });
 
 /**

@@ -1,4 +1,4 @@
-import { Check, EllipsisVertical, ListChecks, Pencil, Trash2 } from "lucide-react";
+import { Archive, Check, EllipsisVertical, ListChecks, Pencil, Trash2 } from "lucide-react";
 import { closeMenu, FOCUS, MENU_ITEM, TITLE_MAX } from "@/components/workspace.header.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -31,8 +31,8 @@ export function RenameField({ title, onDone }: { title: string; onDone: (name: s
   );
 }
 
-/** The ⋮ button of a row and its menu: Rename, Select (the keyboard and touch way into multi-select), Delete. */
-export function RowMenu({ title, onRename, onSelect, onDelete }: { title: string; onRename: () => void; onSelect: () => void; onDelete: () => void }) {
+/** The ⋮ button of a row and its menu: Rename, Select (the keyboard and touch way into multi-select), Archive, Delete (disabled, with the reason, while `block` is set). */
+export function RowMenu({ title, onRename, onSelect, onArchive, onDelete, block }: { title: string; onRename: () => void; onSelect: () => void; onArchive: () => void; onDelete: () => void; block?: string | null }) {
   return (
     <Popover align="end" label={`Actions for ${title}`} trigger={(p) => (
       <button type="button" aria-haspopup="menu" aria-label={`More for ${title}`} {...p}
@@ -43,19 +43,24 @@ export function RowMenu({ title, onRename, onSelect, onDelete }: { title: string
       <div role="menu" aria-label="Chat actions" className="py-1">
         <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onRename)}><Pencil aria-hidden className="size-4 text-muted-foreground" />Rename</button>
         <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onSelect)}><ListChecks aria-hidden className="size-4 text-muted-foreground" />Select</button>
-        <button type="button" role="menuitem" className={`${MENU_ITEM} text-tone-danger-fg`} onClick={(e) => closeMenu(e, onDelete)}><Trash2 aria-hidden className="size-4" />Delete</button>
+        <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onArchive)}><Archive aria-hidden className="size-4 text-muted-foreground" />Archive</button>
+        <button type="button" role="menuitem" disabled={!!block} title={block ?? undefined} className={`${MENU_ITEM} text-tone-danger-fg disabled:opacity-60`} onClick={(e) => closeMenu(e, onDelete)}>
+          <Trash2 aria-hidden className="size-4 flex-none" /><span className="min-w-0"><span className="block">Delete</span>{block && <span className="block text-xs whitespace-normal text-muted-foreground">{block}</span>}</span>
+        </button>
       </div>
     </Popover>
   );
 }
 
-/** Sticks to the bottom of the list while chats are picked: the count, Delete selected and Cancel. */
-export function SelectionBar({ count, onDelete, onCancel }: { count: number; onDelete: () => void; onCancel: () => void }) {
+/** Sticks to the bottom of the list while chats are picked: the count, Archive selected, Delete selected (off with the reason in `block`) and Cancel. */
+export function SelectionBar({ count, onArchive, onDelete, onCancel, block }: { count: number; onArchive: () => void; onDelete: () => void; onCancel: () => void; block?: string | null }) {
   return (
-    <div role="region" aria-label="Selected chats" className="sticky bottom-0 -mx-2 mt-2 flex items-center gap-1 border-t bg-background px-2 py-1.5">
+    <div role="region" aria-label="Selected chats" className="sticky bottom-0 -mx-2 mt-2 flex flex-wrap items-center gap-1 border-t bg-background px-2 py-1.5">
       <span role="status" className="min-w-0 flex-1 whitespace-nowrap text-sm">{count} selected</span>
-      <button type="button" onClick={onDelete} className={`inline-flex h-8 flex-none items-center rounded-md px-2 text-sm font-medium text-tone-danger-fg hover:bg-accent max-sm:h-11 ${FOCUS}`}>Delete selected</button>
+      <button type="button" onClick={onArchive} className={`inline-flex h-8 flex-none items-center rounded-md px-2 text-sm hover:bg-accent max-sm:h-11 ${FOCUS}`}>Archive</button>
+      <button type="button" disabled={!!block} title={block ?? undefined} onClick={onDelete} className={`inline-flex h-8 flex-none items-center rounded-md px-2 text-sm font-medium text-tone-danger-fg hover:bg-accent disabled:opacity-50 max-sm:h-11 ${FOCUS}`}>Delete</button>
       <button type="button" onClick={onCancel} className={`inline-flex h-8 flex-none items-center rounded-md px-2 text-sm hover:bg-accent max-sm:h-11 ${FOCUS}`}>Cancel</button>
+      {block && <p className="basis-full text-xs text-muted-foreground">{block}</p>}
     </div>
   );
 }

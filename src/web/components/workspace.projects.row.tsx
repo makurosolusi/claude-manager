@@ -1,10 +1,10 @@
-import type { DragEvent, KeyboardEvent, MouseEvent, ReactNode } from "react";
-import { CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, SquarePen } from "lucide-react";
+import { useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { ChevronRight, CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, SquarePen } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
-import { CHAT_LINES, shortAgo, type ChatLine, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+import { CHAT_LINES, shortAgo, splitWorktrees, type ChatLine, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 
 // One project of the sidebar tree, Orca-style: a status glyph, the name in bold, the git chip, a plug when a manager is
 // connected and the relative time; its live chats as sub-rows ("+N" for the rest) and its worktrees below.
@@ -82,6 +82,9 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const id = root.id;
   const isSel = selected === id;
   const extraChats = Math.max(0, node.chats.length - CHAT_LINES);
+  const [showOld, setShowOld] = useState(false); // old agent worktrees stay folded until asked
+  const { fresh, old } = splitWorktrees(node.worktrees, now);
+  const worktreeRow = (w: ProjectNode) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} chatId={chatId} now={now} h={h} worktree />;
   const d = h.drag;
   const dragProps = d && !worktree ? {
     draggable: d.draggable, onDragStart: (e: DragEvent) => d.onDragStart(e, id), onDragOver: (e: DragEvent) => d.onDragOver(e, id),
@@ -98,13 +101,19 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
               {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
               {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}
               <span className="flex-1" />
-              <span className="flex-none text-[11px] text-muted-foreground tabular-nums">{shortAgo(c.at, now)}</span>
+              <span className="flex-none text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden">{shortAgo(c.at, now)}</span>
+              <button type="button" tabIndex={-1} aria-label={`More for ${c.title}`} onClick={(e) => { e.stopPropagation(); h.onChatMenu(menuAt(e), c); }} className="hidden size-6 flex-none items-center justify-center rounded hover:bg-accent group-hover/row:inline-flex"><Ellipsis aria-hidden className="size-3.5" /></button>
             </Item>
         ))}
         {extraChats > 0 && (
           <Item id={`more:${id}`} level={level + 1} label={`${extraChats} more chats in ${root.name}`} h={h} onActivate={() => h.onOpen(id)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">+{extraChats} more</Item>
         )}
-        {node.worktrees.map((w) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} chatId={chatId} now={now} h={h} worktree />)}
+        {fresh.map(worktreeRow)}
+        {old.length > 0 && (
+          <Item id={`old:${id}`} level={level + 1} label={`${old.length} old worktrees in ${root.name}, ${showOld ? "shown" : "folded"}`} expanded={showOld} h={h} onActivate={() => setShowOld((s) => !s)}
+            className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11"><ChevronRight aria-hidden className={cn("size-3 flex-none motion-safe:transition-transform", showOld && "rotate-90")} />+{old.length} old worktrees</Item>
+        )}
+        {showOld && old.map(worktreeRow)}
       </ul>
   ) : undefined;
   return (

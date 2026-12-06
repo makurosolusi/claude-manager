@@ -1,0 +1,132 @@
+import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SidebarMenus } from "../src/web/components/workspace.projects.menus.tsx";
+import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
+import type { ManagerRow } from "../src/server/managers.types.ts";
+import { deleteBlock, deleteChats, deletedText } from "../src/web/lib/workspace.chats.clean.ts";
+import { buildSidebar, isAgentWorktree, NO_FILTERS, OLD_WORKTREE_DAYS, splitWorktrees } from "../src/web/lib/workspace.sidebar.model.ts";
+import { emptySidebar, hideRows, showRows } from "../src/web/lib/workspace.sidebar.ops.ts";
+
+const NOW = Date.parse("2026-12-06T12:00:00Z");
+const DAY = 86_400_000;
+const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
+const root = (id: string) => ({ id, name: id.split("/").pop()!, path_display: id });
+const mgr = (id: string, cwd: string, status: string, over: Partial<ManagerRow> = {}) => ({ id, cwd, status, createdAt: ago(30), lastEventAt: ago(0.01), ...over }) as ManagerRow;
+const noop = () => {};
+
+describe("old agent worktrees fold into one row", () => {
+  const wts = ["old1", "old2", "fresh", "human", "busy"].map((n) => `/p/api-${n}`);
+  const chip = (branch: string, repo = "/p/api") => ({ branch, dirty: false, main: false, repo });
+  const input = (hidden: string[] = []) => ({
+    roots: ["/p/api", ...wts].map(root), doc: { ...emptySidebar(), hidden }, titleOf: (m: ManagerRow) => `chat ${m.id}`, sort: "manual" as const, filters: NO_FILTERS, query: "", now: NOW,
+    managers: [mgr("w1", "/p/api-busy", "working")],
+    git: {
+      "/p/api": { branch: "main", dirty: false, main: true, repo: null }, "/p/api-old1": chip("central/ag-1a2b3c"), "/p/api-old2": chip("central/ag-4d5e6f"),
+      "/p/api-fresh": chip("central/ag-7a8b9c"), "/p/api-human": chip("feat/login"), "/p/api-busy": chip("central/ag-0d0d0d"),
+    },
+    lastActive: { "/p/api-old1": ago(14), "/p/api-old2": ago(21), "/p/api-fresh": ago(2), "/p/api-human": ago(20), "/p/api-busy": ago(20) },
+  });
+
+  test("only idle agent worktrees older than 7 days fold; a human branch, a fresh one and a running one stay", () => {
+    const api = buildSidebar(input()).flat.find((p) => p.root.id === "/p/api")!;
+    const { fresh, old } = splitWorktrees(api.worktrees, NOW);
+    expect(old.map((w) => w.git?.branch).sort()).toEqual(["central/ag-1a2b3c", "central/ag-4d5e6f"]);
+    expect(fresh.map((w) => w.git?.branch).sort()).toEqual(["central/ag-0d0d0d", "central/ag-7a8b9c", "feat/login"]);
+    expect(OLD_WORKTREE_DAYS).toBe(7);
+    expect(isAgentWorktree({ ...api, git: null, root: { ...api.root, path_display: "/p/api/.claude/worktrees/x" } })).toBe(true); // the app's own agent worktrees
+  });
+
+  test("the tree shows '+2 old worktrees' collapsed, not their branches, and keeps the others", () => {
+    const model = buildSidebar(input());
+    const html = renderToStaticMarkup(createElement(ProjectsTree, {
+      model, selected: undefined, chatId: undefined, now: NOW, editable: true, folded: new Set<string>(), onFold: noop, renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
+      handlers: { onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop },
+    }));
+    expect(html).toContain("+2 old worktrees");
+    expect(html).toMatch(/aria-label="2 old worktrees in api, folded"[^>]*aria-expanded="false"/);
+    expect(html).not.toContain("central/ag-1a2b3c");
+    expect(html).toContain("feat/login");
+    expect(html).toContain("central/ag-7a8b9c");
+  });
+
+  test("a hidden worktree leaves the rows but stays reachable: the project counts it and Show brings it back", () => {
+    const api = buildSidebar(input(["/p/api-human"])).flat.find((p) => p.root.id === "/p/api")!;
+    expect(api.worktrees.map((w) => w.root.id)).not.toContain("/p/api-human");
+    expect(api.hiddenWorktrees).toEqual(["/p/api-human"]);
+    const hidden = hideRows(["/p/api-human", "/p/api-human"])(emptySidebar());
+    expect(hidden.hidden).toEqual(["/p/api-human"]);
+    expect(showRows(["/p/api-human"])(hidden).hidden).toEqual([]);
+  });
+});
+
+describe("deleting a chat", () => {
+  const picks = [{ id: "m1", live: true, sessionId: "s1", title: "One" }, { id: "s2", live: false, sessionId: "s2", title: "Two" }];
+
+  test("open chats are stopped first, then every session goes to the trash in one call, and the answer carries the Undo batch", async () => {
+    const calls: string[] = [];
+    const answer = await deleteChats(picks, { forget: async (id) => void calls.push(`stop ${id}`), trash: async (ids) => (calls.push(`trash ${ids}`), { batch: "b1", trashed: ids, skipped: [], more: false }) });
+    expect(calls).toEqual(["stop m1", "trash s1,s2"]);
+    expect(answer.batch).toBe("b1");
+    expect(deletedText(answer)).toBe("Deleted 2 chats.");
+  });
+
+  test("a chat that will not stop leaves everything in place, and the error names what already stopped", async () => {
+    let trashed = false;
+    const live = [...picks, { id: "m3", live: true, sessionId: "s3", title: "Three" }];
+    const err = await deleteChats(live, { forget: async (id) => { if (id === "m3") throw new Error("busy"); }, trash: async () => { trashed = true; throw new Error("unreachable"); } }).catch((e: Error) => e);
+    expect((err as Error).message).toBe('stopping "Three" failed: busy. Already stopped: "One". Nothing was deleted.');
+    expect(trashed).toBe(false);
+  });
+
+  test("a failed trash is reported with context, and a skipped chat is said so", async () => {
+    await expect(deleteChats([picks[1]!], { forget: async () => {}, trash: async () => { throw new Error("disk full"); } })).rejects.toThrow("deleting failed: disk full.");
+    expect(deletedText({ batch: "b", trashed: ["a"], skipped: [{ id: "g", reason: "no transcript on this computer to keep" }], more: false })).toBe("Deleted 1 chat. 1 kept as they are (no transcript on this computer to keep).");
+  });
+
+  test("a working chat, one starting and one waiting for you cannot be deleted, with the reason; idle ones can", () => {
+    expect(deleteBlock({ status: "working" })).toContain("Stop it first");
+    expect(deleteBlock({ status: "starting" })).not.toBeNull();
+    expect(deleteBlock({ status: "needs_you" })).toContain("waiting for you");
+    for (const s of ["waiting", "suspended", "stuck", "exited"] as const) expect(deleteBlock({ status: s })).toBeNull();
+  });
+
+  test("the sub-row menu offers Archive and Delete; Delete is off with the reason while the chat works", () => {
+    const model = buildSidebar({ roots: [root("/p/api")], doc: emptySidebar(), titleOf: () => "Fix login", sort: "manual", filters: NO_FILTERS, query: "", now: NOW, managers: [mgr("c1", "/p/api", "working")] });
+    const chat = model.flat[0]!.chats[0]!;
+    const html = (c: typeof chat) => renderToStaticMarkup(createElement(SidebarMenus, {
+      menu: { kind: "chat", at: { x: 1, y: 1 }, chat: c }, doc: emptySidebar(), model, editable: true, setMenu: noop, apply: noop, onReorder: noop, worktree: null, onRemoveWorktree: noop,
+      onArchiveChat: noop, onDeleteChat: noop, onHidden: noop, onNewChat: noop, onNewGroup: noop, onRename: noop, onDelete: noop, onClosed: noop,
+    }));
+    const busy = html(chat);
+    expect(busy).toContain("Archive");
+    expect(busy).toMatch(/<button[^>]*role="menuitem"[^>]*disabled=""[^>]*>.*Delete….*Stop it first/);
+    expect(html({ ...chat, status: "waiting" })).not.toMatch(/disabled=""/);
+  });
+});
+
+describe("worktree row menu", () => {
+  const model = buildSidebar({
+    roots: [root("/p/api"), root("/p/api-wt")], doc: emptySidebar(), titleOf: () => "t", sort: "manual", filters: NO_FILTERS, query: "", now: NOW, managers: [],
+    git: { "/p/api": { branch: "main", dirty: false, main: true, repo: null }, "/p/api-wt": { branch: "feat/x", dirty: false, main: false, repo: "/p/api" } },
+  });
+  const main = model.flat[0]!;
+  const wt = main.worktrees[0]!;
+  const html = (node: typeof wt, worktree: Parameters<typeof SidebarMenus>[0]["worktree"]) => renderToStaticMarkup(createElement(SidebarMenus, {
+    menu: { kind: "project", at: { x: 1, y: 1 }, node }, doc: emptySidebar(), model, editable: true, setMenu: noop, apply: noop, onReorder: noop, worktree, onRemoveWorktree: noop,
+    onArchiveChat: noop, onDeleteChat: noop, onHidden: noop, onNewChat: noop, onNewGroup: noop, onRename: noop, onDelete: noop, onClosed: noop,
+  }));
+
+  test("Hide is always there; Remove is off while checking and with the server's reason, on only when removable", () => {
+    expect(html(wt, null)).toContain("Hide from sidebar");
+    expect(html(wt, { id: "/p/api-wt", check: "checking" })).toMatch(/disabled=""[^>]*>.*Remove worktree….*Checking/);
+    expect(html(wt, { id: "/p/api-wt", check: { removable: false, reason: "It has uncommitted or untracked files" } })).toMatch(/disabled=""[^>]*>.*Remove worktree….*uncommitted/);
+    expect(html(wt, { id: "/p/api-wt", check: { removable: true } })).not.toMatch(/disabled=""/);
+  });
+
+  test("the main checkout gets neither Hide nor Remove", () => {
+    const out = html(main, null);
+    expect(out).not.toContain("Hide from sidebar");
+    expect(out).not.toContain("Remove worktree");
+  });
+});

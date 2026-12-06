@@ -1,0 +1,17 @@
+import { useEffect } from "react";
+import { FOCUS } from "@/components/workspace.header.tsx";
+
+/** How long a toast with an Undo stays. */
+export const TOAST_MS = 10_000;
+
+/** A short status line with an optional Undo, at the bottom of the chats list; it leaves by itself, or with ✕. */
+export function UndoToast({ text, onUndo, onClose }: { text: string; onUndo?: () => void; onClose: () => void }) {
+  useEffect(() => { const t = setTimeout(onClose, TOAST_MS); return () => clearTimeout(t); }, [text, onClose]);
+  return (
+    <div role="status" className="sticky bottom-0 mt-2 flex items-center gap-2 rounded-md border bg-card px-2 py-1.5 text-xs shadow-xs">
+      <span className="min-w-0 flex-1">{text}</span>
+      {onUndo && <button type="button" onClick={onUndo} className={`rounded px-1.5 py-0.5 font-medium text-primary hover:bg-accent ${FOCUS}`}>Undo</button>}
+      <button type="button" aria-label="Dismiss" onClick={onClose} className={`rounded px-1.5 py-0.5 text-muted-foreground hover:bg-accent ${FOCUS}`}>✕</button>
+    </div>
+  );
+}

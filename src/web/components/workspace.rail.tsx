@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import { Archive, House, Search, SquarePen } from "lucide-react";
+import { Archive, BrushCleaning, House, Search, SquarePen } from "lucide-react";
 import { ArchivedList } from "@/components/workspace.archived.tsx";
+import { CleanupDialog } from "@/components/workspace.cleanup.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
@@ -8,6 +9,7 @@ import { ProjectsPane } from "@/components/workspace.projects.tsx";
 import { LiveRow, PastRow, ROW } from "@/components/workspace.recents.tsx";
 import { SelectionBar } from "@/components/workspace.recents.parts.tsx";
 import type { Auth } from "@/components/workspace.signin.tsx";
+import { UndoToast } from "@/components/workspace.toast.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -18,7 +20,10 @@ import { rangeIds, toggleIds } from "@/lib/sessions.archive.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { groupRecents } from "@/lib/workspace.model.ts";
 import { isTeamAgent } from "@/lib/workspace.hero.ts";
-import { clearTitle, duplicateStamps, removeChats, usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
+import { deleteBlock } from "@/lib/workspace.chats.clean.ts";
+import { useChatCleanup } from "@/lib/workspace.chats.use.ts";
+import { isWorking, type ChatLine } from "@/lib/workspace.sidebar.model.ts";
+import { clearTitle, duplicateStamps, usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -77,12 +82,19 @@ export const settle = (run: () => Promise<unknown>, o: { onChanged?: () => void;
 export const chosenOf = <T,>(items: readonly T[], picked: ReadonlySet<string>, key: (i: T) => string): T[] => items.filter((i) => picked.has(key(i)));
 
 const keyOf = (i: Item): string => (i.kind === "live" ? i.m.id : i.o.sessionId);
-/** What Delete hands to `removeChats`: an open chat is stopped and archived, a past one archived (single and bulk alike). */
+/** What Archive and Delete hand on: an open chat is stopped first, a past one is not (single and bulk alike). */
 export const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.m.id, live: true, sessionId: i.m.sessionId ?? null, title: i.title } : { id: i.o.sessionId, live: false, sessionId: i.o.sessionId, title: i.title });
 
-interface Ask { title: string; body: string; label: string; picks: ChatPick[] }
+interface Ask { op: "archive" | "delete"; title: string; body: string; label: string; picks: ChatPick[] }
 
-/** Left rail: the projects pane (groups, markers, drag and drop; collapses to a strip), then New chat, a chat filter, Recents grouped by day (rename, delete, clear, multi-select), Archived, and the Claude sign-in status. */
+const DELETE_BODY = "They leave the list and Claude stops working on any that are open. The conversation files move to claude-manager's trash, not erased, and Undo brings them back.";
+/** A sidebar sub-row chat (always an open one) as a pick. */
+const chatPick = (c: ChatLine): ChatPick => ({ id: c.id, live: true, sessionId: c.sessionId, title: c.title });
+
+/** Why Delete is off for a chat: it has a running turn or running workers, or waits for the owner. Past chats are never blocked. */
+const blockOf = (i: Item): string | null => (i.kind === "live" ? deleteBlock({ status: isWorking(i.m) ? "working" : i.m.status }) : null);
+
+/** Left rail: the projects pane (groups, markers, drag and drop; collapses to a strip), then New chat, a chat filter, Recents grouped by day (rename, archive, delete to the trash with Undo, clear, multi-select, Clean up…), Archived, and the Claude sign-in status. */
 export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged, auth, onSignIn, onFolder }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -90,6 +102,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   const [archived, setArchived] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [ask, setAsk] = useState<Ask | null>(null);
+  const [cleaning, setCleaning] = useState(false);
   const anchor = useRef<string | null>(null);
   const { names, setName } = usePastNames();
   const resume = async (o: PastChat) => {
@@ -119,14 +132,16 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
     anchor.current = k;
   };
   const clearPicks = () => { setPicked(new Set()); anchor.current = null; };
-  const remove = (list: ChatPick[]) => act("delete the chats", () => removeChats(list), () => {
-    clearPicks();
-    if (list.some((p) => p.id === chatId)) location.hash = workspaceHref(root?.id);
-  });
-  const confirmRemove = (title: string, list: Item[]) => setAsk({ title, label: "Delete", picks: list.map(pickOf),
-    body: `They leave Recents${list.some((i) => i.kind === "live") ? " and Claude stops working on any that are open" : ""}. The conversations stay saved on this computer, and you can bring them back from Archived.` });
+  const clean = useChatCleanup(act, { root: root?.id, chatId, onChanged, fail: setFailure, after: clearPicks, leave: () => { location.hash = workspaceHref(root?.id); } });
+  const bulkArchive = (list: Item[]) => (list.some((i) => i.kind === "live")
+    ? setAsk({ op: "archive", title: `Archive ${plural(list.length, "chat")}?`, label: "Archive", picks: list.map(pickOf), body: "Claude stops working on the open ones. The conversations stay saved, and Archived brings them back." })
+    : clean.archive(list.map(pickOf)));
+  const bulkDelete = (list: Item[]) => setAsk({ op: "delete", title: `Delete ${plural(list.length, "chat")}?`, label: "Delete", picks: list.map(pickOf),
+    body: DELETE_BODY });
+  const blocked = chosen.filter((i) => blockOf(i) !== null);
   return (
-    <ProjectsPane roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder}>
+    <ProjectsPane roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder}
+      onArchiveChat={(c) => clean.archive([chatPick(c)])} onDeleteChat={(c) => setAsk({ op: "delete", title: "Delete this chat?", label: "Delete chat", picks: [chatPick(c)], body: DELETE_BODY })}>
     <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
       <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1">
         <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-medium text-fg-subtle" title={root?.path_display}>{root ? <>Chats in <span className="font-semibold text-foreground">{root.name}</span></> : "Chats"}</h2>
@@ -135,6 +150,12 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
             className={`inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}>
             <SquarePen aria-hidden className="size-4" />
           </a>
+        </Tooltip>
+        <Tooltip side="bottom" content="Clean up…">
+          <button type="button" aria-label="Clean up chats" aria-haspopup="dialog" disabled={!root} onClick={() => setCleaning(true)}
+            className={`inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50 max-sm:size-11 ${FOCUS}`}>
+            <BrushCleaning aria-hidden className="size-4" />
+          </button>
         </Tooltip>
       </div>
       <div className="px-2">
@@ -145,7 +166,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1 pb-2" onKeyDown={(e) => { if (e.key === "Escape" && picked.size) clearPicks(); }}>
         <h2 className="sr-only">Recents</h2>
-        {archived && <ArchivedList root={root?.id} names={names} query={q} onRestored={() => onChanged?.()} />}
+        {archived && <ArchivedList key={clean.version} root={root?.id} names={names} query={q} onRestored={() => onChanged?.()} onTrash={(id, title) => clean.del([{ id, live: false, sessionId: id, title }])} />}
         {!archived && !recents.loaded && <div role="status" aria-label="Loading chats" className="flex flex-col gap-1.5 pt-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}</div>}
         {!archived && recents.loaded && items.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">Your chats will show up here.</p>}
         {!archived && recents.loaded && items.length > 0 && groups.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">No chat matches “{q.trim()}”.</p>}
@@ -156,7 +177,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
               <div className="flex items-center justify-between px-2 pb-1">
                 <h3 className="text-xs font-medium text-fg-subtle">{g.group}</h3>
                 {past.length > 0 && (
-                  <button type="button" aria-label={`Clear ${g.group}`} onClick={() => setAsk({ title: clearTitle(past.length, g.group), label: `Clear ${plural(past.length, "chat")}`, picks: past.map(pickOf),
+                  <button type="button" aria-label={`Clear ${g.group}`} onClick={() => setAsk({ op: "archive", title: clearTitle(past.length, g.group), label: `Clear ${plural(past.length, "chat")}`, picks: past.map(pickOf),
                     body: `They leave Recents. The conversations stay saved on this computer, and you can bring them back from Archived.${past.length < g.items.length ? " Open chats stay where they are." : ""}` })}
                     className={`rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:flex max-sm:h-11 max-sm:items-center ${FOCUS}`}>Clear</button>
                 )}
@@ -167,17 +188,19 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
                   const select = { mode: picked.size > 0, on: picked.has(k), pick: (range: boolean) => pick(k, range) };
                   return i.kind === "live"
                     ? <LiveRow key={k} m={i.m} title={i.title} stamp={i.stamp} team={isTeamAgent(i.m.agent)} href={workspaceHref(root?.id, i.m.id)} current={i.m.id === chatId} onNavigate={onNavigate} select={select}
-                        onRename={(name) => act("rename the chat", () => rename(i.m.id, name))}
-                        onDelete={() => remove([pickOf(i)])} />
+                        onRename={(name) => act("rename the chat", () => rename(i.m.id, name))} block={blockOf(i)}
+                        onArchive={() => clean.archive([pickOf(i)])} onDelete={() => clean.del([pickOf(i)])} />
                     : <PastRow key={k} title={i.title} stamp={i.stamp} team={isTeamAgent(i.o.agent)} lastTs={i.o.lastTs} busy={busyId === k} disabled={busyId !== null} select={select} onOpen={() => void resume(i.o)}
-                        onRename={(name) => setName(k, name)} onDelete={() => remove([pickOf(i)])} />;
+                        onRename={(name) => setName(k, name)} onArchive={() => clean.archive([pickOf(i)])} onDelete={() => clean.del([pickOf(i)])} />;
                 })}
               </ul>
             </section>
           );
         })}
         {!archived && recents.more && !needle && <button type="button" onClick={recents.loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>Show more</button>}
-        {!archived && chosen.length > 0 && <SelectionBar count={chosen.length} onCancel={clearPicks} onDelete={() => confirmRemove(`Delete ${plural(chosen.length, "chat")}?`, chosen)} />}
+        {!archived && chosen.length > 0 && <SelectionBar count={chosen.length} onCancel={clearPicks} onArchive={() => bulkArchive(chosen)} onDelete={() => bulkDelete(chosen)}
+          block={blocked.length ? `${plural(blocked.length, "selected chat")} can't be deleted while ${blocked.length === 1 ? "it is" : "they are"} working or waiting for you. Deselect ${blocked.length === 1 ? "it" : "them"}.` : null} />}
+        {clean.toast && <UndoToast text={clean.toast.text} onUndo={clean.toast.undo && clean.undo} onClose={clean.dismiss} />}
         {failure && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
       </div>
       <div className="flex flex-none flex-col gap-px border-t p-2">
@@ -188,7 +211,8 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
         <a href="#/" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 flex-none" />Back to dashboard</a>
       </div>
       <ConfirmDialog open={ask !== null} destructive title={ask?.title ?? ""} body={ask?.body ?? ""} confirmLabel={ask?.label ?? "Delete"} onCancel={() => setAsk(null)}
-        onConfirm={() => { const a = ask; setAsk(null); if (a) remove(a.picks); }} />
+        onConfirm={() => { const a = ask; setAsk(null); if (a) (a.op === "delete" ? clean.del : clean.archive)(a.picks); }} />
+      <CleanupDialog open={cleaning} root={root?.id} projectName={root?.name} onClose={() => setCleaning(false)} onArchive={clean.cleanStale} onEmpty={clean.emptyTrash} />
     </nav>
     </ProjectsPane>
   );

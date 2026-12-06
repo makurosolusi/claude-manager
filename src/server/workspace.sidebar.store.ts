@@ -13,7 +13,7 @@ export type { GroupColor, SidebarDoc, SidebarGroup };
 // Project keys are real folder paths on disk; the API turns them into page ids (privacy masking) on the way out and back.
 
 export const SIDEBAR_FILE = "workspace-sidebar.json";
-export const emptyDoc = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], seen: {} });
+export const emptyDoc = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], hidden: [], seen: {} });
 
 export const sidebarPath = (): string => join(appDir(), SIDEBAR_FILE);
 export const etagOf = (text: string | undefined): string => (text === undefined ? "none" : new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 32));
@@ -53,6 +53,7 @@ export function parseDoc(raw: unknown): SidebarDoc {
     order: strList(raw.order, "order", LIMITS.projects, LIMITS.key),
     pins: strList(raw.pins, "pins", LIMITS.pins, LIMITS.key),
     pinnedChats: strList(raw.pinnedChats, "pinnedChats", LIMITS.pins, LIMITS.chat),
+    hidden: strList(raw.hidden, "hidden", LIMITS.projects, LIMITS.key),
   };
 }
 

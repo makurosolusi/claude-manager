@@ -24,6 +24,8 @@ export interface SidebarDoc {
   member: Record<string, string>;
   pins: string[];
   pinnedChats: string[];
+  /** Worktree rows the owner hid from the sidebar ("Hide from sidebar"); the parent project's menu shows them again. */
+  hidden: string[];
   seen: Record<string, string>;
 }
 

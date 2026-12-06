@@ -47,6 +47,8 @@ import { changesModule } from "./workspace.changes.api.ts";
 import { filesModule } from "./workspace.files.api.ts";
 import { openModule } from "./workspace.open.api.ts";
 import { sidebarModule } from "./workspace.sidebar.api.ts";
+import { chatsModule } from "./workspace.chats.api.ts";
+import { worktreeModule } from "./workspace.worktree.api.ts";
 import type { WriteSession } from "./write.guard.ts";
 
 /** An async /api module: GET goes to `read`, a write method to `write` (after the Host guard in dashboard.api.ts). */
@@ -112,6 +114,8 @@ export const API_MODULES: readonly ApiModule[] = ([
   changesModule, // /api/workspace/changes{,/diff,/undo} (exact paths)
   openModule, // /api/workspace/{browse,open,create} (exact paths)
   sidebarModule, // /api/workspace/{sidebar,git} (exact paths)
+  chatsModule, // /api/workspace/chats/{cleanup,trash,untrash,archive-stale} (exact paths)
+  worktreeModule, // /api/workspace/worktree (exact path)
   smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart)
   selfWorkModule, // before the managers module: exact path /api/managers/self-work
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers

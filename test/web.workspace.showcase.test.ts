@@ -217,7 +217,7 @@ describe("rail", () => {
     expect(html).toContain("Change it in Settings › Claude Code.");
   });
   test("a team chat row: decorative face, the words on the row, and the stamp instead of the hover time", () => {
-    const html = renderToStaticMarkup(createElement(PastRow, { title: "Fix login", stamp: "3:05 PM", team: true, lastTs: "2026-12-05T15:05:00Z", busy: false, disabled: false, onOpen: () => {}, onRename: () => {}, onDelete: () => {}, select: { mode: false, on: false, pick: () => {} } }));
+    const html = renderToStaticMarkup(createElement(PastRow, { title: "Fix login", stamp: "3:05 PM", team: true, lastTs: "2026-12-05T15:05:00Z", busy: false, disabled: false, onOpen: () => {}, onRename: () => {}, onArchive: () => {}, onDelete: () => {}, select: { mode: false, on: false, pick: () => {} } }));
     expect(html).toContain('data-avatar="manager"');
     expect(html).not.toMatch(/data-avatar="manager"[^>]*role="img"/);
     expect(html).toContain("Team chat: ");
