@@ -144,3 +144,12 @@ export function totalsOf(footers: readonly { afterId: string | null; costUsd: nu
   if (mine.length === 0) return {};
   return { ms: mine.reduce((n, f) => n + f.durationMs, 0), costUsd: mine.reduce((n, f) => n + f.costUsd, 0), isError: mine.some((f) => f.isError) };
 }
+
+/** Strip bots with a card to jump to: a terminal chat's worker has no call id, so its earlier hand-off card stands in. */
+export function withAnchors(bots: readonly ActiveBot[], cards: ReadonlyMap<string, { call: { id: string }; worker?: { taskId: string } }>): ActiveBot[] {
+  return bots.map((b) => {
+    if (b.toolUseId) return b;
+    const id = [...cards.values()].find((c) => c.worker?.taskId === b.taskId)?.call.id;
+    return id ? { ...b, toolUseId: id } : b;
+  });
+}

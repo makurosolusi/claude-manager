@@ -34,8 +34,8 @@ import { useWorkspaceSend } from "@/lib/workspace.send.ts";
 import { mentionCandidates } from "@/lib/workspace.mention.ts";
 import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
 import { speakerOf } from "@/lib/workspace.persona.ts";
-import { botsOf, taskText, teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
-import { activityOf, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
+import { botsOf, earlierCalls, taskText, teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
+import { activityOf, withAnchors, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
 import { SEND_TO_TEAM } from "@/lib/workspace.hero.ts";
 
 const CRASH_REASONS = ["crash", "crash-loop", "crash-unsafe", "startup-failed"];
@@ -163,7 +163,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
-          {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={activity.bots.map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} />}
+          {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => { setStopped(false); out.send(t, images); }}

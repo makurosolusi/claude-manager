@@ -24,6 +24,19 @@ export function jumpToDelegation(toolUseId: string): void {
   card.querySelector("summary")?.focus({ preventScroll: true });
 }
 
+const CHIP = "flex h-7 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:bg-transparent max-sm:p-0";
+const who = (b: ActiveBot) => `${b.nickname}${b.task ? `, ${b.task}` : ""}, ${b.step}`;
+const tip = (b: ActiveBot) => (b.task ? `${b.task} · ${b.step}` : b.step);
+/** A working bot's face, name, task (else step) and time. */
+const BotChip = ({ bot: b }: { bot: ActiveBot }) => (
+  <>
+    <Face role={b.name} size={22} working />
+    <span className="font-medium max-sm:hidden">{b.nickname}</span>
+    <span className="max-w-40 truncate text-muted-foreground max-sm:hidden">{b.task ?? b.step}</span>
+    <span className="text-muted-foreground max-sm:hidden"><Elapsed since={b.since} /></span>
+  </>
+);
+
 interface Props {
   speaker: Speaker;
   /** A turn runs or a bot still works. */
@@ -53,14 +66,12 @@ export function ActivityStrip({ speaker, live, mood, label, bots, summary, outco
             <ul aria-label="Bots working" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto max-sm:-space-x-1.5 max-sm:gap-0">
               {bots.map((b) => (
                 <li key={b.taskId} className="shrink-0">
-                  <button type="button" disabled={!b.toolUseId} onClick={() => b.toolUseId && jumpToDelegation(b.toolUseId)}
-                    aria-label={`${b.nickname}${b.task ? `, ${b.task}` : ""}, ${b.step}. Show its card`} title={b.task ? `${b.task} · ${b.step}` : b.step}
-                    className={`flex h-7 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 hover:bg-accent disabled:cursor-default max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:bg-transparent max-sm:p-0 ${FOCUS}`}>
-                    <Face role={b.name} size={22} working />
-                    <span className="font-medium max-sm:hidden">{b.nickname}</span>
-                    <span className="max-w-40 truncate text-muted-foreground max-sm:hidden">{b.task ?? b.step}</span>
-                    <span className="text-muted-foreground max-sm:hidden"><Elapsed since={b.since} /></span>
-                  </button>
+                  {b.toolUseId ? (
+                    <button type="button" onClick={() => jumpToDelegation(b.toolUseId!)} aria-label={`${who(b)}. Show its card`} title={tip(b)} className={`${CHIP} hover:bg-accent ${FOCUS}`}><BotChip bot={b} /></button>
+                  ) : (
+                    // No card to jump to: plain text, not a dead button.
+                    <span role="img" aria-label={who(b)} title={tip(b)} className={CHIP}><BotChip bot={b} /></span>
+                  )}
                 </li>
               ))}
             </ul>
