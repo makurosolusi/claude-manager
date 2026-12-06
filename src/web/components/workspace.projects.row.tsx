@@ -36,8 +36,9 @@ export const DropLine = ({ edge }: { edge: "before" | "after" | null }) =>
 /** "coder, tester working" when the bots are known, else "Working". */
 export const workingLabel = (who: readonly string[] = []): string => (who.length ? `${who.join(", ")} working` : "Working");
 
-const chatGlyph = (c: ChatLine, who?: readonly string[]) =>
-  c.status === "working" || who?.length ? <Loader2 role="img" aria-label={workingLabel(who)} className={SPIN}><title>{workingLabel(who)}</title></Loader2>
+export const chatGlyph = (c: ChatLine, who?: readonly string[]) =>
+  // `who` only names a chat that is already working: needs_you and the rest keep their own glyph.
+  c.status === "working" ? <Loader2 role="img" aria-label={workingLabel(who)} className={SPIN}><title>{workingLabel(who)}</title></Loader2>
   : c.status === "needs_you" ? <span role="img" aria-label="Needs you" className="mx-0.5 size-2 flex-none rounded-full bg-amber-500" />
   : c.status === "starting" ? <CircleDashed role="img" aria-label="Starting" className="size-3.5 flex-none text-amber-500" />
   : c.unread ? <CircleCheck role="img" aria-label="Finished" className="size-3.5 flex-none text-green-600 dark:text-green-500" />
