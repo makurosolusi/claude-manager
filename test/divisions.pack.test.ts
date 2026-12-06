@@ -37,7 +37,7 @@ describe("division pack", () => {
     const res = await divisionsModule.read(undefined as never, new URL("http://x/api/divisions"));
     const items = ((await res!.json()) as DivisionsResponse).items;
     const pick = (id: string) => items.find((d) => d.id === id)!.pack;
-    expect(pick("web")).toEqual({ ref: pack.ref, version: pack.version });
+    expect(pick("web")).toEqual({ ref: pack.ref, version: pack.version, warnings: [] });
     expect(pick("plain")).toBeNull();
     expect(pick("default")).toBeNull();
   });

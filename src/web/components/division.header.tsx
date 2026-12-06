@@ -53,6 +53,7 @@ export function DivisionHeader({ division: d, running, tab, tabHref, write, busy
               )}
               {write === false && <ReadOnlyBadge />}
             </div>
+            {d.pack?.warnings.map((w) => <p key={w} className="text-xs text-tone-warning-fg">{w}</p>)}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

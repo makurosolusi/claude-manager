@@ -67,10 +67,11 @@ describe("review", () => {
     expect(renderToStaticMarkup(<AgentReview p={preview({ lint: null })} previous={null} />)).toContain("did not run");
   });
 
-  test("a division lists members and what is not included", () => {
-    const p: PackPreview = { market: "https://m.example", divisionId: "qa", slug: "qa", id: null, action: "create", version: "1.0.0", name: "QA", purpose: "p", rules: "", members: [preview()], notIncluded: [{ name: "Explore", reason: "built-in Claude Code agent" }], warnings: ["the custom manager \"x\" is not carried"], scrub: [], ok: true, previewSha: "y" };
+  test("a division lists the whole team with its source labels", () => {
+    const p: PackPreview = { market: "https://m.example", divisionId: "qa", slug: "qa", id: null, action: "create", version: "1.0.0", name: "QA", purpose: "p", rules: "", members: [preview()], roster: [{ name: "analyst", source: "packaged", listingId: "ana/analyst", version: "1.0.0" }, { name: "architect", source: "bundled", version: "3.14.0" }, { name: "Explore", source: "claude-code" }], notIncluded: [{ name: "hired-one", reason: "hired from elsewhere" }], warnings: ["the custom manager \"x\" is not carried"], scrub: [], ok: true, previewSha: "y" };
     const html = renderToStaticMarkup(<PackReview p={p} />);
-    expect(html).toContain("Not included: Explore (built-in Claude Code agent)");
+    for (const label of ["Packaged", "Included with claude-manager", "Built into Claude Code"]) expect(html).toContain(label);
+    expect(html).toContain("Left out: hired-one (hired from elsewhere)");
     expect(html).toContain("is not carried");
   });
 });

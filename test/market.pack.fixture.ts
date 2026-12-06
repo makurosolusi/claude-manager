@@ -17,9 +17,9 @@ const reviewTeam = (): PackManifest => {
 };
 
 /** Serves `GET /v1/packs/acme/review-team/versions/1.0.0` as the fixture pack changed by `edit`, validly signed (unless `forge`). */
-export async function servePack(fake: FakeMarket, edit: (m: PackManifest) => void, o: { forge?: boolean; signAs?: string } = {}): Promise<void> {
+export async function servePack(fake: FakeMarket, edit: (m: PackManifest) => void, o: { forge?: boolean; signAs?: string; roster?: unknown } = {}): Promise<void> {
   const m = reviewTeam();
   edit(m);
   const signed = await signPackManifest(m, await testKey(o.signAs ?? m.keyId));
-  fake.override["GET /v1/packs/acme/review-team/versions/1.0.0"] = json(o.forge ? { ...signed, division: { ...signed.division, name: "Tampered" } } : signed);
+  fake.override["GET /v1/packs/acme/review-team/versions/1.0.0"] = json({ ...(o.forge ? { ...signed, division: { ...signed.division, name: "Tampered" } } : signed), ...(o.roster ? { roster: o.roster } : {}) });
 }

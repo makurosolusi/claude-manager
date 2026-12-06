@@ -64,7 +64,9 @@ function showAgent(p: AgentPreview, out: Out): void {
 function showPack(p: PackPreview, out: Out): void {
   out(`${p.action === "unchanged" ? "Nothing to publish" : `Publish division ${p.divisionId} as ${p.id ?? p.slug} v${p.version} (${p.action})`}`);
   for (const m of p.members) showAgent(m, (l) => out(`  ${l}`));
-  for (const n of p.notIncluded) out(`  not included: ${n.name} (${n.reason})`);
+  out("  team:");
+  for (const r of p.roster) out(`    ${r.name}: ${r.source}${r.listingId ? ` ${r.listingId}@${r.version ?? "?"}` : r.version ? ` (claude-manager ${r.version})` : ""}`);
+  for (const n of p.notIncluded) out(`  left out: ${n.name} (${n.reason})`);
   for (const w of p.warnings) out(`  note: ${w}`);
   for (const f of p.scrub) out(`  ${f.level === "refuse" ? "REMOVE" : "check"} ${f.rule} at ${f.where}:${f.line}: ${f.excerpt}`);
 }
