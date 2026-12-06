@@ -1,5 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { lastTokens } from "../managers/subagent.read.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { readBeats, workerHealth } from "../policy/heartbeat.ts";
 import { termLedgerPath } from "./term.paths.ts";
@@ -60,6 +61,17 @@ export function subagentTranscripts(
     const path = join(dir, `agent-${agentId}.jsonl`);
     return existsSync(path) ? path : null;
   };
+}
+
+/** The tokens of a worker transcript's latest request (`lastTokens`), or null without a path or usage; a failed read is logged. */
+export function transcriptTokens(path: string | null, log: (line: string) => void): number | null {
+  if (!path) return null;
+  try {
+    return lastTokens(path);
+  } catch (err) {
+    log(`worker tokens unavailable: ${msg(err)}`);
+    return null;
+  }
 }
 
 /** The text of the first user line of a subagent transcript (its brief), or null when there is no file or no such line. */
@@ -269,9 +281,10 @@ export class TerminalWorkers {
 
   private view(r: Rec): WorkerView {
     const transcriptPath = r.transcript && existsSync(r.transcript) ? r.transcript : this.transcriptOf(r.agentId);
+    const tokens = transcriptTokens(transcriptPath, this.o.log);
     return {
       taskId: r.agentId, agentId: r.agentId, type: r.type, description: "", status: r.status, by: r.by, startedAt: r.startedAt,
-      lastTool: null, unsafe: false, transcriptPath, ...(r.lastNote ? { lastNote: r.lastNote } : {}), ...(r.endedAt ? { endedAt: r.endedAt } : {}),
+      lastTool: null, unsafe: false, transcriptPath, ...(tokens !== null ? { tokens } : {}), ...(r.lastNote ? { lastNote: r.lastNote } : {}), ...(r.endedAt ? { endedAt: r.endedAt } : {}),
     };
   }
 
