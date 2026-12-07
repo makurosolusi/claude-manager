@@ -13,6 +13,20 @@ Object.assign(Bun, { spawn: stop, spawnSync: stop, serve: stop, listen: stop, co
 globalThis.fetch = (async () => stop()) as unknown as typeof fetch;
 process.kill = stop as unknown as typeof process.kill;
 process.env.NODE_ENV = "test"; // assertTestWriteSafe: a write outside the temp dir throws
+// The clock reads 12:00 local at start (then keeps ticking): an example like `sleep on --until 07:00` is only valid while
+// 07:00 is 10 minutes to 24 hours away, so a real clock at 06:55 (a runner in Pacific time) would refuse a correct line.
+const RealDate = Date;
+const noon = new RealDate();
+noon.setHours(12, 0, 0, 0);
+const SHIFT_MS = noon.getTime() - RealDate.now();
+class ShiftedDate extends RealDate {
+  constructor(...args: unknown[]) {
+    // @ts-expect-error spread into the overloaded Date constructor; no args = the shifted now
+    super(...(args.length ? args : [RealDate.now() + SHIFT_MS]));
+  }
+  static override now = () => RealDate.now() + SHIFT_MS;
+}
+globalThis.Date = ShiftedDate as unknown as DateConstructor;
 const say = console.log.bind(console);
 console.log = console.info = console.error = console.warn = () => {};
 process.stderr.write = (() => true) as unknown as typeof process.stderr.write;
