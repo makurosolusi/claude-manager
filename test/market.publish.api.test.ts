@@ -76,13 +76,20 @@ describe("POST /api/market/publish", () => {
   test("every guard: an agent, a request from another computer or through a proxy, and a read-only dashboard are refused", async () => {
     const body = { agent: "test-writer", dryRun: true };
     await saveConfig({ ...(await loadConfig()), marketAgentPublish: false }); // the owner turned agent publishing off
-    const agent = await send("POST", "/api/market/publish", body, { agent: true });
+    const agent = await send("POST", "/api/market/publish", { agent: "test-writer", previewSha: "x".repeat(64) }, { agent: true });
     expect([agent.status, agent.body.error]).toEqual([409, expect.stringContaining("Only the owner")]);
     expect((await send("POST", "/api/market/publish", body, { headers: { "x-forwarded-for": "10.0.0.9" } })).body.code).toBe("local-only");
     expect((await send("POST", "/api/market/publish", body, { readOnly: true })).status).toBe(403);
     expect((await send("POST", "/api/market/publish", body, { headers: { origin: "http://evil.example" } })).status).toBe(403);
     expect((await send("PUT", "/api/market/token", { token: TOKEN }, { agent: true })).status).toBe(409);
     expect(fake.calls).toEqual([]);
+  });
+
+  test("an agent may dry-run even while publishing is off, as the CLI allows; only the real publish is refused", async () => {
+    await saveConfig({ ...(await loadConfig()), marketAgentPublish: false });
+    const dry = await send("POST", "/api/market/publish", { agent: "test-writer", dryRun: true }, { agent: true });
+    expect(dry.status).toBe(200);
+    expect(dry.body.preview.previewSha).toBeTruthy();
   });
 
   test("a division hired from a pack is refused with not-publishable", async () => {

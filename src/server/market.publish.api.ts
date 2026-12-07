@@ -76,7 +76,7 @@ async function publish(body: Body, deps: MarketDeps, caller: Caller | undefined)
   const dry = bool(body.dryRun, "dryRun");
   const previewSha = str(body.previewSha, "previewSha");
   if (!dry && !previewSha) throw new CliError("previewSha: required; run a dry run first and confirm what it showed");
-  assertAgentMayPublish(config, caller, { major: bool(body.major, "major"), hasToken: readMarketCredential(market.url) !== undefined });
+  if (!dry) assertAgentMayPublish(config, caller, { major: bool(body.major, "major"), hasToken: readMarketCredential(market.url) !== undefined });
   const common = { major: bool(body.major, "major"), link: bool(body.link, "link"), changelog: str(body.changelog, "changelog"), license: str(body.license, "license"), slug: str(body.slug, "slug"), category: str(body.category, "category"), tags: tags(body.tags) };
   if (agent) {
     const opts: PublishOptions = { ...common, title: str(body.title, "title"), summary: str(body.summary, "summary") };

@@ -99,7 +99,7 @@ describe("agent publish: API", () => {
 
   test("refused when off, allowed and audited by default, --bump major stays owner-only", async () => {
     await setFlag(false);
-    const off = await send(true, { agent: "test-writer", dryRun: true });
+    const off = await send(true, { agent: "test-writer", previewSha: "x".repeat(64) }); // the dry run itself is allowed, as in the CLI
     expect([off.status, off.body.error]).toEqual([409, expect.stringContaining(HINT)]);
     await setFlag(undefined);
     const dry = await send(true, { agent: "test-writer", dryRun: true });
