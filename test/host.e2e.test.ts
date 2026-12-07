@@ -218,7 +218,7 @@ describe("host end to end", () => {
     await daemon!.closed;
     daemon = undefined;
     flushState();
-    expect(loadState().managers[0]).toMatchObject({ id: m.id, status: "suspended", pid: null, exit: { reason: "owner" } });
+    expect(loadState().managers[0]).toMatchObject({ id: m.id, status: "suspended", pid: null, exit: { reason: "host-restart" } }); // shutdown is the host's own stop, not the owner's (90ec55f)
     expect(existsSync(hostSockPath())).toBe(false);
     expect(() => process.kill(pid, 0)).toThrow();
   }, 20_000);
