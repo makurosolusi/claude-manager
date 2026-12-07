@@ -91,8 +91,8 @@ export const forget = (id: string) => call<{ forgotten: true }>("DELETE", `${BAS
 export const fetchTranscript = (id: string, before?: number | null, limit?: number) =>
   call<TranscriptPage>("GET", withQuery(`${BASE}/${enc(id)}/transcript`, { before: before ?? undefined, limit }));
 export const startHost = () => call("POST", `${BASE}/host`, {});
-/** Starts an engine restart in the background (managers are suspended and resume on their next message); answers at once. */
-export const restartHost = () => call<RestartStatus>("POST", `${BASE}/host/restart`, {});
+/** Starts an engine restart in the background (managers are suspended and resume on their next message); answers at once. 409 `busy` while chats are working, unless `force`. */
+export const restartHost = (force = false) => call<RestartStatus>("POST", `${BASE}/host/restart`, force ? { force: true } : {});
 /** Where the last engine restart stands; polled after `restartHost`. */
 export const getRestartStatus = () => call<RestartStatus>("GET", `${BASE}/host/restart`);
 /** Dismisses one host-level warning (`state-corrupt`, `orphans-stopped`); `dismissed: false` when it was already gone. */

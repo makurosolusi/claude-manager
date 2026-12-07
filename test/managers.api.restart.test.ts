@@ -13,6 +13,7 @@ useManagersApi();
 const PATH = "/api/managers/host/restart";
 const PHONE = "http://192.168.1.20:5757"; // test-only paired-phone origin
 const real = restartDeps.restart;
+const realBusy = restartDeps.busy;
 let runs = 0;
 let finish: (pid: number) => void = () => {};
 let fail: (e: Error) => void = () => {};
@@ -20,9 +21,24 @@ let fail: (e: Error) => void = () => {};
 beforeEach(() => {
   runs = 0;
   resetRestartStatus();
+  restartDeps.busy = async () => [];
   restartDeps.restart = () => { runs++; return new Promise<number>((res, rej) => { finish = res; fail = rej; }); };
 });
-afterEach(() => { restartDeps.restart = real; });
+afterEach(() => { restartDeps.restart = real; restartDeps.busy = realBusy; });
+
+describe("busy chats", () => {
+  const busy = [{ id: "7f3a0000-0000-0000-0000-000000000000", name: "Fix login", workers: ["coder"] }];
+
+  test("409 busy naming the chats, nothing restarts; force restarts anyway", async () => {
+    restartDeps.busy = async () => busy;
+    const refused = await call(req("POST", PATH, {}));
+    expect(refused).toMatchObject({ status: 409, body: { code: "busy", chats: busy } });
+    expect(String(refused.body.error)).toContain('"Fix login" (workers: coder)');
+    expect(runs).toBe(0);
+    expect((await call(req("POST", PATH, { force: true }))).status).toBe(202);
+    expect(runs).toBe(1);
+  });
+});
 
 describe("who may restart", () => {
   test("read-only and a foreign origin are refused by the write guard; nothing restarts", async () => {

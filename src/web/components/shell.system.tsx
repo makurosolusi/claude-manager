@@ -9,7 +9,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
-import { getRestartStatus, listManagers, restartHost, startHost, whyOf } from "@/lib/managers.client.ts";
+import { getRestartStatus, listManagers, ManagersApiError, restartHost, startHost, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { refreshMeta } from "@/lib/sync.meta.ts";
 import { hostState, syncState, syncSummary, systemStatus } from "@/lib/system.status.ts";
@@ -29,8 +29,8 @@ const ROW_TEXT_MAX = 24;
 export const SYSTEM_CALLS = { startHost, restartHost, getRestartStatus, refreshMeta, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
 
 /** Starts a restart (answered at once) and polls it until the engine is back or the restart failed. */
-async function restartAndWait(calls: typeof SYSTEM_CALLS): Promise<void> {
-  if ((await calls.restartHost()).state === "done") return;
+async function restartAndWait(calls: typeof SYSTEM_CALLS, force = false): Promise<void> {
+  if ((await calls.restartHost(force)).state === "done") return;
   for (let waited = 0; waited < RESTART_WAIT_MS; waited += RESTART_POLL_MS) {
     await calls.sleep(RESTART_POLL_MS);
     const s = await calls.getRestartStatus();
@@ -43,7 +43,7 @@ async function restartAndWait(calls: typeof SYSTEM_CALLS): Promise<void> {
 /** Runs a popover action's call; resolves to the toast text. */
 export async function runSystemAction(a: SystemAction, calls: typeof SYSTEM_CALLS = SYSTEM_CALLS): Promise<string> {
   if (a.run === "startHost") { await calls.startHost(); return "Engine started"; }
-  if (a.run === "restartHost") { await restartAndWait(calls); return "Engine restarted. Managers resume on their next message."; }
+  if (a.run === "restartHost") { await restartAndWait(calls, a.force); return "Engine restarted. Managers resume on their next message."; }
   calls.refreshMeta();
   return "Checking the sync…";
 }
@@ -65,6 +65,7 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
   const [engine, setEngine] = useState<EngineInfo | null>(null);
   const [opened, setOpened] = useState(0);
   const [confirm, setConfirm] = useState(false);
+  const [busyChats, setBusyChats] = useState<string | null>(null); // the server's "chats are busy" text, while the owner decides to restart anyway
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
   const closeNote = useCallback(() => setNote(null), []);
@@ -88,6 +89,7 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
       setNote({ tone: a.run === "refreshMeta" ? "info" : "success", text });
       refreshInbox();
     } catch (e) {
+      if (e instanceof ManagersApiError && e.code === "busy") { setBusyChats(e.serverMessage); setConfirm(true); return; }
       setNote({ tone: "danger", text: `${a.label.replace("…", "")} failed: ${whyOf(e)}` });
     } finally {
       setBusy(false);
@@ -133,10 +135,10 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
       <ConfirmDialog
         open={confirm} destructive busy={busy}
         title="Restart the managers engine?"
-        body="Every running manager is suspended and resumes on its next message. Use this when the engine or the sync is stuck."
-        confirmLabel="Restart engine"
-        onConfirm={() => { setConfirm(false); void run({ id: "restart", label: "Restart engine", run: "restartHost" }); }}
-        onCancel={() => setConfirm(false)}
+        body={busyChats ?? "Every running manager is suspended and resumes on its next message. Use this when the engine or the sync is stuck."}
+        confirmLabel={busyChats ? "Restart anyway" : "Restart engine"}
+        onConfirm={() => { setConfirm(false); void run({ id: "restart", label: "Restart engine", run: "restartHost", force: !!busyChats }); setBusyChats(null); }}
+        onCancel={() => { setConfirm(false); setBusyChats(null); }}
       />
       {note && <Toast tone={note.tone} onClose={closeNote} autoDismissMs={note.tone === "info" ? INFO_TOAST_MS : undefined}>{note.text}</Toast>}
     </>

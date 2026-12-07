@@ -1,3 +1,4 @@
+import { busyChats, busyText } from "../host/host.busy.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import { restartHost } from "../host/host.restart.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -10,10 +11,12 @@ import { isLocal } from "./claude.auth.api.ts";
 export interface RestartStatus { state: "idle" | "restarting" | "done" | "failed"; at: string | null; pid?: number; error?: string }
 
 const FORBIDDEN = 403;
+const CONFLICT = 409;
 let current: RestartStatus = { state: "idle", at: null };
 
 /** The restart itself; tests replace it. A host that was not running is started instead. */
 export const restartDeps = {
+  busy: busyChats,
   restart: async (): Promise<number> => (await restartHost()) ?? (await ensureHost({ allowStart: true, explicit: true })).pid,
 };
 
@@ -31,6 +34,14 @@ export function refuseRestart(req: Request, port: number): Response | null {
   if (!isLocal(req, new URL(req.url), port)) return Response.json({ error: "Restart the engine on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
   if (callerOfRequest(req)?.agent) return Response.json({ error: "An agent may not restart the engine: it would stop the agent's own chat. Ask the owner to use Restart engine in the app" }, { status: FORBIDDEN });
   return null;
+}
+
+/** Like the CLI's `host restart`: 409 `busy` naming the chats a restart would cut, unless the request body says `force`. */
+export async function refuseBusy(body: unknown, deps = restartDeps): Promise<Response | null> {
+  if ((body as { force?: unknown } | null | undefined)?.force === true) return null;
+  const busy = await deps.busy();
+  if (!busy.length) return null;
+  return Response.json({ error: `Restart refused: ${busyText(busy)}. A restart would kill them; wait for them or restart anyway`, code: "busy", chats: busy }, { status: CONFLICT });
 }
 
 /** Starts a restart unless one is running (never two hosts at once) and returns the status to answer with. */
