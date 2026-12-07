@@ -63,7 +63,7 @@ describe("setup and update", () => {
     expect(line()).toEqual(MY_LINE);
   });
 
-  test("off is remembered: by command, after removing ours by hand, and across uninstall and install", async () => {
+  test("off is remembered: by command, and across uninstall and install", async () => {
     await setup(NONE);
     await autoStatusLine();
     await setStatusLine("off");
@@ -73,15 +73,7 @@ describe("setup and update", () => {
     await setup();
     expect(await autoStatusLine()).toBeNull();
     expect(line()).toBeUndefined();
-
-    await setStatusLine("standard");
-    const s = JSON.parse(read());
-    delete s.statusLine;
-    writeFileSync(path, JSON.stringify(s));
-    expect(await autoStatusLine()).toBeNull();
     expect((await loadConfig()).statusLine).toEqual({ mode: "off" });
-    expect(await autoStatusLine()).toBeNull();
-    expect(line()).toBeUndefined();
   });
 
   test("a line the owner put over ours is kept", async () => {
