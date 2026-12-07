@@ -11,6 +11,7 @@ import { emptyView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { mergeWorkers } from "../src/web/lib/workspace.workers.ts";
 import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
+import { RW, TOKEN } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // A host chat whose session a terminal runs (owner, 2026-12-06): the host lists none of its workers, so the cards read
@@ -42,15 +43,15 @@ function fixture(): void {
 describe("session-file workers for a host chat held by a terminal", () => {
   test("the workers route links the running background worker to its call, with tokens and its live step", async () => {
     fixture();
-    const r = new Request(`http://127.0.0.1/api/managers/${SID}/terminal/workers`);
-    const { workers } = (await (await terminalModule.read(undefined as never, new URL(r.url), r))!.json()) as { workers: WorkerView[] };
+    const r = new Request(`http://127.0.0.1/api/managers/${SID}/terminal/workers`, { headers: { "x-cm-token": TOKEN } });
+    const { workers } = (await (await terminalModule.read(undefined as never, new URL(r.url), r, RW))!.json()) as { workers: WorkerView[] };
     expect(workers).toEqual([expect.objectContaining({ agentId: "ab12", toolUseId: "tu1", status: "running", description: "Reading wordlist.data.ts and WORDLIST callers", name: "wkr-coder-wordlist-id-01", tokens: 52_600, lastTool: "Grep" })]);
   });
 
   test("the reloaded chat shows the card Working (not Done) and the tool step by name, not 'Used 1 tool'", async () => {
     fixture();
-    const r = new Request(`http://127.0.0.1/api/managers/${SID}/terminal/workers`);
-    const { workers } = (await (await terminalModule.read(undefined as never, new URL(r.url), r))!.json()) as { workers: WorkerView[] };
+    const r = new Request(`http://127.0.0.1/api/managers/${SID}/terminal/workers`, { headers: { "x-cm-token": TOKEN } });
+    const { workers } = (await (await terminalModule.read(undefined as never, new URL(r.url), r, RW))!.json()) as { workers: WorkerView[] };
     const items = readPage(findTranscript(SID)!, { showUserText: true }).items;
     const merged = mergeWorkers(null, workers);
     const html = renderToStaticMarkup(<ChatThread view={{ ...emptyView(), workerViews: merged }} earlier={{ items, before: null, loading: false, error: null }} onLoadEarlier={() => {}} hasTranscript pending={[]} onDismissPending={() => {}} running={false} crew={{ speaker: CLAUDE_SPEAKER, workers: merged }} />);

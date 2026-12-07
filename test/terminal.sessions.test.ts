@@ -14,6 +14,7 @@ import { terminalModule } from "../src/server/terminal.api.ts";
 import { makeWorkersModule } from "../src/server/workers.api.ts";
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { buildSidebar, NO_FILTERS, terminalLine, terminalSessionOf } from "../src/web/lib/workspace.sidebar.model.ts";
+import { RW, TOKEN } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Claude Code sessions the owner runs in his own terminal: detected from the process scan + heartbeats (keyed by the
@@ -103,13 +104,13 @@ describe("GET /api/managers/:id/terminal", () => {
     writeBeat(SID, "w1", { v: 1, ts: NOW, ev: "tool", type: "tester", tool: "Bash" });
   };
   const req = (path: string, agent = false) => {
-    const r = new Request(`http://127.0.0.1${path}`);
+    const r = new Request(`http://127.0.0.1${path}`, { headers: { "x-cm-token": TOKEN } });
     if (agent) markActor(r, "manager:x");
     return r;
   };
   const get = (path: string, agent = false) => {
     const r = req(path, agent);
-    return terminalModule.read(undefined as never, new URL(r.url), r) as Promise<Response> | Response;
+    return terminalModule.read(undefined as never, new URL(r.url), r, RW) as Promise<Response> | Response;
   };
 
   test("the transcript page and the workers its hooks saw; one worker's log from subagents/", async () => {
@@ -150,6 +151,14 @@ describe("GET /api/managers/:id/terminal", () => {
     writeOwned({ [SID]: process.pid });
     expect((await get(`/api/managers/${SID}/terminal`)).status).toBe(200);
     expect((await get("/api/managers/not-a-uuid/terminal")).status).toBe(400);
+  });
+
+  test("a GET without the page token (a paired device, or curl from an agent's shell) is refused on all three routes", async () => {
+    fixture();
+    for (const path of [`/api/managers/${SID}/terminal`, `/api/managers/${SID}/terminal/workers`, `/api/managers/${SID}/terminal/workers/w1/log`]) {
+      const r = new Request(`http://127.0.0.1${path}`);
+      expect((await terminalModule.read(undefined as never, new URL(r.url), r, RW) as Response).status).toBe(403);
+    }
   });
 
   test("the host worker log route refuses an agent too, before asking the host", async () => {

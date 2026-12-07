@@ -3,9 +3,10 @@ import { linkWorkers, terminalWorkerLog, terminalWorkers } from "../managers/ter
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { checkRead } from "./write.guard.ts";
 
 // Read-only view of a Claude Code session the owner runs in his own terminal (PLAN/workspace.terminal-sessions): its
-// transcript page and the workers its hooks saw, plus one worker's log. Owner only: an agent gets no transcript. Replies
+// transcript page and the workers its hooks saw, plus one worker's log. Owner only: an agent gets no transcript, and a GET needs the page token (checkRead). Replies
 // and Stop happen in that terminal, so there is no write route.
 
 const VIEW_ROUTE = /^\/api\/managers\/([^/]+)\/terminal$/;
@@ -59,14 +60,14 @@ function log(id: string, agentId: string): Response {
 export const terminalModule: ApiModule = {
   matches: (p) => VIEW_ROUTE.test(clean(p)) || WORKERS_ROUTE.test(clean(p)) || LOG_ROUTE.test(clean(p)),
   isWrite: () => false,
-  read(_db, url, req) {
+  read(_db, url, req, session) {
     const p = clean(url.pathname);
     const v = VIEW_ROUTE.exec(p);
     const w = v ? null : WORKERS_ROUTE.exec(p);
     const l = v || w ? null : LOG_ROUTE.exec(p);
     const id = (v ?? w ?? l)?.[1];
     if (id === undefined) return undefined;
-    const refused = refuseAgent(req) ?? badSession(id);
+    const refused = refuseAgent(req) ?? checkRead(req, session) ?? badSession(id);
     if (refused) return refused;
     if (w) return workersOnly(id);
     return v ? view(id, url) : log(id, l![2]!);

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { SubagentLog } from "../../managers/subagent.read.ts";
-import { getJson } from "./api.client.ts";
+import { getJsonWithToken } from "./workspace.files.ts";
 import type { ToolCall } from "./managers.model.ts";
 import { botStateOf, type BotState } from "./workspace.team.ts";
 
@@ -62,7 +62,7 @@ export const workerLogPath = (managerId: string, taskId: string, terminal = fals
  * Workers of a session from its own files (heartbeats + `subagents/`), for a chat whose workers the host doesn't run
  * (no child: suspended, or resumed in a terminal). Fetched when `sessionId` is set and again on `rev`; [] otherwise.
  */
-export function useSessionWorkers(sessionId: string | undefined, rev: string, fetchJson: typeof getJson = getJson): WorkerView[] {
+export function useSessionWorkers(sessionId: string | undefined, rev: string, fetchJson: typeof getJsonWithToken = getJsonWithToken): WorkerView[] {
   const [list, setList] = useState<WorkerView[]>([]);
   useEffect(() => {
     if (!sessionId) return void setList((l) => (l.length ? [] : l));
@@ -86,7 +86,7 @@ export const mergeWorkers = (host: readonly WorkerView[] | null, files: readonly
 export type LogState = { state: "loading" } | { state: "ready"; log: SubagentLog | null } | { state: "error"; message: string };
 
 /** One worker's log, fetched on open and again whenever `rev` changes; a newer fetch supersedes an older one. */
-export function useWorkerLog(managerId: string, taskId: string | undefined, rev: string, fetchJson: typeof getJson = getJson, terminal = false): LogState {
+export function useWorkerLog(managerId: string, taskId: string | undefined, rev: string, fetchJson: typeof getJsonWithToken = getJsonWithToken, terminal = false): LogState {
   const [s, setS] = useState<LogState>({ state: "loading" });
   useEffect(() => { setS({ state: "loading" }); }, [managerId, taskId]);
   useEffect(() => {

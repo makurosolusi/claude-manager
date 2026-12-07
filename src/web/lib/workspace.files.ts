@@ -1,3 +1,4 @@
+import { withQuery, type Query } from "./api.client.ts";
 import { getSession, loadSession } from "./api.write.ts";
 
 const BASE = "/api/workspace";
@@ -58,6 +59,9 @@ export async function apiJson<T>(method: string, url: string, init?: Parameters<
   if (data && typeof data === "object" && data.hostDown === true) throw new FilesError(method, url, 503, data.error ?? "Claude's background service is off", "host-down", data);
   return data;
 }
+
+/** `getJson` with the page token, for read routes that check it (a session's transcript and worker logs). */
+export const getJsonWithToken = <T>(path: string, query: Query = {}): Promise<T> => apiJson<T>("GET", withQuery(path, query));
 
 export const listDir = (root: string, dir: string, cursor?: string) => apiJson<TreePage>("GET", `${BASE}/files/tree?${query(root, { dir, cursor })}`);
 export const readText = (root: string, path: string) => apiJson<TextFile>("GET", `${BASE}/files/text?${query(root, { path })}`);

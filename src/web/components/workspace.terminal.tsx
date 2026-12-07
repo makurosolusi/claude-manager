@@ -10,7 +10,7 @@ import { ChatThread } from "@/components/workspace.chat.tsx";
 import { WorkerPanel } from "@/components/workspace.worker.panel.tsx";
 import { ActivityStrip } from "@/components/workspace.activity.tsx";
 import { ConnectingSkeleton, ProblemCard, Strip } from "@/components/workspace.states.tsx";
-import { getJson } from "@/lib/api.client.ts";
+import { getJsonWithToken } from "@/lib/workspace.files.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { CLAUDE_SPEAKER } from "@/lib/workspace.persona.ts";
 import { workingNow } from "@/lib/workspace.team.ts";
@@ -44,7 +44,7 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
   const rev = terminalRev(session);
   useEffect(() => {
     let live = true;
-    getJson<View>(terminalPath(sessionId)).then(
+    getJsonWithToken<View>(terminalPath(sessionId)).then(
       (v) => {
         if (!live) return;
         setLoad({ state: "ready", workers: v.workers });
@@ -64,7 +64,7 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
   const loadEarlier = () => {
     if (earlier.before === null || earlier.before === undefined || earlier.loading) return;
     setEarlier((e) => ({ ...e, loading: true, error: null }));
-    getJson<View>(terminalPath(sessionId), { before: String(earlier.before) }).then(
+    getJsonWithToken<View>(terminalPath(sessionId), { before: String(earlier.before) }).then(
       (v) => setEarlier((e) => ({ items: [...v.page.items.filter((m) => !e.items.some((x) => x.id === m.id)), ...e.items], before: v.page.before, loading: false, error: null })),
       (err: unknown) => setEarlier((e) => ({ ...e, loading: false, error: `Could not load earlier messages: ${why(err)}` })),
     );
