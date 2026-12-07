@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { loadConfig } from "../src/config/config.store.ts";
+import { agentFileText, T1, T2, V1_FILES } from "./agentfile.fixture.ts";
+import { cli, ownerEnv } from "./cli.capture.ts";
+import { SCRIPT } from "./market.bundle.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+const file = (name: string, text: string) => {
+  const path = join(ctx.home, name);
+  writeFileSync(path, text);
+  return path;
+};
+const NO_CODE = { files: {} };
+
+let restore = () => {};
+afterEach(() => restore());
+beforeEach(async () => {
+  restore = ownerEnv();
+  await cli(["install"]);
+});
+
+describe("hire <agent file>", () => {
+  test("a file with no skill previews as Unverified and --yes installs it, whatever the file is named", async () => {
+    const path = file("shot.agent.txt", agentFileText({ ...NO_CODE }));
+    const preview = await cli(["hire", path]);
+    expect(preview).toMatchObject({ code: 1 });
+    expect(preview.out).toContain("Unverified: not reviewed by any market");
+    expect(preview.out).toContain(`Nothing installed. To confirm, run: claude-manager hire ${path} --yes`);
+    expect((await loadConfig()).customRoles.shot).toBeUndefined();
+    const hired = await cli(["hire", path, "--yes"]);
+    expect(hired.out).toContain("hired shot");
+    expect((await loadConfig()).customRoles.shot!.origin).toMatchObject({ source: "file", ref: "agent-file:shot" });
+  });
+
+  test("an agent file named .md is recognised by its content", async () => {
+    const hired = await cli(["hire", file("shot.md", agentFileText({ ...NO_CODE })), "--yes"]);
+    expect(hired.out).toContain("hired shot");
+  });
+
+  test("a file with code is refused without --accept-code, and the preview lists the files", async () => {
+    const path = file("shot.agent", agentFileText());
+    const refused = await cli(["hire", path, "--yes"]);
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain("Contains code that runs on your machine: 2 files");
+    expect(refused.out).toContain("scripts/shot.mjs");
+    expect(refused.err).toContain("--accept-code");
+    expect((await loadConfig()).customRoles.shot).toBeUndefined();
+    expect((await cli(["hire", path, "--yes", "--accept-code"])).out).toContain("hired shot");
+  });
+
+  test("an agent session cannot accept code", async () => {
+    const path = file("shot.agent", agentFileText());
+    process.env.CLAUDECODE = "1"; // restored by ownerEnv
+    const out = await cli(["hire", path, "--yes", "--accept-code"]);
+    expect(out.err).toContain("Only the owner can do this");
+    expect((await loadConfig()).customRoles.shot).toBeUndefined();
+  });
+
+  test("the same content again is a no-op with a message", async () => {
+    const path = file("shot.agent", agentFileText());
+    await cli(["hire", path, "--yes", "--accept-code"]);
+    const again = await cli(["hire", path, "--yes", "--accept-code"]);
+    expect(again.code).toBe(0);
+    expect(again.out).toContain("shot is already installed (same content)");
+  });
+
+  test("an older file needs --allow-downgrade; a newer one updates", async () => {
+    const newer = file("new.agent", agentFileText({ exportedAt: T2, files: { ...V1_FILES, "scripts/shot.mjs": SCRIPT(2) } }));
+    const older = file("old.agent", agentFileText({ exportedAt: T1 }));
+    await cli(["hire", older, "--yes", "--accept-code"]);
+    const update = await cli(["hire", newer, "--yes", "--accept-code"]);
+    expect(update.out).toContain("Update \"shot\"");
+    expect(update.out).toContain("updated shot");
+    const refused = await cli(["hire", older, "--yes", "--accept-code"]);
+    expect(refused.out).toContain("This file is older than your copy");
+    expect(refused.err).toContain("--allow-downgrade");
+    const noFlag = await cli(["hire", older]);
+    expect(noFlag.out).toContain("--allow-downgrade");
+    const forced = await cli(["hire", older, "--yes", "--accept-code", "--allow-downgrade"]);
+    expect(forced.out).toContain("updated shot");
+  });
+
+  test("--as renames, and a missing file or a bad file is a clear error", async () => {
+    const path = file("shot.agent", agentFileText({ ...NO_CODE }));
+    const hired = await cli(["hire", path, "--as", "my-shot", "--yes"]);
+    expect(hired.out).toContain("hired my-shot");
+    expect((await loadConfig()).customRoles["my-shot"]).toBeDefined();
+    expect((await cli(["hire", join(ctx.home, "nope.agent"), "--yes"])).err).toContain("file not found");
+    expect((await cli(["hire", file("junk.agent", "{}"), "--yes"])).code).toBe(1);
+  });
+});

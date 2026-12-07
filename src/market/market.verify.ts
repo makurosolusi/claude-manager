@@ -6,6 +6,8 @@ import { compareVersions } from "../update/update.service.ts";
 import { MarketError, type MarketEntry } from "./market.types.ts";
 
 const MAX_ROTATION_CHAIN = 16;
+/** All the bundle checks read of a manifest: the label of its error messages (an agent file passes its own). */
+type ManifestLabel = Pick<SignedManifest, "id" | "version">;
 const FINGERPRINT_HEX = 32;
 
 /** Short, human-comparable fingerprint of a public key: first 128 bits of its sha256 in groups of four hex digits. */
@@ -116,7 +118,7 @@ export function checkBundleEntries(manifest: SignedManifest): void {
 }
 
 /** Checks the bytes of one bundle file against its manifest entry (size, sha256, UTF-8 text); nothing is cached before this passes. */
-export function checkBundleBytes(manifest: SignedManifest, entry: BundleFile, bytes: Uint8Array): void {
+export function checkBundleBytes(manifest: ManifestLabel, entry: BundleFile, bytes: Uint8Array): void {
   const label = `${manifest.id}@${manifest.version}: ${entry.path}`;
   const r = checkBundleFile(entry, bytes);
   if (!r.ok) throw new MarketError(r.reason, `${label}: downloaded file ${r.reason === "size" ? "size" : "sha256"} does not match the manifest`);
@@ -128,7 +130,7 @@ export function checkBundleBytes(manifest: SignedManifest, entry: BundleFile, by
 }
 
 /** SKILL.md must be named like the agent, and the agent's `skills` must list it (the skill is preloaded into the agent). */
-export function checkSkillName(manifest: SignedManifest, agentText: string, skillBytes: Uint8Array): void {
+export function checkSkillName(manifest: ManifestLabel, agentText: string, skillBytes: Uint8Array): void {
   const label = `${manifest.id}@${manifest.version}`;
   const name = upstreamName(agentText, manifest.id);
   const skill = frontmatterMap(new TextDecoder().decode(skillBytes)).name?.trim();
@@ -144,7 +146,7 @@ const FORBIDDEN_SKILL_KEYS = ["allowed-tools", "hooks", "context", "agent"];
  * Client-side rules for the bundled SKILL.md (the market checks them too): no front matter that grants tools, hooks, a forked
  * context or an agent; no `disable-model-invocation: true`; no duplicate keys (`name:` twice); no inline shell (a bang before a backtick, or a fence of 3+ backticks followed by a bang).
  */
-export function checkSkillRules(manifest: SignedManifest, skillBytes: Uint8Array): void {
+export function checkSkillRules(manifest: ManifestLabel, skillBytes: Uint8Array): void {
   const label = `${manifest.id}@${manifest.version}: SKILL.md`;
   const text = new TextDecoder().decode(skillBytes);
   const lines = text.replace(/^﻿/, "").split(/\r?\n/);

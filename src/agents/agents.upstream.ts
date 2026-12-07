@@ -14,6 +14,10 @@ import type { PluginAgent } from "./agents.origin.ts";
 const MAX_FILE_BYTES = 256 * 1024;
 const AGENTS_DIR = "agents";
 
+/** Ref prefix of an agent installed from a `.agent` file: its upstream is the file, not a path to read, so it is never tracked here. */
+export const AGENT_FILE_REF = "agent-file:";
+export const isAgentFileRef = (ref: string): boolean => ref.startsWith(AGENT_FILE_REF);
+
 export type UpstreamRef = Pick<RoleOrigin, "source" | "ref">;
 export type UpstreamState = "same" | "changed" | "gone";
 export type UpstreamAction = "keep" | "take";
@@ -42,17 +46,18 @@ async function readAgentFile(path: string): Promise<string | undefined> {
 
 /** Text of the upstream file, or undefined when it is gone (file deleted, plugin removed or disabled). `plugins` = `pluginAgents()`. */
 export async function readUpstream(origin: UpstreamRef, plugins: PluginAgent[]): Promise<string | undefined> {
+  if (isAgentFileRef(origin.ref)) return undefined;
   if (origin.source === "file") return readAgentFile(origin.ref);
   const found = origin.source === "plugin" ? plugins.find((p) => p.name === origin.ref) : undefined;
   return found ? readAgentFile(found.path) : undefined;
 }
 
-/** State of every hired plugin/file role against its baseline; market roles are not tracked here. */
+/** State of every hired plugin/file role against its baseline; market and agent-file roles are not tracked here. */
 export async function upstreamStates(config: Config, plugins: PluginAgent[]): Promise<Map<string, UpstreamState>> {
   const out = new Map<string, UpstreamState>();
   for (const [name, role] of Object.entries(config.customRoles)) {
     const origin = role.origin;
-    if (!origin || origin.source === "market") continue;
+    if (!origin || origin.source === "market" || isAgentFileRef(origin.ref)) continue;
     try {
       const text = await readUpstream(origin, plugins);
       out.set(name, text === undefined ? "gone" : sha256(text) === origin.upstreamSha256 ? "same" : "changed");

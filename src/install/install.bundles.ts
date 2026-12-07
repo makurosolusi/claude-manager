@@ -62,7 +62,7 @@ async function render(name: string, files: BundleFiles): Promise<Rendered> {
     }
     if (!(BUNDLE_MODES as readonly string[]).includes(f.mode) || out.has(f.path)) throw new CliError(`${at(f.path)} has a bad mode or is listed twice`, 1, "invalid");
     const bytes = await readBlob(f.sha256);
-    if (!bytes) throw new MissingBlobError(`${at(f.path)} is not in the market cache (or no longer matches ${f.sha256}); run "claude-manager market update <name>" to fetch it again`, 1, "invalid");
+    if (!bytes) throw new MissingBlobError(`${at(f.path)} is not in the cache (or no longer matches ${f.sha256}); run "claude-manager market update <name>" to fetch it again, or open its .agent file again`, 1, "invalid");
     const text = f.path === "SKILL.md" ? renameSkill(new TextDecoder().decode(bytes), name) : undefined;
     out.set(f.path, { bytes: text === undefined ? bytes : new TextEncoder().encode(text), mode: f.mode });
   }
