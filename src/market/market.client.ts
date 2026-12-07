@@ -1,5 +1,5 @@
 import pkg from "../../package.json" with { type: "json" };
-import type { SignedManifest, WellKnown } from "./contract/contract.types.ts";
+import type { BundleFile, SignedManifest, WellKnown } from "./contract/contract.types.ts";
 import { parseIndex, parseSignedManifest, parseWellKnown } from "./contract/contract.validate.ts";
 import { compareVersions } from "../update/update.service.ts";
 import {
@@ -9,7 +9,9 @@ import { marketGet, marketGetJson, normalizeMarketUrl } from "./market.fetch.ts"
 import {
   MarketError, type Catalogue, type CatalogueResult, type InstalledRef, type MarketDeps, type MarketEntry,
 } from "./market.types.ts";
-import { assertClientSupported, assertNotRevoked, fingerprint, keyToPin, revocationFor, verifyIndex, verifyVersion } from "./market.verify.ts";
+import {
+  assertClientSupported, assertNotRevoked, checkBundleBytes, checkBundleEntries, checkSkillName, fingerprint, keyToPin, revocationFor, verifyIndex, verifyVersion,
+} from "./market.verify.ts";
 
 const WELL_KNOWN_PATH = "/.well-known/agent-market.json";
 /** Only these failures mean "market unreachable": the cache is served as stale. Anything else (a failed verification) is an error. */
@@ -100,6 +102,8 @@ export interface VerifiedVersion {
   manifest: SignedManifest;
   bytes: Uint8Array;
   text: string;
+  /** The bundled skill's files with their verified bytes (empty without a bundle). */
+  files: (BundleFile & { bytes: Uint8Array })[];
   /** The catalogue the revocation check used was served from cache because the market was unreachable. */
   stale: boolean;
 }
@@ -126,11 +130,23 @@ export async function fetchVerifiedVersion(market: MarketEntry, id: string, vers
     throw new MarketError("id-mismatch", `${new URL(market.url).host}${base}: the manifest is for ${manifest.id}@${manifest.version}`);
   const bytes = (await readBlob(manifest.sha256)) ?? (await marketGet(market.url, `${base}/file`, "file", { headers: hdr, deps })).bytes;
   const text = await verifyVersion(market, wk, manifest, bytes);
+  checkBundleEntries(manifest);
+  const files: VerifiedVersion["files"] = [];
+  for (const entry of manifest.files ?? []) {
+    // The file route is looked up by path only; each segment is encoded, and the path was checked above.
+    const route = `${base}/files/${entry.path.split("/").map(encodeURIComponent).join("/")}`;
+    const fileBytes = (await readBlob(entry.sha256)) ?? (await marketGet(market.url, route, "file", { headers: hdr, deps })).bytes;
+    checkBundleBytes(manifest, entry, fileBytes);
+    files.push({ ...entry, bytes: fileBytes });
+  }
+  const skill = files.find((f) => f.path === "SKILL.md");
+  if (skill) checkSkillName(manifest, text, skill.bytes);
   const { catalogue, stale } = await refreshCatalogue(market, deps);
   assertNotRevoked(catalogue.revoked, id, version);
   await writeBlob(manifest.sha256, bytes);
+  for (const f of files) await writeBlob(f.sha256, f.bytes);
   await writeManifest(market.url, manifest);
-  return { manifest, bytes, text, stale };
+  return { manifest, bytes, text, files, stale };
 }
 
 export interface UpdateAvailable {

@@ -7,6 +7,7 @@ import { planRemoveSkill } from "../guide/guide.skill.ts";
 import { clearSleep, migratePolicy } from "../policy/policy.service.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { loadManifest, saveManifest } from "./install.manifest.ts";
+import { planRemoveBundle } from "./install.bundles.ts";
 import { planRemoveSlash } from "./install.slash.ts";
 import { getKey, pruneEmptySections, revertKey } from "./settings.merge.ts";
 import { hookPrunePaths, pruneEmpty, revertExtraHooks } from "./settings.hooks.ts";
@@ -75,6 +76,13 @@ export async function uninstall(target: Target, opts: { dryRun?: boolean } = {})
     if (!owned) continue;
     ops.push(owned.op);
     if (owned.write) writes.push(owned.write);
+  }
+
+  for (const [name, rec] of Object.entries(record.bundles ?? {})) {
+    const bundle = await planRemoveBundle(name, rec);
+    if (!bundle) continue;
+    ops.push(bundle.op);
+    if (bundle.write) writes.push(bundle.write);
   }
 
   if (raw !== undefined) {
