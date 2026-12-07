@@ -1,11 +1,11 @@
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
-import { callerOf, terminalAsk } from "../control/control.caller.ts";
-import { connectMarketToken, removeMarketToken } from "../market/market.credentials.ts";
+import { auditChange, callerOf, terminalAsk } from "../control/control.caller.ts";
+import { connectMarketToken, readMarketCredential, removeMarketToken } from "../market/market.credentials.ts";
 import { previewPackPublish, publishDivision, type PackPreview, type PackPublishResult } from "../market/market.publish.pack.ts";
 import { previewAgentPublish, publishAgent, type AgentPreview, type AgentPublishResult } from "../market/market.publish.ts";
 import type { MarketDeps } from "../market/market.types.ts";
-import { ownerOnly } from "../policy/policy.owner.ts";
+import { assertAgentMayPublish, ownerOnly } from "../policy/policy.owner.ts";
 import { findMarket } from "../market/market.config.ts";
 import { pickMarket } from "../server/market.read.api.ts";
 import { readStdin } from "./hook.stdin.ts";
@@ -16,6 +16,7 @@ import { readStdin } from "./hook.stdin.ts";
 export const PUBLISH_USAGE = `  market publish <agent> [--market <name>] [--dry-run] [--yes] [--bump major] [--link]
   market publish --division <division> [--market <name>] [--dry-run] [--yes] [--bump major] [--link]
                                             Publish your own agent or division; shows exactly what is uploaded first.
+                                            A manager may publish only after the owner turns on "Let the manager publish" (config marketAgentPublish)
                                             --link updates your agent of the same name already on the market
   market token set|clear [--market <name>]  Save (from stdin or a hidden prompt, never the command line) or forget your publish token`;
 
@@ -93,8 +94,9 @@ export function publishVerbs(deps: PublishDeps = {}) {
     async publish(pos: string[], v: PublishValues, out: Out): Promise<unknown> {
       if (Boolean(v.division) === Boolean(pos.length) || pos.length > 1) throw new CliError("give one <agent> or --division <id>");
       if (v.bump !== undefined && v.bump !== "major") throw new CliError('--bump: only "major" (minor and patch follow from the change)');
-      if (!v["dry-run"]) ownerOnly(callerOf(), "publish to a market");
+      const caller = callerOf();
       const market = await marketOf(v.market);
+      if (!v["dry-run"]) assertAgentMayPublish(await loadConfig(), caller, { major: v.bump === "major", hasToken: readMarketCredential(market.url) !== undefined });
       const opts = { major: v.bump === "major", link: v.link };
       const preview = v.division ? await previewPackPublish(market, v.division, opts, deps.market) : await previewAgentPublish(market, pos[0]!, opts, deps.market);
       if (v.division) showPack(preview as PackPreview, out);
@@ -102,7 +104,15 @@ export function publishVerbs(deps: PublishDeps = {}) {
       if (v["dry-run"] || preview.action === "unchanged") return { preview };
       if (!confirm(deps, v.yes)) throw new CliError("Cancelled, nothing changed.");
       const sha = { ...opts, previewSha: preview.previewSha };
-      const result = v.division ? await publishDivision(market, v.division, sha, deps.market) : await publishAgent(market, pos[0]!, sha, deps.market);
+      const name = `${v.division ?? pos[0]}@${preview.version}`;
+      let result: AgentPublishResult | PackPublishResult;
+      try {
+        result = v.division ? await publishDivision(market, v.division, sha, deps.market) : await publishAgent(market, pos[0]!, sha, deps.market);
+      } catch (err) {
+        auditChange(caller, `market-publish:${name}`, false);
+        throw err;
+      }
+      auditChange(caller, `market-publish:${name}`, result.outcome === "published");
       showResult(result, out);
       return { result };
     },

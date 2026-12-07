@@ -141,7 +141,7 @@ function Managers({ config, write }: SectionProps) {
   );
 }
 
-function Market({ write }: SectionProps) {
+function Market({ config, write }: SectionProps) {
   const [tick, setTick] = useState(0);
   const [notice, setNotice] = useState<Notice | null>(null);
   const markets = useApi<MarketsResponse>(`${MARKET_API}/markets`, {}, tick);
@@ -156,6 +156,7 @@ function Market({ write }: SectionProps) {
             ? <MarketsTab markets={markets.data.markets} etag={markets.data.etag} write={write} onNotice={setNotice} onReload={reload} />
             : markets.error ? <Err what="markets" error={markets.error} /> : <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
         </SettingBlock>
+        <ConfigRows entries={entriesOf("market")} config={config} write={write} />
       </SettingGroup>
     </>
   );

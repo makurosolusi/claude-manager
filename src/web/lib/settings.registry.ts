@@ -68,6 +68,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("managers", "brainMirrorToAutoMemory", "Mirror brain to auto memory", "Copy a project's brain into Claude Code's auto memory.", ["brain", "memory"]),
   cfg("managers", "notifyCommand", "Notification command", "Program and arguments run for a notification; none turns it off.", ["notify", "alert"], "Notifications"),
 
+  cfg("market", "marketAgentPublish", "Let the manager publish with my token", "The manager can publish and update your bots and divisions under your account, and every publish is logged.", ["publish", "manager", "market", "token"]),
   { id: "markets", section: "market", label: "Markets", help: "Trusted markets and the key pinned for each.", keywords: ["agents", "signature", "key"], store: "markets", scope: "machine", gate: "write" },
 
   { id: "devices", section: "access", label: "Paired devices", help: "Phones and computers that may use this dashboard.", keywords: ["phone", "pair", "revoke"], store: "devices", scope: "machine", gate: "write" },

@@ -70,6 +70,7 @@ export const SETTINGS: readonly Setting[] = [
   { key: "logDetail", type: "text", values: LOG_DETAILS, default: DEFAULT_LOG_DETAIL, summary: "What Logs › What happened records per action: full = project, file or folder and the command (secrets removed); basic = names only, no command; off = only who, what kind and the outcome", applies: "now", get: logDetailOf, ownerOnly: "the dashboard" },
   { key: "dashboardPort", type: "int", range: [1, 65_535], default: DEFAULT_DASHBOARD_PORT, summary: "Port of the dashboard", applies: ON_DASHBOARD, get: (c) => c.dashboardPort ?? DEFAULT_DASHBOARD_PORT },
   { key: "dashboardPrivacy", type: "bool", default: false, summary: "Start the dashboard in privacy mode", applies: ON_DASHBOARD, get: (c) => c.dashboardPrivacy ?? false },
+  { key: "marketAgentPublish", type: "bool", default: false, summary: "Let the manager publish to a market with your saved token (turning it on needs you, not an agent)", applies: "now", get: (c) => c.marketAgentPublish ?? false },
   { key: "claudePath", type: "text", nullable: true, default: null, summary: "Full path of the Claude Code program to run (none = find it automatically)", applies: "now", get: (c) => c.claudePath ?? null, check: checkClaudeBin, ownerOnly: "the dashboard's Claude page" },
   ...managers,
 ];

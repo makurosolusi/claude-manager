@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { changeSetting, settingOf, settingRow, type SettingRow } from "../control/config.change.ts";
 import { CONFIG_ELSEWHERE, SETTINGS } from "../control/config.settings.ts";
-import { callerOf } from "../control/control.caller.ts";
+import { callerOf, withOwnerYes } from "../control/control.caller.ts";
 import { type CliDeps, jsonErrors } from "../control/control.cli.ts";
 import { openDb } from "../db/db.schema.ts";
 import type { Command } from "./command.types.ts";
@@ -49,7 +49,8 @@ export async function runConfig(args: string[], deps: CliDeps = {}): Promise<num
     if (sub === "set" && value === undefined) throw new CliError(`missing value\nUsage: claude-manager config set ${s.key} <${settingRow(s, await loadConfig()).allowed}>`, EXIT_USAGE);
     const db = openDb();
     try {
-      const r = await changeSetting(s.key, sub === "set" ? { value } : null, { db, caller: callerOf(deps.env), dryRun: v["dry-run"] });
+      const caller = callerOf(deps.env);
+      const r = await withOwnerYes(caller, deps.ask, () => changeSetting(s.key, sub === "set" ? { value } : null, { db, caller, dryRun: v["dry-run"] }));
       if (v.json) out(JSON.stringify(r));
       else if (r.dryRun) out(`${r.key}: ${show(r.from)} -> ${show(r.to)} (dry run, nothing changed)`);
       else out(`${r.key}: ${r.changed ? `${show(r.from)} -> ${show(r.to)}` : `already ${show(r.to)}`}. Applies: ${r.applies}.`);

@@ -69,6 +69,8 @@ export interface Config extends Partial<ManagersSettings> {
   statusLine?: { mode: StatusLineMode };
   /** Absolute path of the Claude Code binary the owner chose; absent = found automatically (src/claude/claude.bin.ts). */
   claudePath?: string;
+  /** The owner lets an agent session run `market publish` with their saved token; absent = off. Turning it on needs the owner (policy.owner.ts). */
+  marketAgentPublish?: boolean;
   /** How much the policy audit records per call (src/policy/audit.detail.ts); absent = "full". */
   logDetail?: LogDetail;
 }
@@ -104,6 +106,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(saved.smart !== undefined ? { smart: saved.smart } : {}), // raw; `smartSettings` validates
     ...(STATUS_LINE_MODES.includes(saved.statusLine?.mode) ? { statusLine: { mode: saved.statusLine!.mode } } : {}),
     ...(typeof saved.claudePath === "string" && isAbsolute(saved.claudePath) ? { claudePath: saved.claudePath } : {}),
+    ...(saved.marketAgentPublish === true ? { marketAgentPublish: true } : {}),
     ...(isLogDetail(saved.logDetail) ? { logDetail: saved.logDetail } : {}), // a bad hand-edit reads as the default; doctor warns
     ...pickManagers(saved), // raw; `managersSettings` validates
   };

@@ -1,4 +1,5 @@
 import { CliError, REASON_STATUS } from "../cli.error.ts";
+import { auditChange, type Caller } from "../control/control.caller.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { connectMarketToken, readMarketCredential, removeMarketToken } from "../market/market.credentials.ts";
 import { asCliError } from "../market/market.error.ts";
@@ -6,7 +7,7 @@ import { asPublishError } from "../market/market.post.ts";
 import { previewPackPublish, publishDivision, type PackPublishOptions } from "../market/market.publish.pack.ts";
 import { previewAgentPublish, publishAgent, readRemoteAgent, type PublishOptions } from "../market/market.publish.ts";
 import type { MarketDeps, MarketEntry } from "../market/market.types.ts";
-import { ownerOnly } from "../policy/policy.owner.ts";
+import { assertAgentMayPublish, ownerOnly } from "../policy/policy.owner.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
@@ -15,7 +16,7 @@ import { pickMarket } from "./market.read.api.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
 import { checkWrite } from "./write.guard.ts";
 
-// Publishing to a market (PLAN/plan.market-publish.md). Owner-only three ways: these writes refuse an agent caller and any
+// Publishing to a market (PLAN/plan.market-publish.md). Owner-only three ways (an agent may publish once the owner sets marketAgentPublish): the token writes refuse an agent caller; these writes refuse any
 // request not from this computer; the hook asks on `market publish|token`; the credentials file is a guarded secret.
 //   POST   /api/market/publish  {market?, agent | division, dryRun?, previewSha?, link?, major?, changelog?, slug?, title?, summary?, category?, tags?, license?}
 //   PUT    /api/market/token    {market?, token}   checked on the market (/v1/me) before it is saved; the token goes in, never out
@@ -56,24 +57,36 @@ async function previousFile(market: MarketEntry, id: string | null, deps: Market
   return readRemoteAgent(market, token, id, deps).then((r) => r?.agentMd ?? null, () => null); // the diff is a help, not a gate
 }
 
-async function publish(body: Body, deps: MarketDeps): Promise<Response> {
-  const market = pickMarket((await loadConfig()).markets ?? [], str(body.market, "market") ?? null);
+/** Runs a real publish and writes an agent caller's audit line `market-publish:<name>@<version>` (version "?" when it failed). */
+async function audited<R extends { outcome: string; version?: string }>(caller: Caller | undefined, name: string, run: () => Promise<R>): Promise<R> {
+  let result: R | undefined;
+  try {
+    return (result = await run());
+  } finally {
+    if (caller) auditChange(caller, `market-publish:${name}@${result?.version ?? "?"}`, result?.outcome === "published");
+  }
+}
+
+async function publish(body: Body, deps: MarketDeps, caller: Caller | undefined): Promise<Response> {
+  const config = await loadConfig();
+  const market = pickMarket(config.markets ?? [], str(body.market, "market") ?? null);
   const agent = str(body.agent, "agent");
   const division = str(body.division, "division");
   if (Boolean(agent) === Boolean(division)) throw new CliError("give exactly one of agent or division");
   const dry = bool(body.dryRun, "dryRun");
   const previewSha = str(body.previewSha, "previewSha");
   if (!dry && !previewSha) throw new CliError("previewSha: required; run a dry run first and confirm what it showed");
+  assertAgentMayPublish(config, caller, { major: bool(body.major, "major"), hasToken: readMarketCredential(market.url) !== undefined });
   const common = { major: bool(body.major, "major"), link: bool(body.link, "link"), changelog: str(body.changelog, "changelog"), license: str(body.license, "license"), slug: str(body.slug, "slug"), category: str(body.category, "category"), tags: tags(body.tags) };
   if (agent) {
     const opts: PublishOptions = { ...common, title: str(body.title, "title"), summary: str(body.summary, "summary") };
-    if (!dry) return Response.json({ result: await publishAgent(market, agent, { ...opts, previewSha: previewSha! }, deps) });
+    if (!dry) return Response.json({ result: await audited(caller, agent, () => publishAgent(market, agent, { ...opts, previewSha: previewSha! }, deps)) });
     const preview = await previewAgentPublish(market, agent, opts, deps);
     return Response.json({ preview, previous: await previousFile(market, preview.id, deps) });
   }
   const opts: PackPublishOptions = common;
   if (dry) return Response.json({ preview: await previewPackPublish(market, division!, opts, deps) });
-  return Response.json({ result: await publishDivision(market, division!, { ...opts, previewSha: previewSha! }, deps) });
+  return Response.json({ result: await audited(caller, division!, () => publishDivision(market, division!, { ...opts, previewSha: previewSha! }, deps)) });
 }
 
 const isWrite = (method: string, p: string) => (method === "POST" && trim(p) === PUBLISH_PATH) || ((method === "PUT" || method === "DELETE") && trim(p) === TOKEN_PATH);
@@ -107,11 +120,11 @@ export function makeMarketPublishModule(deps: MarketDeps = {}): ApiModule {
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });
       if (!checked.ok) return checked.res;
       try {
-        ownerOnly(callerOfRequest(req), trim(pathname) === TOKEN_PATH ? "set the market publish token" : "publish to a market");
+        if (trim(pathname) === TOKEN_PATH) ownerOnly(callerOfRequest(req), "set the market publish token");
         if (!isLocal(req, new URL(req.url), port)) return Response.json({ error: "Publish from the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
         const body = checked.body ?? {};
         if (typeof body !== "object" || body === null || Array.isArray(body)) throw new CliError("body must be a JSON object");
-        return await (trim(pathname) === TOKEN_PATH ? token(req, body as Body) : publish(body as Body, deps));
+        return await (trim(pathname) === TOKEN_PATH ? token(req, body as Body) : publish(body as Body, deps, callerOfRequest(req)));
       } catch (err) {
         return failure(err, `${req.method} ${trim(pathname)}`);
       }
