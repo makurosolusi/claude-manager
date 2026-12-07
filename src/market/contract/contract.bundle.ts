@@ -7,6 +7,7 @@ import {
 const MAX_PATH_LENGTH = 200;
 const MAX_PATH_DEPTH = 4;
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
+const LICENSE_NAMES = ["LICENSE", "LICENSE.md", "LICENSE.txt"];
 const WINDOWS_RESERVED = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
 
 /** Copy of `files` ordered by path (code-unit order, locale independent). */
@@ -26,9 +27,9 @@ export function assertBundlePath(path: string, at = "path"): void {
     if (WINDOWS_RESERVED.test(s.split(".")[0]!)) bad("Windows reserved name");
   }
   const [top] = segs;
-  const isLicense = segs.length === 1 && top!.startsWith("LICENSE");
+  const isLicense = segs.length === 1 && LICENSE_NAMES.includes(top!); // not LICENSE.sh: a script must live under scripts/
   const topOk = isLicense || (segs.length === 1 && top === "SKILL.md") || (segs.length > 1 && (BUNDLE_DIRS as readonly string[]).includes(top!));
-  if (!topOk) bad("top level must be SKILL.md, LICENSE*, scripts/, references/ or assets/");
+  if (!topOk) bad("top level must be SKILL.md, LICENSE, LICENSE.md, LICENSE.txt, scripts/, references/ or assets/");
   const last = segs[segs.length - 1]!;
   const dot = last.lastIndexOf(".");
   if (isLicense && dot < 0) return; // bare LICENSE
