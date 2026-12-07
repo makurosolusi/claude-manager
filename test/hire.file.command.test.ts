@@ -59,6 +59,15 @@ describe("hire <agent file>", () => {
     expect((await loadConfig()).customRoles.shot).toBeUndefined();
   });
 
+  test("an agent session cannot accept changed code on an update", async () => {
+    await cli(["hire", file("old.agent", agentFileText()), "--yes", "--accept-code"]);
+    const newer = file("new.agent", agentFileText({ exportedAt: T2, files: { ...V1_FILES, "scripts/shot.mjs": SCRIPT(2) } }));
+    process.env.CLAUDECODE = "1"; // restored by ownerEnv
+    const out = await cli(["hire", newer, "--yes", "--accept-code"]);
+    expect(out.err).toContain("Only the owner can do this");
+    expect((await loadConfig()).customRoles.shot!.origin!.version).toBe(T1);
+  });
+
   test("the same content again is a no-op with a message", async () => {
     const path = file("shot.agent", agentFileText());
     await cli(["hire", path, "--yes", "--accept-code"]);

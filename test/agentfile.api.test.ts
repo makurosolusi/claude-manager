@@ -11,7 +11,7 @@ import { skillsModule } from "../src/server/agents.skills.api.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { agentFileText, T2, toText, agentFileObj } from "./agentfile.fixture.ts";
-import { AGENT, SCRIPT } from "./market.bundle.fixture.ts";
+import { AGENT, SCRIPT, SKILL_MD } from "./market.bundle.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -90,6 +90,15 @@ describe("POST /api/agent-file/install", () => {
     expect(await role()).toBeUndefined();
   });
 
+  test("an agent caller can never re-consent to changed code on an update", async () => {
+    expect((await post({ text: text(), acceptCode: true })).status).toBe(201);
+    const changed = agentFileText({ exportedAt: T2, files: { "SKILL.md": SKILL_MD(), "scripts/shot.mjs": SCRIPT(2) } });
+    const res = await post({ text: changed, acceptCode: true, acceptCodeChange: true }, { agent: true });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/Only the owner/);
+    expect((await post({ text: changed, acceptCodeChange: true })).status).toBe(201);
+  });
+
   test("an agent without code installs, and the same content again is refused as already installed", async () => {
     const plain = toText(agentFileObj({ files: {}, agent: AGENT().replace("skills: shot\n", "") }));
     expect((await post({ text: plain }, { agent: true })).status).toBe(201);
@@ -98,9 +107,15 @@ describe("POST /api/agent-file/install", () => {
     expect(((await again.json()) as { error: string }).error).toContain("same content");
   });
 
-  test("a body over 4 MiB + 64 KiB is refused with 413 before it is parsed", async () => {
-    const res = await post({ text: "x".repeat(4 * 1024 * 1024 + 70 * 1024) });
+  test("a body over 2 x 4 MiB + 64 KiB is refused with 413 before it is parsed", async () => {
+    const res = await post({ text: '"'.repeat(5 * 1024 * 1024) }); // each quote is escaped twice on the wire
     expect(res.status).toBe(413);
+  });
+
+  test("a 4 MiB file whose escapes double the body still reaches the parser", async () => {
+    const res = await post({ text: '"'.repeat(4 * 1024 * 1024), dryRun: true }, { match: null });
+    expect(res.status).toBe(400);
+    expect(await res.json()).not.toMatchObject({ code: "too-big" });
   });
 
   test("a file over 4 MiB inside the body cap is refused with the parser's reason code", async () => {

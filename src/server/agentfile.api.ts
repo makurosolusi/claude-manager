@@ -22,8 +22,9 @@ const INSTALL = "/api/agent-file/install";
 const EXPORT = /^\/api\/agents\/([^/]+)\/export$/;
 const CREATED = 201;
 const FORBIDDEN = 403;
-/** JSON escapes can make a 4 MiB file longer; the parser still enforces the 4 MiB on the file itself. */
+/** The file travels as a JSON string inside a JSON body, so its escapes can double its size; the parser still enforces the 4 MiB on the file itself. */
 const BODY_SLACK = 64 * 1024;
+const BODY_MAX = 2 * AGENT_FILE_MAX_BYTES + BODY_SLACK;
 export const NOTE_HEADER = "x-agent-note";
 export const AGENT_FILE_REFUSED = "An agent may not export agents; the owner exports from the dashboard.";
 
@@ -85,7 +86,7 @@ export function makeAgentFileModule(deps: MarketDeps = {}): ApiModule {
       return download(m[1]!, deps).catch((err: unknown) => failure(err, "export agent"));
     },
     async write(req, _db, pathname, session, port) {
-      const checked = await checkWrite(req, { ...session, port, isWriteRoute: isInstall(pathname) && req.method === "POST", maxBytes: AGENT_FILE_MAX_BYTES + BODY_SLACK });
+      const checked = await checkWrite(req, { ...session, port, isWriteRoute: isInstall(pathname) && req.method === "POST", maxBytes: BODY_MAX });
       if (!checked.ok) return checked.res;
       try {
         const body = checked.body;
