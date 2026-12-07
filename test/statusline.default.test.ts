@@ -61,6 +61,25 @@ describe("on by default", () => {
     expect(settings().statusLine).toBeUndefined();
   });
 
+  test("an explicit off survives install and update, whether it was recorded before or after the install and whether or not the line is in the file", async () => {
+    mkdirSync(ctx.claude, { recursive: true });
+    await setStatusLine("off"); // before any install: recorded, not refused
+    expect((await loadConfig()).statusLine).toEqual({ mode: "off" });
+    await install(resolveTarget("user"), await loadConfig());
+    expect(await autoStatusLine()).toBeNull();
+    expect(settings().statusLine).toBeUndefined();
+    await install(resolveTarget("user"), await loadConfig()); // update
+    expect(await autoStatusLine()).toBeNull();
+    expect(settings().statusLine).toBeUndefined();
+    await setStatusLine("standard");
+    await setStatusLine("off");
+    dropLine();
+    await install(resolveTarget("user"), await loadConfig());
+    expect(await autoStatusLine()).toBeNull();
+    expect(settings().statusLine).toBeUndefined();
+    expect((await loadConfig()).statusLine).toEqual({ mode: "off" });
+  });
+
   test("a minimal choice survives the restore", async () => {
     mkdirSync(ctx.claude, { recursive: true });
     await install(resolveTarget("user"), await loadConfig());
