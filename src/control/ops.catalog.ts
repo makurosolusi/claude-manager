@@ -59,7 +59,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/policy/requests/:id", reason: CONSENT },
   { method: "POST", path: "/api/agents/:name/upstream", reason: "dashboard only in v1: keep mine / take upstream is a review of a diff the owner reads on the agent page" },
   { method: "POST", path: "/api/devices/pair", reason: "pairing: the phone sends its one-time code" },
-  { method: "POST", path: "/api/market/publish", reason: "owner only: it uploads the owner's agents under their market account; the CLI's `market publish` does the same in their own terminal and is refused in an agent session" },
+  { method: "POST", path: "/api/market/publish", reason: "owner only: it uploads the owner's agents under their market account; an agent publishes through the CLI's `market publish` with the saved token (it never reads it), unless the owner turned marketAgentPublish off; this route is the dashboard's" },
   { method: "PUT", path: "/api/market/token", reason: "owner only: it holds the owner's market publish token, which an agent must neither set nor read; the CLI's `market token set` reads it from stdin, never argv" },
   { method: "DELETE", path: "/api/market/token", reason: "owner only: the owner's own removal of their market publish token (`market token clear`)" },
   { method: "PUT", path: "/api/claude/connection", reason: "dashboard only: it holds the owner's API token, which an agent must neither set nor read; the token is set by the owner only, like env values, and a changed host always needs it typed again" },
