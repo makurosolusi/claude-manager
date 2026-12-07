@@ -59,6 +59,19 @@ function Save-Url([string]$Url, [string]$OutFile) {
   }
 }
 
+function Get-BinDir {
+  $base = if ($env:CLAUDE_MANAGER_HOME) { $env:CLAUDE_MANAGER_HOME } else { Join-Path $env:USERPROFILE '.claude-manager' }
+  return Join-Path $base 'bin'
+}
+
+# "install" only edits the saved user PATH; this window's own PATH is stale until it is told too (once, case-insensitive).
+function Add-SessionPath([string]$Dir) {
+  $have = @($env:Path -split ';' | ForEach-Object { $_.TrimEnd('\') })
+  if ($have -contains $Dir.TrimEnd('\')) { return }
+  $env:Path = "$Dir;$env:Path"
+  Write-Host "==> Added $Dir to PATH for this window, so claude-manager works here right away"
+}
+
 function Install-ClaudeManager([string]$Ver) {
   $build = [Environment]::OSVersion.Version.Build
   if ($build -lt $MinBuild) { throw "Windows build $build is too old: claude-manager needs Windows 10 1809 (build $MinBuild) or later" }
@@ -88,6 +101,7 @@ function Install-ClaudeManager([string]$Ver) {
     Write-Host '==> Installing'
     & $exe install
     if ($LASTEXITCODE -ne 0) { throw "claude-manager install exited with code $LASTEXITCODE" }
+    Add-SessionPath (Get-BinDir)
   } finally {
     try {
       Remove-Item -LiteralPath $tmp -Recurse -Force
@@ -98,9 +112,9 @@ function Install-ClaudeManager([string]$Ver) {
 
   Write-Host ''
   Write-Host 'Installed. Next steps:'
-  Write-Host '  1. Open a new terminal, so it sees the updated PATH.'
-  Write-Host '  2. claude-manager doctor     (checks the setup)'
-  Write-Host '  3. claude-manager dashboard  (opens the dashboard)'
+  Write-Host '  1. claude-manager doctor     (checks the setup)'
+  Write-Host '  2. claude-manager dashboard  (opens the dashboard)'
+  Write-Host 'Other terminals that are already open need to be restarted to see the new PATH.'
 }
 
 Install-ClaudeManager $Version

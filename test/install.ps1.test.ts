@@ -47,4 +47,16 @@ describe("install.ps1", () => {
     const r = Bun.spawnSync([pwsh!, "-NoProfile", "-NonInteractive", "-Command", cmd], { env: { ...process.env, PS1_PATH: path }, timeout: 30_000 });
     expect(r.stdout.toString().trim()).toBe("0");
   }, 60_000); // cold pwsh start on CI runners exceeds bun's 5 s default; keep above the spawn's 30 s timeout
+
+  test("puts the install dir on this session's PATH after the install, once", () => {
+    expect(code.indexOf("Add-SessionPath (Get-BinDir)")).toBeGreaterThan(code.indexOf("& $exe install"));
+    expect(code).toContain("$env:Path = \"$Dir;$env:Path\"");
+  });
+
+  test.skipIf(!pwsh)("Add-SessionPath adds the dir once, in any case, and keeps the rest (skipped: no pwsh)", () => {
+    const fn = script.match(/function Add-SessionPath[\s\S]*?\n}\n/)![0];
+    const cmd = `${fn}; $env:Path = 'C:\\a;C:\\b'; Add-SessionPath 'C:\\x\\bin' 6>$null; Add-SessionPath 'c:\\X\\BIN\\' 6>$null; $env:Path`;
+    const r = Bun.spawnSync([pwsh!, "-NoProfile", "-NonInteractive", "-Command", cmd], { timeout: 30_000 });
+    expect(r.stdout.toString().trim()).toBe("C:\\x\\bin;C:\\a;C:\\b");
+  }, 60_000);
 });
