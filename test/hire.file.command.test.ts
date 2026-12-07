@@ -104,18 +104,21 @@ describe("hire <agent file>", () => {
   describe("interactive", () => {
     const answers: string[] = [];
     const asked: string[] = [];
+    // defineProperty: another test file may have left a read-only own `isTTY` behind.
+    const tty = (on: boolean) => {
+      for (const s of [process.stdin, process.stdout]) Object.defineProperty(s, "isTTY", { value: on, configurable: true, writable: true });
+    };
     const saved = { prompt: globalThis.prompt, stdin: process.stdin.isTTY, stdout: process.stdout.isTTY };
     beforeEach(() => {
       answers.length = 0;
       asked.length = 0;
-      process.stdin.isTTY = true;
-      process.stdout.isTTY = true;
+      tty(true);
       globalThis.prompt = ((q: string) => (asked.push(q), answers.shift() ?? "n")) as typeof prompt;
     });
     afterEach(() => {
       globalThis.prompt = saved.prompt;
-      process.stdin.isTTY = saved.stdin as boolean;
-      process.stdout.isTTY = saved.stdout as boolean;
+      Object.defineProperty(process.stdin, "isTTY", { value: saved.stdin, configurable: true, writable: true });
+      Object.defineProperty(process.stdout, "isTTY", { value: saved.stdout, configurable: true, writable: true });
     });
 
     async function editedCopy() {
