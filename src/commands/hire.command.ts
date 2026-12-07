@@ -9,10 +9,15 @@ import { callerOf, terminalAsk, withOwnerYes } from "../control/control.caller.t
 import { fireRole } from "../roles/roles.service.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
+import { hireAgentFile, readAgentFileArg } from "./hire.file.ts";
 
-const HIRE_USAGE = `Usage: claude-manager hire <ref> [--as <name>] [--divisions <id,...>] [--yes]
+const HIRE_USAGE = `Usage: claude-manager hire <ref> [--as <name>] [--divisions <id,...>] [--yes] [--accept-code] [--keep|--take] [--accept-new-tools] [--allow-downgrade]
 
-  <ref> is plugin:agent or the path of an agent .md file in an "agents" folder.
+  <ref> is plugin:agent, the path of an agent .md file in an "agents" folder, or the path of a .agent file from "claude-manager export".
+  A .agent file is recognised by its content. It installs as a new agent, or updates the one you installed from it. It
+  shows who signed it ("Unverified" when no market did) and lists any skill files: code that runs on your machine,
+  which only you can accept (--accept-code). --keep|--take choose for an edited copy; --accept-new-tools allows an
+  update that adds tools; --allow-downgrade installs a file older than your copy.
   Copies the agent into your pool as a custom role you can edit. It joins only the divisions you name.
   The original is not touched. hooks, mcpServers, permissionMode and unknown frontmatter keys are
   not copied; the preview lists them. Without --yes it shows the preview and asks (a terminal is required).
@@ -21,13 +26,19 @@ const HIRE_USAGE = `Usage: claude-manager hire <ref> [--as <name>] [--divisions 
   --divisions <id,...>    Put it on these divisions' teams ("default" is the plain manager's); none = no team
   --yes                   Hire without asking
 
-Example:
-  claude-manager hire my-plugin:code-reviewer --yes`;
+Examples:
+  claude-manager hire my-plugin:code-reviewer --yes
+  claude-manager hire ./coder.agent --as coder-copy --yes`;
 
 const FIRE_USAGE = `Usage: claude-manager fire <name> [--yes]
 
   Removes a hired or custom agent: its config entry, its model pin and its agent file. Presets
   can't be fired (disable them with "roles rm"). Without --yes it asks (a terminal is required).`;
+
+const FILE_OPTIONS = {
+  "accept-code": { type: "boolean", default: false }, keep: { type: "boolean", default: false }, take: { type: "boolean", default: false },
+  "accept-new-tools": { type: "boolean", default: false }, "allow-downgrade": { type: "boolean", default: false },
+} as const;
 
 const ask = (question: string, yes: boolean, what: string): boolean => {
   if (yes) return true;
@@ -48,8 +59,10 @@ export const hireCommand: Command = {
   summary: "Copy a plugin or file agent into your team",
   usage: HIRE_USAGE,
   async run(args) {
-    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { as: { type: "string" }, divisions: { type: "string" }, yes: { type: "boolean", default: false } } });
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { as: { type: "string" }, divisions: { type: "string" }, yes: { type: "boolean", default: false }, ...FILE_OPTIONS } });
     if (positionals.length !== 1) throw usageError("hire", "give exactly one <plugin:agent | path>", HIRE_USAGE);
+    const text = await readAgentFileArg(positionals[0]!);
+    if (text !== undefined) return hireAgentFile(positionals[0]!, text, { ...values, acceptCode: values["accept-code"], acceptNewTools: values["accept-new-tools"], allowDowngrade: values["allow-downgrade"] });
     const ref = parseRef(positionals[0]);
     const preview = previewHire(await loadConfig(), ref, await requireUpstream(ref, await pluginAgents([])), values.as);
     show(preview);
