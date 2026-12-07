@@ -22,20 +22,23 @@ interface ChangeProps {
 
 /** Update and Fire of one hired agent: `openUpdate` fetches the preview, `openFire` asks; `dialog` must be rendered by the caller. */
 export function useMarketChange({ installed, edited, etag, onNotice, onReload }: ChangeProps) {
-  const [dialog, setDialog] = useState<{ kind: "update"; preview: UpdatePreview } | { kind: "fire" } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "update"; preview: UpdatePreview; downgrade: boolean } | { kind: "fire" } | null>(null);
   const [busy, setBusy] = useState(false);
   const [action, setAction] = useState<UpdateAction | null>(null);
   const [accept, setAccept] = useState(false);
   const [codeOk, setCodeOk] = useState(false);
+  const [olderOk, setOlderOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const close = () => { setDialog(null); setAction(null); setAccept(false); setCodeOk(false); setError(null); };
+  const close = () => { setDialog(null); setAction(null); setAccept(false); setCodeOk(false); setOlderOk(false); setError(null); };
   const fail = (err: unknown) => { const f = toFailure(err); onNotice({ tone: "danger", text: f.text }); if (f.reload) onReload(); close(); };
 
   async function openUpdate() {
     setBusy(true);
     try {
-      setDialog({ kind: "update", preview: (await sendJson<{ preview: UpdatePreview }>("POST", `${MARKET_API}/update`, { name: installed.name, dryRun: true }, etag)).preview });
+      // The dry run allows an older target so the dialog can show it; applying it still needs the explicit tick.
+      const r = await sendJson<{ preview: UpdatePreview; downgrade: boolean }>("POST", `${MARKET_API}/update`, { name: installed.name, dryRun: true, allowDowngrade: true }, etag);
+      setDialog({ kind: "update", preview: r.preview, downgrade: r.downgrade });
     } catch (err) {
       fail(err);
     } finally {
@@ -49,11 +52,12 @@ export function useMarketChange({ installed, edited, etag, onNotice, onReload }:
       if (dialog.preview.edited && !action) return setError("Choose Keep mine or Take update.");
       if (dialog.preview.toolsAdded.length > 0 && !accept) return setError("Tick “I accept the new tools” to continue.");
       if (dialog.preview.codeConsent && !codeOk) return setError("Tick “I've reviewed the code changes” to continue.");
+      if (dialog.downgrade && !olderOk) return setError("Tick “Install the older version” to continue.");
     }
     setBusy(true);
     try {
       if (dialog.kind === "update") {
-        const r = await sendJson<{ skill_backup?: string }>("POST", `${MARKET_API}/update`, { name: installed.name, version: dialog.preview.to, ...(action ? { action } : {}), acceptNewTools: accept, ...(dialog.preview.codeConsent ? { acceptCodeChange: codeOk } : {}) }, etag);
+        const r = await sendJson<{ skill_backup?: string }>("POST", `${MARKET_API}/update`, { name: installed.name, version: dialog.preview.to, ...(action ? { action } : {}), acceptNewTools: accept, ...(dialog.preview.codeConsent ? { acceptCodeChange: codeOk } : {}), ...(dialog.downgrade ? { allowDowngrade: olderOk } : {}) }, etag);
         onNotice({ tone: "success", text: `Updated ${installed.name} to v${dialog.preview.to}.${r?.skill_backup ? ` Your edited skill folder was backed up to ${r.skill_backup}.` : ""}`, live: true });
       } else {
         await sendJson("POST", `${MARKET_API}/fire`, { name: installed.name, force: edited }, etag);
@@ -72,10 +76,18 @@ export function useMarketChange({ installed, edited, etag, onNotice, onReload }:
     <ConfirmDialog
       open={!!dialog} busy={busy} destructive={dialog?.kind === "fire"}
       title={dialog?.kind === "update" ? `Update ${installed.name}?` : `Fire ${installed.name}?`}
-      confirmDisabled={dialog?.kind === "update" && codeBlocked(!!dialog.preview.codeConsent, codeOk)}
+      confirmDisabled={dialog?.kind === "update" && (codeBlocked(!!dialog.preview.codeConsent, codeOk) || (dialog.downgrade && !olderOk))}
       confirmLabel={dialog?.kind === "update" ? "Apply update" : edited ? "Fire and back up" : "Fire"}
       onCancel={close} onConfirm={() => void confirm()}
-      body={dialog?.kind === "update" ? <MarketUpdateBody preview={dialog.preview} action={action} onAction={setAction} accept={accept} onAccept={setAccept} codeOk={codeOk} onCodeOk={setCodeOk} error={error} />
+      body={dialog?.kind === "update" ? (
+        <>
+          {dialog.downgrade && (
+            <label className="mb-3 flex min-h-11 items-center gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg p-2 text-tone-danger-fg">
+              <input type="checkbox" checked={olderOk} onChange={(e) => setOlderOk(e.target.checked)} />Install the older version (v{dialog.preview.to}; you have v{dialog.preview.from})
+            </label>
+          )}
+          <MarketUpdateBody preview={dialog.preview} action={action} onAction={setAction} accept={accept} onAccept={setAccept} codeOk={codeOk} onCodeOk={setCodeOk} error={error} />
+        </>)
         : dialog ? <FireBody edited={edited} /> : null}
     />
   );

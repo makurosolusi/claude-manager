@@ -99,7 +99,9 @@ export async function planUpdate(name: string, version?: string, deps: MarketDep
   if (!install.market) throw new CliError(`the market of "${name}" (${install.ref.split("/")[0]}) is no longer added; add it again to update`, 1, "not_found");
   const to = version ?? (await latestVersion(install.market, install.id, deps));
   if (compareVersions(to, install.version) < 0 && !o.allowDowngrade)
-    throw new CliError(`${to} is older than the installed ${install.version} of "${name}"; allow the downgrade to install it (--allow-downgrade)`, 1, "conflict");
+    throw new CliError(version === undefined
+      ? `the newer version of "${name}" was withdrawn; you keep ${install.version} (the market's latest is ${to}; --allow-downgrade installs it)`
+      : `${to} is older than the installed ${install.version} of "${name}"; allow the downgrade to install it (--allow-downgrade)`, 1, "conflict");
   // The same version is only re-fetched to restore cached files (agent file or skill files) that went missing.
   if (to === install.version && !(await blobsMissing(role.origin!))) throw new CliError(`"${name}" is already at ${to}`, 1, "conflict");
   const verified = await fetchVerifiedVersion(install.market, install.id, to, deps).catch((err) => { throw asCliError(err); });

@@ -8,6 +8,7 @@ import { marketFireBuild } from "../market/market.fire.ts";
 import { marketHireBuild, planHire } from "../market/market.hire.ts";
 import type { MarketDeps } from "../market/market.types.ts";
 import { marketUpdateBuild, planUpdate, UPDATE_ACTIONS, type UpdateAction } from "../market/market.update.ts";
+import { compareVersions } from "../update/update.service.ts";
 import { candidateOf } from "./market.candidate.api.ts";
 import { pickMarket } from "./market.read.api.ts";
 
@@ -68,8 +69,9 @@ export async function update({ body, ifMatch, caller, deps }: WriteCtx): Promise
   if (!dry && ifMatch === null) return noEtag();
   const action = str(body.action, "action") as UpdateAction | undefined;
   if (action !== undefined && !UPDATE_ACTIONS.includes(action)) throw new CliError(`action must be one of ${UPDATE_ACTIONS.join(", ")}`);
-  const plan = await planUpdate(need(body.name, "name"), str(body.version, "version"), deps);
-  if (dry) return Response.json({ preview: plan.preview });
+  const plan = await planUpdate(need(body.name, "name"), str(body.version, "version"), deps, { allowDowngrade: flag(body.allowDowngrade, "allowDowngrade") });
+  const downgrade = compareVersions(plan.preview.to, plan.install.version) < 0;
+  if (dry) return Response.json({ preview: plan.preview, downgrade });
   const { build, done } = marketUpdateBuild(plan, action, flag(body.acceptNewTools, "acceptNewTools"), flag(body.acceptCodeChange, "acceptCodeChange"), caller);
   const { applied, etag } = await applyConfig(build, { expectedEtag: ifMatch!, caller });
   return Response.json({ name: plan.install.name, version: plan.preview.to, applied, etag, backed_up: done.backup !== undefined, skill_backed_up: done.bundleBackup !== undefined, skill_backup: done.bundleBackup });

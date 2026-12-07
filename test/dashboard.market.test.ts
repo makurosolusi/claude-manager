@@ -153,6 +153,21 @@ describe("hire, update, fire and refresh", () => {
     expect((await hire({ id: "evil/tampered-agent" })).status).toBe(409);
   });
 
+  test("a downgrade needs allowDowngrade; the dry run flags it for the dialog", async () => {
+    await hire({ id: "acme/test-writer" });
+    const c = await loadConfig();
+    c.customRoles["test-writer"]!.origin!.version = "1.3.0";
+    await saveConfig(c);
+    const refused = await send("POST", "/api/market/update", { name: "test-writer" });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatch(/withdrawn; you keep 1\.3\.0/);
+    const dry = await send("POST", "/api/market/update", { name: "test-writer", dryRun: true, allowDowngrade: true });
+    expect(dry.body).toMatchObject({ downgrade: true, preview: { from: "1.3.0", to: "1.2.0" } });
+    const ok = await send("POST", "/api/market/update", { name: "test-writer", version: "1.2.0", allowDowngrade: true });
+    expect(ok.body).toMatchObject({ version: "1.2.0" });
+    expect((await send("POST", "/api/market/update", { name: "test-writer", allowDowngrade: "yes" })).status).toBe(400);
+  });
+
   test("update previews the change, an edited copy needs an action, fire refuses an edited copy until forced", async () => {
     await hire({ id: "acme/test-writer" });
     const c = await loadConfig();
