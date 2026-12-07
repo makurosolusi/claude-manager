@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { AgentFileHost } from "@/components/agentfile.dialog.tsx";
 import { CommandPalette } from "@/components/command.palette.tsx";
 import { COST_NOTE } from "@/components/cost.cell.tsx";
 import { Drawer } from "@/components/shell.drawer.tsx";
@@ -65,6 +66,7 @@ export function App() {
         </footer>}
       </div>
       <CommandPalette state={palette} dispatch={dispatchPalette} />
+      <AgentFileHost />
     </div>
   );
 }

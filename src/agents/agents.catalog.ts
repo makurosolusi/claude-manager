@@ -205,6 +205,7 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
       model_id: tierRouted ? config.tiers[role.tier] : pin && !PIN_ALIASES.includes(pin) ? pin : null,
       tools: role.tools ?? null, disallowed_tools: role.disallowedTools ?? null, scopes, customized, default_changed,
       ...(role.icon ? { icon: role.icon } : {}),
+      ...(Array.isArray(role.extra?.skills) && role.extra.skills.length ? { skills: role.extra.skills as string[] } : {}),
       ...hiredFields(config, role.name, upstream.get(role.name)),
     }));
     const fromConfig = customized.includes("prompt") || (role.source === "custom" && Boolean(ownValue(config.customRoles, role.name)?.prompt));

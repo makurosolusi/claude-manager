@@ -1,5 +1,7 @@
 import type { Database } from "bun:sqlite";
+import { agentFileModule } from "./agentfile.api.ts";
 import { agentUseModule } from "./agent-use.api.ts";
+import { skillsModule } from "./agents.skills.api.ts";
 import { hireModule } from "./agents.hire.api.ts";
 import { isAgentsPath, routeAgents } from "./agents.api.ts";
 import { isAgentsWriteRoute, routeAgentsWrite } from "./agents.write.api.ts";
@@ -78,6 +80,8 @@ export const hostDownOk = (m: ApiModule): ApiModule => ({
 const HTTP_UNAVAILABLE = 503;
 
 export const API_MODULES: readonly ApiModule[] = ([
+  agentFileModule, // /api/agent-file/install and /api/agents/:name/export; before the agents module, whose /api/agents/:name would match first
+  skillsModule, // /api/agent-skills (exact path, read-only)
   hireModule, // /api/agents/hire and /api/agents/:name/upstream; before the agents module, whose /api/agents/:name would match first
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },

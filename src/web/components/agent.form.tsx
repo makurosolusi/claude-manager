@@ -8,6 +8,7 @@ import { FaceField } from "@/components/agent.form.face.tsx";
 import { EffortFields, ModelFields } from "@/components/agent.form.model.tsx";
 import { ResetMark } from "@/components/agent.form.reset.tsx";
 import { TextFields } from "@/components/agent.form.text.tsx";
+import { SkillFields } from "@/components/agent.form.skills.tsx";
 import { ToolFields } from "@/components/agent.form.tools.tsx";
 import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "@/components/division.choice.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -19,6 +20,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
+import { useInstalledSkills } from "@/lib/agent.skills.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 
 interface Props {
@@ -49,6 +51,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   // Teams a new agent joins; none ticked = installed only, listed under Available.
   const [picked, setPicked] = useState<string[]>([]);
+  const skills = useInstalledSkills(kind === "custom");
   const teams = useApi<DivisionsResponse>(isCreate ? "/api/divisions" : null);
   const [serverField, setServerField] = useState<{ field: keyof FormErrors; text: string } | null>(null);
   const banner = useRef<HTMLDivElement>(null);
@@ -114,6 +117,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
           {!isCreate && <EffortFields state={cur} set={set} hasDefault={!!base?.effort} mark={mark("effort", "effort")} />}
           <ToolFields state={cur} set={set} knownTools={knownTools} error={shown("tools") ?? shown("blocked")} mcpError={shown("mcp")} onTouch={() => { touch("tools"); touch("mcp"); touch("blocked"); }}
             showBlocked={!isCreate} toolsMark={mark("tools", "tools")} blockedMark={mark("blocked", "blocked tools")} />
+          {kind === "custom" && <SkillFields state={cur} set={set} installed={skills} />}
           {isCreate && <div className="text-sm"><DivisionChoice divisions={teams.error ?? (teams.data ? pickableDivisions(teams.data.items) : null)} picked={picked} onChange={setPicked} /></div>}
           {isPreset && (
             <label className="inline-flex items-center gap-2 text-sm">

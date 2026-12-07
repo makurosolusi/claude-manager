@@ -7,7 +7,7 @@ import type { MarketByName } from "../src/web/lib/agents.facets.ts";
 export function recordOps(): { ops: AgentOps; calls: unknown[][] } {
   const calls: unknown[][] = [];
   const rec = (op: string) => (...args: unknown[]) => { calls.push([op, ...args]); };
-  return { calls, ops: { setEnabled: rec("setEnabled"), duplicate: rec("duplicate"), askRemove: rec("askRemove"), askDisable: rec("askDisable"), askDivisions: rec("askDivisions"), applyRoster: rec("applyRoster") } };
+  return { calls, ops: { setEnabled: rec("setEnabled"), duplicate: rec("duplicate"), askRemove: rec("askRemove"), askDisable: rec("askDisable"), askDivisions: rec("askDivisions"), exportAgent: rec("exportAgent"), applyRoster: rec("applyRoster") } };
 }
 
 /** Writable card props with no market state, no divisions and a no-op compare. */

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowUpCircle, Copy, Ellipsis, ExternalLink, Flame, GitCompareArrows, GitPullRequestArrow, Network, Pencil, Play, Power, SquareArrowOutUpRight, Trash2 } from "lucide-react";
+import { ArrowUpCircle, Copy, Ellipsis, ExternalLink, FileDown, Flame, GitCompareArrows, GitPullRequestArrow, Network, Pencil, Play, Power, SquareArrowOutUpRight, Trash2 } from "lucide-react";
 import type { AgentRow } from "../../server/agents.types.ts";
 import type { AgentOps } from "@/components/agent.ops.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -43,6 +43,7 @@ export function AgentMenu({ row, write, ops, market, compare, here }: MenuProps)
     write && row.kind !== "external" && link(hashHref(path, { edit: "1" }), <Pencil aria-hidden className={I} />, "Edit"),
     write && inPool(row) && act(<Network aria-hidden className={I} />, "Add to division…", () => ops.askDivisions([row.name])),
     write && row.kind !== "external" && act(<Copy aria-hidden className={I} />, "Duplicate", () => ops.duplicate(row)),
+    write && row.kind !== "external" && act(<FileDown aria-hidden className={I} />, "Export agent file", () => ops.exportAgent(row)),
     compare && (
       <button type="button" role="menuitem" className={ITEM} aria-pressed={compare.on} disabled={compare.full && !compare.on} title={compare.full && !compare.on ? "Three agents are already being compared" : undefined}
         onClick={(e) => { close(e.currentTarget); compare.toggle(); }}>

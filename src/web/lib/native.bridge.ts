@@ -37,3 +37,20 @@ export async function openFolder(): Promise<OpenFolderReply> {
 /** The folder just opened, as the roots list shows it. */
 export const rootForOpened = (roots: readonly WorkspaceRoot[], openedAt: string): WorkspaceRoot | undefined =>
   roots.find((r) => r.openedAt === openedAt);
+
+/** An agent file the app was asked to open (double-click, Open With): its base name and text; never a path. */
+export interface NativeAgentFile { name: string; text: string }
+
+/** Takes (and clears) the agent files the app has queued; [] outside the app, and when the app does not answer. */
+export async function takeAgentFiles(): Promise<NativeAgentFile[]> {
+  const bridge = handler();
+  if (!bridge) return [];
+  try {
+    const r = (await bridge.postMessage({ type: "takeAgentFiles" })) as { files?: unknown } | null;
+    if (!Array.isArray(r?.files)) return [];
+    return r.files.filter((f): f is NativeAgentFile => typeof f?.name === "string" && typeof f?.text === "string");
+  } catch (err) {
+    console.warn("the app did not hand over its agent files", err);
+    return [];
+  }
+}

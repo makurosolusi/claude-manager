@@ -140,6 +140,8 @@ export function ownerLink(r: Owned): { label: string; href: string } | null {
 export function hiredLabel(r: Pick<AgentRow, "hired_from">): string | null {
   const h = r.hired_from;
   if (!h) return null;
+  // A `.agent` file has no path or market: "agent-file:<name>" only tells claude-manager's copies apart (AGENT_FILE_REF in agents.upstream.ts, which the page cannot import).
+  if (h.source === "file" && h.ref.startsWith("agent-file:")) return "From a file";
   const from = h.source === "plugin" ? h.ref.split(":")[0]! : h.source === "file" ? h.ref.split("/").at(-1)!.replace(/\.md$/, "") : h.ref;
   return `Hired from ${from}`;
 }

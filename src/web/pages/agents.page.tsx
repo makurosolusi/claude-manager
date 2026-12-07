@@ -6,6 +6,7 @@ import type { DivisionsResponse } from "../../server/divisions.types.ts";
 import type { ManagersList } from "../../server/managers.types.ts";
 import type { InstalledResponse } from "../../server/market.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
+import { AgentFileButton } from "@/components/agentfile.install.button.tsx";
 import { AgentBanner } from "@/components/agent.banner.tsx";
 import { AgentCard } from "@/components/agent.card.tsx";
 import { HireButton, hireRefOf } from "@/components/agent.hire.dialog.tsx";
@@ -30,6 +31,7 @@ import { TierEditorHost } from "@/components/tier.editor.host.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { holdNotice, useNotice, useWriteMode, READ_ONLY_REASON } from "@/lib/agent.write.ts";
 import { divisionIdsOf, marketByName, runAgents, type AgentsCtx } from "@/lib/agents.facets.ts";
+import { AGENTS_CHANGED_EVENT } from "@/lib/agentfile.drop.ts";
 import { useLiveBots } from "@/lib/agents.live.ts";
 import { builtinInsight } from "@/lib/agents.insight.ts";
 import { useBudget } from "@/lib/smart.client.ts";
@@ -53,6 +55,11 @@ const NO_MARKET: InstalledResponse = { items: [], etag: "" };
 export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: PageProps) {
   const [retry, setRetry] = useState(0);
   const reload = () => setRetry((n) => n + 1);
+  // The install dialog is mounted in the app shell; it announces what it changed.
+  useEffect(() => {
+    window.addEventListener(AGENTS_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(AGENTS_CHANGED_EVENT, reload);
+  }, []);
   const tick = dataVersion + retry;
   const write = useWriteMode();
   const newParam = params.get("new") === "1";
@@ -119,6 +126,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
               <a href="#/market" className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><NAV_ICON.market aria-hidden />Browse market</a>
               <a href={hireHref} className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><Puzzle aria-hidden />Hire from a plugin</a>
               <AgentsMoreMenu hireHref={hireHref} />
+              {write === true && <AgentFileButton />}
               {write === false ? <ReadOnlyBadge /> : write ? <a href="#/agents?new=1" className={buttonVariants()}><Plus aria-hidden />New agent</a> : undefined}
             </>} />}
       {!creating && <AgentsTabs tab={tab} params={params} counts={counts} />}

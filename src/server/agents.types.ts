@@ -11,6 +11,8 @@ export interface AgentRow {
   effort?: string | null;
   /** Chosen dashboard face, `bot:<id>:<colour>`; absent = the role's own bot. */
   icon?: string;
+  /** Skill folders a custom agent preloads (its `skills` front matter); absent = none. */
+  skills?: string[];
   tier: Tier | null;            // null for externals
   pin: string | null;           // config.roleModels value when it's a model, else null
   alias: string | null;         // opus|sonnet|haiku, or the pin, or the external file's model
