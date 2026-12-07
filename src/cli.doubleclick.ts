@@ -8,9 +8,9 @@ export const DOUBLE_CLICK_MESSAGE = [
   "Press Enter to close this window.",
 ].join("\n");
 
-/** True for a bare run on Windows whose console only this process is attached to (nothing else to read the output). */
-export function isDoubleClickLaunch(args: string[], platform: string, consoleProcessCount: number): boolean {
-  return platform === "win32" && args.length === 0 && consoleProcessCount === 1;
+/** True for a bare run on Windows whose console only this process is attached to (nothing else to read the output); never when stdin or stdout is not a terminal, so a pipe or a service cannot block on Enter. */
+export function isDoubleClickLaunch(args: string[], platform: string, consoleProcessCount: number, tty = true): boolean {
+  return platform === "win32" && args.length === 0 && consoleProcessCount === 1 && tty;
 }
 
 /** Number of processes attached to this console (GetConsoleProcessList); 0 when it cannot be asked (no console, no FFI). */
@@ -26,7 +26,7 @@ export function consoleProcessCount(): number {
 
 /** Prints the message and waits for Enter when launched by double-click; returns whether it did. */
 export async function pauseIfDoubleClicked(args: string[]): Promise<boolean> {
-  if (process.platform !== "win32" || !isDoubleClickLaunch(args, process.platform, consoleProcessCount())) return false;
+  if (process.platform !== "win32" || !isDoubleClickLaunch(args, process.platform, consoleProcessCount(), !!(process.stdin.isTTY && process.stdout.isTTY))) return false;
   console.log(DOUBLE_CLICK_MESSAGE);
   for await (const _ of console) break; // one line from stdin
   return true;

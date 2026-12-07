@@ -9,6 +9,9 @@ describe("isDoubleClickLaunch", () => {
     expect(isDoubleClickLaunch([], "win32", 2)).toBe(false);
     expect(isDoubleClickLaunch([], "win32", 0)).toBe(false);
   });
+  test("without a terminal on stdin and stdout it never pauses", () => {
+    expect(isDoubleClickLaunch([], "win32", 1, false)).toBe(false);
+  });
   test("any argument, or another platform, is a normal run", () => {
     expect(isDoubleClickLaunch(["doctor"], "win32", 1)).toBe(false);
     expect(isDoubleClickLaunch([], "darwin", 1)).toBe(false);
