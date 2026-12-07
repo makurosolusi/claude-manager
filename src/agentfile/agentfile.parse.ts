@@ -124,11 +124,11 @@ export function parseAgentFile(text: string, clientVersion: string = pkg.version
   return file;
 }
 
-/** SKILL.md rules of the market; an unsigned bundled agent must name itself in its front matter (the install maps its `skills` entry by that name). */
+/** SKILL.md rules of the market; a bundled agent, signed or not, must name itself in its front matter (the install maps its `skills` entry by that name, and an unsigned or unverified file has no market id to fall back on). */
 function checkSkill(file: AgentFile, label: Pick<SignedManifest, "id" | "version">): void {
   const skill = file.files.find((f) => f.path === "SKILL.md");
   if (!skill) return;
-  if (!file.market && !frontmatterMap(file.agent.content).name?.trim()) throw damaged("agent.md has no name in its front matter");
+  if (!frontmatterMap(file.agent.content).name?.trim()) throw damaged("agent.md has no name in its front matter");
   try {
     checkSkillRules(label, bytesOf(skill.content));
     checkSkillName(label, file.agent.content, bytesOf(skill.content));
