@@ -66,7 +66,14 @@ export function previewLines(plan: AgentFilePlan): string[] {
     ...(plan.needsSkills ? [`Needs skills you don't have: ${plan.needsSkills.join(", ")}`] : [])];
 }
 
-const quote = (s: string) => (/^[\w./:@+-]+$/.test(s) ? s : JSON.stringify(s));
+/**
+ * Shell-quotes one argument of the printed confirm command. Windows paths keep their single backslashes (JSON.stringify
+ * would double them); cmd and PowerShell have no backslash escape inside double quotes.
+ */
+export function quote(s: string, platform: string = process.platform): string {
+  if (platform === "win32") return /^[\w./:@+\\-]+$/.test(s) ? s : `"${s}"`;
+  return /^[\w./:@+-]+$/.test(s) ? s : JSON.stringify(s);
+}
 
 /** Flags the install needs that were not given, from the preview. */
 function needed(plan: AgentFilePlan, f: FileHireFlags): string[] {

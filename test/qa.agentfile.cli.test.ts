@@ -108,7 +108,8 @@ describe("receiver: install, same, update, downgrade, damage", () => {
     const md = readFileSync(join(home("receiver"), ".claude", "agents", `${NAME}.md`), "utf8");
     expect(md).toContain(`name: ${NAME}`);
     expect(md).toContain(`skills:\n  - ${NAME}`);
-    expect(statSync(skillFile("scripts/run.sh")).mode & 0o777).toBe(0o755);
+    // Windows has no exec bit: the installed file reports 0666 there, and the 0755 lives only in the agent file.
+    if (process.platform !== "win32") expect(statSync(skillFile("scripts/run.sh")).mode & 0o777).toBe(0o755);
     const sha = (p: string) => new Bun.CryptoHasher("sha256").update(readFileSync(p)).digest("hex");
     expect(sha(skillFile("scripts/run.sh"))).toBe(sha(join(skillDir("sender"), "scripts", "run.sh")));
   });

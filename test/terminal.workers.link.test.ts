@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { linkWorkers } from "../src/managers/terminal.workers.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
+
+// Whole seconds are exact on every filesystem; copying a fractional mtimeMs back in loses digits on NTFS, so the stamp would differ.
+const FIXED = 1_700_000_000;
 
 const worker = (id: string): WorkerView => ({
   taskId: id, agentId: id, type: "general-purpose", description: "beat", status: "running", by: null, startedAt: new Date().toISOString(),
@@ -34,10 +37,10 @@ describe("linkWorkers reads", () => {
 
   test("an unchanged file (same size and mtime) is not read again; a changed one is", () => {
     const { main } = session("cache1", call("t1", "w1", "first"));
+    utimesSync(main, FIXED, FIXED);
     expect(linkWorkers([worker("w1")], main, "cache1")[0]!.description).toBe("first");
-    const st = statSync(main);
     writeFileSync(main, call("t1", "w1", "other")); // same length, new content
-    utimesSync(main, st.atimeMs / 1000, st.mtimeMs / 1000);
+    utimesSync(main, FIXED, FIXED);
     expect(linkWorkers([worker("w1")], main, "cache1")[0]!.description).toBe("first"); // served from the cache
     writeFileSync(main, call("t1", "w1", "other and longer"));
     expect(linkWorkers([worker("w1")], main, "cache1")[0]!.description).toBe("other and longer");
