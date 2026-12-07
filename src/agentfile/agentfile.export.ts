@@ -11,6 +11,7 @@ import { describeRefusals, type MachineNames, refuses, scrubCode, scrubText } fr
 import type { MarketDeps } from "../market/market.types.ts";
 import { allRoles, BUILTIN_AGENTS } from "../roles/roles.registry.ts";
 import { renderRole } from "../roles/roles.render.ts";
+import { notIncludedNote } from "./agentfile.skills.ts";
 import { AGENT_FILE_FORMAT, AGENT_FILE_MIN_CLIENT, AGENT_FILE_VERSION, type AgentFile } from "./agentfile.parse.ts";
 
 /** What export hands the caller: the file name to save as, its text, and a note to show (e.g. edits left out). */
@@ -43,7 +44,7 @@ async function marketParts(config: Config, name: string, deps: MarketDeps): Prom
 }
 
 /** The agent as this machine runs it, plus its own skill folder; refused when anything in it looks like a secret or a personal path. */
-function localParts(config: Config, name: string, who?: MachineNames): Pick<AgentFile, "agent" | "files"> {
+function localParts(config: Config, name: string, who?: MachineNames): Pick<AgentFile, "agent" | "files"> & { skipped?: string } {
   const role = allRoles(config).find((r) => r.name === name)!;
   const { disabled: _disabled, ...plain } = role;
   // The receiver runs it on its own tier: the alias, never a model id pinned here.
@@ -51,7 +52,7 @@ function localParts(config: Config, name: string, who?: MachineNames): Pick<Agen
   const files = bundlesOwnSkill(role.extra?.skills, name) ? collectSkillFiles(name, name) : [];
   const findings = [...scrubText(agentMd, "agent.md", who), ...files.flatMap((f) => scrubCode(f.content, f.path, who))];
   if (refuses(findings)) throw new CliError(`cannot export "${name}": it holds something that must not leave this machine: ${describeRefusals(findings)}`, 1, "invalid", "export-scrub");
-  return { agent: entryOf(agentMd), files };
+  return { agent: entryOf(agentMd), files, skipped: notIncludedNote(role.extra?.skills, name, files.length > 0) };
 }
 
 /**
@@ -63,8 +64,9 @@ export async function exportAgentFile(config: Config, name: string, deps: Export
   if (!allRoles(config).some((r) => r.name === name)) throw new CliError(`agent "${name}" not found`, 1, "not_found");
   const origin = Object.hasOwn(config.customRoles, name) ? config.customRoles[name]!.origin : undefined;
   const isMarket = origin?.source === "market";
-  const parts = isMarket ? await marketParts(config, name, deps) : localParts(config, name, deps.who);
-  const note = isMarket && (await isEdited(config, name)) ? `Your edits to ${name} are left out: the file carries the market's signed version ${origin!.version}.` : undefined;
+  const { skipped, ...parts }: Awaited<ReturnType<typeof marketParts>> & { skipped?: string } = isMarket ? await marketParts(config, name, deps) : localParts(config, name, deps.who);
+  const edits = isMarket && (await isEdited(config, name)) ? `Your edits to ${name} are left out: the file carries the market's signed version ${origin!.version}.` : undefined;
+  const note = [edits, skipped].filter(Boolean).join(" ") || undefined;
   const file: AgentFile = {
     format: AGENT_FILE_FORMAT, formatVersion: AGENT_FILE_VERSION, minClientVersion: AGENT_FILE_MIN_CLIENT,
     exportedAt: (deps.now?.() ?? new Date()).toISOString(), name, ...parts,

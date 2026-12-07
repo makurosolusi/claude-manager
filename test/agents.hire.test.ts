@@ -125,7 +125,7 @@ describe("hire through the API", () => {
     expect(file).toContain("name: p-auditor");
     expect(file).toContain("tools: Read, Grep, Bash");
     expect(file).toContain("maxTurns: 12");
-    expect(file).toContain("skills: lint, scan");
+    expect(file).toContain("skills:\n  - lint\n  - scan");
     expect(file).toContain("color: red");
     expect(file).toContain("effort: high");
     for (const k of ["hooks", "mcpServers", "permissionMode", "weird"]) expect(file).not.toContain(`${k}:`);

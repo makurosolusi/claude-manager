@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseAgentFile } from "../src/agents/agent.frontmatter.ts";
+import { frontmatterMap, parseAgentFile } from "../src/agents/agent.frontmatter.ts";
 
 describe("parseAgentFile", () => {
   test("reads quoted values, lists and body", () => {
@@ -23,5 +23,15 @@ describe("parseAgentFile", () => {
   test("no frontmatter keeps the whole text as body; single quotes and CRLF work", () => {
     expect(parseAgentFile("just text").body).toBe("just text");
     expect(parseAgentFile("---\r\nname: 'a b'\r\n---\r\nbody").meta.name).toBe("a b");
+  });
+});
+
+describe("frontmatterMap skills", () => {
+  const skills = (v: string) => frontmatterMap(`---\nname: a\n${v}\n---\nbody`).skills;
+  test("a bare string, a comma list, a flow list and a block list all read as the same list", () => {
+    expect(skills("skills: one")).toBe("one");
+    expect(skills("skills: one, two")).toBe("one, two");
+    expect(skills("skills: [one, 'two']")).toBe("one, two");
+    expect(skills("skills:\n  - one\n  - two")).toBe("one, two");
   });
 });

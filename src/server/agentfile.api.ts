@@ -31,7 +31,7 @@ export const AGENT_FILE_REFUSED = "An agent may not export agents; the owner exp
 const isInstall = (pathname: string) => trim(pathname) === INSTALL;
 
 /** What the page may see of a plan: never `hire` or `update`, which hold the verified bytes. */
-export const planView = ({ kind, name, signed, message, hint, preview }: AgentFilePlan) => ({ kind, name, signed, message, hint, preview });
+export const planView = ({ kind, name, signed, message, hint, preview, needsSkills }: AgentFilePlan) => ({ kind, name, signed, message, hint, preview, needsSkills });
 
 /** `errorResponse`, plus the machine `code` of a refusal (`revoked`, `bad-signature`, `too-big`…) so the page never matches message text. */
 function failure(err: unknown, what: string): Response {

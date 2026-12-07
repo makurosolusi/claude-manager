@@ -41,6 +41,11 @@ describe("the dialog body, per kind", () => {
     expect(html).not.toContain(UNVERIFIED_CODE);
     expect(html).not.toContain("Code consent");
   });
+  test("missing skills are named, and the banner starts with Unverified", () => {
+    const html = body({ ...noCode, needsSkills: ["helper-skill"] });
+    expect(html).toContain("Needs skills you don&#x27;t have: helper-skill");
+    expect(html).toContain("Unverified.");
+  });
   test("a signed hire names the market and its signature check", () => {
     const preview: MarketHirePreview = { ...hire, source: "market", market: { name: "Acme Market", id: "acme/shot", version: "1.0.0", sha256: "x", size: 1, stale: false } };
     const html = body(plan({ kind: "market-hire", signed, preview }));

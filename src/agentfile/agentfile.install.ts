@@ -28,6 +28,7 @@ import { allRoles } from "../roles/roles.registry.ts";
 import { addHiredRole } from "../roles/roles.service.ts";
 import { compareVersions } from "../update/update.service.ts";
 import { type AgentFile, parseAgentFile } from "./agentfile.parse.ts";
+import { missingSkills } from "./agentfile.skills.ts";
 
 export type AgentFileKind = "market-hire" | "market-update" | "file-hire" | "file-update" | "same" | "downgrade" | "conflict";
 /** Preview of an unsigned hire: the shared hire preview plus the files it carries (content is in the file itself). */
@@ -45,6 +46,8 @@ export interface AgentFilePlan {
   /** Extra advice: a name clash, or a signed file whose market is not added. */
   hint?: string;
   preview?: MarketHirePreview | UpdatePreview | FileHirePreview;
+  /** Preloaded skills the file does not carry and this machine lacks; the agent runs without them until installed. */
+  needsSkills?: string[];
   hire?: HirePlan;
   update?: UpdatePlan;
 }
@@ -147,7 +150,14 @@ async function planUnsigned(file: AgentFile, config: Config, o: AgentFileOptions
 
 /** Parses and classifies an agent file and builds the preview. Caches verified blobs (as a market plan does); changes no config. */
 export async function planAgentFile(text: string, o: AgentFileOptions = {}): Promise<AgentFilePlan> {
-  const file = parseAgentFile(text);
+  const plan = await classify(parseAgentFile(text), o);
+  const needs = isRefusalKind(plan.kind) ? [] : await missingSkills(plan.file, plan.signed?.id.split("/")[1]);
+  return needs.length ? { ...plan, needsSkills: needs } : plan;
+}
+
+const isRefusalKind = (k: AgentFileKind) => k === "same" || k === "conflict";
+
+async function classify(file: AgentFile, o: AgentFileOptions): Promise<AgentFilePlan> {
   const config = await loadConfig();
   if (!file.market) return planUnsigned(file, config, o);
   const host = new URL(file.market.url).host;

@@ -47,7 +47,7 @@ describe("sender: export", () => {
     const f = readAgent("v1.agent");
     expect(f.format).toBe("claude-manager/agent");
     expect(f.formatVersion).toBe(1);
-    expect(f.agent.content).toContain("skills: qa-agent");
+    expect(f.agent.content).toContain("skills:\n  - qa-agent");
     const modes = Object.fromEntries(f.files.map((x: { path: string; mode: string }) => [x.path, x.mode]));
     expect(modes).toEqual({ "SKILL.md": "0644", "scripts/run.sh": "0755" });
   });
@@ -58,16 +58,18 @@ describe("sender: export", () => {
     expect(r.out).toContain("--force");
   });
 
-  // Found by QA: `agents create --skills <other>` then `export` writes `files: []` and says nothing; only a skill folder named
-  // like the agent is bundled (src/agentfile/agentfile.export.ts:51, bundlesOwnSkill). The receiver gets an agent whose
-  // `skills:` entry points at nothing. Export should bundle every preloaded skill, or refuse/warn.
-  test("an agent preloading a skill with another name is not exported silently without it", () => {
+  // Owner rule: one bundled skill per agent (the one named like it); other preloaded skills are listed as not included.
+  test("an agent preloading another skill exports, says which skills are not included, and the receiver is warned", () => {
     writeSkill("sender", "#!/bin/sh\necho other\n", "helper-skill");
     expect(sender("agents", "create", "--name", "uses-helper", "--description", "x", "--tools", "Read", "--skills", "helper-skill").code).toBe(0);
     const r = sender("export", "uses-helper", "--out", agentFile("uses-helper.agent"));
-    const bundled = r.code === 0 ? readAgent("uses-helper.agent").files.map((x: { path: string }) => x.path) : [];
-    const refusedOrWarned = r.code !== 0 || /skill/i.test(r.out.replace(/^wrote .*$/m, ""));
-    expect(bundled.length > 0 || refusedOrWarned).toBe(true);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Not included: helper-skill");
+    expect(readAgent("uses-helper.agent").files).toEqual([]);
+    const p = receiver("hire", agentFile("uses-helper.agent"));
+    expect(p.out).toContain("Needs skills you don't have: helper-skill");
+    writeSkill("receiver", "#!/bin/sh\necho other\n", "helper-skill");
+    expect(receiver("hire", agentFile("uses-helper.agent")).out).not.toContain("Needs skills");
   });
 
   test("a secret in the skill script refuses the export and names file:line", () => {
@@ -105,7 +107,7 @@ describe("receiver: install, same, update, downgrade, damage", () => {
     expect(receiver("install").code).toBe(0);
     const md = readFileSync(join(home("receiver"), ".claude", "agents", `${NAME}.md`), "utf8");
     expect(md).toContain(`name: ${NAME}`);
-    expect(md).toContain(`skills: ${NAME}`);
+    expect(md).toContain(`skills:\n  - ${NAME}`);
     expect(statSync(skillFile("scripts/run.sh")).mode & 0o777).toBe(0o755);
     const sha = (p: string) => new Bun.CryptoHasher("sha256").update(readFileSync(p)).digest("hex");
     expect(sha(skillFile("scripts/run.sh"))).toBe(sha(join(skillDir("sender"), "scripts", "run.sh")));

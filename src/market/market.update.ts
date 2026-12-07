@@ -126,7 +126,7 @@ export function marketUpdateBuild(plan: UpdatePlan, action: UpdateAction | undef
     if ((origin.version ?? "0.0.0") !== install.version) throw new CliError(`"${install.name}" changed to ${origin.version} meanwhile; review the update again`, 1, "conflict");
     const next = { ...origin, version: plan.preview.to, upstreamSha256: verified.manifest.sha256 };
     const edited = await isEdited(config, install.name);
-    if (edited && !action) throw new CliError(`"${install.name}" was edited after it was hired: choose keep (keep your text) or take (use the market's text; yours is backed up)`, 1, "conflict");
+    if (edited && !action) throw new CliError(`"${install.name}" was edited after it was hired: choose keep (keep your text) or take (take the new version; yours is backed up)`, 1, "conflict");
     if (action === "keep") return structuredClone({ ...config, customRoles: { ...config.customRoles, [install.name]: { ...role, origin: next } } });
     const mapped = mapMarketAgent(verified.text, install.id, install.name, verified.files.length > 0);
     const added = toolsAdded(config, install.name, mapped);

@@ -4,7 +4,7 @@ import { ApiWriteError, getSession, loadSession, sendJson } from "./api.write.ts
 // The page's side of /api/agent-file/install and /api/agents/:name/export.
 
 /** What the server sends of a plan (never the bytes it holds): see `planView` in src/server/agentfile.api.ts. */
-export type PlanView = Pick<AgentFilePlan, "kind" | "name" | "signed" | "message" | "hint" | "preview">;
+export type PlanView = Pick<AgentFilePlan, "kind" | "name" | "signed" | "message" | "hint" | "preview" | "needsSkills">;
 
 /** What an install changed, as the server answers it. */
 export interface InstallResult { name: string; kind: PlanView["kind"]; applied: number; etag: string; backed_up: boolean; skill_backup?: string }

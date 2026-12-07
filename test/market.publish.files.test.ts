@@ -101,7 +101,7 @@ describe("publishing an agent with its skill", () => {
   test("the dry run lists the files and previewSha changes when one changes", async () => {
     const a = await previewAgentPublish(pinned(), "shot", {}, deps());
     expect(a.files.map((f) => f.path)).toEqual(["SKILL.md", "references/limits.md", "scripts/shot.mjs"]);
-    expect(a.agentMd).toContain("skills: shot");
+    expect(a.agentMd).toContain("skills:\n  - shot");
     put("scripts/shot.mjs", "console.log(2)\n", 0o755);
     expect((await previewAgentPublish(pinned(), "shot", {}, deps())).previewSha).not.toBe(a.previewSha);
   });
