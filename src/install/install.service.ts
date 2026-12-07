@@ -85,7 +85,10 @@ export async function install(target: Target, config: Config, opts: InstallOptio
     }
   }
   if (skipped.length) record.skipped = skipped;
-  const installable = roles.filter((r) => !skipped.includes(r.name));
+  // A bundled agent's skill folder only exists at user scope: a project install leaves the agent out (and says so) rather than writing it without its skill.
+  const bundled = target.scope === "project" ? roles.map((r) => r.name).filter((n) => ownValue(config.customRoles, n)?.origin?.files?.length) : [];
+  if (bundled.length && !opts.dryRun) for (const n of bundled) process.stderr.write(`claude-manager: ${n} includes a skill; it's installed at user scope only\n`);
+  const installable = roles.filter((r) => !skipped.includes(r.name) && !bundled.includes(r.name));
 
   const team = defaultTeam(config, installable);
   const files = [...installable.map((role) => ({ name: role.name, content: renderRole(role, role.name === DEFAULT_MANAGER ? team : installable) })), ...divisionFiles(config, installable)];
@@ -227,9 +230,6 @@ export async function install(target: Target, config: Config, opts: InstallOptio
       for (const w of bundles.warnings) process.stderr.write(`claude-manager: ${w}\n`);
       for (const name of bundles.conflicts) process.stderr.write(`claude-manager: skill folder of "${name}" was edited by hand; the market's new files were not written (update the agent with --take to replace it)\n`);
     }
-  } else {
-    const bundled = roles.map((r) => r.name).filter((n) => ownValue(config.customRoles, n)?.origin?.files?.length);
-    if (bundled.length) throw new CliError(`bundled agents install at user scope; ${bundled.join(", ")} carr${bundled.length === 1 ? "ies" : "y"} a skill folder (use --scope user, or fire it first)`, 1, "invalid");
   }
 
   if (opts.dryRun) return ops;

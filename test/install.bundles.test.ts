@@ -96,8 +96,17 @@ describe("install.bundles", () => {
     expect(renameSkill(text, "shooter")).toBe("---\r\nname: shooter\r\ndescription: x\r\n---\r\nname: body stays\r\n");
   });
 
-  test("a bundled agent is refused at project scope with a clear error", async () => {
-    await expect(install(resolveTarget("project", join(ctx.home, "proj")), await hired(await files()))).rejects.toThrow("bundled agents install at user scope");
+  test("a project install skips a bundled agent with a warning and installs the rest", async () => {
+    const config = await hired(await files());
+    config.customRoles.plain = { tier: "work", description: "No skill" };
+    const lines: string[] = [];
+    const write = process.stderr.write;
+    process.stderr.write = ((l: string) => void lines.push(l)) as typeof process.stderr.write;
+    try { await install(resolveTarget("project", join(ctx.home, "proj")), config); } finally { process.stderr.write = write; }
+    expect(lines.join("")).toContain("shooter includes a skill; it's installed at user scope only");
+    expect(existsSync(join(ctx.home, "proj", ".claude", "agents", "shooter.md"))).toBe(false);
+    expect(existsSync(join(ctx.home, "proj", ".claude", "agents", "plain.md"))).toBe(true);
+    expect(existsSync(join(ctx.home, "proj", ".claude", "skills"))).toBe(false);
   });
 
   test("an unrecorded folder is foreign: refused with a hint for --as", async () => {
