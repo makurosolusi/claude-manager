@@ -37,7 +37,7 @@ irm https://github.com/makurosolusi/claude-manager/releases/latest/download/inst
 
 For a fixed version, save `install.ps1` and run `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 2.3.1` (or set `CLAUDE_MANAGER_VERSION`; `CLAUDE_MANAGER_REPO` picks another `owner/name`).
 
-The script downloads `claude-manager-windows-x64.exe` or `-arm64.exe` for the machine's own architecture, checks it against `SHA256SUMS`, then runs `claude-manager.exe install`. That copies the binary to `%USERPROFILE%\.claude-manager\bin\claude-manager.exe`, adds that folder to your user PATH and installs the hooks. Open a new terminal afterwards, then run `claude-manager doctor`.
+The script downloads `claude-manager-windows-x64.exe` or `-arm64.exe` for the machine's own architecture, checks it against `SHA256SUMS`, then runs `claude-manager.exe install`. That copies the binary to `%USERPROFILE%\.claude-manager\bin\claude-manager.exe`, adds that folder to your user PATH and installs the hooks. The script also adds that folder to the PowerShell window it runs in (when you run it as above), so `claude-manager doctor` works right away; terminals that were already open need a restart. Double-clicking the `.exe` only prints a short note and waits for Enter: it is a command-line tool.
 
 To install by hand, download the `.exe` and `SHA256SUMS` from the Releases page, then:
 
