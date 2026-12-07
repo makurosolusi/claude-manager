@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claudeDir } from "../src/app.paths.ts";
 import { publishVerbs } from "../src/commands/market.publish.command.ts";
+import { makePublishedReads } from "../src/server/market.published.api.ts";
 import { loadConfig, saveConfig } from "../src/config/config.store.ts";
 import { addMarketEntry } from "../src/market/market.config.ts";
 import { saveMarketToken } from "../src/market/market.credentials.ts";
@@ -110,5 +111,15 @@ describe("publishing an agent with its skill", () => {
     const text = lines.join("\n");
     expect(text).toContain("skill files (3):");
     expect(text).toMatch(/scripts\/shot\.mjs {2}15 bytes {2}0755 {2}sha256 [0-9a-f]{64}/);
+  });
+
+  test("the badge says published until a script of the skill changes, then changed", async () => {
+    await addMarketEntry(pinned());
+    const p = await previewAgentPublish(pinned(), "shot", {}, deps());
+    await publishAgent(pinned(), "shot", { previewSha: p.previewSha }, deps());
+    const badge = async () => (await makePublishedReads(deps()).read(new URL("http://x/api/market/published"))).items[0]!.state;
+    expect(await badge()).toBe("published");
+    put("scripts/shot.mjs", "console.log(2)\n", 0o755);
+    expect(await badge()).toBe("changed");
   });
 });
