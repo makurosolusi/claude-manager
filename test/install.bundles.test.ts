@@ -101,7 +101,7 @@ describe("install.bundles", () => {
     config.customRoles.plain = { tier: "work", description: "No skill" };
     const lines: string[] = [];
     const write = process.stderr.write;
-    process.stderr.write = ((l: string) => void lines.push(l)) as typeof process.stderr.write;
+    process.stderr.write = ((l: string) => (lines.push(l), true)) as typeof process.stderr.write;
     try { await install(resolveTarget("project", join(ctx.home, "proj")), config); } finally { process.stderr.write = write; }
     expect(lines.join("")).toContain("shooter includes a skill; it's installed at user scope only");
     expect(existsSync(join(ctx.home, "proj", ".claude", "agents", "shooter.md"))).toBe(false);
