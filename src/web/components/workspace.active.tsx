@@ -8,7 +8,9 @@ import { HealthStrip } from "@/components/manager.session.health.tsx";
 import { crashMaxOf, systemRows } from "@/components/manager.session.model.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import { useManagerSession } from "@/components/manager.session.state.tsx";
-import { ActivityStrip } from "@/components/workspace.activity.tsx";
+import { ActivityStrip, jumpToDelegation } from "@/components/workspace.activity.tsx";
+import { WorkerPanel } from "@/components/workspace.worker.panel.tsx";
+import { findWorker, mergeWorkers, useSessionWorkers } from "@/lib/workspace.workers.ts";
 import { ChatThread, isEmptyChat, type Crew } from "@/components/workspace.chat.tsx";
 import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
@@ -59,11 +61,18 @@ interface Props {
   onOpenFile?: (path: string) => void;
   /** Opens the sign-in sheet; `retry` runs once the sign-in finished. */
   onSignIn?: (retry: () => void) => void;
+  /** Changes when the recents poll sees this chat's session move (its workers by heartbeat); re-reads the session-file workers. */
+  filesRev?: string;
 }
 
 /** One live chat: thread, approvals, banners for every state, and the composer with its chips. */
-export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, onOpenFile }: Props) {
-  const s = useManagerSession(id);
+export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, onOpenFile, filesRev = "" }: Props) {
+  const raw = useManagerSession(id);
+  // Without a child of its own the host lists none of the session's workers (they may run in a terminal that resumed
+  // it): the session's own files (heartbeats + subagents/) are the source, as in the terminal view.
+  const sid = raw.manager && raw.manager.pid === null ? raw.manager.sessionId ?? raw.manager.id : undefined;
+  const files = useSessionWorkers(sid, filesRev);
+  const s = files.length ? { ...raw, view: { ...raw.view, workerViews: mergeWorkers(raw.view.workerViews, files) } } : raw;
   const act = useSessionActions(id);
   const smart = useSessionSmart(id);
   const out = useWorkspaceSend(id);
@@ -84,6 +93,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   // The owner pressed Stop on the turn now ending: it ends as "Stopped", not as a green "Done". Cleared by the next send.
   const [stopped, setStopped] = useState(false);
   const [modeNote, setModeNote] = useState<string | null>(null);
+  // The worker whose live panel is open (task id), from a card, tree row, strip chip or team row.
+  const [openWorker, setOpenWorker] = useState<string | null>(null);
   const requests = inbox.requests.filter((r) => r.managerId === id);
   const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
   useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);
@@ -127,7 +138,10 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const crew: Crew = {
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: meta.model ?? m.model ?? undefined, mood: live ? activity.mood : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
+    workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: setOpenWorker,
+    logFor: (w) => (files.includes(w) && sid ? { managerId: sid, terminal: true } : { managerId: id, terminal: false }),
   };
+  const panelWorker = findWorker(openWorker, s.view.workerViews);
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
     setModeError(null);
     setPermissionMode(id, next).then((r) => { setMode(next); setModeNote(r.applied === "next-start" ? "Applies at next start." : null); }, (e: unknown) => setModeError(whyOf(e)));
@@ -142,9 +156,10 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     <div className="flex min-h-0 flex-1 flex-col">
       <LiveAnnouncer name={speaker.nickname} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
       <HeaderSlot>
-        {team && <TeamBadge team={team} speaker={speaker} bots={botsOf(team, pool, s.view.workerViews, teamData.spend)} managerId={id} workers={s.view.workerViews} readOnly={readOnly} onWorkers={s.setWorkers} hidePaths={hidePaths} />}
+        {team && <TeamBadge team={team} speaker={speaker} bots={botsOf(team, pool, s.view.workerViews, teamData.spend)} managerId={id} workers={s.view.workerViews} readOnly={readOnly} onWorkers={s.setWorkers} hidePaths={hidePaths} onOpenWorker={setOpenWorker} onJump={jumpToDelegation} />}
         <ContextMeter usedPct={chat.contextPct} costUsd={chat.costUsd} />
       </HeaderSlot>
+      {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speaker.nickname} />}
       {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className={`${COLUMN} py-6`}>
@@ -163,7 +178,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
-          {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} />}
+          {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => { setStopped(false); out.send(t, images); }}

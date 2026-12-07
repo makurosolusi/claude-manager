@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { BadgeCheck, Download, ExternalLink, FileCheck2, KeyRound, ShieldCheck, Store, TriangleAlert } from "lucide-react";
+import { BadgeCheck, Download, ExternalLink, FileCheck2, KeyRound, ShieldCheck, Store, TriangleAlert, FileCode2 } from "lucide-react";
 import type { DetailResponse, MarketView } from "../../server/market.types.ts";
 import { InstallChips, Rating, RiskBadge } from "@/components/market.card.tsx";
+import { CodeFiles } from "@/components/market.code.consent.tsx";
 import { MarketIcon } from "@/components/market.icon.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
@@ -122,6 +123,7 @@ interface Props { detail: DetailResponse; actions: ReactNode; tab: DetailTab; ta
 /** One agent of a market: header with the primary action, tabs (Overview, Permissions, Versions, Reviews) and the trust panel. */
 export function MarketDetail({ detail, actions, tab, tabHref, market }: Props) {
   const a = detail.agent;
+  const codeFiles = (a.versions.find((v) => v.version === a.latestVersion) ?? a.versions[0])?.files ?? a.files;
   const count = (t: DetailTab) => (t === "permissions" ? a.tools.length || null : t === "versions" ? a.versions.length : t === "reviews" ? detail.reviews?.items.length ?? null : null);
   return (
     <article className="flex flex-col gap-5">
@@ -137,7 +139,7 @@ export function MarketDetail({ detail, actions, tab, tabHref, market }: Props) {
             <Rating rating={a.rating} />
             <span className="inline-flex items-center gap-1"><Download aria-hidden className="size-3.5" />{fmtInt(a.downloads)} downloads</span>
           </div>
-          <div className="flex flex-wrap gap-1"><RiskBadge tools={a.tools} /><InstallChips installed={detail.installed} /></div>
+          <div className="flex flex-wrap gap-1"><RiskBadge tools={a.tools} />{codeFiles?.length ? <ToneBadge tone="danger" icon={FileCode2}>Code</ToneBadge> : null}<InstallChips installed={detail.installed} /></div>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">{actions}</div>
       </header>
@@ -154,7 +156,7 @@ export function MarketDetail({ detail, actions, tab, tabHref, market }: Props) {
               </a>
             ))}
           </nav>
-          {tab === "overview" && <Overview detail={detail} />}
+          {tab === "overview" && <><Overview detail={detail} />{codeFiles?.length ? <Section title="Code"><CodeFiles code={{ files: codeFiles, totalBytes: codeFiles.reduce((n, f) => n + f.size, 0) }} /></Section> : null}</>}
           {tab === "permissions" && <Section title="Tools it gets"><Permissions tools={a.tools} /></Section>}
           {tab === "versions" && <Versions detail={detail} />}
           {tab === "reviews" && <Reviews detail={detail} />}

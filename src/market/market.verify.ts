@@ -1,5 +1,6 @@
-import { checkAgentFile, verifyIndexSignature, verifyKeyRotation, verifyManifestSignature } from "./contract/contract.signature.ts";
-import type { IndexResponse, SignedManifest, SigningKey, WellKnown } from "./contract/contract.types.ts";
+import { assertBundle, assertTextContent } from "./contract/contract.bundle.ts";
+import { checkAgentFile, checkBundleFile, verifyIndexSignature, verifyKeyRotation, verifyManifestSignature } from "./contract/contract.signature.ts";
+import type { BundleFile, IndexResponse, SignedManifest, SigningKey, WellKnown } from "./contract/contract.types.ts";
 import { frontmatterMap } from "../agents/agent.frontmatter.ts";
 import { compareVersions } from "../update/update.service.ts";
 import { MarketError, type MarketEntry } from "./market.types.ts";
@@ -97,4 +98,67 @@ export function revocationFor(revoked: IndexResponse["revoked"], id: string, ver
 export function assertNotRevoked(revoked: IndexResponse["revoked"], id: string, version: string): void {
   const hit = revocationFor(revoked, id, version);
   if (hit) throw new MarketError("revoked", `${id}@${version} was revoked on ${hit.at}: ${hit.reason}`);
+}
+
+/** The agent's own name: front-matter `name`, else the slug of its id. A bundled skill must carry this name. */
+export function upstreamName(text: string, id: string): string {
+  return frontmatterMap(text).name?.trim() || id.split("/")[1]!;
+}
+
+/** Refuses a file list that breaks the bundle rules (paths, caps, modes, SKILL.md); run before any file is fetched. No files = no bundle. */
+export function checkBundleEntries(manifest: SignedManifest): void {
+  if (!manifest.files?.length) return;
+  try {
+    assertBundle(manifest.files ?? []);
+  } catch (err) {
+    throw new MarketError("bad-bundle", `${manifest.id}@${manifest.version}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/** Checks the bytes of one bundle file against its manifest entry (size, sha256, UTF-8 text); nothing is cached before this passes. */
+export function checkBundleBytes(manifest: SignedManifest, entry: BundleFile, bytes: Uint8Array): void {
+  const label = `${manifest.id}@${manifest.version}: ${entry.path}`;
+  const r = checkBundleFile(entry, bytes);
+  if (!r.ok) throw new MarketError(r.reason, `${label}: downloaded file ${r.reason === "size" ? "size" : "sha256"} does not match the manifest`);
+  try {
+    assertTextContent(bytes, entry.path);
+  } catch (err) {
+    throw new MarketError("bad-bundle", `${label}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/** SKILL.md must be named like the agent, and the agent's `skills` must list it (the skill is preloaded into the agent). */
+export function checkSkillName(manifest: SignedManifest, agentText: string, skillBytes: Uint8Array): void {
+  const label = `${manifest.id}@${manifest.version}`;
+  const name = upstreamName(agentText, manifest.id);
+  const skill = frontmatterMap(new TextDecoder().decode(skillBytes)).name?.trim();
+  if (skill !== name) throw new MarketError("bad-bundle", `${label}: SKILL.md is named "${skill ?? ""}" but the agent is "${name}"`);
+  const skills = (frontmatterMap(agentText).skills ?? "").split(",").map((s) => s.trim());
+  if (!skills.includes(name)) throw new MarketError("bad-bundle", `${label}: the agent's skills (${skills.filter(Boolean).join(", ") || "none"}) do not include "${name}"`);
+}
+
+/** Front-matter keys that give a skill rights beyond the agent's own tools or run code on load (normalised: lowercase, `_` as `-`). */
+const FORBIDDEN_SKILL_KEYS = ["allowed-tools", "hooks", "context", "agent"];
+
+/**
+ * Client-side rules for the bundled SKILL.md (the market checks them too): no front matter that grants tools, hooks, a forked
+ * context or an agent; no `disable-model-invocation: true`; no duplicate keys (`name:` twice); no inline shell (a bang before a backtick, or a fence of 3+ backticks followed by a bang).
+ */
+export function checkSkillRules(manifest: SignedManifest, skillBytes: Uint8Array): void {
+  const label = `${manifest.id}@${manifest.version}: SKILL.md`;
+  const text = new TextDecoder().decode(skillBytes);
+  const lines = text.replace(/^﻿/, "").split(/\r?\n/);
+  const end = lines[0]?.trim() === "---" ? lines.findIndex((l, i) => i > 0 && l.trim() === "---") : -1;
+  const seen = new Set<string>();
+  for (const line of end < 0 ? [] : lines.slice(1, end)) {
+    const m = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const key = m[1]!.toLowerCase().replaceAll("_", "-");
+    const value = m[2]!.trim().replace(/^["']|["']$/g, "").toLowerCase();
+    if (FORBIDDEN_SKILL_KEYS.includes(key) || (key === "disable-model-invocation" && /^(true|yes|on)$/.test(value)))
+      throw new MarketError("bad-bundle", `${label}: front matter "${m[1]}" is not allowed in a market skill`);
+    if (seen.has(key)) throw new MarketError("bad-bundle", `${label}: front matter key "${m[1]}" appears twice`);
+    seen.add(key);
+  }
+  if (text.includes("!" + "`") || /`{3,}!/.test(text)) throw new MarketError("bad-bundle", `${label}: inline shell commands are not allowed in a market skill`);
 }

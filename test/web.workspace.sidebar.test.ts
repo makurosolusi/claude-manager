@@ -186,7 +186,7 @@ describe("sidebar rendering and keys", () => {
     expect(html).toContain('role="tree" aria-label="Projects"');
     expect(html).toMatch(/role="treeitem" aria-level="1" aria-expanded="true" aria-label="Work, 2 projects, needs you"/);
     expect(html).toMatch(/aria-level="1" aria-expanded="false" aria-label="Ungrouped, 1 project"/); // folded
-    expect(html).toMatch(/aria-level="2" aria-label="api, working"[^>]*aria-current="page"/);
+    expect(html).toMatch(/aria-label="chat c1"[^>]*aria-current="page"/); // the open chat, not its project, is current
     expect(html).toContain('aria-label="web, needs you"');
     expect(html).toContain('aria-label="Group name"'); // inline rename
     expect(html).toContain('draggable="true"');

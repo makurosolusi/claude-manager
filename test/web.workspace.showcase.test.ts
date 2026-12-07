@@ -6,6 +6,7 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { TeamHero } from "../src/web/components/workspace.hero.tsx";
 import { TeamStarters } from "../src/web/components/workspace.starters.tsx";
+import { managerMarkOf } from "../src/web/lib/workspace.manager.mark.ts";
 import { TeamSwitcher } from "../src/web/components/workspace.team.switcher.tsx";
 import { authStatus, CONNECTION_TEXT, WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { PastRow } from "../src/web/components/workspace.recents.tsx";
@@ -216,11 +217,10 @@ describe("rail", () => {
     expect(html).toContain('role="tooltip"');
     expect(html).toContain("Change it in Settings › Claude Code.");
   });
-  test("a team chat row: decorative face, the words on the row, and the stamp instead of the hover time", () => {
-    const html = renderToStaticMarkup(createElement(PastRow, { title: "Fix login", stamp: "3:05 PM", team: true, lastTs: "2026-12-05T15:05:00Z", busy: false, disabled: false, onOpen: () => {}, onRename: () => {}, onDelete: () => {}, select: { mode: false, on: false, pick: () => {} } }));
+  test("a manager chat row: the manager face named Run by, and the stamp instead of the hover time", () => {
+    const html = renderToStaticMarkup(createElement(PastRow, { title: "Fix login", stamp: "3:05 PM", mark: managerMarkOf("manager"), lastTs: "2026-12-05T15:05:00Z", busy: false, disabled: false, onOpen: () => {}, onRename: () => {}, onArchive: () => {}, onDelete: () => {}, select: { mode: false, on: false, pick: () => {} } }));
     expect(html).toContain('data-avatar="manager"');
-    expect(html).not.toMatch(/data-avatar="manager"[^>]*role="img"/);
-    expect(html).toContain("Team chat: ");
+    expect(html).toContain('aria-label="Run by ');
     expect(html).toContain("3:05 PM");
     expect(html).not.toContain("<time");
   });

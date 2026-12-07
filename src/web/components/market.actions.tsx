@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ArrowUpCircle, Flame, UserPlus } from "lucide-react";
 import type { UpdateAction, UpdatePreview } from "../../market/market.update.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { codeBlocked } from "@/components/market.code.consent.tsx";
 import { FireBody, MarketUpdateBody } from "@/components/market.hire.dialog.tsx";
 import { HireDialog, type Hired, type HireTarget } from "@/components/market.hire.flow.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -25,9 +26,10 @@ export function useMarketChange({ installed, edited, etag, onNotice, onReload }:
   const [busy, setBusy] = useState(false);
   const [action, setAction] = useState<UpdateAction | null>(null);
   const [accept, setAccept] = useState(false);
+  const [codeOk, setCodeOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const close = () => { setDialog(null); setAction(null); setAccept(false); setError(null); };
+  const close = () => { setDialog(null); setAction(null); setAccept(false); setCodeOk(false); setError(null); };
   const fail = (err: unknown) => { const f = toFailure(err); onNotice({ tone: "danger", text: f.text }); if (f.reload) onReload(); close(); };
 
   async function openUpdate() {
@@ -46,12 +48,13 @@ export function useMarketChange({ installed, edited, etag, onNotice, onReload }:
     if (dialog.kind === "update") {
       if (dialog.preview.edited && !action) return setError("Choose Keep mine or Take update.");
       if (dialog.preview.toolsAdded.length > 0 && !accept) return setError("Tick “I accept the new tools” to continue.");
+      if (dialog.preview.codeConsent && !codeOk) return setError("Tick “I've reviewed the code changes” to continue.");
     }
     setBusy(true);
     try {
       if (dialog.kind === "update") {
-        await sendJson("POST", `${MARKET_API}/update`, { name: installed.name, version: dialog.preview.to, ...(action ? { action } : {}), acceptNewTools: accept }, etag);
-        onNotice({ tone: "success", text: `Updated ${installed.name} to v${dialog.preview.to}.`, live: true });
+        const r = await sendJson<{ skill_backup?: string }>("POST", `${MARKET_API}/update`, { name: installed.name, version: dialog.preview.to, ...(action ? { action } : {}), acceptNewTools: accept, ...(dialog.preview.codeConsent ? { acceptCodeChange: codeOk } : {}) }, etag);
+        onNotice({ tone: "success", text: `Updated ${installed.name} to v${dialog.preview.to}.${r?.skill_backup ? ` Your edited skill folder was backed up to ${r.skill_backup}.` : ""}`, live: true });
       } else {
         await sendJson("POST", `${MARKET_API}/fire`, { name: installed.name, force: edited }, etag);
         onNotice({ tone: "success", text: `Fired ${installed.name}.`, live: true });
@@ -69,9 +72,10 @@ export function useMarketChange({ installed, edited, etag, onNotice, onReload }:
     <ConfirmDialog
       open={!!dialog} busy={busy} destructive={dialog?.kind === "fire"}
       title={dialog?.kind === "update" ? `Update ${installed.name}?` : `Fire ${installed.name}?`}
+      confirmDisabled={dialog?.kind === "update" && codeBlocked(!!dialog.preview.codeConsent, codeOk)}
       confirmLabel={dialog?.kind === "update" ? "Apply update" : edited ? "Fire and back up" : "Fire"}
       onCancel={close} onConfirm={() => void confirm()}
-      body={dialog?.kind === "update" ? <MarketUpdateBody preview={dialog.preview} action={action} onAction={setAction} accept={accept} onAccept={setAccept} error={error} />
+      body={dialog?.kind === "update" ? <MarketUpdateBody preview={dialog.preview} action={action} onAction={setAction} accept={accept} onAccept={setAccept} codeOk={codeOk} onCodeOk={setCodeOk} error={error} />
         : dialog ? <FireBody edited={edited} /> : null}
     />
   );

@@ -24,6 +24,12 @@ export interface SidebarDoc {
   member: Record<string, string>;
   pins: string[];
   pinnedChats: string[];
+  /** Worktree rows the owner hid from the sidebar ("Hide from sidebar"); the parent project's menu shows them again. */
+  hidden: string[];
+  /** Display name per project path ("Rename…"); the folder on disk keeps its name. A project without an entry shows its folder name. */
+  alias: Record<string, string>;
+  /** Projects the owner removed from the Workspace ("Remove from Workspace…"): hidden from every project list, files untouched. Opening the folder again clears it. */
+  removed: string[];
   seen: Record<string, string>;
 }
 

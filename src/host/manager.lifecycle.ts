@@ -25,7 +25,7 @@ export const SHUTTING_DOWN_MESSAGE = "host is shutting down";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
- * How many idle windows (`hostIdleSuspendMin`) a confirmed background worker may stay silent and still keep its manager
+ * How many idle windows (`hostIdleSuspendMin`) a running worker may stay silent and still keep its manager
  * awake. A silent worker is usually in one long Bash call (a build, a test suite) that can outlast one idle window; 3x
  * covers that with room, while a worker silent that long is most likely wedged and shouldn't pin a child forever.
  */

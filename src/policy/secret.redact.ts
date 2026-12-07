@@ -15,12 +15,20 @@ const JSON_KEY = String.raw`[^"'\s:]*(?:pass|secret|token|key|auth|cookie|sessio
 const P_FLAG_PROGRAMS = String.raw`(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump|psql|pg_dump|sshpass|(?:docker|podman|nerdctl|buildah)\s+login)`;
 const UNTIL_NEXT_COMMAND = "[^;&|]*?";
 
+const PEM_BLOCK = /-----BEGIN [A-Z0-9 ]+-----[\s\S]*?(?:-----END [A-Z0-9 ]+-----|$)/g;
+const URL_LOGIN = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/@:]*:\S*|[^\s/@:]+)@(?=[^\s@/]*(?:[/?#\s]|$))/gi;
+const TOKEN_SHAPE = /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})/g;
+const JWT_SHAPE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g;
+
+/** Shapes that are a secret wherever they appear (PEM, URL login, token prefixes, JWT): what a code scan may refuse without false alarms. Global regexes: copy before `.test`. */
+export const KNOWN_SECRET_SHAPES: readonly RegExp[] = [PEM_BLOCK, URL_LOGIN, TOKEN_SHAPE, JWT_SHAPE];
+
 const PATTERNS: [RegExp, string][] = [
   // Whole PEM blocks (a cut-off one up to the end).
-  [/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?(?:-----END [A-Z0-9 ]+-----|$)/g, REDACTED],
+  [PEM_BLOCK, REDACTED],
   // https://user:pass@host → https://***@host, up to the last `@` before the host (the password may hold `@` or `/`);
   // a user name alone counts too. scp-style `git@github.com:org/repo` has no scheme and is left alone.
-  [/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/@:]*:\S*|[^\s/@:]+)@(?=[^\s@/]*(?:[/?#\s]|$))/gi, `$1${REDACTED}@`],
+  [URL_LOGIN, `$1${REDACTED}@`],
   // Headers: Authorization, Proxy-Authorization, Cookie, Set-Cookie, X-*-Key, *-Token; the value runs to the closing quote.
   // Name parts are bounded ({0,64}) so a long run of name characters can't make the scan quadratic.
   [/(?<![A-Za-z0-9-])((?:Proxy-)?Authorization|Set-Cookie|Cookie|X-[A-Za-z0-9-]{0,64}?-?Key|[A-Za-z0-9-]{0,64}-Token)(\s*:\s*)[^"'\n]+/gi, `$1$2${REDACTED}`],
@@ -42,8 +50,8 @@ const PATTERNS: [RegExp, string][] = [
   [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/g, `$1 ${REDACTED}`],
   [/\b(Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/g, `$1 ${REDACTED}`],
   // Well-known token shapes: OpenAI/Anthropic sk-, GitHub, GitLab, Slack, AWS access key ids, Google API keys, JWTs.
-  [/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})/g, REDACTED],
-  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, REDACTED],
+  [TOKEN_SHAPE, REDACTED],
+  [JWT_SHAPE, REDACTED],
 ];
 
 /** A run of 32+ token characters with a letter and a digit and no separator: a key or random id. Paths (`/`), kebab and dotted names are not. */

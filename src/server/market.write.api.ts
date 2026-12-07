@@ -58,7 +58,7 @@ export async function hire({ body, ifMatch, caller, deps }: WriteCtx): Promise<R
   const name = str(body.name, "name");
   const plan = await planHire(market, need(body.id, "id"), { version: str(body.version, "version"), as: name }, deps);
   if (dry) return Response.json({ preview: plan.preview });
-  const { build, done } = marketHireBuild(plan, name, body.divisions);
+  const { build, done } = marketHireBuild(plan, name, body.divisions, flag(body.acceptCode, "acceptCode"), caller);
   const { applied, etag } = await applyConfig(build, { expectedEtag: ifMatch!, caller });
   return Response.json({ name: done.name, applied, etag, dropped: done.mapped!.dropped, dropped_tools: done.mapped!.droppedTools }, { status: CREATED });
 }
@@ -70,9 +70,9 @@ export async function update({ body, ifMatch, caller, deps }: WriteCtx): Promise
   if (action !== undefined && !UPDATE_ACTIONS.includes(action)) throw new CliError(`action must be one of ${UPDATE_ACTIONS.join(", ")}`);
   const plan = await planUpdate(need(body.name, "name"), str(body.version, "version"), deps);
   if (dry) return Response.json({ preview: plan.preview });
-  const { build, done } = marketUpdateBuild(plan, action, flag(body.acceptNewTools, "acceptNewTools"));
+  const { build, done } = marketUpdateBuild(plan, action, flag(body.acceptNewTools, "acceptNewTools"), flag(body.acceptCodeChange, "acceptCodeChange"), caller);
   const { applied, etag } = await applyConfig(build, { expectedEtag: ifMatch!, caller });
-  return Response.json({ name: plan.install.name, version: plan.preview.to, applied, etag, backed_up: done.backup !== undefined });
+  return Response.json({ name: plan.install.name, version: plan.preview.to, applied, etag, backed_up: done.backup !== undefined, skill_backed_up: done.bundleBackup !== undefined, skill_backup: done.bundleBackup });
 }
 
 export async function fire({ body, ifMatch, caller }: WriteCtx): Promise<Response> {
@@ -80,7 +80,7 @@ export async function fire({ body, ifMatch, caller }: WriteCtx): Promise<Respons
   const name = need(body.name, "name");
   const { build, done } = marketFireBuild(name, flag(body.force, "force"));
   const { applied, etag } = await applyConfig(build, { expectedEtag: ifMatch, caller });
-  return Response.json({ name, applied, etag, backed_up: done.backup !== undefined });
+  return Response.json({ name, applied, etag, backed_up: done.backup !== undefined, skill_backed_up: done.bundleBackup !== undefined });
 }
 
 /** On-demand refresh of one market (`market`) or all: the same pass the host runs every 6 hours. */

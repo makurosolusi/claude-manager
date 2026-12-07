@@ -22,6 +22,7 @@ const plan: PackHirePlanView = {
   market: { name: "Acme Market", url: "https://m.example" },
   pack: { id: "acme/security-team", version: "1.2.0", name: "Security Team", purpose: "p", rules: "Never touch prod.\nAsk first." },
   divisionId: "security-team",
+  warnings: [],
   members: [
     { id: "acme/auditor", pinned: "1.2.0", version: "1.2.0", action: "hire", name: "auditor-2", note: null, tier: "work", description: "Audits", tools: [{ name: "Bash", risk: "high" }], dropped: ["hooks"], droppedTools: ["Weird"] },
     { id: "acme/scanner", pinned: "1.0.0", version: "0.9.0", action: "reuse", name: "scanner", note: "reuse v0.9.0 (pack pins v1.0.0)", tier: "work", description: "", tools: null, dropped: [], droppedTools: [] },
@@ -129,8 +130,9 @@ describe("Hire flow requests", () => {
 describe("Division from a pack", () => {
   const header = (d: DivisionView) => renderToStaticMarkup(<DivisionHeader division={d} running={0} tab="overview" tabHref={() => "#"} write busy={false} onDuplicate={noop} onDelete={noop} />);
   test("the header chip names the pack and its version and links to the market detail", () => {
-    const html = header(division({ pack: { ref: "m.example/acme/security-team", version: "1.2.0" } }));
+    const html = header(division({ pack: { ref: "m.example/acme/security-team", version: "1.2.0", warnings: ["architect: not found in this claude-manager; update to ≥3.14.0"] } }));
     expect(html).toContain("From pack acme/security-team v1.2.0");
+    expect(html).toContain("architect: not found in this claude-manager; update to ≥3.14.0");
     expect(html).toContain("pack=acme%2Fsecurity-team");
     expect(header(division())).not.toContain("From pack");
   });

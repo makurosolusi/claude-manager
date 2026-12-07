@@ -16,7 +16,7 @@ export interface RowStatus {
   reason?: string;
 }
 
-type Source = Pick<ManagerRecord, "status" | "exit" | "lastEventAt" | "createdAt"> & { resumeAt?: string; cwdMissing?: true };
+type Source = Pick<ManagerRecord, "status" | "exit" | "lastEventAt" | "createdAt"> & { resumeAt?: string; cwdMissing?: true; /** Another process (a terminal) holds its session. */ outside?: unknown };
 
 const MS_PER_MIN = 60_000;
 const minutesSince = (iso: string | null | undefined, now: number): number | null => {
@@ -26,7 +26,7 @@ const minutesSince = (iso: string | null | undefined, now: number): number | nul
 
 const CRASHES: readonly ExitReason[] = ["crash", "crash-loop", "crash-unsafe", "startup-failed", "missing-transcript"];
 const ENDED: Partial<Record<ExitReason, string>> = {
-  owner: "Stopped by you", reaped: "Stopped after being idle", "bg-session": "Moved to a background session", "host-restart": "Host restarted",
+  owner: "Stopped by you", reaped: "Stopped after being idle", "bg-session": "Moved to a background session", "host-restart": "Stopped by an engine restart · send a message to continue",
   budget: "Daily budget reached",
 };
 
@@ -45,7 +45,7 @@ function suspended(m: Source, now: number): RowStatus {
     const n = minutesSince(m.lastEventAt, m.exit ? Date.parse(m.exit.at) : now);
     return row("sleeping", "Sleeping", "neutral", `Stopped after ${n === null ? "being" : `${n} min`} idle. A message wakes it.`);
   }
-  return row("stopped", "Stopped", "neutral", why === "host-restart" ? "Host restarted" : why === "owner" ? "Stopped by you" : undefined);
+  return row("stopped", "Stopped", "neutral", why === "host-restart" ? "Stopped by an engine restart · send a message to continue" : why === "owner" ? "Stopped by you" : undefined);
 }
 
 function exited(m: Source, now: number): RowStatus {
@@ -63,6 +63,7 @@ export const runningOf = (list: readonly { status: string }[] | null | undefined
 /** Label, tone and reason of one manager row; a missing folder wins over every other state. `workers` = how many run for it. */
 export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
   if (m.cwdMissing) return row("folder-missing", "Folder missing", "danger", "Its folder no longer exists. Forget it.");
+  if (m.outside) return row("working", "Running in a terminal", "info", "Reply in that terminal");
   switch (m.status) {
     case "starting": return row("starting", "Starting", "info");
     case "working": return row("working", "Working", "info");

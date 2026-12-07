@@ -9,6 +9,25 @@ export const API_VERSION = 1;
 export const MARKET_JSON_SCHEMA = 1;
 /** Largest agent.md the market accepts and clients download. */
 export const MAX_AGENT_FILE_BYTES = 256 * 1024;
+/** Agent Skill bundle caps and allowed shapes (see docs/contract.md "Package format"). */
+export const MAX_BUNDLE_FILES = 32;
+export const MAX_BUNDLE_BYTES = 1024 * 1024;
+export const BUNDLE_EXTENSIONS = [
+  ".md", ".txt", ".json", ".yaml", ".yml", ".mjs", ".js", ".cjs", ".ts", ".py", ".sh", ".ps1", ".css", ".html", ".svg",
+] as const;
+/** Top-level folders of a bundle; the files are `SKILL.md` and `LICENSE*`. */
+export const BUNDLE_DIRS = ["scripts", "references", "assets"] as const;
+export const BUNDLE_MODES = ["0644", "0755"] as const;
+
+/** One file of a bundle. `path` is relative to the skill folder; content is UTF-8 text. */
+export interface BundleFile {
+  path: string;
+  size: number;
+  /** Hex sha256 of the file bytes. */
+  sha256: string;
+  mode: (typeof BUNDLE_MODES)[number];
+}
+
 /** `GET /v1/agents` page size: default and cap. */
 export const LIST_LIMIT_DEFAULT = 24;
 export const LIST_LIMIT_MAX = 50;
@@ -79,6 +98,8 @@ export interface VersionManifest {
   tools: string[];
   createdAt: string;
   keyId: string;
+  /** Agent Skill files. Signed only when non-empty, so manifests without one keep their old signature. */
+  files?: BundleFile[];
 }
 
 /** `GET /v1/agents/{author}/{slug}/versions/{v}`. */
@@ -123,6 +144,10 @@ export interface AgentSummary {
   latestVersion: string;
   /** Tools of the latest version. */
   tools: string[];
+  /** True when the latest version carries script files that run on the user's machine. */
+  hasCode?: boolean;
+  /** Files of the latest version. */
+  files?: BundleFile[];
   downloads: number;
   rating: { average: number | null; count: number };
   createdAt: string;
@@ -141,6 +166,7 @@ export interface VersionEntry {
   size: number;
   tools: string[];
   changelog: string;
+  files?: BundleFile[];
   createdAt: string;
   yanked: { at: string; reason: string } | null;
 }

@@ -33,7 +33,7 @@ describe("status vocabulary", () => {
   });
   test("owner and host restart are Stopped with their reason", () => {
     expect(managerStatus(src("suspended", { exit: exit("owner") }), NOW)).toMatchObject({ label: "Stopped", tone: "neutral", reason: "Stopped by you" });
-    expect(managerStatus(src("suspended", { exit: exit("host-restart") }), NOW)).toMatchObject({ label: "Stopped", reason: "Host restarted" });
+    expect(managerStatus(src("suspended", { exit: exit("host-restart") }), NOW)).toMatchObject({ label: "Stopped", reason: "Stopped by an engine restart · send a message to continue" });
   });
   test("budget is Paused", () => {
     expect(managerStatus(src("suspended", { exit: exit("budget") }), NOW)).toMatchObject({ label: "Paused", tone: "warning", reason: "Daily budget reached" });

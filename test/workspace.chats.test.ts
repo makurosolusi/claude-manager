@@ -1,0 +1,180 @@
+import type { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { markActor } from "../src/server/access.guard.ts";
+import { sync } from "../src/ingest/ingest.service.ts";
+import { loadSidebar, saveSidebar } from "../src/server/workspace.sidebar.store.ts";
+import { makeChatsModule, runningReasons } from "../src/server/workspace.chats.api.ts";
+import { trashRoot } from "../src/server/workspace.chats.trash.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { get, makeProject, PORT, RO, RW, TOKEN, BASE } from "./claude.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+let db: Database | undefined;
+afterEach(() => { db?.close(); db = undefined; });
+
+const DAY = 86_400_000;
+let seq = 0;
+const line = (sid: string, cwd: string, at: number) => JSON.stringify({
+  sessionId: sid, type: "assistant", timestamp: new Date(at).toISOString(), uuid: `u-${seq}`, cwd, requestId: `req-${seq}`,
+  message: { id: `m-${seq++}`, model: "claude-sonnet-5-5", usage: { input_tokens: 1, output_tokens: 1 }, content: [], stop_reason: "end_turn" },
+});
+const logPath = (sid: string) => join(ctx.claude, "projects", "-proj", `${sid}.jsonl`);
+
+/** A project with one transcript per `[id, daysAgo]`, synced into the database. */
+async function setup(chats: [string, number][]) {
+  const p = makeProject(ctx.home);
+  db = p.db;
+  for (const [sid, ago] of chats) {
+    mkdirSync(dirname(logPath(sid)), { recursive: true });
+    writeFileSync(logPath(sid), `${line(sid, p.cwd, Date.now() - ago * DAY)}\n`);
+    mkdirSync(join(ctx.claude, "projects", "-proj", sid, "subagents"), { recursive: true });
+    writeFileSync(join(ctx.claude, "projects", "-proj", sid, "subagents", "agent-a1.jsonl"), `${line(sid, p.cwd, Date.now() - ago * DAY)}\n`);
+  }
+  await sync(db);
+  return p;
+}
+const ids = (d: Database) => d.query<{ id: string }, []>("SELECT id FROM sessions WHERE id NOT LIKE 's-%' ORDER BY id").all().map((r) => r.id);
+const manager = (id: string, status: ManagerRecord["status"], extra: Partial<ManagerRecord> = {}) => ({ id, status, ...extra }) as ManagerRecord;
+
+const mod = (managers: ManagerRecord[] = []) => makeChatsModule(async () => ({ managers }));
+const post = async (m: ReturnType<typeof mod>, path: string, body: unknown, o: { agent?: boolean; session?: typeof RW } = {}) => {
+  const req = new Request(`${BASE}${path}`, { method: "POST", body: JSON.stringify(body), headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" } });
+  if (o.agent) markActor(req, "manager:abc");
+  const res = await m.write(req, db!, path, o.session ?? RW, PORT);
+  return { status: res.status, body: (await res.json()) as any };
+};
+const T = "/api/workspace/chats/trash";
+
+describe("delete to the trash and undo", () => {
+  test("a deleted chat leaves the database and moves to the trash; Undo puts the transcript back and sync reads it again", async () => {
+    await setup([["aaaa", 1], ["bbbb", 1]]);
+    expect(ids(db!)).toEqual(["aaaa", "bbbb"]);
+    const del = await post(mod(), T, { ids: ["aaaa"] });
+    expect(del.status).toBe(200);
+    expect(del.body.trashed).toEqual(["aaaa"]);
+    expect(existsSync(logPath("aaaa"))).toBe(false);
+    expect(existsSync(join(trashRoot(), del.body.batch, "files", "-proj", "aaaa.jsonl"))).toBe(true);
+    expect(existsSync(join(trashRoot(), del.body.batch, "files", "-proj", "aaaa", "subagents", "agent-a1.jsonl"))).toBe(true); // subagents travel with it
+    expect(existsSync(logPath("bbbb"))).toBe(true);
+    await sync(db!);
+    expect(ids(db!)).toEqual(["bbbb"]); // not read back
+
+    const undo = await post(mod(), "/api/workspace/chats/untrash", { batch: del.body.batch });
+    expect(undo.body.sessions).toEqual(["aaaa"]);
+    expect(existsSync(logPath("aaaa"))).toBe(true);
+    expect(readdirSync(trashRoot())).toEqual([]);
+    expect(ids(db!)).toEqual(["aaaa", "bbbb"]); // Undo reads them at once, no wait for the sync tick
+    expect((await post(mod(), "/api/workspace/chats/untrash", { batch: del.body.batch })).status).toBe(404); // a batch restores once
+  });
+
+  test("a restore is refused, with nothing changed, when a transcript is already back in place", async () => {
+    await setup([["aaaa", 1]]);
+    const del = await post(mod(), T, { ids: ["aaaa"] });
+    writeFileSync(logPath("aaaa"), "{}\n");
+    const undo = await post(mod(), "/api/workspace/chats/untrash", { batch: del.body.batch });
+    expect(undo.status).toBe(409);
+    expect(existsSync(join(trashRoot(), del.body.batch, "files", "-proj", "aaaa.jsonl"))).toBe(true);
+  });
+
+  test("a restore that failed midway can be retried: a file already back with no trash copy counts as done, a failed database step is redone", async () => {
+    await setup([["aaaa", 1], ["bbbb", 1]]);
+    const del = await post(mod(), T, { ids: ["aaaa", "bbbb"] });
+    const files = join(trashRoot(), del.body.batch, "files", "-proj");
+    renameSync(join(files, "aaaa.jsonl"), logPath("aaaa")); // the first try moved this one, then died
+    renameSync(join(files, "aaaa"), join(ctx.claude, "projects", "-proj", "aaaa"));
+    const retry = await post(mod(), "/api/workspace/chats/untrash", { batch: del.body.batch });
+    expect(retry.status).toBe(200);
+    expect(existsSync(logPath("bbbb"))).toBe(true);
+    expect(ids(db!)).toEqual(["aaaa", "bbbb"]);
+    // database step failed after the moves: files in place, trash copies gone, tombstones still there
+    const del2 = await post(mod(), T, { ids: ["aaaa"] });
+    renameSync(join(trashRoot(), del2.body.batch, "files", "-proj", "aaaa.jsonl"), logPath("aaaa"));
+    renameSync(join(trashRoot(), del2.body.batch, "files", "-proj", "aaaa"), join(ctx.claude, "projects", "-proj", "aaaa"));
+    expect((await post(mod(), "/api/workspace/chats/untrash", { batch: del2.body.batch })).status).toBe(200);
+    expect(db!.query("SELECT id FROM forgotten_sessions").all()).toEqual([]);
+    expect(ids(db!)).toEqual(["aaaa", "bbbb"]);
+  });
+
+  test("a chat active in the last two minutes is refused (it may be open in a terminal)", async () => {
+    const p = await setup([["aaaa", 1]]);
+    db!.run("UPDATE sessions SET last_ts = ? WHERE id = 'aaaa'", [new Date().toISOString()]);
+    const del = await post(mod(), T, { ids: ["aaaa"] });
+    expect(del.status).toBe(409);
+    expect(del.body.error).toContain("terminal");
+    expect(existsSync(logPath("aaaa"))).toBe(true);
+    expect(p.cwd).toBeTruthy();
+  });
+
+  test("dryRun runs the same checks but deletes nothing: 409 when refused, 200 and no move when it would pass", async () => {
+    await setup([["aaaa", 1]]);
+    db!.run("UPDATE sessions SET last_ts = ? WHERE id = 'aaaa'", [new Date().toISOString()]);
+    expect((await post(mod(), T, { ids: ["aaaa"], dryRun: true })).status).toBe(409);
+    db!.run("UPDATE sessions SET last_ts = ? WHERE id = 'aaaa'", [new Date(Date.now() - DAY).toISOString()]);
+    expect((await post(mod(), T, { ids: ["aaaa"], dryRun: true })).body).toMatchObject({ dryRun: true });
+    expect(ids(db!)).toEqual(["aaaa"]);
+    expect(existsSync(logPath("aaaa"))).toBe(true);
+  });
+
+  test("a chat with no transcript to keep is skipped, not forgotten", async () => {
+    const p = await setup([["aaaa", 1]]);
+    db!.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('ghost', ?, ?)", [p.cwd, new Date(Date.now() - 86_400_000).toISOString()]);
+    const del = await post(mod(), T, { ids: ["ghost", "../x"] });
+    expect(del.body.trashed).toEqual([]);
+    expect(del.body.skipped.map((s: any) => s.id)).toEqual(["ghost", "../x"]);
+    expect(db!.query("SELECT id FROM sessions WHERE id = 'ghost'").all()).toHaveLength(1);
+  });
+
+  test("a chat with a running turn is refused with the reason and nothing moves; an idle manager does not block", async () => {
+    await setup([["aaaa", 1], ["bbbb", 1]]);
+    const busy = await post(mod([manager("aaaa", "working")]), T, { ids: ["aaaa", "bbbb"] });
+    expect(busy.status).toBe(409);
+    expect(busy.body.ids).toEqual(["aaaa"]);
+    expect(busy.body.error).toContain("it is working");
+    expect(existsSync(logPath("bbbb"))).toBe(true);
+    const waiting = await post(mod([manager("x", "needs_you", { sessionId: "bbbb" })]), T, { ids: ["bbbb"] });
+    expect(waiting.status).toBe(409); // a /clear-replaced session is found by its live id too
+    expect(waiting.body.error).toContain("waiting for you");
+    expect((await post(mod([manager("aaaa", "suspended")]), T, { ids: ["aaaa"] })).status).toBe(200);
+    expect(runningReasons([manager("c", "exited")], ["c"]).size).toBe(0);
+  });
+
+  test("only the owner deletes: an agent and a read-only page are refused", async () => {
+    await setup([["aaaa", 1]]);
+    const agent = await post(mod(), T, { ids: ["aaaa"] }, { agent: true });
+    expect(agent.status).toBe(403);
+    expect(agent.body.error).toContain("Only the owner");
+    expect((await post(mod(), T, { ids: ["aaaa"] }, { session: RO })).status).toBe(403);
+    expect(existsSync(logPath("aaaa"))).toBe(true);
+  });
+});
+
+describe("clean up", () => {
+  const cleanup = async (root: string, managers: ManagerRecord[] = []) =>
+    (await (await get(mod(managers), db!, `/api/workspace/chats/cleanup?root=${encodeURIComponent(root)}`)).json()) as any;
+
+  test("counts chats idle for 7 and 30 days, spares live and pinned ones, and archive-stale archives exactly those", async () => {
+    const p = await setup([["new1", 1], ["old10", 10], ["old40", 40], ["live40", 40], ["pin40", 40]]);
+    saveSidebar({ ...loadSidebar().doc, pinnedChats: ["pin40"] }, "none");
+    const live = [manager("live40", "suspended")];
+    expect(await cleanup(p.cwd, live)).toEqual({ stale: { 7: 2, 30: 1 }, archived: 0 }); // new1 too fresh; live40, pin40 spared; s-proj has no cwd age issue
+    const done = await post(mod(live), "/api/workspace/chats/archive-stale", { root: p.cwd, days: 30 });
+    expect(done.body.ids).toEqual(["old40"]);
+    expect(await cleanup(p.cwd, live)).toEqual({ stale: { 7: 1, 30: 0 }, archived: 1 });
+    expect((await post(mod(), "/api/workspace/chats/archive-stale", { root: p.cwd, days: 0 })).status).toBe(400);
+  });
+
+  test("empty archive moves every archived chat to one trash batch, and Undo restores them together", async () => {
+    const p = await setup([["a1", 3], ["a2", 3], ["keep", 3]]);
+    await post(mod(), "/api/workspace/chats/archive-stale", { root: p.cwd, days: 1 });
+    db!.run("UPDATE sessions SET archived_at = NULL WHERE id = 'keep'");
+    const empty = await post(mod(), T, { root: p.cwd, archived: true });
+    expect([...empty.body.trashed].sort()).toEqual(["a1", "a2"]);
+    expect(existsSync(logPath("keep"))).toBe(true);
+    await post(mod(), "/api/workspace/chats/untrash", { batch: empty.body.batch });
+    await sync(db!);
+    expect(ids(db!)).toEqual(["a1", "a2", "keep"]);
+  });
+});

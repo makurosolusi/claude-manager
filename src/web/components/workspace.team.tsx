@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { divisionHref } from "@/components/division.card.tsx";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
@@ -14,6 +16,7 @@ import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import type { Speaker } from "@/lib/workspace.persona.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
+import { cardOf } from "@/lib/workspace.workers.ts";
 import { contextLeft, taskText, workingFirst, workingNow, type Bot, type BotState } from "@/lib/workspace.team.ts";
 
 /** Tone and plain word of each bot state; colour is never the only cue. */
@@ -37,22 +40,42 @@ export function Elapsed({ since }: { since: string }) {
   return <span className="tabular-nums">{fmtSpan(now - Date.parse(since))}</span>;
 }
 
-function BotRow({ bot: b, hidePaths }: { bot: Bot; hidePaths?: boolean }) {
+/** Where a team row's actions go: a worker's live panel, and its card in the chat (by Agent call id). */
+interface RowActions { onOpenWorker?: (taskId: string) => void; onJump?: (toolUseId: string) => void; workers?: readonly WorkerView[] | null }
+
+const MENU_ITEM = `flex min-h-8 items-center rounded-md px-2 text-xs hover:bg-accent max-sm:min-h-11 ${FOCUS}`;
+
+function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act: RowActions }) {
+  const [menu, setMenu] = useState(false);
   const s = STATE_TONE[b.state];
   const task = b.worker?.description && taskText(b.worker.description, hidePaths);
+  const w = b.worker;
+  // A nested worker has no card of its own: its top-level ancestor's card stands in.
+  const card = w?.toolUseId ? cardOf(w.toolUseId, act.workers ?? null) : undefined;
+  const open = b.state === "working" && w && act.onOpenWorker ? () => act.onOpenWorker!(w.taskId) : () => setMenu((x) => !x);
   return (
-    <li className="flex min-w-0 items-start gap-3 px-3 py-2.5">
-      <Face role={b.name} size={32} working={b.state === "working"} />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-medium">{b.name}</span>
-          <ToneBadge tone={s.tone} className="ml-auto shrink-0">{s.label}</ToneBadge>
-        </span>
-        {b.job && <span className="line-clamp-1 text-xs text-muted-foreground">{b.job}</span>}
-        {b.state === "working" && task && <span className="text-xs break-words">{task} · <Elapsed since={b.worker!.startedAt} /></span>}
-        {b.state !== "working" && b.state !== "idle" && task && <span className="line-clamp-1 text-xs text-muted-foreground">Last: {task}</span>}
-        <span className="text-xs text-muted-foreground tabular-nums">{fmtModel(b.model)} · {b.spendUsd === undefined ? "no spend yet" : fmtUsd(b.spendUsd)}</span>
-      </div>
+    <li className="flex min-w-0 flex-col">
+      <button type="button" onClick={open} aria-expanded={b.state === "working" ? undefined : menu} aria-label={b.state === "working" ? `${b.name}, working. Open its live view` : `${b.name}, ${s.label}. Actions`}
+        className={`flex min-w-0 items-start gap-3 px-3 py-2.5 text-left hover:bg-accent/60 ${FOCUS}`}>
+        <Face role={b.name} size={32} working={b.state === "working"} />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-sm font-medium">{b.name}</span>
+            <ToneBadge tone={s.tone} className="ml-auto shrink-0">{s.label}</ToneBadge>
+          </span>
+          {b.job && <span className="line-clamp-1 text-xs text-muted-foreground">{b.job}</span>}
+          {b.state === "working" && task && <span className="text-xs break-words">{task} · <Elapsed since={b.worker!.startedAt} /></span>}
+          {b.state !== "working" && b.state !== "idle" && task && <span className="line-clamp-1 text-xs text-muted-foreground">Last: {task}</span>}
+          <span className="text-xs text-muted-foreground tabular-nums">{fmtModel(b.model)} · {b.spendUsd === undefined ? "no spend yet" : fmtUsd(b.spendUsd)}</span>
+        </div>
+      </button>
+      {menu && (
+        <div className="flex flex-col gap-0.5 px-3 pb-2 pl-14">
+          <a href={`#/agents/${encodeURIComponent(b.name)}`} className={MENU_ITEM}>Open bot page</a>
+          {card && act.onJump && <button type="button" onClick={() => act.onJump!(card)} className={MENU_ITEM}>Recent work in this chat</button>}
+          {w && act.onOpenWorker && <button type="button" onClick={() => act.onOpenWorker!(w.taskId)} className={MENU_ITEM}>Open its last run</button>}
+        </div>
+      )}
     </li>
   );
 }
@@ -66,11 +89,14 @@ interface TeamProps {
   onWorkers?: (list: WorkerView[]) => void;
   /** Privacy mode (undefined until known): task lines show paths by their last part only. */
   hidePaths?: boolean;
+  onOpenWorker?: (taskId: string) => void;
+  onJump?: (toolUseId: string) => void;
 }
 
 /** The team as one header control: the manager's face with its bots' faces, "Default · Max + 10 bots", a pulse while bots work;
  *  a click opens the Team view. */
-export function TeamBadge({ team, speaker, bots, managerId, workers, readOnly, onWorkers, hidePaths }: TeamProps & { speaker: Speaker }) {
+export function TeamBadge({ speaker, ...props }: TeamProps & { speaker: Speaker }) {
+  const { team, bots, workers } = props;
   const busy = workingNow(workers).length;
   return (
     <Popover align="end" label={`${team.name} team`} trigger={(p) => (
@@ -85,13 +111,13 @@ export function TeamBadge({ team, speaker, bots, managerId, workers, readOnly, o
         <ChevronDown aria-hidden className="size-3 flex-none opacity-60 max-sm:hidden" />
       </button>
     )}>
-      <TeamView team={team} bots={bots} managerId={managerId} workers={workers} readOnly={readOnly} onWorkers={onWorkers} hidePaths={hidePaths} />
+      <TeamView {...props} />
     </Popover>
   );
 }
 
 /** Who is on the team and what each bot is doing; Stop, Pause and Resume come from the Managers page's own worker list. */
-export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths }: TeamProps) {
+export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump }: TeamProps) {
   const Icon = iconOf(team);
   const busy = bots.filter((b) => b.state === "working").length;
   return (
@@ -99,13 +125,13 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
       <header className="flex items-start gap-3 border-b p-3">
         <span aria-hidden className={cn("flex size-10 flex-none items-center justify-center rounded-xl", colorOf(team))}><Icon className="size-5" /></span>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="text-sm font-semibold">{team.name}</h2>
+          <h2 className="text-sm font-semibold"><a href={divisionHref(team.id)} className={`rounded-sm underline-offset-2 hover:underline ${FOCUS}`}>{team.name}</a></h2>
           {team.purpose && <p className="line-clamp-2 text-xs text-muted-foreground">{team.purpose}</p>}
           <p className="text-xs text-muted-foreground">{plural(bots.length, "bot")} · {busy ? `${busy} working now` : "all quiet"}</p>
         </div>
       </header>
       {bots.length === 0 ? <p className="p-3 text-sm text-muted-foreground">This team has no bots yet. Add some on the Divisions page.</p>
-        : <ul aria-label="Bots" className="flex flex-col divide-y">{workingFirst(bots).map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} />)}</ul>}
+        : <ul aria-label="Bots" className="flex flex-col divide-y">{workingFirst(bots).map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} act={{ onOpenWorker, onJump, workers }} />)}</ul>}
       {workers && workers.length > 0 && (
         <details className="border-t">
           <summary className={`flex min-h-10 cursor-pointer items-center px-3 text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>Workers in this chat ({workers.length})</summary>

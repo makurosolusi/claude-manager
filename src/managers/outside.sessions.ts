@@ -45,6 +45,8 @@ export interface OutsideSession {
   kind: "manager" | "session";
   /** Background workers still running (heartbeats: working, waiting-shell, stalled); 0 here, the service counts them. */
   workers: number;
+  /** Bot types of its running workers (heartbeats); filled by the service, absent here. */
+  bots?: string[];
   /** Spend today in USD (workers included); filled by the service from the sessions table, absent when unknown. */
   todayUsd?: number;
   /** The live process holding it, when the scan found one. */

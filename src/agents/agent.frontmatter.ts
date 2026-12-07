@@ -28,12 +28,38 @@ function unquote(v: string): string {
   return v.length >= 2 && v.startsWith("'") && v.endsWith("'") ? v.slice(1, -1) : v;
 }
 
-/** Every `key: value` line of a file's frontmatter, unquoted; empty when there is no closed frontmatter. */
+/** List fields that may be written as `a, b`, `[a, b]` or a block of `- a` lines; the value comes back as `a, b`. `tools` is not here: the hire refuses its YAML lists. */
+const LIST_KEYS = ["skills"];
+
+/** Every `key: value` line of a file's frontmatter, unquoted (a LIST_KEYS list as `a, b`); empty when there is no closed frontmatter. */
 export function frontmatterMap(text: string): Record<string, string> {
   const lines = text.replace(/^﻿/, "").split(/\r?\n/);
   const end = lines[0]?.trim() === "---" ? lines.findIndex((l, i) => i > 0 && l.trim() === "---") : -1;
-  const pairs = (end < 0 ? [] : lines.slice(1, end)).map((l) => /^([A-Za-z][\w-]*):\s*(.*)$/.exec(l));
-  return Object.fromEntries(pairs.filter((m) => m).map((m) => [m![1]!, unquote(m![2]!.trim())]));
+  const body = end < 0 ? [] : lines.slice(1, end);
+  const out: Record<string, string> = {};
+  body.forEach((l, i) => {
+    const m = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(l);
+    if (!m) return;
+    let value = unquote(m[2]!.trim());
+    if (LIST_KEYS.includes(m[1]!)) {
+      const flow = /^\[(.*)\]$/.exec(value);
+      const items = flow ? flow[1]!.split(",").map((x) => unquote(x.trim())) : value === "" ? blockItems(body.slice(i + 1)) : undefined;
+      if (items) value = items.filter(Boolean).join(", ");
+    }
+    out[m[1]!] = value;
+  });
+  return out;
+}
+
+/** The `- item` lines that directly follow a key with no value. */
+function blockItems(rest: string[]): string[] {
+  const items: string[] = [];
+  for (const l of rest) {
+    const m = /^\s*-\s+(.*)$/.exec(l);
+    if (!m) break;
+    items.push(unquote(m[1]!.trim()));
+  }
+  return items;
 }
 
 /**

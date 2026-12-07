@@ -42,7 +42,9 @@ export interface AgentDefaults { description: string; tools: string[] | null; di
 export interface AgentsResponse { items: AgentRow[]; truncated: boolean; etag: string; tiers: Record<Tier, string>; known_tools: string[]; warnings: string[]; installed: boolean }
 export interface AgentDetail extends AgentRow { prompt: string | null; prompt_source: "config" | "file" | "default" | null; file_path: string | null; warnings: string[]; etag: string; defaults: AgentDefaults | null }
 export type ModelChoice = { tier: Tier } | { pin: string } | { default: true }; // default: presets only
-export interface AgentInput { name: string; description: string; model: { tier: Tier } | { pin: string }; tools: string[] | null; prompt?: string; icon?: string }
+export interface AgentInput { name: string; description: string; model: { tier: Tier } | { pin: string }; tools: string[] | null; prompt?: string; icon?: string;
+  /** Skill folder names the agent preloads (custom agents only); null or [] = none. */
+  skills?: string[] | null }
 /** Field names a PATCH `reset` list (and `customized`) uses. */
 export type ResetField = "description" | "tools" | "disallowed_tools" | "color" | "prompt" | "effort" | "icon" | "model";
 export type AgentPatch = Partial<Omit<AgentInput, "name" | "model">> & {

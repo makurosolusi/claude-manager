@@ -1,10 +1,13 @@
-import type { DragEvent, KeyboardEvent, MouseEvent, ReactNode } from "react";
-import { CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, SquarePen } from "lucide-react";
+import type { DivisionView } from "../../server/divisions.types.ts";
+import { useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { ChevronRight, CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, Sparkles, SquarePen, SquareTerminal } from "lucide-react";
+import { ManagerMarkFace } from "@/components/workspace.manager.mark.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtUsd } from "@/lib/format.ts";
+import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
-import { CHAT_LINES, shortAgo, type ChatLine, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+import { CHAT_LINES, shortAgo, splitWorktrees, visibleChats, type ChatLine, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 
 // One project of the sidebar tree, Orca-style: a status glyph, the name in bold, the git chip, a plug when a manager is
 // connected and the relative time; its live chats as sub-rows ("+N" for the rest) and its worktrees below.
@@ -44,6 +47,13 @@ export const chatGlyph = (c: ChatLine, who?: readonly string[]) =>
   : c.unread ? <CircleCheck role="img" aria-label="Finished" className="size-3.5 flex-none text-green-600 dark:text-green-500" />
   : <span aria-hidden className="mx-1 size-1.5 flex-none rounded-full bg-muted-foreground/50" />;
 
+/** The leading mark of a chat sub-row: its manager's face in the division colour, a neutral spark for plain Claude, nothing for a plain terminal session (its terminal icon says it). */
+function ChatMark({ c, teams }: { c: ChatLine; teams?: readonly DivisionView[] }) {
+  const mark = managerMarkOf(c.agent, teams);
+  if (mark) return <ManagerMarkFace mark={mark} />;
+  return c.terminal ? null : <Sparkles role="img" aria-label="Claude chat" className="size-3 flex-none text-muted-foreground"><title>Claude chat</title></Sparkles>;
+}
+
 export interface RowHandlers {
   focusId: string | null;
   onFocusItem: (id: string) => void;
@@ -52,6 +62,8 @@ export interface RowHandlers {
   onChatMenu: (at: { x: number; y: number }, chat: ChatLine) => void;
   /** The bots working in a chat right now, by chat id (the spinner names them). */
   workingOf?: (chatId: string) => string[];
+  /** The divisions, to tell which manager runs a chat (its face and colour); empty until loaded. */
+  teams?: readonly DivisionView[];
   onNewChat: (root: string) => void;
   drag?: { draggable: boolean; onDragStart: (e: DragEvent, id: string) => void; onDragOver: (e: DragEvent, id: string) => void; onDrop: (e: DragEvent, id: string) => void; onDragEnd: () => void; edgeOf: (id: string) => "before" | "after" | null };
 }
@@ -88,38 +100,52 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const id = root.id;
   const isSel = selected === id;
   const extraChats = Math.max(0, node.chats.length - CHAT_LINES);
+  const [allChats, setAllChats] = useState(false); // "+N more" shows every chat inline, per project, in memory only
+  const [showOld, setShowOld] = useState(false); // old agent worktrees stay folded until asked
+  const { fresh, old } = splitWorktrees(node.worktrees, now);
+  const worktreeRow = (w: ProjectNode) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} chatId={chatId} now={now} h={h} worktree />;
   const d = h.drag;
   const dragProps = d && !worktree ? {
     draggable: d.draggable, onDragStart: (e: DragEvent) => d.onDragStart(e, id), onDragOver: (e: DragEvent) => d.onDragOver(e, id),
     onDrop: (e: DragEvent) => d.onDrop(e, id), onDragEnd: d.onDragEnd,
   } : {};
   const name = worktree && git?.branch ? git.branch : root.name;
+  // The open chat's sub-row carries the selection when it is shown; the project row then steps back to a lighter fill.
+  const chatShown = isSel && visibleChats(node.chats, allChats).some((c) => c.id === chatId);
   const hasKids = node.chats.length > 0 || node.worktrees.length > 0;
   const kids = hasKids ? (
       <ul role="group" className="flex flex-col pb-0.5">
-        {node.chats.slice(0, CHAT_LINES).map((c) => (
-            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={(at) => h.onChatMenu(at, c)} className="h-7 pl-6 max-sm:h-11">
-              {chatGlyph(c, h.workingOf?.(c.id))}
-              <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : "text-muted-foreground")}>{c.title}</span>
+        {visibleChats(node.chats, allChats).map((c) => (
+            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${managerMarkOf(c.agent, h.teams) ? `, ${managerMarkOf(c.agent, h.teams)!.label}` : ""}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} className={cn("h-7 pl-6 max-sm:h-11", c.id === chatId && "bg-accent/60")}>
+              {chatGlyph(c, c.terminal ? c.bots : h.workingOf?.(c.id))}
+              <ChatMark c={c} teams={h.teams} />
+              {c.terminal && <SquareTerminal role="img" aria-label="In terminal" className="size-3 flex-none text-muted-foreground"><title>Runs in a terminal</title></SquareTerminal>}
+              <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : c.id === chatId ? "font-medium text-foreground" : "text-muted-foreground")}>{c.title}</span>
               {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
               {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}
               <span className="flex-1" />
-              <span className="flex-none text-[11px] text-muted-foreground tabular-nums">{shortAgo(c.at, now)}</span>
+              <span className="flex-none text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden">{shortAgo(c.at, now)}</span>
+              {!c.terminal && <button type="button" tabIndex={-1} aria-label={`More for ${c.title}`} onClick={(e) => { e.stopPropagation(); h.onChatMenu(menuAt(e), c); }} className="hidden size-6 flex-none items-center justify-center rounded hover:bg-accent group-hover/row:inline-flex"><Ellipsis aria-hidden className="size-3.5" /></button>}
             </Item>
         ))}
         {extraChats > 0 && (
-          <Item id={`more:${id}`} level={level + 1} label={`${extraChats} more chats in ${root.name}`} h={h} onActivate={() => h.onOpen(id)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">+{extraChats} more</Item>
+          <Item id={`more:${id}`} level={level + 1} label={allChats ? `Show fewer chats in ${root.name}` : `${extraChats} more chats in ${root.name}`} expanded={allChats} h={h} onActivate={() => setAllChats((s) => !s)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">{allChats ? "Show less" : `+${extraChats} more`}</Item>
         )}
-        {node.worktrees.map((w) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} chatId={chatId} now={now} h={h} worktree />)}
+        {fresh.map(worktreeRow)}
+        {old.length > 0 && (
+          <Item id={`old:${id}`} level={level + 1} label={`${old.length} old worktrees in ${root.name}, ${showOld ? "shown" : "folded"}`} expanded={showOld} h={h} onActivate={() => setShowOld((s) => !s)}
+            className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11"><ChevronRight aria-hidden className={cn("size-3 flex-none motion-safe:transition-transform", showOld && "rotate-90")} />+{old.length} old worktrees</Item>
+        )}
+        {showOld && old.map(worktreeRow)}
       </ul>
   ) : undefined;
   return (
-    <Item itemClass={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel}
+    <Item itemClass={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel && !chatShown}
         expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(id)} onMenu={(at) => h.onMenu(at, node)} extra={dragProps} group={kids}
-        className={cn(worktree && "pl-6", isSel && "bg-accent/60 before:absolute before:inset-y-1.5 before:-left-px before:w-0.5 before:rounded-full before:bg-primary")}>
+        className={cn(worktree && "pl-6", isSel && (chatShown ? "bg-accent/25" : "bg-accent/60"))}>
         <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
         <StatusGlyph m={markers} live={node.live} repo={!!git} />
-        <span title={root.path_display} className={cn("min-w-0 truncate", worktree ? "font-medium" : "font-semibold")}>{name}</span>
+        <span title={root.path_display} className={cn("min-w-0 truncate", worktree && !isSel ? "font-medium" : "font-semibold text-foreground")}>{name}</span>
         {!worktree && git?.branch && (
           <span className="flex min-w-0 max-w-[40%] items-center gap-1 rounded border px-1 text-[11px] text-muted-foreground" title={`Branch ${git.branch}${git.dirty ? ", uncommitted changes" : ""}`}>
             <span className="truncate">{git.branch}</span>{git.dirty && <span role="img" aria-label="Uncommitted changes" className="size-1.5 flex-none rounded-full bg-amber-500" />}

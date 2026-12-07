@@ -64,6 +64,7 @@ describe("market token", () => {
 
   test("an agent session may not set the token or publish; a dry run is allowed", async () => {
     saveMarketToken(MARKET_URL, TOKEN, HANDLE);
+    await saveConfig({ ...(await loadConfig()), marketAgentPublish: false }); // the owner turned agent publishing off
     process.env.CLAUDECODE = "1";
     try {
       const { v, out } = verbs();

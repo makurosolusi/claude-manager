@@ -1,18 +1,31 @@
-import { type HirePreview, hireName, mapUpstream, originOf, previewHire, slugName, type HiredMapping } from "../agents/agents.hire.ts";
+import { type HirePreview, hireName, originOf, previewHire, slugName, type HiredMapping } from "../agents/agents.hire.ts";
 import { CliError } from "../cli.error.ts";
 import type { ConfigBuild } from "../config/config.apply.ts";
 import { type Config, loadConfig } from "../config/config.store.ts";
+import type { Caller } from "../control/control.caller.ts";
 import { assignToDivisions } from "../divisions/divisions.service.ts";
+import { ownerOnly } from "../policy/policy.owner.ts";
 import { addHiredRole } from "../roles/roles.service.ts";
 import { fetchVerifiedVersion, refreshCatalogue, type VerifiedVersion } from "./market.client.ts";
 import { assertAgentId, asCliError } from "./market.error.ts";
-import { marketRef } from "./market.installed.ts";
+import { mapMarketAgent, marketRef } from "./market.installed.ts";
 import type { MarketDeps, MarketEntry } from "./market.types.ts";
 
 /** What the owner confirms before hiring from a market: the shared hire preview plus the verified version's facts. */
 export interface MarketHirePreview extends HirePreview {
   market: { name: string; id: string; version: string; sha256: string; size: number; stale: boolean };
+  /** The bundled skill's files, shown before consent; absent when the version has none. Hiring it needs `acceptCode`. */
+  code?: CodePreview;
 }
+
+/** The files of a bundled skill as the owner reviews them (content is in the market's file viewer). */
+export interface CodePreview {
+  files: { path: string; size: number; mode: string }[];
+  totalBytes: number;
+}
+
+export const codePreview = (files: { path: string; size: number; mode: string }[]): CodePreview | undefined =>
+  files.length ? { files: files.map(({ path, size, mode }) => ({ path, size, mode })), totalBytes: files.reduce((n, f) => n + f.size, 0) } : undefined;
 
 export interface HirePlan {
   market: MarketEntry;
@@ -52,17 +65,24 @@ export async function planHire(market: MarketEntry, id: string, o: { version?: s
   const name = localName(config, ref, id, o.as);
   const base = previewHire(config, { source: "market", ref }, verified.text, name);
   const { sha256, size } = verified.manifest;
-  return { market, id, version, ref, verified, preview: { ...base, market: { name: market.name, id, version, sha256, size, stale: verified.stale } } };
+  const code = codePreview(verified.files);
+  return { market, id, version, ref, verified, preview: { ...base, market: { name: market.name, id, version, sha256, size, stale: verified.stale }, ...(code ? { code } : {}) } };
 }
 
-/** Config transform of a hire onto `divisions` (ids; none = no team); `done` is filled when it ran. The name is chosen again under the lock, against the config as it is then. */
-export function marketHireBuild(plan: HirePlan, asName?: string, divisions?: unknown): { build: ConfigBuild; done: { name: string; mapped?: HiredMapping } } {
+/**
+ * Config transform of a hire onto `divisions` (ids; none = no team); `done` is filled when it ran. The name is chosen again under the lock, against the config as it is then.
+ * A version with a bundled skill is refused without `acceptCode`, and an agent `caller` never accepts code (owner only); the skill folder is written by the install the apply runs.
+ */
+export function marketHireBuild(plan: HirePlan, asName?: string, divisions?: unknown, acceptCode = false, caller?: Caller): { build: ConfigBuild; done: { name: string; mapped?: HiredMapping } } {
   const done: { name: string; mapped?: HiredMapping } = { name: "" };
   const build: ConfigBuild = (config) => {
-    const { text, manifest } = plan.verified;
+    const { text, manifest, files } = plan.verified;
+    if (files.length) ownerOnly(caller, "accept code that runs on your machine");
+    if (files.length && !acceptCode) throw new CliError(`${plan.id} carries code that runs on your machine (${files.length} files); accept it to hire (--accept-code)`, 1, "conflict");
     done.name = localName(config, plan.ref, plan.id, asName);
-    done.mapped = mapUpstream(text);
-    const origin = { ...originOf({ source: "market", ref: plan.ref, version: plan.version }, text), upstreamSha256: manifest.sha256 };
+    done.mapped = mapMarketAgent(text, plan.id, done.name, files.length > 0);
+    const bundle = files.length ? { files: files.map(({ path, sha256, mode }) => ({ path, sha256, mode })) } : {};
+    const origin = { ...originOf({ source: "market", ref: plan.ref, version: plan.version }, text), upstreamSha256: manifest.sha256, ...bundle };
     return assignToDivisions(addHiredRole(config, done.name, done.mapped, origin), done.name, divisions);
   };
   return { build, done };

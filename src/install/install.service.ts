@@ -16,6 +16,8 @@ import type { Role } from "../roles/roles.presets.ts";
 import { builtinRole, divisionFiles } from "./install.divisions.ts";
 import { lifecycleHooks } from "./lifecycle.hooks.ts";
 import { planSlash } from "./install.slash.ts";
+import { ownValue } from "../roles/roles.registry.ts";
+import { planBundles } from "./install.bundles.ts";
 import { writeSettingsAtomic } from "./settings.atomic.ts";
 import { planExtraHooks } from "./settings.hooks.ts";
 import { getKey, revertKey, setKey } from "./settings.merge.ts";
@@ -83,7 +85,10 @@ export async function install(target: Target, config: Config, opts: InstallOptio
     }
   }
   if (skipped.length) record.skipped = skipped;
-  const installable = roles.filter((r) => !skipped.includes(r.name));
+  // A bundled agent's skill folder only exists at user scope: a project install leaves the agent out (and says so) rather than writing it without its skill.
+  const bundled = target.scope === "project" ? roles.map((r) => r.name).filter((n) => ownValue(config.customRoles, n)?.origin?.files?.length) : [];
+  if (bundled.length && !opts.dryRun) for (const n of bundled) process.stderr.write(`claude-manager: ${n} includes a skill; it's installed at user scope only\n`);
+  const installable = roles.filter((r) => !skipped.includes(r.name) && !bundled.includes(r.name));
 
   const team = defaultTeam(config, installable);
   const files = [...installable.map((role) => ({ name: role.name, content: renderRole(role, role.name === DEFAULT_MANAGER ? team : installable) })), ...divisionFiles(config, installable)];
@@ -217,6 +222,14 @@ export async function install(target: Target, config: Config, opts: InstallOptio
     ops.push(slash.op);
     record.slash = slash.record;
     steps.push({ run: slash.write, done: (r) => void (r.slash = slash.record) });
+    const bundles = await planBundles(target.settingsPath, config, roles.map((r) => r.name), prior?.bundles);
+    ops.push(...bundles.ops);
+    steps.push(...bundles.steps);
+    if (bundles.record) record.bundles = bundles.record;
+    if (!opts.dryRun) {
+      for (const w of bundles.warnings) process.stderr.write(`claude-manager: ${w}\n`);
+      for (const name of bundles.conflicts) process.stderr.write(`claude-manager: skill folder of "${name}" was edited by hand; the market's new files were not written (update the agent with --take to replace it)\n`);
+    }
   }
 
   if (opts.dryRun) return ops;

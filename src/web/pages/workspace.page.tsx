@@ -8,6 +8,7 @@ import { NewChat } from "@/components/workspace.new.tsx";
 import { NewProjectDialog, OpenFolderDialog, type FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import { WorkspaceRail } from "@/components/workspace.rail.tsx";
+import { TerminalChat } from "@/components/workspace.terminal.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
 import { ConnectingSkeleton, HostDownCard, ProblemCard, Strip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -22,6 +23,7 @@ import { mentionToken } from "@/lib/workspace.mention.ts";
 import { usePanelController } from "@/lib/workspace.panel.ts";
 import { classifyProblem, isAgentKey, readLastAgent, rememberAgent, type AgentKey } from "@/lib/workspace.model.ts";
 import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
+import { terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.model.ts";
 import { pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot } from "@/lib/workspace.restore.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 
@@ -102,6 +104,9 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   }, [root?.id]);
 
   const live = chat ? recents.live.find((m) => m.id === chat) : undefined;
+  // A chat whose session the owner resumed in a terminal shows that terminal's live view until the host runs it again.
+  const termId = terminalSessionOf(chat) ?? (live?.outside ? live.sessionId ?? live.id : null);
+  const term = termId ? live?.outside ?? recents.terminal?.find((o) => o.sessionId === termId) : undefined;
   const writable = !!live && !readOnly;
   // Header rename/delete: a failure shows above the chat, as the rail shows its own.
   const [headerFailure, setHeaderFailure] = useState<string | null>(null);
@@ -120,7 +125,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
   else if (!roots || restoring) body = <ConnectingSkeleton />;
-  else if (chat) body = <ActiveChat key={chat} id={chat} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
+  else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
+  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <h2 className="text-lg font-medium">No projects yet</h2>
@@ -141,12 +147,12 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     <WorkspaceFrame
       open={open}
       setOpen={setOpen}
-      title={live ? chatTitle(live, recents.titles) : chat ? "Chat" : "New chat"}
+      title={live ? chatTitle(live, recents.titles) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat"}
       project={root?.name}
       onRename={writable ? renameChat : undefined}
       onDelete={writable ? deleteChat : undefined}
       newChatHref={workspaceHref(root?.id)}
-      details={chat ? `#/managers/${encodeURIComponent(chat)}` : undefined}
+      details={chat && !termId ? `#/managers/${encodeURIComponent(chat)}` : undefined}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >

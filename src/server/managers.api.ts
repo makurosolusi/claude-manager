@@ -11,10 +11,10 @@ import { HostDownError } from "../host/host.client.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { requestInfo } from "./access.guard.ts";
-import { beginRestart, refuseRestart, restartStatus } from "./host.restart.api.ts";
+import { beginRestart, refuseBusy, refuseRestart, restartStatus } from "./host.restart.api.ts";
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
-import { dismissHostWarning, updateClaudeCode, hostErrorResponse, hostPingNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
+import { heldOutside, dismissHostWarning, updateClaudeCode, hostErrorResponse, hostPingNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
 import type { DivisionChoices, ManagerRow, ManagersList } from "./managers.types.ts";
 import { pathOfId, privateRecord } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
@@ -55,8 +55,9 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
     if (path === BASE) {
       const [{ managers }, others, config, ping] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig(), hostPingNow()]);
       const now = Date.now();
+      const held = await heldOutside(managers, now);
       const divisionOf = new Map((config.divisions?.list ?? []).map((d) => [divisionAgentName(d.id), d.name]));
-      const rows = managers.map((m) => ({ ...privateRecord(m), ...(existsSync(m.cwd) ? {} : { cwdMissing: true as const }), ...workerCounts(m.id, now), ...(divisionOf.has(m.agent) ? { division: divisionOf.get(m.agent) } : {}) }));
+      const rows = managers.map((m) => ({ ...privateRecord(m), ...(existsSync(m.cwd) ? {} : { cwdMissing: true as const }), ...workerCounts(m.id, now), ...(divisionOf.has(m.agent) ? { division: divisionOf.get(m.agent) } : {}), ...(held.has(m.id) ? { outside: held.get(m.id) } : {}) }));
       return Response.json({ managers: rows, others, max: managersSettings(config).settings.hostMaxManagers, hostHealth: ping.health, hostStartedAt: ping.startedAt, ...stoppedFlag() } satisfies ManagersList);
     }
     if (path === DIVISIONS_PATH) return Response.json(await divisionChoices(url.searchParams.get("cwd")));
@@ -133,7 +134,7 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
   try {
     if (path === HOST_PATH) return Response.json(await ensureHost({ allowStart: true, explicit: true }));
     // Restart suspends every manager (each resumes on its next message): answered 202 at once, GET the same path for the outcome.
-    if (path === RESTART_PATH) return refuseRestart(req, port) ?? Response.json(beginRestart(), { status: HTTP_ACCEPTED });
+    if (path === RESTART_PATH) return refuseRestart(req, port) ?? (await refuseBusy(checked.body)) ?? Response.json(beginRestart(), { status: HTTP_ACCEPTED });
     if (req.method === "DELETE") return Response.json(await call({ verb: "forget", args: { managerId: idPath(path)!.id } }));
     const body = checked.body ?? {};
     if (!isObject(body)) return bad("body must be a JSON object");

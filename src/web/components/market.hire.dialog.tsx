@@ -1,6 +1,7 @@
 import type { MarketHirePreview } from "../../market/market.hire.ts";
 import type { UpdateAction, UpdatePreview } from "../../market/market.update.ts";
 import { HirePreviewBody } from "@/components/agent.hire.dialog.tsx";
+import { UpdateCodeConsent } from "@/components/market.code.consent.tsx";
 import { diffLines } from "@/lib/line.diff.ts";
 
 /** What hiring from a market copies, with the market's own facts and the standing warning. */
@@ -29,10 +30,10 @@ export function PromptDiff({ current, next }: { current: string | null; next: st
   );
 }
 
-interface UpdateProps { preview: UpdatePreview; action: UpdateAction | null; onAction: (a: UpdateAction) => void; accept: boolean; onAccept: (v: boolean) => void; error: string | null }
+interface UpdateProps { preview: UpdatePreview; action: UpdateAction | null; onAction: (a: UpdateAction) => void; accept: boolean; onAccept: (v: boolean) => void; codeOk?: boolean; onCodeOk?: (v: boolean) => void; error: string | null }
 
 /** What an update changes; new tools need an explicit tick, an edited copy needs Keep mine or Take update. */
-export function MarketUpdateBody({ preview: p, action, onAction, accept, onAccept, error }: UpdateProps) {
+export function MarketUpdateBody({ preview: p, action, onAction, accept, onAccept, codeOk = false, onCodeOk, error }: UpdateProps) {
   const choice = (a: UpdateAction, label: string, hint: string) => (
     <label className="flex min-h-11 items-start gap-2 rounded-md border p-2">
       <input type="radio" name="update-action" className="mt-1" checked={action === a} onChange={() => onAction(a)} />
@@ -49,12 +50,14 @@ export function MarketUpdateBody({ preview: p, action, onAction, accept, onAccep
           <label className="mt-1 flex min-h-11 items-center gap-2"><input type="checkbox" checked={accept} onChange={(e) => onAccept(e.target.checked)} />I accept the new tools</label>
         </div>
       )}
+      {p.codeConsent && p.codeChanged && <UpdateCodeConsent changed={p.codeChanged} accepted={codeOk} onAccept={(v) => onCodeOk?.(v)} />}
       <HirePreviewBody preview={p} />
       {p.edited && (
         <fieldset className="flex flex-col gap-2 text-muted-foreground">
           <legend className="mb-1 font-medium text-foreground">You edited this agent after hiring it</legend>
-          {choice("keep", "Keep mine", "Your text stays; the update is marked as seen.")}
-          {choice("take", "Take update", "Replaces your copy; your version is backed up first.")}
+          {p.bundleEdited && <p className="text-xs">The skill folder was edited too (its scripts or files differ from what was installed).</p>}
+          {choice("keep", "Keep mine", p.bundleEdited ? "Your text and your edited skill folder stay; the update is marked as seen." : "Your text stays; the update is marked as seen.")}
+          {choice("take", "Take update", p.bundleEdited ? "Replaces your copy and the skill folder; both are backed up first." : "Replaces your copy; your version is backed up first.")}
         </fieldset>
       )}
       {error && <p role="alert" className="text-tone-danger-fg">{error}</p>}

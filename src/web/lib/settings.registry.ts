@@ -48,7 +48,8 @@ export const ENTRIES: readonly SettingEntry[] = [
   { id: "archive", section: "general", label: "Archive empty sessions", help: "Count sessions without requests as archived.", keywords: ["sessions"], store: "config", scope: "machine", gate: "write", covers: ["archiveEmptySessions"] },
   { id: "about", section: "general", label: "About and updates", help: "Versions of claude-manager and Claude Code, and whether a newer release exists.", keywords: ["version", "update", "release"], store: "release", scope: "machine", gate: "none" },
 
-  { id: "claude", section: "claude-code", label: "Claude Code", help: "Connection, location, status line, settings.json, plugins, MCP, hooks, skills, commands and CLAUDE.md.", keywords: ["path", "binary", "login", "plugins", "mcp", "hooks", "skills", "commands", "claude.md", "statusline"], store: "claude", scope: "machine", gate: "write", covers: ["claudePath"] },
+  { id: "statusline", section: "claude-code", label: "Status line", help: "The claude-manager line under Claude Code's prompt: model, project, context, limits and workers. On by default.", keywords: ["statusline", "status bar", "footer", "context", "on", "off", "show", "hide"], store: "claude", scope: "machine", gate: "write" },
+  { id: "claude", section: "claude-code", label: "Claude Code", help: "Connection, location, settings.json, plugins, MCP, hooks, skills, commands and CLAUDE.md.", keywords: ["path", "binary", "login", "plugins", "mcp", "hooks", "skills", "commands", "claude.md"], store: "claude", scope: "machine", gate: "write", covers: ["claudePath"] },
 
   cfg("protection", "logDetail", "Log detail", "What Logs records per action: full, basic (names only) or off (only who, what kind and the outcome).", ["audit", "logs", "record", "command"]),
   { id: "protection", section: "protection", label: "Protection", help: "Presets, mode, cells, sleep and authority.", keywords: ["policy", "preset", "sleep", "authority", "permissions"], store: "policy", scope: "machine", gate: "write" },
@@ -67,6 +68,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("managers", "brainMirrorToAutoMemory", "Mirror brain to auto memory", "Copy a project's brain into Claude Code's auto memory.", ["brain", "memory"]),
   cfg("managers", "notifyCommand", "Notification command", "Program and arguments run for a notification; none turns it off.", ["notify", "alert"], "Notifications"),
 
+  cfg("market", "marketAgentPublish", "Let the manager publish with my token", "The manager can publish and update your bots and divisions under your account, and every publish is logged. On by default.", ["publish", "manager", "market", "token"]),
   { id: "markets", section: "market", label: "Markets", help: "Trusted markets and the key pinned for each.", keywords: ["agents", "signature", "key"], store: "markets", scope: "machine", gate: "write" },
 
   { id: "devices", section: "access", label: "Paired devices", help: "Phones and computers that may use this dashboard.", keywords: ["phone", "pair", "revoke"], store: "devices", scope: "machine", gate: "write" },

@@ -6,6 +6,14 @@ export const PACK_MEMBERS_MAX = 15;
 export const PACK_NAME_MAX = 60;
 export const PACK_PURPOSE_MAX = 200;
 export const PACK_RULES_MAX = 1000;
+export const PACK_ROSTER_MAX = 50;
+export const ROSTER_NAME_MAX = 64;
+export const ROSTER_ROLE_MAX = 200;
+export const ROSTER_SOURCES = ["packaged", "bundled", "claude-code"] as const;
+export type RosterSource = (typeof ROSTER_SOURCES)[number];
+
+/** One seat in a division's full team. `packaged` seats are in `members` (listingId, version); `bundled` ones ship with claude-manager (`version` = the claude-manager version that published it); `claude-code` ones are Claude Code built-ins. Not covered by the signature. */
+export interface RosterEntry { name: string; source: RosterSource; listingId?: string; version?: string; role?: string }
 
 export interface PackMember { id: string; version: string; sha256: string }
 
@@ -21,6 +29,8 @@ export interface PackManifest {
 }
 
 export interface SignedPackManifest extends PackManifest {
+  /** The full team of this version, when the author gave one. Unsigned: `members` stay the pinned, verified part. */
+  roster?: RosterEntry[];
   /** Base64 Ed25519 signature over `canonicalPackBytes`. */
   signature: string;
 }
@@ -34,6 +44,7 @@ export interface PackSummary {
   category: string;
   tags: string[];
   latestVersion: string;
+  /** Seats in the full team: the roster when there is one (plus any member it leaves out), else the packaged members. */
   members: number;
   /** Union of the members' tools. */
   tools: string[];
@@ -57,6 +68,8 @@ export interface PackMemberView {
 /** `GET /v1/packs/{author}/{slug}`. */
 export interface PackDetail extends PackSummary {
   rules: string;
+  /** The full team in order; absent on versions published without one (then `memberList` is the whole team). */
+  roster?: RosterEntry[];
   memberList: PackMemberView[];
   versions: { version: string; createdAt: string; changelog: string }[];
 }

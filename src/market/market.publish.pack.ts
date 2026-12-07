@@ -7,10 +7,11 @@ import { DEFAULT_CATEGORY, notIncludedReason, renderAgentDraft } from "./market.
 import { describeRefusals, refuses, scrubAll, type MachineNames, type ScrubFinding } from "./market.publish.scrub.ts";
 import { agentIdOf, assertUploadable, previewDraft, readRemoteAgent, reviewStatus, uploadPreview, type AgentPreview, type PublishOptions } from "./market.publish.ts";
 import { findPublished, isUnchanged, nextVersion, savePublished } from "./market.published.ts";
+import { buildRoster, type RosterEntry } from "./market.roster.ts";
 import type { MarketDeps, MarketEntry } from "./market.types.ts";
 
-// Publishing a division as a pack: plan the roster (own custom agents go up, presets, built-ins and hired agents are
-// listed as not included), lint every member first (any failure uploads nothing), publish members one by one saving each
+// Publishing a division as a pack: plan the roster (own custom agents go up; presets and Claude Code built-ins are only
+// named in `roster`, so a hire gets the whole team; hired agents are left out), lint every member first (any failure uploads nothing), publish members one by one saving each
 // link, stop with "waiting for review" while the market queues any, and post the pack last. Nothing is rolled back: a
 // rerun resumes where the last one stopped (a rate limit, a review, a network failure).
 
@@ -34,6 +35,9 @@ export interface PackPreview {
   rules: string;
   /** Members that go up, in roster order, each with its own dry run. */
   members: AgentPreview[];
+  /** The whole team in division order, each tagged packaged / bundled / claude-code (sent as `roster`). */
+  roster: RosterEntry[];
+  /** Members that cannot be listed at all (hired from a market, or not in the pool). */
   notIncluded: { name: string; reason: string }[];
   /** Things the owner should know (a custom manager is not carried). */
   warnings: string[];
@@ -54,9 +58,16 @@ export type PackPublishResult =
 export const PACK_MEMBERS_MAX = 15;
 const PACK_SLUG_MAX = 64;
 
-/** sha256 of what a pack version is made of: the division text, the listing options and each member's exact file. */
-const packSha = (p: Pick<PackPreview, "name" | "purpose" | "rules" | "members">, opts: PackPublishOptions): string =>
-  sha256(JSON.stringify({ name: p.name, purpose: p.purpose, rules: p.rules, category: opts.category ?? null, tags: opts.tags ?? null, members: p.members.map((m) => [m.local, m.agentMd]) }));
+/** sha256 of what a pack version is made of: the division text, the listing options, each member's exact file and the team's names. */
+const packSha = (p: Pick<PackPreview, "name" | "purpose" | "rules" | "members" | "roster">, opts: PackPublishOptions): string =>
+  sha256(JSON.stringify({ name: p.name, purpose: p.purpose, rules: p.rules, category: opts.category ?? null, tags: opts.tags ?? null, members: p.members.map((m) => [m.local, m.agentMd]), roster: p.roster.map((r) => [r.name, r.source]) }));
+
+/** Packaged bots with the listing and version they are published at now (none yet on a first dry run). */
+const packagedOf = (market: string, locals: string[]): Map<string, { id: string; version: string } | undefined> =>
+  new Map(locals.map((l) => {
+    const link = findPublished(market, "agent", l);
+    return [l, link && link.version !== "0.0.0" ? { id: link.id, version: link.version } : undefined];
+  }));
 
 /** The dry run of publishing division `divisionId` as a pack. */
 export async function previewPackPublish(market: MarketEntry, divisionId: string, opts: PackPublishOptions = {}, deps: MarketDeps = {}, who?: MachineNames): Promise<PackPreview> {
@@ -66,25 +77,23 @@ export async function previewPackPublish(market: MarketEntry, divisionId: string
   if (division.pack) throw new CliError(`division "${divisionId}" was hired from a market pack (${division.pack.ref}); publishing other authors' divisions is not supported`, 1, "invalid", "not-publishable");
   const slug = opts.slug ?? division.id;
   if (slug.length > PACK_SLUG_MAX) throw new CliError(`slug: at most ${PACK_SLUG_MAX} characters`);
-  const notIncluded: PackPreview["notIncluded"] = [];
   const members: AgentPreview[] = [];
   for (const name of division.roster) {
-    const reason = notIncludedReason(config, name);
-    if (reason) notIncluded.push({ name, reason });
-    else members.push(await previewDraft(market, renderAgentDraft(config, name, { license: opts.license }), { major: opts.major, changelog: opts.changelog, link: opts.link }, deps, who));
+    if (!notIncludedReason(config, name)) members.push(await previewDraft(market, renderAgentDraft(config, name, { license: opts.license }), { major: opts.major, changelog: opts.changelog, link: opts.link }, deps, who));
   }
+  const { roster, unlisted: notIncluded } = buildRoster(config, division.roster, packagedOf(market.url, members.map((m) => m.local)));
   if (!members.length) throw new CliError(`division "${divisionId}" has none of your own agents to publish`, 1, "invalid", "no-members");
   if (members.length > PACK_MEMBERS_MAX) throw new CliError(`division "${divisionId}": a pack holds at most ${PACK_MEMBERS_MAX} agents (has ${members.length})`);
   const warnings = division.manager !== "manager" ? [`the custom manager "${division.manager}" is not carried; the pack uses the standard manager`] : [];
   const rules = division.rules ?? "";
   const scrub = scrubAll({ "division.name": division.name, "division.purpose": division.purpose, "division.rules": rules, "pack.category": opts.category ?? "", "pack.tags": (opts.tags ?? []).join(", ") }, who);
   const link = findPublished(market.url, "pack", divisionId);
-  const unchanged = isUnchanged(link, packSha({ name: division.name, purpose: division.purpose, rules, members }, opts));
+  const unchanged = isUnchanged(link, packSha({ name: division.name, purpose: division.purpose, rules, members, roster }, opts));
   const action: PackAction = !link ? "create" : unchanged ? "unchanged" : "update";
   const version = unchanged ? link!.version : nextVersion(link, { members: members.map((m) => m.local) }, opts.major);
   const payload = { market: market.url, divisionId, slug, id: link?.id ?? null, action, version, name: division.name, purpose: division.purpose, rules };
-  const previewSha = sha256(JSON.stringify({ ...payload, members: members.map((m) => m.previewSha), category: opts.category ?? null, tags: opts.tags ?? null }));
-  return { ...payload, members, notIncluded, warnings, scrub, ok: !refuses(scrub) && members.every((m) => m.ok), previewSha };
+  const previewSha = sha256(JSON.stringify({ ...payload, members: members.map((m) => m.previewSha), roster, category: opts.category ?? null, tags: opts.tags ?? null }));
+  return { ...payload, members, roster, notIncluded, warnings, scrub, ok: !refuses(scrub) && members.every((m) => m.ok), previewSha };
 }
 
 /** Lints the whole division before anything goes up; one failure anywhere throws with every reason. */
@@ -138,7 +147,9 @@ async function uploadPack(market: MarketEntry, cred: MarketCredential, p: PackPr
     if (!link || link.version === "0.0.0") throw new CliError(`${m.local}: no published version to pin`, 1, "conflict");
     return { id: link.id, version: link.version };
   });
-  const body = { slug: p.slug, version: p.version, name: p.name, purpose: p.purpose, rules: p.rules, changelog: opts.changelog ?? "", members: pins,
+  const pinOf = new Map(p.members.map((m, i) => [m.local, pins[i]!]));
+  const roster = p.roster.map((e): RosterEntry => (e.source === "packaged" ? { name: e.name, source: e.source, listingId: pinOf.get(e.name)!.id, version: pinOf.get(e.name)!.version } : e));
+  const body = { slug: p.slug, version: p.version, name: p.name, purpose: p.purpose, rules: p.rules, changelog: opts.changelog ?? "", members: pins, roster,
     ...(p.action === "create" || opts.category ? { category: opts.category ?? DEFAULT_CATEGORY } : {}), ...(opts.tags ? { tags: opts.tags } : {}) };
   try {
     const { json } = await marketAuthed(market.url, "/v1/packs", { token: cred.token, body, deps });

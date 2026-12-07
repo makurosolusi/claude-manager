@@ -6,7 +6,8 @@ import { PRESET_ROLES, type Role } from "./roles.presets.ts";
 
 export { assertTools } from "../config/config.roles.ts";
 
-const ROLE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
+/** Role names and skill folder names share this rule (a bundled skill folder is named like its agent). */
+export const ROLE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 /** Permission policy row names (PLAN/08 §2.2); a role with one of these names would collide with that row. */
 const RESERVED_ROLE_NAMES = ["main", "unknown"];
 

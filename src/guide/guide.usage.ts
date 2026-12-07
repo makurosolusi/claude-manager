@@ -21,17 +21,17 @@ const FILL: Record<string, string> = {
   session: "11111111-2222-4333-8444-555555555555", c: "blue", m:"fable", path: "./prompt.md", "minutes east of UTC": "420",
   agent: "coder", op: "agents.list", "app change op": "claude.plugins-refresh", "dir,...": "./old-work", "id,...": "11111111-2222-4333-8444-555555555555", cursor: "100", time: "2026-11-01T10:00:00.000Z",
   key: "-work-shop", model: "claude-opus-5-5", color: "blue", code: "orphans-stopped", event: "Stop", "file id": "0123456789abcdef", "plugin@marketplace": "tool@market", NAME: "FOO",
-  "claude set key": "language", "claude set value": "Indonesian", days: "90", batch: "all", "pid,...": "4242", "config key": "hostMaxManagers", "config path": "/bin/sh", "config value": "8", "agents create text": "Designs UI layouts", "agents create name": "ui-ux", "claude new name": "deploy",
+  "claude set key": "language", "claude set value": "Indonesian", days: "90", batch: "all", "pid,...": "4242", "config key": "hostMaxManagers", "config path": "/bin/sh", "config value": "8", "agents create text": "Designs UI layouts", "agents create name": "ui-ux", "agents edit name": "ui-ux", "claude new name": "deploy",
   "preset show preset": "plan", "preset use preset": "plan", "preset create preset": "plan", "preset edit preset": "Review", "preset delete preset": "Review", "preset name": "Review", "permission mode": "plan", "agent.cap=decision,...|none": "coder.push=deny",
   "hire ref": "my-plugin:code-reviewer", "market url": "https://agents.example.com", "market query": "review", "market author/slug": "acme/code-reviewer", "market name": "ghost", "fire name": "ghost", tab: "memory","open page": "claude", "name=value": "view=advanced",
 };
 /** Optional flags an example needs to work as it is (off a terminal, or with something to change). */
 const ESSENTIAL: Record<string, string[]> = {
-  "budget set": ["--daily"], "roles edit": ["--tier"], "sleep on": ["--yes"], "policy apply": ["--yes"], "sessions forget": ["--yes"], hire: ["--yes"], fire: ["--yes"], "market fire": ["--yes"], "brain search": [],
+  "budget set": ["--daily"], "roles edit": ["--tier"], "agents create": ["--description"], "sleep on": ["--yes"], "policy apply": ["--yes"], "sessions forget": ["--yes"], hire: ["--yes"], fire: ["--yes"], "market fire": ["--yes"], "brain search": [],
 };
 /** Yes/no flags where an example says no: copied as it is, it must not claim a riskier action than it is. */
 const CAREFUL_NO = ["--outside-project", "--secrets"];
-const LITERAL: Record<string, string> = { "<A,B|none>": "Read,Grep", "<A,B>": "Read,Grep", "A,B": "Read,Grep", "A,B|all": "Read,Grep", "A,B|none": "Bash" };
+const LITERAL: Record<string, string> = { "<A,B|none>": "Read,Grep", "<A,B>": "Read,Grep", "A,B": "Read,Grep", "A,B|all": "Read,Grep", "A,B|none": "Bash", "a,b|none": "screenshot,ui-check", "<a,b|none>": "screenshot,ui-check" };
 
 function parse(text: string): Node[] {
   let i = 0;

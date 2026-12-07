@@ -9,12 +9,14 @@ import { agentCall, answered, bash, BG, MID, reg, result, T0 } from "./workers.r
 import { expectMode } from "./test.platform.ts";
 
 describe("WorkerRegistry", () => {
-  test("busy: only a confirmed running worker, and only within maxMs of its last task or worker event", () => {
+  test("busy: a running worker within maxMs of its launch or its last task or worker event", () => {
     let now = T0;
     const r = new WorkerRegistry({ managerId: MID, now: () => now, writeUnsafe: () => undefined, transcriptOf: () => null });
     r.onEvent(agentCall("toolu_a1", BG));
     r.onEvent(result("toolu_a1", "async_launched agentId: agent1"));
-    expect(r.busy(now, 1000)).toBe(false); // async_launched alone proves nothing
+    expect(r.busy(now, 1000)).toBe(true); // a background launch runs before any task event arrives
+    now += 1000;
+    expect(r.busy(now, 1000)).toBe(false); // a launch that never reports stops counting after maxMs
     r.onEvent(bash("toolu_a1", "w1", "sleep 600"));
     now += 999;
     expect(r.busy(now, 1000)).toBe(true);

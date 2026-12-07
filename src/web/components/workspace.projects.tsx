@@ -3,22 +3,30 @@ import { Search } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { RemoveProjectDialog, RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
 import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
 import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
+import { RAIL_COLLAPSED_ATTR } from "@/components/workspace.rail.resize.tsx";
 import { ProjectsStrip } from "@/components/workspace.projects.strip.tsx";
 import { groupTreeId, ProjectsTree } from "@/components/workspace.projects.tree.tsx";
+import { ChatsDivider } from "@/components/workspace.chats.divider.tsx";
+import { CHATS_PANEL_ID, type ChatsPanel } from "@/lib/workspace.chats.panel.ts";
+import { useTeams } from "@/components/managers.persona.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useLiveWorkers, workingFor } from "@/lib/agents.live.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { plural } from "@/lib/format.ts";
-import { addGroup, deleteGroup, markSeen, newGroupId, nextColor, restoreGroup, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
-import { buildSidebar, isWorking, nextNeedsYou } from "@/lib/workspace.sidebar.model.ts";
+import { addGroup, deleteGroup, hideRows, markSeen, newGroupId, nextColor, removeProjects, restoreGroup, restoreProjects, setAlias, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
+import { buildSidebar, isWorking, nextNeedsYou, type ChatLine, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+import { whyFailed } from "@/lib/workspace.files.ts";
+import { checkWorktree, isLinkedWorktree, removeWorktree, type WorktreeState } from "@/lib/workspace.worktree.ts";
 import { placeOf, SIDEBAR_ATTR, sidebarKey } from "@/lib/workspace.sidebar.keys.ts";
 import { useProjectFacts, useSidebarDoc, useSidebarPrefs } from "@/lib/workspace.sidebar.use.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
+import type { OutsideSession } from "../../managers/outside.sessions.ts";
 
 // The Workspace projects pane (PLAN/workspace.projects-sidebar): header, project search, the grouped tree; collapsed, an
 // icon strip beside the chats. Groups, order, pins and unread live on the server; the collapsed and folded state, sort
@@ -30,7 +38,11 @@ export const FIND_ID = "workspace-find-project";
 interface Props {
   roots: WorkspaceRoot[]; root: WorkspaceRoot | undefined; chatId: string | undefined;
   /** Every live chat (all projects). */ managers: ManagerRow[]; titleOf: (m: ManagerRow) => string;
+  /** Sessions running in the owner's own terminal (all projects), from the same poll. */ terminal?: OutsideSession[];
+  /** Folded state and tree height of the chats panel below the tree (absent: the fixed layout). */ chats?: ChatsPanel;
   onNavigate: () => void; onFolder?: (kind: FolderDialogKind) => void;
+  /** Archive / Delete of an open chat from its sub-row menu; the rail owns both (confirm, trash, Undo). */
+  onArchiveChat?: (chat: ChatLine) => void; onDeleteChat?: (chat: ChatLine) => void;
   /** The chats of the selected project, shown below the tree, or beside the strip when collapsed. */
   children: ReactNode;
 }
@@ -42,7 +54,7 @@ function LiveStatus({ onStatus }: { onStatus: (m: ManagerRecord) => void }) {
   return null;
 }
 
-export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigate, onFolder, children }: Props) {
+export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, chats, onNavigate, onFolder, onArchiveChat, onDeleteChat, children }: Props) {
   const editable = onFolder !== undefined; // absent in a read-only dashboard
   const { doc, loaded, error, apply, clearError } = useSidebarDoc();
   const [prefs, setPrefs] = useSidebarPrefs();
@@ -52,7 +64,11 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [ask, setAsk] = useState<SidebarGroup | null>(null);
-  const [undo, setUndo] = useState<{ text: string; edit: Edit } | null>(null);
+  const [undo, setUndo] = useState<{ text: string; edit?: Edit } | null>(null);
+  const [worktree, setWorktree] = useState<WorktreeState | null>(null);
+  const [removing, setRemoving] = useState<ProjectNode | null>(null);
+  const [renamingProject, setRenamingProject] = useState<ProjectNode | null>(null);
+  const [forgetting, setForgetting] = useState<ProjectNode | null>(null);
   const [mounted, setMounted] = useState(false);
   const [patch, setPatch] = useState<Record<string, ManagerRecord>>({});
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -62,8 +78,9 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
   useEffect(() => setPatch((p) => (Object.keys(p).length ? {} : p)), [managers]); // a fresh list replaces the socket's patches (same object when none: no render loop)
   const live = managers.map((m) => (patch[m.id] ? { ...m, ...patch[m.id] } : m));
   const liveWorkers = useLiveWorkers(managers);
+  const teams = useTeams();
 
-  const model = buildSidebar({ roots, doc, managers: live, titleOf, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now });
+  const model = buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now });
   const folded = new Set(q.trim() ? [] : prefs.folded); // a search opens every group
   const open = (r: string, chat?: string) => { location.hash = hashHref("/workspace", { root: r, chat }); onNavigate(); };
   const collapse = (on: boolean) => setPrefs((p) => ({ ...p, collapsed: on }));
@@ -78,16 +95,18 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
     if (was === undefined || was === "" || (!busy && was < seenAt)) apply(markSeen(chatId, seenAt > new Date().toISOString() ? seenAt : new Date().toISOString()));
   }, [loaded, editable, chatId, seenAt, busy]); // doc is read, not watched: a save must not re-trigger it
 
-  const latest = useRef({ model, collapsed: prefs.collapsed, chatId });
-  latest.current = { model, collapsed: prefs.collapsed, chatId };
+  const tree = useRef<HTMLElement>(null);
+  const latest = useRef({ model, collapsed: prefs.collapsed, chatId, chats });
+  latest.current = { model, collapsed: prefs.collapsed, chatId, chats };
   const collapsed = prefs.collapsed && wide;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = sidebarKey(e, placeOf(e.target as HTMLElement | null, document.body));
       if (!k || document.querySelector("dialog[open]")) return;
-      const { model: m, collapsed, chatId: cur } = latest.current;
+      const { model: m, collapsed, chatId: cur, chats: panel } = latest.current;
       e.preventDefault();
       if (k.kind === "find") { collapse(false); requestAnimationFrame(() => document.getElementById(FIND_ID)?.focus()); }
+      else if (k.kind === "chats") panel?.toggle();
       else if (k.kind === "collapse") collapse(!collapsed);
       else if (k.kind === "jump") { const p = m.flat[k.n - 1]; if (p) open(p.root.id); }
       else { const a = nextNeedsYou(m.attention, cur); if (a) open(a.root, a.chat); }
@@ -111,11 +130,35 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), UNDO_MS); return () => clearTimeout(t); }, [undo]);
   const memberCount = (g: SidebarGroup | null) => (g ? Object.values(doc.member).filter((id) => id === g.id).length : 0);
 
+  // Opening a worktree's menu asks the server once whether it can be removed; the item says why not until it answers.
+  const openMenu = (at: { x: number; y: number }, node: ProjectNode) => {
+    setMenu({ kind: "project", at, node });
+    if (!editable || !isLinkedWorktree(node)) return;
+    const id = node.root.id;
+    setWorktree({ id, check: "checking" });
+    const done = (check: WorktreeState["check"]) => setWorktree((w) => (w?.id === id ? { id, check } : w));
+    checkWorktree(id).then(done, (e: unknown) => done({ removable: false, reason: `Could not check: ${whyFailed(e)}` }));
+  };
+  const remove = (node: ProjectNode) => {
+    const id = node.root.id;
+    const name = node.git?.branch ?? node.root.name;
+    removeWorktree(id).then(
+      () => { apply(hideRows([id])); setUndo({ text: `Removed the worktree “${name}”. Its branch is kept.` }); }, // gone from disk: also off the list
+      (e: unknown) => setUndo({ text: `Could not remove “${name}”: ${whyFailed(e)}` }),
+    );
+  };
+
+  const forget = (node: ProjectNode) => {
+    const id = node.root.id;
+    apply(removeProjects([id]));
+    setUndo({ text: `Removed “${node.root.name}” from the Workspace. Its folder is untouched.`, edit: restoreProjects([id]) });
+  };
+
   const remember = () => { lastFocus.current = document.activeElement as HTMLElement | null; };
 
   if (collapsed) {
     return (
-      <div {...{ [SIDEBAR_ATTR]: "" }} className="flex h-full min-h-0 w-full">
+      <div {...{ [SIDEBAR_ATTR]: "", [RAIL_COLLAPSED_ATTR]: "" }} className="flex h-full min-h-0 w-full">
         {mounted && <LiveStatus onStatus={onStatus} />}
         <ProjectsStrip model={model} selected={root?.id} onOpen={(r) => open(r)} onExpand={() => collapse(false)}
           onInbox={() => { const a = model.attention[0]; if (a) open(a.root, a.chat); else collapse(false); }} />
@@ -126,10 +169,11 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
   return (
     <div {...{ [SIDEBAR_ATTR]: "" }} className="flex h-full min-h-0 w-full flex-col">
       {mounted && <LiveStatus onStatus={onStatus} />}
-      <section aria-label="Projects" className="flex max-h-[58%] min-h-0 flex-none flex-col border-b">
+      <section ref={tree} aria-label="Projects" style={chats?.open && wide && chats.height !== null ? { height: chats.height } : undefined}
+        className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[58%] flex-none"}`}>
         <ProjectsHeader attention={model.attention} now={now} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
-          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} onFolder={onFolder} onNavigate={onNavigate} />
+          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate} />
         <div className="px-2 pb-1.5">
           <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
             <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
@@ -146,7 +190,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
               renaming={renaming} setRenaming={setRenaming} apply={apply}
               onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: (at, node) => setMenu({ kind: "project", at, node }), onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id) }} />
+              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), teams }} />
           )}
           {model.groups.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : q.trim() ? `No project matches “${q.trim()}”.` : "No project matches the filters."}</p>
@@ -154,17 +198,26 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
           {(error || undo) && (
             <div role={error ? "alert" : "status"} className="mx-1 mt-2 flex items-center gap-2 rounded-md border bg-card px-2 py-1.5 text-xs">
               <span className={error ? "flex-1 text-tone-danger-fg" : "flex-1"}>{error ?? undo?.text}</span>
-              {undo && !error && <button type="button" onClick={() => { apply(undo.edit); setUndo(null); }} className={`rounded px-1.5 py-0.5 font-medium text-primary hover:bg-accent ${FOCUS}`}>Undo</button>}
+              {undo?.edit && !error && <button type="button" onClick={() => { if (undo.edit) apply(undo.edit); setUndo(null); }} className={`rounded px-1.5 py-0.5 font-medium text-primary hover:bg-accent ${FOCUS}`}>Undo</button>}
               <button type="button" aria-label="Dismiss" onClick={() => { clearError(); setUndo(null); }} className={`rounded px-1.5 py-0.5 text-muted-foreground hover:bg-accent ${FOCUS}`}>✕</button>
             </div>
           )}
         </div>
       </section>
-      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-      <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply}
+      {chats?.open && wide && <ChatsDivider tree={tree} panel={chats} />}
+      <div id={CHATS_PANEL_ID} className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-none" : "flex-1"}`}>{children}</div>
+      <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply} worktree={worktree} onRemoveWorktree={setRemoving}
+        onArchiveChat={(c) => onArchiveChat?.(c)} onDeleteChat={(c) => onDeleteChat?.(c)} onHidden={(text, edit) => setUndo({ text, edit })}
+        onRenameProject={setRenamingProject} onRemoveProject={setForgetting} onCopied={(text) => setUndo({ text })}
         onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
         onNewChat={(r) => open(r)} onNewGroup={newGroup} onRename={(id) => setRenaming(id)} onDelete={(g) => setAsk(g)}
         onClosed={() => lastFocus.current?.closest<HTMLElement>("[role=treeitem]")?.focus()} />
+      <RenameProjectDialog node={renamingProject} current={renamingProject ? doc.alias[renamingProject.root.id] ?? "" : ""} onCancel={() => setRenamingProject(null)}
+        onSave={(id, name) => { setRenamingProject(null); apply(setAlias(id, name)); }} />
+      <RemoveProjectDialog node={forgetting} onCancel={() => setForgetting(null)} onConfirm={(n) => { setForgetting(null); forget(n); }} />
+      <ConfirmDialog open={removing !== null} destructive title={`Remove the worktree “${removing?.git?.branch ?? removing?.root.name ?? ""}”?`} confirmLabel="Remove worktree"
+        body={`This deletes its folder (${removing?.root.path_display ?? ""}) with git worktree remove. It has no uncommitted files and its commits are merged. The branch stays.`}
+        onCancel={() => setRemoving(null)} onConfirm={() => { const n = removing; setRemoving(null); if (n) remove(n); }} />
       <ConfirmDialog open={ask !== null} destructive title={`Delete the group “${ask?.name ?? ""}”?`} confirmLabel="Delete group"
         body={`Its ${plural(memberCount(ask), "project")} move to Ungrouped. Nothing else changes, and you can undo right after.`}
         onCancel={() => setAsk(null)} onConfirm={() => { const g = ask; setAsk(null); if (g) { removeGroup(g); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-tree-id="${CSS.escape(groupTreeId(""))}"]`)?.focus()); } }} />

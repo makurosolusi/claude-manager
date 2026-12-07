@@ -64,7 +64,7 @@ function viewOf(config: Config): DivisionView[] {
   };
   const explicit = (config.divisions?.list ?? []).map((d): DivisionView => ({
     id: d.id, name: d.name, purpose: d.purpose, manager: d.manager, agent: divisionAgentName(d.id), implicit: false, roster: d.roster,
-    rules: d.rules ?? "", scope: d.scope ?? "", labels: d.labels ?? {}, template: d.template ?? null, icon: d.icon ?? null, color: d.color ?? null, pack: d.pack ? { ref: d.pack.ref, version: d.pack.version } : null,
+    rules: d.rules ?? "", scope: d.scope ?? "", labels: d.labels ?? {}, template: d.template ?? null, icon: d.icon ?? null, color: d.color ?? null, pack: d.pack ? { ref: d.pack.ref, version: d.pack.version, warnings: d.pack.warnings ?? [] } : null,
     scope_missing: !d.scope && d.roster.some((n) => d.labels?.[n] === "red"), warning: rosterWarning(d) ?? null, projects: projectsOf(d.id),
   }));
   return [implicit, ...explicit];

@@ -1,6 +1,9 @@
+import { MANAGER_AGENT } from "../../managers/manager.kind.ts";
+import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { GitChip } from "../../server/workspace.git.ts";
 import type { SidebarDoc, SidebarGroup } from "../../server/workspace.sidebar.types.ts";
+import { isTeamAgent } from "./workspace.hero.ts";
 import { isUnread } from "./workspace.sidebar.ops.ts";
 import type { WorkspaceRoot } from "./workspace.client.ts";
 
@@ -17,11 +20,21 @@ const DAY_MS = 86_400_000;
 
 /** What a row (or group header, or strip icon) signals. */
 export interface Markers { working: boolean; needs: boolean; unread: boolean }
-export interface ChatLine { id: string; title: string; status: ManagerRow["status"]; model?: string; at: string | null; unread: boolean; pinned: boolean }
+export interface ChatLine {
+  id: string; /** The Claude session the chat is stored under (differs from `id` after /clear). */ sessionId: string; title: string; status: ManagerRow["status"]; model?: string; at: string | null; unread: boolean; pinned: boolean;
+  /** A session running in the owner's own terminal (read-only here); `bots` are its running workers' types. */
+  terminal?: true; bots?: string[];
+  /** The main agent of the chat when a manager runs it (`manager`, `<division>-manager`); absent for plain Claude. */
+  agent?: string;
+}
 export interface ProjectNode {
   root: WorkspaceRoot; group: string | null; pinned: boolean; markers: Markers; chats: ChatLine[];
   /** Latest activity: a live chat's last event, else the last recorded request. */
   at: string | null; git: GitChip | null; costToday: number; live: boolean; worktrees: ProjectNode[];
+  /** Worktrees folded under this project that the owner hid ("Hide from sidebar"); the project menu shows them again. */
+  hiddenWorktrees: string[];
+  /** The hidden worktrees themselves: their chats still count in this row's markers, the group and the bell. */
+  hiddenNodes: ProjectNode[];
 }
 export interface GroupNode { group: SidebarGroup | null; projects: ProjectNode[]; markers: Markers; count: number }
 export interface AttentionItem { chat: string; root: string; project: string; title: string; kind: "needs" | "done"; at: string | null }
@@ -29,6 +42,8 @@ export interface SidebarModel { groups: GroupNode[]; flat: ProjectNode[]; attent
 
 export interface ModelInput {
   roots: readonly WorkspaceRoot[]; doc: SidebarDoc; managers: readonly ManagerRow[]; titleOf: (m: ManagerRow) => string;
+  /** Sessions outside the host (GET /api/managers `others`): live ones in the owner's terminal. */
+  terminal?: readonly OutsideSession[];
   git?: Readonly<Record<string, GitChip | null>>; cost?: Readonly<Record<string, number>>; lastActive?: Readonly<Record<string, string | null>>;
   sort: SortMode; filters: Filters; query: string; now: number;
 }
@@ -45,22 +60,36 @@ export function ownerOf(cwd: string, roots: readonly WorkspaceRoot[]): Workspace
   return best;
 }
 
-/** Case-insensitive match of the project search, on name and path. */
+/** Case-insensitive match of the project search, on name (the alias when set) and path (which ends in the folder name). */
 export const matches = (r: WorkspaceRoot, q: string): boolean => !q || `${r.name}\n${r.path_display}`.toLowerCase().includes(q.toLowerCase());
+
+/** Chat ids of terminal sessions carry this prefix, so the page opens the read-only view instead of a Workspace chat. */
+export const TERMINAL_PREFIX = "term:";
+export const terminalChatId = (sessionId: string): string => `${TERMINAL_PREFIX}${sessionId}`;
+/** The session id of a terminal chat id, else null. */
+export const terminalSessionOf = (chatId: string | undefined): string | null => (chatId?.startsWith(TERMINAL_PREFIX) ? chatId.slice(TERMINAL_PREFIX.length) : null);
+/** Shown when a terminal session has no title or summary yet. */
+export const TERMINAL_UNTITLED = "Terminal session";
+
+/** A terminal session as a sub-row: waiting for permission = needs you; a turn or a worker running = working; else idle with its time. */
+export function terminalLine(o: OutsideSession): ChatLine {
+  const status: ChatLine["status"] = o.status === "waiting" ? "needs_you" : o.status === "busy" || o.workers > 0 ? "working" : "waiting";
+  return { id: terminalChatId(o.sessionId), sessionId: o.sessionId, title: o.title ?? TERMINAL_UNTITLED, status, at: o.lastTs, unread: false, pinned: false, terminal: true, bots: o.bots ?? [], ...(o.kind === "manager" ? { agent: isTeamAgent(o.mainAgent) ? o.mainAgent! : MANAGER_AGENT } : {}) };
+}
 
 const chatRank = (c: ChatLine) => (c.pinned ? 0 : c.status === "needs_you" ? 1 : WORKING.has(c.status) ? 2 : 3);
 const statusOf = (m: Markers): StatusFilter => (m.needs ? "needs" : m.working ? "working" : "idle");
 
-function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], i: ModelInput): ProjectNode {
-  const lines = chats.map((m): ChatLine => ({
-    id: m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt,
-    unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id),
-  })).sort((a, b) => chatRank(a) - chatRank(b) || (b.at ?? "").localeCompare(a.at ?? ""));
+function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], terms: readonly OutsideSession[], i: ModelInput): ProjectNode {
+  const lines = [...chats.map((m): ChatLine => ({
+    id: m.id, sessionId: m.sessionId ?? m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt,
+    unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id), agent: m.agent,
+  })), ...terms.map(terminalLine)].sort((a, b) => chatRank(a) - chatRank(b) || (b.at ?? "").localeCompare(a.at ?? ""));
   const markers = { working: lines.some((c) => c.status === "working"), needs: lines.some((c) => c.status === "needs_you"), unread: lines.some((c) => c.unread) };
   const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);
   return {
     root: r, group: i.doc.member[r.id] ?? null, pinned: i.doc.pins.includes(r.id), markers, chats: lines, at,
-    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length > 0 || !!r.manager, worktrees: [],
+    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length + terms.length > 0 || !!r.manager, worktrees: [], hiddenWorktrees: [], hiddenNodes: [],
   };
 }
 
@@ -73,8 +102,20 @@ function sorter(i: ModelInput): (a: ProjectNode, b: ProjectNode) => number {
   return (a, b) => Number(b.pinned) - Number(a.pinned) || byMode(a, b);
 }
 
+/** A project with its worktrees, hidden ones included (hiding a row never hides its chats' state). */
+const familyOf = (n: ProjectNode): ProjectNode[] => [n, ...n.worktrees, ...n.hiddenNodes];
+
+/** The chat sub-rows to list: the first CHAT_LINES, or all of them once "+N more" was opened (the list is already newest first). */
+export const visibleChats = (chats: readonly ChatLine[], all: boolean): readonly ChatLine[] => (all ? chats : chats.slice(0, CHAT_LINES));
+
+/** Why a project cannot be removed from the Workspace right now (a chat or worker is running in it or its worktrees), else null. */
+export function removeProjectBlock(n: ProjectNode): string | null {
+  const busy = familyOf(n).flatMap((x) => x.chats).filter((c) => c.status === "working").length;
+  return busy ? `${busy === 1 ? "A chat is" : `${busy} chats are`} running here (a chat or its workers). Stop ${busy === 1 ? "it" : "them"} first.` : null;
+}
+
 function keep(n: ProjectNode, i: ModelInput): boolean {
-  const all = anyOf([n.markers, ...n.worktrees.map((w) => w.markers)]);
+  const all = anyOf(familyOf(n).map((x) => x.markers));
   if (i.filters.status.length && !i.filters.status.includes(statusOf(all))) return false;
   if (i.filters.idleDays !== null && statusOf(all) === "idle" && !n.pinned && (!n.at || i.now - Date.parse(n.at) > i.filters.idleDays * DAY_MS)) return false;
   return matches(n.root, i.query) || n.worktrees.some((w) => matches(w.root, i.query));
@@ -87,11 +128,20 @@ export function buildSidebar(i: ModelInput): SidebarModel {
     const r = ownerOf(m.cwd, i.roots);
     if (r) byRoot.set(r.id, [...(byRoot.get(r.id) ?? []), m]);
   }
-  const nodes = new Map(i.roots.map((r) => [r.id, projectNode(r, byRoot.get(r.id) ?? [], i)]));
+  // A session the host holds is its Workspace chat already: never listed twice.
+  const held = new Set(i.managers.flatMap((m) => [m.id, m.sessionId ?? m.id]));
+  const termsOf = new Map<string, OutsideSession[]>();
+  for (const o of i.terminal ?? []) {
+    const r = o.cwd && !held.has(o.sessionId) ? ownerOf(o.cwd, i.roots) : undefined;
+    if (r) termsOf.set(r.id, [...(termsOf.get(r.id) ?? []), o]);
+  }
+  const nodes = new Map(i.roots.map((r) => [r.id, projectNode(i.doc.alias[r.id] ? { ...r, name: i.doc.alias[r.id]! } : r, byRoot.get(r.id) ?? [], termsOf.get(r.id) ?? [], i)]));
   // A linked worktree folds under its main checkout when that is listed too.
   for (const n of nodes.values()) {
     const main = n.git && !n.git.main && n.git.repo ? nodes.get(n.git.repo) : undefined;
-    if (main && main !== n) { main.worktrees.push(n); nodes.delete(n.root.id); }
+    if (!main || main === n) continue;
+    if (i.doc.hidden.includes(n.root.id)) { main.hiddenWorktrees.push(n.root.id); main.hiddenNodes.push(n); } else main.worktrees.push(n);
+    nodes.delete(n.root.id);
   }
   const sort = sorter(i);
   for (const n of nodes.values()) n.worktrees.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
@@ -102,7 +152,7 @@ export function buildSidebar(i: ModelInput): SidebarModel {
     .filter((g) => i.filters.group === null || (g?.id ?? "") === i.filters.group)
     .map((g): GroupNode => {
       const projects = shown.filter((n) => (n.group && known.has(n.group) ? n.group : null) === (g?.id ?? null)).sort(sort);
-      return { group: g, projects, count: projects.length, markers: anyOf(projects.flatMap((p) => [p.markers, ...p.worktrees.map((w) => w.markers)])) };
+      return { group: g, projects, count: projects.length, markers: anyOf(projects.flatMap((p) => familyOf(p).map((x) => x.markers))) };
     })
     // While searching or filtering, empty groups step aside; otherwise an empty group still shows (a drop target).
     .filter((g) => g.count > 0 || (g.group !== null && !i.query && !i.filters.status.length));
@@ -112,7 +162,7 @@ export function buildSidebar(i: ModelInput): SidebarModel {
 
 /** The bell: chats waiting for the owner, then chats that finished while away, newest first. Derived, so an item leaves when its state resolves. */
 function attentionOf(i: ModelInput, nodes: Map<string, ProjectNode>): AttentionItem[] {
-  const all = [...nodes.values()].flatMap((n) => [n, ...n.worktrees]);
+  const all = [...nodes.values()].flatMap(familyOf);
   const items = all.flatMap((n) => n.chats.filter((c) => c.status === "needs_you" || c.unread).map((c): AttentionItem => ({
     chat: c.id, root: n.root.id, project: n.root.name, title: c.title, kind: c.status === "needs_you" ? "needs" : "done", at: c.at,
   })));
@@ -145,3 +195,16 @@ export function nextNeedsYou(items: readonly AttentionItem[], current: string | 
 
 /** How many filters are on, for the badge on the filter button. */
 export const filterCount = (f: Filters): number => f.status.length + Number(f.group !== null) + Number(f.idleDays !== null);
+
+/** Days an agent worktree may sit idle before it folds into "+N old worktrees". */
+export const OLD_WORKTREE_DAYS = 7;
+/** Branch of the worktrees agents create (`central/ag-<hash>`), or a folder under `.claude/worktrees/` (the app's own agent worktrees). */
+const AGENT_BRANCH = /^central\/ag-/;
+const AGENT_DIR = /[\\/]\.claude[\\/]worktrees[\\/]/;
+export const isAgentWorktree = (n: ProjectNode): boolean => AGENT_BRANCH.test(n.git?.branch ?? "") || AGENT_DIR.test(n.root.path_display);
+
+/** Worktrees split for display: the old ones are agent worktrees with nothing running or waiting and no activity for OLD_WORKTREE_DAYS. */
+export function splitWorktrees(list: readonly ProjectNode[], now: number): { fresh: ProjectNode[]; old: ProjectNode[] } {
+  const isOld = (w: ProjectNode) => isAgentWorktree(w) && !w.markers.working && !w.markers.needs && (!w.at || now - Date.parse(w.at) > OLD_WORKTREE_DAYS * DAY_MS);
+  return { fresh: list.filter((w) => !isOld(w)), old: list.filter(isOld) };
+}

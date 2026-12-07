@@ -5,7 +5,7 @@ import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { isUnsafeCall } from "./crash.recovery.ts";
 import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, capBytes } from "./workers.carry.ts";
 import { STOP_NOT_CONFIRMED, StopTimeouts, canResume } from "./workers.control.ts";
-import { subagentTranscripts } from "./workers.ledger.ts";
+import { subagentTranscripts, transcriptTokens } from "./workers.ledger.ts";
 import type { CarriedWorker, WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
 import { WorkersFileSync, writeUnsafeFile, type WorkersFile } from "./workers.unsafe.ts";
 
@@ -42,18 +42,19 @@ interface Rec {
   toolUseId: string; taskId: string | null; agentId: string | null; type: string; description: string; prompt: string;
   background: boolean; status: WorkerStatus; by: WorkerView["by"]; startedAt: string; lastTool: string | null;
   openBash: ToolUse | null; // latest Bash call of the worker without a result
-  confirmed: boolean; // a task or worker event proved it runs (an `async_launched` tool_result alone doesn't)
-  activeAt: number; // last task or worker event (ms)
+  activeAt: number; // its launch, or its last task or worker event (ms)
   stopTo: "stopped" | "paused" | null; // what a `stopping` worker becomes once a task event or TaskStop result confirms it
   resumed: boolean; // the host resumed it: a later stop of it is not carried to the next child
   lastNote: string | null; // why the host put it back to `running` (an unconfirmed stop)
   runId: string | null; // a SendMessage revival keeps the task id and starts a new run (spike W-F6)
   callId: string | null; // the real Agent call (a carried worker's `toolUseId` is its task id)
   endedAt: string | null; result: string | null; // both of the latest run
+  parent: string | null; // the Agent call of the worker that started it (a nested worker); null for the manager's own calls
+  name: string; // the worker's own name from the call input ("wkr-coder-01"), or ""
 }
 
 const idOf = (r: Rec) => r.taskId ?? r.agentId ?? r.toolUseId;
-const fresh = (now: number) => ({ openBash: null, confirmed: false, activeAt: now, stopTo: null, resumed: false, lastNote: null, runId: null, callId: null, endedAt: null, result: null });
+const fresh = (now: number) => ({ openBash: null, activeAt: now, stopTo: null, resumed: false, lastNote: null, runId: null, callId: null, endedAt: null, result: null, parent: null, name: "" });
 
 export interface WorkerRegistryOptions {
   managerId: string;
@@ -72,6 +73,8 @@ export interface WorkerRegistryOptions {
 /** One per manager. Feed it every chat event of that manager with `onEvent`. */
 export class WorkerRegistry {
   private readonly recs = new Map<string, Rec>(); // by Agent tool_use id, oldest first
+  /** Background tasks that are not Agent calls (a background shell): last event time by task id, until they end. */
+  private readonly shells = new Map<string, number>();
   private readonly stopCalls = new Map<string, Rec>(); // the manager's TaskStop calls on `stopping` workers, by tool_use id
   private readonly timeouts: StopTimeouts; // the pending `stopping` timeout of each worker, by tool_use id
   private readonly o: Required<WorkerRegistryOptions>;
@@ -111,7 +114,12 @@ export class WorkerRegistry {
       if (FINAL.has(r.status) && (ev.isError || !r.background)) r.result = workerResult(ev.preview) ?? r.result;
     } else if (ev.type === "task") {
       const r = (ev.toolUseId && this.recs.get(ev.toolUseId)) || this.lookup(ev.taskId) || (ev.agentId ? this.lookup(ev.agentId) : null);
-      if (!r) return; // a task that is not an Agent call (a background shell)
+      if (!r) {
+        // A task that is not an Agent call (a background shell): not a worker, but the chat isn't idle while it runs.
+        if (ev.status) this.shells.delete(ev.taskId);
+        else this.shells.set(ev.taskId, this.o.now());
+        return;
+      }
       r.taskId ??= ev.taskId;
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
       if (ev.runId && ev.runId !== r.runId) {
@@ -119,16 +127,23 @@ export class WorkerRegistry {
         if ((r.runId || ev.phase === "started") && !LIVE.has(r.status)) Object.assign(r, { status: "running", stopTo: null, lastNote: null, resumed: false, endedAt: null, result: null });
         r.runId = ev.runId;
       }
-      Object.assign(r, { confirmed: true, activeAt: this.o.now() });
+      r.activeAt = this.o.now();
       // The stop_task ack confirms nothing (spike W-F2); this event, about 1 ms later, does.
       if (ev.status === "stopped" && r.status === "stopping") this.finish(r, r.stopTo ?? "stopped");
       else if (ev.status === "completed" || ev.status === "failed" || ev.status === "stopped") this.finish(r, ev.status);
       // A run that reported nothing repeats its description as the summary.
       if (ev.status && FINAL.has(r.status) && ev.summary && ev.summary !== r.description) r.result ??= workerResult(ev.summary);
     } else if (ev.type === "worker") {
+      // A worker's own Agent calls start nested workers: tracked like the manager's, under their parent (the CLI streams
+      // their lines with `parent_tool_use_id` = the nested call), so a running grandchild keeps the manager busy.
+      for (const t of ev.toolUses ?? []) if (AGENT_TOOLS.has(t.name) && !this.recs.has(t.id)) this.add({ ...t, input: t.input ?? null }, ev.parentToolUseId);
+      for (const id of ev.toolResults ?? []) {
+        const nested = this.recs.get(id);
+        if (nested?.parent && !nested.background) this.finish(nested, "completed");
+      }
       const r = this.recs.get(ev.parentToolUseId) ?? (ev.agentId ? this.lookup(ev.agentId) : null);
-      if (!r) return;
-      Object.assign(r, { confirmed: true, activeAt: this.o.now() });
+      if (!r) return this.sync("a nested worker event");
+      r.activeAt = this.o.now();
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
       for (const t of ev.toolUses ?? []) {
         r.lastTool = t.name;
@@ -183,7 +198,10 @@ export class WorkerRegistry {
     return ended.length;
   }
 
-  /** A worker confirmed running (task or worker event) was active within `maxMs`: its manager isn't idle. */
+  /**
+   * A running worker (nested ones included) was launched or active within `maxMs`: its manager isn't idle. A background
+   * launch counts before any task event (its Agent call returns `async_launched` at once); `maxMs` bounds a missed end.
+   */
   busy(now: number, maxMs: number): boolean {
     const beats = readBeats(this.o.managerId);
     // A worker whose beat says working or waiting-shell is busy though its events went quiet (a long shell command).
@@ -191,7 +209,8 @@ export class WorkerRegistry {
       const b = r.agentId ? beats.get(r.agentId) : undefined;
       return !!b && ["working", "waiting-shell"].includes(workerHealth(b, now).state);
     };
-    return [...this.recs.values()].some((r) => LIVE.has(r.status) && ((r.confirmed && now - r.activeAt < maxMs) || beating(r)));
+    // A running background shell counts too, bounded by the same window (its end event may be missed).
+    return [...this.shells.values()].some((at) => now - at < maxMs) || [...this.recs.values()].some((r) => LIVE.has(r.status) && (now - r.activeAt < maxMs || beating(r)));
   }
 
   /** Every known id of each unsafe worker, so the hook guard matches whichever one TaskStop names. */
@@ -228,13 +247,13 @@ export class WorkerRegistry {
     this.file.remove();
   }
 
-  private add(t: ToolUse): void {
+  private add(t: ToolUse, parent: string | null = null): void {
     const input = (t.input && typeof t.input === "object" ? t.input : {}) as Record<string, unknown>;
     const s = (v: unknown, d: string) => (typeof v === "string" && v ? v : d);
     this.recs.set(t.id, {
       ...fresh(this.o.now()), toolUseId: t.id, callId: t.id, taskId: null, agentId: null, type: s(input.subagent_type, "general-purpose"),
       description: s(input.description, ""), prompt: s(input.prompt, ""), background: input.run_in_background === true,
-      status: "running", by: null, startedAt: this.nowIso(), lastTool: null,
+      status: "running", by: null, startedAt: this.nowIso(), lastTool: null, parent, name: s(input.name, ""),
     });
     const finished = [...this.recs.values()].filter((r) => FINAL.has(r.status));
     for (const r of finished.slice(0, Math.max(0, finished.length - WORKERS_KEEP_FINISHED))) this.recs.delete(r.toolUseId);
@@ -256,11 +275,14 @@ export class WorkerRegistry {
   }
 
   private view(r: Rec): WorkerView {
+    const transcriptPath = r.agentId ? this.transcriptOf(r.agentId) : null;
+    const tokens = transcriptTokens(transcriptPath, this.o.log);
     return {
       taskId: idOf(r), agentId: r.agentId, type: r.type, description: r.description, status: r.status, by: r.by, startedAt: r.startedAt,
-      lastTool: r.lastTool, unsafe: r.openBash !== null && isUnsafeCall(r.openBash), transcriptPath: r.agentId ? this.transcriptOf(r.agentId) : null,
+      lastTool: r.lastTool, unsafe: r.openBash !== null && isUnsafeCall(r.openBash), transcriptPath, ...(tokens !== null ? { tokens } : {}),
       ...(r.lastNote ? { lastNote: r.lastNote } : {}), ...(r.callId ? { toolUseId: r.callId } : {}),
       ...(r.endedAt ? { endedAt: r.endedAt } : {}), ...(r.result ? { result: r.result } : {}),
+      ...(r.parent ? { parentToolUseId: r.parent } : {}), ...(r.name ? { name: r.name } : {}),
     };
   }
 

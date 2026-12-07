@@ -28,6 +28,12 @@ export interface WorkerView {
   endedAt?: string;
   /** What it reported back: secrets masked, at most WORKER_RESULT_MAX characters. */
   result?: string;
+  /** The Agent call of the worker that started this one (a nested worker, chat mode); absent for the manager's own calls. */
+  parentToolUseId?: string;
+  /** The worker's own name from its Agent call ("wkr-coder-01"). */
+  name?: string;
+  /** Context size of its latest request (input + cache + output tokens), from its transcript; absent until it has one. */
+  tokens?: number;
   /** From the worker's heartbeat: last beat (ms epoch), whole minutes idle, and stalled (silent past `STALL_AFTER_MS`). */
   lastActiveAt?: number;
   idleMin?: number;

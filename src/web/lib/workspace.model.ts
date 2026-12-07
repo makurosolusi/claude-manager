@@ -172,8 +172,14 @@ export const agentKeyOf = (m: { agent: string; division?: string }, divisions: r
   return d ? `division:${d.id}` : m.agent === "manager" ? "manager" : "claude";
 };
 
-/** The strip of a chat the idle reaper paused (`suspended`, reason `reaped`); null for any other chat. A send wakes it. */
-export function pausedNote(m: { status: string; exit: { reason: string } | null }, sending: boolean): string | null {
-  if (m.status !== "suspended" || m.exit?.reason !== "reaped") return null;
-  return sending ? "Picking up where you left off…" : "Paused to free up room. Send a message and Claude picks up where you left off.";
+/** What a chat stopped by an engine restart (`host-restart`) says, here and on its status row. */
+export const ENGINE_RESTART_NOTE = "Stopped by an engine restart · send a message to continue";
+
+/** The strip of a chat paused by the idle reaper or an engine restart, or held by a terminal; null for any other chat. A send wakes it. */
+export function pausedNote(m: { status: string; exit: { reason: string } | null; outside?: unknown }, sending: boolean): string | null {
+  // Another process holds the session (the owner resumed it in a terminal): it is running, not paused.
+  if (m.outside) return "Running in a terminal. Watch it here; reply there.";
+  if (m.status !== "suspended" || (m.exit?.reason !== "reaped" && m.exit?.reason !== "host-restart")) return null;
+  if (sending) return "Picking up where you left off…";
+  return m.exit.reason === "host-restart" ? ENGINE_RESTART_NOTE : "Paused to free up room. Send a message and Claude picks up where you left off.";
 }

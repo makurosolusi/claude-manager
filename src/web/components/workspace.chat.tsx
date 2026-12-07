@@ -6,6 +6,7 @@ import { BlockedRow, messageAnchor } from "@/components/approval.parts.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
 import { isHostNote, olderThanLive, type ChatView } from "@/components/manager.session.model.tsx";
+import { isInjected, noteLine, noteWho, notesByCard } from "@/lib/workspace.notify.ts";
 import { DelegatedCard, DelegatedCards, type CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose, ThoughtRow, ToolSummary, UserBubble } from "@/components/workspace.message.tsx";
@@ -86,6 +87,11 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const older = olderThanLive(earlier.items, chat);
   // Every earlier item, not only the rows shown: the memo then changes only with the page of history or the worker list.
   const earlierCards = useMemo(() => earlierCalls(earlier.items, view.workerViews), [earlier.items, view.workerViews]);
+  // Worker notifications attach to their card; one no card claims shows as a single event line, never an owner bubble.
+  const notes = useMemo(() => notesByCard([...earlier.items, ...chat.messages].filter((m) => m.role === "user"), view.workerViews), [earlier.items, chat.messages, view.workerViews]);
+  const ctx = { ...crew, notes: notes.byCard, manager: crew.speaker.nickname };
+  /** A machine-written user turn: its loose event line, or nothing. */
+  const injected = (m: { id: string; text: string }) => { const n = notes.loose.get(m.id); return n ? <SystemRow text={noteLine(n, noteWho(n))} /> : null; };
   const streaming = Object.entries(chat.streaming);
   const replies = repliesOf(chat.messages);
   const replyOf = new Map(replies.flatMap((r) => r.ids.map((id) => [id, r] as const)));
@@ -114,20 +120,23 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         </li>
       )}
       {older.map((m) => {
+        if (m.role === "user" && isInjected(m.text)) { const row = injected(m); return row && <li key={`t:${m.id}`} className={ROW}>{row}</li>; }
         const others = m.tools.length - (m.agents?.length ?? 0);
         return (
           <li key={`t:${m.id}`} className={ROW}>
             {m.role === "user" ? <UserBubble><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : (
               <div className="flex flex-col gap-2">
                 {m.text && <Prose text={m.text} />}
-                {others > 0 && <p className="text-sm text-muted-foreground">Used {others} {others === 1 ? "tool" : "tools"}</p>}
-                {m.agents?.map((a) => earlierCards.get(a.id)).filter((c) => !!c).map((c) => <DelegatedCard key={c.call.id} call={c.call} worker={c.worker} steps={view.workers.find((g) => g.parentToolUseId === c.call.id)} ctx={crew} />)}
+                {m.steps?.length ? <ToolSummary tools={m.steps.map((t) => ({ ...t, status: "done" as const }))} />
+                  : others > 0 && <p className="text-sm text-muted-foreground">Used {others} {others === 1 ? "tool" : "tools"}</p>}
+                {m.agents?.map((a) => earlierCards.get(a.id)).filter((c) => !!c).map((c) => <DelegatedCard key={c.call.id} call={c.call} worker={c.worker} steps={view.workers.find((g) => g.parentToolUseId === c.call.id)} ctx={ctx} />)}
               </div>
             )}
           </li>
         );
       })}
       {chat.messages.map((m) => {
+        if (m.role === "user" && isInjected(m.text)) { const row = injected(m); return row && <li key={m.id} className={ROW}>{row}</li>; }
         const reply = replyOf.get(m.id);
         const first = reply?.ids[0] === m.id;
         const end = reply && reply.ids.at(-1) === m.id && (m !== last || !running) ? reply : undefined;
@@ -153,7 +162,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 {replySegments(m).map((seg, i) => (seg.kind === "text" ? <Prose key={i} text={seg.text} /> : (
                   <Fragment key={i}>
                     <ToolSummary tools={toolsOf(seg.ids).filter((t) => !delegationOf(t))} />
-                    <DelegatedCards calls={toolsOf(seg.ids).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} ctx={crew} />
+                    <DelegatedCards calls={toolsOf(seg.ids).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} ctx={ctx} />
                   </Fragment>
                 )))}
                 {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}

@@ -1,3 +1,4 @@
+import { splitPromptFile } from "../agents/agent.import.ts";
 import { CliError } from "../cli.error.ts";
 import { CAPABILITIES } from "../policy/policy.presets.ts";
 import { FAMILIES, SESSION_GROUPS, SESSION_SORTS, SESSION_STATUSES } from "../server/dashboard.types.ts";
@@ -16,13 +17,18 @@ export const agentPath = (v: Values) => `/api/agents/${encodeURIComponent(String
 const AGENT_FIELDS: Field[] = [
   text("description"), text("tier", { values: ["think", "work", "basic"] }), text("pin", { hint: "model" }),
   { name: "tools", type: "list", nullable: true, hint: "A,B|none" }, { name: "prompt", type: "file" },
+  { name: "skills", type: "list", nullable: true, hint: "a,b|none" },
 ];
 /** The flat flags as an AgentInput / AgentPatch; `tier`, `pin` and `default` are one model choice. */
 function agentBody(v: Values): Values {
-  const { tier, pin, default: dflt, reset, ...rest } = v;
+  const { tier, pin, default: dflt, reset, ...flags } = v;
+  // A --prompt file with front matter fills in what no flag gave (description, tools, skills, model); the prompt is its body.
+  const file = typeof flags.prompt === "string" ? splitPromptFile(flags.prompt) : undefined;
+  const { model: fromFile, ...fileRest } = file ?? {};
+  const rest = { ...fileRest, ...flags, ...(file ? { prompt: file.prompt } : {}) };
   const picked = [tier, pin, dflt === true ? true : undefined].filter((x) => x !== undefined);
   if (picked.length > 1) throw new CliError("give one of --tier, --pin and --default");
-  const model = tier !== undefined ? { tier } : pin !== undefined ? { pin } : dflt === true ? { default: true } : undefined;
+  const model = tier !== undefined ? { tier } : pin !== undefined ? { pin } : dflt === true ? { default: true } : fromFile;
   const all = Array.isArray(reset) && reset.length === 1 && reset[0] === "all";
   return { ...rest, ...(model ? { model } : {}), ...(reset === undefined ? {} : { reset: all ? true : reset }) };
 }
@@ -30,10 +36,10 @@ function agentBody(v: Values): Values {
 const AGENTS: Op[] = [
   { id: "agents.list", method: "GET", path: "/api/agents", text: agentsListText, summary: "Every agent: model, tools, usage, where it is installed" },
   { id: "agents.show", method: "GET", path: "/api/agents/:name", summary: "One agent with its prompt and defaults" },
-  { id: "agents.create", method: "POST", path: "/api/agents", summary: "Create an agent (tools none = all except Agent; it joins only the --divisions given)", etag: AGENTS_ETAG,
-    fields: [text("name", { required: true, hint: "name" }), ...AGENT_FIELDS.map((f) => (f.name === "description" ? { ...f, required: true } : f)), { name: "divisions", type: "list", hint: "id,..." }],
+  { id: "agents.create", method: "POST", path: "/api/agents", summary: "Create an agent (tools none = all except Agent; it joins only the --divisions given). --prompt takes an agent .md: its front matter gives description, tools, skills and model unless a flag is given; --skills preloads skills", etag: AGENTS_ETAG,
+    fields: [text("name", { required: true, hint: "name" }), ...AGENT_FIELDS, { name: "divisions", type: "list", hint: "id,..." }],
     body: (v) => { const b = agentBody(v); return { tools: null, ...b, model: b.model ?? { tier: "work" } }; } },
-  { id: "agents.edit", method: "PATCH", path: "/api/agents/:name", summary: "Change an agent; --reset all|field,... goes back to the default first", etag: AGENTS_ETAG,
+  { id: "agents.edit", method: "PATCH", path: "/api/agents/:name", summary: "Change an agent; --reset all|field,... goes back to the default first; --skills none clears the preloaded skills", etag: AGENTS_ETAG,
     before: agentPath, body: agentBody,
     fields: [...AGENT_FIELDS, { name: "default", type: "bool" }, { name: "disallowed_tools", type: "list", nullable: true, hint: "A,B|none" }, text("color", { hint: "color" }), { name: "reset", type: "list", hint: "all|field,..." }] },
   { id: "agents.enable", method: "PATCH", path: "/api/agents/:name", summary: "Turn a disabled preset on", etag: AGENTS_ETAG, body: () => ({ enabled: true }) },

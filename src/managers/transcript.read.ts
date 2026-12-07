@@ -26,7 +26,15 @@ export interface UiMessage {
   tools: string[];
   /** Its Agent/Task calls (hand-offs to a worker), so a reloaded chat still shows who got which task; absent when none. */
   agents?: TranscriptAgentCall[];
+  /** Its other tool calls with the one input field a step line shows (path, command, pattern…), cut; absent when none. */
+  steps?: TranscriptStep[];
 }
+
+/** One non-Agent tool call as a reloaded chat lists it. */
+export interface TranscriptStep { id: string; name: string; input: Record<string, string> }
+/** Input fields a step line may show, first match wins (never a file's content or a prompt). */
+const STEP_KEYS = ["command", "file_path", "notebook_path", "pattern", "description", "url", "query"] as const;
+const STEP_INPUT_MAX = 300;
 
 /** One hand-off as the transcript recorded it: the call id, and the input fields a worker card shows. */
 export interface TranscriptAgentCall {
@@ -109,7 +117,12 @@ export function toMessage(e: Json, offset: number, showUserText: boolean): UiMes
   const uses = blocks.filter((b) => b?.type === "tool_use" && str(b.name));
   const tools = uses.map((b) => b.name as string);
   const agents = uses.filter((b) => (b.name === "Agent" || b.name === "Task") && str(b.id)).map((b) => ({ id: b.id as string, input: agentInput(b.input) }));
-  return text || tools.length ? { id, role: "assistant", ts, text: cut(text), tools, ...(agents.length ? { agents } : {}) } : null;
+  const steps = uses.filter((b) => b.name !== "Agent" && b.name !== "Task" && str(b.id)).map((b): TranscriptStep => {
+    const i: Json = b.input && typeof b.input === "object" ? b.input : {};
+    const k = STEP_KEYS.find((x) => typeof i[x] === "string" && i[x]);
+    return { id: b.id as string, name: b.name as string, input: k ? { [k]: String(i[k]).slice(0, STEP_INPUT_MAX) } : {} };
+  });
+  return text || tools.length ? { id, role: "assistant", ts, text: cut(text), tools, ...(agents.length ? { agents } : {}), ...(steps.length ? { steps } : {}) } : null;
 }
 
 /** The card fields of an Agent/Task input (never the prompt, which can be long and private), each cut like message text. */

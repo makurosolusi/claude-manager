@@ -8,6 +8,7 @@ import { pathOfId, privatePath } from "../server/privacy.state.ts";
 import { pathEnv } from "../server/project.env.ts";
 import { describeProject } from "../server/project.path.ts";
 import { gitRoot } from "./claude.paths.ts";
+import { loadSidebar } from "../server/workspace.sidebar.store.ts";
 import { openedFolders } from "./projects.opened.ts";
 
 // The projects the Claude settings page may show (PLAN/17 §5). `?project=` must match one exactly: the API is never a
@@ -74,8 +75,11 @@ function toProject({ cwd, manager }: KnownCwd): ClaudeProject {
 }
 
 /** GET /api/claude/projects. */
-export const knownProjects = (db: Database): ClaudeProject[] =>
-  knownCwds(db).map(toProject).map((p) => ({ ...p, cwd: privatePath(p.cwd), path_display: privatePath(p.path_display), root: p.root && privatePath(p.root) }));
+export const knownProjects = (db: Database): ClaudeProject[] => {
+  // Projects the owner removed from the Workspace leave every list built from here; `?project=` still resolves them (old links, running chats).
+  const removed = new Set(loadSidebar().doc.removed);
+  return knownCwds(db).filter((k) => !removed.has(k.cwd)).map(toProject).map((p) => ({ ...p, cwd: privatePath(p.cwd), path_display: privatePath(p.path_display), root: p.root && privatePath(p.root) }));
+};
 
 /** `?project=`: null when absent; the matching project (git root computed only for it); else 404. */
 export function projectParam(db: Database, url: URL): ClaudeProject | null {

@@ -14,6 +14,8 @@ export type ManagerRow = ManagerRecord & {
   workers?: number;
   /** Name of the division this manager runs for (its agent is `<id>-manager`); absent for Default and a plain agent. */
   division?: string;
+  /** Its session runs in another process (the owner resumed it in a terminal) while the host holds no child: that process's live state. */
+  outside?: Pick<OutsideSession, "status" | "lastTs" | "workers">;
 };
 
 /** GET /api/managers/divisions: what the start forms and pool rows need to name divisions. Default is implicit and not listed. */

@@ -117,8 +117,10 @@ export interface PackHirePlanView {
   /** The id the division would get. */
   divisionId: string;
   members: PackMemberPlanView[];
+  /** Roster members this claude-manager cannot match; the hire goes on without them. */
+  warnings: string[];
 }
 /** POST /api/market/hire-division result (201). */
-export interface PackHireResult { divisionId: string; hired: string[]; reused: string[]; warning: string | null; applied: number; etag: string }
+export interface PackHireResult { divisionId: string; hired: string[]; reused: string[]; warning: string | null; warnings: string[]; applied: number; etag: string }
 /** POST /api/market/remove-division result: agents fired and agents kept with the reason. */
 export interface PackRemoveResult { divisionId: string; fired: string[]; kept: { name: string; why: string }[]; applied: number; etag: string }

@@ -116,7 +116,8 @@ export async function changeSetting(key: string | undefined, raw: { value: unkno
   }
   let done = false;
   try {
-    await applyConfig(withKey(s.key, to, !raw), { skipUnchanged: true, ...(o.expectedEtag !== undefined ? { expectedEtag: o.expectedEtag } : {}) });
+    // The dashboard page is the owner clicking: no caller, so a loosening passes; a terminal or an agent is checked.
+    await applyConfig(withKey(s.key, to, !raw), { skipUnchanged: true, ...(o.caller.by === "dashboard" ? {} : { caller: o.caller }), ...(o.expectedEtag !== undefined ? { expectedEtag: o.expectedEtag } : {}) });
     done = true;
     return out;
   } finally {

@@ -218,9 +218,24 @@ describe("host end to end", () => {
     await daemon!.closed;
     daemon = undefined;
     flushState();
-    expect(loadState().managers[0]).toMatchObject({ id: m.id, status: "suspended", pid: null, exit: { reason: "owner" } });
+    expect(loadState().managers[0]).toMatchObject({ id: m.id, status: "suspended", pid: null, exit: { reason: "owner" } }); // a quiet chat gets no "host restarted while working" warning
     expect(existsSync(hostSockPath())).toBe(false);
     expect(() => process.kill(pid, 0)).toThrow();
+  }, 20_000);
+
+  test("shutdown records host-restart only for a chat that was busy (here: an approval pending)", async () => {
+    process.env.FAKE_CLAUDE_FIXTURE = "permission-allow";
+    await boot();
+    const m = await start();
+    const sub = await subscribe(m.id);
+    await send(m.id, "u-1", "run git status");
+    await until(() => sub.events.find((e) => e.type === "approval"), "approval");
+    expect((await hostCall<HostResult<"busy">>({ verb: "busy", args: {} })).chats.map((c) => c.id)).toEqual([m.id]);
+    await hostCall({ verb: "shutdown", args: {} });
+    await daemon!.closed;
+    daemon = undefined;
+    flushState();
+    expect(loadState().managers[0]).toMatchObject({ id: m.id, status: "suspended", exit: { reason: "host-restart" } });
   }, 20_000);
 });
 

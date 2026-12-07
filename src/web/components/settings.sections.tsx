@@ -28,6 +28,8 @@ import type { ConfigView } from "@/lib/settings.client.ts";
 import { ENTRIES, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
 import { TIER_LIVE_NOTE, tierSavedText } from "@/lib/tier.write.ts";
 import { BudgetPage } from "@/pages/budget.page.tsx";
+import { StatusLineCard } from "@/components/claude.statusline.tsx";
+import { parseProject } from "@/lib/claude.params.ts";
 import { ClaudePage } from "@/pages/claude.page.tsx";
 import { PolicyPage } from "@/pages/policy.page.tsx";
 
@@ -139,7 +141,7 @@ function Managers({ config, write }: SectionProps) {
   );
 }
 
-function Market({ write }: SectionProps) {
+function Market({ config, write }: SectionProps) {
   const [tick, setTick] = useState(0);
   const [notice, setNotice] = useState<Notice | null>(null);
   const markets = useApi<MarketsResponse>(`${MARKET_API}/markets`, {}, tick);
@@ -154,6 +156,7 @@ function Market({ write }: SectionProps) {
             ? <MarketsTab markets={markets.data.markets} etag={markets.data.etag} write={write} onNotice={setNotice} onReload={reload} />
             : markets.error ? <Err what="markets" error={markets.error} /> : <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
         </SettingBlock>
+        <ConfigRows entries={entriesOf("market")} config={config} write={write} />
       </SettingGroup>
     </>
   );
@@ -178,7 +181,7 @@ function Access({ config, write }: SectionProps) {
 export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) {
   switch (id) {
     case "general": return <General {...p} />;
-    case "claude-code": return <Whole id="claude"><ClaudePage params={p.ctx.params} /></Whole>;
+    case "claude-code": return <><Whole id="statusline"><StatusLineCard project={parseProject(p.ctx.params.get("project"))} readOnly={!p.write} /></Whole><Whole id="claude"><ClaudePage params={p.ctx.params} /></Whole></>;
     case "protection": return <><Whole id="protection"><PolicyPage {...p.ctx} /></Whole><SettingGroup title="Logs"><ConfigRows entries={entriesOf("protection")} config={p.config} write={p.write} /></SettingGroup></>;
     case "budget": return <><Whole id="budget"><BudgetPage /></Whole><ModelsPanel write={p.write} /></>;
     case "managers": return <Managers {...p} />;

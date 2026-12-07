@@ -1,8 +1,8 @@
 /** Runtime parsers for the pack shapes; same rules as contract.validate.ts (known fields only, fresh objects). */
 import { agentId, arr, base64, ContractError, handle, int, isoDate, KEBAB, KEY_ID, nullable, obj, oneOf, semver, sha256, str, bool, tool } from "./contract.check.ts";
 import {
-  PACK_MEMBERS_MAX, PACK_NAME_MAX, PACK_PURPOSE_MAX, PACK_RULES_MAX,
-  type PackDetail, type PackListResponse, type PackMember, type PackMemberView, type PackSummary, type SignedPackManifest,
+  PACK_MEMBERS_MAX, PACK_NAME_MAX, PACK_ROSTER_MAX, ROSTER_NAME_MAX, ROSTER_ROLE_MAX, ROSTER_SOURCES, PACK_PURPOSE_MAX, PACK_RULES_MAX,
+  type PackDetail, type PackListResponse, type PackMember, type PackMemberView, type PackSummary, type RosterEntry, type SignedPackManifest,
 } from "./contract.pack.ts";
 import { parseIcon } from "./contract.validate.ts";
 
@@ -13,6 +13,21 @@ function parseMember(v: unknown, p: string): PackMember {
   const o = obj(v, p);
   return { id: agentId(o.id, `${p}.id`), version: semver(o.version, `${p}.version`), sha256: sha256(o.sha256, `${p}.sha256`) };
 }
+
+const ROSTER_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/;
+
+function parseRosterEntry(v: unknown, p: string): RosterEntry {
+  const o = obj(v, p);
+  const source = oneOf(o.source, `${p}.source`, ROSTER_SOURCES);
+  const e: RosterEntry = { name: str(o.name, `${p}.name`, { max: ROSTER_NAME_MAX, pattern: ROSTER_NAME }), source };
+  if (source === "packaged") e.listingId = agentId(typeof o.listingId === "string" ? o.listingId.toLowerCase() : o.listingId, `${p}.listingId`);
+  if (o.version !== undefined) e.version = semver(o.version, `${p}.version`);
+  if (o.role !== undefined) e.role = str(o.role, `${p}.role`, { max: ROSTER_ROLE_MAX });
+  return e;
+}
+
+/** A division's full team: 0..PACK_ROSTER_MAX entries (known fields only; `listingId` only on packaged ones, lower-cased). */
+export const parseRoster = (v: unknown, p = "roster"): RosterEntry[] => arr(v, p, parseRosterEntry, 0, PACK_ROSTER_MAX);
 
 export function parseSignedPackManifest(v: unknown, p = "pack"): SignedPackManifest {
   const o = obj(v, p);
@@ -34,6 +49,7 @@ export function parseSignedPackManifest(v: unknown, p = "pack"): SignedPackManif
     members,
     createdAt: isoDate(o.createdAt, `${p}.createdAt`),
     keyId: str(o.keyId, `${p}.keyId`, { pattern: KEY_ID }),
+    ...(o.roster === undefined ? {} : { roster: parseRoster(o.roster, `${p}.roster`) }),
     signature: base64(o.signature, `${p}.signature`, SIGNATURE_BYTES),
   };
 }
@@ -59,7 +75,7 @@ function summaryFields(o: Record<string, unknown>, p: string): PackSummary {
     category: str(o.category, `${p}.category`, { max: 32, pattern: KEBAB }),
     tags: arr(o.tags, `${p}.tags`, (x, q) => str(x, q, { max: 32, pattern: KEBAB }), 0, 10),
     latestVersion: semver(o.latestVersion, `${p}.latestVersion`),
-    members: int(o.members, `${p}.members`, 1, PACK_MEMBERS_MAX),
+    members: int(o.members, `${p}.members`, 1, PACK_ROSTER_MAX + PACK_MEMBERS_MAX),
     tools: tools(o.tools, `${p}.tools`),
     downloads: int(o.downloads, `${p}.downloads`),
     createdAt: isoDate(o.createdAt, `${p}.createdAt`),
@@ -94,6 +110,7 @@ export function parsePackDetail(v: unknown, p = "pack"): PackDetail {
   return {
     ...summaryFields(o, p),
     rules: str(o.rules, `${p}.rules`, { min: 0, max: PACK_RULES_MAX }),
+    ...(o.roster === undefined ? {} : { roster: parseRoster(o.roster, `${p}.roster`) }),
     memberList: arr(o.memberList, `${p}.memberList`, parseMemberView, 1, PACK_MEMBERS_MAX),
     versions: arr(o.versions, `${p}.versions`, (x, q) => {
       const e = obj(x, q);

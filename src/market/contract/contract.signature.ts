@@ -1,5 +1,6 @@
 /** Canonical bytes, sha256 and Ed25519 sign/verify for version manifests and key rotations (Web Crypto, built into Bun). */
-import { SIGNING_ALG, type IndexResponse, type SignedManifest, type SigningKey, type VersionManifest } from "./contract.types.ts";
+import { sortFiles } from "./contract.bundle.ts";
+import { SIGNING_ALG, type BundleFile, type IndexResponse, type SignedManifest, type SigningKey, type VersionManifest } from "./contract.types.ts";
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const fromB64 = (s: string) => Uint8Array.from(Buffer.from(s, "base64"));
@@ -10,11 +11,12 @@ export const sha256Hex = (bytes: Uint8Array | string) => new Bun.CryptoHasher("s
 
 /**
  * The exact bytes a manifest signature covers: compact JSON, keys in this order, UTF-8.
- * Built field by field so extra fields (including `signature`) never leak in.
+ * `files` is appended last, sorted by path, only when non-empty. Built field by field so extra fields (including `signature`) never leak in.
  */
 export function canonicalManifestBytes(m: VersionManifest): Uint8Array<ArrayBuffer> {
   const { id, version, sha256, size, tools, createdAt, keyId } = m;
-  return utf8(JSON.stringify({ id, version, sha256, size, tools, createdAt, keyId }));
+  const files = m.files?.length ? { files: sortFiles(m.files).map(({ path, size, sha256, mode }) => ({ path, size, sha256, mode })) } : {};
+  return utf8(JSON.stringify({ id, version, sha256, size, tools, createdAt, keyId, ...files }));
 }
 
 /** The bytes the old key signs to vouch for a rotated key. */
@@ -49,7 +51,7 @@ export async function exportPublicKey(privateKey: CryptoKey): Promise<string> {
 export async function signManifest(m: VersionManifest, privateKey: CryptoKey): Promise<SignedManifest> {
   const { id, version, sha256, size, tools, createdAt, keyId } = m;
   const signature = toB64(await crypto.subtle.sign(SIGNING_ALG, privateKey, canonicalManifestBytes(m)));
-  return { id, version, sha256, size, tools, createdAt, keyId, signature };
+  return { id, version, sha256, size, tools, createdAt, keyId, ...(m.files?.length ? { files: sortFiles(m.files) } : {}), signature };
 }
 
 /** True when `m.signature` is valid for `m` under `publicKeyB64`. The caller picks the key by `m.keyId`. */
@@ -76,6 +78,13 @@ export async function verifyKeyRotation(newKey: SigningKey, oldKey: SigningKey):
 export function checkAgentFile(m: VersionManifest, bytes: Uint8Array): { ok: true } | { ok: false; reason: "size" | "sha256" } {
   if (bytes.byteLength !== m.size) return { ok: false, reason: "size" };
   if (sha256Hex(bytes) !== m.sha256) return { ok: false, reason: "sha256" };
+  return { ok: true };
+}
+
+/** Checks downloaded bundle file bytes against its manifest entry: size first, then sha256. */
+export function checkBundleFile(e: BundleFile, bytes: Uint8Array): { ok: true } | { ok: false; reason: "size" | "sha256" } {
+  if (bytes.byteLength !== e.size) return { ok: false, reason: "size" };
+  if (sha256Hex(bytes) !== e.sha256) return { ok: false, reason: "sha256" };
   return { ok: true };
 }
 

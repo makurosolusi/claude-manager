@@ -17,24 +17,26 @@ const nameOf = (p: ChatPick) => (p.title ? `"${p.title}"` : `chat ${p.id.slice(0
 const whyText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
- * Deletes chats: an open chat is stopped first (the same call as its own Delete), then every session is archived, which hides it
- * and is reversible (the transcript stays on disk). Nothing is archived when stopping one fails, so nothing half-hides; the error
- * names the chats already stopped by then, so the owner knows what changed.
+ * Stops the open chats of `picks` (the same call as their own Delete), then runs `then` on every session id. Nothing runs when
+ * stopping one fails, so nothing half-changes; the error names the chats already stopped by then, so the owner knows what changed.
  */
-export async function removeChats(picks: readonly ChatPick[], d: { forget: (id: string) => Promise<unknown>; archive: (ids: string[]) => Promise<unknown> } = { forget, archive: archiveSessions }): Promise<void> {
+export async function stopThen<T>(picks: readonly ChatPick[], verb: { ing: string; ed: string }, forgetOne: (id: string) => Promise<unknown>, then: (sessionIds: string[]) => Promise<T>): Promise<T> {
   const stopped: ChatPick[] = [];
   const already = () => (stopped.length ? ` Already stopped: ${stopped.map(nameOf).join(", ")}.` : "");
   for (const p of picks.filter((x) => x.live)) {
-    try { await d.forget(p.id); } catch (e) { throw new Error(`stopping ${nameOf(p)} failed: ${whyText(e)}.${already()} Nothing was archived.`, { cause: e }); }
+    try { await forgetOne(p.id); } catch (e) { throw new Error(`stopping ${nameOf(p)} failed: ${whyText(e)}.${already()} Nothing was ${verb.ed}.`, { cause: e }); }
     stopped.push(p);
   }
-  const ids = picks.flatMap((p) => (p.sessionId ? [p.sessionId] : []));
   try {
-    for (let i = 0; i < ids.length; i += ARCHIVE_CHUNK) await d.archive(ids.slice(i, i + ARCHIVE_CHUNK));
+    return await then(picks.flatMap((p) => (p.sessionId ? [p.sessionId] : [])));
   } catch (e) {
-    throw new Error(`archiving failed: ${whyText(e)}.${already()}`, { cause: e });
+    throw new Error(`${verb.ing} failed: ${whyText(e)}.${already()}`, { cause: e });
   }
 }
+
+/** Archives chats: an open chat is stopped first, then every session is hidden, which is reversible (the transcript stays on disk). */
+export const removeChats = (picks: readonly ChatPick[], d: { forget: (id: string) => Promise<unknown>; archive: (ids: string[]) => Promise<unknown> } = { forget, archive: archiveSessions }): Promise<void> =>
+  stopThen(picks, { ing: "archiving", ed: "archived" }, d.forget, async (ids) => { for (let i = 0; i < ids.length; i += ARCHIVE_CHUNK) await d.archive(ids.slice(i, i + ARCHIVE_CHUNK)); });
 
 /** Brings archived chats back to Recents. */
 export const restoreChats = (ids: readonly string[]): Promise<unknown> => unarchiveSessions(ids);

@@ -110,7 +110,7 @@ describe("destructive commands", () => {
 
 describe("errors", () => {
   test("a bad input exits 2 and ends with the correct command; --json gives one stable line", async () => {
-    for (const args of [["agents", "nope"], ["agents", "show"], ["agents", "create", "--name", "x"], ["agents", "list", "--what", "1"], ["app", "read", "agents.nope"], ["app", "change", "agents.list"], ["app"]]) {
+    for (const args of [["agents", "nope"], ["agents", "show"], ["agents", "create"], ["agents", "list", "--what", "1"], ["app", "read", "agents.nope"], ["app", "change", "agents.list"], ["app"]]) {
       const r = await cli(args);
       expect([args, r.code]).toEqual([args, 2]);
       expect(r.text).toMatch(/claude-manager|One of:/);

@@ -182,3 +182,47 @@ describe("remove a division", () => {
     await expect(remove("mine", true)).rejects.toThrow(/did not come from a market pack/);
   });
 });
+
+describe("hire a division with a roster", () => {
+  const roster = (...extra: unknown[]) => [
+    { name: "code-reviewer", source: "packaged", listingId: "acme/code-reviewer", version: "1.0.0" },
+    { name: "test-writer", source: "packaged", listingId: "acme/test-writer", version: "1.2.0" },
+    ...extra,
+  ];
+
+  test("bundled and Claude Code members are added by name next to the packaged ones, in roster order", async () => {
+    await servePack(fake, () => {}, { roster: roster({ name: "architect", source: "bundled", version: "1.0.0" }, { name: "Explore", source: "claude-code" }) });
+    const { done } = await hirePack();
+    expect(done.warnings).toEqual([]);
+    expect((await loadConfig()).divisions!.list[0]!.roster).toEqual(["code-reviewer", "test-writer", "architect", "Explore"]);
+  });
+
+  test("a bundled member this claude-manager lacks or is too old for warns, the hire goes on without it, and the warning stays on the division", async () => {
+    await servePack(fake, () => {}, { roster: roster({ name: "ghost-bundled", source: "bundled", version: "1.0.0" }, { name: "architect", source: "bundled", version: "99.0.0" }) });
+    const plan = await planPackHire(pinned(), PACK, {}, deps());
+    expect(plan.warnings).toEqual([
+      "ghost-bundled: not found in this claude-manager; update to ≥1.0.0",
+      expect.stringMatching(/^architect: this claude-manager \(.+\) is older than 99\.0\.0.*update to ≥99\.0\.0$/),
+    ]);
+    const { build, done } = packHireBuild(plan);
+    await applyConfig(build);
+    const d = (await loadConfig()).divisions!.list[0]!;
+    expect(d.roster).toEqual(["code-reviewer", "test-writer", "architect"]);
+    expect(d.pack!.warnings).toEqual(done.warnings);
+    expect(d.pack!.warnings).toHaveLength(2);
+  });
+
+  test("an older division without a roster hires its members only, with no warnings", async () => {
+    const { plan, done } = await hirePack();
+    expect(plan.warnings).toEqual([]);
+    const d = (await loadConfig()).divisions!.list[0]!;
+    expect(d.roster).toEqual(["code-reviewer", "test-writer"]);
+    expect(d.pack!.warnings).toBeUndefined();
+    expect(done.warnings).toEqual([]);
+  });
+
+  test("a malformed roster is refused", async () => {
+    await servePack(fake, () => {}, { roster: [{ name: "x", source: "elsewhere" }] });
+    await expect(planPackHire(pinned(), PACK, {}, deps())).rejects.toThrow(/roster: entry 0 needs a name and a known source/);
+  });
+});

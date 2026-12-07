@@ -118,7 +118,8 @@ export async function setStatusLine(mode: StatusLineMode, etag?: string, execPat
     if (before.record) await updateRecord(undefined);
   } else {
     const written = ownStatusLine(execPath);
-    const prev = before.state === "ours" ? before.record!.prev : before.value;
+    // The recorded line it replaced stays recorded when ours is gone from the file (rewritten by Claude Code, restored from a backup).
+    const prev = before.state === "yours" ? before.value : before.record?.prev;
     // The record goes first: without the settings write it changes nothing (uninstall reverts only a value equal to `written`).
     await updateRecord({ written, ...(prev === undefined ? {} : { prev }) });
     await write(written, before.etag);
@@ -131,7 +132,8 @@ export const REPLACED = "Status line on. Your own is kept: claude-manager status
 
 /**
  * Setup and update: on unless the user turned ours off. A line of the user's own is kept as `prev` and said once (`use off`
- * puts it back); one put over ours later is theirs to keep. Ours removed by hand counts as off. Never fails the install: a problem comes back as the notice. Takes the config lock.
+ * puts it back); one put over ours later is theirs to keep. Only an explicit `off` stays off: ours missing from the file (rewritten
+ * by Claude Code, a restored or synced settings.json, a hand edit) is put back and said, as nothing tells that from a lost write. Never fails the install: a problem comes back as the notice. Takes the config lock.
  */
 export async function autoStatusLine(execPath?: string): Promise<string | null> {
   try {
@@ -144,10 +146,6 @@ export async function autoStatusLine(execPath?: string): Promise<string | null> 
       }
       await setStatusLine("standard", undefined, execPath);
       return REPLACED;
-    }
-    if (s.state === "none" && s.record) {
-      await setStatusLine("off");
-      return null;
     }
     if (s.state === "ours" && s.mode !== null && Bun.deepEquals(s.value, ownStatusLine(execPath))) return null;
     await setStatusLine(s.mode ?? "standard", undefined, execPath);

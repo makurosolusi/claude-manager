@@ -16,7 +16,7 @@ export interface MarketEntry {
 export type MarketErrorCode =
   | "bad-url" | "network" | "status" | "too-large" | "redirect" | "bad-response"
   | "unsupported" | "key-unknown" | "bad-signature" | "size" | "sha256" | "tools-mismatch" | "id-mismatch"
-  | "index-unsigned" | "bad-index-signature" | "revoked";
+  | "index-unsigned" | "bad-index-signature" | "revoked" | "bad-bundle";
 
 export class MarketError extends Error {
   readonly status: number | undefined;

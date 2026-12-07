@@ -5,7 +5,7 @@ import { Choice } from "@/components/choice.tsx";
 import { Async, TAP } from "@/components/claude.ui.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { claudeError } from "@/lib/claude.api.ts";
@@ -70,7 +70,7 @@ export function StatusLineCard({ project, readOnly }: { project: string | undefi
   };
   return (
     <Card>
-      <CardHeader><CardTitle>Status line</CardTitle></CardHeader>
+      <CardHeader><CardTitle>Status line</CardTitle><CardDescription>Shown under Claude Code's prompt. On by default; pick Off to hide it.</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-3">
         {notice && (
           <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>

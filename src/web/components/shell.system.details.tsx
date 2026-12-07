@@ -11,7 +11,7 @@ import { syncExplain, syncState, type HostState, type SystemStatus } from "@/lib
 export interface EngineInfo { managers: number; running: number; startedAt?: string }
 
 /** One popover action: a link (`href`) or a call (`run`); `confirm` asks first. */
-export interface SystemAction { id: "start" | "restart" | "check" | "logs" | "machine"; label: string; href?: string; run?: "startHost" | "restartHost" | "refreshMeta"; confirm?: boolean }
+export interface SystemAction { id: "start" | "restart" | "check" | "logs" | "machine"; label: string; href?: string; run?: "startHost" | "restartHost" | "refreshMeta"; confirm?: boolean; force?: boolean }
 
 /** The actions for this state: start a stopped engine or restart a running one, re-check the sync, open Logs and Machine. */
 export function systemActions(host: HostState, sync: ReturnType<typeof syncState>): SystemAction[] {

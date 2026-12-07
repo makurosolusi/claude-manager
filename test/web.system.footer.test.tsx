@@ -95,6 +95,15 @@ describe("popover actions", () => {
     expect(calls).toEqual(["start", "meta", "restart", "status", "status"]);
   });
 
+  test("Restart anyway sends force to the restart call", async () => {
+    const seen: boolean[] = [];
+    const { fake } = fakes(["done"]);
+    const restart = systemActions("up", "ok")[0]!;
+    await runSystemAction({ ...restart, force: true }, { ...fake, restartHost: async (force?: boolean) => (seen.push(!!force), { state: "done", at: null } as RestartStatus) });
+    await runSystemAction(restart, { ...fake, restartHost: async (force?: boolean) => (seen.push(!!force), { state: "done", at: null } as RestartStatus) });
+    expect(seen).toEqual([true, false]);
+  });
+
   test("a failed restart throws its reason; one that never ends gives up with a pointer to Machine", async () => {
     const restart = systemActions("up", "ok")[0]!;
     await expect(runSystemAction(restart, fakes(["failed"], "host pid 4 is still stopping").fake)).rejects.toThrow("host pid 4 is still stopping");

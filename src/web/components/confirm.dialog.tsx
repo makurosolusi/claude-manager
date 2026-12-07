@@ -14,6 +14,8 @@ interface Props {
   cancelLabel?: string;
   destructive?: boolean;
   busy?: boolean;
+  /** Keeps Confirm off until the caller's own condition holds (e.g. a consent tick). */
+  confirmDisabled?: boolean;
   /** When set, the owner must type this text before Confirm turns on (removing something hard to get back). */
   typed?: string;
   onConfirm: () => void;
@@ -24,7 +26,7 @@ interface Props {
  * Modal confirm built on native `<dialog>`; `open` is the single source of truth.
  * Esc cancels; a backdrop click deliberately does nothing so a stray click never dismisses a destructive prompt.
  */
-export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "Cancel", destructive, busy, typed, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "Cancel", destructive, busy, confirmDisabled, typed, onConfirm, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -72,7 +74,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "
           ref={confirmRef}
           type="button"
           variant={destructive ? "outline" : "default"}
-          disabled={busy || locked}
+          disabled={busy || locked || confirmDisabled}
           onClick={onConfirm}
           className={`${destructive ? DANGER : ""} ${FOCUS} max-sm:min-h-11`}
         >
