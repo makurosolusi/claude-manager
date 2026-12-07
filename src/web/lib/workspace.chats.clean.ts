@@ -23,11 +23,16 @@ export function deleteBlock(c: { status: ManagerRow["status"] }): string | null 
   return null;
 }
 
-/** Deletes chats: open ones are stopped, then the transcripts move to the trash (the answer's `batch` is the Undo). */
-export const deleteChats = (picks: readonly ChatPick[], d: { forget: (id: string) => Promise<unknown>; trash: (ids: string[]) => Promise<TrashAnswer> } = { forget, trash: trashChats }): Promise<TrashAnswer> =>
-  stopThen(picks, { ing: "deleting", ed: "deleted" }, d.forget, d.trash);
+/** Deletes chats: the server's checks run first (a refusal stops nothing), open chats are stopped, then the transcripts move to the trash (the answer's `batch` is the Undo). */
+export async function deleteChats(picks: readonly ChatPick[], d: { forget: (id: string) => Promise<unknown>; trash: (ids: string[]) => Promise<TrashAnswer>; check: (ids: string[]) => Promise<unknown> } = { forget, trash: trashChats, check: checkTrash }): Promise<TrashAnswer> {
+  const ids = picks.flatMap((p) => (p.sessionId ? [p.sessionId] : []));
+  if (ids.length) await d.check(ids);
+  return stopThen(picks, { ing: "deleting", ed: "deleted" }, d.forget, d.trash);
+}
 
 export const trashChats = (ids: string[]): Promise<TrashAnswer> => apiJson<TrashAnswer>("POST", `${BASE}/trash`, { json: { ids } });
+/** Asks the trash route whether it would delete `ids`, without deleting (409 names why not). */
+export const checkTrash = (ids: string[]): Promise<unknown> => apiJson("POST", `${BASE}/trash`, { json: { ids, dryRun: true } });
 /** "Empty archive": every archived chat of the project goes to the trash. */
 export const emptyArchive = (root: string): Promise<TrashAnswer> => apiJson<TrashAnswer>("POST", `${BASE}/trash`, { json: { root, archived: true } });
 export const undoDelete = (batch: string): Promise<{ sessions: string[] }> => apiJson("POST", `${BASE}/untrash`, { json: { batch } });

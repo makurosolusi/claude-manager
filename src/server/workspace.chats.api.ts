@@ -104,6 +104,7 @@ async function trash(db: Database, body: Record<string, unknown>, call: HostCall
   const recent = db.query<{ id: string }, [string, string]>("SELECT s.id FROM sessions s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.last_ts > ?").all(JSON.stringify(batch), new Date(Date.now() - RECENT_MS).toISOString());
   for (const r of recent) if (!busy.has(r.id)) busy.set(r.id, "it was active a moment ago and may be open in a terminal");
   if (busy.size) return fail(STATUS.conflict, `Not deleted: ${[...busy].map(([id, why]) => `${id.slice(0, 8)} (${why})`).join(", ")}`, { ids: [...busy.keys()] });
+  if (body.dryRun === true) return Response.json({ dryRun: true, ids: batch }); // the client checks first, so it stops no chat that would not be deleted
   const archiveEmpty = archivesEmpty(await loadConfig());
   const result: TrashResult = trashSessions(db, batch, archiveEmpty);
   return Response.json({ ...result, more });

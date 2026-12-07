@@ -108,6 +108,16 @@ describe("delete to the trash and undo", () => {
     expect(p.cwd).toBeTruthy();
   });
 
+  test("dryRun runs the same checks but deletes nothing: 409 when refused, 200 and no move when it would pass", async () => {
+    await setup([["aaaa", 1]]);
+    db!.run("UPDATE sessions SET last_ts = ? WHERE id = 'aaaa'", [new Date().toISOString()]);
+    expect((await post(mod(), T, { ids: ["aaaa"], dryRun: true })).status).toBe(409);
+    db!.run("UPDATE sessions SET last_ts = ? WHERE id = 'aaaa'", [new Date(Date.now() - DAY).toISOString()]);
+    expect((await post(mod(), T, { ids: ["aaaa"], dryRun: true })).body).toMatchObject({ dryRun: true });
+    expect(ids(db!)).toEqual(["aaaa"]);
+    expect(existsSync(logPath("aaaa"))).toBe(true);
+  });
+
   test("a chat with no transcript to keep is skipped, not forgotten", async () => {
     const p = await setup([["aaaa", 1]]);
     db!.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('ghost', ?, ?)", [p.cwd, new Date(Date.now() - 86_400_000).toISOString()]);

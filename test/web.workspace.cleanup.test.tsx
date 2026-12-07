@@ -77,7 +77,7 @@ describe("deleting a chat", () => {
 
   test("open chats are stopped first, then every session goes to the trash in one call, and the answer carries the Undo batch", async () => {
     const calls: string[] = [];
-    const answer = await deleteChats(picks, { forget: async (id) => void calls.push(`stop ${id}`), trash: async (ids) => (calls.push(`trash ${ids}`), { batch: "b1", trashed: ids, skipped: [], more: false }) });
+    const answer = await deleteChats(picks, { check: async () => {}, forget: async (id) => void calls.push(`stop ${id}`), trash: async (ids) => (calls.push(`trash ${ids}`), { batch: "b1", trashed: ids, skipped: [], more: false }) });
     expect(calls).toEqual(["stop m1", "trash s1,s2"]);
     expect(answer.batch).toBe("b1");
     expect(deletedText(answer)).toBe("Deleted 2 chats.");
@@ -86,13 +86,20 @@ describe("deleting a chat", () => {
   test("a chat that will not stop leaves everything in place, and the error names what already stopped", async () => {
     let trashed = false;
     const live = [...picks, { id: "m3", live: true, sessionId: "s3", title: "Three" }];
-    const err = await deleteChats(live, { forget: async (id) => { if (id === "m3") throw new Error("busy"); }, trash: async () => { trashed = true; throw new Error("unreachable"); } }).catch((e: Error) => e);
+    const err = await deleteChats(live, { check: async () => {}, forget: async (id) => { if (id === "m3") throw new Error("busy"); }, trash: async () => { trashed = true; throw new Error("unreachable"); } }).catch((e: Error) => e);
     expect((err as Error).message).toBe('stopping "Three" failed: busy. Already stopped: "One". Nothing was deleted.');
     expect(trashed).toBe(false);
   });
 
+  test("when the server's checks refuse the delete, no chat is stopped", async () => {
+    const stopped: string[] = [];
+    const err = await deleteChats(picks, { check: async () => { throw new Error("Not deleted: m1 (it was active a moment ago)"); }, forget: async (id) => void stopped.push(id), trash: async () => { throw new Error("unreachable"); } }).catch((e: Error) => e);
+    expect((err as Error).message).toContain("Not deleted");
+    expect(stopped).toEqual([]);
+  });
+
   test("a failed trash is reported with context, and a skipped chat is said so", async () => {
-    await expect(deleteChats([picks[1]!], { forget: async () => {}, trash: async () => { throw new Error("disk full"); } })).rejects.toThrow("deleting failed: disk full.");
+    await expect(deleteChats([picks[1]!], { check: async () => {}, forget: async () => {}, trash: async () => { throw new Error("disk full"); } })).rejects.toThrow("deleting failed: disk full.");
     expect(deletedText({ batch: "b", trashed: ["a"], skipped: [{ id: "g", reason: "no transcript on this computer to keep" }], more: false })).toBe("Deleted 1 chat. 1 kept as they are (no transcript on this computer to keep).");
   });
 
