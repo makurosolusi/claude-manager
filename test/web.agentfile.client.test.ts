@@ -1,0 +1,79 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { exportAgentFile, installAgentFile, previewAgentFile } from "../src/web/lib/agentfile.client.ts";
+import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
+import { hiredLabel } from "../src/web/lib/agents.owner.ts";
+
+type Call = { url: string; init?: RequestInit };
+const realFetch = globalThis.fetch;
+const g = globalThis as unknown as { document?: unknown };
+const realDocument = g.document;
+const realCreate = URL.createObjectURL;
+const realRevoke = URL.revokeObjectURL;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  g.document = realDocument;
+  URL.createObjectURL = realCreate;
+  URL.revokeObjectURL = realRevoke;
+  resetSession();
+});
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers });
+const mock = (handler: (c: Call) => Response) => {
+  const calls: Call[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => { const c = { url, init }; calls.push(c); return url === "/api/session" ? json({ write: true, token: "tok" }) : handler(c); }) as unknown as typeof fetch;
+  return calls;
+};
+const hdr = (c: Call, k: string) => (c.init?.headers as Record<string, string>)[k];
+
+describe("install calls", () => {
+  test("preview is a dryRun POST with the text and the page token; the plan is unwrapped", async () => {
+    const calls = mock(() => json({ plan: { kind: "file-hire", name: "shot", signed: null } }));
+    expect(await previewAgentFile("TEXT", "e1")).toEqual({ kind: "file-hire", name: "shot", signed: null });
+    const c = calls[1]!;
+    expect(c.url).toBe("/api/agent-file/install");
+    expect(JSON.parse(c.init!.body as string)).toEqual({ text: "TEXT", dryRun: true });
+    expect(hdr(c, "X-CM-Token")).toBe("tok");
+  });
+  test("install sends the consent choices with If-Match, and a refusal keeps its message and code", async () => {
+    const calls = mock((c) => (JSON.parse(c.init!.body as string).acceptCode ? json({ name: "shot", kind: "file-hire", applied: 1, etag: "e2", backed_up: false }, 201) : json({ error: "carries code", code: "needs-consent" }, 409)));
+    const err = await installAgentFile("T", {}, "e1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiWriteError);
+    expect(err).toMatchObject({ status: 409, serverMessage: "carries code", code: "needs-consent" });
+    expect((await installAgentFile("T", { acceptCode: true, divisions: ["d1"] }, "e1")).name).toBe("shot");
+    expect(hdr(calls.at(-1)!, "If-Match")).toBe("e1");
+    expect(JSON.parse(calls.at(-1)!.init!.body as string)).toEqual({ text: "T", acceptCode: true, divisions: ["d1"] });
+  });
+});
+
+describe("export", () => {
+  function browser() {
+    const saved: { href?: string; download?: string; blob?: Blob }[] = [];
+    URL.createObjectURL = (b: Blob | MediaSource) => { saved.push({ blob: b as Blob }); return "blob:x"; };
+    URL.revokeObjectURL = () => {};
+    g.document = { createElement: () => { const a = { href: "", download: "", click: () => { saved.at(-1)!.href = a.href; saved.at(-1)!.download = a.download; } }; return a; } };
+    return saved;
+  }
+
+  test("downloads an octet-stream Blob named <name>.agent with the page token, and returns the note", async () => {
+    const saved = browser();
+    const calls = mock(() => new Response("FILE", { headers: { "x-agent-note": encodeURIComponent("Your edits to shot are left out: v1.") } }));
+    expect(await exportAgentFile("shot")).toEqual({ note: "Your edits to shot are left out: v1." });
+    expect(calls[1]!.url).toBe("/api/agents/shot/export");
+    expect(hdr(calls[1]!, "X-CM-Token")).toBe("tok");
+    expect(saved[0]!.blob!.type).toBe("application/octet-stream");
+    expect(await saved[0]!.blob!.text()).toBe("FILE");
+    expect(saved[0]!.download).toBe("shot.agent");
+  });
+  test("without a note it resolves with none; a refusal throws the server's message", async () => {
+    browser();
+    mock(() => new Response("F"));
+    expect(await exportAgentFile("a")).toEqual({});
+    mock(() => json({ error: "cannot export \"a\": it holds something that must not leave this machine", code: "export-scrub" }, 400));
+    expect(await exportAgentFile("a").catch((e: unknown) => e)).toMatchObject({ status: 400, code: "export-scrub", serverMessage: expect.stringContaining("must not leave this machine") });
+  });
+});
+
+test("an agent installed from a file is labelled by what it is, not by its internal ref", () => {
+  const from = (source: "file" | "market", ref: string) => ({ hired_from: { source, ref, hired_at: "x" } });
+  expect(hiredLabel(from("file", "agent-file:shot"))).toBe("From a file");
+  expect(hiredLabel(from("file", "/h/.claude/agents/mine.md"))).toBe("Hired from mine");
+});

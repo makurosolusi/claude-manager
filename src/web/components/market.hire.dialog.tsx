@@ -30,10 +30,11 @@ export function PromptDiff({ current, next }: { current: string | null; next: st
   );
 }
 
-interface UpdateProps { preview: UpdatePreview; action: UpdateAction | null; onAction: (a: UpdateAction) => void; accept: boolean; onAccept: (v: boolean) => void; codeOk?: boolean; onCodeOk?: (v: boolean) => void; error: string | null }
+interface UpdateProps { preview: UpdatePreview; action: UpdateAction | null; onAction: (a: UpdateAction) => void; accept: boolean; onAccept: (v: boolean) => void; codeOk?: boolean; onCodeOk?: (v: boolean) => void; error: string | null;
+  /** How a version reads ("v1.2.0" by default; an agent file shows its export date). */ versionText?: (v: string) => string }
 
 /** What an update changes; new tools need an explicit tick, an edited copy needs Keep mine or Take update. */
-export function MarketUpdateBody({ preview: p, action, onAction, accept, onAccept, codeOk = false, onCodeOk, error }: UpdateProps) {
+export function MarketUpdateBody({ preview: p, action, onAction, accept, onAccept, codeOk = false, onCodeOk, error, versionText = (v) => `v${v}` }: UpdateProps) {
   const choice = (a: UpdateAction, label: string, hint: string) => (
     <label className="flex min-h-11 items-start gap-2 rounded-md border p-2">
       <input type="radio" name="update-action" className="mt-1" checked={action === a} onChange={() => onAction(a)} />
@@ -42,7 +43,7 @@ export function MarketUpdateBody({ preview: p, action, onAction, accept, onAccep
   );
   return (
     <div className="flex flex-col gap-3 text-foreground">
-      <p><strong className="font-semibold">{p.name}</strong>: v{p.from} to v{p.to}</p>
+      <p><strong className="font-semibold">{p.name}</strong>: {versionText(p.from)} to {versionText(p.to)}</p>
       <PromptDiff current={p.prompt.current} next={p.prompt.next} />
       {p.toolsAdded.length > 0 && (
         <div role="alert" className="rounded-md border border-tone-danger-border bg-tone-danger-bg p-2 text-tone-danger-fg">
