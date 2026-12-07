@@ -59,6 +59,8 @@ function showAgent(p: AgentPreview, out: Out): void {
   out(`${p.action === "unchanged" ? "Nothing to publish" : `Publish ${p.local} as ${p.id ?? p.slug} v${p.version} (${p.action})`}`);
   out(`  listing: ${p.listing.title} | ${p.listing.category} | ${p.listing.license}`);
   out(`  lint: ${p.lint ? (p.lint.ok ? `ok (quality ${p.lint.quality ?? "-"})` : `refused: ${[p.lint.error, ...p.lint.issues].filter(Boolean).map((i) => i!.message).join("; ")}`) : "not run (no publish token)"}`);
+  if (p.files.length) out(`  skill files (${p.files.length}):`);
+  for (const f of p.files) out(`    ${f.path}  ${f.size} bytes  ${f.mode}  sha256 ${f.sha256}`);
   for (const f of p.scrub) out(`  ${f.level === "refuse" ? "REMOVE" : "check"} ${f.rule} at ${f.where}:${f.line}: ${f.excerpt}`);
 }
 

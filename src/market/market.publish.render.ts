@@ -3,6 +3,7 @@ import type { Config } from "../config/config.store.ts";
 import { allRoles, BUILTIN_AGENTS, isPresetRole } from "../roles/roles.registry.ts";
 import { renderRole } from "../roles/roles.render.ts";
 import { KEBAB } from "./contract/contract.check.ts";
+import { bundlesOwnSkill, collectSkillFiles, type PublishFile } from "./market.publish.files.ts";
 
 // A local agent as the market receives it: agent.md (the file Claude Code runs here, with the owner's overrides) plus
 // the listing. Field mapping: name -> slug and frontmatter `name`; description -> description and listing summary;
@@ -29,6 +30,8 @@ export interface AgentDraft {
   listing: Listing;
   tools: string[];
   tier: string;
+  /** The agent's own Agent Skill folder (sorted); empty when it bundles none. */
+  files: PublishFile[];
 }
 
 export const DEFAULT_CATEGORY = "general";
@@ -63,12 +66,15 @@ export function renderAgentDraft(config: Config, name: string, input: ListingInp
   const slug = input.slug ?? name;
   if (slug.length > SLUG_MAX || !KEBAB.test(slug)) throw new CliError(`slug: "${slug.slice(0, 80)}" must be kebab-case, at most ${SLUG_MAX} characters`);
   // The market copy runs on someone else's tier: the alias, never a model id pinned here.
-  const agentMd = renderRole({ ...role, name: slug, model: undefined, icon: undefined }, []);
+  const bundled = bundlesOwnSkill(role.extra?.skills, name);
+  // The skill folder is installed under the slug, so the agent's own entry in `skills` follows it.
+  const extra = bundled ? { ...role.extra, skills: (role.extra!.skills as string[]).map((s) => (s === name ? slug : s)) } : role.extra;
+  const agentMd = renderRole({ ...role, name: slug, model: undefined, icon: undefined, extra }, []);
   const [, iconId, iconColor] = role.icon?.split(":") ?? [];
   const listing: Listing = {
     title: input.title ?? titleOf(slug), summary: input.summary ?? cut(role.description, SUMMARY_MAX),
     category: input.category ?? DEFAULT_CATEGORY, tags: input.tags ?? [], license: input.license ?? DEFAULT_LICENSE,
     ...(role.icon?.startsWith("bot:") && iconId && iconColor ? { iconKind: "bot" as const, iconRef: `${iconId}:${iconColor}` } : {}),
   };
-  return { local: name, slug, agentMd, listing, tools: role.tools ?? [], tier: role.tier };
+  return { local: name, slug, agentMd, listing, tools: role.tools ?? [], tier: role.tier, files: bundled ? collectSkillFiles(name, slug) : [] };
 }

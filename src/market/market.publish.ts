@@ -5,7 +5,8 @@ import { readMarketCredential, requireMarketToken, type MarketCredential } from 
 import { assertAgentId } from "./market.error.ts";
 import { mapUpstream } from "../agents/agents.hire.ts";
 import { asPublishError, isApiCode, marketAuthed, MarketApiError } from "./market.post.ts";
-import { describeRefusals, refuses, scrubAll, type MachineNames, type ScrubFinding } from "./market.publish.scrub.ts";
+import { describeRefusals, refuses, scrubAll, scrubCode, type MachineNames, type ScrubFinding } from "./market.publish.scrub.ts";
+import type { PublishFile } from "./market.publish.files.ts";
 import { renderAgentDraft, type AgentDraft, type Listing, type ListingInput } from "./market.publish.render.ts";
 import { findPublished, isUnchanged, nextVersion, savePublished, uploadSha, type PublishedLink } from "./market.published.ts";
 import { MarketError, type MarketDeps, type MarketEntry } from "./market.types.ts";
@@ -55,6 +56,8 @@ export interface AgentPreview {
   previewSha: string;
   tools: string[];
   tier: string;
+  /** Every file of the bundled skill with its text (empty when the agent has none): the dialog shows it in full. */
+  files: PublishFile[];
 }
 
 export type AgentPublishResult =
@@ -67,11 +70,18 @@ export type AgentPublishResult =
 export interface RemoteAgent { latestVersion: string; agentMd: string; review: string | null; status: string }
 
 /** The market's lint of `agentMd` (POST /v1/publish/lint: no rate limit, nothing stored). */
-export async function lintRemote(market: MarketEntry, token: string, agentMd: string, license: string, deps: MarketDeps = {}): Promise<LintView> {
-  const { json } = await marketAuthed(market.url, "/v1/publish/lint", { token, body: { agentMd, meta: { license } }, deps });
+export async function lintRemote(market: MarketEntry, token: string, agentMd: string, license: string, deps: MarketDeps = {}, files: PublishFile[] = []): Promise<LintView> {
+  const { json } = await marketAuthed(market.url, "/v1/publish/lint", { token, body: { agentMd, meta: { license }, ...(files.length ? { files: filesBody(files) } : {}) }, deps });
   const o = (json ?? {}) as Partial<LintView>;
   return { ok: o.ok === true, error: o.error ?? null, issues: Array.isArray(o.issues) ? o.issues : [], reviewReasons: Array.isArray(o.reviewReasons) ? o.reviewReasons : [], quality: typeof o.quality === "number" ? o.quality : null };
 }
+
+/** The files as the market's routes take them: path, content, mode (it computes size and sha). */
+const filesBody = (files: PublishFile[]) => files.map(({ path, content, mode }) => ({ path, content, mode }));
+/** What `previewSha` and the change check cover of a file: the sha stands for the content. */
+const fileMeta = (files: PublishFile[]) => files.map(({ path, size, sha256, mode }) => ({ path, size, sha256, mode }));
+/** sha256 of what is uploaded: the agent file alone when there is no bundle (as before), else with the bundle's files. */
+export const contentSha = (agentMd: string, files: PublishFile[]): string => uploadSha(files.length ? `${agentMd}\n${JSON.stringify(fileMeta(files))}` : agentMd);
 
 /** Reads the owner's own agent back, review state included; null when there is no such agent, version "0.0.0" when it has none yet. */
 export async function readRemoteAgent(market: MarketEntry, token: string, id: string, deps: MarketDeps = {}): Promise<RemoteAgent | null> {
@@ -131,18 +141,20 @@ export async function previewDraft(market: MarketEntry, draft: AgentDraft, opts:
   const target = !saved && opts.link ? await linkTarget(market, draft, deps).catch((e) => { throw asPublishError(e, `link ${draft.local}`); }) : null;
   const remote = target?.remote ?? null;
   const prev = saved ?? (remote ? { version: remote.latestVersion, ...shapeOf(remote.agentMd) } : undefined);
-  const unchanged = saved ? isUnchanged(saved, uploadSha(draft.agentMd)) : remote?.agentMd === draft.agentMd;
+  // A linked remote is compared by agent.md alone, so with a bundle its files cannot be shown equal: it counts as changed.
+  const unchanged = saved ? isUnchanged(saved, contentSha(draft.agentMd, draft.files)) : remote?.agentMd === draft.agentMd && !draft.files.length;
   const action: AgentAction = !prev ? "create" : unchanged ? "unchanged" : "update";
   const version = unchanged ? prev!.version : nextVersion(prev, { tools: draft.tools, tier: draft.tier }, opts.major);
   const changelog = (opts.changelog ?? (action === "create" ? "First release" : "")).slice(0, 2000);
   const { title, summary, category, tags } = draft.listing;
   const scrub = scrubAll({ "agent.md": draft.agentMd, "listing.title": title, "listing.summary": summary, "listing.category": category, "listing.tags": tags.join(", "), changelog }, who);
+  scrub.push(...draft.files.flatMap((f) => scrubCode(f.content, `skill/${f.path}`, who)));
   const token = readMarketCredential(market.url)?.token;
-  const lint = token && action !== "unchanged" ? await lintRemote(market, token, draft.agentMd, draft.listing.license, deps).catch((e) => { throw asPublishError(e, `lint ${draft.local}`); }) : null;
+  const lint = token && action !== "unchanged" ? await lintRemote(market, token, draft.agentMd, draft.listing.license, deps, draft.files).catch((e) => { throw asPublishError(e, `lint ${draft.local}`); }) : null;
   const id = saved?.id ?? (remote ? target!.id : null);
   const linking = !saved && remote !== null;
-  const payload = { market: market.url, local: draft.local, slug: draft.slug, id, linking, action, version, agentMd: draft.agentMd, listing: draft.listing, changelog };
-  return { ...payload, lint, scrub, ok: !refuses(scrub) && lint?.ok !== false, previewSha: sha256(JSON.stringify(payload)), tools: draft.tools, tier: draft.tier, remoteStatus: remote ? reviewStatus(remote) : null };
+  const payload = { market: market.url, local: draft.local, slug: draft.slug, id, linking, action, version, agentMd: draft.agentMd, listing: draft.listing, changelog, ...(draft.files.length ? { files: fileMeta(draft.files) } : {}) };
+  return { ...payload, files: draft.files, lint, scrub, ok: !refuses(scrub) && lint?.ok !== false, previewSha: sha256(JSON.stringify(payload)), tools: draft.tools, tier: draft.tier, remoteStatus: remote ? reviewStatus(remote) : null };
 }
 
 /** The dry run of publishing the local agent `local` to `market`. */
@@ -184,7 +196,7 @@ async function create(market: MarketEntry, cred: MarketCredential, p: AgentPrevi
 export async function uploadPreview(market: MarketEntry, cred: MarketCredential, p: AgentPreview, deps: MarketDeps = {}): Promise<AgentPublishResult> {
   assertUploadable(p);
   const now = deps.now?.() ?? new Date();
-  const sha = uploadSha(p.agentMd);
+  const sha = contentSha(p.agentMd, p.files);
   if (p.action === "unchanged") {
     // Linking to an identical file made by hand on the market: adopt it, nothing goes up.
     if (p.linking) await savePublished(linkOf(p, p.id!, p.version, p.remoteStatus ?? "listed", sha, now));
@@ -199,7 +211,7 @@ export async function uploadPreview(market: MarketEntry, cred: MarketCredential,
   // instead of creating it again and hitting slug_taken.
   if (p.linking || !p.id) await savePublished(linkOf(p, id, "0.0.0", "listed", "", now));
   try {
-    const { json } = await marketAuthed(market.url, `/v1/agents/${id}/versions`, { token: cred.token, body: { agentMd: p.agentMd, version: p.version, changelog: p.changelog, meta: { license: p.listing.license } }, deps });
+    const { json } = await marketAuthed(market.url, `/v1/agents/${id}/versions`, { token: cred.token, body: { agentMd: p.agentMd, version: p.version, changelog: p.changelog, meta: { license: p.listing.license }, ...(p.files.length ? { files: filesBody(p.files) } : {}) }, deps });
     const o = (json ?? {}) as { status?: unknown; warnings?: unknown };
     const status = o.status === "review" ? "review" : "listed";
     await savePublished(linkOf(p, id, p.version, status, sha, now));
@@ -208,7 +220,7 @@ export async function uploadPreview(market: MarketEntry, cred: MarketCredential,
   } catch (err) {
     if (!isApiCode(err, "version_exists") && !isApiCode(err, "version_not_higher")) throw err;
     const remote = await readRemoteAgent(market, cred.token, id, deps);
-    if (remote?.agentMd === p.agentMd) {
+    if (remote?.agentMd === p.agentMd && !p.files.length) {
       const status = reviewStatus(remote);
       await savePublished(linkOf(p, id, remote.latestVersion, status, sha, now));
       return { outcome: "published", id, version: remote.latestVersion, status, warnings: [] };

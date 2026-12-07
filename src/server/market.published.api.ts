@@ -2,7 +2,8 @@ import { loadConfig } from "../config/config.store.ts";
 import { marketTokenView, readMarketCredential, type CredentialView } from "../market/market.credentials.ts";
 import { marketAuthed } from "../market/market.post.ts";
 import { renderAgentDraft } from "../market/market.publish.render.ts";
-import { listPublished, uploadSha, type PublishedLink } from "../market/market.published.ts";
+import { contentSha } from "../market/market.publish.ts";
+import { listPublished, type PublishedLink } from "../market/market.published.ts";
 import type { MarketDeps, MarketEntry } from "../market/market.types.ts";
 import { pickMarket } from "./market.read.api.ts";
 import { isPrivacy } from "./privacy.state.ts";
@@ -90,7 +91,8 @@ export function makePublishedReads(deps: MarketDeps) {
       let current: string | null = null;
       if (l.kind === "agent") {
         try {
-          current = uploadSha(renderAgentDraft(config, l.local).agentMd);
+          const d = renderAgentDraft(config, l.local);
+          current = contentSha(d.agentMd, d.files);
         } catch {
           current = null; // the agent was removed or is no longer publishable: shown as published, nothing to compare
         }

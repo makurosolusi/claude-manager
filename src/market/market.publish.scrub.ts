@@ -1,6 +1,6 @@
 import { hostname, userInfo } from "node:os";
 import { home } from "../app.paths.ts";
-import { redactSecrets } from "../policy/secret.redact.ts";
+import { KNOWN_SECRET_SHAPES, redactSecrets } from "../policy/secret.redact.ts";
 
 // What must never leave this machine in a published agent or division. Refused: anything redactSecrets masks, an
 // absolute home path (macOS, Linux, Windows `X:\Users\…`, or this machine's real home) and an email address. Warned:
@@ -71,3 +71,24 @@ export const refuses = (findings: ScrubFinding[]): boolean => findings.some((f) 
 /** One line per refusal, for an error message. */
 export const describeRefusals = (findings: ScrubFinding[]): string =>
   findings.filter((f) => f.level === "refuse").map((f) => `${f.where}:${f.line} ${f.rule}`).join(", ");
+
+const SHAPES = KNOWN_SECRET_SHAPES.map((re) => new RegExp(re.source, re.flags.replace("g", "")));
+/** Shown instead of the line: the line itself holds the secret, so only its position is reported. */
+const CODE_EXCERPT = "(line withheld: it holds a secret or a personal path)";
+
+/**
+ * Findings in a code file: refuses only known secret shapes (PEM, URL login, token prefixes), home paths and emails.
+ * It never applies the random-string or name=value rules (a sha256 or a `password:` identifier is normal in code) and
+ * never rewrites anything.
+ */
+export function scrubCode(text: string, where: string, who: MachineNames = machineNames()): ScrubFinding[] {
+  const homeDir = who.home.length > 1 ? who.home : null;
+  const out: ScrubFinding[] = [];
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const add = (rule: ScrubRule) => out.push({ level: "refuse", rule, where, line: i + 1, excerpt: CODE_EXCERPT });
+    if (SHAPES.some((re) => re.test(raw))) add("secret");
+    if (HOME_PATH.test(raw) || (homeDir && raw.includes(homeDir))) add("home-path");
+    if (EMAIL.test(raw)) add("email");
+  });
+  return out;
+}
