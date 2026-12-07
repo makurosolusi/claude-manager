@@ -12,6 +12,9 @@ import { readBlob } from "./market.cache.ts";
 import { listMarkets } from "./market.config.ts";
 import { asCliError } from "./market.error.ts";
 import { backupBundle, backupRole, requireMarketRole } from "./market.fire.ts";
+import { compareVersions } from "../update/update.service.ts";
+import { ownValue } from "../roles/roles.registry.ts";
+import type { BundleFile } from "./contract/contract.types.ts";
 import { type CodePreview, codePreview, latestVersion } from "./market.hire.ts";
 import { bundleRecord, installOf, isEdited, mapMarketAgent, type MarketInstall } from "./market.installed.ts";
 import type { MarketDeps } from "./market.types.ts";
@@ -65,30 +68,42 @@ const needsConsent = (c: CodeChange) => !!c.mode?.length || [...c.added, ...c.re
 
 export interface UpdatePlan {
   install: MarketInstall;
-  verified: VerifiedVersion;
+  /** The version to install; an agent file builds it from its own content (only `manifest.sha256` is read from the manifest). */
+  verified: Pick<VerifiedVersion, "text" | "files"> & { manifest: { sha256: string } };
   preview: UpdatePreview;
 }
 
-/** Fetches and verifies the update target (default: newest) of market agent `name` and describes what it would change. Writes nothing. */
-export async function planUpdate(name: string, version?: string, deps: MarketDeps = {}): Promise<UpdatePlan> {
+/** The update dialog's facts for role `name` moving from `from` to `to` (agent text `text`, skill `files`); source-agnostic. */
+export async function updatePreview(config: Config, name: string, id: string, v: { from: string; to: string; text: string; files: BundleFile[] }): Promise<UpdatePreview> {
+  const role = ownValue(config.customRoles, name)!;
+  const mapped = mapMarketAgent(v.text, id, name, v.files.length > 0);
+  const codeChanged = diffFiles(role.origin!.files, v.files);
+  const rec = role.origin!.files ? await bundleRecord(name) : undefined;
+  const code = codePreview(v.files);
+  return {
+    name, from: v.from, to: v.to, edited: await isEdited(config, name), bundleEdited: rec ? await isBundleEdited(rec) : false,
+    codeChanged, codeConsent: needsConsent(codeChanged), ...(code ? { code } : {}),
+    tools: mapped.tools?.map(toolRisk) ?? null, toolsAdded: toolsAdded(config, name, mapped),
+    dropped: mapped.dropped, droppedTools: mapped.droppedTools, prompt: { current: role.prompt ?? null, next: mapped.prompt ?? null },
+  };
+}
+
+/**
+ * Fetches and verifies the update target (default: newest) of market agent `name` and describes what it would change. Writes nothing.
+ * An explicit older `version` is refused unless `allowDowngrade`.
+ */
+export async function planUpdate(name: string, version?: string, deps: MarketDeps = {}, o: { allowDowngrade?: boolean } = {}): Promise<UpdatePlan> {
   const config = await loadConfig();
   const role = requireMarketRole(config, name);
   const install = installOf(name, role.origin!, await listMarkets());
   if (!install.market) throw new CliError(`the market of "${name}" (${install.ref.split("/")[0]}) is no longer added; add it again to update`, 1, "not_found");
   const to = version ?? (await latestVersion(install.market, install.id, deps));
+  if (compareVersions(to, install.version) < 0 && !o.allowDowngrade)
+    throw new CliError(`${to} is older than the installed ${install.version} of "${name}"; allow the downgrade to install it (--allow-downgrade)`, 1, "conflict");
   // The same version is only re-fetched to restore cached files (agent file or skill files) that went missing.
   if (to === install.version && !(await blobsMissing(role.origin!))) throw new CliError(`"${name}" is already at ${to}`, 1, "conflict");
   const verified = await fetchVerifiedVersion(install.market, install.id, to, deps).catch((err) => { throw asCliError(err); });
-  const mapped = mapMarketAgent(verified.text, install.id, name, verified.files.length > 0);
-  const codeChanged = diffFiles(role.origin!.files, verified.files);
-  const rec = role.origin!.files ? await bundleRecord(name) : undefined;
-  const code = codePreview(verified.files);
-  const preview: UpdatePreview = {
-    name, from: install.version, to, edited: await isEdited(config, name), bundleEdited: rec ? await isBundleEdited(rec) : false,
-    codeChanged, codeConsent: needsConsent(codeChanged), ...(code ? { code } : {}),
-    tools: mapped.tools?.map(toolRisk) ?? null, toolsAdded: toolsAdded(config, name, mapped),
-    dropped: mapped.dropped, droppedTools: mapped.droppedTools, prompt: { current: role.prompt ?? null, next: mapped.prompt ?? null },
-  };
+  const preview = await updatePreview(config, name, install.id, { from: install.version, to, text: verified.text, files: verified.files });
   return { install, verified, preview };
 }
 
@@ -101,8 +116,11 @@ export function marketUpdateBuild(plan: UpdatePlan, action: UpdateAction | undef
   const done: { backup?: string; bundleBackup?: string } = {};
   const { install, verified } = plan;
   const build: ConfigBuild = async (config: Config) => {
-    const role = requireMarketRole(config, install.name);
-    const origin = role.origin!;
+    // Source-agnostic (market or agent file): the role must still come from the ref the plan was made for.
+    const role = ownValue(config.customRoles, install.name);
+    if (!role) throw new CliError(`agent "${install.name}" not found`, 1, "not_found");
+    if (role.origin?.ref !== install.ref) throw new CliError(`"${install.name}" no longer comes from ${install.ref}; review the update again`, 1, "conflict");
+    const origin = role.origin;
     if (origin.version !== install.version) throw new CliError(`"${install.name}" changed to ${origin.version} meanwhile; review the update again`, 1, "conflict");
     const next = { ...origin, version: plan.preview.to, upstreamSha256: verified.manifest.sha256 };
     const edited = await isEdited(config, install.name);

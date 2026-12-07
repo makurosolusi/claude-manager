@@ -17,15 +17,15 @@ export { DEFAULT_TIER_MODELS, isTier, TIER_ALIAS, TIER_ENV, TIERS, type Tier } f
 /** Where a hired agent came from; also the market lockfile (one source of truth, written atomically with the config). */
 export interface RoleOrigin {
   source: "plugin" | "file" | "market";
-  /** "plugin-name:agent", an absolute file path, or "market-host/author/slug". */
+  /** "plugin-name:agent", an absolute file path, "market-host/author/slug", or "agent-file:<name>" (source "file", installed from a .agent file). */
   ref: string;
-  /** Market only. */
+  /** Market: the semver version. Agent file: the file's `exportedAt`. */
   version?: string;
   /** sha256 of the whole upstream file at hire or at the last "keep mine". */
   upstreamSha256: string;
   /** ISO timestamp. */
   hiredAt: string;
-  /** Market only: the files of the bundled Agent Skill (bytes in the blob cache by sha); absent = no bundle, so older configs stay valid. */
+  /** Market and agent-file origins: the files of the bundled Agent Skill (bytes in the blob cache by sha); absent = no bundle, so older configs stay valid. */
   files?: { path: string; sha256: string; mode: "0644" | "0755" }[];
 }
 
