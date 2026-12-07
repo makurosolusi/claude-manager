@@ -35,6 +35,14 @@ beforeEach(async () => {
 });
 
 describe("unsigned", () => {
+  test("a preview writes no blobs; only the apply caches them", async () => {
+    const p = await plan(agentFileText());
+    expect(await readBlob(sha256Hex(SCRIPT(1)))).toBeUndefined();
+    expect(await readBlob(sha256Hex(AGENT()))).toBeUndefined();
+    await applyConfig(agentFileBuild(p, { acceptCode: true }).build);
+    expect(await readBlob(sha256Hex(SCRIPT(1)))).toBeDefined();
+  });
+
   test("a hire records source file, writes the skill folder and caches the blobs", async () => {
     const { plan: p, done } = await apply(agentFileText());
     expect(p).toMatchObject({ kind: "file-hire", name: "shot", signed: null });
