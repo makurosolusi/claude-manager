@@ -3,6 +3,7 @@ import type { MarketHirePreview } from "../../market/market.hire.ts";
 import type { DivisionsResponse, DivisionView } from "../../server/divisions.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "@/components/division.choice.tsx";
+import { HireCodeConsent, codeBlocked, withCodeConsent } from "@/components/market.code.consent.tsx";
 import { MarketHireBody } from "@/components/market.hire.dialog.tsx";
 import type { Notice } from "@/lib/agent.write.ts";
 import { toFailure } from "@/lib/agent.write.ts";
@@ -22,8 +23,9 @@ export function HireDialog({ target, etag, onClose, onHired, onNotice, onReload 
   const [divisions, setDivisions] = useState<DivisionView[] | null | Error>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [codeOk, setCodeOk] = useState(false);
 
-  const close = () => { setPreview(null); setDivisions(null); setPicked([]); onClose(); };
+  const close = () => { setPreview(null); setDivisions(null); setPicked([]); setCodeOk(false); onClose(); };
   const fail = (err: unknown) => { const f = toFailure(err); onNotice({ tone: "danger", text: f.text }); if (f.reload) onReload(); close(); };
 
   useEffect(() => {
@@ -41,7 +43,7 @@ export function HireDialog({ target, etag, onClose, onHired, onNotice, onReload 
     if (!target || !preview) return;
     setBusy(true);
     try {
-      const r = await sendJson<{ name: string; etag: string }>("POST", `${MARKET_API}/hire`, { market: target.market, id: target.id, name: preview.name, ...divisionsBody(picked) }, etag);
+      const r = await sendJson<{ name: string; etag: string }>("POST", `${MARKET_API}/hire`, { market: target.market, id: target.id, name: preview.name, ...divisionsBody(picked), ...withCodeConsent({}, preview.code, codeOk) }, etag);
       const names = Array.isArray(divisions) ? picked.map((id) => divisions.find((d) => d.id === id)?.name ?? id) : picked;
       onHired({ name: r.name, market: target.market, divisions: names });
       close();
@@ -55,10 +57,11 @@ export function HireDialog({ target, etag, onClose, onHired, onNotice, onReload 
 
   return (
     <ConfirmDialog
-      open={!!target && !!preview} busy={busy} title={`Install ${preview?.name ?? "agent"}?`} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
+      open={!!target && !!preview} busy={busy} confirmDisabled={codeBlocked(!!preview?.code, codeOk)} title={`Install ${preview?.name ?? "agent"}?`} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
       body={preview && (
         <div className="flex flex-col gap-4">
           <MarketHireBody preview={preview} />
+          {target && preview.code && <HireCodeConsent code={preview.code} market={target.market} id={target.id} accepted={codeOk} onAccept={setCodeOk} />}
           <DivisionChoice divisions={divisions} picked={picked} onChange={setPicked} />
         </div>
       )}

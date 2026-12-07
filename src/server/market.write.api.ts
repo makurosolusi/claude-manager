@@ -72,7 +72,7 @@ export async function update({ body, ifMatch, caller, deps }: WriteCtx): Promise
   if (dry) return Response.json({ preview: plan.preview });
   const { build, done } = marketUpdateBuild(plan, action, flag(body.acceptNewTools, "acceptNewTools"), flag(body.acceptCodeChange, "acceptCodeChange"));
   const { applied, etag } = await applyConfig(build, { expectedEtag: ifMatch!, caller });
-  return Response.json({ name: plan.install.name, version: plan.preview.to, applied, etag, backed_up: done.backup !== undefined, skill_backed_up: done.bundleBackup !== undefined });
+  return Response.json({ name: plan.install.name, version: plan.preview.to, applied, etag, backed_up: done.backup !== undefined, skill_backed_up: done.bundleBackup !== undefined, skill_backup: done.bundleBackup });
 }
 
 export async function fire({ body, ifMatch, caller }: WriteCtx): Promise<Response> {
