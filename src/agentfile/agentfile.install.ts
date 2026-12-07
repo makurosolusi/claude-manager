@@ -63,7 +63,7 @@ const sameMessage = (name: string) => `${name} is already installed (same conten
 
 /** A market failure as a CliError that keeps its reason (`bad-signature`, `revoked`…) in `code` for the UI. */
 const asCli = (err: unknown): never => {
-  if (err instanceof MarketError) throw new CliError(err.message, 1, err.code === "revoked" ? "gone" : "conflict", err.code);
+  if (err instanceof MarketError) throw new CliError(err.message, 1, "conflict", err.code);
   throw err;
 };
 
