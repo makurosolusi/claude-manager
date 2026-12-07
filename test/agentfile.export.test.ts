@@ -46,13 +46,21 @@ describe("exportAgentFile", () => {
     const file = parseAgentFile(out.text);
     expect(file).toMatchObject({ name: "snap", exportedAt: "2026-12-07T10:00:00.000Z" });
     expect(file.market).toBeUndefined();
-    expect(file.agent.content).toContain("skills: snap");
+    expect(file.agent.content).toContain("skills:\n  - snap");
     expect(file.files.map((f) => [f.path, f.mode])).toEqual([["SKILL.md", "0644"], ["scripts/snap.mjs", process.platform === "win32" ? "0644" : "0755"]]);
     // Here "snap" is taken by the original, so the receiver's copy is snap-2.
     const p = await planAgentFile(out.text);
     expect(p).toMatchObject({ kind: "file-hire", name: "snap-2" });
     await applyConfig(agentFileBuild(p, { acceptCode: true }).build);
     expect((await loadConfig()).customRoles["snap-2"]!.origin!.ref).toBe("agent-file:snap");
+  });
+
+  test("preloaded skills with another name are not bundled and are listed in the note", async () => {
+    await ownAgent();
+    await applyConfig((c) => ({ ...c, customRoles: { ...c.customRoles, snap: { ...c.customRoles.snap!, extra: { skills: ["snap", "helper-skill"] } } } }));
+    const out = await exportAgentFile(await loadConfig(), "snap", deps());
+    expect(out.note).toBe("Not included: helper-skill. The receiver needs these skills installed.");
+    expect(parseAgentFile(out.text).files.length).toBe(2);
   });
 
   test("a secret in a script refuses the export with file:line", async () => {

@@ -41,6 +41,7 @@ export function AgentFileBody({ plan, choices: c, onChoices, divisions }: Props)
   return (
     <div className="flex flex-col gap-4 text-foreground">
       <TrustLine plan={plan} />
+      {plan.needsSkills && <p role="status" className="text-tone-warning-fg">Needs skills you don't have: {plan.needsSkills.join(", ")}</p>}
       {plan.hint && <p role="status" className="text-muted-foreground">{plan.hint}</p>}
       {plan.message && <p role={isRefusal(plan) ? "alert" : "status"} className={isRefusal(plan) ? "text-tone-danger-fg" : "text-foreground"}>{plan.message}</p>}
       {plan.kind === "market-hire" && <MarketHireBody preview={hirePreview(plan) as Parameters<typeof MarketHireBody>[0]["preview"]} />}

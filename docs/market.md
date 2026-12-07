@@ -70,6 +70,8 @@ claude-manager export coder --out ~/Desktop/coder.agent --force
 
 In the dashboard, open the actions menu of an agent on the **Agents** page and choose **Export agent file**. Export refuses an agent that holds a secret or a personal path, and names the file and line. A market agent exports as the market signed it, without your edits.
 
+Skills: the file bundles one skill, the one with the same name as the agent. Any other skill the agent preloads is not bundled; export succeeds and lists it ("Not included: helper-skill"). The receiver needs those skills installed in `~/.claude/skills`, and the install preview warns ("Needs skills you don't have: helper-skill") when they are missing.
+
 Install:
 
 ```bash

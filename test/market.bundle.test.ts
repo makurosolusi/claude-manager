@@ -79,7 +79,7 @@ describe("hire", () => {
     expect(existsSync(agentFile())).toBe(false);
     await hire();
     expect(readFileSync(join(skillDir(), "scripts", "shot.mjs"), "utf8")).toBe(SCRIPT(1));
-    expect(readFileSync(agentFile(), "utf8")).toContain("skills: shot");
+    expect(readFileSync(agentFile(), "utf8")).toContain("skills:\n  - shot");
     expect((await loadConfig()).customRoles.shot!.origin!.files!.map((f) => f.path)).toEqual(["SKILL.md", "scripts/shot.mjs"]);
   });
 
@@ -94,7 +94,7 @@ describe("hire", () => {
   test("--as renames the agent, the skill folder, its name and the agent's skills entry together", async () => {
     expect(await hire({ as: "shooter" })).toBe("shooter");
     expect(readFileSync(join(skillDir("shooter"), "SKILL.md"), "utf8")).toContain("name: shooter");
-    expect(readFileSync(agentFile("shooter"), "utf8")).toContain("skills: shooter");
+    expect(readFileSync(agentFile("shooter"), "utf8")).toContain("skills:\n  - shooter");
     expect(existsSync(skillDir("shot"))).toBe(false);
     expect(await isEdited(await loadConfig(), "shooter")).toBe(false);
   });

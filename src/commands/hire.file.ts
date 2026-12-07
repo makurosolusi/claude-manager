@@ -62,7 +62,8 @@ export function previewLines(plan: AgentFilePlan): string[] {
     if (p.droppedTools.length) body.push(`  unknown tools left out: ${p.droppedTools.join(", ")}`);
     body.push(...codeLines(p.code), "  Agents run with your tools. Review before hiring.");
   }
-  return [head, ...body, ...(plan.message ? [plan.message] : []), ...(plan.hint ? [plan.hint] : [])];
+  return [head, ...body, ...(plan.message ? [plan.message] : []), ...(plan.hint ? [plan.hint] : []),
+    ...(plan.needsSkills ? [`Needs skills you don't have: ${plan.needsSkills.join(", ")}`] : [])];
 }
 
 const quote = (s: string) => (/^[\w./:@+-]+$/.test(s) ? s : JSON.stringify(s));

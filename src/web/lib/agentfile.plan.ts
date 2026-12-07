@@ -6,8 +6,8 @@ import type { InstallChoice, PlanView } from "./agentfile.client.ts";
 
 // What the install dialog asks for, per kind of plan. Pure, so each rule is tested without rendering.
 
-export const UNVERIFIED_CODE = "Contains code that runs on your machine. This file was not reviewed by any market.";
-export const UNVERIFIED = "This file was not reviewed by any market. Check what it asks for before installing.";
+export const UNVERIFIED_CODE = "Unverified. Contains code that runs on your machine. This file was not reviewed by any market.";
+export const UNVERIFIED = "Unverified. This file was not reviewed by any market. Check what it asks for before installing.";
 export const NOTHING = "Nothing to install.";
 
 /** What the owner has ticked or chosen in the dialog. */

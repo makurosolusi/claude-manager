@@ -57,7 +57,10 @@ export function renderRole(role: Role, roster: Role[]): string {
   if (role.color) lines.push(`color: ${role.color}`);
   if (role.effort) lines.push(`effort: ${role.effort}`);
   for (const [key, value] of Object.entries(role.extra ?? {})) {
-    if (ROLE_EXTRA_KEYS.includes(key)) lines.push(`${key}: ${String(Array.isArray(value) ? value.join(", ") : value).replace(/[\r\n]+/g, " ")}`);
+    // Claude Code documents `skills` as a YAML block list (code.claude.com/docs/en/sub-agents, "Preload skills").
+    if (key === "skills" && Array.isArray(value)) {
+      if (value.length) lines.push("skills:", ...value.map((s) => `  - ${String(s).replace(/[\r\n]+/g, " ")}`));
+    } else if (ROLE_EXTRA_KEYS.includes(key)) lines.push(`${key}: ${String(Array.isArray(value) ? value.join(", ") : value).replace(/[\r\n]+/g, " ")}`);
   }
   lines.push("---", "");
   const prompt = role.prompt

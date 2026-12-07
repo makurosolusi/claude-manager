@@ -35,7 +35,7 @@ const file = (name: string, text: string) => {
 describe("agents create/edit --skills", () => {
   test("create with --skills renders skills; edit --skills none clears it", async () => {
     expect(await cli(["agents", "create", "--name", "shooter", "--description", "Takes shots", "--skills", "screenshot,ui-check"])).toBe(0);
-    expect(await rendered("shooter")).toContain("skills: screenshot, ui-check");
+    expect(await rendered("shooter")).toContain("skills:\n  - screenshot\n  - ui-check");
     expect(await cli(["agents", "edit", "shooter", "--skills", "none"])).toBe(0);
     expect(await rendered("shooter")).not.toContain("skills:");
     expect((await loadConfig()).customRoles.shooter!.extra).toBeUndefined();

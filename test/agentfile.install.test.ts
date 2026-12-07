@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentFileBuild, type AgentFileApply, planAgentFile } from "../src/agentfile/agentfile.install.ts";
 import { run } from "../src/cli.ts";
@@ -50,6 +50,15 @@ describe("unsigned", () => {
     expect((await role())!.origin).toMatchObject({ source: "file", ref: "agent-file:shot", version: T1, upstreamSha256: sha256Hex(AGENT()) });
     expect(readFileSync(join(skillDir(), "scripts", "shot.mjs"), "utf8")).toBe(SCRIPT(1));
     expect(await readBlob(sha256Hex(SCRIPT(1)))).toBeDefined();
+  });
+
+  test("preloaded skills the file does not carry and this machine lacks are listed; installing them clears it", async () => {
+    const agent = AGENT().replace("skills: shot\n", "skills:\n  - shot\n  - helper-skill\n");
+    const text = agentFileText({ agent });
+    expect((await plan(text)).needsSkills).toEqual(["helper-skill"]);
+    mkdirSync(skillDir("helper-skill"), { recursive: true });
+    writeFileSync(join(skillDir("helper-skill"), "SKILL.md"), "---\nname: helper-skill\n---\n");
+    expect((await plan(text)).needsSkills).toBeUndefined();
   });
 
   test("code needs consent, and an agent caller can never give it", async () => {
