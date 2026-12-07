@@ -21,9 +21,12 @@ claude-manager market search reviewer                   # --market <name>, --lim
 claude-manager market show acme/code-reviewer
 claude-manager market hire acme/code-reviewer           # or acme/code-reviewer@1.2.0, --as <name>
 claude-manager market update my-reviewer                # edited copy: --keep or --take
+claude-manager market update my-reviewer@1.1.0 --allow-downgrade   # go back to an older version
 claude-manager market fire my-reviewer --yes            # --force removes an edited copy
 claude-manager market remove agents.example.com         # hired agents stay
 ```
+
+An update never moves you to an older version by itself. If the newest version was withdrawn, `market update` says so and keeps yours; to go back on purpose, pin the version with `--allow-downgrade` (the dashboard asks with an "Install the older version" tick).
 
 Every command takes `--json` and `--yes` where it asks first.
 
