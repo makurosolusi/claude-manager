@@ -23,10 +23,11 @@ const USAGE = `Usage: claude-manager market <add|list|remove|search|show|hire|up
   market remove <url|name>                  Forget a market (agents you hired stay)  (alias: rm)
   market search <query> [--market <name>] [--limit 20]
   market show <author/slug> [--market <name>]
-  market hire <author/slug> [--market <name>] [--as <name>] [--divisions <id,...>] [--yes]
+  market hire <author/slug> [--market <name>] [--as <name>] [--divisions <id,...>] [--accept-code] [--yes]
                                             Verify and copy a market agent into your pool (author/slug@version pins a version); free worker agents only.
-                                            It joins only the --divisions you name ("default" is the plain manager's team)
-  market update <name> [--keep|--take] [--accept-new-tools] [--yes]
+                                            It joins only the --divisions you name ("default" is the plain manager's team).
+                                            A bundled skill is code that runs on your machine: its files are listed and --accept-code confirms them
+  market update <name> [--keep|--take] [--accept-new-tools] [--accept-code] [--yes]
                                             Update a hired agent; an edited copy needs --keep (keep yours) or --take (yours is backed up)
   market fire <name> [--force] [--yes]      Remove an agent hired from a market; --force removes an edited one (backed up first)
 ${PUBLISH_USAGE}
@@ -40,7 +41,7 @@ Examples:
 const OPTIONS = {
   yes: { type: "boolean", default: false }, json: { type: "boolean", default: false }, refresh: { type: "boolean", default: false },
   market: { type: "string" }, as: { type: "string" }, divisions: { type: "string" }, limit: { type: "string" }, keep: { type: "boolean", default: false },
-  take: { type: "boolean", default: false }, force: { type: "boolean", default: false }, "accept-new-tools": { type: "boolean", default: false },
+  take: { type: "boolean", default: false }, force: { type: "boolean", default: false }, "accept-new-tools": { type: "boolean", default: false }, "accept-code": { type: "boolean", default: false },
   division: { type: "string" }, "dry-run": { type: "boolean", default: false }, bump: { type: "string" }, link: { type: "boolean", default: false },
 } as const;
 const SEARCH_LIMIT = 20;
@@ -56,15 +57,26 @@ const risky = (tools: { name: string; risk: string }[] | null): string => (tools
 const stamp = (r: { revoked: unknown; update: boolean; edited: boolean; disabled: boolean }) =>
   [r.revoked ? "REVOKED" : "", r.disabled ? "disabled" : "", r.update ? "update available" : "", r.edited ? "edited" : ""].filter(Boolean).join(", ");
 
+function showCode(code: { files: { path: string; size: number; mode: string }[]; totalBytes: number } | undefined, out: Out): void {
+  if (!code) return;
+  out(`  Contains code that runs on your machine: ${code.files.length} files, ${code.totalBytes} bytes`);
+  for (const f of code.files) out(`    ${f.path}  ${f.size} bytes  ${f.mode}`);
+}
+
 function showHire(p: MarketHirePreview, out: Out): void {
   out(`Hire ${p.market.id}@${p.market.version} from ${p.market.name} as "${p.name}"${p.market.stale ? " (market unreachable: cached copy)" : ""}`);
   out(`  tier: ${p.tier}\n  tools: ${risky(p.tools)}\n  prompt: ${p.promptWords} words\n  Agents run with your tools. Review before hiring.`);
   if (p.dropped.length) out(`  not copied: ${p.dropped.join(", ")}`);
   if (p.droppedTools.length) out(`  unknown tools left out: ${p.droppedTools.join(", ")}`);
+  showCode(p.code, out);
 }
 
 function showUpdate(p: UpdatePreview, out: Out): void {
   out(`Update "${p.name}" ${p.from} -> ${p.to}\n  tools: ${risky(p.tools)}${p.toolsAdded.length ? `\n  adds tools: ${p.toolsAdded.join(", ")} [risky]` : ""}`);
+  const c = p.codeChanged;
+  if (c && (c.added.length || c.removed.length || c.changed.length))
+    out(`  skill files: ${[...c.added.map((x) => `+${x}`), ...c.removed.map((x) => `-${x}`), ...c.changed.map((x) => `~${x}`)].join(" ")}${p.codeConsent ? "  [code changes: --accept-code]" : ""}`);
+  showCode(p.code, out);
   if (p.edited) out("  your copy was edited: --keep keeps your text, --take uses the market's (yours is backed up)");
 }
 
@@ -136,7 +148,7 @@ const VERBS: Record<string, Verb> = {
     const plan = await planHire(market, id, { version, as: v.as });
     showHire(plan.preview, out);
     if (!ask("Hire it? [y/N]", v.yes, "hire needs a confirmation")) throw new CliError("Cancelled, nothing changed.");
-    const { build, done } = marketHireBuild(plan, v.as, v.divisions?.split(",").filter(Boolean));
+    const { build, done } = marketHireBuild(plan, v.as, v.divisions?.split(",").filter(Boolean), v["accept-code"]);
     const { applied } = await apply(build);
     out(`hired ${done.name} (${id}@${plan.version}); re-applied ${applied} install(s)`);
     if (done.mapped?.dropped.length) out(`not copied: ${done.mapped.dropped.join(", ")}`);
@@ -155,10 +167,10 @@ const VERBS: Record<string, Verb> = {
     const plan = await planUpdate(one(pos, "<name>"));
     showUpdate(plan.preview, out);
     if (!ask("Update it? [y/N]", v.yes, "update needs a confirmation")) throw new CliError("Cancelled, nothing changed.");
-    const { build, done } = marketUpdateBuild(plan, v.keep ? "keep" : v.take ? "take" : undefined, v["accept-new-tools"]);
+    const { build, done } = marketUpdateBuild(plan, v.keep ? "keep" : v.take ? "take" : undefined, v["accept-new-tools"], v["accept-code"]);
     const { applied } = await apply(build);
-    out(`${v.keep ? "kept your text of" : "updated"} ${plan.install.name} -> ${plan.preview.to}; re-applied ${applied} install(s)${done.backup ? "; your copy was backed up" : ""}`);
-    return { name: plan.install.name, version: plan.preview.to, backedUp: done.backup !== undefined };
+    out(`${v.keep ? "kept your text of" : "updated"} ${plan.install.name} -> ${plan.preview.to}; re-applied ${applied} install(s)${done.backup || done.bundleBackup ? "; your copy was backed up" : ""}`);
+    return { name: plan.install.name, version: plan.preview.to, backedUp: done.backup !== undefined, skillBackedUp: done.bundleBackup !== undefined };
   },
 
   async fire(pos, v, out) {
@@ -166,8 +178,8 @@ const VERBS: Record<string, Verb> = {
     if (!ask(`Fire "${name}"? Its agent file is removed. [y/N]`, v.yes, "fire needs a confirmation")) throw new CliError("Cancelled, nothing changed.");
     const { build, done } = marketFireBuild(name, v.force);
     const { applied } = await apply(build);
-    out(`fired ${name}; re-applied ${applied} install(s)${done.backup ? "; the edited copy was backed up" : ""}`);
-    return { name, backedUp: done.backup !== undefined };
+    out(`fired ${name}; re-applied ${applied} install(s)${done.backup || done.bundleBackup ? "; the edited copy was backed up" : ""}`);
+    return { name, backedUp: done.backup !== undefined, skillBackedUp: done.bundleBackup !== undefined };
   },
 };
 VERBS.rm = VERBS.remove!;

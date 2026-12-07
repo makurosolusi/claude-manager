@@ -1,5 +1,6 @@
-import { checkAgentFile, verifyIndexSignature, verifyKeyRotation, verifyManifestSignature } from "./contract/contract.signature.ts";
-import type { IndexResponse, SignedManifest, SigningKey, WellKnown } from "./contract/contract.types.ts";
+import { assertBundle, assertTextContent } from "./contract/contract.bundle.ts";
+import { checkAgentFile, checkBundleFile, verifyIndexSignature, verifyKeyRotation, verifyManifestSignature } from "./contract/contract.signature.ts";
+import type { BundleFile, IndexResponse, SignedManifest, SigningKey, WellKnown } from "./contract/contract.types.ts";
 import { frontmatterMap } from "../agents/agent.frontmatter.ts";
 import { compareVersions } from "../update/update.service.ts";
 import { MarketError, type MarketEntry } from "./market.types.ts";
@@ -97,4 +98,41 @@ export function revocationFor(revoked: IndexResponse["revoked"], id: string, ver
 export function assertNotRevoked(revoked: IndexResponse["revoked"], id: string, version: string): void {
   const hit = revocationFor(revoked, id, version);
   if (hit) throw new MarketError("revoked", `${id}@${version} was revoked on ${hit.at}: ${hit.reason}`);
+}
+
+/** The agent's own name: front-matter `name`, else the slug of its id. A bundled skill must carry this name. */
+export function upstreamName(text: string, id: string): string {
+  return frontmatterMap(text).name?.trim() || id.split("/")[1]!;
+}
+
+/** Refuses a file list that breaks the bundle rules (paths, caps, modes, SKILL.md); run before any file is fetched. No files = no bundle. */
+export function checkBundleEntries(manifest: SignedManifest): void {
+  if (!manifest.files?.length) return;
+  try {
+    assertBundle(manifest.files ?? []);
+  } catch (err) {
+    throw new MarketError("bad-bundle", `${manifest.id}@${manifest.version}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/** Checks the bytes of one bundle file against its manifest entry (size, sha256, UTF-8 text); nothing is cached before this passes. */
+export function checkBundleBytes(manifest: SignedManifest, entry: BundleFile, bytes: Uint8Array): void {
+  const label = `${manifest.id}@${manifest.version}: ${entry.path}`;
+  const r = checkBundleFile(entry, bytes);
+  if (!r.ok) throw new MarketError(r.reason, `${label}: downloaded file ${r.reason === "size" ? "size" : "sha256"} does not match the manifest`);
+  try {
+    assertTextContent(bytes, entry.path);
+  } catch (err) {
+    throw new MarketError("bad-bundle", `${label}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/** SKILL.md must be named like the agent, and the agent's `skills` must list it (the skill is preloaded into the agent). */
+export function checkSkillName(manifest: SignedManifest, agentText: string, skillBytes: Uint8Array): void {
+  const label = `${manifest.id}@${manifest.version}`;
+  const name = upstreamName(agentText, manifest.id);
+  const skill = frontmatterMap(new TextDecoder().decode(skillBytes)).name?.trim();
+  if (skill !== name) throw new MarketError("bad-bundle", `${label}: SKILL.md is named "${skill ?? ""}" but the agent is "${name}"`);
+  const skills = (frontmatterMap(agentText).skills ?? "").split(",").map((s) => s.trim());
+  if (!skills.includes(name)) throw new MarketError("bad-bundle", `${label}: the agent's skills (${skills.filter(Boolean).join(", ") || "none"}) do not include "${name}"`);
 }
