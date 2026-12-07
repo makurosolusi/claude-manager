@@ -6,6 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.16.0] - 2026-12-08
+
+### Added
+- **Share an agent as one file.** `claude-manager export <name>` (or "Export agent file" on the agent's page) writes `<name>.agent`. Send it any way you like (AirDrop, USB, email, chat, a cloud drive), and the receiver installs it with `claude-manager hire <file>`, by dropping it on the dashboard, with "Install agent file…" on the Agents page, or on a Mac by double-clicking it.
+  - **Checked on install:** every file is checked against its checksum, and nothing runs at install time. A file exported from a market version keeps the market's signature and shows as signed. Others show as "Unverified".
+  - **Code needs your consent:** an agent whose skill contains code installs only after you agree, with a red warning when no market reviewed it.
+  - **Versions:** a newer file asks before it updates, shows what changed and keeps a backup of your edits. The same file again changes nothing. An older file needs `--allow-downgrade`. An agent with the same name from someone else is installed as `<name>-2` instead of replacing yours.
+  - **No secrets in the file:** export refuses to write a file that contains something that looks like a token or key, and names the file and line.
+- **Skills field** on the agent form in the dashboard, matching `agents create|edit --skills`.
+- `market update --allow-downgrade` (and an "Install the older version" tick in the dashboard) to go back to an older version on purpose. A plain update never downgrades: if the newest version was withdrawn, it says so and keeps yours.
+
+### Fixed
+- **Windows:** after `install.ps1`, `claude-manager` works in the same PowerShell window. Double-clicking `claude-manager.exe` now explains that it is a command-line tool instead of flashing closed.
+- **Windows:** skill scripts published from Windows keep their executable mark when they start with `#!`, so they run on macOS and Linux.
+- Undo of a chat delete or "Empty archive" keeps chats archived; restoring a chat whose transcript Claude Code recreated puts it beside the live one instead of failing; the chat trash is emptied after 30 days.
+- A market can no longer add arbitrary agents to a hired division's team; only real claude-manager and Claude Code agents are accepted.
+- The terminal session view reads transcripts only when they change, and a removed file no longer causes an error.
+- Turning the status line off before installing claude-manager is now remembered.
+- Agent files now write preloaded skills as the YAML list Claude Code documents (`skills:` with one `- name` per line). Exporting an agent lists the preloaded skills it can't include, and installing warns about skills you don't have.
+
 ## [3.15.0] - 2026-12-07
 
 ### Added
