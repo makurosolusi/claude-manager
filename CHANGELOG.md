@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.16.1] - 2026-12-08
+
+### Fixed
+- **Windows:** the confirm command printed by `hire <file>` shows the path with single backslashes.
+- **Windows:** config writes from several claude-manager processes at once no longer fail with EPERM while Windows finishes deleting a stale lock.
+
 ## [3.16.0] - 2026-12-08
 
 ### Added
