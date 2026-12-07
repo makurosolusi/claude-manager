@@ -6,7 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.0] - 2026-12-07
+
 ### Added
+- **Bots with an Agent Skill from the market.** A market bot can now bring its own skill folder (instructions, scripts and reference files), installed next to it in `~/.claude/skills/<name>/`. Needs agent-market 0.3.0 on the market side.
+  - **Checked before install:** every file is checked against the market's signature before it is written; a damaged or altered file is refused.
+  - **Your consent for code:** a bot whose files contain code shows the file list and installs only after you agree (`--accept-code`, or the checkbox in the dashboard). Agents can't give this consent. An update that changes code asks again; a change to text files only does not.
+  - **Your edits are safe:** if you edited an installed skill, update asks keep or take, and take (or `fire --force`) backs up your copy first.
+  - **Publish with a skill:** publishing a bot also sends its `~/.claude/skills/<name>/` folder. The preview lists every file, and scripts are checked for secrets.
+  - Divisions whose members carry code can't be hired in one go yet; hire those bots one by one. Project-level installs skip skill bots with a warning.
+- **Skills for your own agents:** `agents create|edit --skills <a,b|none>` preloads skills, and `--prompt <agent.md>` takes description, tools, skills and model from the file's front matter.
+- **Divisions publish and hire with their full team,** including bots that come with claude-manager and Claude Code's built-in agents. Hiring warns about members your claude-manager lacks.
+- **Terminal sessions in Workspace.** Claude Code sessions you start in your own terminal appear under their project with a live, read-only view of the chat, its workers and what needs you.
+- **Message a running worker** from its side panel. The note goes through the chat's manager, and the reply shows in the worker's live steps.
+- **Worker tree and panel:** nested workers show under their card with step, time and tokens; click any worker for its brief, tool calls, report and a Stop button.
+- **Chat clean-up:** delete chats to a trash with Undo, archive, bulk actions, Clean up, and remove stale worktree rows. Running chats can't be deleted.
+- **Project menu:** rename a project, copy its path, or remove it from Workspace (files on disk are never touched) and restore it later. "+N more" opens all chats.
+- **Fold the chats panel** (⌥H) and drag the divider between projects and chats; both are remembered.
+- **Status line setting:** Settings has its own on/off entry for the claude-manager status line, on by default.
 - Workspace chats show live worker cards (bot, worker name, task, current step, elapsed time) instead of "Used 1 tool", a team strip above the composer, working bots first in the team list, and who is working on the sidebar spinner.
 
 - **Publish to agent-market.** Share bots and divisions you built locally without rebuilding them on the market.
@@ -15,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Divisions:** "Publish division" uploads the division as a pack with its members. If the market reviews them first, it waits and resumes later.
   - **Existing listings:** "Link to existing" adopts a bot you had already rebuilt by hand on the market.
   - **CLI:** `claude-manager market publish <agent> | --division <id> [--dry-run]` and `claude-manager market token set`. The token is read from stdin, never from an argument.
-  - Agents can't publish or read the token.
+  - Your manager may publish with your saved token (on by default; turn it off in Settings › Market). Agents can never read or change the token, and every publish is logged.
 - **Workspace projects sidebar.** The project dropdown is replaced by a sidebar you can collapse (⌘⇧\).
   - **Groups:** create, rename and colour groups, and drag projects and groups to arrange them.
   - **Markers:** each project shows when it is working, needs you, or has an unread reply. A bell collects everything waiting on you.
@@ -28,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sidebar footer:** engine and sync status are now one System card. Click it for details and actions: Restart engine, Sync now, Logs and Machine. The theme is one button that cycles System, Light and Dark.
 
 ### Fixed
+- **Engine restarts no longer cut busy chats.** Restart and install wait or refuse while a chat has running work, naming it; `--when-idle` waits, `--force` cuts. A chat stopped by a restart says so, with "send a message to continue".
+- **The status line no longer switches itself off** when Claude Code rewrites or restores `settings.json`; only turning it off yourself keeps it off.
 - The chat's team list no longer shows every bot as Idle while workers run, and a terminal chat is no longer paused (stopping its workers) while a worker is still busy.
 - Sort and group menus (Divisions, Agents, Market) no longer open by themselves at the top-left when a page loads.
 - Division cards, team rows and team chips drop the coloured left border; a small colour dot marks the division instead.
