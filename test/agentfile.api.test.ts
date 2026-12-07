@@ -184,6 +184,18 @@ describe("GET /api/agents/:name/export", () => {
   });
 });
 
+describe("skills on the agent", () => {
+  test("a custom agent created with skills lists them in its detail, and clearing them drops the field", async () => {
+    const hdr = async () => ({ origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json", "if-match": await etag() });
+    const send = async (method: string, path: string, body: unknown) => (await handleRequest(new Request(BASE + path, { method, headers: await hdr(), body: JSON.stringify(body) }), db, PORT, undefined, RW))!;
+    expect((await send("POST", "/api/agents", { name: "sk", description: "d", model: { tier: "work" }, tools: null, skills: ["lint", "scan"] })).status).toBe(201);
+    const detail = async () => (await (await get("/api/agents/sk")).json()) as { skills?: string[] };
+    expect((await detail()).skills).toEqual(["lint", "scan"]);
+    expect((await send("PATCH", "/api/agents/sk", { skills: null })).status).toBe(200);
+    expect((await detail()).skills).toBeUndefined();
+  });
+});
+
 describe("GET /api/agent-skills", () => {
   const skill = (name: string, withFile = true) => {
     const dir = join(ctx.claude, "skills", name);

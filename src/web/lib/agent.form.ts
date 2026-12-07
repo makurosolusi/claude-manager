@@ -39,6 +39,8 @@ export interface FormState {
   enabled: boolean;
   /** Chosen face `bot:<id>:<colour>`, or "" = the role's own bot. */
   icon: string;
+  /** Skill folder names a custom agent preloads (the CLI's `--skills a,b`); [] = none. */
+  skills: string[];
 }
 export type FormErrors = Partial<Record<"name" | "description" | "model" | "tools" | "mcp" | "blocked" | "prompt", string>>;
 /** Form fields that can carry an owner override (the "edited" dot and per-field Reset). */
@@ -46,7 +48,7 @@ export type ResettableField = "description" | "prompt" | "model" | "tools" | "bl
 const RESETTABLE: ResettableField[] = ["description", "prompt", "model", "tools", "blocked", "effort"];
 
 /** Blank create form: work tier, all tools. */
-export const emptyForm = (): FormState => ({ name: "", description: "", modelMode: "tier", modelValue: "work", toolsMode: "all", tools: [], mcp: [], blocked: [], prompt: "", effort: "", enabled: true, icon: "" });
+export const emptyForm = (): FormState => ({ name: "", description: "", modelMode: "tier", modelValue: "work", toolsMode: "all", tools: [], mcp: [], blocked: [], prompt: "", effort: "", enabled: true, icon: "", skills: [] });
 
 /** Form state for editing an existing agent. */
 export function fromDetail(d: AgentDetail): FormState {
@@ -58,7 +60,7 @@ export function fromDetail(d: AgentDetail): FormState {
     tools: tools.filter((t) => !t.startsWith("mcp__")), mcp: tools.filter((t) => t.startsWith("mcp__")),
     blocked: d.disallowed_tools ?? [], effort: d.effort ?? "",
     // Presets edit their prompt in place (it starts as the default text); customs keep "empty = default prompt".
-    prompt: d.kind === "preset" || d.prompt_source !== "default" ? d.prompt ?? "" : "", enabled: d.status === "enabled", icon: d.icon ?? "",
+    prompt: d.kind === "preset" || d.prompt_source !== "default" ? d.prompt ?? "" : "", enabled: d.status === "enabled", icon: d.icon ?? "", skills: d.skills ?? [],
   };
 }
 
@@ -133,6 +135,7 @@ export function toInput(s: FormState): AgentInput {
   const input: AgentInput = { name: s.name, description: s.description.trim(), model: modelOf(s), tools: toolsOf(s) };
   if (s.prompt) input.prompt = s.prompt;
   if (s.icon) input.icon = s.icon;
+  if (s.skills.length) input.skills = s.skills;
   return input;
 }
 
@@ -145,6 +148,7 @@ export function toPatch(a: FormState, b: FormState, kind: AgentKind): AgentPatch
   if (JSON.stringify(toolsOf(a)) !== JSON.stringify(toolsOf(b))) p.tools = toolsOf(b);
   if (!same(a.blocked, b.blocked)) p.disallowed_tools = b.blocked.length ? b.blocked : null;
   if (a.prompt !== b.prompt) p.prompt = b.prompt;
+  if (kind === "custom" && !same(a.skills, b.skills)) p.skills = b.skills.length ? b.skills : null;
   const reset: ResetField[] = [];
   if (a.effort !== b.effort) {
     if (b.effort) p.effort = b.effort;
@@ -160,7 +164,7 @@ export function toPatch(a: FormState, b: FormState, kind: AgentKind): AgentPatch
 
 /** True when any field differs (tool order and mcp order count as differences only by content). */
 export const isDirty = (a: FormState, b: FormState): boolean => JSON.stringify(norm(a)) !== JSON.stringify(norm(b));
-const norm = (s: FormState) => ({ ...s, tools: [...s.tools].sort(), mcp: [...s.mcp].sort(), blocked: [...s.blocked].sort() });
+const norm = (s: FormState) => ({ ...s, tools: [...s.tools].sort(), mcp: [...s.mcp].sort(), blocked: [...s.blocked].sort(), skills: [...s.skills].sort() });
 
 /** Chain for the ModelChain preview: tier -> alias -> model ID, a pin, or inherit for default. */
 export function previewChain(s: FormState, tiers: Record<Tier, string>): ChainInput {
