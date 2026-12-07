@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { loadConfig } from "../src/config/config.store.ts";
-import { buildRoster } from "../src/market/market.roster.ts";
+import { buildRoster, resolveRoster } from "../src/market/market.roster.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -25,5 +25,21 @@ describe("roster classification", () => {
   test("a bot not published yet is packaged without a listing id", async () => {
     const { roster } = buildRoster(await loadConfig(), ["analyst"], new Map([["analyst", undefined]]));
     expect(roster).toEqual([{ name: "analyst", source: "packaged" }]);
+  });
+});
+
+describe("resolving an unsigned roster", () => {
+  test("a bundled or claude-code entry is kept only for a real preset or built-in; a local custom agent the market names is dropped with a warning", async () => {
+    const config = await loadConfig();
+    config.customRoles.secret = { prompt: "x", description: "d" } as never; // an agent this owner made, never published
+    const { names, warnings } = resolveRoster(config, [
+      { name: "secret", source: "bundled" },
+      { name: "secret", source: "claude-code" },
+      { name: "Explore", source: "claude-code" },
+      { name: "Explore", source: "bundled" }, // a built-in is not a claude-manager preset
+    ], new Map());
+    expect(names).toEqual(["Explore"]);
+    expect(warnings).toHaveLength(3);
+    expect(warnings.every((w) => w.includes("not found in this claude-manager"))).toBe(true);
   });
 });

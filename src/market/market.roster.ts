@@ -1,6 +1,6 @@
 import pkg from "../../package.json" with { type: "json" };
 import type { Config } from "../config/config.store.ts";
-import { allRoles, BUILTIN_AGENTS, isPresetRole } from "../roles/roles.registry.ts";
+import { BUILTIN_AGENTS, isPresetRole } from "../roles/roles.registry.ts";
 import { compareVersions } from "../update/update.service.ts";
 import { MarketError } from "./market.types.ts";
 
@@ -61,10 +61,11 @@ export function parseRosterField(raw: unknown, where: string): RosterEntry[] | u
 
 /**
  * The local roster of a hired division and what could not be matched. Packaged entries map to the agents hired from their
- * listing (`hiredByListing`); bundled and claude-code ones are added by name when this claude-manager has them.
+ * listing (`hiredByListing`). `roster` is not signed, so a bundled / claude-code entry is trusted only when its name is a
+ * claude-manager preset (not a custom role that took its name) or a Claude Code built-in respectively; any other name
+ * (an agent the owner or another market added locally) is dropped with a warning.
  */
 export function resolveRoster(config: Config, entries: RosterEntry[], hiredByListing: ReadonlyMap<string, string>, appVersion: string = APP_VERSION): { names: string[]; warnings: string[] } {
-  const local = new Set([...allRoles(config).map((r) => r.name), ...BUILTIN_AGENTS]);
   const names: string[] = [];
   const warnings: string[] = [];
   const add = (n: string) => { if (!names.includes(n)) names.push(n); };
@@ -76,7 +77,8 @@ export function resolveRoster(config: Config, entries: RosterEntry[], hiredByLis
       continue;
     }
     const needs = e.source === "bundled" && e.version ? `update to ≥${e.version}` : "update claude-manager";
-    if (!local.has(e.name)) warnings.push(`${e.name}: not found in this claude-manager; ${needs}`);
+    const known = e.source === "bundled" ? isPresetRole(config, e.name) : BUILTIN_AGENTS.includes(e.name);
+    if (!known) warnings.push(`${e.name}: not found in this claude-manager; ${needs}`);
     else {
       add(e.name);
       if (e.source === "bundled" && e.version && compareVersions(appVersion, e.version) < 0) warnings.push(`${e.name}: this claude-manager (${appVersion}) is older than ${e.version}, which published it; ${needs}`);
