@@ -17,14 +17,29 @@ More views are in [docs/dashboard.md](docs/dashboard.md#screenshots). The screen
 
 ## Install and start your first manager
 
+macOS and Linux (x64 or arm64):
+
 ```bash
 curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/download/install.sh | sh
+```
+
+Windows 10 (1809 or later) or 11 (x64 or arm64), in PowerShell, no admin rights needed:
+
+```powershell
+irm https://github.com/makurosolusi/claude-manager/releases/latest/download/install.ps1 | iex
+```
+
+Then, on any OS:
+
+```bash
 claude-manager doctor       # checks the claude CLI and your settings
 claude-manager install      # adds the agents and hooks (preview with --dry-run)
 claude-manager run "fix the failing tests"
 ```
 
 `run` starts a manager in the current project and opens a chat in your terminal. Ctrl-C interrupts a turn. Press it twice to detach. The manager keeps running. Or run `claude-manager dashboard`, open http://127.0.0.1:5757 and type your request on Home. The install script checks the binary against `SHA256SUMS`. See [docs/install.md](docs/install.md) for manual install, upgrade and options.
+
+Prefer an app on a Mac? Download `claude-manager-macos-arm64.dmg` (Apple silicon) or `claude-manager-macos-x86_64.dmg` (Intel) from the [latest release](https://github.com/makurosolusi/claude-manager/releases/latest). Not supported yet: Linux with musl (Alpine and most slim Docker images) and x64 CPUs without AVX2.
 
 The script picks the binary for your OS and arch, shows a progress bar, installs atomically, skips the download when you are already up to date, and ends with the next steps. Options: `CLAUDE_MANAGER_VERSION` or `--version X`, `CLAUDE_MANAGER_INSTALL_DIR` (default `~/.local/bin`, warns if not in `PATH`), `--quiet`, `--force`. See the [install script section](docs/install.md#install-script).
 
