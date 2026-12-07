@@ -110,6 +110,8 @@ async function write(value: unknown, etag: string): Promise<void> {
 /** Switches the style or turns it off. `etag` is the settings file's: 412 when it changed since the caller read it. */
 export async function setStatusLine(mode: StatusLineMode, etag?: string, execPath?: string): Promise<void> {
   const before = await statusLineState();
+  // An explicit off needs nothing installed: it is recorded so a later install or update leaves the line off.
+  if (mode === "off" && !before.installed) return saveMode("off");
   if (!before.installed) throw new CliError(NOT_INSTALLED, 1, "conflict");
   if (etag !== undefined && etag !== before.etag) throw new StaleSettingsError(userSettingsPath());
   if (mode === "off") {

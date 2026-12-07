@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { WorkerStatus, WorkerView } from "../host/workers.types.ts";
 import { readBeats, validBeatId, workerHealth, type Beat, type WorkerState } from "../policy/heartbeat.ts";
@@ -66,23 +66,48 @@ function briefOf(path: string): string | null {
   return first ? text(first.message?.content) || null : null;
 }
 
+const CACHE_MAX = 256;
+const reads = new Map<string, { stamp: string; value: unknown }>();
+const gone = (err: unknown): boolean => ((err as { code?: string }).code ?? ((err as Error).cause as { code?: string } | undefined)?.code) === "ENOENT";
+
+/**
+ * `load()` of a transcript, redone only when its size or mtime changed, so a poll does not re-read files that did not move.
+ * A file that is missing (or vanishes between the stat and the read) is "no data": `none`, never an error.
+ */
+function cached<T>(kind: string, path: string, load: () => T, none: T): T {
+  try {
+    const st = statSync(path);
+    const stamp = `${st.size}:${st.mtimeMs}`;
+    const key = `${kind}:${path}`;
+    const hit = reads.get(key);
+    if (hit?.stamp === stamp) return hit.value as T;
+    const value = load();
+    if (reads.size >= CACHE_MAX) reads.clear();
+    reads.set(key, { stamp, value });
+    return value;
+  } catch (err) {
+    if (gone(err)) return none;
+    throw err;
+  }
+}
+
 /** Workers with their Agent call: id, task and name, so a card sits where the call happened and shows its task. */
 export function linkWorkers(workers: readonly WorkerView[], mainPath: string | null, sessionId: string): WorkerView[] {
   if (!mainPath || workers.length === 0) return [...workers];
-  const { calls, byAgent } = agentCalls(mainPath);
+  const { calls, byAgent } = cached("main", mainPath, () => agentCalls(mainPath), { calls: new Map<string, AgentCall>(), byAgent: new Map<string, string>() });
   const byPrompt = new Map([...calls.values()].flatMap((c) => (c.prompt ? [[c.prompt.trim(), c.id] as const] : [])));
   const taken = new Set(byAgent.values());
   return workers.map((w) => {
     let id = byAgent.get(w.taskId);
     const log = join(dirname(mainPath), sessionId, "subagents", `agent-${w.taskId}.jsonl`);
-    const has = existsSync(log);
     // Tokens from its own transcript; a running worker's live step is its newest tool call there (fresher than the beat).
-    const run = w.status === "running" && has ? readSubagent(log) : null;
+    const run = w.status === "running" ? cached("run", log, () => readSubagent(log), null) : null;
     const step = run?.steps.findLast((s) => s.kind === "tool");
-    const live = { ...(has ? { tokens: run?.tokens ?? lastTokens(log) ?? undefined } : {}), ...(step?.kind === "tool" ? { lastTool: step.name } : {}) };
+    const tokens = run?.tokens ?? cached("tokens", log, () => lastTokens(log) ?? undefined, undefined);
+    const live = { tokens, ...(step?.kind === "tool" ? { lastTool: step.name } : {}) };
     w = { ...w, ...Object.fromEntries(Object.entries(live).filter(([, v]) => v !== undefined)) };
     if (!id) {
-      const brief = has ? briefOf(log) : null;
+      const brief = cached("brief", log, () => briefOf(log), null);
       const hit = brief ? byPrompt.get(brief.trim()) : undefined;
       if (hit && !taken.has(hit)) { id = hit; taken.add(hit); }
     }

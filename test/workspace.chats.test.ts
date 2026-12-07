@@ -1,12 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { markActor } from "../src/server/access.guard.ts";
 import { sync } from "../src/ingest/ingest.service.ts";
 import { loadSidebar, saveSidebar } from "../src/server/workspace.sidebar.store.ts";
 import { makeChatsModule, runningReasons } from "../src/server/workspace.chats.api.ts";
-import { trashRoot } from "../src/server/workspace.chats.trash.ts";
+import { TRASH_KEEP_DAYS, trashRoot } from "../src/server/workspace.chats.trash.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { get, makeProject, PORT, RO, RW, TOKEN, BASE } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -70,13 +70,29 @@ describe("delete to the trash and undo", () => {
     expect((await post(mod(), "/api/workspace/chats/untrash", { batch: del.body.batch })).status).toBe(404); // a batch restores once
   });
 
-  test("a restore is refused, with nothing changed, when a transcript is already back in place", async () => {
+  test("a restore never overwrites a live transcript Claude Code recreated: the trashed one comes back beside it", async () => {
     await setup([["aaaa", 1]]);
     const del = await post(mod(), T, { ids: ["aaaa"] });
     writeFileSync(logPath("aaaa"), "{}\n");
     const undo = await post(mod(), "/api/workspace/chats/untrash", { batch: del.body.batch });
-    expect(undo.status).toBe(409);
-    expect(existsSync(join(trashRoot(), del.body.batch, "files", "-proj", "aaaa.jsonl"))).toBe(true);
+    expect(undo.status).toBe(200);
+    expect(readFileSync(logPath("aaaa"), "utf8")).toBe("{}\n");
+    const beside = readdirSync(join(ctx.claude, "projects", "-proj")).filter((n) => n.startsWith("aaaa.restored-"));
+    expect(beside).toHaveLength(1);
+    expect(readFileSync(join(ctx.claude, "projects", "-proj", beside[0]!), "utf8")).toContain('"sessionId":"aaaa"');
+    expect(existsSync(join(trashRoot(), del.body.batch))).toBe(false);
+  });
+
+  test("the next delete purges trash batches older than the keep window and leaves recent ones", async () => {
+    await setup([["aaaa", 1], ["bbbb", 1], ["cccc", 1]]);
+    const old = await post(mod(), T, { ids: ["aaaa"] });
+    const fresh = await post(mod(), T, { ids: ["bbbb"] });
+    const mf = join(trashRoot(), old.body.batch, "manifest.json");
+    const m = JSON.parse(readFileSync(mf, "utf8"));
+    writeFileSync(mf, JSON.stringify({ ...m, at: new Date(Date.now() - (TRASH_KEEP_DAYS + 1) * DAY).toISOString() }));
+    await post(mod(), T, { ids: ["cccc"] });
+    expect(existsSync(join(trashRoot(), old.body.batch))).toBe(false);
+    expect(existsSync(join(trashRoot(), fresh.body.batch))).toBe(true);
   });
 
   test("a restore that failed midway can be retried: a file already back with no trash copy counts as done, a failed database step is redone", async () => {
@@ -176,5 +192,7 @@ describe("clean up", () => {
     await post(mod(), "/api/workspace/chats/untrash", { batch: empty.body.batch });
     await sync(db!);
     expect(ids(db!)).toEqual(["a1", "a2", "keep"]);
+    const archived = db!.query<{ id: string }, []>("SELECT id FROM sessions WHERE archived_at IS NOT NULL AND id NOT LIKE 's-%' ORDER BY id").all();
+    expect(archived.map((r) => r.id)).toEqual(["a1", "a2"]); // Undo keeps the archive mark; keep stays active
   });
 });
