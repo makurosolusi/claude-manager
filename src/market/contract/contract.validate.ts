@@ -6,9 +6,10 @@ import {
   agentId, arr, base64, bool, ContractError, handle, httpUrl, int, isoDate, KEBAB, KEY_ID, license, nullable, obj,
   oneOf, optStr, semver, sha256, str, tool, type Obj,
 } from "./contract.check.ts";
+import { assertBundle, assertBundlePath, sortFiles } from "./contract.bundle.ts";
 import {
-  API_VERSION, BOT_ICON_IDS, ICON_COLORS, MARKET_JSON_SCHEMA, MAX_AGENT_FILE_BYTES, SIGNING_ALG, type AgentDetail, type AgentIcon,
-  type AgentListResponse, type AgentRequires, type AgentSummary, type ErrorResponse, type IndexResponse,
+  API_VERSION, BOT_ICON_IDS, BUNDLE_MODES, MAX_BUNDLE_FILES, ICON_COLORS, MARKET_JSON_SCHEMA, MAX_AGENT_FILE_BYTES, SIGNING_ALG, type AgentDetail, type AgentIcon,
+  type AgentListResponse, type AgentRequires, type AgentSummary, type BundleFile, type ErrorResponse, type IndexResponse,
   type MarketJson, type SignedManifest, type SigningKey, type VersionEntry, type VersionManifest, type WellKnown,
 } from "./contract.types.ts";
 
@@ -18,6 +19,22 @@ const tag = (v: unknown, p: string) => str(v, p, { max: 32, pattern: KEBAB });
 const keyId = (v: unknown, p: string) => str(v, p, { pattern: KEY_ID });
 const text = (max: number) => (v: unknown, p: string) => str(v, p, { max });
 const tools = (v: unknown, p: string) => arr(v, p, tool, 1, 64);
+
+function parseBundleFile(v: unknown, p: string): BundleFile {
+  const o = obj(v, p);
+  const path = str(o.path, `${p}.path`, { max: 200 });
+  assertBundlePath(path, `${p}.path`);
+  return { path, size: int(o.size, `${p}.size`, 0, MAX_AGENT_FILE_BYTES), sha256: sha256(o.sha256, `${p}.sha256`), mode: oneOf(o.mode, `${p}.mode`, BUNDLE_MODES) };
+}
+
+/** Optional `files`: absent or empty gives `{}`; otherwise a validated bundle sorted by path. */
+function parseFiles(v: unknown, p: string): { files?: BundleFile[] } {
+  if (v === undefined) return {};
+  const files = arr(v, p, parseBundleFile, 0, MAX_BUNDLE_FILES);
+  if (!files.length) return {};
+  assertBundle(files, p);
+  return { files: sortFiles(files) };
+}
 
 export function parseIcon(v: unknown, p: string): AgentIcon {
   const o = obj(v, p);
@@ -79,6 +96,7 @@ function manifestFields(o: Obj, p: string): VersionManifest {
     tools: tools(o.tools, `${p}.tools`),
     createdAt: isoDate(o.createdAt, `${p}.createdAt`),
     keyId: keyId(o.keyId, `${p}.keyId`),
+    ...parseFiles(o.files, `${p}.files`),
   };
 }
 
@@ -131,6 +149,8 @@ function summaryFields(o: Obj, p: string): AgentSummary {
     license: license(o.license, `${p}.license`),
     latestVersion: semver(o.latestVersion, `${p}.latestVersion`),
     tools: tools(o.tools, `${p}.tools`),
+    ...(o.hasCode === undefined ? {} : { hasCode: bool(o.hasCode, `${p}.hasCode`) }),
+    ...parseFiles(o.files, `${p}.files`),
     downloads: int(o.downloads, `${p}.downloads`),
     rating: {
       average: nullable(r.average, `${p}.rating.average`, (x, q) => {
@@ -159,6 +179,7 @@ function parseVersionEntry(v: unknown, p: string): VersionEntry {
     size: int(o.size, `${p}.size`, 1, MAX_AGENT_FILE_BYTES),
     tools: tools(o.tools, `${p}.tools`),
     changelog: str(o.changelog, `${p}.changelog`, { min: 0, max: 2000 }),
+    ...parseFiles(o.files, `${p}.files`),
     createdAt: isoDate(o.createdAt, `${p}.createdAt`),
     yanked: nullable(o.yanked, `${p}.yanked`, (x, q) => {
       const y = obj(x, q);
