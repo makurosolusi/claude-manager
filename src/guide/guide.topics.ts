@@ -86,7 +86,7 @@ export const TOPICS: Record<string, Topic> = {
   },
   agents: {
     summary: "Which worker types exist, and changing them",
-    text: ["claude-manager installs its agents as Claude Code subagents; your own agent files keep working. Tiers pick the model: think, work, basic."],
+    text: ["claude-manager installs its agents as Claude Code subagents; your own agent files keep working. Tiers pick the model: think, work, basic. A custom agent can preload skills (--skills) and can be made from an agent .md file (--prompt reads its front matter)."],
     commands: ["agents list", "agents create", "agents edit", "agents disable", "roles", "roles set", "roles add", "roles edit", "tier", "tier set"],
     aliases: ["roles", "agent", "agen", "model", "tiers"],
   },

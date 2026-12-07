@@ -9,14 +9,14 @@ import { dropFromRosters } from "../divisions/divisions.service.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { ALIAS_VALUES, MODEL_ID_MAX, MODEL_ID_RE } from "./model.ids.ts";
 import { PRESET_ROLES } from "./roles.presets.ts";
-import { assertRoleName, BUILTIN_AGENTS, defaultRole, isPresetRole, ownValue } from "./roles.registry.ts";
+import { assertRoleName, BUILTIN_AGENTS, defaultRole, isPresetRole, ownValue, ROLE_NAME } from "./roles.registry.ts";
 
 /** Pure config transforms shared by the CLI and the dashboard API: each returns the next Config or throws a CliError with a reason. */
 
 /** Tier stored for a custom role created with a pinned model (the pin wins at render time). */
 const PINNED_CUSTOM_TIER: Tier = "work";
-const INPUT_KEYS = ["name", "description", "model", "tools", "prompt", "icon"];
-const PATCH_KEYS = ["description", "model", "tools", "disallowed_tools", "color", "prompt", "effort", "icon", "based_on", "enabled", "reset"];
+const INPUT_KEYS = ["name", "description", "model", "tools", "prompt", "icon", "skills"];
+const PATCH_KEYS = ["description", "model", "tools", "skills", "disallowed_tools", "color", "prompt", "effort", "icon", "based_on", "enabled", "reset"];
 /** API name of each override field. */
 export const API_FIELD: Record<OverrideField, ResetField> = {
   description: "description", tools: "tools", disallowedTools: "disallowed_tools", color: "color", prompt: "prompt", effort: "effort", icon: "icon",
@@ -47,6 +47,16 @@ function assertNotMain(manifest: Manifest, name: string): void {
 
 /** Custom role tools: null = all tools except the default blocked ones. */
 const parseTools = (value: unknown): string[] | undefined => parseToolList(value) ?? undefined;
+
+/** Skills a custom agent preloads: null or an empty list = none; each name follows the skill folder rule. */
+function parseSkills(value: unknown): string[] | undefined {
+  if (value === null) return undefined;
+  if (!Array.isArray(value) || value.some((s) => typeof s !== "string")) return fail("skills must be null or an array of skill names");
+  const skills = [...new Set((value as string[]).map((s) => s.trim()).filter(Boolean))];
+  const bad = skills.find((s) => !ROLE_NAME.test(s));
+  if (bad !== undefined) fail(`invalid skill name "${bad}": use lowercase letters, digits and dashes (at most 40 characters, starting with a letter)`);
+  return skills.length ? skills : undefined;
+}
 
 function parseReset(value: unknown): ResetField[] {
   if (value === true) return RESET_FIELDS;
@@ -96,6 +106,8 @@ export function addRole(config: Config, input: AgentInput): Config {
     tools: parseTools(input.tools),
     prompt: input.prompt === undefined ? undefined : parsePrompt(input.prompt),
   };
+  const skills = input.skills === undefined ? undefined : parseSkills(input.skills);
+  if (skills) next.customRoles[input.name]!.extra = { skills };
   if ("pin" in choice) next.roleModels[input.name] = choice.pin;
   if (input.icon !== undefined) {
     // The face has no slot in customRoles: like a hired role's color, it is an owner override.
@@ -228,7 +240,13 @@ export function updateRole(config: Config, name: string, patch: AgentPatch, mani
     if ("description" in patch) custom.description = parseDescription(patch.description);
     if ("tools" in patch) custom.tools = parseTools(patch.tools);
     if ("prompt" in patch) custom.prompt = parsePrompt(patch.prompt);
-  }
+    if ("skills" in patch) {
+      const { skills: _old, ...rest } = custom.extra ?? {};
+      const skills = parseSkills(patch.skills);
+      custom.extra = skills ? { ...rest, skills } : rest;
+      if (!Object.keys(custom.extra).length) delete custom.extra;
+    }
+  } else if ("skills" in patch) fail("only custom agents preload skills");
   return applyOverrides(next, name, patch);
 }
 

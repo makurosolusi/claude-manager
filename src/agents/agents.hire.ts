@@ -22,7 +22,7 @@ const MAX_TURNS_LIMIT = 1000;
 const SAFE_WORD = /^[\w.:/-]{1,100}$/;
 const NAME_MAX = 40;
 /** Keys the mapping reads itself; every other key is reported as dropped. */
-const MAPPED_KEYS = ["name", "description", "model", "tools", "disallowedTools", "color", "effort", ...ROLE_EXTRA_KEYS];
+export const MAPPED_KEYS = ["name", "description", "model", "tools", "disallowedTools", "color", "effort", ...ROLE_EXTRA_KEYS];
 
 export interface HiredMapping extends HiredInput {
   /** Frontmatter keys left out, with the reason for a key that was present but unusable. */
