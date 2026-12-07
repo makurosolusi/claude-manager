@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { quote } from "../src/commands/hire.file.ts";
 import { loadConfig, saveConfig } from "../src/config/config.store.ts";
 import { agentFileText, T1, T2, V1_FILES } from "./agentfile.fixture.ts";
 import { cli, ownerEnv } from "./cli.capture.ts";
@@ -146,4 +147,12 @@ describe("hire <agent file>", () => {
       expect((await loadConfig()).customRoles.shot!.prompt).not.toBe("My own prompt.");
     });
   });
+});
+
+test("the printed confirm command keeps a Windows path's single backslashes and quotes only what needs it", () => {
+  expect(quote("C:\\Users\\me\\shot.agent", "win32")).toBe("C:\\Users\\me\\shot.agent");
+  expect(quote("C:\\Users\\my name\\shot.agent", "win32")).toBe('"C:\\Users\\my name\\shot.agent"');
+  expect(quote("/home/me/shot.agent", "linux")).toBe("/home/me/shot.agent");
+  expect(quote("/home/my name/shot.agent", "linux")).toBe('"/home/my name/shot.agent"');
+  expect(quote("a\\b", "linux")).toBe('"a\\\\b"'); // a backslash is an escape in POSIX shells: quoted and doubled
 });

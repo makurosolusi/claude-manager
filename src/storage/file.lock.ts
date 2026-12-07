@@ -90,7 +90,7 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, opts: 
     });
   while (!(await unlessPending(tryCreate(path, (owner = stamp())), false))) {
     const current = await unlessPending(readSnapshot(path), undefined);
-    if (current !== undefined && isStale(current, staleMs) && (await breakLock(path, current, staleMs))) continue;
+    if (current !== undefined && isStale(current, staleMs) && (await unlessPending(breakLock(path, current, staleMs), false))) continue;
     if (performance.now() >= deadline) {
       if (current === undefined && pending) {
         throw new Error(`lock ${path}: ${message(pending)}; Windows was still deleting it after ${timeoutMs} ms`, { cause: pending });
