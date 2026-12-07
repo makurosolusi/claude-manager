@@ -39,6 +39,64 @@ Every download is checked for size, sha256 and Ed25519 signature, against a sign
 
 Agents run with your tools. Review the preview before you hire.
 
+## Skills bundled with an agent
+
+An agent can ship with its own skill folder (`SKILL.md` plus scripts). It is code that runs on your machine, so a hire lists every file and needs your consent: tick the box in the dashboard, or pass `--accept-code`. An agent session can't give this consent.
+
+```bash
+claude-manager market hire acme/code-reviewer --accept-code --yes
+claude-manager market update my-reviewer --accept-code --yes   # when an update changes the skill files
+```
+
+- The skill installs to `~/.claude/skills/<name>/`. An update that changes its files asks again.
+- If you edited the skill folder, an update asks `--keep` or `--take`. `--take` first copies your folder to `~/.claude-manager/backups/skills/`, and your agent.md to `~/.claude-manager/backups/agents/`.
+- To publish a skill with an agent, list the agent's own name under `skills` in its front matter. `market publish <name> --dry-run` then lists every skill file. A symlink, a binary file or a secret refuses the publish.
+
+## Agent files
+
+An agent file (`<name>.agent`) is one file that carries an agent and its skill folder. Send it by USB, AirDrop, email or chat; the receiver installs it. Nothing runs at install: `hooks`, `mcpServers`, `permissionMode` and `initialPrompt` are not copied, and Protection still gates every Bash call.
+
+These files are for claude-manager. They are not GitHub Copilot's `.agent.md` files. The content decides, not the name, so a renamed or `.agent.txt` copy still installs.
+
+Export:
+
+```bash
+claude-manager export coder                    # writes ./coder.agent
+claude-manager export coder --out ~/Desktop/coder.agent --force
+```
+
+In the dashboard, open the actions menu of an agent on the **Agents** page and choose **Export agent file**. Export refuses an agent that holds a secret or a personal path, and names the file and line. A market agent exports as the market signed it, without your edits.
+
+Install:
+
+```bash
+claude-manager hire ./coder.agent              # shows a preview, then asks
+claude-manager hire ./coder.agent --as coder-copy --accept-code --yes
+```
+
+- **Dashboard:** drop the file on any page, or click **Install agent file…** on the Agents page. A drop on an upload zone goes to that zone.
+- **macOS app:** double-click the file, or choose **Open with > claude-manager**. See [native.md](native.md#agent-files).
+- **Windows and Linux:** the CLI or a dashboard drop. There is no file association.
+- The limit is 4 MiB. Over that, or not an agent file, the install is refused.
+
+Every install shows a preview first: tools (risky ones marked), what is not copied and the skill files.
+
+- **Signed:** exported from a market agent. If you added that market, it installs as a normal market hire, so market updates and revocations apply. Without that market it installs as unverified.
+- **Unverified:** any other file, such as your own agent. Nobody reviewed it. If it carries code, you must accept it yourself (`--accept-code`, or the box in the dashboard).
+
+Versions of an agent you already installed from a file:
+
+| The file is | What happens |
+|---|---|
+| Newer | Asks first, like a market update. An edited copy needs `--keep` or `--take` (`--take` backs yours up). Added tools need `--accept-new-tools`. |
+| The same content | Nothing changes. |
+| Older | Refused unless you pass `--allow-downgrade` (or tick **Install the older version**). |
+| Same version, other content | Refused. Ask for a new export, or install it with `--as`. |
+
+If another agent already has the name (your own, a plugin's, or a different origin), the file installs as `<name>-2`, or under the `--as` name. A file never replaces it, and an unverified file never replaces a market agent.
+
+Updates: a signed file updates from its market. An unverified file has no update channel; open a newer file to update it.
+
 ## Publish your own agents and divisions
 
 You can upload an agent or a division you made here, instead of rebuilding it on the market. Only your own custom agents go up; preset, built-in and hired agents are listed as not included, and a division's custom manager is not carried.

@@ -27,6 +27,17 @@ claude-manager uninstall                      # revert what install wrote (user 
 
 `roles edit <name>` takes `--description`, `--tier`, `--pin <model>`, `--default`, `--tools <A,B|all>`, `--disallowed-tools <A,B|none>`, `--color <name>`, `--prompt-file <path>`, `--reset [all|field,...]`, `--enable` and `--disable`. `--tier`, `--pin` and `--default` are mutually exclusive, and so are `--enable` and `--disable`. Every value on a preset role is an overridable default: `--reset` puts one field (or `all`) back.
 
+Share an agent as one file, and install one ([agent files](market.md#agent-files)):
+
+```bash
+claude-manager export coder                     # writes ./coder.agent; --out <path>, --force replaces an existing file
+claude-manager hire ./coder.agent               # preview, then asks
+claude-manager hire ./coder.agent --as coder-copy --yes
+claude-manager hire ./coder.agent --allow-downgrade   # the file is older than your copy
+```
+
+`hire <path>` also takes `--divisions`, `--accept-code` (a file with code), `--keep|--take` (an edited copy) and `--accept-new-tools`. Without `--yes` and off a terminal, it prints the command that confirms the install.
+
 `install` and `uninstall` accept `--dry-run` to show changes without writing. `uninstall --scope project` reverts the project install. Files you edited after installing are kept and reported. `install` and `update` promote the binary, recompile the policy snapshot and restart the host and an installed service; both refuse while sleep mode is on.
 
 ## Analytics

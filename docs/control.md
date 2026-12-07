@@ -6,6 +6,8 @@ Everything the dashboard shows or changes has a command. The commands run the sa
 claude-manager app list                                     # every operation with its inputs
 claude-manager agents create --name ui-ux --description "Designs layouts" --tier work
 claude-manager agents edit coder --tier basic
+claude-manager agents create --name shot --description "Takes screenshots" --skills screenshot,pdf
+claude-manager agents edit shot --skills none               # clear the preloaded skills
 claude-manager managers list
 claude-manager managers message <id> --text "Run the tests again"
 claude-manager claude set --key language --value Indonesian --scope user
@@ -18,6 +20,8 @@ claude-manager usage --since today --by agent --json
 claude-manager open claude --tab memory                     # open the dashboard there
 claude-manager open --list                                  # every page, where it is, which command does the same
 ```
+
+`agents create --prompt` also takes an agent `.md` file: its front matter gives the description, tools, skills and model unless a flag sets them.
 
 ## Commands
 
