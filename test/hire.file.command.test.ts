@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig } from "../src/config/config.store.ts";
+import { loadConfig, saveConfig } from "../src/config/config.store.ts";
 import { agentFileText, T1, T2, V1_FILES } from "./agentfile.fixture.ts";
 import { cli, ownerEnv } from "./cli.capture.ts";
-import { SCRIPT } from "./market.bundle.fixture.ts";
+import { AGENT, SCRIPT } from "./market.bundle.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -90,5 +90,48 @@ describe("hire <agent file>", () => {
     expect((await loadConfig()).customRoles["my-shot"]).toBeDefined();
     expect((await cli(["hire", join(ctx.home, "nope.agent"), "--yes"])).err).toContain("file not found");
     expect((await cli(["hire", file("junk.agent", "{}"), "--yes"])).code).toBe(1);
+  });
+
+  describe("interactive", () => {
+    const answers: string[] = [];
+    const asked: string[] = [];
+    const saved = { prompt: globalThis.prompt, stdin: process.stdin.isTTY, stdout: process.stdout.isTTY };
+    beforeEach(() => {
+      answers.length = 0;
+      asked.length = 0;
+      process.stdin.isTTY = true;
+      process.stdout.isTTY = true;
+      globalThis.prompt = ((q: string) => (asked.push(q), answers.shift() ?? "n")) as typeof prompt;
+    });
+    afterEach(() => {
+      globalThis.prompt = saved.prompt;
+      process.stdin.isTTY = saved.stdin as boolean;
+      process.stdout.isTTY = saved.stdout as boolean;
+    });
+
+    async function editedCopy() {
+      await cli(["hire", file("old.agent", agentFileText({ ...NO_CODE, exportedAt: T1 })), "--yes"]);
+      const c = await loadConfig();
+      c.customRoles.shot!.prompt = "My own prompt.";
+      await saveConfig(c);
+      return file("new.agent", agentFileText({ ...NO_CODE, exportedAt: T2, agent: AGENT().replace("take screenshots", "take better screenshots") }));
+    }
+
+    test("an edited copy without --keep/--take is asked keep or take, not failed in the build", async () => {
+      const newer = await editedCopy();
+      answers.push("y", "y"); // update it, then keep mine
+      const kept = await cli(["hire", newer]);
+      expect(kept.code).toBe(0);
+      expect(asked.some((q) => q.includes("Keep your edits?"))).toBe(true);
+      expect((await loadConfig()).customRoles.shot!.prompt).toBe("My own prompt.");
+    });
+
+    test("answering no to keep takes the file's text and backs the copy up", async () => {
+      const newer = await editedCopy();
+      answers.push("y", "n");
+      const took = await cli(["hire", newer]);
+      expect(took.out).toContain("your copy was backed up");
+      expect((await loadConfig()).customRoles.shot!.prompt).not.toBe("My own prompt.");
+    });
   });
 });

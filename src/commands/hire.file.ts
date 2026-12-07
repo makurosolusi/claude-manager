@@ -98,6 +98,7 @@ export async function hireAgentFile(path: string, text: string, f: FileHireFlags
   const missing = needed(plan, f);
   const asker = caller.agent ? null : terminalAsk();
   let { acceptCode, acceptNewTools, allowDowngrade } = f;
+  let action: UpdateAction | undefined = f.keep ? "keep" : f.take ? "take" : undefined;
   if (!f.yes) {
     if (!asker) {
       console.log(`Nothing installed. To confirm, run: ${confirmCommand(path, f, missing)}`);
@@ -115,10 +116,11 @@ export async function hireAgentFile(path: string, text: string, f: FileHireFlags
       }
       acceptCode = true;
     }
+    // An edited copy is settled here instead of failing in the build: yes keeps your text, no takes the file's (yours is backed up).
+    if (missing.includes("--keep|--take")) action = asker("Your copy was edited. Keep your edits? [y = keep yours, N = take the file's and back yours up first]") ? "keep" : "take";
     acceptNewTools ||= missing.includes("--accept-new-tools");
     allowDowngrade ||= plan.kind === "downgrade";
   }
-  const action: UpdateAction | undefined = f.keep ? "keep" : f.take ? "take" : undefined;
   const { build, done } = agentFileBuild(plan, {
     as: f.as, divisions: f.divisions?.split(",").filter(Boolean), acceptCode, acceptCodeChange: acceptCode, action, acceptNewTools, allowDowngrade, caller,
   });
