@@ -12,11 +12,13 @@ import { describeSigning, notarizeCommand, signingMode, signPlan } from "./nativ
 
 export const APP_NAME = "claude-manager";
 export const BUNDLE_ID = "dev.makurosolusi.claude-manager";
+/** The `.agent` file type (SCH/06-agent-file-design.md): exported here, opened by the app (AgentFileOpen.swift). */
+export const AGENT_UTI = `${BUNDLE_ID}.agent`;
 export const MIN_MACOS = "13.0";
 /** The app's own executable; the CLI keeps its name next to it (Contents/MacOS/claude-manager). */
 export const APP_EXECUTABLE = "ClaudeManagerApp";
 /** The app's Swift files under native/macos (main.swift holds the entry point). */
-export const APP_SOURCES = ["main.swift", "AppDelegate.swift", "AppDelegate+Restart.swift", "SetupCLI.swift", "SetupSheet.swift", "WorkspaceBridge.swift", "AppUpdater.swift"];
+export const APP_SOURCES = ["main.swift", "AppDelegate.swift", "AppDelegate+Restart.swift", "SetupCLI.swift", "SetupSheet.swift", "WorkspaceBridge.swift", "AppUpdater.swift", "AgentFileOpen.swift"];
 /** The helper that swaps in an update after the app quits (AppUpdater.swift), copied to Contents/Resources. */
 export const SWAP_SCRIPT = "app.swap.sh";
 const ARCHES = { arm64: "bun-darwin-arm64", x86_64: "bun-darwin-x64" } as const;
@@ -54,10 +56,11 @@ export function nativePaths(out: string, arch: Arch) {
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-type PlistValue = string | boolean | { [key: string]: PlistValue };
+type PlistValue = string | boolean | PlistValue[] | { [key: string]: PlistValue };
 const plistValue = (v: PlistValue, pad: string): string =>
   typeof v === "string" ? `<string>${esc(v)}</string>`
   : typeof v === "boolean" ? `<${v}/>`
+  : Array.isArray(v) ? `<array>\n${v.map((x) => `${pad}  ${plistValue(x, `${pad}  `)}`).join("\n")}\n${pad}</array>`
   : `<dict>\n${Object.entries(v).map(([k, x]) => `${pad}  <key>${esc(k)}</key>\n${pad}  ${plistValue(x, `${pad}  `)}`).join("\n")}\n${pad}</dict>`;
 
 /** Info.plist: version from package.json, macOS 13+, plain http allowed only to the local dashboard. */
@@ -79,6 +82,13 @@ export function infoPlist(version: string): string {
     NSHighResolutionCapable: true,
     NSPrincipalClass: "NSApplication",
     NSSupportsAutomaticGraphicsSwitching: true,
+    UTExportedTypeDeclarations: [{
+      UTTypeIdentifier: AGENT_UTI,
+      UTTypeDescription: "claude-manager agent",
+      UTTypeConformsTo: ["public.json", "public.data"],
+      UTTypeTagSpecification: { "public.filename-extension": ["agent"], "public.mime-type": ["application/vnd.claude-manager.agent+json"] },
+    }],
+    CFBundleDocumentTypes: [{ CFBundleTypeName: "claude-manager agent", CFBundleTypeRole: "Viewer", LSHandlerRank: "Owner", LSItemContentTypes: [AGENT_UTI] }],
     NSAppTransportSecurity: { NSAllowsLocalNetworking: true, NSExceptionDomains: { "127.0.0.1": loopback, localhost: loopback } },
   };
   return `<?xml version="1.0" encoding="UTF-8"?>

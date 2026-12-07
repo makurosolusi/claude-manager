@@ -10,6 +10,7 @@ describe("build:native pure parts", () => {
     expect(APP_SOURCES).toContain("WorkspaceBridge.swift");
     expect(APP_SOURCES).toContain("AppDelegate+Restart.swift"); // Restart Engine lives outside AppDelegate.swift (file size)
     expect(APP_SOURCES).toContain("AppUpdater.swift"); // Check for Updates…
+    expect(APP_SOURCES).toContain("AgentFileOpen.swift"); // .agent files opened from Finder
     for (const f of [...APP_SOURCES, SWAP_SCRIPT]) expect(existsSync(join("native", "macos", f))).toBe(true);
   });
 
@@ -66,6 +67,28 @@ describe("build:native pure parts", () => {
     expect(xml).toContain("<key>NSAllowsLocalNetworking</key>\n    <true/>");
     expect(xml).toContain("<key>127.0.0.1</key>");
     expect(xml).not.toContain("NSAllowsArbitraryLoads");
+  });
+
+  test("Info.plist declares the .agent type and the app owns it", () => {
+    const xml = infoPlist("3.5.0");
+    expect(xml).toContain("<key>UTTypeIdentifier</key>\n      <string>dev.makurosolusi.claude-manager.agent</string>");
+    expect(xml).toContain("<string>public.json</string>");
+    expect(xml).toContain("<string>public.data</string>");
+    expect(xml).toContain("<key>public.filename-extension</key>\n        <array>\n          <string>agent</string>");
+    expect(xml).toContain("<string>application/vnd.claude-manager.agent+json</string>");
+    expect(xml).toContain("<key>LSHandlerRank</key>\n      <string>Owner</string>");
+    expect(xml).toContain("<key>CFBundleTypeRole</key>\n      <string>Viewer</string>");
+  });
+
+  test.skipIf(process.platform !== "darwin")("the plist with the .agent type passes plutil -lint", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cm-plist-"));
+    try {
+      const f = join(dir, "Info.plist");
+      await Bun.write(f, infoPlist("3.5.0"));
+      expect(Bun.spawnSync(["plutil", "-lint", f]).exitCode).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("the app's version is the CLI's: both come from package.json", async () => {

@@ -36,10 +36,12 @@ final class WorkspaceBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard trusted(message.frameInfo) else { return replyHandler(nil, "refused: not the dashboard") }
-        guard let body = message.body as? [String: Any], body["type"] as? String == "openFolder" else {
-            return replyHandler(nil, "unsupported message") // any other message is ignored; extra fields in openFolder are too
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return replyHandler(nil, "unsupported message") }
+        switch type {
+        case "openFolder": openFolder { replyHandler($0.payload, nil) } // extra fields are ignored
+        case "takeAgentFiles": replyHandler(["files": AgentFileQueue.take()], nil) // [{name, text}] opened from Finder; the queue is then empty
+        default: replyHandler(nil, "unsupported message")
         }
-        openFolder { replyHandler($0.payload, nil) }
     }
 
     /// Only the main frame, on the dashboard's own loopback origin and port.
