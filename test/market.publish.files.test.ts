@@ -7,7 +7,7 @@ import { makePublishedReads } from "../src/server/market.published.api.ts";
 import { loadConfig, saveConfig } from "../src/config/config.store.ts";
 import { addMarketEntry } from "../src/market/market.config.ts";
 import { saveMarketToken } from "../src/market/market.credentials.ts";
-import { collectSkillFiles } from "../src/market/market.publish.files.ts";
+import { collectSkillFiles, modeOf } from "../src/market/market.publish.files.ts";
 import { previewAgentPublish, publishAgent } from "../src/market/market.publish.ts";
 import { scrubCode, type MachineNames } from "../src/market/market.publish.scrub.ts";
 import { fakeMarket, MARKET_URL, pinned } from "./market.fixture.ts";
@@ -26,10 +26,25 @@ const put = (rel: string, text: string, mode = 0o644) => {
 
 beforeEach(async () => {
   put("SKILL.md", "---\nname: shot\ndescription: Take screenshots\n---\nRun scripts/shot.mjs\n");
-  put("scripts/shot.mjs", "console.log(1)\n", 0o755);
+  put("scripts/shot.mjs", "#!/usr/bin/env node\nconsole.log(1)\n", 0o755); // the #! line is what marks it executable on Windows
   put("references/limits.md", "limits\n");
   const c = await loadConfig();
   await saveConfig({ ...c, customRoles: { shot: { tier: "work", description: "Takes screenshots. Use when a page needs one.", tools: ["Read", "Bash"], prompt: "Shoot.", extra: { skills: ["shot"] } } } });
+});
+
+describe("modeOf", () => {
+  const plain = new TextEncoder().encode("console.log(1)\n");
+  const shebang = new TextEncoder().encode("#!/bin/sh\n");
+  test("POSIX reads the executable bits and ignores the content", () => {
+    expect(modeOf(0o755, plain, "linux")).toBe("0755");
+    expect(modeOf(0o744, plain, "darwin")).toBe("0755");
+    expect(modeOf(0o644, shebang, "linux")).toBe("0644");
+  });
+  test("Windows has no bits (stat says 0666): only a #! first line makes a script executable", () => {
+    expect(modeOf(0o666, plain, "win32")).toBe("0644");
+    expect(modeOf(0o666, shebang, "win32")).toBe("0755");
+    expect(modeOf(0o666, new Uint8Array(), "win32")).toBe("0644");
+  });
 });
 
 describe("collectSkillFiles", () => {
@@ -110,7 +125,7 @@ describe("publishing an agent with its skill", () => {
     await publishVerbs({ market: deps(), ask: null }).publish(["shot"], { "dry-run": true }, (l) => lines.push(l));
     const text = lines.join("\n");
     expect(text).toContain("skill files (3):");
-    expect(text).toMatch(/scripts\/shot\.mjs {2}15 bytes {2}0755 {2}sha256 [0-9a-f]{64}/);
+    expect(text).toMatch(/scripts\/shot\.mjs {2}35 bytes {2}0755 {2}sha256 [0-9a-f]{64}/);
   });
 
   test("the badge says published until a script of the skill changes, then changed", async () => {

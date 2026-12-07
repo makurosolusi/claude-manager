@@ -21,6 +21,15 @@ const FRONT_NAME = /^name:[ \t]*.*$/m;
 /** True when the agent's `skills` front matter names the skill that ships with it. */
 export const bundlesOwnSkill = (skills: unknown, local: string): boolean => Array.isArray(skills) && skills.includes(local);
 
+/**
+ * `0755` or `0644` for a file. A POSIX file system says it with the executable bits; Windows has none (stat reports every
+ * file as plain), so there a `#!` first line is what makes a script executable for whoever installs it elsewhere.
+ */
+export function modeOf(stMode: number, bytes: Uint8Array, platform: NodeJS.Platform = process.platform): "0644" | "0755" {
+  const executable = platform === "win32" ? bytes[0] === 0x23 && bytes[1] === 0x21 : (stMode & EXECUTABLE_BIT) !== 0;
+  return executable ? "0755" : "0644";
+}
+
 /** The `name:` of SKILL.md's front matter set to `slug` (the folder is installed under the listing slug). */
 function renameSkill(md: string, slug: string): string {
   const m = /^(---\r?\n)([\s\S]*?)(\r?\n---)/.exec(md);
@@ -61,8 +70,7 @@ export function collectSkillFiles(local: string, slug: string, ignored: string[]
       if (path === "SKILL.md" && slug !== local) content = renameSkill(content, slug);
       const size = new TextEncoder().encode(content).length;
       if (size > MAX_AGENT_FILE_BYTES) throw new ContractError(path, `over ${MAX_AGENT_FILE_BYTES} bytes`);
-      const executable = process.platform !== "win32" && (st.mode & EXECUTABLE_BIT) !== 0;
-      return { path, content, size, sha256: sha256(content), mode: executable ? "0755" : "0644" };
+      return { path, content, size, sha256: sha256(content), mode: modeOf(st.mode, bytes) };
     });
     assertBundle(files);
     return sortFiles(files) as PublishFile[];
