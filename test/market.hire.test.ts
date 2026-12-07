@@ -130,6 +130,29 @@ describe("update", () => {
     expect((await loadConfig()).customRoles["test-writer"]!.tools).toEqual(["Read", "Write", "Edit", "Bash"]);
   });
 
+  test("a withdrawn newest version leaves the copy alone; --allow-downgrade installs the market's latest", async () => {
+    await setVersion("test-writer", "1.3.0");
+    await expect(planUpdate("test-writer", undefined, deps())).rejects.toThrow(/newer version of "test-writer" was withdrawn; you keep 1\.3\.0/);
+    expect((await loadConfig()).customRoles["test-writer"]!.origin!.version).toBe("1.3.0");
+    const plan = await planUpdate("test-writer", undefined, deps(), { allowDowngrade: true });
+    await applyConfig(marketUpdateBuild(plan, undefined, false).build);
+    expect((await loadConfig()).customRoles["test-writer"]!.origin!.version).toBe("1.2.0");
+  });
+
+  test("the CLI takes --allow-downgrade for market update", async () => {
+    await setVersion("test-writer", "1.3.0");
+    const realFetch = globalThis.fetch;
+    const log = console.log;
+    const lines: string[] = [];
+    globalThis.fetch = fake.fetchFn;
+    console.log = (l: string) => lines.push(String(l));
+    try {
+      await expect(run(["market", "update", "test-writer", "--yes"])).rejects.toThrow(/was withdrawn; you keep 1\.3\.0/);
+      expect(await run(["market", "update", "test-writer", "--yes", "--allow-downgrade"])).toBe(0);
+    } finally { globalThis.fetch = realFetch; console.log = log; }
+    expect((await loadConfig()).customRoles["test-writer"]!.origin!.version).toBe("1.2.0");
+  });
+
   test("an agent already at the newest version has nothing to update", async () => {
     await setVersion("test-writer", "1.2.0");
     await expect(planUpdate("test-writer", undefined, deps())).rejects.toThrow(/already at 1.2.0/);

@@ -83,6 +83,20 @@ describe("delete to the trash and undo", () => {
     expect(existsSync(join(trashRoot(), del.body.batch))).toBe(false);
   });
 
+  test("a transcript restored beside a live copy of the same lines does not count its usage twice", async () => {
+    await setup([["aaaa", 1]]);
+    const original = readFileSync(logPath("aaaa"), "utf8");
+    const tokens = () => db!.query<{ n: number; input: number }, []>("SELECT COUNT(*) AS n, SUM(input) AS input FROM requests WHERE session_id = 'aaaa'").get()!;
+    const before = tokens();
+    const del = await post(mod(), T, { ids: ["aaaa"] });
+    writeFileSync(logPath("aaaa"), original); // Claude Code resumed the chat: the live file carries the same request
+    await post(mod(), "/api/workspace/chats/untrash", { batch: del.body.batch });
+    await sync(db!);
+    expect(readdirSync(join(ctx.claude, "projects", "-proj")).some((n) => n.startsWith("aaaa.restored-"))).toBe(true);
+    expect(tokens()).toEqual(before);
+    expect(before.n).toBe(2); // the main transcript and its subagent
+  });
+
   test("the next delete purges trash batches older than the keep window and leaves recent ones", async () => {
     await setup([["aaaa", 1], ["bbbb", 1], ["cccc", 1]]);
     const old = await post(mod(), T, { ids: ["aaaa"] });

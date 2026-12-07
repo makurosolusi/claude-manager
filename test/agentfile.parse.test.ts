@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AGENT_FILE_MAX_BYTES, DAMAGED, NOT_AGENT_FILE, parseAgentFile, TOO_BIG } from "../src/agentfile/agentfile.parse.ts";
 import { agentFileObj, agentFileText, fileEntry, toText } from "./agentfile.fixture.ts";
+import { sha256Hex } from "../src/market/contract/contract.signature.ts";
 import { SCRIPT } from "./market.bundle.fixture.ts";
 
 const parse = (text: string) => () => parseAgentFile(text, "3.16.0");
@@ -70,5 +71,18 @@ describe("parseAgentFile", () => {
     const files = (obj.files as ReturnType<typeof fileEntry>[]).map(({ content: _c, ...f }) => f);
     const manifest = { id: "acme/shot", version: "1.0.0", sha256: "0".repeat(64), size: 1, tools: ["Read"], createdAt: "2026-12-01T00:00:00Z", keyId: "k", files, signature: Buffer.alloc(64).toString("base64") };
     expect(parse(toText({ ...obj, market: { url: "https://bundle.example.com", manifest } }))).toThrow(/does not match its signed manifest/);
+  });
+
+  test("a bundled agent must name itself in its front matter, signed or not", () => {
+    const agent = "---\ndescription: Takes screenshots\nskills: shot\n---\nYou take screenshots.\n";
+    for (const signed of [false, true]) {
+      const obj = agentFileObj({ agent });
+      if (signed) {
+        const files = (obj.files as ReturnType<typeof fileEntry>[]).map(({ content: _c, ...f }) => f);
+        const manifest = { id: "acme/shot", version: "1.0.0", sha256: sha256Hex(agent), size: new TextEncoder().encode(agent).byteLength, tools: ["Read"], createdAt: "2026-12-01T00:00:00Z", keyId: "k", files, signature: Buffer.alloc(64).toString("base64") };
+        obj.market = { url: "https://bundle.example.com", manifest };
+      }
+      expect(parse(toText(obj))).toThrow(/no name in its front matter/);
+    }
   });
 });

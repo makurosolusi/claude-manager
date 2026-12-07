@@ -83,7 +83,7 @@ function clashHint(config: Config, base: string, chosen: string, as: string | un
   return `Another agent named ${base} exists (${originLabel(config, base)}). This one will be installed as ${chosen}.${fire}`;
 }
 
-/** Caches the agent and skill bytes by sha256, so the install that follows the config apply finds them. */
+/** Caches the agent and skill bytes by sha256, so the install that follows the config apply finds them (a signed plan, an unsigned apply). */
 async function cacheBlobs(file: AgentFile): Promise<void> {
   await writeBlob(file.agent.sha256, enc(file.agent.content));
   for (const f of file.files) await writeBlob(f.sha256, enc(f.content));
@@ -120,7 +120,7 @@ async function planUnsigned(file: AgentFile, config: Config, o: AgentFileOptions
   const ref = `${AGENT_FILE_REF}${file.name}`;
   const text = file.agent.content;
   const base = { file, signed: null, ...(hint ? { hint } : {}) };
-  await cacheBlobs(file);
+  // Nothing is cached here: a preview (the dashboard asks on every drop) writes nothing; `agentFileBuild` caches the bytes when it applies.
   const have = Object.entries(config.customRoles).find(([, r]) => r.origin?.ref === ref);
   if (!have) {
     const name = o.as ?? hireName(config, ref, file.name);
@@ -184,6 +184,8 @@ export function agentFileBuild(plan: AgentFilePlan, o: AgentFileApply = {}): { b
     if (!inner) throw new CliError(plan.message ?? `nothing to install for ${plan.name}`, 1, "conflict");
     if (plan.kind === "downgrade" && !o.allowDowngrade) throw new CliError(OLDER_REFUSED, 1, "conflict");
     const next = await inner.build(config, manifest);
+    // An unsigned file has no market to fetch from: the install that follows the apply reads its bytes from the cache.
+    if (!plan.signed) await cacheBlobs(plan.file);
     Object.assign(done, inner.done);
     return next;
   };

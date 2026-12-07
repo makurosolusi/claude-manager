@@ -35,6 +35,14 @@ beforeEach(async () => {
 });
 
 describe("unsigned", () => {
+  test("a preview writes no blobs; only the apply caches them", async () => {
+    const p = await plan(agentFileText());
+    expect(await readBlob(sha256Hex(SCRIPT(1)))).toBeUndefined();
+    expect(await readBlob(sha256Hex(AGENT()))).toBeUndefined();
+    await applyConfig(agentFileBuild(p, { acceptCode: true }).build);
+    expect(await readBlob(sha256Hex(SCRIPT(1)))).toBeDefined();
+  });
+
   test("a hire records source file, writes the skill folder and caches the blobs", async () => {
     const { plan: p, done } = await apply(agentFileText());
     expect(p).toMatchObject({ kind: "file-hire", name: "shot", signed: null });
@@ -87,6 +95,32 @@ describe("unsigned", () => {
     await applyConfig(build);
     expect(readFileSync(done.backup!, "utf8")).toContain("My own words.");
     expect((await role())!).toMatchObject({ prompt: "You take better screenshots.", origin: { version: T2 } });
+  });
+
+  test("a copy with no recorded version is offered as an update and applies", async () => {
+    await apply(agentFileText());
+    await applyConfig((c) => {
+      delete c.customRoles.shot!.origin!.version;
+      return c;
+    });
+    const next = agentFileText({ exportedAt: T2, agent: AGENT().replace("You take screenshots.", "You take better screenshots.") });
+    const p = await plan(next);
+    expect(p.kind).toBe("file-update");
+    await applyConfig(agentFileBuild(p).build);
+    expect((await role())!.origin!.version).toBe(T2);
+  });
+
+  test("an update that changes code needs re-consent, and an agent caller can never give it", async () => {
+    await apply(agentFileText());
+    const changed = agentFileText({ exportedAt: T2, files: { ...V1_FILES, "scripts/shot.mjs": SCRIPT(2) } });
+    const p = await plan(changed);
+    expect(p).toMatchObject({ kind: "file-update", preview: { codeConsent: true } });
+    await expect(applyConfig(agentFileBuild(p).build)).rejects.toThrow(/Only the owner|--accept-code/);
+    await expect(applyConfig(agentFileBuild(p, { acceptCodeChange: true, caller: { agent: true, id: "s-1", by: "manager:s-1" } }).build)).rejects.toThrow(/Only the owner/);
+    expect(readFileSync(join(skillDir(), "scripts", "shot.mjs"), "utf8")).toBe(SCRIPT(1));
+    await expect(applyConfig(agentFileBuild(p, { acceptCode: true }).build)).rejects.toThrow(/--accept-code/);
+    await applyConfig(agentFileBuild(p, { acceptCodeChange: true }).build);
+    expect(readFileSync(join(skillDir(), "scripts", "shot.mjs"), "utf8")).toBe(SCRIPT(2));
   });
 
   test("a name taken by another agent installs as -2 and says why", async () => {

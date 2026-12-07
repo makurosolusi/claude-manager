@@ -27,8 +27,9 @@ const USAGE = `Usage: claude-manager market <add|list|remove|search|show|hire|up
                                             Verify and copy a market agent into your pool (author/slug@version pins a version); free worker agents only.
                                             It joins only the --divisions you name ("default" is the plain manager's team).
                                             A bundled skill is code that runs on your machine: its files are listed and --accept-code confirms them
-  market update <name> [--keep|--take] [--accept-new-tools] [--accept-code] [--yes]
+  market update <name> [--keep|--take] [--accept-new-tools] [--accept-code] [--allow-downgrade] [--yes]
                                             Update a hired agent; an edited copy needs --keep (keep yours) or --take (yours is backed up)
+                                            If the newest version was withdrawn, you keep yours; --allow-downgrade installs the market's latest instead
   market fire <name> [--force] [--yes]      Remove an agent hired from a market; --force removes an edited one (backed up first)
 ${PUBLISH_USAGE}
 
@@ -41,7 +42,7 @@ Examples:
 const OPTIONS = {
   yes: { type: "boolean", default: false }, json: { type: "boolean", default: false }, refresh: { type: "boolean", default: false },
   market: { type: "string" }, as: { type: "string" }, divisions: { type: "string" }, limit: { type: "string" }, keep: { type: "boolean", default: false },
-  take: { type: "boolean", default: false }, force: { type: "boolean", default: false }, "accept-new-tools": { type: "boolean", default: false }, "accept-code": { type: "boolean", default: false },
+  take: { type: "boolean", default: false }, force: { type: "boolean", default: false }, "accept-new-tools": { type: "boolean", default: false }, "accept-code": { type: "boolean", default: false }, "allow-downgrade": { type: "boolean", default: false },
   division: { type: "string" }, "dry-run": { type: "boolean", default: false }, bump: { type: "string" }, link: { type: "boolean", default: false },
 } as const;
 const SEARCH_LIMIT = 20;
@@ -164,7 +165,7 @@ const VERBS: Record<string, Verb> = {
       return { results: rows };
     }
     if (v.keep && v.take) throw usageError("market", "--keep and --take exclude each other", USAGE);
-    const plan = await planUpdate(one(pos, "<name>"));
+    const plan = await planUpdate(one(pos, "<name>"), undefined, {}, { allowDowngrade: v["allow-downgrade"] });
     showUpdate(plan.preview, out);
     if (!ask("Update it? [y/N]", v.yes, "update needs a confirmation")) throw new CliError("Cancelled, nothing changed.");
     const { build, done } = marketUpdateBuild(plan, v.keep ? "keep" : v.take ? "take" : undefined, v["accept-new-tools"], v["accept-code"], callerOf());
