@@ -25,7 +25,7 @@ const FORBIDDEN = 403;
 /** JSON escapes can make a 4 MiB file longer; the parser still enforces the 4 MiB on the file itself. */
 const BODY_SLACK = 64 * 1024;
 export const NOTE_HEADER = "x-agent-note";
-export const AGENT_FILE_REFUSED = "An agent may not export agents; the owner does that from the dashboard or with `claude-manager export`.";
+export const AGENT_FILE_REFUSED = "An agent may not export agents; the owner exports from the dashboard.";
 
 const isInstall = (pathname: string) => trim(pathname) === INSTALL;
 
