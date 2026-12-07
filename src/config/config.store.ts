@@ -25,6 +25,8 @@ export interface RoleOrigin {
   upstreamSha256: string;
   /** ISO timestamp. */
   hiredAt: string;
+  /** Market only: the files of the bundled Agent Skill (bytes in the blob cache by sha); absent = no bundle, so older configs stay valid. */
+  files?: { path: string; sha256: string; mode: "0644" | "0755" }[];
 }
 
 /** Frontmatter keys carried over verbatim into a hired role's agent file (allowlist: ROLE_EXTRA_KEYS in roles.render.ts). */

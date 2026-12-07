@@ -16,6 +16,7 @@ import type { Role } from "../roles/roles.presets.ts";
 import { builtinRole, divisionFiles } from "./install.divisions.ts";
 import { lifecycleHooks } from "./lifecycle.hooks.ts";
 import { planSlash } from "./install.slash.ts";
+import { planBundles } from "./install.bundles.ts";
 import { writeSettingsAtomic } from "./settings.atomic.ts";
 import { planExtraHooks } from "./settings.hooks.ts";
 import { getKey, revertKey, setKey } from "./settings.merge.ts";
@@ -217,6 +218,10 @@ export async function install(target: Target, config: Config, opts: InstallOptio
     ops.push(slash.op);
     record.slash = slash.record;
     steps.push({ run: slash.write, done: (r) => void (r.slash = slash.record) });
+    const bundles = await planBundles(target.settingsPath, config, roles.map((r) => r.name), prior?.bundles);
+    ops.push(...bundles.ops);
+    steps.push(...bundles.steps);
+    if (bundles.record) record.bundles = bundles.record;
   }
 
   if (opts.dryRun) return ops;
