@@ -136,3 +136,29 @@ export function checkSkillName(manifest: SignedManifest, agentText: string, skil
   const skills = (frontmatterMap(agentText).skills ?? "").split(",").map((s) => s.trim());
   if (!skills.includes(name)) throw new MarketError("bad-bundle", `${label}: the agent's skills (${skills.filter(Boolean).join(", ") || "none"}) do not include "${name}"`);
 }
+
+/** Front-matter keys that give a skill rights beyond the agent's own tools or run code on load (normalised: lowercase, `_` as `-`). */
+const FORBIDDEN_SKILL_KEYS = ["allowed-tools", "hooks", "context", "agent"];
+
+/**
+ * Client-side rules for the bundled SKILL.md (the market checks them too): no front matter that grants tools, hooks, a forked
+ * context or an agent; no `disable-model-invocation: true`; no duplicate keys (`name:` twice); no inline shell (a bang before a backtick, or a fence of 3+ backticks followed by a bang).
+ */
+export function checkSkillRules(manifest: SignedManifest, skillBytes: Uint8Array): void {
+  const label = `${manifest.id}@${manifest.version}: SKILL.md`;
+  const text = new TextDecoder().decode(skillBytes);
+  const lines = text.replace(/^﻿/, "").split(/\r?\n/);
+  const end = lines[0]?.trim() === "---" ? lines.findIndex((l, i) => i > 0 && l.trim() === "---") : -1;
+  const seen = new Set<string>();
+  for (const line of end < 0 ? [] : lines.slice(1, end)) {
+    const m = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const key = m[1]!.toLowerCase().replaceAll("_", "-");
+    const value = m[2]!.trim().replace(/^["']|["']$/g, "").toLowerCase();
+    if (FORBIDDEN_SKILL_KEYS.includes(key) || (key === "disable-model-invocation" && /^(true|yes|on)$/.test(value)))
+      throw new MarketError("bad-bundle", `${label}: front matter "${m[1]}" is not allowed in a market skill`);
+    if (seen.has(key)) throw new MarketError("bad-bundle", `${label}: front matter key "${m[1]}" appears twice`);
+    seen.add(key);
+  }
+  if (text.includes("!" + "`") || /`{3,}!/.test(text)) throw new MarketError("bad-bundle", `${label}: inline shell commands are not allowed in a market skill`);
+}

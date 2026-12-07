@@ -16,6 +16,7 @@ import type { Role } from "../roles/roles.presets.ts";
 import { builtinRole, divisionFiles } from "./install.divisions.ts";
 import { lifecycleHooks } from "./lifecycle.hooks.ts";
 import { planSlash } from "./install.slash.ts";
+import { ownValue } from "../roles/roles.registry.ts";
 import { planBundles } from "./install.bundles.ts";
 import { writeSettingsAtomic } from "./settings.atomic.ts";
 import { planExtraHooks } from "./settings.hooks.ts";
@@ -222,6 +223,13 @@ export async function install(target: Target, config: Config, opts: InstallOptio
     ops.push(...bundles.ops);
     steps.push(...bundles.steps);
     if (bundles.record) record.bundles = bundles.record;
+    if (!opts.dryRun) {
+      for (const w of bundles.warnings) process.stderr.write(`claude-manager: ${w}\n`);
+      for (const name of bundles.conflicts) process.stderr.write(`claude-manager: skill folder of "${name}" was edited by hand; the market's new files were not written (update the agent with --take to replace it)\n`);
+    }
+  } else {
+    const bundled = roles.map((r) => r.name).filter((n) => ownValue(config.customRoles, n)?.origin?.files?.length);
+    if (bundled.length) throw new CliError(`bundled agents install at user scope; ${bundled.join(", ")} carr${bundled.length === 1 ? "ies" : "y"} a skill folder (use --scope user, or fire it first)`, 1, "invalid");
   }
 
   if (opts.dryRun) return ops;

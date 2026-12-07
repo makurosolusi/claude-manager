@@ -14,6 +14,8 @@ import { MAX_AGENT_FILE_BYTES, MAX_BUNDLE_FILES, type BundleFile } from "./contr
 export interface PublishFile extends BundleFile { content: string }
 
 const EXECUTABLE_BIT = 0o111;
+/** OS litter that is never part of a skill: left out silently and listed as "ignored" in the dry run. */
+const IGNORED_FILES = [".DS_Store", "Thumbs.db"];
 const FRONT_NAME = /^name:[ \t]*.*$/m;
 
 /** True when the agent's `skills` front matter names the skill that ships with it. */
@@ -26,34 +28,40 @@ function renameSkill(md: string, slug: string): string {
   return md.replace(m[0], `${m[1]}${m[2]!.replace(FRONT_NAME, `name: ${slug}`)}${m[3]}`);
 }
 
-function walk(root: string, rel: string, out: string[], local: string): void {
+function walk(root: string, rel: string, out: string[], local: string, ignored: string[]): void {
   for (const name of readdirSync(join(root, rel)).sort()) {
     const path = rel ? `${rel}/${name}` : name;
+    if (IGNORED_FILES.includes(name)) {
+      ignored.push(path);
+      continue;
+    }
     const st = lstatSync(join(root, path));
     if (st.isSymbolicLink()) throw new CliError(`${local}: skill file ${path} is a symlink; replace it with a real file`, 1, "invalid", "bundle-symlink");
-    if (st.isDirectory()) walk(root, path, out, local);
+    if (st.isDirectory()) walk(root, path, out, local, ignored);
     else if (st.isFile()) out.push(path);
     else throw new CliError(`${local}: skill file ${path} is not a regular file`, 1, "invalid", "bundle-bad-file");
     if (out.length > MAX_BUNDLE_FILES) throw new CliError(`${local}: the skill has more than ${MAX_BUNDLE_FILES} files`, 1, "invalid", "bundle-too-big");
   }
 }
 
-/** The skill folder of `local` as sorted, contract-checked text files; throws a CliError naming the first problem. */
-export function collectSkillFiles(local: string, slug: string): PublishFile[] {
+/** The skill folder of `local` as sorted, contract-checked text files; throws a CliError naming the first problem. Skipped OS litter is added to `ignored`. */
+export function collectSkillFiles(local: string, slug: string, ignored: string[] = []): PublishFile[] {
   const root = join(claudeDir(), "skills", local);
   try {
     const paths: string[] = [];
     if (!lstatSync(root).isDirectory()) throw new CliError(`${local}: ${root} is not a folder`, 1, "invalid", "bundle-missing");
-    walk(root, "", paths, local);
+    walk(root, "", paths, local, ignored);
     const files = paths.map((path): PublishFile => {
       assertBundlePath(path, path);
+      const st = lstatSync(join(root, path));
+      if (st.size > MAX_AGENT_FILE_BYTES) throw new ContractError(path, `over ${MAX_AGENT_FILE_BYTES} bytes`);
       const bytes = readFileSync(join(root, path));
       assertTextContent(bytes, path);
       let content = new TextDecoder().decode(bytes);
       if (path === "SKILL.md" && slug !== local) content = renameSkill(content, slug);
       const size = new TextEncoder().encode(content).length;
       if (size > MAX_AGENT_FILE_BYTES) throw new ContractError(path, `over ${MAX_AGENT_FILE_BYTES} bytes`);
-      const executable = process.platform !== "win32" && (lstatSync(join(root, path)).mode & EXECUTABLE_BIT) !== 0;
+      const executable = process.platform !== "win32" && (st.mode & EXECUTABLE_BIT) !== 0;
       return { path, content, size, sha256: sha256(content), mode: executable ? "0755" : "0644" };
     });
     assertBundle(files);

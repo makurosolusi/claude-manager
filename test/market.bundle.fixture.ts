@@ -24,9 +24,9 @@ export function bundleMarket() {
     latest: "",
     /** Serve other text than the manifest declares for `path` of `version`. */
     serve(version: string, path: string, text: string) { m.versions.get(version)!.served.set(path, text); },
-    async publish(version: string, files: Record<string, string>, agent = AGENT()) {
+    async publish(version: string, files: Record<string, string>, agent = AGENT(), modes: Record<string, "0644" | "0755"> = {}) {
       const list: BundleFile[] = Object.entries(files).map(([path, text]) => ({
-        path, size: enc(text).byteLength, sha256: sha256Hex(enc(text)), mode: path.startsWith("scripts/") ? "0755" : "0644",
+        path, size: enc(text).byteLength, sha256: sha256Hex(enc(text)), mode: modes[path] ?? (path.startsWith("scripts/") ? "0755" : "0644"),
       }));
       const manifest = await signManifest({
         id: BUNDLE_ID, version, sha256: sha256Hex(enc(agent)), size: enc(agent).byteLength, tools: ["Read", "Write"],

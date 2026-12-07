@@ -10,7 +10,7 @@ import {
   MarketError, type Catalogue, type CatalogueResult, type InstalledRef, type MarketDeps, type MarketEntry,
 } from "./market.types.ts";
 import {
-  assertClientSupported, assertNotRevoked, checkBundleBytes, checkBundleEntries, checkSkillName, fingerprint, keyToPin, revocationFor, verifyIndex, verifyVersion,
+  assertClientSupported, assertNotRevoked, checkBundleBytes, checkBundleEntries, checkSkillName, checkSkillRules, fingerprint, keyToPin, revocationFor, verifyIndex, verifyVersion,
 } from "./market.verify.ts";
 
 const WELL_KNOWN_PATH = "/.well-known/agent-market.json";
@@ -140,7 +140,10 @@ export async function fetchVerifiedVersion(market: MarketEntry, id: string, vers
     files.push({ ...entry, bytes: fileBytes });
   }
   const skill = files.find((f) => f.path === "SKILL.md");
-  if (skill) checkSkillName(manifest, text, skill.bytes);
+  if (skill) {
+    checkSkillRules(manifest, skill.bytes); // first: a duplicate `name:` must not be read as the last one
+    checkSkillName(manifest, text, skill.bytes);
+  }
   const { catalogue, stale } = await refreshCatalogue(market, deps);
   assertNotRevoked(catalogue.revoked, id, version);
   await writeBlob(manifest.sha256, bytes);

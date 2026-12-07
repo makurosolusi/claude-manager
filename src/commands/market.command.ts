@@ -148,7 +148,7 @@ const VERBS: Record<string, Verb> = {
     const plan = await planHire(market, id, { version, as: v.as });
     showHire(plan.preview, out);
     if (!ask("Hire it? [y/N]", v.yes, "hire needs a confirmation")) throw new CliError("Cancelled, nothing changed.");
-    const { build, done } = marketHireBuild(plan, v.as, v.divisions?.split(",").filter(Boolean), v["accept-code"]);
+    const { build, done } = marketHireBuild(plan, v.as, v.divisions?.split(",").filter(Boolean), v["accept-code"], callerOf());
     const { applied } = await apply(build);
     out(`hired ${done.name} (${id}@${plan.version}); re-applied ${applied} install(s)`);
     if (done.mapped?.dropped.length) out(`not copied: ${done.mapped.dropped.join(", ")}`);
@@ -167,7 +167,7 @@ const VERBS: Record<string, Verb> = {
     const plan = await planUpdate(one(pos, "<name>"));
     showUpdate(plan.preview, out);
     if (!ask("Update it? [y/N]", v.yes, "update needs a confirmation")) throw new CliError("Cancelled, nothing changed.");
-    const { build, done } = marketUpdateBuild(plan, v.keep ? "keep" : v.take ? "take" : undefined, v["accept-new-tools"], v["accept-code"]);
+    const { build, done } = marketUpdateBuild(plan, v.keep ? "keep" : v.take ? "take" : undefined, v["accept-new-tools"], v["accept-code"], callerOf());
     const { applied } = await apply(build);
     out(`${v.keep ? "kept your text of" : "updated"} ${plan.install.name} -> ${plan.preview.to}; re-applied ${applied} install(s)${done.backup || done.bundleBackup ? "; your copy was backed up" : ""}`);
     return { name: plan.install.name, version: plan.preview.to, backedUp: done.backup !== undefined, skillBackedUp: done.bundleBackup !== undefined };

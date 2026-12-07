@@ -99,6 +99,9 @@ export function hireMembers(config: Config, plan: Pick<PackHirePlan, "market" | 
   for (const m of plan.members) {
     const ref = marketRef(plan.market, m.id);
     const have = Object.entries(next.customRoles).find(([, r]) => r.origin?.ref === ref && r.origin.source === "market");
+    // v1: a pack never installs code; a bundled member must be hired on its own (consent) and the pack may then reuse that exact version.
+    if (m.verified.files.length && have?.[1].origin?.version !== m.pinned)
+      throw new CliError(`${m.id} includes code; hire it on its own with --accept-code first.`, 1, "conflict");
     if (have) {
       const version = have[1].origin!.version ?? m.pinned;
       members.push({ ...m, action: "reuse", name: have[0], version, note: version === m.pinned ? null : `reuse v${version} (pack pins v${m.pinned})` });

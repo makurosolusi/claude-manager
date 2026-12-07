@@ -3,9 +3,12 @@ import { isBundleEdited } from "../install/install.bundles.ts";
 import { toolsAdded } from "../agents/agents.upstream.ts";
 import { CliError } from "../cli.error.ts";
 import type { ConfigBuild } from "../config/config.apply.ts";
+import type { Caller } from "../control/control.caller.ts";
+import { ownerOnly } from "../policy/policy.owner.ts";
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { replaceHiredRole } from "../roles/roles.service.ts";
 import { fetchVerifiedVersion, type VerifiedVersion } from "./market.client.ts";
+import { readBlob } from "./market.cache.ts";
 import { listMarkets } from "./market.config.ts";
 import { asCliError } from "./market.error.ts";
 import { backupBundle, backupRole, requireMarketRole } from "./market.fire.ts";
@@ -39,20 +42,26 @@ export interface UpdatePreview {
   bundleEdited?: boolean;
 }
 
-export interface CodeChange { added: string[]; removed: string[]; changed: string[] }
+/** `mode` lists the paths (also in `changed`) whose file mode differs: 0644 -> 0755 makes a file runnable. */
+export interface CodeChange { added: string[]; removed: string[]; changed: string[]; mode?: string[] }
 
-type Hashed = { path: string; sha256: string };
-/** Which files a new version adds, removes or changes against the installed one. */
+const blobsMissing = async (o: { upstreamSha256: string; files?: { sha256: string }[] }): Promise<boolean> =>
+  (await Promise.all([o.upstreamSha256, ...(o.files ?? []).map((f) => f.sha256)].map((sha) => readBlob(sha)))).some((b) => !b);
+
+type Hashed = { path: string; sha256: string; mode?: string };
+/** Which files a new version adds, removes or changes (content or mode) against the installed one. */
 export function diffFiles(from: Hashed[] = [], to: Hashed[]): CodeChange {
-  const before = new Map(from.map((f) => [f.path, f.sha256]));
-  const after = new Map(to.map((f) => [f.path, f.sha256]));
+  const before = new Map(from.map((f) => [f.path, f]));
+  const after = new Map(to.map((f) => [f.path, f]));
+  const mode = [...after].filter(([p, f]) => before.has(p) && before.get(p)!.mode !== f.mode).map(([p]) => p);
   return {
     added: [...after.keys()].filter((p) => !before.has(p)),
     removed: [...before.keys()].filter((p) => !after.has(p)),
-    changed: [...after].filter(([p, sha]) => before.has(p) && before.get(p) !== sha).map(([p]) => p),
+    changed: [...after].filter(([p, f]) => before.has(p) && (before.get(p)!.sha256 !== f.sha256 || mode.includes(p))).map(([p]) => p),
+    ...(mode.length ? { mode } : {}),
   };
 }
-const needsConsent = (c: CodeChange) => [...c.added, ...c.removed, ...c.changed].some((p) => !p.toLowerCase().endsWith(".md"));
+const needsConsent = (c: CodeChange) => !!c.mode?.length || [...c.added, ...c.removed, ...c.changed].some((p) => !p.toLowerCase().endsWith(".md"));
 
 export interface UpdatePlan {
   install: MarketInstall;
@@ -67,7 +76,8 @@ export async function planUpdate(name: string, version?: string, deps: MarketDep
   const install = installOf(name, role.origin!, await listMarkets());
   if (!install.market) throw new CliError(`the market of "${name}" (${install.ref.split("/")[0]}) is no longer added; add it again to update`, 1, "not_found");
   const to = version ?? (await latestVersion(install.market, install.id, deps));
-  if (to === install.version) throw new CliError(`"${name}" is already at ${to}`, 1, "conflict");
+  // The same version is only re-fetched to restore cached files (agent file or skill files) that went missing.
+  if (to === install.version && !(await blobsMissing(role.origin!))) throw new CliError(`"${name}" is already at ${to}`, 1, "conflict");
   const verified = await fetchVerifiedVersion(install.market, install.id, to, deps).catch((err) => { throw asCliError(err); });
   const mapped = mapMarketAgent(verified.text, install.id, name, verified.files.length > 0);
   const codeChanged = diffFiles(role.origin!.files, verified.files);
@@ -87,7 +97,7 @@ export async function planUpdate(name: string, version?: string, deps: MarketDep
  * `action` (take backs the copy up first, `done.backup`, and an edited skill folder too, `done.bundleBackup`; keep leaves both as
  * they are). Growing the tools needs `acceptNewTools`; changed code beyond `.md` files needs `acceptCodeChange`.
  */
-export function marketUpdateBuild(plan: UpdatePlan, action: UpdateAction | undefined, acceptNewTools: boolean, acceptCodeChange = false): { build: ConfigBuild; done: { backup?: string; bundleBackup?: string } } {
+export function marketUpdateBuild(plan: UpdatePlan, action: UpdateAction | undefined, acceptNewTools: boolean, acceptCodeChange = false, caller?: Caller): { build: ConfigBuild; done: { backup?: string; bundleBackup?: string } } {
   const done: { backup?: string; bundleBackup?: string } = {};
   const { install, verified } = plan;
   const build: ConfigBuild = async (config: Config) => {
@@ -102,11 +112,12 @@ export function marketUpdateBuild(plan: UpdatePlan, action: UpdateAction | undef
     const added = toolsAdded(config, install.name, mapped);
     if (added.length && !acceptNewTools) throw new CliError(`the new version adds tools: ${added.join(", ")}; accept them to update`, 1, "conflict");
     const { added: a, changed: c, removed: r } = plan.preview.codeChanged ?? { added: [], changed: [], removed: [] };
+    if (plan.preview.codeConsent) ownerOnly(caller, "accept code that runs on your machine");
     if (plan.preview.codeConsent && !acceptCodeChange) throw new CliError(`the new version changes code that runs on your machine (${[...a, ...c, ...r].join(", ")}); accept it to update (--accept-code)`, 1, "conflict");
     if (edited) done.backup = await backupRole(config, install.name);
     const { files: _old, ...rest } = next;
     const out = replaceHiredRole(config, install.name, mapped, verified.files.length ? { ...rest, files: verified.files.map(({ path, sha256, mode }) => ({ path, sha256, mode })) } : rest);
-    done.bundleBackup = await backupBundle(install.name); // last: it removes the folder, so nothing may fail after it
+    done.bundleBackup = await backupBundle(install.name);
     return out;
   };
   return { build, done };

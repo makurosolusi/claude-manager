@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Config, loadConfig, parseConfig } from "../src/config/config.store.ts";
-import { isBundleEdited, planBundles } from "../src/install/install.bundles.ts";
+import { isBundleEdited, planBundles, renameSkill } from "../src/install/install.bundles.ts";
 import { loadManifest } from "../src/install/install.manifest.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
@@ -51,23 +51,53 @@ describe("install.bundles", () => {
     expect(existsSync(join(ctx.claude, ".cm-staging"))).toBe(false);
   });
 
-  test("a failure mid-write leaves the old folder intact", async () => {
-    const config = await hired(await files());
+  test("a folder edited between plan and swap is preserved and nothing is replaced", async () => {
     const target = resolveTarget("user");
+    await install(target, await hired(await files()));
+    const prior = (await loadManifest()).installs[target.settingsPath]!.bundles;
+    const next = await hired([{ path: "SKILL.md", sha256: await blob(`${SKILL}more\n`), mode: "0644" }]);
+    const plan = await planBundles(target.settingsPath, next, ["shooter"], prior);
+    writeFileSync(join(skillDir(), "scripts", "shot.mjs"), "// mine\n");
+    await expect(plan.steps[0]!.run!()).rejects.toThrow("changed while the install ran");
+    expect(readFileSync(join(skillDir(), "scripts", "shot.mjs"), "utf8")).toBe("// mine\n");
+    expect(existsSync(join(ctx.claude, ".cm-staging"))).toBe(false);
+  });
+
+  test("a missing cache blob is a warning, not an error: an unchanged folder needs no blob and an install goes on", async () => {
+    const target = resolveTarget("user");
+    const config = await hired(await files());
     await install(target, config);
     const prior = (await loadManifest()).installs[target.settingsPath]!.bundles;
-    const gone = await blob("vanishing\n");
-    const next = await hired([
-      { path: "SKILL.md", sha256: await blob(`${SKILL}more\n`), mode: "0644" },
-      { path: "references/a.md", sha256: await blob("a\n"), mode: "0644" },
-      { path: "references/b.md", sha256: gone, mode: "0644" },
-    ]);
-    const plan = await planBundles(target.settingsPath, next, ["shooter"], prior);
-    rmSync(join(ctx.app, "market", "blobs", gone));
-    await expect(plan.steps[0]!.run!()).rejects.toThrow("not in the market cache");
-    expect(readFileSync(join(skillDir(), "SKILL.md"), "utf8")).toContain("name: shooter");
-    expect(readdirSync(skillDir()).sort()).toEqual(["SKILL.md", "scripts"]);
-    expect(existsSync(join(ctx.claude, ".cm-staging"))).toBe(false);
+    rmSync(join(ctx.app, "market", "blobs", config.customRoles.shooter!.origin!.files![1]!.sha256));
+    const same = await planBundles(target.settingsPath, config, ["shooter"], prior);
+    expect(same.warnings).toEqual([]);
+    expect(same.ops.map((o) => o.op)).toEqual(["unchanged"]);
+    const other = await hired([{ path: "SKILL.md", sha256: await blob(`${SKILL}more\n`), mode: "0644" }, { path: "scripts/shot.mjs", sha256: config.customRoles.shooter!.origin!.files![1]!.sha256, mode: "0755" }]);
+    await expect(install(target, other)).resolves.toBeDefined(); // unrelated work is not blocked
+    const plan = await planBundles(target.settingsPath, other, ["shooter"], prior);
+    expect(plan.warnings[0]).toContain("left as it is");
+    expect(plan.warnings[0]).toContain("market update");
+    expect(plan.record!.shooter).toEqual(prior!.shooter!);
+    expect(readFileSync(join(skillDir(), "scripts", "shot.mjs"), "utf8")).toBe(SCRIPT);
+  });
+
+  test("a mode-only change is applied", async () => {
+    if (process.platform === "win32") return;
+    const target = resolveTarget("user");
+    const list = await files();
+    await install(target, await hired(list));
+    const next = await hired(list.map((f) => (f.path === "scripts/shot.mjs" ? { ...f, mode: "0644" as const } : f)));
+    await install(target, next);
+    expect(lstatSync(join(skillDir(), "scripts", "shot.mjs")).mode & 0o777).toBe(0o644);
+  });
+
+  test("renameSkill keeps CRLF and rewrites only the front-matter name line", () => {
+    const text = "---\r\nname: screenshot\r\ndescription: x\r\n---\r\nname: body stays\r\n";
+    expect(renameSkill(text, "shooter")).toBe("---\r\nname: shooter\r\ndescription: x\r\n---\r\nname: body stays\r\n");
+  });
+
+  test("a bundled agent is refused at project scope with a clear error", async () => {
+    await expect(install(resolveTarget("project", join(ctx.home, "proj")), await hired(await files()))).rejects.toThrow("bundled agents install at user scope");
   });
 
   test("an unrecorded folder is foreign: refused with a hint for --as", async () => {

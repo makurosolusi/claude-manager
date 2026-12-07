@@ -58,6 +58,8 @@ export interface AgentPreview {
   tier: string;
   /** Every file of the bundled skill with its text (empty when the agent has none): the dialog shows it in full. */
   files: PublishFile[];
+  /** Skill-folder files left out (`.DS_Store`, `Thumbs.db`). */
+  ignored?: string[];
 }
 
 export type AgentPublishResult =
@@ -154,7 +156,7 @@ export async function previewDraft(market: MarketEntry, draft: AgentDraft, opts:
   const id = saved?.id ?? (remote ? target!.id : null);
   const linking = !saved && remote !== null;
   const payload = { market: market.url, local: draft.local, slug: draft.slug, id, linking, action, version, agentMd: draft.agentMd, listing: draft.listing, changelog, ...(draft.files.length ? { files: fileMeta(draft.files) } : {}) };
-  return { ...payload, files: draft.files, lint, scrub, ok: !refuses(scrub) && lint?.ok !== false, previewSha: sha256(JSON.stringify(payload)), tools: draft.tools, tier: draft.tier, remoteStatus: remote ? reviewStatus(remote) : null };
+  return { ...payload, files: draft.files, ignored: draft.ignored, lint, scrub, ok: !refuses(scrub) && lint?.ok !== false, previewSha: sha256(JSON.stringify(payload)), tools: draft.tools, tier: draft.tier, remoteStatus: remote ? reviewStatus(remote) : null };
 }
 
 /** The dry run of publishing the local agent `local` to `market`. */

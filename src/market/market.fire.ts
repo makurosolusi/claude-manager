@@ -1,4 +1,4 @@
-import { cp, lstat, mkdir, rm } from "node:fs/promises";
+import { cp, lstat, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
@@ -7,7 +7,7 @@ import type { ConfigBuild } from "../config/config.apply.ts";
 import { allRoles, ownValue, resolveRoles } from "../roles/roles.registry.ts";
 import { renderRole } from "../roles/roles.render.ts";
 import { removeRole } from "../roles/roles.service.ts";
-import { isBundleEdited } from "../install/install.bundles.ts";
+import { adoptBundle, isBundleEdited } from "../install/install.bundles.ts";
 import { bundleRecord, isEdited } from "./market.installed.ts";
 
 /** Where the copy an owner decision replaced or removed is kept. */
@@ -17,8 +17,9 @@ export const backupsDir = () => join(appDir(), "backups", "agents");
 export const skillBackupsDir = () => join(appDir(), "backups", "skills");
 
 /**
- * When the skill folder of `name` was edited by hand: copies it to `backups/skills/<name>-<time>/` and removes it, so the install
- * that follows writes the market's copy (or none). Returns the backup path; undefined when there is nothing edited to save.
+ * When the skill folder of `name` was edited by hand: copies it to `backups/skills/<name>-<time>/` and hands it to the install
+ * that follows (adoptBundle), which replaces or removes it only when its own step runs; nothing is deleted here.
+ * Returns the backup path; undefined when there is nothing edited to save.
  */
 export async function backupBundle(name: string, now: Date = new Date()): Promise<string | undefined> {
   const rec = await bundleRecord(name);
@@ -26,7 +27,7 @@ export async function backupBundle(name: string, now: Date = new Date()): Promis
   const path = join(skillBackupsDir(), `${name}-${now.toISOString().replace(/[:.]/g, "-")}`);
   await mkdir(skillBackupsDir(), { recursive: true });
   await cp(rec.dir, path, { recursive: true });
-  await rm(rec.dir, { recursive: true });
+  await adoptBundle(name);
   return path;
 }
 
@@ -62,7 +63,7 @@ export function marketFireBuild(name: string, force: boolean): { build: ConfigBu
       done.backup = await backupRole(config, name);
     }
     const next = removeRole(config, name, manifest);
-    done.bundleBackup = await backupBundle(name); // last: it removes the folder, so nothing may fail after it
+    done.bundleBackup = await backupBundle(name);
     return next;
   };
   return { build, done };

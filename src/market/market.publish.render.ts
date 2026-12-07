@@ -32,6 +32,8 @@ export interface AgentDraft {
   tier: string;
   /** The agent's own Agent Skill folder (sorted); empty when it bundles none. */
   files: PublishFile[];
+  /** Skill-folder files left out (`.DS_Store`, `Thumbs.db`); shown in the dry run. */
+  ignored: string[];
 }
 
 export const DEFAULT_CATEGORY = "general";
@@ -76,5 +78,7 @@ export function renderAgentDraft(config: Config, name: string, input: ListingInp
     category: input.category ?? DEFAULT_CATEGORY, tags: input.tags ?? [], license: input.license ?? DEFAULT_LICENSE,
     ...(role.icon?.startsWith("bot:") && iconId && iconColor ? { iconKind: "bot" as const, iconRef: `${iconId}:${iconColor}` } : {}),
   };
-  return { local: name, slug, agentMd, listing, tools: role.tools ?? [], tier: role.tier, files: bundled ? collectSkillFiles(name, slug) : [] };
+  const ignored: string[] = [];
+  const files = bundled ? collectSkillFiles(name, slug, ignored) : [];
+  return { local: name, slug, agentMd, listing, tools: role.tools ?? [], tier: role.tier, files, ignored };
 }

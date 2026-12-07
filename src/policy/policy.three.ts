@@ -148,7 +148,8 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   if (cmd === "preset") return PROTECTION_OPS.includes(`preset.${args[0]}`) && !args.includes("--dry-run");
   if (cmd === "app") return args[0] === "change" && PROTECTION_OPS.includes(args[1]!) && !args.includes("--dry-run");
   if (cmd === "devices") return args[0] === "pair";
-  if (cmd === "market") return (args[0] === "publish" || args[0] === "token") && !args.includes("--dry-run"); // uploads as the owner, or sets the key that does
+  // publish/token upload as the owner or set the key that does; hire/update --accept-code is the owner's yes to code that runs on this machine
+  if (cmd === "market") return ((args[0] === "publish" || args[0] === "token") && !args.includes("--dry-run")) || ((args[0] === "hire" || args[0] === "update") && args.includes("--accept-code"));
   if (cmd === "uninstall") return !args.includes("--dry-run");
   return cmd === "grant" && worker && args[0] !== "list"; // a main session's grant is its job
 }
