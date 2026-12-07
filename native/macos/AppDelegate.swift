@@ -57,6 +57,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         return true
     }
 
+    /// Double-click, "Open with" and AirDrop; also the cold start (the page pulls the queue when it loads).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard AgentFileQueue.add(urls) else { return }
+        showWindow(nil)
+        webView?.evaluateJavaScript("window.dispatchEvent(new Event('\(AgentFileQueue.eventName)'))")
+    }
+
     // MARK: Window
 
     private func makeWindow() {
