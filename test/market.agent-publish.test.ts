@@ -42,7 +42,7 @@ const verbs = () => {
 };
 const agentVerbs = <T>(fn: (v: ReturnType<typeof verbs>) => Promise<T>) => withEnv(AGENT_ENV, () => fn(verbs()));
 const audit = () => (existsSync(policyAuditFilePath()) ? readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l).rule as string) : []);
-const setFlag = async (on: boolean) => saveConfig({ ...(await loadConfig()), ...(on ? { marketAgentPublish: true } : {}) });
+const setFlag = async (on: boolean | undefined) => saveConfig({ ...(await loadConfig()), marketAgentPublish: on });
 const cfg = async (args: string[], env: Record<string, string>, ask?: () => boolean) => {
   const lines: string[] = [];
   const code = await withEnv(env, () => runConfig(args, { out: (t) => void lines.push(t), env: { ...process.env }, ask: ask ?? null }).catch((e: Error) => { lines.push(e.message); return 1; }));
@@ -60,20 +60,20 @@ beforeEach(async () => {
 afterEach(() => db.close());
 
 describe("agent publish: CLI", () => {
-  test("refused while the flag is off, with how the owner allows it", async () => {
+  test("refused while the owner has it off, with how the owner allows it", async () => {
+    await setFlag(false);
     await expect(agentVerbs(({ v, out }) => v.publish(["test-writer"], { yes: true }, out))).rejects.toThrow(HINT);
     expect(fake.calls.filter((c) => c.key.startsWith("POST"))).toEqual([]);
   });
 
-  test("allowed with --yes once the owner turned it on; the audit line names agent@version", async () => {
-    await setFlag(true);
+  test("allowed with --yes by default (key unset); the audit line names agent@version", async () => {
+    expect((await loadConfig()).marketAgentPublish).toBeUndefined();
     const r = await agentVerbs(({ v, out }) => v.publish(["test-writer"], { yes: true }, out));
     expect(r).toMatchObject({ result: { outcome: "published", version: "1.0.0" } });
     expect(audit()).toContain("manager-change:market-publish:test-writer@1.0.0");
   });
 
   test("an agent still cannot set the token, use --bump major, or publish to a market without the token", async () => {
-    await setFlag(true);
     await expect(agentVerbs(({ v, out }) => v.token(["clear"], {}, out))).rejects.toThrow("Only the owner");
     await expect(agentVerbs(({ v, out }) => v.publish(["test-writer"], { yes: true, bump: "major" }, out))).rejects.toThrow("--bump major");
     removeMarketToken(MARKET_URL);
@@ -97,10 +97,11 @@ describe("agent publish: API", () => {
     return { status: res.status, body: (await res.json()) as any };
   };
 
-  test("refused when off, allowed and audited when on, --bump major stays owner-only", async () => {
+  test("refused when off, allowed and audited by default, --bump major stays owner-only", async () => {
+    await setFlag(false);
     const off = await send(true, { agent: "test-writer", dryRun: true });
     expect([off.status, off.body.error]).toEqual([409, expect.stringContaining(HINT)]);
-    await setFlag(true);
+    await setFlag(undefined);
     const dry = await send(true, { agent: "test-writer", dryRun: true });
     const major = await send(true, { agent: "test-writer", previewSha: dry.body.preview.previewSha, major: true });
     expect([major.status, major.body.error]).toEqual([409, expect.stringContaining("--bump major")]);
@@ -111,21 +112,22 @@ describe("agent publish: API", () => {
 });
 
 describe("marketAgentPublish setting", () => {
-  test("an agent cannot turn it on; the owner can with a terminal yes; an agent can turn it off", async () => {
+  test("an agent cannot flip false to true; the owner can with a terminal yes; an agent can turn it off", async () => {
+    await setFlag(false);
     const agent = await cfg(["set", "marketAgentPublish", "true"], AGENT_ENV);
     expect([agent.code, agent.text]).toEqual([1, expect.stringContaining("Only the owner allows this: marketAgentPublish = on")]);
-    expect((await loadConfig()).marketAgentPublish).toBeUndefined();
+    expect((await loadConfig()).marketAgentPublish).toBe(false);
 
     expect((await cfg(["set", "marketAgentPublish", "true"], OWNER_ENV, () => false)).code).toBe(1);
     expect((await cfg(["set", "marketAgentPublish", "true"], OWNER_ENV, () => true)).code).toBe(0);
     expect((await loadConfig()).marketAgentPublish).toBe(true);
 
     expect((await cfg(["set", "marketAgentPublish", "false"], AGENT_ENV)).code).toBe(0);
-    expect((await loadConfig()).marketAgentPublish).toBeUndefined();
+    expect((await loadConfig()).marketAgentPublish).toBe(false);
   });
 
-  test("Settings has the entry, found by publish / manager / market, default off", () => {
-    expect(SETTINGS.find((s) => s.key === "marketAgentPublish")).toMatchObject({ type: "bool", default: false });
+  test("Settings has the entry, found by publish / manager / market, default on", () => {
+    expect(SETTINGS.find((s) => s.key === "marketAgentPublish")).toMatchObject({ type: "bool", default: true });
     const e = ENTRIES.find((x) => x.configKey === "marketAgentPublish")!;
     expect([e.section, e.label]).toEqual(["market", "Let the manager publish with my token"]);
     for (const q of ["publish", "manager", "market"]) expect(searchSettings(q).map((x) => x.id)).toContain("marketAgentPublish");

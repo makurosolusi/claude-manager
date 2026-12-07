@@ -75,6 +75,7 @@ describe("POST /api/market/publish", () => {
 
   test("every guard: an agent, a request from another computer or through a proxy, and a read-only dashboard are refused", async () => {
     const body = { agent: "test-writer", dryRun: true };
+    await saveConfig({ ...(await loadConfig()), marketAgentPublish: false }); // the owner turned agent publishing off
     const agent = await send("POST", "/api/market/publish", body, { agent: true });
     expect([agent.status, agent.body.error]).toEqual([409, expect.stringContaining("Only the owner")]);
     expect((await send("POST", "/api/market/publish", body, { headers: { "x-forwarded-for": "10.0.0.9" } })).body.code).toBe("local-only");

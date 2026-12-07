@@ -1,4 +1,4 @@
-import type { Config } from "../config/config.store.ts";
+import { agentMayPublish, type Config } from "../config/config.store.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { effectivePolicy } from "./policy.effective.ts";
 import { CAPABILITIES, GUARDED_CAPS, UNKNOWN_ROW } from "./policy.presets.ts";
@@ -46,7 +46,7 @@ async function loosened(before: Config, next: Config): Promise<string[]> {
   for (const c of added) for (const cell of weaker({}, c.overrides, was)) fresh.add(cell);
   const activeSkips = (c: Config) => c.policy?.presets?.active?.mode === SKIP;
   const skips = (activeSkips(next) && !activeSkips(before)) || custom.some((c) => c.mode === SKIP && old.find((o) => o.id === c.id)?.mode !== SKIP);
-  if (next.marketAgentPublish && !before.marketAgentPublish) fresh.add("marketAgentPublish = on"); // the manager may then publish with the owner's token
+  if (before.marketAgentPublish === false && next.marketAgentPublish !== false) fresh.add("marketAgentPublish = on"); // the manager may then publish with the owner's token
   if (skips && modeOf(await userDefaultMode()) !== SKIP) fresh.add("skip permissions");
   return [...fresh];
 }
@@ -58,10 +58,10 @@ export function ownerOnly(caller: Caller | undefined, what: string): void {
 
 export const AGENT_PUBLISH_HINT = "Turn on 'Let the manager publish' in Settings › Market, or run: claude-manager config set marketAgentPublish true";
 
-/** An agent may publish only when the owner turned `marketAgentPublish` on, never with `--bump major`, and only to a market that holds the owner's token. */
+/** An agent may publish only when the owner has not turned `marketAgentPublish` off, never with `--bump major`, and only to a market that holds the owner's token. */
 export function assertAgentMayPublish(config: Config, caller: Caller | undefined, o: { major: boolean; hasToken: boolean }): void {
   if (!caller?.agent) return;
-  if (!config.marketAgentPublish) conflict(`Only the owner can do this: publish to a market. ${AGENT_PUBLISH_HINT}`);
+  if (!agentMayPublish(config)) conflict(`Only the owner can do this: publish to a market. ${AGENT_PUBLISH_HINT}`);
   if (o.major) ownerOnly(caller, "publish with --bump major");
   if (!o.hasToken) ownerOnly(caller, "publish to a market that holds no saved token of yours");
 }

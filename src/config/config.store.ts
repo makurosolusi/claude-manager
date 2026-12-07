@@ -69,7 +69,7 @@ export interface Config extends Partial<ManagersSettings> {
   statusLine?: { mode: StatusLineMode };
   /** Absolute path of the Claude Code binary the owner chose; absent = found automatically (src/claude/claude.bin.ts). */
   claudePath?: string;
-  /** The owner lets an agent session run `market publish` with their saved token; absent = off. Turning it on needs the owner (policy.owner.ts). */
+  /** The owner lets an agent session run `market publish` with their saved token; absent = on; only an explicit false is off. Turning it back on needs the owner (policy.owner.ts). */
   marketAgentPublish?: boolean;
   /** How much the policy audit records per call (src/policy/audit.detail.ts); absent = "full". */
   logDetail?: LogDetail;
@@ -83,6 +83,9 @@ export const logDetailOf = (config: Config): LogDetail => config.logDetail ?? DE
 
 /** The effective `archiveEmptySessions` (absent = true). */
 export const archivesEmpty = (config: Config): boolean => config.archiveEmptySessions ?? true;
+
+/** The effective `marketAgentPublish` (absent = on). */
+export const agentMayPublish = (config: Config): boolean => config.marketAgentPublish !== false;
 
 export const configPath = () => join(appDir(), "config.json");
 
@@ -106,7 +109,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(saved.smart !== undefined ? { smart: saved.smart } : {}), // raw; `smartSettings` validates
     ...(STATUS_LINE_MODES.includes(saved.statusLine?.mode) ? { statusLine: { mode: saved.statusLine!.mode } } : {}),
     ...(typeof saved.claudePath === "string" && isAbsolute(saved.claudePath) ? { claudePath: saved.claudePath } : {}),
-    ...(saved.marketAgentPublish === true ? { marketAgentPublish: true } : {}),
+    ...(typeof saved.marketAgentPublish === "boolean" ? { marketAgentPublish: saved.marketAgentPublish } : {}),
     ...(isLogDetail(saved.logDetail) ? { logDetail: saved.logDetail } : {}), // a bad hand-edit reads as the default; doctor warns
     ...pickManagers(saved), // raw; `managersSettings` validates
   };
