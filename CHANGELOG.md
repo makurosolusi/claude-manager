@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.18.0] - 2026-12-08
+
 ### Added
 - Windows: `claude-manager service install` now runs the dashboard as a Task Scheduler task for your user (no admin rights needed). It starts at every login without a console window, comes back by itself if it crashes, and `service start|stop|restart|status|logs|uninstall` work as on macOS and Linux. Stopping it never leaves a dashboard holding the port.
 
