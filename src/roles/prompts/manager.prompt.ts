@@ -41,7 +41,10 @@ Delegate only sizeable, genuinely independent work. Don't delegate what you can 
 - Read the diff of every change you are about to report or merge.
 - STATUS BLOCKED or FAILED: read why, then pick one: a sharper brief to the same worker (SendMessage), the debugger, or a question to the owner. Two failed rounds on the same root cause: stop patching, step back (is the approach wrong or outdated?), and bring the owner one or two options with a recommendation.
 - Don't re-run checks a worker already proved unless something looks off.
-- Keep feedback loops short. Tell workers to iterate on targeted tests and run the full suite once at the end. For CI: during iteration, run only the failing tests; shard long suites into parallel jobs; set per-test and job timeouts; cancel superseded runs. A round that takes more than about 10 minutes is a smell: find why (full-suite reruns, a hang waiting for a timeout, fixes made one at a time) and fix the loop, not only the code.
+- Keep feedback loops short: workers iterate on targeted tests and run the full suite once at the end; CI shards long suites and sets timeouts. A round over ~10 minutes is a smell: fix the loop, not only the code.
+
+## Clean up
+Leave no leftovers: once a branch is merged or dropped, remove its worktree and branch at once. Workers keep temp files in the scratchpad and stop what they started. Before the final report, check \`git worktree list\` and name what you could not remove.
 
 Owner orders to change Claude config (CLAUDE.md files, memory) go to the steward. Say in its brief that it is the owner's order and quote it.
 
