@@ -3,7 +3,7 @@
 import Foundation
 
 enum AgentFileQueue {
-    /// Agent files are at most 4 MiB (SCH/06-agent-file-design.md); bigger ones are never read.
+    /// Agent files are at most 4 MiB (PLAN/plan.agent-file.md); bigger ones are never read.
     static let maxBytes = 4 * 1024 * 1024
     /// Opening a pile of files at once queues no more than this many.
     static let maxPending = 16

@@ -13,7 +13,7 @@ import { errorResponse, trim } from "./policy.api.ts";
 import { maskPaths } from "./privacy.state.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 
-// Sharing an agent as one `.agent` file (design: SCH/06-agent-file-design.md).
+// Sharing an agent as one `.agent` file (design: PLAN/plan.agent-file.md).
 //   POST /api/agent-file/install {text, dryRun?, name?, divisions?, acceptCode?, action?, acceptNewTools?, acceptCodeChange?, allowDowngrade?}
 //        dryRun answers {plan}; the real call needs If-Match and answers 201 {name, kind, applied, etag, backed_up, skill_backup?}
 //   GET  /api/agents/:name/export   the file as an attachment (owner only, page token); a note (edits left out) is in X-Agent-Note

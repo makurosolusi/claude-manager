@@ -12,7 +12,7 @@ import { describeSigning, notarizeCommand, signingMode, signPlan } from "./nativ
 
 export const APP_NAME = "claude-manager";
 export const BUNDLE_ID = "dev.makurosolusi.claude-manager";
-/** The `.agent` file type (SCH/06-agent-file-design.md): exported here, opened by the app (AgentFileOpen.swift). */
+/** The `.agent` file type (PLAN/plan.agent-file.md): exported here, opened by the app (AgentFileOpen.swift). */
 export const AGENT_UTI = `${BUNDLE_ID}.agent`;
 export const MIN_MACOS = "13.0";
 /** The app's own executable; the CLI keeps its name next to it (Contents/MacOS/claude-manager). */

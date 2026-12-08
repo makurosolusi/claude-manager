@@ -1,4 +1,4 @@
-// API (design: SCH/06-agent-file-design.md):
+// API (design: PLAN/plan.agent-file.md):
 //   const plan = await planAgentFile(text, { as, deps })   // parses, verifies, caches the blobs; changes no config
 //   plan.kind: market-hire | market-update | file-hire | file-update | same | downgrade | conflict
 //   show plan.preview (MarketHirePreview | UpdatePreview | FileHirePreview), plan.signed (null = "Unverified"), plan.message, plan.hint

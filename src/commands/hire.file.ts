@@ -7,7 +7,7 @@ import { callerOf, terminalAsk, withOwnerYes } from "../control/control.caller.t
 import type { CodePreview } from "../market/market.hire.ts";
 import type { UpdateAction, UpdatePreview } from "../market/market.update.ts";
 
-// `claude-manager hire <path>` for a `.agent` file (design: SCH/06-agent-file-design.md): preview, consent, install.
+// `claude-manager hire <path>` for a `.agent` file (design: PLAN/plan.agent-file.md): preview, consent, install.
 
 export interface FileHireFlags {
   as?: string; divisions?: string; yes: boolean; acceptCode: boolean; keep: boolean; take: boolean; acceptNewTools: boolean; allowDowngrade: boolean;

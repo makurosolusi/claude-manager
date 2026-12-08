@@ -10,7 +10,7 @@ import { ownValue } from "../roles/roles.registry.ts";
 import { type InstallRecord, loadManifest, saveManifest } from "./install.manifest.ts";
 import type { FileOp } from "./install.target.ts";
 
-// Agent Skill folders of hired market agents: ~/.claude/skills/<role>/ (PLAN: SCH/05-bundles-design.md). Bytes come from the
+// Agent Skill folders of hired market agents: ~/.claude/skills/<role>/ (design: PLAN/plan.agent-bundles.md). Bytes come from the
 // content-addressed blob cache, are re-hashed, staged beside the target and swapped in by rename. A folder we didn't write is
 // never replaced; one the owner edited is never overwritten here (the market flows decide keep/take).
 
