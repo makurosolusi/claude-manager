@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Tall confirm dialogs, such as installing an agent file with many files and teams, stay inside the window: only their middle part scrolls, and the title and buttons stay in view.
+
 ## [3.16.1] - 2026-12-08
 
 ### Fixed

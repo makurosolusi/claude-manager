@@ -57,16 +57,19 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "
       }}
       className={`m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-5 text-card-foreground shadow-lg backdrop:bg-black/50 ${FOCUS}`}
     >
-      <h2 id={`${id}-t`} className="text-base font-semibold">{title}</h2>
-      <div id={`${id}-b`} className="mt-2 text-sm text-muted-foreground">{body}</div>
+      {/* Capped to the viewport minus the dialog's margin, padding and border, so only the body scrolls and the buttons stay in view.
+          The cap sits on this wrapper, not on a flex <dialog>: `flex` on the element would also show it while closed. */}
+      <div className="flex max-h-[calc(100dvh-4.5rem-2px)] flex-col">
+      <h2 id={`${id}-t`} className="shrink-0 text-base font-semibold">{title}</h2>
+      <div id={`${id}-b`} className="-mx-1 mt-2 min-h-0 overflow-y-auto px-1 text-sm text-muted-foreground">{body}</div>
       {typed !== undefined && (
-        <label className="mt-3 flex flex-col gap-1 text-sm">
+        <label className="mt-3 flex shrink-0 flex-col gap-1 text-sm">
           <span>Type <code className="rounded-sm bg-muted px-1 font-mono text-foreground">{typed}</code> to confirm</span>
           <input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} aria-label={`Type ${typed} to confirm`}
             className="h-11 rounded-md border border-input bg-transparent px-3 font-mono text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-9 dark:bg-input/30" />
         </label>
       )}
-      <div className="mt-5 flex justify-end gap-2">
+      <div className="mt-5 flex shrink-0 justify-end gap-2">
         <Button ref={cancelRef} type="button" variant="outline" disabled={busy} onClick={onCancel} className={`${FOCUS} max-sm:min-h-11`}>
           {cancelLabel}
         </Button>
@@ -80,6 +83,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "
         >
           {busy ? "Working…" : confirmLabel}
         </Button>
+      </div>
       </div>
     </dialog>
   );
