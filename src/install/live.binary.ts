@@ -7,6 +7,7 @@ import { wrapHook } from "./hook.command.form.ts";
 import { type DoctorCheck, fixRun } from "../commands/doctor.types.ts";
 import type { InstallPaths } from "../policy/policy.hook.env.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
+import { sameFile } from "../update/update.local.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 
 /**
@@ -56,12 +57,18 @@ export async function promoteBinary(src: string): Promise<LiveInfo> {
   mkdirSync(dir, { recursive: true, mode: BIN_DIR_MODE });
   chmodSync(dir, BIN_DIR_MODE); // mkdir's mode is ignored for an existing dir (older installs, umask)
   try {
-    copyFileSync(src, tmp);
-    chmodSync(tmp, EXEC_MODE);
-    const version = await probeVersion(tmp);
-    const sha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(tmp).arrayBuffer()).digest("hex");
+    // `update` installs straight into the live path and then runs `<live> update --finish`, so src can be the live file
+    // itself, running right now. Copying it onto itself and renaming it aside is pointless and fails on Windows (EBUSY).
+    const inPlace = sameFile(src, live);
+    const bin = inPlace ? live : tmp;
+    if (!inPlace) {
+      copyFileSync(src, tmp);
+      chmodSync(tmp, EXEC_MODE);
+    }
+    const version = await probeVersion(bin);
+    const sha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(bin).arrayBuffer()).digest("hex");
     const configDirs = [...new Set([...((await liveInfo())?.configDirs ?? []), resolve(claudeDir())])];
-    replaceExecutable(tmp, live);
+    if (!inPlace) replaceExecutable(tmp, live);
     const info: LiveInfo = { version, sha256, from: src, at: new Date().toISOString(), app: resolve(appDir()), home: resolve(home()), configDirs };
     await writeJson(liveInfoPath(), info);
     return info;
