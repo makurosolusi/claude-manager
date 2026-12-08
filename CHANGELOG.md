@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.17.0] - 2026-12-08
+
 ### Changed
 - The manager cleans up after itself: once a branch is merged or dropped it removes the worktree and branch at once, keeps workers' temp files out of the project, and names any leftover it could not remove in its final report.
 - The manager watches for files and artifacts the project no longer uses (stale plans, old outputs, unused code) and suggests removing them to the owner, with their size and why. It deletes only what the owner approves.
