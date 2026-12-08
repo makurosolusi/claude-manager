@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, mkdirSync, openSync, readdirSync, readFileSync, closeSync } from "node:fs";
+import { chmodSync, mkdirSync, openSync, readdirSync, readFileSync, closeSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { checkLifecycle } from "../src/commands/doctor.command.ts";
 import { goLive } from "../src/commands/install.command.ts";
@@ -32,6 +32,18 @@ test("promotion copies the binary, records live.json and only then hooks use the
   expect(await liveInfo()).toEqual(info);
   expect(liveExecPath(dist)).toBe(liveBinPath());
   expect(readFileSync(liveBinPath(), "utf8")).toBe(readFileSync(dist, "utf8"));
+});
+
+test("promoting the live binary itself (update --finish) leaves the running file alone: no copy, no rename aside", async () => {
+  await promoteBinary(await standIn("v1", "1.0.0"));
+  const before = statSync(liveBinPath());
+  const info = await promoteBinary(liveBinPath()); // the finish process runs from the live path update just installed into
+  expect(info).toMatchObject({ version: "1.0.0", from: liveBinPath() });
+  expect(info.sha256).toHaveLength(64);
+  expect(await liveInfo()).toEqual(info);
+  // replaceExecutable always renames a new inode in (and on Windows an .old-* beside it); in place, neither happens.
+  expect(statSync(liveBinPath()).ino).toBe(before.ino);
+  expect(readdirSync(join(ctx.app, "bin")).sort()).toEqual([`claude-manager${exeSuffix()}`, "live.json"]);
 });
 
 test("a dev build never becomes live while a live copy exists", async () => {

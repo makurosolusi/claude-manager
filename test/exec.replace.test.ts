@@ -76,3 +76,29 @@ test("Windows (injected): an old copy that can't be swept is logged, and the rep
   expect(warnings.length).toBeGreaterThan(0);
   expect(warnings[0]).toContain("could not remove the old executable");
 });
+
+const failingRm = (code: string) => () => {
+  throw Object.assign(new Error(`${code}: simulated, rm 'x'`), { code });
+};
+
+test("Windows (injected): Bun reports a locked running .exe as EFAULT; that stays silent like EBUSY (oven-sh/bun#48811)", () => {
+  for (const code of ["EFAULT", "EBUSY", "EPERM", "EACCES"]) {
+    const warnings: string[] = [];
+    put("claude-manager.exe", "old");
+    put("claude-manager.exe.old-1", "running");
+    put("new.tmp", "new");
+    replaceExecutable(join(dir, "new.tmp"), target(), "win32", { warn: (m) => warnings.push(m), rm: failingRm(code) });
+    expect({ code, warnings }).toEqual({ code, warnings: [] });
+    expect(readFileSync(target(), "utf8")).toBe("new");
+  }
+});
+
+test("Windows (injected): any other failure to delete an old copy still warns, and the replace goes on", () => {
+  put("claude-manager.exe", "old");
+  put("claude-manager.exe.old-1", "x");
+  put("new.tmp", "new");
+  const warnings: string[] = [];
+  replaceExecutable(join(dir, "new.tmp"), target(), "win32", { warn: (m) => warnings.push(m), rm: failingRm("EIO") });
+  expect(warnings[0]).toContain("could not remove the old executable");
+  expect(readFileSync(target(), "utf8")).toBe("new");
+});
