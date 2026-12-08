@@ -28,6 +28,12 @@ test("fixPseudoNesting leaves other rules alone and tolerates comments, strings 
   expect(fixPseudoNesting(tricky)).toBe('.a{&::before{content:"};{";background:url(data:image/png;base64,AAA);}@supports (x:y){&::before{top:0;}}}');
 });
 
+test("fixPseudoNesting keeps /*! licence */ comments and drops plain ones", () => {
+  const out = fixPseudoNesting("/*! tailwindcss v4 | MIT License */.a{color:red}/* plain */.b{&::after{&{top:0}}}");
+  expect(out).toContain("/*! tailwindcss v4 | MIT License */");
+  expect(out).not.toContain("plain");
+});
+
 test("compiled-binary CSS build (target bun) never nests a bare `&{` in a pseudo-element block", async () => {
   // Same options as scripts/build.ts: target bun keeps nesting, which is how the dialog backdrop colour hit the panel.
   const result = await Bun.build({ entrypoints: ["src/cli.ts"], target: "bun", plugins: [tailwind], minify: true, splitting: true, define: DEFINE });

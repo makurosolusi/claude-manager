@@ -23,7 +23,8 @@ function skipOpaque(css: string, i: number): number {
 /** Splits a CSS block body into declarations (`a:b`) and nested rules (`head{body}`), skipping strings, comments and parens. */
 function parseItems(css: string): Item[] {
   const items: Item[] = [];
-  const clean = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").trim();
+  // `/*! … */` comments (the Tailwind MIT licence banner) are kept; plain comments are dropped.
+  const clean = (t: string) => t.replace(/\/\*(?!!)[\s\S]*?\*\//g, "").trim();
   let start = 0;
   let paren = 0;
   for (let i = 0; i < css.length; i++) {
