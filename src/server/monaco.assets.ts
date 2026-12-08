@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,4 +62,6 @@ export function monacoHandler(dir: string | null) {
 }
 
 /** Serves the Monaco bundle: the embedded copy in the compiled binary, else built from node_modules. */
-export const serveMonaco = monacoHandler(Bun.isStandaloneExecutable ? join(import.meta.dir, MONACO_EMBED_DIR) : null);
+// SPIKE: do not merge: also serve the copy next to the bundle (split channel) when it exists.
+const embedded = join(import.meta.dir, MONACO_EMBED_DIR);
+export const serveMonaco = monacoHandler(Bun.isStandaloneExecutable || existsSync(embedded) ? embedded : null);

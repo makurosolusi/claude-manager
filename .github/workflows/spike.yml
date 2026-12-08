@@ -1,0 +1,42 @@
+# SPIKE: do not merge. Split-channel spike evidence on 4 runners (branch spike/split-channel only).
+name: spike-split
+on:
+  push:
+    branches: [spike/**]
+permissions:
+  contents: read
+jobs:
+  spike:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, exe: "" }
+          - { os: macos-latest, exe: "" }
+          - { os: windows-latest, exe: ".exe" }
+          - { os: windows-11-arm, exe: ".exe" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: G2/G3/G3b hostile folder, fail closed, version check
+        run: bun test ./spike/split/split.hostile.test.ts
+      - name: G6 pinned zip hash vs the setup-bun binary
+        run: bun spike/split/g6.fetch.ts "$RUNNER_TEMP/g6"
+      - name: G1 bundle on the pinned runtime
+        run: bun spike/split/g1.bundle.ts "$RUNNER_TEMP/g1" "$(which bun)"
+      - name: G4 latency, split vs compiled
+        run: |
+          bun run build --out "$RUNNER_TEMP/cm-compiled${{ matrix.exe }}"
+          bun spike/split/g4.bench.ts "$RUNNER_TEMP/g4" "$(which bun)" "$RUNNER_TEMP/cm-compiled${{ matrix.exe }}" 200 lat
+      - name: G5 flip
+        run: |
+          bun spike/split/g4.bench.ts "$RUNNER_TEMP/g5" "$(which bun)" - 500 flip
+          bun spike/split/g4.bench.ts "$RUNNER_TEMP/g5" "$(which bun)" - 1 first
