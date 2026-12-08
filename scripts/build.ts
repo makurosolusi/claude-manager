@@ -1,4 +1,4 @@
-import tailwind from "bun-plugin-tailwind";
+import tailwind from "./tailwind.plugin.ts";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { buildMonaco, MONACO_EMBED_DIR } from "../src/server/monaco.assets.ts";

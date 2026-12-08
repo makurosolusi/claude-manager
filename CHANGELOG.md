@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The manager watches for files and artifacts the project no longer uses (stale plans, old outputs, unused code) and suggests removing them to the owner, with their size and why. It deletes only what the owner approves.
 
 ### Fixed
+- **macOS app:** dialogs (install, confirm, search, menu) are no longer see-through. Their panel was painted with the 50% black meant for the backdrop behind them, so the page showed through.
 - Tall confirm dialogs, such as installing an agent file with many files and teams, stay inside the window: only their middle part scrolls, and the title and buttons stay in view.
 
 ## [3.16.1] - 2026-12-08
