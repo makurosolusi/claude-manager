@@ -87,14 +87,14 @@ describe.skipIf(!(isWin && process.env.CI))("Windows service smoke (Task Schedul
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
 
-  test("install starts it, restart and a crash bring a new pid, stop frees the port, uninstall removes the task", async () => {
+  test("install starts it, restart and a crash bring a new dashboard, stop frees the port, uninstall removes the task", async () => {
     try {
       await lifecycle();
     } catch (e) {
       console.error(`service smoke failed, diagnostics:\n${diagnostics()}`);
       throw e;
     }
-  }, 840_000);
+  }, 400_000);
 
   async function lifecycle() {
     const installed = run("service", "install");
@@ -107,20 +107,9 @@ describe.skipIf(!(isWin && process.env.CI))("Windows service smoke (Task Schedul
     expect(restarted.code, restarted.out).toBe(0);
     const second = await freshDashboard("the dashboard after restart", [first]);
 
-    // SPIKE: jangan merge - stress the restart to reproduce the flake
-    const prev = [first, second];
-    for (let i = 0; i < 40; i++) {
-      const t0 = Date.now();
-      const r = run("service", "restart");
-      const t1 = Date.now();
-      console.log(`stress ${i}: restart code ${r.code} took ${t1 - t0} ms`);
-      expect(r.code, r.out).toBe(0);
-      prev.push(await freshDashboard(`the dashboard after stress restart ${i}`, prev));
-      console.log(`stress ${i}: up after ${Date.now() - t1} ms`);
-    }
     // A crash (not a restart request): the script starts it again after its throttle.
-    Bun.spawnSync(["taskkill", "/PID", String(pidOf(prev[prev.length - 1]!)), "/F"], { stdin: "ignore" });
-    await freshDashboard("the dashboard after a crash", prev);
+    Bun.spawnSync(["taskkill", "/PID", String(pidOf(second)), "/F"], { stdin: "ignore" });
+    await freshDashboard("the dashboard after a crash", [first, second]);
 
     const stopped = run("service", "stop");
     expect(stopped.code, stopped.out).toBe(0);
