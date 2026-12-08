@@ -28,7 +28,7 @@ function errorResponse(err: unknown, what: string): Response {
  * with RESTART_EXIT_CODE so the supervisor starts it again; install and uninstall there hand their supervisor calls to a
  * detached shell (service.manager.ts), so they also answer before this process goes away.
  */
-export function makeServiceModule(deps: () => ServiceDeps = defaultDeps, exit: (code: number) => void = (c) => process.exit(c)): ApiModule {
+export function makeServiceModule(deps: () => ServiceDeps = () => defaultDeps(true), exit: (code: number) => void = (c) => process.exit(c)): ApiModule {
   return {
     matches: (p) => clean(p) === SERVICE_PATH || opOf(p) !== undefined,
     isWrite: (method, p) => method === "POST" && opOf(p) !== undefined,

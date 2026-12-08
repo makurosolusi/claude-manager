@@ -143,7 +143,7 @@ describe("Windows degradations and texts", () => {
     expect(managedClaudeMd("darwin")).toBe("/Library/Application Support/ClaudeCode/CLAUDE.md");
     expect(gitMissingGuidance("win32")).toContain("Install Git for Windows");
     expect(gitMissingGuidance("darwin")).toContain("xcode-select");
-    expect(unsupportedMessage("win32")).toContain("claude-manager open --start");
+    expect(unsupportedMessage("win32")).toContain("not supported on win32");
     expect(unsupportedMessage("freebsd")).toContain("not supported on freebsd");
   });
 });

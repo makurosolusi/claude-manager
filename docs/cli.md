@@ -116,7 +116,7 @@ claude-manager service install | status | start | stop | restart | uninstall
 claude-manager service logs [-n 50] [-f]
 ```
 
-Runs the dashboard under launchd or systemd. See [service.md](service.md).
+Runs the dashboard under launchd, systemd or a Windows scheduled task. See [service.md](service.md).
 
 ## Guide and the Claude Code skill
 

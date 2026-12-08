@@ -6,7 +6,10 @@ import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import { darwinPlatform, linuxPlatform, type Plan, type Runner, type ServicePlatform, type Step } from "./service.platform.ts";
-import { isSupervised, serviceLogPath, unitWithClaudeDirs } from "./service.units.ts";
+import { win32Platform, windowsUserId } from "./service.win32.ts";
+import { isSupervised, SERVICE_LOG_MAX_BYTES, serviceLogPath, unitWithClaudeDirs } from "./service.units.ts";
+
+export { SERVICE_LOG_MAX_BYTES };
 
 // Service mode: install, inspect and control the OS-supervised dashboard. Every side effect goes through ServiceDeps.
 
@@ -36,6 +39,8 @@ export interface ServiceDeps {
   lingerEnabled: (user: string) => boolean;
   /** This process is the dashboard the supervisor runs. */
   supervised: boolean;
+  /** Ends this process shortly (so the HTTP answer flushes); only a supervised dashboard calls it. */
+  exitSoon: (code: number) => void;
 }
 
 export type ServiceOp = "install" | "uninstall" | "start" | "stop" | "restart";
@@ -47,9 +52,7 @@ const tccPath = () => join(appDir(), "run", "service.tcc.json");
 const quote = (a: string) => `'${a.replace(/'/g, "'\\''")}'`;
 
 export const unsupportedMessage = (platform: string) =>
-  platform === "win32"
-    ? `Service mode is not used on Windows. Turn on "Start at login" in the claude-manager app, or start the dashboard with: claude-manager open --start`
-    : `Service mode is not supported on ${platform} yet. Run "claude-manager dashboard" in a terminal instead.`;
+  `Service mode is not supported on ${platform} yet. Run "claude-manager dashboard" in a terminal instead.`;
 export const tccMessage = () =>
   `macOS blocked access to ~/Documents: grant Full Disk Access to ${liveBinPath()} (System Settings > Privacy & Security), or move repos.`;
 export const lingerMessage = (user: string) =>
@@ -61,7 +64,11 @@ async function spawnRun(argv: string[]) {
   return { code, stdout, stderr };
 }
 
-export function defaultDeps(): ServiceDeps {
+/**
+ * `dashboard`: the caller is the dashboard process (the API module). On Windows the supervised marker is only trusted
+ * there, because every child of the dashboard inherits it, a `claude-manager service stop` run from a chat included.
+ */
+export function defaultDeps(dashboard = false): ServiceDeps {
   return {
     platform: process.platform,
     uid: process.getuid?.() ?? 0,
@@ -74,23 +81,23 @@ export function defaultDeps(): ServiceDeps {
     // A refused or timed-out connection means the port is free; that is the answer, not an error.
     portBusy: (port) => fetch(`http://127.0.0.1:${port}/api/session`, { signal: AbortSignal.timeout(PORT_PROBE_MS) }).then(() => true, () => false),
     lingerEnabled: (user) => existsSync(join("/var/lib/systemd/linger", user)),
-    supervised: isSupervised(),
+    supervised: isSupervised() && (dashboard || process.platform !== "win32"),
+    exitSoon: (code) => void setTimeout(() => process.exit(code), DETACH_DELAY_S * 1000),
   };
 }
 
 const platformOf = (d: ServiceDeps): ServicePlatform | null =>
-  d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" ? linuxPlatform() : null;
+  d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" ? linuxPlatform() : d.platform === "win32" ? win32Platform(windowsUserId(d.user), d.supervised) : null;
 
 /** The supervised dashboard on macOS records whether TCC lets it list ~/Documents; status reads it back. */
-/** daemon.log is rotated on a supervised start once it passes this size. */
-export const SERVICE_LOG_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
  * Keeps one older log: copies daemon.log over `daemon.log.1`, then truncates it. Copy-then-truncate, not rename, because
  * the supervisor already opened daemon.log (append mode) as this process's stdout. Returns true when it rotated; a
  * failure is logged and the dashboard starts anyway. ponytail: lines written between copy and truncate are lost.
  */
-export function rotateServiceLog(path = serviceLogPath(), max = SERVICE_LOG_MAX_BYTES): boolean {
+export function rotateServiceLog(path = serviceLogPath(), max = SERVICE_LOG_MAX_BYTES, platform = process.platform): boolean {
+  if (platform === "win32") return false; // the task's script rotates it before each start: cmd holds this file open here
   try {
     if (!existsSync(path) || statSync(path).size <= max) return false;
     copyFileSync(path, `${path}.1`);
@@ -167,7 +174,8 @@ export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {
   const p = platformOf(d);
   if (!p) return { supported: false, platform: d.platform, installed: false, running: false, logPath, message: unsupportedMessage(d.platform) };
   const installed = existsSync(p.unitPath());
-  const { running, pid } = p.parseStatus(await d.run(p.statusStep().argv));
+  // Windows: the state query starts PowerShell (seconds on a cold or ARM machine), so skip it when no task was written.
+  const { running, pid } = p.name === "win32" && !installed ? { running: false, pid: undefined } : p.parseStatus(await d.run(p.statusStep().argv));
   const out: ServiceStatus = { supported: true, platform: d.platform, installed, running, ...(pid ? { pid } : {}), logPath, unitPath: p.unitPath() };
   const tcc = p.name === "darwin" && installed ? readTcc() : null;
   if (tcc === "blocked") return { ...out, tccBlocked: true, message: tccMessage() };
@@ -179,7 +187,7 @@ export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {
 async function runStep(d: ServiceDeps, s: Step) {
   const r = await d.run(s.argv);
   if (r.code !== 0 && !s.mayFail) {
-    throw new CliError(`"${s.argv.join(" ")}" failed (exit ${r.code}): ${(r.stderr || r.stdout).trim() || "no output"}`, 1, "server");
+    throw new CliError(`"${s.argv.join(" ")}" failed (exit ${r.code}): ${(r.stderr || r.stdout).trim() || "no output"}${s.hint ? `\n${s.hint}` : ""}`, 1, "server");
   }
 }
 
@@ -188,15 +196,19 @@ async function runPlan(d: ServiceDeps, plan: Plan): Promise<"now" | "detached"> 
   if (plan.write) {
     mkdirSync(dirname(plan.write.path), { recursive: true });
     mkdirSync(dirname(serviceLogPath()), { recursive: true, mode: 0o700 });
-    writeFileSync(plan.write.path, plan.write.content, { mode: 0o600 });
+    writeFileSync(plan.write.path, plan.write.content, { mode: 0o600, encoding: plan.write.encoding });
   }
   for (const s of plan.pre) await runStep(d, s);
   if (plan.remove) rmSync(plan.remove, { force: true });
-  if (d.supervised) {
+  if (d.supervised && plan.exit === undefined) {
     d.detach(plan.post);
     return "detached";
   }
   for (const s of plan.post) await runStep(d, s);
+  if (d.supervised && plan.exit !== undefined) {
+    d.exitSoon(plan.exit);
+    return "detached";
+  }
   return "now";
 }
 
@@ -238,7 +250,8 @@ export async function restartServiceIfInstalled(d = defaultDeps()): Promise<bool
  */
 export async function refreshStaleService(d = defaultDeps()): Promise<boolean> {
   const p = platformOf(d);
-  if (!p || !existsSync(p.unitPath())) return false;
+  // The Windows task carries no PATH of its own (it inherits the user's), so it is never stale.
+  if (!p || p.name === "win32" || !existsSync(p.unitPath())) return false;
   const content = unitWithClaudeDirs(readFileSync(p.unitPath(), "utf8"));
   if (content === null) return false;
   await runPlan(d, { ...p.install(), write: { path: p.unitPath(), content } }); // the install plan's reload, with the patched file
