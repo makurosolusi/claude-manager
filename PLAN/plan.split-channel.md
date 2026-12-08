@@ -4,12 +4,12 @@ Status: proposal, awaiting owner go/no-go (2026-12-08). Author: architect, saved
 
 ## Summary (recommendation)
 
-1. **Conditional go.** Build an opt-in "split" channel: a pinned official Bun zip at `<appdir>/runtime/bun-<v>/`, verified against a sha256 pinned in our code, plus one app asset per release (`claude-manager-app.tar.gz`, about 6 MB, for every OS and CPU). Compiled binaries stay the primary channel for terminal installs until the split channel passes §7. The Mac app moves to the same runtime + bundle and becomes a thin Swift shell (§3b; owner decision 2026-12-08).
+1. **Conditional go.** Build an opt-in "split" channel: a pinned official Bun zip at `<appdir>/runtime/bun-<v>/`, verified against a sha256 pinned in our code, plus one app asset per release (`claude-manager-app.tar.gz`, about 6 MB, for every OS and CPU). Compiled binaries stay the primary channel for terminal installs until the split channel passes §7. The Mac app stays as it is for now (§3b, deferred).
 2. **No launcher binary.** Hooks, services and MCP spawn `<runtime>/bun(.exe)` by absolute path, running one stable stub `<appdir>/app/current.js` (`import { main } from "./<ver>/cli.js"`). An update switches version by rewriting that file atomically. A `sh` or `.cmd` shim exists only so `claude-manager` works from the terminal and PATH.
 3. **Fail closed.** The PreToolUse group gets `onFailure: "block"`, so a missing bun, a missing app folder or a broken runtime blocks the tool call.
 4. **Updates.** `update` detects its channel (`runChannel()`) and downloads only the app asset. The runtime is downloaded only when the pinned Bun version changes. `update --channel split|binary` moves between channels.
 5. **Main costs.** A second hook, service and update path to maintain. Protection then depends on runtime flags: a plain `bun` reads `bunfig.toml` and `.env` from the working folder and auto-installs packages, and the compiled build disables these at build time.
-6. **Effort.** About 10–14 dev-days, plus about 3–4 for the Mac app shell (T7),, plus a 2-day spike that must pass §7 first.
+6. **Effort.** About 10–14 dev-days, (Mac app shell T7 deferred),, plus a 2-day spike that must pass §7 first.
 
 ## 1. Design decisions
 
@@ -67,7 +67,9 @@ Status: proposal, awaiting owner go/no-go (2026-12-08). Author: architect, saved
   - The update's probe absorbs Defender's first scan, so the first hook does not hit the 5 s timeout.
   - Not verified: whether Bun's official binaries are Authenticode-signed (Windows) or notarized (macOS).
 
-## 3b. Mac app on the split channel (owner decision 2026-12-08)
+## 3b. Mac app on the split channel: DEFERRED (owner 2026-12-08: the app is stable; focus on the terminal channel first)
+
+The app keeps its bundled compiled CLI for now and stays as it is. Revisit after the split channel ships. The design below is kept for that phase.
 
 Why it is allowed: notarization covers only code inside the `.app`. The app already runs an outside program it does not ship (Claude Code, found on PATH or via the "Claude Code location" setting). Our pinned Bun and app bundle can be run the same way. They start through the login shell as separate processes, so the app's hardened runtime and its JIT entitlements don't apply to them.
 
@@ -86,6 +88,22 @@ Why it is allowed: notarization covers only code inside the `.app`. The app alre
   - The two never write the same files: the app updater owns the `.app`, and claude-manager owns `<appdir>/runtime` and `<appdir>/app`.
 - **Files:** native/macos/* (launcher path, bootstrap UI, compatibility check, the updater split), scripts/build.native.ts and scripts/native.signing.ts (no CLI inside; the thin and full dmg variants), docs/native.md. This is task T7, run after T3 and T5 land, because it uses `liveCommand` and `ensureRuntime`.
 
+## 3c. A Bun already installed on the machine
+
+Rule: the user's own Bun is never used by reference and never changed. It belongs to their other projects, and linking to it would let a `bun upgrade` silently change what runs our hooks.
+
+- **Same version and byte-identical to the official binary:**
+  - The installer finds `bun` on PATH (or in `$BUN_INSTALL/bin`), runs `bun --version`, and hashes the executable.
+  - If the hash equals the pinned sha256 of the official extracted binary (pin it as well as the zip hash), the installer COPIES it into `<appdir>/runtime/bun-<v>/`. That skips the 40–54 MB download.
+  - Builds from Homebrew, scoop, npm or a canary have a different hash, so they don't count and the installer downloads instead.
+- **Different version or different bytes:** download our pinned runtime. Leave theirs untouched: no upgrade, no downgrade, no PATH change.
+- **Our runtime is never put on PATH.** Only the `claude-manager` shim is, so typing `bun` keeps running the user's own Bun.
+- **The user's Bun settings must not leak in:**
+  - `BUN_OPTIONS` and `BUN_INSTALL` are stripped.
+  - `--config=<devNull>`, `--no-env-file` and `--no-install` are always passed.
+  - Spike check: does Bun also read a global `$HOME/.bunfig.toml` (or `$XDG_CONFIG_HOME/.bunfig.toml`) despite `--config`? If it does, the hostile-folder gate gets a global-bunfig case, and the fix is to set `XDG_CONFIG_HOME` / `HOME` for the spawn, or whatever Bun documents.
+- **Disk.** The copy costs about 50–90 MB once per pinned version. Keep the previous runtime only until the next successful update.
+
 ## 4. Tasks (disjoint files; interfaces fixed so all 6 run in parallel after the spike)
 
 | # | Files | Change | Tests | Effort |
@@ -95,7 +113,7 @@ Why it is allowed: notarization covers only code inside the `.app`. The app alre
 | T3 Live layout | src/install/live.split.ts (new), live.binary.ts, src/update/compiled.binary.ts, src/policy/policy.hook.env.ts | paths, `promoteSplit`, `pointCurrent` (atomic, Windows retry), shims, prune, `liveCommand`, `runChannel` | test/live.split.test.ts and edits | L |
 | T4 Consumers | policy.hook.ts, hook.command.form.ts, service.units.ts, service.manager.ts, hooks.read.ts, live.link.ts, doctor.command.ts, guide.cli.ts, process.context.ts, machine.scanner.ts | split hook command; onFailure block; service args from `liveCommand`; process recognition; doctor checks | edits to the hook, service and link tests | L |
 | T5 Update/install | update.command.ts, src/update/update.split.ts (new), install.command.ts, setup.service.ts | `--channel` flag; split update and migration; `goLive` picks promoteSplit or promoteBinary | test/update.split.test.ts (loopback release) | L |
-| T7 Mac app shell | native/macos/*, scripts/build.native.ts, scripts/native.signing.ts, docs/native.md | thin app: run runtime + bundle, first-launch bootstrap, minShell/minAppBundle check, updater split (§3b) | Swift unit tests where present; build test that the .app holds no CLI; manual first-launch on a clean Mac user | L |
+| T7 Mac app shell (DEFERRED) | native/macos/*, scripts/build.native.ts, scripts/native.signing.ts, docs/native.md | thin app: run runtime + bundle, first-launch bootstrap, minShell/minAppBundle check, updater split (§3b) | Swift unit tests where present; build test that the .app holds no CLI; manual first-launch on a clean Mac user | L |
 | T6 Scripts/CI/docs | install.sh, install.ps1, ci.yml, release.yml, test/bundle.smoke.test.ts (new), docs/install.md, docs/cli.md, CHANGELOG.md | `--channel split` installs; CI bundle job on 4 OSes; Bun canary job; release builds the app asset; mirror job | bundle smoke with a hostile working folder | M |
 
 Interfaces:
