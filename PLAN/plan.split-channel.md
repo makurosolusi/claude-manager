@@ -4,12 +4,12 @@ Status: proposal, awaiting owner go/no-go (2026-12-08). Author: architect, saved
 
 ## Summary (recommendation)
 
-1. **Conditional go.** Build an opt-in "split" channel: a pinned official Bun zip at `<appdir>/runtime/bun-<v>/`, verified against a sha256 pinned in our code, plus one app asset per release (`claude-manager-app.tar.gz`, about 6 MB, for every OS and CPU). Compiled binaries stay the primary channel, and the Mac app keeps its compiled binary.
+1. **Conditional go.** Build an opt-in "split" channel: a pinned official Bun zip at `<appdir>/runtime/bun-<v>/`, verified against a sha256 pinned in our code, plus one app asset per release (`claude-manager-app.tar.gz`, about 6 MB, for every OS and CPU). Compiled binaries stay the primary channel for terminal installs until the split channel passes §7. The Mac app moves to the same runtime + bundle and becomes a thin Swift shell (§3b; owner decision 2026-12-08).
 2. **No launcher binary.** Hooks, services and MCP spawn `<runtime>/bun(.exe)` by absolute path, running one stable stub `<appdir>/app/current.js` (`import { main } from "./<ver>/cli.js"`). An update switches version by rewriting that file atomically. A `sh` or `.cmd` shim exists only so `claude-manager` works from the terminal and PATH.
 3. **Fail closed.** The PreToolUse group gets `onFailure: "block"`, so a missing bun, a missing app folder or a broken runtime blocks the tool call.
 4. **Updates.** `update` detects its channel (`runChannel()`) and downloads only the app asset. The runtime is downloaded only when the pinned Bun version changes. `update --channel split|binary` moves between channels.
 5. **Main costs.** A second hook, service and update path to maintain. Protection then depends on runtime flags: a plain `bun` reads `bunfig.toml` and `.env` from the working folder and auto-installs packages, and the compiled build disables these at build time.
-6. **Effort.** About 10–14 dev-days, plus a 2-day spike that must pass §7 first.
+6. **Effort.** About 10–14 dev-days, plus about 3–4 for the Mac app shell (T7),, plus a 2-day spike that must pass §7 first.
 
 ## 1. Design decisions
 
@@ -61,11 +61,30 @@ Status: proposal, awaiting owner go/no-go (2026-12-08). Author: architect, saved
 - **Rollback.**
   - Back to compiled: `update --channel binary`, which calls `promoteBinary` over the shim and replaces the split hook groups through the manifest.
   - Within the split channel: `pointCurrent(previous)`. Keep the last 3 app folders and the previous runtime.
-- **Mac app.** Unchanged. The split channel refuses to run when the install is app-managed.
+- **Mac app.** See §3b: it uses the same runtime + bundle. The old "refuse when app-managed" rule is dropped; app and terminal share one install and one updater.
 - **Gatekeeper and Defender.**
   - A file our own code downloads gets no quarantine flag or Mark-of-the-Web, and hooks start through CreateProcess, so SmartScreen is not involved.
   - The update's probe absorbs Defender's first scan, so the first hook does not hit the 5 s timeout.
   - Not verified: whether Bun's official binaries are Authenticode-signed (Windows) or notarized (macOS).
+
+## 3b. Mac app on the split channel (owner decision 2026-12-08)
+
+Why it is allowed: notarization covers only code inside the `.app`. The app already runs an outside program it does not ship (Claude Code, found on PATH or via the "Claude Code location" setting). Our pinned Bun and app bundle can be run the same way. They start through the login shell as separate processes, so the app's hardened runtime and its JIT entitlements don't apply to them.
+
+- **Thin shell.** The app stops bundling the 91 MB CLI (today the app is about 63 MB, mostly that CLI). It runs `<appdir>/runtime/bun-<v>/bun <flags> <appdir>/app/current.js open --start --print --json` instead of `Contents/MacOS/claude-manager`. Target size: a few MB.
+- **First launch bootstrap.**
+  - If the runtime or app is missing, the app downloads both itself: the same assets, the same pinned sha256 (embedded in the app at build time) and the same SHA256SUMS check. It shows progress and a Retry button.
+  - It then runs `install`, writing hooks the same way the terminal flow does.
+  - Offline first launch: the app says plainly that it needs one download. Optionally a "full" dmg keeps the bundled runtime + app as a seed.
+- **Version compatibility.**
+  - The app declares `minAppBundle` (the JS features it needs, such as the `cmWorkspace` bridge messages `saveAgentFile` and `revealInFinder`).
+  - The bundle declares `minShell` (the Swift bridge version it needs).
+  - On a mismatch the app offers the right update (JS or app) instead of failing half-way. The check runs at launch and after every JS update.
+- **One updater.**
+  - JS and runtime updates always go through `claude-manager update` (split flow); the app's "Check for Updates…" calls it.
+  - The app's own updater only replaces the Swift shell, and only when the shell version changes.
+  - The two never write the same files: the app updater owns the `.app`, and claude-manager owns `<appdir>/runtime` and `<appdir>/app`.
+- **Files:** native/macos/* (launcher path, bootstrap UI, compatibility check, the updater split), scripts/build.native.ts and scripts/native.signing.ts (no CLI inside; the thin and full dmg variants), docs/native.md. This is task T7, run after T3 and T5 land, because it uses `liveCommand` and `ensureRuntime`.
 
 ## 4. Tasks (disjoint files; interfaces fixed so all 6 run in parallel after the spike)
 
@@ -76,6 +95,7 @@ Status: proposal, awaiting owner go/no-go (2026-12-08). Author: architect, saved
 | T3 Live layout | src/install/live.split.ts (new), live.binary.ts, src/update/compiled.binary.ts, src/policy/policy.hook.env.ts | paths, `promoteSplit`, `pointCurrent` (atomic, Windows retry), shims, prune, `liveCommand`, `runChannel` | test/live.split.test.ts and edits | L |
 | T4 Consumers | policy.hook.ts, hook.command.form.ts, service.units.ts, service.manager.ts, hooks.read.ts, live.link.ts, doctor.command.ts, guide.cli.ts, process.context.ts, machine.scanner.ts | split hook command; onFailure block; service args from `liveCommand`; process recognition; doctor checks | edits to the hook, service and link tests | L |
 | T5 Update/install | update.command.ts, src/update/update.split.ts (new), install.command.ts, setup.service.ts | `--channel` flag; split update and migration; `goLive` picks promoteSplit or promoteBinary | test/update.split.test.ts (loopback release) | L |
+| T7 Mac app shell | native/macos/*, scripts/build.native.ts, scripts/native.signing.ts, docs/native.md | thin app: run runtime + bundle, first-launch bootstrap, minShell/minAppBundle check, updater split (§3b) | Swift unit tests where present; build test that the .app holds no CLI; manual first-launch on a clean Mac user | L |
 | T6 Scripts/CI/docs | install.sh, install.ps1, ci.yml, release.yml, test/bundle.smoke.test.ts (new), docs/install.md, docs/cli.md, CHANGELOG.md | `--channel split` installs; CI bundle job on 4 OSes; Bun canary job; release builds the app asset; mirror job | bundle smoke with a hostile working folder | M |
 
 Interfaces:
@@ -98,6 +118,7 @@ There is no schema change. `live.json` gains optional fields only; a missing fie
 |---|---|---|
 | Download per update | ~91 MB | ~6 MB (+40–54 MB only on a Bun bump) |
 | First install | ~91 MB | ~50–60 MB |
+| Mac app download / update | ~63 MB per app update | a few MB shell (rare) + ~6 MB JS per update |
 | Release build | 6 compiles | +1 bundle (both channels ship) |
 | Reliability | one file, settings fixed at build | no 91 MB swap and no Windows exe lock per update; adds a pointer file, chunks read from disk, and Defender scanning bun.exe |
 | Security | autoload off at build time | pinned zip hash + SHA256SUMS; depends on runtime flags |
@@ -123,6 +144,7 @@ There is no schema change. `live.json` gains optional fields only; a missing fie
 5. A binary → split → binary round trip ends identical to a fresh install, with doctor all OK.
 6. All dashboard pages, Monaco and xterm load from the bundle with Tailwind applied.
 7. Two beta releases pass with no Protection incident.
+8. Mac app: on a clean macOS user account with no `~/.claude-manager`, first launch downloads, verifies and starts the dashboard. A JS-only update leaves the app working. A deliberate shell/bundle version mismatch shows the right update prompt, not a broken window.
 
 ## Open questions for the owner
 
