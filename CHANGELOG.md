@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The manager cleans up after itself: once a branch is merged or dropped it removes the worktree and branch at once, keeps workers' temp files out of the project, and names any leftover it could not remove in its final report.
 - The manager watches for files and artifacts the project no longer uses (stale plans, old outputs, unused code) and suggests removing them to the owner, with their size and why. It deletes only what the owner approves.
 
+### Fixed
+- Tall confirm dialogs, such as installing an agent file with many files and teams, stay inside the window: only their middle part scrolls, and the title and buttons stay in view.
+
 ## [3.16.1] - 2026-12-08
 
 ### Fixed
