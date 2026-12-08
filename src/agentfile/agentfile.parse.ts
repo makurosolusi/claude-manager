@@ -10,7 +10,7 @@ import type { PublishFile } from "../market/market.publish.files.ts";
 import { MarketError } from "../market/market.types.ts";
 import { checkSkillName, checkSkillRules } from "../market/market.verify.ts";
 
-// A shared agent as one UTF-8 JSON file (`<name>.agent`, design: SCH/06-agent-file-design.md). It is recognised by its
+// A shared agent as one UTF-8 JSON file (`<name>.agent`, design: PLAN/plan.agent-file.md). It is recognised by its
 // content, never by its name. Parsing checks the envelope, sizes, checksums and the same bundle and skill rules as the
 // market; the market signature (when present) is checked at install, against the receiver's pinned key.
 
