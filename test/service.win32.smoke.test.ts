@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
@@ -29,6 +29,21 @@ describe.skipIf(!(isWin && process.env.CI))("Windows service smoke (Task Schedul
     const dir = join(appHome, "run", "dashboards");
     return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => Number(f.slice(0, -5))) : [];
   };
+  /** What a failed run needs to be read from CI logs: the daemon log, the task, the process tree and who holds the port. Printed only on failure. */
+  function diagnostics() {
+    const ps = (script: string) => {
+      const r = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], { stdin: "ignore", timeout: 30_000 });
+      return r.stdout.toString() + r.stderr.toString();
+    };
+    const log = join(appHome, "logs", "daemon.log");
+    return [
+      `time ${new Date().toISOString()}, port ${port}, dashboards ${dashboardPids().join(",") || "none"}`,
+      `--- daemon.log\n${existsSync(log) ? readFileSync(log, "utf8").slice(-4000) : "(none)"}`,
+      `--- task\n${ps(`Get-ScheduledTask -TaskName '${TASK}' | Get-ScheduledTaskInfo | Format-List State, LastRunTime, LastTaskResult; (Get-ScheduledTask -TaskName '${TASK}').State`)}`,
+      `--- processes\n${ps("Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'claude-manager|powershell|cmd|bun' } | ForEach-Object { '{0} ppid={1} {2} created={3:o} :: {4}' -f $_.ProcessId, $_.ParentProcessId, $_.Name, $_.CreationDate, $_.CommandLine.Substring(0, [Math]::Min(160, $_.CommandLine.Length)) }")}`,
+      `--- netstat\n${Bun.spawnSync(["netstat.exe", "-ano"], { stdin: "ignore" }).stdout.toString().split("\n").filter((l) => l.includes(`:${port} `)).join("\n") || "(port not in netstat)"}`,
+    ].join("\n");
+  }
   async function until(what: string, ms: number, ok: () => boolean | Promise<boolean>) {
     for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(POLL_MS)) if (await ok()) return;
     throw new Error(`timed out waiting for ${what} (port ${port}, dashboards ${dashboardPids().join(",") || "none"})`);
@@ -63,6 +78,15 @@ describe.skipIf(!(isWin && process.env.CI))("Windows service smoke (Task Schedul
   });
 
   test("install starts it, restart and a crash bring a new pid, stop frees the port, uninstall removes the task", async () => {
+    try {
+      await lifecycle();
+    } catch (e) {
+      console.error(`service smoke failed, diagnostics:\n${diagnostics()}`);
+      throw e;
+    }
+  }, 400_000);
+
+  async function lifecycle() {
     const installed = run("service", "install");
     expect(installed.code, installed.out).toBe(0);
     const first = await freshPid("the dashboard after install", []);
@@ -88,5 +112,5 @@ describe.skipIf(!(isWin && process.env.CI))("Windows service smoke (Task Schedul
     expect(removed.code, removed.out).toBe(0);
     expect(task("/Query")).not.toBe(0);
     expect(existsSync(join(appHome, "claude-manager.task.xml"))).toBe(false);
-  }, 400_000);
+  }
 });
