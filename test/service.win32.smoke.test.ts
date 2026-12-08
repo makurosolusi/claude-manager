@@ -98,10 +98,21 @@ describe.skipIf(!(isWin && process.env.CI))("Windows service smoke (Task Schedul
     const second = await freshPid("the dashboard after restart", [first]);
     expect(second).not.toBe(first);
 
+    // SPIKE: jangan merge - stress the restart to reproduce the flake
+    let prev = [first, second];
+    for (let i = 0; i < 12; i++) {
+      const t0 = Date.now();
+      const r = run("service", "restart");
+      const t1 = Date.now();
+      console.log(`stress ${i}: restart code ${r.code} took ${t1 - t0} ms`);
+      expect(r.code, r.out).toBe(0);
+      prev.push(await freshPid(`the dashboard after stress restart ${i}`, prev));
+      console.log(`stress ${i}: up after ${Date.now() - t1} ms`);
+    }
     // A crash (not a restart request): the script starts it again after its throttle.
-    Bun.spawnSync(["taskkill", "/PID", String(second), "/F"], { stdin: "ignore" });
-    const third = await freshPid("the dashboard after a crash", [first, second]);
-    expect(third).not.toBe(second);
+    Bun.spawnSync(["taskkill", "/PID", String(prev[prev.length - 1]), "/F"], { stdin: "ignore" });
+    const third = await freshPid("the dashboard after a crash", prev);
+    expect(third).not.toBe(prev[prev.length - 1]);
 
     const stopped = run("service", "stop");
     expect(stopped.code, stopped.out).toBe(0);
