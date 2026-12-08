@@ -174,7 +174,8 @@ export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {
   const p = platformOf(d);
   if (!p) return { supported: false, platform: d.platform, installed: false, running: false, logPath, message: unsupportedMessage(d.platform) };
   const installed = existsSync(p.unitPath());
-  const { running, pid } = p.parseStatus(await d.run(p.statusStep().argv));
+  // Windows: the state query starts PowerShell (seconds on a cold or ARM machine), so skip it when no task was written.
+  const { running, pid } = p.name === "win32" && !installed ? { running: false, pid: undefined } : p.parseStatus(await d.run(p.statusStep().argv));
   const out: ServiceStatus = { supported: true, platform: d.platform, installed, running, ...(pid ? { pid } : {}), logPath, unitPath: p.unitPath() };
   const tcc = p.name === "darwin" && installed ? readTcc() : null;
   if (tcc === "blocked") return { ...out, tccBlocked: true, message: tccMessage() };

@@ -81,13 +81,22 @@ describe("daemon.log rotation", () => {
     mkdirSync(dirname(log), { recursive: true });
     writeFileSync(`${log}.1`, "older");
     writeFileSync(log, "x".repeat(20));
-    expect(rotateServiceLog(log, 50)).toBe(false);
+    expect(rotateServiceLog(log, 50, "linux")).toBe(false);
     expect(readFileSync(log, "utf8")).toHaveLength(20);
     writeFileSync(log, "y".repeat(60));
-    expect(rotateServiceLog(log, 50)).toBe(true);
+    expect(rotateServiceLog(log, 50, "linux")).toBe(true);
     expect(readFileSync(log, "utf8")).toBe("");
     expect(readFileSync(`${log}.1`, "utf8")).toBe("y".repeat(60));
-    expect(rotateServiceLog(join(ctx.home, "rot", "missing.log"), 50)).toBe(false);
+    expect(rotateServiceLog(join(ctx.home, "rot", "missing.log"), 50, "linux")).toBe(false);
+  });
+
+  test("on Windows it does nothing: the task's script rotates the log", () => {
+    const log = join(ctx.home, "rot", "daemon.log");
+    mkdirSync(dirname(log), { recursive: true });
+    writeFileSync(log, "y".repeat(60));
+    expect(rotateServiceLog(log, 50, "win32")).toBe(false);
+    expect(readFileSync(log, "utf8")).toBe("y".repeat(60));
+    expect(existsSync(`${log}.1`)).toBe(false);
   });
 });
 

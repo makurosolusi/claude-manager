@@ -136,8 +136,10 @@ describe("plans", () => {
 });
 
 describe("through the manager (fake runner, no real schtasks)", () => {
-  test("status is not-installed before install", async () => {
-    const s = await serviceStatus(deps().d);
+  test("status is not-installed before install, and spawns nothing (PowerShell is slow to start)", async () => {
+    const { d, fake } = deps();
+    const s = await serviceStatus(d);
+    expect(fake.calls).toEqual([]);
     expect(s).toMatchObject({ supported: true, platform: "win32", installed: false, running: false });
     expect(s.message).toBeUndefined();
   });
