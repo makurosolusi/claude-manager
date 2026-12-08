@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Windows: `claude-manager service install` now runs the dashboard as a Task Scheduler task for your user (no admin rights needed). It starts at every login without a console window, comes back by itself if it crashes, and `service start|stop|restart|status|logs|uninstall` work as on macOS and Linux. Stopping it never leaves a dashboard holding the port.
+
+### Fixed
+- Windows: `claude-manager update` no longer fails at the end with "EBUSY: resource busy or locked" and "going live failed", and no longer warns "could not remove the old executable … EFAULT". A leftover old copy is removed on the next update.
+
 ## [3.17.0] - 2026-12-08
 
 ### Changed
