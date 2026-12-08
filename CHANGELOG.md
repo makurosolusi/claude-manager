@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The manager cleans up after itself: once a branch is merged or dropped it removes the worktree and branch at once, keeps workers' temp files out of the project, and names any leftover it could not remove in its final report.
+
 ## [3.16.1] - 2026-12-08
 
 ### Fixed
