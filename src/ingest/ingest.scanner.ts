@@ -10,6 +10,8 @@ export interface LogFile {
 
 /** Backstop: a full re-glob at least this often, for a file added between a directory's readdir and its stat. */
 export const REGLOB_MS = 60_000;
+/** A directory changed this recently before a listing may change again within the same timestamp tick, so that listing is not trusted (git's "racy timestamp" rule). */
+export const RACY_MS = 2_000;
 const ABSENT = -1;
 const listings = new Map<string, { at: number; dirs: Map<string, number>; files: LogFile[] }>();
 const mtimeOf = (dir: string) => statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? ABSENT;
@@ -21,7 +23,8 @@ const mtimeOf = (dir: string) => statSync(dir, { throwIfNoEntry: false })?.mtime
  */
 export async function listLogFiles(root: string, now = Date.now()): Promise<LogFile[]> {
   const prev = listings.get(root);
-  if (prev && now - prev.at < REGLOB_MS && [...prev.dirs].every(([d, m]) => mtimeOf(d) === m)) return prev.files;
+  // A dir whose mtime is within RACY_MS of the listing may have changed again under the same mtime (coarse NTFS/ext4 clocks), e.g. an Undo right after a delete: list it again.
+  if (prev && now - prev.at < REGLOB_MS && [...prev.dirs].every(([d, m]) => mtimeOf(d) === m && m < prev.at - RACY_MS)) return prev.files;
   const dirs = new Map([[root, mtimeOf(root)]]);
   const watch = (dir: string) => dirs.has(dir) || dirs.set(dir, mtimeOf(dir));
   const files: LogFile[] = [];
