@@ -55,23 +55,39 @@ does this too once no install is left.
 
 No administrator rights are needed: the task belongs to your account, runs only
 while you are logged in, and starts at every login (`LogonTrigger`,
-`InteractiveToken`, least privilege). It has no time limit, ignores a second
-start while it runs, keeps running on battery, and the scheduler restarts it
-after a failed exit (every minute, up to 3 times).
+`InteractiveToken`, least privilege, priority 5). It has no time limit, ignores
+a second start while it runs, and keeps running on battery.
 
-The task runs the dashboard in the foreground, so `service stop` ends it
-(`schtasks /End`) and `service status` reads its state from Task Scheduler. The
-scheduler reports no pid, so `status` shows "running" without one.
-`claude-manager update` and `install` restart the task (`/End`, then `/Run`) so
-it runs the new binary; the running `.exe` is moved aside first, as for any
-update. Task Scheduler can also be used directly: `schtasks /Query /TN claude-manager`.
+Task Scheduler restarts a task only when it cannot start one, so the task runs
+a hidden PowerShell script that is the supervisor itself:
 
-No console window stays open. Task Scheduler runs a hidden PowerShell
-(`-WindowStyle Hidden`) that starts the dashboard with no window (.NET
-`CreateNoWindow`), the same method `open --start` uses. A PowerShell window can
-flash for a moment at login. This needs Windows PowerShell 5.1 (Windows 10 and
-later; Windows 8 and Server 2012 also ship it). `service logs -f` is not
-available on Windows: use `Get-Content -Wait -Tail 50 <log>`.
+- It starts the dashboard with no window (.NET `CreateNoWindow`, the method
+  `open --start` uses) and runs it inside a job object that the script itself joined first and that closes with it.
+  Ending the task (`schtasks /End`, `service stop`) therefore ends the
+  dashboard too and never leaves one holding the port.
+- It starts the dashboard again after any non-zero exit (the dashboard's own
+  restart request exits 75), waiting 5 s between starts. After 5 starts within
+  2 minutes it gives up, and the service stays down until `service start`.
+  Exit code 0 stops it.
+- It rotates `daemon.log` (5 MB, one older copy) before each start.
+
+From a terminal, `service restart`, `install` and the restart after an update
+run `schtasks /End`, wait up to 10 s for the task to stop, then `/Run`. From
+the dashboard's own page, restart exits the process with 75, install registers
+the new task definition in place (it applies from the next start) and then
+restarts, and uninstall deletes the task and then stops it.
+
+`service status` reads the state from Task Scheduler; it reports no pid, so
+`status` shows "running" without one. You can also use
+`schtasks /Query /TN claude-manager`.
+
+A PowerShell window can flash for a moment at login, then nothing stays open.
+This needs Windows PowerShell 5.1 (Windows 10 and later) and nested job
+objects (Windows 8 and later). If `service install` prints "Access is denied",
+a policy or security software blocks new scheduled tasks for your account
+(Group Policy "Prohibit New Task Creation"); no admin rights are needed
+otherwise. `service logs -f` is not available on Windows: use
+`Get-Content -Wait -Tail 50 <log>`.
 
 ## macOS: Full Disk Access
 

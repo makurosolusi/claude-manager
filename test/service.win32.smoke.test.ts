@@ -1,0 +1,92 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { buildBinary } from "../scripts/build.ts";
+import { isWin } from "./test.platform.ts";
+
+// Windows CI only (GitHub runners set CI): the real Task Scheduler service, driven through the compiled exe in a
+// throwaway HOME and CLAUDE_MANAGER_HOME on a free non-default port, never the runner's profile or port 5757. The task
+// name is machine-wide, so this never runs on a developer's own PC.
+const EXE = resolve(import.meta.dir, "..", "dist", "qa", "claude-manager.exe");
+const TASK = "claude-manager";
+const UP_MS = 60_000;
+const DOWN_MS = 20_000;
+const POLL_MS = 500;
+
+describe.skipIf(!(isWin && process.env.CI))("Windows service smoke (Task Scheduler)", () => {
+  let root = "";
+  let appHome = "";
+  let port = 0;
+  let env: Record<string, string> = {};
+  const run = (...args: string[]) => {
+    const r = Bun.spawnSync([EXE, ...args], { env, cwd: root, stdin: "ignore", timeout: 120_000 });
+    return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
+  };
+  const task = (...args: string[]) => Bun.spawnSync(["schtasks.exe", ...args, "/TN", TASK], { stdin: "ignore", timeout: 30_000 }).exitCode;
+  const answers = () => fetch(`http://127.0.0.1:${port}/api/session`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
+  const dashboardPids = () => {
+    const dir = join(appHome, "run", "dashboards");
+    return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => Number(f.slice(0, -5))) : [];
+  };
+  async function until(what: string, ms: number, ok: () => boolean | Promise<boolean>) {
+    for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(POLL_MS)) if (await ok()) return;
+    throw new Error(`timed out waiting for ${what} (port ${port}, dashboards ${dashboardPids().join(",") || "none"})`);
+  }
+  /** A dashboard pid that is answering and was not in `old`. */
+  const freshPid = async (what: string, old: number[]) => {
+    let pid = 0;
+    await until(what, UP_MS, async () => ((pid = dashboardPids().find((p) => !old.includes(p)) ?? 0), pid > 0 && (await answers())));
+    return pid;
+  };
+
+  beforeAll(async () => {
+    if (!existsSync(EXE)) await buildBinary(EXE);
+    root = realpathSync(mkdtempSync(join(tmpdir(), "cm-svc-smoke-")));
+    appHome = join(root, "app");
+    const free = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+    port = free.port!;
+    free.stop(true);
+    mkdirSync(join(appHome, "bin"), { recursive: true });
+    copyFileSync(EXE, join(appHome, "bin", "claude-manager.exe")); // the live binary `service install` runs
+    writeFileSync(join(appHome, "config.json"), JSON.stringify({ dashboardPort: port }));
+    env = { ...(process.env as Record<string, string>), HOME: root, USERPROFILE: root, CLAUDE_MANAGER_HOME: appHome, CLAUDE_CONFIG_DIR: join(root, ".claude") };
+  }, 180_000);
+
+  afterAll(() => {
+    if (!root) return;
+    Bun.spawnSync([EXE, "service", "uninstall"], { env, cwd: root, stdin: "ignore", timeout: 60_000 });
+    task("/End"); // only when uninstall failed: both are no-ops on a task that is gone
+    task("/Delete", "/F");
+    for (const pid of dashboardPids()) Bun.spawnSync(["taskkill", "/PID", String(pid), "/T", "/F"], { stdin: "ignore" });
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+
+  test("install starts it, restart and a crash bring a new pid, stop frees the port, uninstall removes the task", async () => {
+    const installed = run("service", "install");
+    expect(installed.code, installed.out).toBe(0);
+    const first = await freshPid("the dashboard after install", []);
+    expect(task("/Query")).toBe(0);
+    expect(run("service", "status", "--json").out).toContain('"running":true');
+
+    const restarted = run("service", "restart");
+    expect(restarted.code, restarted.out).toBe(0);
+    const second = await freshPid("the dashboard after restart", [first]);
+    expect(second).not.toBe(first);
+
+    // A crash (not a restart request): the script starts it again after its throttle.
+    Bun.spawnSync(["taskkill", "/PID", String(second), "/F"], { stdin: "ignore" });
+    const third = await freshPid("the dashboard after a crash", [first, second]);
+    expect(third).not.toBe(second);
+
+    const stopped = run("service", "stop");
+    expect(stopped.code, stopped.out).toBe(0);
+    await until("the port to be free (no orphaned dashboard)", DOWN_MS, async () => !(await answers()));
+    expect(run("service", "status", "--json").out).toContain('"running":false');
+
+    const removed = run("service", "uninstall");
+    expect(removed.code, removed.out).toBe(0);
+    expect(task("/Query")).not.toBe(0);
+    expect(existsSync(join(appHome, "claude-manager.task.xml"))).toBe(false);
+  }, 400_000);
+});

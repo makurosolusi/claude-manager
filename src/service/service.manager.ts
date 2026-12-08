@@ -6,9 +6,10 @@ import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import { darwinPlatform, linuxPlatform, type Plan, type Runner, type ServicePlatform, type Step } from "./service.platform.ts";
-import { launchHidden } from "../machine/launch.win.ts";
-import { detachArgv, win32Platform, windowsUserId } from "./service.win32.ts";
-import { isSupervised, serviceLogPath, unitWithClaudeDirs } from "./service.units.ts";
+import { win32Platform, windowsUserId } from "./service.win32.ts";
+import { isSupervised, SERVICE_LOG_MAX_BYTES, serviceLogPath, unitWithClaudeDirs } from "./service.units.ts";
+
+export { SERVICE_LOG_MAX_BYTES };
 
 // Service mode: install, inspect and control the OS-supervised dashboard. Every side effect goes through ServiceDeps.
 
@@ -38,6 +39,8 @@ export interface ServiceDeps {
   lingerEnabled: (user: string) => boolean;
   /** This process is the dashboard the supervisor runs. */
   supervised: boolean;
+  /** Ends this process shortly (so the HTTP answer flushes); only a supervised dashboard calls it. */
+  exitSoon: (code: number) => void;
 }
 
 export type ServiceOp = "install" | "uninstall" | "start" | "stop" | "restart";
@@ -61,40 +64,40 @@ async function spawnRun(argv: string[]) {
   return { code, stdout, stderr };
 }
 
-export function defaultDeps(): ServiceDeps {
+/**
+ * `dashboard`: the caller is the dashboard process (the API module). On Windows the supervised marker is only trusted
+ * there, because every child of the dashboard inherits it, a `claude-manager service stop` run from a chat included.
+ */
+export function defaultDeps(dashboard = false): ServiceDeps {
   return {
     platform: process.platform,
     uid: process.getuid?.() ?? 0,
     user: process.env.USER || userInfo().username,
     run: spawnRun,
     detach: (steps) => {
-      if (process.platform === "win32") {
-        launchHidden(detachArgv(steps, serviceLogPath()), { cwd: appDir(), env: process.env, log: null }).catch((err) => console.error(`service: could not start the detached steps: ${(err as Error).message}`));
-        return;
-      }
       const script = `sleep ${DETACH_DELAY_S}; ${steps.map((s) => `${s.argv.map(quote).join(" ")} >> ${quote(serviceLogPath())} 2>&1`).join("; ")}`;
       Bun.spawn(["/bin/sh", "-c", script], { detached: true, stdio: ["ignore", "ignore", "ignore"] }).unref();
     },
     // A refused or timed-out connection means the port is free; that is the answer, not an error.
     portBusy: (port) => fetch(`http://127.0.0.1:${port}/api/session`, { signal: AbortSignal.timeout(PORT_PROBE_MS) }).then(() => true, () => false),
     lingerEnabled: (user) => existsSync(join("/var/lib/systemd/linger", user)),
-    supervised: isSupervised(),
+    supervised: isSupervised() && (dashboard || process.platform !== "win32"),
+    exitSoon: (code) => void setTimeout(() => process.exit(code), DETACH_DELAY_S * 1000),
   };
 }
 
 const platformOf = (d: ServiceDeps): ServicePlatform | null =>
-  d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" ? linuxPlatform() : d.platform === "win32" ? win32Platform(windowsUserId(d.user)) : null;
+  d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" ? linuxPlatform() : d.platform === "win32" ? win32Platform(windowsUserId(d.user), d.supervised) : null;
 
 /** The supervised dashboard on macOS records whether TCC lets it list ~/Documents; status reads it back. */
-/** daemon.log is rotated on a supervised start once it passes this size. */
-export const SERVICE_LOG_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
  * Keeps one older log: copies daemon.log over `daemon.log.1`, then truncates it. Copy-then-truncate, not rename, because
  * the supervisor already opened daemon.log (append mode) as this process's stdout. Returns true when it rotated; a
  * failure is logged and the dashboard starts anyway. ponytail: lines written between copy and truncate are lost.
  */
-export function rotateServiceLog(path = serviceLogPath(), max = SERVICE_LOG_MAX_BYTES): boolean {
+export function rotateServiceLog(path = serviceLogPath(), max = SERVICE_LOG_MAX_BYTES, platform = process.platform): boolean {
+  if (platform === "win32") return false; // the task's script rotates it before each start: cmd holds this file open here
   try {
     if (!existsSync(path) || statSync(path).size <= max) return false;
     copyFileSync(path, `${path}.1`);
@@ -183,7 +186,7 @@ export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {
 async function runStep(d: ServiceDeps, s: Step) {
   const r = await d.run(s.argv);
   if (r.code !== 0 && !s.mayFail) {
-    throw new CliError(`"${s.argv.join(" ")}" failed (exit ${r.code}): ${(r.stderr || r.stdout).trim() || "no output"}`, 1, "server");
+    throw new CliError(`"${s.argv.join(" ")}" failed (exit ${r.code}): ${(r.stderr || r.stdout).trim() || "no output"}${s.hint ? `\n${s.hint}` : ""}`, 1, "server");
   }
 }
 
@@ -196,11 +199,15 @@ async function runPlan(d: ServiceDeps, plan: Plan): Promise<"now" | "detached"> 
   }
   for (const s of plan.pre) await runStep(d, s);
   if (plan.remove) rmSync(plan.remove, { force: true });
-  if (d.supervised) {
+  if (d.supervised && plan.exit === undefined) {
     d.detach(plan.post);
     return "detached";
   }
   for (const s of plan.post) await runStep(d, s);
+  if (d.supervised && plan.exit !== undefined) {
+    d.exitSoon(plan.exit);
+    return "detached";
+  }
   return "now";
 }
 

@@ -11,6 +11,8 @@ export const SYSTEMD_UNIT = "claude-manager.service";
 export const SUPERVISED_ENV = "CLAUDE_MANAGER_SUPERVISED";
 /** Exit code the supervised dashboard uses to ask for a restart (EX_TEMPFAIL); any non-zero exit restarts it. */
 export const RESTART_EXIT_CODE = 75;
+/** daemon.log is rotated on a start once it passes this size. */
+export const SERVICE_LOG_MAX_BYTES = 5 * 1024 * 1024;
 /** launchd and systemd wait at least this long between restarts. */
 const THROTTLE_S = 10;
 /** systemd gives up after this many starts within START_LIMIT_S (a crash loop), until `service start`. */
