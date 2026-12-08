@@ -3,7 +3,7 @@
 // usage: bun spike/split/g1.bundle.ts <workdir> <pinned-bun-binary> [port]
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { buildApp, installApp, SPLIT_FLAGS } from "./split.lib.ts";
+import { installApp, SPLIT_FLAGS } from "./split.stub.ts";
 
 const [work, bun, port = "5791"] = Bun.argv.slice(2);
 if (!work || !bun) throw new Error("usage: g1.bundle.ts <workdir> <bun> [port]");
@@ -11,14 +11,19 @@ const dirSize = (d: string): number => readdirSync(d, { withFileTypes: true }).r
 
 const build = join(work, "build");
 const t0 = performance.now();
-const r = await buildApp(build);
-console.log(`build: ${(performance.now() - t0).toFixed(0)} ms, ${r.files} js/css outputs, JS+CSS ${(r.bytes / 1e6).toFixed(2)} MB, total with monaco ${(dirSize(build) / 1e6).toFixed(2)} MB`);
+// SPIKE_PREBUILT: a bundle built elsewhere (the Windows PC has no node_modules to build from).
+const built = process.env.SPIKE_PREBUILT ?? build;
+if (!process.env.SPIKE_PREBUILT) {
+  const r = await (await import("./split.lib.ts")).buildApp(build);
+  console.log(`build: ${(performance.now() - t0).toFixed(0)} ms, ${r.files} js/css outputs, JS+CSS ${(r.bytes / 1e6).toFixed(2)} MB`);
+}
+console.log(`bundle size on disk (with monaco): ${(dirSize(built) / 1e6).toFixed(2)} MB`);
 
 const appDir = join(work, "app");
 const exe = join(work, "runtime", process.platform === "win32" ? "bun.exe" : "bun");
 mkdirSync(join(work, "runtime"), { recursive: true });
 cpSync(bun, exe);
-installApp(appDir, "3.18.0", build);
+installApp(appDir, "3.18.0", built);
 
 const home = join(work, "home");
 mkdirSync(home, { recursive: true });
@@ -53,7 +58,7 @@ try {
     const g = await get(p);
     console.log(`GET ${p} -> ${g.status} ${g.text.length} B`);
   }
-  console.log(`monaco dir next to bundle: ${existsSync(join(build, "monaco"))}`);
+  console.log(`monaco dir next to bundle: ${existsSync(join(built, "monaco"))}`);
 } finally {
   dash.kill(9);
 }

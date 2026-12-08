@@ -4,8 +4,13 @@
 import { copyFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { wrapHook } from "../../src/install/hook.command.form.ts";
-import { makeSnapshot } from "../../test/hook.fixture.ts";
-import { buildApp, installApp, pointCurrent, SPLIT_FLAGS } from "./split.lib.ts";
+import { installApp, pointCurrent, SPLIT_FLAGS } from "./split.stub.ts";
+
+// test-only: same shape as test/hook.fixture.ts makeSnapshot (inlined: that file imports bun:test helpers).
+const makeSnapshot = () => ({
+  version: 3, compiledBy: "test", configSha: "test", protect: "ask", matrix: { main: {}, unknown: {}, coder: { edit: "allow", web: "ask", shell: "deny", secrets: "deny" } },
+  testCommands: ["bun test"], delegate: { caps: ["push", "delete", "secrets"], maxTtlMin: 120 },
+});
 
 const [work, bun, compiled, runsArg = "200", mode = "lat"] = Bun.argv.slice(2);
 if (!work || !bun || !compiled) throw new Error("usage: g4.bench.ts <workdir> <bun> <compiled-exe|-> [runs] [lat|flip|first]");
@@ -43,8 +48,10 @@ const build = join(work, "build");
 const appDir = join(work, "app");
 const exe = join(work, "runtime", win ? "bun.exe" : "bun");
 if (mode !== "first") {
-  await buildApp(build);
-  installApp(appDir, "v1", build);
+  // SPIKE_PREBUILT: a bundle built elsewhere (the Windows PC has no node_modules to build from).
+  const src = process.env.SPIKE_PREBUILT ?? build;
+  if (!process.env.SPIKE_PREBUILT) await (await import("./split.lib.ts")).buildApp(build);
+  installApp(appDir, "v1", src);
   copyFileSync(bun, exe);
 }
 const splitCmd = wrapHook(exe, [...SPLIT_FLAGS, join(appDir, "current.js"), "hook", "pre-tool-use"]);
@@ -69,7 +76,7 @@ if (mode === "lat") {
   if (times.compiled) console.log(`G4 split/compiled p50 ratio ${(pct(times.split!, 0.5) / pct(times.compiled, 0.5)).toFixed(2)}, p95 ratio ${(pct(times.split!, 0.95) / pct(times.compiled, 0.95)).toFixed(2)}`);
 } else if (mode === "flip") {
   // v2 is a copy of v1 whose version differs only in its folder name; current.js is switched 20 times while 500 hooks run.
-  cpSync(build, join(appDir, "v2"), { recursive: true });
+  cpSync(process.env.SPIKE_PREBUILT ?? build, join(appDir, "v2"), { recursive: true });
   const FLIPS = 20;
   let failures = 0;
   const times: number[] = [];
@@ -91,7 +98,7 @@ if (mode === "lat") {
   console.log(`G5 ${RUNS} hook runs, ${flips} flips (rename over current.js): failures=${failures} ${stats(times)}`);
   for (const n of failureNotes) console.log(`G5 failure ${n}`);
   // Hard case: a flip racing with a running hook (flip from a second process while hooks spawn back to back).
-  const flipper = Bun.spawn([process.execPath, "-e", `const {pointCurrent}=require(${JSON.stringify(join(import.meta.dir, "split.lib.ts"))});let i=0;const end=Date.now()+${Math.round(RUNS * 1.2 * 30)};while(Date.now()<end){pointCurrent(${JSON.stringify(appDir)},i++%2?"v1":"v2")}`], { stdout: "ignore", stderr: "pipe" });
+  const flipper = Bun.spawn([process.execPath, "-e", `const {pointCurrent}=require(${JSON.stringify(join(import.meta.dir, "split.stub.ts"))});let i=0;const end=Date.now()+${Math.round(RUNS * 1.2 * 30)};while(Date.now()<end){pointCurrent(${JSON.stringify(appDir)},i++%2?"v1":"v2")}`], { stdout: "ignore", stderr: "pipe" });
   let racy = 0;
   const racyNotes: string[] = [];
   const RACY_RUNS = Math.min(RUNS, 200);
