@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { exportAgentFile, installAgentFile, previewAgentFile } from "../src/web/lib/agentfile.client.ts";
+import { exportAgentFile, exportNotice, installAgentFile, previewAgentFile } from "../src/web/lib/agentfile.client.ts";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
 import { hiredLabel } from "../src/web/lib/agents.owner.ts";
 
@@ -56,7 +56,7 @@ describe("export", () => {
   test("downloads an octet-stream Blob named <name>.agent with the page token, and returns the note", async () => {
     const saved = browser();
     const calls = mock(() => new Response("FILE", { headers: { "x-agent-note": encodeURIComponent("Your edits to shot are left out: v1.") } }));
-    expect(await exportAgentFile("shot")).toEqual({ note: "Your edits to shot are left out: v1." });
+    expect(await exportAgentFile("shot")).toEqual({ where: { downloaded: true }, note: "Your edits to shot are left out: v1." });
     expect(calls[1]!.url).toBe("/api/agents/shot/export");
     expect(hdr(calls[1]!, "X-CM-Token")).toBe("tok");
     expect(saved[0]!.blob!.type).toBe("application/octet-stream");
@@ -66,9 +66,51 @@ describe("export", () => {
   test("without a note it resolves with none; a refusal throws the server's message", async () => {
     browser();
     mock(() => new Response("F"));
-    expect(await exportAgentFile("a")).toEqual({});
+    expect(await exportAgentFile("a")).toEqual({ where: { downloaded: true } });
     mock(() => json({ error: "cannot export \"a\": it holds something that must not leave this machine", code: "export-scrub" }, 400));
     expect(await exportAgentFile("a").catch((e: unknown) => e)).toMatchObject({ status: 400, code: "export-scrub", serverMessage: expect.stringContaining("must not leave this machine") });
+  });
+});
+
+describe("export inside the app", () => {
+  const install = (postMessage: (m: unknown) => Promise<unknown>) => { (globalThis as { webkit?: unknown }).webkit = { messageHandlers: { cmWorkspace: { postMessage } } }; };
+  afterEach(() => { delete (globalThis as { webkit?: unknown }).webkit; });
+
+  test("sends the text to saveAgentFile, downloads nothing, and returns the saved path", async () => {
+    const sent: unknown[] = [];
+    install(async (m) => (sent.push(m), { path: "/Users/me/Downloads/shot.agent", shown: "~/Downloads/shot.agent" }));
+    mock(() => new Response("{\"a\":1}"));
+    g.document = { createElement: () => { throw new Error("must not download"); } };
+    expect(await exportAgentFile("shot")).toEqual({ where: { path: "/Users/me/Downloads/shot.agent", shown: "~/Downloads/shot.agent" } });
+    expect(sent).toEqual([{ type: "saveAgentFile", name: "shot", text: "{\"a\":1}" }]);
+  });
+  test("a cancelled panel is reported as cancelled; an app error is thrown with context", async () => {
+    mock(() => new Response("F"));
+    install(async () => ({ cancelled: true }));
+    expect(await exportAgentFile("shot")).toEqual({ where: { cancelled: true } });
+    install(async () => { throw new Error("could not write shot.agent: denied"); });
+    expect(await exportAgentFile("shot").catch((e: Error) => e.message)).toBe("could not save shot.agent: could not write shot.agent: denied");
+  });
+});
+
+describe("exportNotice", () => {
+  test("app: names the shortened path and offers Show in Finder, revealing only the saved path", async () => {
+    const sent: unknown[] = [];
+    (globalThis as { webkit?: unknown }).webkit = { messageHandlers: { cmWorkspace: { postMessage: async (m: unknown) => void sent.push(m) } } };
+    const n = exportNotice("shot", { where: { path: "/Users/me/Downloads/shot.agent", shown: "~/Downloads/shot.agent" } })!;
+    expect(n.text).toBe("Saved shot.agent to ~/Downloads/shot.agent.");
+    expect(n.tone).toBe("success");
+    expect(n.action!.label).toBe("Show in Finder");
+    n.action!.run();
+    expect(sent).toEqual([{ type: "revealInFinder", path: "/Users/me/Downloads/shot.agent" }]);
+    delete (globalThis as { webkit?: unknown }).webkit;
+  });
+  test("cancelled: no notice; browser: says Downloads folder; the server note is appended", () => {
+    expect(exportNotice("shot", { where: { cancelled: true } })).toBeNull();
+    const b = exportNotice("shot", { where: { downloaded: true }, note: "Edits left out." })!;
+    expect(b.text).toBe("Downloaded shot.agent to your browser's Downloads folder. Edits left out.");
+    expect(b.tone).toBe("info");
+    expect(b.action).toBeUndefined();
   });
 });
 

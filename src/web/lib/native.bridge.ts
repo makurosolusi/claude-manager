@@ -54,3 +54,21 @@ export async function takeAgentFiles(): Promise<NativeAgentFile[]> {
     return [];
   }
 }
+
+/** Outcome of saving an agent file through the app's Save panel. */
+export type SaveAgentReply = { path: string; shown: string } | { cancelled: true };
+
+/** Saves `text` as `<name>.agent` through the app's Save panel; throws with the app's reason on failure. */
+export async function saveAgentFile(name: string, text: string): Promise<SaveAgentReply> {
+  const bridge = handler();
+  if (!bridge) throw new Error("saving a file is only available in the claude-manager app");
+  const r = (await bridge.postMessage({ type: "saveAgentFile", name, text })) as { path?: unknown; shown?: unknown; cancelled?: unknown } | null;
+  if (r?.cancelled === true) return { cancelled: true };
+  if (typeof r?.path === "string") return { path: r.path, shown: typeof r.shown === "string" ? r.shown : r.path };
+  throw new Error("the app sent an unexpected reply");
+}
+
+/** Shows a file this session saved in Finder; the app refuses any other path. */
+export async function revealInFinder(path: string): Promise<void> {
+  await handler()?.postMessage({ type: "revealInFinder", path });
+}

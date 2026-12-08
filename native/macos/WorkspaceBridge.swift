@@ -2,6 +2,7 @@
 // The page asks with {type:"openFolder"} and learns only the outcome; the chosen path goes to the bundled CLI
 // (`projects add`), never to or from the page.
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
 
 /// What the page (and the menu item) learns about an Open Folder attempt.
@@ -28,6 +29,10 @@ final class WorkspaceBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let window: () -> NSWindow?
     private let dashboardPort: () -> Int?
     private var panelOpen = false
+    /// Paths this session's Save panel wrote; the only ones `revealInFinder` accepts.
+    private var savedPaths = Set<String>()
+    /// The `.agent` file type declared in Info.plist (AGENT_UTI in scripts/build.native.ts).
+    private static let agentType = UTType("dev.makurosolusi.claude-manager.agent")
 
     init(window: @escaping () -> NSWindow?, dashboardPort: @escaping () -> Int?) {
         self.window = window
@@ -40,7 +45,38 @@ final class WorkspaceBridge: NSObject, WKScriptMessageHandlerWithReply {
         switch type {
         case "openFolder": openFolder { replyHandler($0.payload, nil) } // extra fields are ignored
         case "takeAgentFiles": replyHandler(["files": AgentFileQueue.take()], nil) // [{name, text}] opened from Finder; the queue is then empty
+        case "saveAgentFile":
+            guard let name = body["name"] as? String, let text = body["text"] as? String else { return replyHandler(nil, "saveAgentFile needs a name and text") }
+            saveAgentFile(name: name, text: text, reply: replyHandler)
+        case "revealInFinder":
+            guard let path = body["path"] as? String, savedPaths.contains(path) else { return replyHandler(nil, "refused: not a file saved in this session") }
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            replyHandler(["ok": true], nil)
         default: replyHandler(nil, "unsupported message")
+        }
+    }
+
+    /// Save panel (Downloads, `<name>.agent`), then an atomic write. Replies `{path, shown}`, `{cancelled:true}` or an error string.
+    private func saveAgentFile(name: String, text: String, reply: @escaping (Any?, String?) -> Void) {
+        guard !panelOpen else { return reply(nil, "a panel is already open") }
+        guard let window = window() else { return reply(nil, "the window is not available") }
+        panelOpen = true
+        let panel = NSSavePanel()
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        if let type = Self.agentType { panel.allowedContentTypes = [type] }
+        panel.nameFieldStringValue = name.hasSuffix(".agent") ? name : "\(name).agent"
+        panel.canCreateDirectories = true
+        NSApp.activate(ignoringOtherApps: true)
+        panel.beginSheetModal(for: window) { response in
+            self.panelOpen = false
+            guard response == .OK, let url = panel.url else { return reply(["cancelled": true], nil) }
+            do {
+                try text.write(to: url, atomically: true, encoding: .utf8)
+                self.savedPaths.insert(url.path)
+                reply(["path": url.path, "shown": (url.path as NSString).abbreviatingWithTildeInPath], nil)
+            } catch {
+                reply(nil, "could not write \(url.lastPathComponent): \(error.localizedDescription)")
+            }
         }
     }
 
