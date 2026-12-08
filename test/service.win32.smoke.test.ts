@@ -84,7 +84,7 @@ describe.skipIf(!(isWin && process.env.CI))("Windows service smoke (Task Schedul
       console.error(`service smoke failed, diagnostics:\n${diagnostics()}`);
       throw e;
     }
-  }, 400_000);
+  }, 840_000);
 
   async function lifecycle() {
     const installed = run("service", "install");
@@ -100,7 +100,7 @@ describe.skipIf(!(isWin && process.env.CI))("Windows service smoke (Task Schedul
 
     // SPIKE: jangan merge - stress the restart to reproduce the flake
     let prev = [first, second];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 30; i++) {
       const t0 = Date.now();
       const r = run("service", "restart");
       const t1 = Date.now();
