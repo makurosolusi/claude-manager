@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { exportAgentFile, exportNotice, installAgentFile, previewAgentFile } from "../src/web/lib/agentfile.client.ts";
+import { exportAgentFile, exportNotice, runExport, installAgentFile, previewAgentFile } from "../src/web/lib/agentfile.client.ts";
+import type { Notice } from "../src/web/lib/agent.write.ts";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
 import { hiredLabel } from "../src/web/lib/agents.owner.ts";
 
@@ -97,7 +98,7 @@ describe("exportNotice", () => {
   test("app: names the shortened path and offers Show in Finder, revealing only the saved path", async () => {
     const sent: unknown[] = [];
     (globalThis as { webkit?: unknown }).webkit = { messageHandlers: { cmWorkspace: { postMessage: async (m: unknown) => void sent.push(m) } } };
-    const n = exportNotice("shot", { where: { path: "/Users/me/Downloads/shot.agent", shown: "~/Downloads/shot.agent" } })!;
+    const n = exportNotice("shot", { where: { path: "/Users/me/Downloads/shot.agent", shown: "~/Downloads/shot.agent" } }, () => {})!;
     expect(n.text).toBe("Saved shot.agent to ~/Downloads/shot.agent.");
     expect(n.tone).toBe("success");
     expect(n.action!.label).toBe("Show in Finder");
@@ -106,11 +107,42 @@ describe("exportNotice", () => {
     delete (globalThis as { webkit?: unknown }).webkit;
   });
   test("cancelled: no notice; browser: says Downloads folder; the server note is appended", () => {
-    expect(exportNotice("shot", { where: { cancelled: true } })).toBeNull();
-    const b = exportNotice("shot", { where: { downloaded: true }, note: "Edits left out." })!;
+    expect(exportNotice("shot", { where: { cancelled: true } }, () => {})).toBeNull();
+    const b = exportNotice("shot", { where: { downloaded: true }, note: "Edits left out." }, () => {})!;
     expect(b.text).toBe("Downloaded shot.agent to your browser's Downloads folder. Edits left out.");
     expect(b.tone).toBe("info");
     expect(b.action).toBeUndefined();
+  });
+});
+
+describe("runExport (what the agent menu runs)", () => {
+  const installBridge = (postMessage: (m: unknown) => Promise<unknown>) => { (globalThis as { webkit?: unknown }).webkit = { messageHandlers: { cmWorkspace: { postMessage } } }; };
+  afterEach(() => { delete (globalThis as { webkit?: unknown }).webkit; });
+  const run = async () => { const seen: Notice[] = []; await runExport("shot", (n) => seen.push(n)); return seen; };
+
+  test("cancel: no notice", async () => {
+    mock(() => new Response("F"));
+    installBridge(async () => ({ cancelled: true }));
+    expect(await run()).toEqual([]);
+  });
+  test("an error: one danger notice with the reason; an older app gets the update hint", async () => {
+    mock(() => new Response("F"));
+    installBridge(async () => { throw new Error("disk full"); });
+    expect(await run()).toEqual([{ tone: "danger", text: "could not save shot.agent: disk full" }]);
+    installBridge(async () => { throw new Error("unsupported message"); });
+    expect((await run())[0]).toEqual({ tone: "danger", text: "This version of the app can't save files. Update claude-manager (app menu > Check for Updates…) or export from a browser." });
+  });
+  test("success: the saved path with Show in Finder; a failed reveal is a danger notice", async () => {
+    mock(() => new Response("F"));
+    let fail = false;
+    installBridge(async (m) => { if ((m as { type: string }).type === "revealInFinder") { if (fail) throw new Error("refused"); return {}; } return { path: "/h/Downloads/shot.agent", shown: "~/Downloads/shot.agent" }; });
+    const seen = await run();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ tone: "success", text: "Saved shot.agent to ~/Downloads/shot.agent.", action: { label: "Show in Finder" } });
+    fail = true;
+    seen[0]!.action!.run();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen[1]).toEqual({ tone: "danger", text: "Could not show shot.agent in Finder: refused" });
   });
 });
 

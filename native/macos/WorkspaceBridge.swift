@@ -1,6 +1,7 @@
 // The Workspace's bridge to the app: the folder panel behind "Open Folder" and the file panel of <input type=file>.
 // The page asks with {type:"openFolder"} and learns only the outcome; the chosen path goes to the bundled CLI
-// (`projects add`), never to or from the page.
+// (`projects add`), never to or from the page. The one path the page may send back is one saveAgentFile returned this
+// session (revealInFinder); where a file is saved is chosen by the user in the Save panel.
 import AppKit
 import UniformTypeIdentifiers
 import WebKit
@@ -58,7 +59,7 @@ final class WorkspaceBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     /// Save panel (Downloads, `<name>.agent`), then an atomic write. Replies `{path, shown}`, `{cancelled:true}` or an error string.
     private func saveAgentFile(name: String, text: String, reply: @escaping (Any?, String?) -> Void) {
-        guard !panelOpen else { return reply(nil, "a panel is already open") }
+        guard !panelOpen else { return reply(["cancelled": true], nil) } // a sheet is already showing: no error toast on top of it
         guard let window = window() else { return reply(nil, "the window is not available") }
         panelOpen = true
         let panel = NSSavePanel()

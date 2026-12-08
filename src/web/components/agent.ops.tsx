@@ -3,7 +3,7 @@ import type { AgentDetail, AgentRow, AgentWriteResult } from "../../server/agent
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { AgentDivisionDialog, type RosterChange } from "@/components/agent.division.dialog.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { exportAgentFile, exportNotice } from "@/lib/agentfile.client.ts";
+import { runExport } from "@/lib/agentfile.client.ts";
 import { fromDetail, toInput } from "@/lib/agent.form.ts";
 import { holdNotice, toFailure, type Notice } from "@/lib/agent.write.ts";
 import { copyName, needsTypedConfirm, removeKind, type MarketByName } from "@/lib/agents.facets.ts";
@@ -106,15 +106,6 @@ export function useAgentOps({ etag, taken, market, onNotice, onReload, onRemoved
     onReload();
   }
 
-  async function exportAgent(row: Row) {
-    try {
-      const notice = exportNotice(row.name, await exportAgentFile(row.name));
-      if (notice) onNotice(notice);
-    } catch (err) {
-      onNotice({ tone: "danger", text: toFailure(err).text });
-    }
-  }
-
   async function remove(rows: readonly Row[], quiet = false) {
     const doable = rows.filter((r) => removeKind(r));
     setBusy(true);
@@ -193,7 +184,7 @@ export function useAgentOps({ etag, taken, market, onNotice, onReload, onRemoved
     askRemove: (rows) => setRemoving(rows),
     askDisable: (rows) => setDisabling(rows),
     askDivisions: (names) => setDivisionsFor(names),
-    exportAgent: (row) => void exportAgent(row),
+    exportAgent: (row) => void runExport(row.name, onNotice),
     applyRoster: (changes, divisions) => void saveDivisions(changes, divisions),
   };
   return { ops, dialogs };

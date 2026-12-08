@@ -1,5 +1,5 @@
 import type { AgentFilePlan } from "../../agentfile/agentfile.install.ts";
-import type { Notice } from "./agent.write.ts";
+import { toFailure, type Notice } from "./agent.write.ts";
 import { hasNativeBridge, revealInFinder, saveAgentFile } from "./native.bridge.ts";
 import { ApiWriteError, getSession, loadSession, sendJson } from "./api.write.ts";
 
@@ -35,6 +35,10 @@ export function saveBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+/** What an app older than the dashboard answers to a message it does not know. */
+const OLD_APP = "unsupported message";
+const OLD_APP_TEXT = "This version of the app can't save files. Update claude-manager (app menu > Check for Updates…) or export from a browser.";
+
 /** Where an export went: the app's Save panel (`path`, `shown` with ~), a cancelled panel, or the browser's Downloads folder. */
 export type ExportWhere = { path: string; shown: string } | { cancelled: true } | { downloaded: true };
 
@@ -51,7 +55,8 @@ export async function exportAgentFile(name: string): Promise<{ where: ExportWher
   let where: ExportWhere;
   if (hasNativeBridge()) {
     where = await saveAgentFile(name, new TextDecoder().decode(buf)).catch((err: unknown) => {
-      throw new Error(`could not save ${name}.agent: ${(err as Error).message}`, { cause: err });
+      const reason = (err as Error)?.message ?? String(err);
+      throw new Error(reason.includes(OLD_APP) ? OLD_APP_TEXT : `could not save ${name}.agent: ${reason}`, { cause: err });
     });
   } else {
     saveBlob(new Blob([buf], { type: "application/octet-stream" }), `${name}.agent`);
@@ -62,7 +67,7 @@ export async function exportAgentFile(name: string): Promise<{ where: ExportWher
 }
 
 /** The notice for an export: where the file went (with Show in Finder in the app), none when the Save panel was cancelled. */
-export function exportNotice(name: string, r: { where: ExportWhere; note?: string }): Notice | null {
+export function exportNotice(name: string, r: { where: ExportWhere; note?: string }, onNotice: (n: Notice) => void): Notice | null {
   const { where, note } = r;
   if ("cancelled" in where) return null;
   const text = "path" in where
@@ -71,6 +76,16 @@ export function exportNotice(name: string, r: { where: ExportWhere; note?: strin
   return {
     tone: note ? "info" : "success",
     text: note ? `${text} ${note}` : text,
-    ...("path" in where && { action: { label: "Show in Finder", run: () => void revealInFinder(where.path).catch((err: unknown) => console.warn("Show in Finder failed", err)) } }),
+    ...("path" in where && { action: { label: "Show in Finder", run: () => void revealInFinder(where.path).catch((err: unknown) => onNotice({ tone: "danger", text: `Could not show ${name}.agent in Finder: ${(err as Error)?.message ?? String(err)}` })) } }),
   };
+}
+
+/** Runs an export and reports it: no notice when cancelled, a danger notice on failure. */
+export async function runExport(name: string, onNotice: (n: Notice) => void): Promise<void> {
+  try {
+    const notice = exportNotice(name, await exportAgentFile(name), onNotice);
+    if (notice) onNotice(notice);
+  } catch (err) {
+    onNotice({ tone: "danger", text: toFailure(err).text });
+  }
 }
