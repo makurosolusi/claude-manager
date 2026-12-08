@@ -1,6 +1,6 @@
 import { plistPath, renderPlist, renderUnit, SERVICE_LABEL, SYSTEMD_UNIT, systemdUnitPath } from "./service.units.ts";
 
-// The two supervisors behind one shape. A platform only describes work (files plus argv steps); service.manager.ts runs
+// The supervisors (launchd and systemd here, Task Scheduler in service.win32.ts) behind one shape. A platform only describes work (files plus argv steps); service.manager.ts runs
 // it through an injectable runner, so tests never call the real launchctl or systemctl.
 
 export interface Step { argv: string[]; /** A failure here is expected (e.g. bootout of a job that isn't loaded). */ mayFail?: boolean }
@@ -8,12 +8,12 @@ export interface Step { argv: string[]; /** A failure here is expected (e.g. boo
  * One service operation. `pre` runs in this process; `post` may stop this very process (the dashboard running under
  * the supervisor), so the caller can hand it to a detached shell after answering.
  */
-export interface Plan { write?: { path: string; content: string }; remove?: string; pre: Step[]; post: Step[] }
+export interface Plan { write?: { path: string; content: string; encoding?: BufferEncoding }; remove?: string; pre: Step[]; post: Step[] }
 export interface RunResult { code: number; stdout: string; stderr: string }
 export type Runner = (argv: string[]) => Promise<RunResult>;
 
 export interface ServicePlatform {
-  name: "darwin" | "linux";
+  name: "darwin" | "linux" | "win32";
   unitPath(): string;
   install(): Plan;
   uninstall(): Plan;

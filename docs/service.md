@@ -1,14 +1,13 @@
 # Service mode
 
 Service mode keeps the dashboard running without a terminal. The OS supervisor
-(launchd on macOS, `systemd --user` on Linux) starts it when you log in and
+(launchd on macOS, `systemd --user` on Linux, Task Scheduler on Windows) starts it when you log in and
 restarts it after a crash. The host that runs manager sessions is still a
 separate process, started on demand as before. A dashboard restart leaves it
 running.
 
 The supervisor runs the live binary, `~/.claude-manager/bin/claude-manager
 dashboard`, so run `claude-manager install` from the compiled binary first.
-There is no system service on Windows yet: `service` exits with an error there. Run `claude-manager open --start` instead. It starts the dashboard in a hidden window if it is not running, then opens the page (the host starts on demand, as before). Start at login comes with the native Windows app, coming in a later release.
 
 ## Install
 
@@ -21,8 +20,10 @@ in its terminal). Install writes:
   (`RunAtLoad`, restart on a non-zero exit, at most every 10 s)
 - Linux: `~/.config/systemd/user/claude-manager.service`
   (`Restart=on-failure`, `KillMode=process`, `WantedBy=default.target`)
+- Windows: a Task Scheduler task named `claude-manager`, defined by `~/.claude-manager/claude-manager.task.xml` and registered with `schtasks /Create /XML`
+  (see [Windows](#windows))
 
-Only `PATH`, `HOME`, `USER`, `LANG`, `TMPDIR` and `CLAUDE_MANAGER_*` are copied
+Only `PATH` (not on Windows, where the task inherits yours), `HOME`, `USER`, `LANG`, `TMPDIR` and `CLAUDE_MANAGER_*` are copied
 into the unit, never the rest of your environment. `claude-manager install` and
 `claude-manager update` restart an installed service so it runs the new binary.
 The dashboard's **Run in the background** card does the same from the browser.
@@ -32,8 +33,8 @@ The dashboard's **Run in the background** card does the same from the browser.
     claude-manager service status [--json]
     claude-manager service start | stop | restart
 
-`status` shows whether the service is installed and running, its pid, the unit
-file and the log path. On macOS, `stop` lasts until the next login or `start`.
+`status` shows whether the service is installed and running, its pid (not on
+Windows), the unit file and the log path. On macOS, `stop` lasts until the next login or `start`.
 Restarting from the dashboard exits the process with code 75 and the supervisor
 starts it again.
 
@@ -49,6 +50,28 @@ stdout and stderr go to `~/.claude-manager/logs/daemon.log`.
 
 This stops the service and removes its unit file. `claude-manager uninstall`
 does this too once no install is left.
+
+## Windows
+
+No administrator rights are needed: the task belongs to your account, runs only
+while you are logged in, and starts at every login (`LogonTrigger`,
+`InteractiveToken`, least privilege). It has no time limit, ignores a second
+start while it runs, keeps running on battery, and the scheduler restarts it
+after a failed exit (every minute, up to 3 times).
+
+The task runs the dashboard in the foreground, so `service stop` ends it
+(`schtasks /End`) and `service status` reads its state from Task Scheduler. The
+scheduler reports no pid, so `status` shows "running" without one.
+`claude-manager update` and `install` restart the task (`/End`, then `/Run`) so
+it runs the new binary; the running `.exe` is moved aside first, as for any
+update. Task Scheduler can also be used directly: `schtasks /Query /TN claude-manager`.
+
+No console window stays open. Task Scheduler runs a hidden PowerShell
+(`-WindowStyle Hidden`) that starts the dashboard with no window (.NET
+`CreateNoWindow`), the same method `open --start` uses. A PowerShell window can
+flash for a moment at login. This needs Windows PowerShell 5.1 (Windows 10 and
+later; Windows 8 and Server 2012 also ship it). `service logs -f` is not
+available on Windows: use `Get-Content -Wait -Tail 50 <log>`.
 
 ## macOS: Full Disk Access
 

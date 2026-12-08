@@ -6,6 +6,8 @@ import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import { darwinPlatform, linuxPlatform, type Plan, type Runner, type ServicePlatform, type Step } from "./service.platform.ts";
+import { launchHidden } from "../machine/launch.win.ts";
+import { detachArgv, win32Platform, windowsUserId } from "./service.win32.ts";
 import { isSupervised, serviceLogPath, unitWithClaudeDirs } from "./service.units.ts";
 
 // Service mode: install, inspect and control the OS-supervised dashboard. Every side effect goes through ServiceDeps.
@@ -47,9 +49,7 @@ const tccPath = () => join(appDir(), "run", "service.tcc.json");
 const quote = (a: string) => `'${a.replace(/'/g, "'\\''")}'`;
 
 export const unsupportedMessage = (platform: string) =>
-  platform === "win32"
-    ? `Service mode is not used on Windows. Turn on "Start at login" in the claude-manager app, or start the dashboard with: claude-manager open --start`
-    : `Service mode is not supported on ${platform} yet. Run "claude-manager dashboard" in a terminal instead.`;
+  `Service mode is not supported on ${platform} yet. Run "claude-manager dashboard" in a terminal instead.`;
 export const tccMessage = () =>
   `macOS blocked access to ~/Documents: grant Full Disk Access to ${liveBinPath()} (System Settings > Privacy & Security), or move repos.`;
 export const lingerMessage = (user: string) =>
@@ -68,6 +68,10 @@ export function defaultDeps(): ServiceDeps {
     user: process.env.USER || userInfo().username,
     run: spawnRun,
     detach: (steps) => {
+      if (process.platform === "win32") {
+        launchHidden(detachArgv(steps, serviceLogPath()), { cwd: appDir(), env: process.env, log: null }).catch((err) => console.error(`service: could not start the detached steps: ${(err as Error).message}`));
+        return;
+      }
       const script = `sleep ${DETACH_DELAY_S}; ${steps.map((s) => `${s.argv.map(quote).join(" ")} >> ${quote(serviceLogPath())} 2>&1`).join("; ")}`;
       Bun.spawn(["/bin/sh", "-c", script], { detached: true, stdio: ["ignore", "ignore", "ignore"] }).unref();
     },
@@ -79,7 +83,7 @@ export function defaultDeps(): ServiceDeps {
 }
 
 const platformOf = (d: ServiceDeps): ServicePlatform | null =>
-  d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" ? linuxPlatform() : null;
+  d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" ? linuxPlatform() : d.platform === "win32" ? win32Platform(windowsUserId(d.user)) : null;
 
 /** The supervised dashboard on macOS records whether TCC lets it list ~/Documents; status reads it back. */
 /** daemon.log is rotated on a supervised start once it passes this size. */
@@ -188,7 +192,7 @@ async function runPlan(d: ServiceDeps, plan: Plan): Promise<"now" | "detached"> 
   if (plan.write) {
     mkdirSync(dirname(plan.write.path), { recursive: true });
     mkdirSync(dirname(serviceLogPath()), { recursive: true, mode: 0o700 });
-    writeFileSync(plan.write.path, plan.write.content, { mode: 0o600 });
+    writeFileSync(plan.write.path, plan.write.content, { mode: 0o600, encoding: plan.write.encoding });
   }
   for (const s of plan.pre) await runStep(d, s);
   if (plan.remove) rmSync(plan.remove, { force: true });
@@ -238,7 +242,8 @@ export async function restartServiceIfInstalled(d = defaultDeps()): Promise<bool
  */
 export async function refreshStaleService(d = defaultDeps()): Promise<boolean> {
   const p = platformOf(d);
-  if (!p || !existsSync(p.unitPath())) return false;
+  // The Windows task carries no PATH of its own (it inherits the user's), so it is never stale.
+  if (!p || p.name === "win32" || !existsSync(p.unitPath())) return false;
   const content = unitWithClaudeDirs(readFileSync(p.unitPath(), "utf8"));
   if (content === null) return false;
   await runPlan(d, { ...p.install(), write: { path: p.unitPath(), content } }); // the install plan's reload, with the patched file

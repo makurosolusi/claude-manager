@@ -8,7 +8,7 @@ import type { Command } from "./command.types.ts";
 const USAGE = `Usage: claude-manager service <subcommand>
 
 Runs the dashboard under the OS supervisor (launchd on macOS, systemd --user on
-Linux): it starts at login and restarts after a crash. The host stays separate.
+Linux, a Task Scheduler task on Windows): it starts at login and restarts after a crash. The host stays separate.
 
   service install      Install and start the service (stop a dashboard started by hand first)
   service status       Installed, running, pid, unit file and log path [--json]
@@ -35,6 +35,11 @@ async function logs(args: string[], path: string): Promise<number> {
   const { values } = parseArgs({ args, options: { n: { type: "string", short: "n", default: DEFAULT_LOG_LINES }, f: { type: "boolean", short: "f", default: false } } });
   if (!/^\d+$/.test(values.n!)) throw new CliError(`invalid -n "${values.n}": use a number of lines`);
   if (!(await Bun.file(path).exists())) return console.log(`no log yet at ${path}`), 0;
+  if (process.platform === "win32") {
+    if (values.f) throw new CliError(`service logs -f is not supported on Windows; in PowerShell run: Get-Content -Wait -Tail 50 "${path}"`);
+    console.log((await Bun.file(path).text()).split(/\r?\n/).slice(-Number(values.n!) - 1).join("\n"));
+    return 0;
+  }
   const tail = Bun.spawn(["tail", "-n", values.n!, ...(values.f ? ["-f"] : []), path], { stdio: ["ignore", "inherit", "inherit"] });
   return await tail.exited;
 }
@@ -61,7 +66,7 @@ export async function runService(args: string[], deps: ServiceDeps = defaultDeps
 
 export const serviceCommand: Command = {
   name: "service",
-  summary: "Keep the dashboard running in the background (launchd / systemd)",
+  summary: "Keep the dashboard running in the background (launchd / systemd / Task Scheduler)",
   usage: USAGE,
   run: (args) => runService(args),
 };

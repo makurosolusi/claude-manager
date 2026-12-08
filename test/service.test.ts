@@ -14,8 +14,8 @@ const PORT = 5757;
 const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
 const SECRET_ENV = { PATH: "/usr/bin", HOME: "/h", USER: "u", LANG: "en_US.UTF-8", TMPDIR: "/t", CLAUDE_MANAGER_HOME: "/h/.cm", ANTHROPIC_API_KEY: "sk-test-only", GITHUB_TOKEN: "ghp_test_only", AWS_SECRET_ACCESS_KEY: "x" }; // test-only
 
-// launchd/systemd units with POSIX PATHs; Windows has no service mode (service.manager.ts unsupportedMessage).
-const unix = posixOnly("launchd and systemd units; Windows has no service mode");
+// launchd/systemd units with POSIX PATHs; the Windows task is in service.win32.test.ts.
+const unix = posixOnly("launchd and systemd units; the Windows task is in service.win32.test.ts");
 
 unix.describe("unit rendering", () => {
   test("env is whitelisted and marks the process supervised", () => {
@@ -291,11 +291,11 @@ unix.describe("Claude Code's folders on the service PATH", () => {
 });
 
 describe("command", () => {
-  test("Windows points to start-at-login or open --start and exits non-zero", async () => {
+  test("an unsupported platform points to the dashboard command and exits non-zero", async () => {
     const err = spyOn(console, "error").mockImplementation(() => {});
-    const { deps, fake } = fakeDeps({ platform: "win32" });
+    const { deps, fake } = fakeDeps({ platform: "freebsd" });
     expect(await runService(["install"], deps)).toBe(1);
-    expect(err.mock.calls[0]![0]).toContain("claude-manager open --start");
+    expect(err.mock.calls[0]![0]).toContain("claude-manager dashboard");
     expect(fake.calls).toEqual([]);
     err.mockRestore();
   });

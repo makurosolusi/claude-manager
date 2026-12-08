@@ -37,14 +37,14 @@ describe("/api/service", () => {
     expect(Object.keys(await res.json()).sort()).toEqual(KEYS);
   });
 
-  test("Windows reports supported:false with a message; install is a 400", async () => {
-    const { m } = mod(fakeDeps({ platform: "win32" }).deps);
+  test("an unsupported platform reports supported:false with a message; install is a 400", async () => {
+    const { m } = mod(fakeDeps({ platform: "freebsd" }).deps);
     const body = await (await m.read(db, new URL(`${BASE}/api/service`)))!.json();
     expect(body).toMatchObject({ supported: false, installed: false, running: false });
-    expect(body.message).toContain("Start at login");
+    expect(body.message).toContain("not supported on freebsd");
     const res = await post(m, "install");
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toContain("not used on Windows");
+    expect((await res.json()).error).toContain("not supported on freebsd");
   });
 
   test("read-only mode refuses every write with 403", async () => {
