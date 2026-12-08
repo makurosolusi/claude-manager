@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The manager watches for files and artifacts the project no longer uses (stale plans, old outputs, unused code) and suggests removing them to the owner, with their size and why. It deletes only what the owner approves.
 
 ### Fixed
+- **macOS app:** Export agent file now opens a Save dialog (Downloads by default) and the notice says where the file went, with Show in Finder. Before, the app showed "Saved" but wrote nothing. In a browser the notice says the file is in the browser's Downloads folder.
 - **macOS app:** dialogs (install, confirm, search, menu) are no longer see-through. Their panel was painted with the 50% black meant for the backdrop behind them, so the page showed through.
 - Tall confirm dialogs, such as installing an agent file with many files and teams, stay inside the window: only their middle part scrolls, and the title and buttons stay in view.
 

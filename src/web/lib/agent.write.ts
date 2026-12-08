@@ -4,7 +4,7 @@ import { fieldForError, type FormErrors } from "./agent.form.ts";
 
 export const READ_ONLY_REASON = "Started with --read-only. Restart without it to make changes.";
 
-export interface Notice { tone: "success" | "danger" | "info"; text: string; /** Append the "running sessions pick this up" note. */ live?: boolean; /** Takes the write back; shown as "Undo". */ undo?: () => void }
+export interface Notice { tone: "success" | "danger" | "info"; text: string; /** Append the "running sessions pick this up" note. */ live?: boolean; /** Takes the write back; shown as "Undo". */ undo?: () => void; /** A second button (e.g. "Show in Finder"). */ action?: { label: string; run: () => void } }
 
 // Notice handed across a hash navigation: addressed to one route path and consumed once, by that route.
 let held: { notice: Notice; to: string } | null = null;

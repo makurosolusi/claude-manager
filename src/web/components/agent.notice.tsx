@@ -11,6 +11,7 @@ export function AgentNotice({ notice, onClose, toast }: { notice: Notice | null;
     <>
       {notice.text}
       {notice.undo && <Button size="sm" variant="link" className="ml-1 h-auto py-0 text-current underline" onClick={() => { onClose(); notice.undo!(); }}>Undo</Button>}
+      {notice.action && <Button size="sm" variant="link" className="ml-1 h-auto py-0 text-current underline" onClick={notice.action.run}>{notice.action.label}</Button>}
       {notice.live && <span className="mt-0.5 block text-xs opacity-80">{AGENT_LIVE_NOTE}</span>}
     </>
   );
