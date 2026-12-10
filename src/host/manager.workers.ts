@@ -1,6 +1,8 @@
 import { CliError } from "../cli.error.ts";
+import { workerBusyMaxMs } from "./manager.lifecycle.ts";
 import { appendNote, RegistryDelivery } from "./manager.delivery.ts";
 import { readBeats, workerHealth } from "../policy/heartbeat.ts";
+import { waitingOnOf, type WaitingOn } from "./waiting.on.ts";
 import type { LiveWorkers } from "./workers.control.ts";
 import type { WorkerView } from "./workers.types.ts";
 
@@ -17,6 +19,24 @@ export abstract class RegistryWorkers extends RegistryDelivery {
     return this.state.managers.flatMap((m) => ((this.live.has(m.id) || this.terms.has(m.id)) && !this.quietChild(m.id)
       ? [{ id: m.id, name: m.name ?? null, workers: this.workerList(m.id).filter((w) => w.status === "running" || w.status === "stopping").map((w) => w.name || w.type) }]
       : []));
+  }
+
+  /**
+   * What the manager waits on (`waitingOnOf`), from its pending approvals, in-memory workers and crash-resume timer. Workers
+   * are read only while it is `waiting`, and only those started within the busy window count, as `busy()` bounds a missed
+   * stop (ponytail: the window runs from the start, not the last event; a worker older than it with live beats drops out).
+   * A failure gives null and one log line: it must never fail the `list` verb.
+   */
+  waitingOn(id: string): WaitingOn | null {
+    try {
+      const rec = this.get(id);
+      const since = this.now().getTime() - workerBusyMaxMs(this.d.settings);
+      const workers = rec.status === "waiting" ? this.workerControl(id).workers.list().filter((w) => Date.parse(w.startedAt) > since) : [];
+      return waitingOnOf({ status: rec.status, approvals: this.pendingFor(id), workers, resumeAt: rec.resumeAt });
+    } catch (err) {
+      this.log(`manager ${id}: what it waits on is unknown: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
   }
 
   /** Workers of the live child, or of the last one; 404 unknown manager. */

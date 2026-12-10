@@ -1,3 +1,4 @@
+import { waitingText, type WaitingOn } from "../../host/waiting.on.ts";
 import type { ExitReason, ManagerRecord } from "../../host/host.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration, plural } from "./format.ts";
@@ -16,7 +17,7 @@ export interface RowStatus {
   reason?: string;
 }
 
-type Source = Pick<ManagerRecord, "status" | "exit" | "lastEventAt" | "createdAt"> & { resumeAt?: string; cwdMissing?: true; /** Another process (a terminal) holds its session. */ outside?: unknown };
+type Source = Pick<ManagerRecord, "status" | "exit" | "lastEventAt" | "createdAt"> & { resumeAt?: string; waitingOn?: WaitingOn | null; cwdMissing?: true; /** Another process (a terminal) holds its session. */ outside?: unknown };
 
 const MS_PER_MIN = 60_000;
 const minutesSince = (iso: string | null | undefined, now: number): number | null => {
@@ -67,8 +68,12 @@ export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
   switch (m.status) {
     case "starting": return row("starting", "Starting", "info");
     case "working": return row("working", "Working", "info");
-    case "needs_you": return row("needs_you", "Needs you", "warning", "Waiting for an answer");
-    case "waiting": return workers > 0 ? row("idle", `Waiting for ${plural(workers, "worker")}`, "info", "You can message it now") : row("idle", "Idle", "success", "Ready for your next message");
+    case "needs_you": return row("needs_you", "Needs you", "warning", waitingText(m.waitingOn, now) ?? "Waiting for an answer");
+    case "waiting": {
+      const why = waitingText(m.waitingOn, now);
+      if (workers > 0) return row("idle", `Waiting for ${plural(workers, "worker")}`, "info", why ?? "You can message it now");
+      return why ? row("idle", "Waiting", "info", why) : row("idle", "Idle", "success", "Ready for your next message");
+    }
     case "stuck": {
       const n = minutesSince(m.lastEventAt ?? m.createdAt, now);
       return row("stuck", "Stuck", "warning", n === null ? "No progress" : `No progress for ${n} min`);

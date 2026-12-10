@@ -1,6 +1,7 @@
 import { homedir, userInfo } from "node:os";
 import { displayPath, tildifyDeep } from "../claude/path.display.ts";
 import { CliError } from "../cli.error.ts";
+import type { WaitingOn } from "../host/waiting.on.ts";
 
 // Privacy mode (screenshots, screen sharing): one flag per dashboard process. Every server module that holds machine
 // details asks `isPrivacy()` before it reads or sends them, so the API never carries the data (CSS hiding would still ship it).
@@ -74,8 +75,9 @@ export function pathOfId(id: string): string {
 export const pathFilter = (id: string): string => (id.startsWith("[path") ? outside.get(id) ?? id : pathOfId(id));
 
 /** A manager record as the page may see it. */
-export const privateRecord = <T extends { cwd: string; transcriptPath: string | null }>(m: T): T =>
-  ({ ...m, cwd: privatePath(m.cwd), transcriptPath: m.transcriptPath && privatePath(m.transcriptPath) });
+export const privateRecord = <T extends { cwd: string; transcriptPath: string | null; waitingOn?: WaitingOn | null }>(m: T): T =>
+  ({ ...m, cwd: privatePath(m.cwd), transcriptPath: m.transcriptPath && privatePath(m.transcriptPath),
+    ...(m.waitingOn?.kind === "workers" ? { waitingOn: { ...m.waitingOn, workers: m.waitingOn.workers.map((w) => ({ ...w, task: maskPaths(w.task) })) } } : {}) });
 
 /** A session row as the page may see it: no absolute path in the title or the project. */
 export const privateSession = <T extends { title: string | null; project_cwd: string | null }>(s: T): T =>

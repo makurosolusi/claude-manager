@@ -5,6 +5,7 @@ import type { PermissionMode } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
 import type { ClaudeUpdateResult } from "./claude.update.ts";
 import type { Warning } from "./health.ts";
+import type { WaitingOn } from "./waiting.on.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
@@ -66,6 +67,8 @@ export interface ManagerRecord {
   sessionId?: string;
   /** A job run's own session: its child carries CLAUDE_MANAGER_UNATTENDED=1 (no push/deploy asks) and it is never pinned. */
   unattended?: boolean;
+  /** Derived by the `list` and `status` verbs, never persisted: what a "waiting" manager waits on; null = unknown. */
+  waitingOn?: WaitingOn | null;
 }
 
 /** Longest owner-given manager name (`rename`). */

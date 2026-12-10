@@ -82,7 +82,11 @@ export function useManagersLive(socket: ManagersSocket): ManagersLive {
       setActivity((s) => { const v = keepRef(s[id], activityOf(next)); return v === s[id] ? s : { ...s, [id]: v }; });
     };
     const offs = [
-      socket.on("status", (f) => setData((d) => (d ? withManager(d, f.manager) : d))),
+      socket.on("status", (f) => {
+        setData((d) => (d ? withManager(d, f.manager) : d));
+        // The frame carries no `waitingOn`: refetch when the manager now waits, so its reason is not left blank until the next poll.
+        if (f.status === "waiting" || f.status === "needs_you") reload();
+      }),
       socket.on("snapshot", (f) => touch(f.managerId, applySnapshot(f.events))),
       socket.on("ev", (f) => touch(f.managerId, applyEvent(chats.current[f.managerId] ?? emptyChat(), f.ev as WireEvent))),
       socket.on("health", (f) => setHealth((h) => {

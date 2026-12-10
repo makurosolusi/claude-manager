@@ -27,6 +27,8 @@ Open a manager from the Managers page to chat with it. The header shows:
 
 A new manager has no messages yet, so the chat shows an empty state with example prompts; a click fills the message box and never sends. The chips above the box ("Delegate a task", "Ask for a status update", "Wrap up and report") insert text and say so on hover.
 
+**What "Waiting" waits on.** A waiting manager says why: on its running workers ("Waiting on 2 workers: coder (12m), reviewer (3m)", name and time since each started), on you (a pending approval or question, with the tool and how long) or on a timer (the automatic crash resume, with its due time). It shows under the status on the manager card and page, as the last column of `claude-manager managers list` and the first line of `managers show`, and as `waitingOn` in `--json` (`kind` is `workers`, `owner` or `timer`; `null` when unknown). There is no estimate of when it will finish, only elapsed time. Due reminders are not listed.
+
 The page has four tabs: Team, Timeline, Memory and Abilities. From 1024 px wide, the chat is the right column and the open tab fills the main area (Team by default). Below that, Chat is a fifth tab and the default.
 
 - **Team.** The manager, with its status, and under it its background workers. A stalled worker shows how long it has been idle; an ended worker (stopped, completed or failed) has no badge. Each worker has the actions described under [Controlling workers](#controlling-workers) and **Message via manager**, which puts text in the chat box without sending it.

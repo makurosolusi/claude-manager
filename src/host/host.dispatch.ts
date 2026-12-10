@@ -139,7 +139,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...permissionModeHandlers(reg),
     ...d.grants?.handlers(),
     ...d.changes?.handlers(),
-    list: () => ({ managers: reg.list() }),
+    list: () => ({ managers: reg.list().map((m) => ({ ...m, waitingOn: reg.waitingOn(m.id) })) }),
     busy: () => ({ chats: reg.busyChats() }),
     start: async (args) => {
       const a = args as Record<string, unknown>;

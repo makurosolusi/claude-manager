@@ -1,6 +1,6 @@
 import type { Caller } from "./control.caller.ts";
 import type { Field, Op, Values } from "./control.types.ts";
-import { managersListText, outsideListText } from "./ops.text.ts";
+import { managersListText, managersShowText, outsideListText } from "./ops.text.ts";
 
 // Operations on managers, their workers and their approvals (all through the host, as the page does).
 
@@ -16,7 +16,7 @@ export const markMessage = (t: unknown, caller: Caller): string => `[claude-mana
 export const MANAGER_OPS: readonly Op[] = [
   { id: "managers.list", method: "GET", path: M, text: managersListText, summary: "Host managers and other live sessions" },
   { id: "managers.outside", method: "GET", path: `${M}/outside`, text: outsideListText, summary: "Live sessions the host does not own" },
-  { id: "managers.show", method: "GET", path: `${M}/:id`, summary: "One manager: status, health, open approvals" },
+  { id: "managers.show", method: "GET", path: `${M}/:id`, text: managersShowText, summary: "One manager: status, what it waits on, health, open approvals" },
   { id: "managers.transcript", method: "GET", path: `${M}/:id/transcript`, summary: "A manager's conversation, newest page", fields: [{ name: "limit", type: "int" }, { name: "before", type: "int" }] },
   { id: "managers.self-work", method: "GET", path: `${M}/self-work`, summary: "How much managers did themselves", fields: [{ name: "ids", type: "text", required: true, hint: "id,..." }] },
   { id: "managers.start", method: "POST", path: M, summary: "Start (or continue) a project's manager", startsHost: true,

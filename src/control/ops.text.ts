@@ -1,3 +1,4 @@
+import { waitingText, type WaitingOn } from "../host/waiting.on.ts";
 import type { StatusLineView } from "../statusline/statusline.status.ts";
 
 // Plain-text answers of operations without --json; --json always prints the result as it is.
@@ -6,7 +7,7 @@ type Row = Record<string, unknown>;
 const MODE_TEXT = { standard: "Standard", minimal: "Minimal", off: "Off" } as const;
 const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
 const isScalar = (v: unknown) => v === null || ["string", "number", "boolean"].includes(typeof v);
-const columns = (rows: string[][]) => rows.map((r) => r.map((c, i) => c.padEnd(Math.max(...rows.map((x) => x[i]!.length)))).join("  ").trimEnd()).join("\n");
+const columns = (rows: string[][]) => rows.map((r) => r.map((c, i) => c.padEnd(Math.max(...rows.map((x) => (x[i] ?? "").length)))).join("  ").trimEnd()).join("\n");
 
 /** The status line as `statusline status` prints it; `use` answers with the same view. */
 export function statusLineText(result: unknown): string {
@@ -28,18 +29,27 @@ export function agentsListText(result: unknown): string {
   return [rows.length ? columns(rows) : "No agents.", ...(warnings ?? []).map((w) => `warning: ${typeof w === "string" ? w : JSON.stringify(w)}`)].join("\n");
 }
 
-/** One line per manager and per live session outside the host. */
-export function managersListText(result: unknown): string {
+/** One line per manager and per live session outside the host; a waiting manager's line ends with what it waits on. */
+export function managersListText(result: unknown, now = Date.now()): string {
   const r = result as { managers?: Row[]; others?: Row[]; max?: number; hostDown?: boolean; error?: string; hostStoppedByOwner?: boolean };
   if (r.hostDown) return `${r.error ?? "The claude-manager host is not running."}\nStart it: claude-manager host start`;
   const managers = r.managers ?? [];
-  const lines = managers.map((m) => [String(m.id).slice(0, 8), String(m.agent), String(m.status), String(m.mode), String(m.cwd)]);
+  const lines = managers.map((m) => {
+    const why = waitingText(m.waitingOn as WaitingOn | null | undefined, now);
+    return [String(m.id).slice(0, 8), String(m.agent), String(m.status), String(m.mode), String(m.cwd), ...(why ? [why] : [])];
+  });
   const others = (r.others ?? []).length;
   return [
     managers.length ? columns(lines) : "No managers.",
     ...(others ? [`${others} other live session(s) not owned by the host: claude-manager managers outside`] : []),
     ...(r.hostStoppedByOwner ? ["The host was stopped by you; start it: claude-manager host start"] : []),
   ].join("\n");
+}
+
+/** `managers show`: what the manager waits on (when it does), then the usual key: value lines. */
+export function managersShowText(result: unknown, now = Date.now()): string {
+  const why = waitingText((result as { manager?: { waitingOn?: WaitingOn | null } }).manager?.waitingOn, now);
+  return [why, plainText(result)].filter(Boolean).join("\n");
 }
 
 /** One line per outside session: short id, status, project, folder, "title" and the SendMessage peer address when known. */

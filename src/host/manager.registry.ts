@@ -271,7 +271,7 @@ export class ManagerRegistry extends RegistrySwitch {
     const rec = this.get(id);
     const child = this.live.get(id)?.child;
     return {
-      manager: { ...rec }, events: child?.ring.snapshot().map(publicEvent) ?? [], openCalls: child?.openToolCalls() ?? [], approvals: this.pendingFor(id),
+      manager: { ...rec, waitingOn: this.waitingOn(id) }, events: child?.ring.snapshot().map(publicEvent) ?? [], openCalls: child?.openToolCalls() ?? [], approvals: this.pendingFor(id),
       crashMax: this.d.settings.crashMaxResumes, workers: this.workerList(id),
     };
   }
