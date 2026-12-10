@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { SOUND_ID_RE, SOUND_KEYS, SOUND_VOLUME_RANGE } from "../sounds/sounds.types.ts";
 import type { Config } from "./config.store.ts";
 import {
   MANAGERS_DEFAULTS, MANAGERS_RANGES, MAX_ALLOWED_HOSTS, MAX_ALLOWED_ORIGINS, type ManagersSettings, type TerminalInput,
@@ -63,5 +64,15 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
   }
   const input = raw.terminalInput;
   if (input !== undefined) TERMINAL_INPUTS.includes(input) ? (settings.terminalInput = input as TerminalInput) : bad("terminalInput", 'must be "loopback" or "paired"');
+  for (const key of Object.values(SOUND_KEYS)) {
+    const id = raw[key];
+    if (id === undefined || id === null) continue;
+    typeof id === "string" && SOUND_ID_RE.test(id) ? (settings[key] = id) : bad(key, 'must be a sound id such as "system:Glass" or "custom:ding.mp3"');
+  }
+  const volume = raw.soundVolume;
+  if (volume !== undefined) {
+    const [min, max] = SOUND_VOLUME_RANGE;
+    typeof volume === "number" && volume >= min && volume <= max ? (settings.soundVolume = volume) : bad("soundVolume", `must be a number from ${min} to ${max}`);
+  }
   return { settings, warnings };
 }

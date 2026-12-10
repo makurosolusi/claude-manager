@@ -42,6 +42,10 @@
 | `brainCheckpointMinIntervalMin` | `10` | Minimum minutes between automatic brain checkpoints after turns. |
 | `claudePath` | none | Full path of the Claude Code program. Absent = found automatically, see [Finding Claude Code](#finding-claude-code). `claude-manager config set claudePath <path>` and the Claude page run `<path> --version` first and refuse a program that is not Claude Code. `config reset claudePath` goes back to automatic. Owner-only: refused from an agent session and from `PUT /api/config` (a manager's shell, MCP `app_change`). |
 | `terminalInput` | `loopback` | Who may type in a terminal-mode manager: `loopback` (local browser only) or `paired` (paired phones too). |
+| `soundConfirm` | none | Sound played when Claude asks for confirmation (a permission prompt): `system:<Name>` or `custom:<file>`, none = off. See [Sounds](cli.md#sounds). |
+| `soundTurnEnd` | none | Sound played when a main session's turn ends while its workers still run. |
+| `soundAllDone` | none | Sound played when a main session's turn ends and none of its workers is left running (played instead of `soundTurnEnd`; with none set, `soundTurnEnd` plays at that moment too). |
+| `soundVolume` | `0.7` | Volume of every sound, 0 to 1. |
 
 ## Finding Claude Code
 

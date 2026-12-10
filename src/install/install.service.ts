@@ -15,6 +15,7 @@ import { defaultRoster } from "../divisions/divisions.service.ts";
 import type { Role } from "../roles/roles.presets.ts";
 import { builtinRole, divisionFiles } from "./install.divisions.ts";
 import { lifecycleHooks } from "./lifecycle.hooks.ts";
+import { soundHooks } from "./sound.hooks.ts";
 import { planSlash } from "./install.slash.ts";
 import { ownValue } from "../roles/roles.registry.ts";
 import { planBundles } from "./install.bundles.ts";
@@ -197,7 +198,8 @@ export async function install(target: Target, config: Config, opts: InstallOptio
   // Brain lifecycle hooks; from source without the dev opt-in they are skipped (like the policy hook) and any earlier ones removed.
   const canHook = canApplyHook();
   if (!canHook && !opts.dryRun) process.stderr.write(`claude-manager: brain lifecycle hooks skipped: ${SOURCE_HOOK_ERROR}\n`);
-  const lifecycle = planExtraHooks(settings, canHook ? lifecycleHooks(opts.execPath ?? process.execPath, opts.mainAgent) : [], prior?.hooks);
+  const hookExec = opts.execPath ?? process.execPath;
+  const lifecycle = planExtraHooks(settings, canHook ? [...lifecycleHooks(hookExec, opts.mainAgent), ...soundHooks(hookExec)] : [], prior?.hooks);
   if (lifecycle.extraHooks.length) record.hooks = lifecycle.extraHooks;
   const keysDone = (r: InstallRecord) => {
     r.settings.keys = record.settings.keys;

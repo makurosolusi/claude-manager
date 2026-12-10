@@ -19,6 +19,7 @@ test("valid values pass through", () => {
     hostMaxManagers: 8, hostIdleSuspendMin: 5, workspaceIdleStopMin: 3, approvalTimeoutMin: 0, crashMaxResumes: 0, crashWindowMin: 30,
     brainCheckpointMinIntervalMin: 2, brainMirrorToAutoMemory: false, dashboardHost: "0.0.0.0",
     allowedHosts: ["phone.tail:5757"], allowedOrigins: ["https://x.example"], notifyCommand: ["ntfy", "pub"], terminalInput: "paired" as const, autopilot: false,
+    soundConfirm: "system:Glass", soundTurnEnd: "custom:end.mp3", soundAllDone: null, soundVolume: 0.3,
   };
   const { settings, warnings } = run(over);
   expect(settings).toEqual(over);

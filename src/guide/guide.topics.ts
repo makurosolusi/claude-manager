@@ -148,6 +148,16 @@ export const TOPICS: Record<string, Topic> = {
     commands: ["config list", "config get", "config set", "config reset", "app list", "app read", "app change", "policy set", "budget set", "tier set", "roles edit"],
     aliases: ["config", "setting", "pengaturan", "ubah"],
   },
+  sounds: {
+    summary: "Notification sounds for confirmations and turn ends",
+    text: [
+      "Three events can each play a sound: confirm (Claude asks for confirmation), turn_end (a turn ends while workers still run) and all_done (a turn ends and no worker is left). Every event starts off. With no all_done sound, that moment plays the turn_end sound, so setting only turn_end is heard at every turn end.",
+      "Pick a sound with `sounds set`, try it with `sounds test`. Your own files go in with `sounds add`. If you already play sounds from your own afplay hooks, `sounds adopt` moves them here so nothing plays twice.",
+      "The hooks come with `install`; a sound plays on the computer that runs Claude Code.",
+    ],
+    commands: ["sounds", "sounds list", "sounds set", "sounds test", "sounds volume", "sounds add", "sounds adopt"],
+    aliases: ["sound", "notification", "suara", "bunyi", "notifikasi"],
+  },
   health: {
     summary: "Something is wrong, versions, updates",
     text: ["`doctor` checks everything and ends each problem with the command that fixes it. Installing and updating is the owner's decision."],

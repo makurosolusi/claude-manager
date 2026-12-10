@@ -21,6 +21,7 @@ import { checkLogDetail, checkPolicy } from "./doctor.policy.ts";
 import { checkQaBrowsers } from "./doctor.qa.ts";
 import { resolveClaudeBin } from "../claude/claude.bin.ts";
 import { checkRouting } from "./doctor.routing.ts";
+import { checkSounds } from "./doctor.sounds.ts";
 import { checkSmart } from "./doctor.smart.ts";
 import { type ClaudeVersion, type DoctorCheck, fixRun } from "./doctor.types.ts";
 
@@ -130,6 +131,8 @@ export const doctorCommand: Command = {
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
       ["Brain", checkBrain()],
     ];
+    const sounds = await checkSounds();
+    if (sounds.length) sections.push(["Sounds", sounds]);
     const qa = await checkQaBrowsers();
     if (qa.length) sections.push(["Leftover processes", qa]); // a section only when there is something to say
     sections.forEach(([title, checks], i) => {

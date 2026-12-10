@@ -1,3 +1,4 @@
+import { DEFAULT_SOUND_VOLUME } from "../sounds/sounds.types.ts";
 import type { Config } from "./config.store.ts";
 
 /** Manager-host settings (PLAN/10 §4.3, §5, §7, §10); all optional in config.json, resolved by `managersSettings`. */
@@ -21,6 +22,12 @@ export interface ManagersSettings {
   terminalInput: TerminalInput;
   /** Managers recover by themselves and clean up after agents; absent = on. */
   autopilot: boolean;
+  /** Notification sounds (src/sounds): a sound id (`system:Glass`, `custom:ding.mp3`) per event, null = off. */
+  soundConfirm: string | null;
+  soundTurnEnd: string | null;
+  soundAllDone: string | null;
+  /** 0 to 1. */
+  soundVolume: number;
 }
 
 export type TerminalInput = "loopback" | "paired";
@@ -40,6 +47,10 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   notifyCommand: null,
   terminalInput: "loopback",
   autopilot: true,
+  soundConfirm: null,
+  soundTurnEnd: null,
+  soundAllDone: null,
+  soundVolume: DEFAULT_SOUND_VOLUME,
 };
 
 const MINUTES_PER_DAY = 1440;

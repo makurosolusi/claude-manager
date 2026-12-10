@@ -156,6 +156,24 @@ claude-manager brain import notes.json [--dry-run] # add what is missing; keeps 
 
 `--global` limits `list`, `search` and `add` to notes for every project; `--project <dir>` picks the project (default: this directory). Notes are loaded at the start of a session within a budget (Global 1000 and Project 1600 characters); pinned notes always load, and the rest wait in the archive, where `search` finds them. Managers use the same command, and each note records who wrote it. `export` and `import` move notes to another machine: `import` skips notes already present (same layer, section and text), so it is safe to run twice; the importer becomes the writer, and a task marked done is gone from the brain, so only open tasks travel. `doctor` warns when a project's notes no longer fit the budget. See [Project brain](managers.md#project-brain).
 
+## Sounds
+
+```bash
+claude-manager sounds                          # the sound of each event, and the volume
+claude-manager sounds list                     # sounds you can pick: the system's and your own
+claude-manager sounds set confirm system:Glass # events: confirm, turn_end, all_done; "off" turns one off
+claude-manager sounds volume 0.5               # 0 to 1, default 0.7
+claude-manager sounds test all_done            # play an event's sound, or any sound id, now
+claude-manager sounds add ./ding.mp3           # copy a file into ~/.claude-manager/sounds/ and print its id
+claude-manager sounds adopt                    # move your own afplay/paplay/aplay hooks here
+```
+
+Three moments can play a sound, each with its own pick or off (all start off): `confirm` when Claude asks for confirmation (the `PermissionRequest` hook, which fires the moment the dialog opens), `turn_end` when a main session's turn ends while its workers still run, and `all_done` when it ends and none of its workers is left running (it plays instead of `turn_end`). With no `all_done` sound set, that moment plays the `turn_end` sound, so setting only `turn_end` is heard at every turn end; set `all_done` to hear something else when everything is done. A worker's own stop never plays a sound. If the workers cannot be read, the turn counts as `turn_end`. Background shell tasks are not tracked, only workers.
+
+A sound id is `system:<Name>` (macOS `/System/Library/Sounds`, Windows `C:\Windows\Media`, Linux freedesktop sounds when present) or `custom:<file>` for a file in `~/.claude-manager/sounds/` (mp3, wav, aiff, m4a, up to 5 MB). The sound plays on the computer that runs Claude Code: `afplay` on macOS, PowerShell's `MediaPlayer` on Windows, the first of `paplay`, `pw-play`, `aplay` or `ffplay` on Linux (mp3 and m4a need `ffplay`). `install` adds the two hooks (`claude-manager hook sound confirm|stop`, on `PermissionRequest` and `Stop`; an install over an older version replaces the earlier `Notification` one); they start the player in the background and never delay or fail Claude, and do nothing while every event is off. The dashboard's Settings page has the same choices, a test button and an upload.
+
+If you already play sounds from your own hooks in `~/.claude/settings.json` (`afplay ~/.claude/sounds/confirm.mp3` on `Notification` or `Stop`), both would play. `doctor` warns; `sounds adopt` backs up settings.json, copies those files into your sounds, sets `soundConfirm`, `soundTurnEnd` and `soundAllDone` from them and removes exactly those hook entries.
+
 ## Status line
 
 ```bash

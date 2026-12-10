@@ -87,7 +87,7 @@ const RETIRED = ["handback"];
 
 /**
  * Entry for `claude-manager hook <event>`: `pre-tool-use`, `sleep` (sleep mode), a brain lifecycle event, `term` (PTY
- * ledger), `subagent-beat` / `subagent-stop` (worker heartbeats), `permission-request` (PTY approval relay) or `user-prompt-submit` (owner orders).
+ * ledger), `sound` (notification sounds), `subagent-beat` / `subagent-stop` (worker heartbeats), `permission-request` (PTY approval relay) or `user-prompt-submit` (owner orders).
  */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "pre-tool-use") return runPreToolUse();
@@ -96,10 +96,11 @@ export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "user-prompt-submit") return (await import("./hook.prompt.ts")).runPromptHook();
   if (args[0] === "subagent-beat") return (await import("./hook.subagent.ts")).runSubagentBeatHook();
   if (args[0] === "subagent-stop") return (await import("./hook.subagent.ts")).runSubagentStopHook();
+  if (args[0] === "sound") return (await import("../sounds/sounds.hook.ts")).runSoundHook(args.slice(1));
   if (args[0] === "term") return (await import("./hook.term.ts")).runTermHook();
   if (args[0] === "permission-request") return (await import("./hook.permission.ts")).runPermissionHook(args.slice(1));
   const lifecycle = LIFECYCLE_EVENTS.find((e) => e === args[0]);
   if (lifecycle) return (await import("./hook.lifecycle.ts")).runLifecycleHook(lifecycle, args.slice(1));
   if (RETIRED.includes(args[0] ?? "")) return 0;
-  throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, subagent-beat, subagent-stop, permission-request, user-prompt-submit, prompt-context, ${LIFECYCLE_EVENTS.join(", ")}.`);
+  throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, sound, subagent-beat, subagent-stop, permission-request, user-prompt-submit, prompt-context, ${LIFECYCLE_EVENTS.join(", ")}.`);
 }

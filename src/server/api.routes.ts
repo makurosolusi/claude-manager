@@ -41,6 +41,7 @@ import { selfWorkModule } from "./selfwork.api.ts";
 import { serviceModule } from "./service.api.ts";
 import { autopilotModule } from "./autopilot.api.ts";
 import { smartModule } from "./smart.api.ts";
+import { soundsModule } from "./sounds.api.ts";
 import { statusLineModule } from "./statusline.api.ts";
 import { updateModule } from "./update.api.ts";
 import { terminalModule } from "./terminal.api.ts";
@@ -110,6 +111,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   machineModule, // /api/machine/*
   privacyModule, // /api/privacy (exact path)
   statusLineModule, // /api/statusline (exact path)
+  soundsModule, // /api/sounds and /api/sounds/{test,upload,adopt} (exact paths)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   autopilotModule, // /api/autopilot (exact path)
   configModule, // /api/config (exact path)

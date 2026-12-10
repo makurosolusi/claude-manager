@@ -134,7 +134,7 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     expect(s.permissions).toBeUndefined();
     // UserPromptSubmit is `hook prompt-context`: manager awareness (reminders, app events) like SessionStart, not protection;
     // it prints nothing for non-managers, which the "nothing is printed" tests below check.
-    expect(Object.keys(s.hooks).sort()).toEqual(["PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"]);
+    expect(Object.keys(s.hooks).sort()).toEqual(["PermissionRequest", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"]);
     expect(offSettings).not.toContain("handback");
   });
 
