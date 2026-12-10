@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Secret vault: `claude-manager secret set <name>` stores a secret once, in the macOS Keychain or a private file on Linux. Agents run commands with it through `secret exec <name> --stdin -- <cmd>` and never see the value: it never appears in prompts, logs or arguments, and it is masked in the command's output, including its base64, hex and URL-encoded forms. Only you can set or remove a secret, at a terminal. With Protection on, agents that try to read the store directly are stopped. Managers and workers are told never to put a secret in a brief.
+- `ownerLanguage` setting (for example `claude-manager config set ownerLanguage Indonesian`). Every manager and worker then writes to you in that language, while code and docs stay in English. Only you can change it.
+- A waiting manager now says what it is waiting on: its workers (with how long each has run), you (a pending approval), or a timer. This shows in `managers list` and `managers show` and on the dashboard.
+- `ssh <host> 'claude-manager …'` now works without a login shell. `install` and `update` add a small PATH block to `~/.zshenv` (zsh) or `~/.bashrc` (bash), and `uninstall` removes it. `doctor` checks it.
+
 ## [3.19.0] - 2026-12-10
 
 ### Added
