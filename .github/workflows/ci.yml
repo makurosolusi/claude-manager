@@ -32,6 +32,8 @@ jobs:
         with:
           bun-version-file: package.json
 
+      # zsh: the SSH PATH tests run a clean-env zsh; ubuntu runners ship without it.
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends zsh
       - run: bun install --frozen-lockfile
       - run: bun test
       - run: bun run typecheck
