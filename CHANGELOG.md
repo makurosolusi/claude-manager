@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.19.0] - 2026-12-10
+
 ### Added
 - `claude-manager managers message <id> --text "…" --wait` sends a message and waits for the manager's reply, then prints it (`--json` for scripts, `--timeout`, default 30m). `managers wait <id>` blocks until a manager is idle, and `managers reply <id>` prints its last reply. These make it easy to drive a manager from a script or over SSH.
 - `managers outside` shows each session's peer address, which you can use to message it from another Claude session.
