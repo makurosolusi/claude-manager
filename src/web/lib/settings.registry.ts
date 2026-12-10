@@ -58,6 +58,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   { id: "models", section: "budget", label: "Models", help: "The model behind each tier.", keywords: ["tier", "opus", "sonnet", "haiku", "model"], store: "config", scope: "machine", gate: "write", covers: TIER_ORDER.filter((t) => t !== "other").map((t) => `tiers.${t}`) },
 
   { id: "autopilot", section: "managers", label: "Autopilot", help: "Managers recover by themselves and clean up after agents.", keywords: ["recover", "resume"], store: "config", scope: "machine", gate: "write", covers: ["autopilot"] },
+  { id: "sounds", section: "managers", label: "Sounds", help: "Play a sound when Claude asks for confirmation, a turn ends or all tasks are done.", keywords: ["sound", "audio", "notification", "volume", "afplay"], store: "config", scope: "machine", gate: "write", covers: ["soundConfirm", "soundTurnEnd", "soundAllDone", "soundVolume"], group: "Sounds" },
   cfg("managers", "hostMaxManagers", "Managers at once", "How many managers may run at the same time.", ["limit", "concurrency"]),
   cfg("managers", "hostIdleSuspendMin", "Suspend when idle", "Minutes a manager may sit idle before it is suspended.", ["idle"]),
   cfg("managers", "workspaceIdleStopMin", "Pause quiet chats", "Minutes a quiet Workspace chat runs before it pauses; the next message resumes it.", ["workspace", "idle"]),
