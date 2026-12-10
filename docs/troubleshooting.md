@@ -32,3 +32,13 @@
 | `Permission denied` when running a manually downloaded binary | The file is not executable. The shell prints this message, not claude-manager. | Run `chmod +x` on the binary, for example `chmod +x ~/.local/bin/claude-manager`. |
 
 Config lock limits: the lock checks the holder's pid, which only works on the same machine. On network filesystems, or in containers that share `~/.claude-manager`, it falls back to an age check, and a lock older than 2 minutes is treated as abandoned.
+
+## `doctor` says "sign-in: Claude Code is not logged in"
+
+`claude-manager doctor` runs `claude auth status` the way the host does for a manager (with the saved connection from the Claude page applied). Not logged in means managers will fail too. Over SSH on macOS the login keychain is locked, so a login made at the Mac's screen is not visible in that shell. Any one of these fixes it:
+
+- Set a custom API on the Claude page of the dashboard.
+- Run `claude setup-token` once, then export `CLAUDE_CODE_OAUTH_TOKEN` for the host's environment.
+- Log in at the Mac's own screen (`claude` then `/login`) and start the host from there.
+
+A warn instead of a fail means `claude auth status` gave no answer within 10 seconds; run it by hand to see why.

@@ -30,7 +30,7 @@ test("claude --version is spawned once however many checks ask", async () => {
 }, 60_000); // Windows compiles the stub
 
 // A #!/bin/sh `ps` and a ":" PATH; the Windows doctor runs in windows.smoke.test.ts.
-posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/FAIL with a Fix, and spawns claude once", async () => {
+posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/FAIL with a Fix, and spawns claude twice (version, auth status)", async () => {
   const { dir, calls } = await stubClaude();
   // doctor adds a "Leftover processes" section when the host runs a QA browser; an empty `ps` keeps this test off the machine's process list.
   writeFileSync(join(dir, "ps"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
@@ -45,5 +45,5 @@ posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/F
   expect(flagged.length).toBeGreaterThan(0); // not installed, no policy
   for (const line of flagged) expect(line).toMatch(/Fix: /);
   expect(out).toContain('not installed yet. Fix: run "claude-manager install"');
-  expect(runs(calls)).toBe(1);
+  expect(runs(calls)).toBe(2); // `--version` once, `auth status` once
 });

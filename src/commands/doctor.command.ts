@@ -13,6 +13,7 @@ import { sha256 } from "../storage/json.file.ts";
 import { readTcc, tccMessage, tccPendingMessage } from "../service/service.manager.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
+import { checkAuth } from "./doctor.auth.ts";
 import { checkBrain } from "./doctor.brain.ts";
 import { checkHost } from "./doctor.host.ts";
 import { pathHint } from "./doctor.path.ts";
@@ -121,7 +122,7 @@ export const doctorCommand: Command = {
     const manifest = await loadManifest();
     const claudeVersion = claudeVersionOnce();
     const sections: [string, DoctorCheck[]][] = [
-      ["Claude Code", [await checkClaude(claudeVersion), checkProvider()]],
+      ["Claude Code", [await checkClaude(claudeVersion), checkProvider(), await checkAuth()]],
       ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls()), ...pathHint()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name))],
       ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion })), ...(await checkHookRuns(manifest.policy)), ...(await checkLogDetail())]],
