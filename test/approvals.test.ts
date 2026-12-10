@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
@@ -33,9 +33,9 @@ function setup(timeoutMin = 60) {
   return { t, lines, book, make };
 }
 
-const snap = (until: string | undefined): PolicySnapshot => ({
-  version: 3, compiledBy: "test", configSha: "test", protect: "ask", matrix: {}, testCommands: [], delegate: { caps: [], maxTtlMin: 0 },
-  ...(until ? { sleep: { since: NOW.toISOString(), until, projectDir: "/proj", maxContinues: 5 } } : {}),
+const snap = (until: string | undefined, protect: PolicySnapshot["protect"] = "ask", projectDir = "/proj"): PolicySnapshot => ({
+  version: 3, compiledBy: "test", configSha: "test", protect, matrix: {}, testCommands: [], delegate: { caps: [], maxTtlMin: 0 },
+  ...(until ? { sleep: { since: NOW.toISOString(), until, projectDir, maxContinues: 5 } } : {}),
 });
 
 describe("create and answer", () => {
@@ -120,10 +120,31 @@ describe("awayDecision", () => {
     expect(s.lines[0]!.decision).toBe("away");
     expect(toCliResult(s.book.get(ap.id)!)).toEqual({ behavior: "deny", message: d.message! });
   });
+  test("protection off: still an immediate deny (a prompt would only wait out its timeout into the same deny)", () => {
+    const d = awayDecision(a(), snap(UNTIL, "off"), "/proj", NOW)!;
+    expect(d.by).toBe("away");
+    expect(d.decision).toBe("deny");
+  });
+  test("a symlinked cwd matches the realpath'd sleep project; an unresolvable one is matched as given and logged", () => {
+    const dir = mkdtempSync(join(tmpdir(), "away-"));
+    try {
+      const real = realpathSync(dir);
+      const link = join(dir, "link");
+      symlinkSync(real, link);
+      expect(awayDecision(a(), snap(UNTIL, "off", real), link, NOW)?.by).toBe("away");
+      const lines: string[] = [];
+      expect(awayDecision(a(), snap(UNTIL, "off", real), join(real, "gone"), NOW, (l) => lines.push(l))?.by).toBe("away"); // below the project, as given
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("cannot resolve");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   test("none when awake, window over, other project or no snapshot", () => {
     expect(awayDecision(a(), snap(undefined), "/proj", NOW)).toBeNull();
     expect(awayDecision(a(), snap(UNTIL), "/proj", new Date(UNTIL))).toBeNull();
     expect(awayDecision(a(), snap(UNTIL), "/other", NOW)).toBeNull();
+    expect(awayDecision(a(), snap(undefined, "off"), "/proj", NOW)).toBeNull(); // sleep off: the owner is asked, whatever the protection
     expect(awayDecision(a(), null, "/proj", NOW)).toBeNull();
   });
 });

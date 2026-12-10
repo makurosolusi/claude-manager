@@ -14,11 +14,11 @@ let e: ReturnType<typeof hookEnv>;
 afterEach(() => e.cleanup());
 
 // test-only: hand-written sleep window; mainRow is the strict sleep row shape.
-function setup(opts: { untilMs?: number; max?: number; projectDir?: string } = {}) {
+function setup(opts: { untilMs?: number; max?: number; projectDir?: string; protect?: string } = {}) {
   e = hookEnv();
   const mainRow = { read: "allow", edit: "allow", test: "allow", git: "ask", shell: "default", web: "ask", agents: "allow", mcp: "default", push: "ask" };
   const sleep = { since: SINCE, until: new Date(Date.now() + (opts.untilMs ?? 2 * HOUR)).toISOString(), projectDir: opts.projectDir ?? e.project, maxContinues: opts.max ?? 3, mainRow };
-  writeFileSync(join(e.app, "policy.compiled.json"), JSON.stringify({ ...makeSnapshot(), sleep }));
+  writeFileSync(join(e.app, "policy.compiled.json"), JSON.stringify({ ...makeSnapshot(), ...(opts.protect ? { protect: opts.protect } : {}), sleep }));
   return sleep;
 }
 
@@ -43,6 +43,12 @@ describe("hook sleep: AskUserQuestion", () => {
     const [line] = e.auditLines();
     expect(JSON.parse(line!)).toMatchObject({ tool: "PreToolUse", decision: "deny", rule: "asleep:ask-user" });
     expect(line).not.toContain("secret question");
+  });
+
+  test("denied with protection off too: nobody is there to answer", async () => {
+    setup({ protect: "off" });
+    const r = await call(ev("PreToolUse", { tool_name: "AskUserQuestion" }));
+    expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
   });
 
   test("nothing when awake or in another project", async () => {

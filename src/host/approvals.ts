@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import { realOr } from "./host.sleep.ts";
 import { asleepAt, clockOf } from "../policy/policy.sleep.ts";
 import type { PolicySnapshot } from "../policy/policy.types.ts";
 import type { PermissionUpdate } from "./chat.permission.ts";
@@ -76,9 +77,12 @@ const DEFAULT_DENY = "The owner denied this request.";
 export const timeoutMessage = (min: number) =>
   `The owner did not answer within ${min} minutes. Don't retry; continue with what you can and list this in your report.`;
 
-/** Away while asleep: deny at once with the sleep wording (never waits for an answer that won't come). */
-export function awayDecision(_approval: Approval, snapshot: PolicySnapshot | null, cwd: string, now: Date): ApprovalDecision | null {
-  if (!snapshot?.sleep || snapshot.protect === "off" || !asleepAt(snapshot, now, [cwd])) return null;
+/**
+ * Away while asleep: deny at once with the sleep wording (never waits for an answer that won't come). Protection on or off:
+ * a prompt left pending would only time out into the same deny. `cwd` is realpath'd, as the stored sleep project is.
+ */
+export function awayDecision(_approval: Approval, snapshot: PolicySnapshot | null, cwd: string, now: Date, log?: (line: string) => void): ApprovalDecision | null {
+  if (!snapshot?.sleep || !asleepAt(snapshot, now, [realOr(cwd, log)])) return null;
   return {
     decision: "deny", by: "away",
     message: `The owner is asleep until ${clockOf(snapshot.sleep.until)}. Don't wait for an answer: decide yourself or add this under "Queued for the owner" in your sleep report, then continue.`,

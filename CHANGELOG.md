@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Sleep mode with Protection off no longer leaves a manager's or worker's prompt waiting for you until its 1 h timeout: while you sleep the host denies it at once, and the manager queues it in its sleep report. This also covers managers that were already running when sleep started.
+- `sleep on` now lists the manager sessions already running, which keep the permission mode they started with until restarted.
+
 ## [3.20.0] - 2026-12-10
 
 ### Added

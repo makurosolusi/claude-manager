@@ -6,15 +6,17 @@ import type { PolicySnapshot } from "../policy/policy.types.ts";
 
 // Sleep scope "managers" (v2.0.0): nothing machine-wide is written, so the host hands each manager child it spawns
 // `denyInsteadOfPrompting` and the sleep hook groups through `--settings`. A manager already running when sleep starts
-// keeps its old settings until its next spawn; meanwhile the PreToolUse hook (reads the snapshot on every call) and the
-// host's approval relay (`awayDecision`) already deny its prompts at once, so it never waits on the owner.
+// keeps its old settings (permission mode included) until its next spawn; meanwhile the PreToolUse hook (reads the snapshot
+// on every call) and the host's approval relay (`awayDecision`, with protection on or off) deny its prompts at once, so it
+// never waits on the owner.
 
-/** The realpath (the sleep project is stored realpath'd), or `dir` itself when it can't be resolved. */
-function realOr(dir: string): string {
+/** The realpath (the sleep project is stored realpath'd), or `dir` itself when it can't be resolved (`log` says so). */
+export function realOr(dir: string, log: (line: string) => void = () => undefined): string {
   try {
     return realpathSync(dir);
-  } catch {
-    return dir; // a missing cwd fails the spawn itself; here it only means "not in the sleep project"
+  } catch (err) {
+    log(`sleep: cannot resolve ${dir}, matching it as given: ${(err as Error).message}`); // a missing cwd fails the spawn itself
+    return dir;
   }
 }
 

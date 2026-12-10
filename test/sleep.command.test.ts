@@ -103,11 +103,11 @@ describe("sleep command", () => {
     expect(settings()).toBe(before);
   });
 
-  test("with protection off it only keeps managers working: nothing is denied or queued, and the output says so", async () => {
+  test("with protection off the policy denies nothing, prompts are denied at once, and the output says so", async () => {
     await enforced("off");
     const { code, out } = await run(...sleepAllArgs(repo()));
     expect(code).toBe(0);
-    expect(out).toContain("protection is off: nothing is denied or queued");
+    expect(out).toContain("protection is off: the policy denies nothing, but a prompt that would wait for you is denied at once");
     expect(out).not.toContain("owner-only");
     expect((await loadConfig()).policy).toMatchObject({ protect: "off", sleep: { maxContinues: 10 } });
     expect(settings()).not.toContain("denyInsteadOfPrompting");

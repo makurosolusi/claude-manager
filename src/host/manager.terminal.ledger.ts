@@ -37,7 +37,7 @@ export abstract class TerminalLedger extends RegistryCore {
       managerId, requestId: `relay-${crypto.randomUUID()}`, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
       ...(req.agentId ? { agentId: req.agentId } : {}),
     }, now);
-    const away = awayDecision(a, this.d.loadSnapshot(), rec.cwd, now);
+    const away = awayDecision(a, this.d.loadSnapshot(), rec.cwd, now, this.log);
     if (away) this.d.approvals.resolve(a.id, away, now);
     else this.d.onEvent({ type: "approval", managerId, approval: a });
     const wait = this.settled(rec, a).then(toCliResult);

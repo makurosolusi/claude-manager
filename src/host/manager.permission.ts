@@ -10,7 +10,7 @@ export const kindOf = (tool: string): ApprovalKind => (tool === "AskUserQuestion
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
- * Files the approval (with protection on, a prompt while asleep is answered at once, without asking),
+ * Files the approval (a prompt while asleep is answered at once, without asking, protection on or off),
  * broadcasts it, and answers the child when it is resolved. `changed` runs after each step that can move the status.
  */
 export function bridgePermission(o: {
@@ -22,7 +22,7 @@ export function bridgePermission(o: {
     managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
     ...(req.agentId ? { agentId: req.agentId } : {}), suggestions: req.suggestions,
   }, now);
-  const away = awayDecision(a, d.loadSnapshot(), rec.cwd, now);
+  const away = awayDecision(a, d.loadSnapshot(), rec.cwd, now, o.log);
   if (away) d.approvals.resolve(a.id, away, now);
   else {
     d.onEvent({ type: "approval", managerId: rec.id, approval: a });

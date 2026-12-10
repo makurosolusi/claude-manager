@@ -9,6 +9,7 @@ import { HOUR_MS, SLEEP_DEFAULT_CONTINUES } from "../policy/policy.sleep.constan
 import { setSleep } from "../policy/policy.service.ts";
 import type { Command } from "./command.types.ts";
 import { DEV_HOOK_OPTION, gitRoot } from "./policy.command.apply.ts";
+import { runningSessionNote } from "./sleep.command.running.ts";
 import { showReport, showStatus } from "./sleep.command.status.ts";
 
 const USAGE = `Usage: claude-manager sleep <subcommand>
@@ -57,13 +58,14 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
   const guard = next.policy!.protect !== "off";
   console.log(guard
     ? "the manager decides; what would ask you (push/release, recursive delete, secret files) is denied and queued, never run"
-    : "the manager decides; protection is off: nothing is denied or queued, sleep only keeps managers working and collects their reports");
-  if (!guard) console.log("your Claude Code mode decides what runs");
+    : "the manager decides; protection is off: the policy denies nothing, but a prompt that would wait for you is denied at once while you sleep (managers the host runs), and sleep keeps them working and collects their reports");
+  if (!guard) console.log("your Claude Code mode decides what runs, and what it would ask you is denied, not waited on");
   else if (scope === "all") console.log("while asleep, every Claude Code session on this machine denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
   else {
     console.log("while asleep, manager sessions the host starts deny prompts instead of waiting; your own sessions still ask you (--all covers every session)");
     console.log("a manager already running gets the night's settings on its next start; until then its prompts are denied by the host");
   }
+  for (const line of await runningSessionNote(projectDir)) console.log(line);
   console.log(`up to ${sleep.maxContinues} extra turns per manager session`);
   console.log(`settings: ${plan.settingsPath ?? "-"}`);
   for (const c of plan.changes) {
