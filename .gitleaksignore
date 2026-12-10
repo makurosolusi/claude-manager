@@ -23,3 +23,4 @@ ece2f91d6854e5f310c93d44ab645d5eb5ecb908:test/claude.mask.shapes.test.ts:private
 ece2f91d6854e5f310c93d44ab645d5eb5ecb908:test/claude.mask.shapes.test.ts:private-key:107
 ece2f91d6854e5f310c93d44ab645d5eb5ecb908:test/claude.mask.shapes.test.ts:private-key:99
 ece2f91d6854e5f310c93d44ab645d5eb5ecb908:test/claude.mask.shapes.test.ts:stripe-access-token:77
+6ac77c3b43d8ceb0a57ff2de6aa8c8d2847ece58:test/doctor.auth.test.ts:generic-api-key:36

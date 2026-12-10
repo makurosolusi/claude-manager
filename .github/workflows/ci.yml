@@ -59,7 +59,9 @@ jobs:
   # Windows 11 (arm64) and Windows Server (x64), each in 4 shards: tests, plus typecheck and the compiled exe in shard 1.
   # Off main, a workflow_dispatch `files` input, or a `CI-Files: test/a.test.ts test/b.test.ts` trailer in the head
   # commit's message, runs only those files (scripts/test.shard.ts).
+  # Paused 2026-12-10 by owner order: Windows development on hold; delete this line to resume.
   windows:
+    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:

@@ -243,7 +243,8 @@ jobs:
   windows-smoke:
     needs: [release, native-app]
     # smoke_only (workflow_dispatch) skips release and native-app and tests the tag's already published assets.
-    if: always() && github.repository == 'makurosolusi/claude-manager' && ((needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v')) || inputs.smoke_only)
+    if: ${{ false }}  # Paused 2026-12-10 by owner order: Windows development on hold.
+    # if: always() && github.repository == 'makurosolusi/claude-manager' && ((needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v')) || inputs.smoke_only)
     permissions:
       contents: read
     strategy:
