@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SyncMeta } from "../src/server/dashboard.types.ts";
@@ -126,8 +126,15 @@ describe("footer rendering", () => {
     if (!had.location) delete g.location;
     if (!had.localStorage) delete g.localStorage;
   });
-  const render = (rail: boolean) =>
-    renderToStaticMarkup(createElement(Sidebar, { path: "/", range: "30d", rail, canToggle: true, onToggle: () => {}, meta: meta({ synced_at: new Date(Date.now() - 2_000).toISOString() }) }));
+  // The footer reads the clock at render time (useNow → Date.now), so pin it to NOW for the same instant the data uses.
+  const render = (rail: boolean) => {
+    setSystemTime(new Date(NOW));
+    try {
+      return renderToStaticMarkup(createElement(Sidebar, { path: "/", range: "30d", rail, canToggle: true, onToggle: () => {}, meta: meta() }));
+    } finally {
+      setSystemTime(); // no argument: back to the real clock
+    }
+  };
 
   test("expanded: one System row with its summary, Settings with its shortcut, the theme button; no loose sync dot", () => {
     const html = render(false);
