@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `claude-manager managers message <id> --text "…" --wait` sends a message and waits for the manager's reply, then prints it (`--json` for scripts, `--timeout`, default 30m). `managers wait <id>` blocks until a manager is idle, and `managers reply <id>` prints its last reply. These make it easy to drive a manager from a script or over SSH.
+- `managers outside` shows each session's peer address, which you can use to message it from another Claude session.
+- `claude-manager brain export` and `brain import <file> [--dry-run]` move notes between projects or machines and keep their sections, reasons and pins. `brain list --json` now includes `section` and `why`.
+- `claude-manager doctor` checks that Claude Code can sign in with the account the host uses, and explains how to fix it when it cannot (for example over SSH on macOS, where the login keychain is not available).
+
 ## [3.18.0] - 2026-12-08
 
 ### Added

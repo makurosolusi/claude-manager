@@ -51,6 +51,11 @@ export interface OutsideSession {
   todayUsd?: number;
   /** The live process holding it, when the scan found one. */
   pid?: number;
+  /**
+   * The peer address Claude Code's SendMessage accepts: the session's name in its pid registry (`<folder>-<2 hex>`, unique
+   * per live session; seen on 2.1.337, where the name is also the file's `messagingSocketPath` owner). Only for a live process.
+   */
+  peer?: string;
   /** Name of the division its agent (`<id>-manager`) runs for; absent for Default and plain agents. Filled by the service. */
   division?: string;
 }
@@ -111,6 +116,7 @@ export function outsideSessions(
       kind: kindOf(a?.agent ?? s.main_agent ?? null),
       workers: 0,
       ...(typeof a?.pid === "number" ? { pid: a.pid } : {}),
+      ...(a?.name ? { peer: a.name } : {}),
     });
   }
   for (const [id, a] of agents) {
@@ -131,6 +137,7 @@ export function outsideSessions(
       kind: kindOf(a.agent ?? k?.main_agent ?? null),
       workers: 0,
       ...(typeof a.pid === "number" ? { pid: a.pid } : {}),
+      ...(a.name ? { peer: a.name } : {}),
     });
   }
   // Newest first, so a manager and a plain session interleave by activity; rows without a time go last.

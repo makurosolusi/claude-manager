@@ -150,9 +150,11 @@ claude-manager brain edit <id> "<text>"            # g<n> = global note, b<n> = 
 claude-manager brain rm <id>
 claude-manager brain pin <id> [--off]
 claude-manager brain move <id> [--section <s>]     # between global and this project
+claude-manager brain export                        # every note as JSON (redirect it to a file): section, why, pin, times, source
+claude-manager brain import notes.json [--dry-run] # add what is missing; keeps sections, why and pins
 ```
 
-`--global` limits `list`, `search` and `add` to notes for every project; `--project <dir>` picks the project (default: this directory). Notes are loaded at the start of a session within a budget (Global 1000 and Project 1600 characters); pinned notes always load, and the rest wait in the archive, where `search` finds them. Managers use the same command, and each note records who wrote it. `doctor` warns when a project's notes no longer fit the budget. See [Project brain](managers.md#project-brain).
+`--global` limits `list`, `search` and `add` to notes for every project; `--project <dir>` picks the project (default: this directory). Notes are loaded at the start of a session within a budget (Global 1000 and Project 1600 characters); pinned notes always load, and the rest wait in the archive, where `search` finds them. Managers use the same command, and each note records who wrote it. `export` and `import` move notes to another machine: `import` skips notes already present (same layer, section and text), so it is safe to run twice; the importer becomes the writer, and a task marked done is gone from the brain, so only open tasks travel. `doctor` warns when a project's notes no longer fit the budget. See [Project brain](managers.md#project-brain).
 
 ## Status line
 
@@ -167,7 +169,7 @@ It is the line under the prompt in Claude Code: model, context, limits, sleep, w
 ## Maintenance
 
 ```bash
-claude-manager doctor                 # health checks; exits 1 if any check fails
+claude-manager doctor                 # health checks (incl. whether Claude Code is signed in); exits 1 if any check fails
 claude-manager update --check         # is a newer release available?
 claude-manager update                 # download, verify SHA256, replace the binary
 claude-manager update --yes           # when this build is newer than the installed one, run its install

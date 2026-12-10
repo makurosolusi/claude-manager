@@ -4,6 +4,7 @@ import { groupOf, isRead, type Op, verbOf } from "../control/control.types.ts";
 import { appUsage, commandOf, GROUP_COMMANDS, groupUsage, synopsis } from "../control/control.usage.ts";
 import { findOp, OPS } from "../control/ops.catalog.ts";
 import type { Command } from "./command.types.ts";
+import { DRIVE_VERBS, type DriveDeps, runDrive } from "./managers.drive.ts";
 
 // `claude-manager app` (every operation) and the group commands (`agents`, `managers`, `claude`, `machine`, `privacy`).
 
@@ -61,16 +62,17 @@ const SUMMARY: Record<(typeof GROUP_COMMANDS)[number], string> = {
 };
 
 /** Runs `claude-manager <group> <verb> ...`; `app` runs the same operations. */
-export async function runGroup(group: string, args: string[], deps: CliDeps = {}): Promise<number> {
+export async function runGroup(group: string, args: string[], deps: DriveDeps = {}): Promise<number> {
   const out = deps.out ?? ((t: string) => void console.log(t));
   // `preset`, and `preset show` without a name, answer "which one, and which are there".
   const flagsOnly = (a: string[]) => a.every((w) => w.startsWith("--"));
   const asList = group === "preset" && (flagsOnly(args) || (args[0] === "show" && flagsOnly(args.slice(1))));
   const [verb, ...rest] = asList ? ["list", ...args.filter((w) => w !== "show")] : args;
   return jsonErrors(args.includes("--json"), out, async () => {
+    if (group === "managers" && (DRIVE_VERBS.includes(verb as never) || (verb === "message" && rest.includes("--wait")))) return runDrive(verb as "message" | "wait" | "reply", rest, deps);
     const found = OPS.find((o) => groupOf(o) === group && verbOf(o) === verb);
     if (found) return runOpCli(found, rest, deps);
-    const all = OPS.filter((o) => groupOf(o) === group).map(commandOf);
+    const all = [...OPS.filter((o) => groupOf(o) === group).map(commandOf), ...(group === "managers" ? DRIVE_VERBS.map((v) => `managers ${v}`) : [])];
     throw new CliError(`${verb ? `unknown ${group} subcommand "${verb}"` : `${group}: missing subcommand`}. One of: ${all.join(", ")}`, EXIT_USAGE);
   });
 }

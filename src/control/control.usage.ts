@@ -1,4 +1,5 @@
 import { type Field, groupOf, isRead, type Op, pathParams, verbOf } from "./control.types.ts";
+import { DRIVE_USAGE } from "../commands/managers.drive.ts";
 import { OPS } from "./ops.catalog.ts";
 
 // Usage text generated from the operations, so help can't disagree with what the parser accepts.
@@ -34,7 +35,7 @@ Exit codes: 0 done, 1 failed or refused, 2 wrong usage or --yes missing.`;
 const block = (op: Op) => `  ${synopsis(op)}\n      ${op.summary}`;
 
 export const groupUsage = (group: string): string =>
-  `Usage: claude-manager ${group} <subcommand>\n\n${OPS.filter((o) => groupOf(o) === group).map(block).join("\n")}\n\n${SHARED}`;
+  `Usage: claude-manager ${group} <subcommand>\n\n${[...OPS.filter((o) => groupOf(o) === group).map(block), ...(group === "managers" ? [DRIVE_USAGE] : [])].join("\n")}\n\n${SHARED}`;
 
 /** `app`: every group, so one command reaches everything the pages do. */
 export function appUsage(): string {

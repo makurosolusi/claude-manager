@@ -99,7 +99,7 @@ export const TOPICS: Record<string, Topic> = {
   brain: {
     summary: "Notes that outlive compaction and this session",
     text: ["Save decisions, conventions and the plan here, never secrets. A global note applies to every project."],
-    commands: ["brain list", "brain search", "brain add", "brain edit", "brain done", "brain rm"],
+    commands: ["brain list", "brain search", "brain add", "brain edit", "brain done", "brain rm", "brain export", "brain import"],
     aliases: ["notes", "memory", "catatan", "ingatan"],
   },
   remind: {
@@ -122,8 +122,12 @@ export const TOPICS: Record<string, Topic> = {
   },
   host: {
     summary: "Managers that run in the background",
-    text: ["The host owns manager sessions so the terminal, the dashboard and a phone share them. Sessions you start with `claude` don't need it."],
-    commands: ["run", "attach", "managers list", "managers message", "workers", "host status", "host start", "host stop"],
+    text: [
+      "The host owns manager sessions so the terminal, the dashboard and a phone share them. Sessions you start with `claude` don't need it.",
+      "To drive one from a script or over SSH, don't poll `managers show`: `managers message <id> --text ... --wait` sends and prints the manager's final text of that turn (`--timeout` default 30m, `--json` for {id,status,text,turnEndedAt}); after a timeout fetch it with `managers reply <id>`. `managers wait <id>` blocks until idle.",
+      "`managers outside` shows each live session's `peer=<name>`: that name is the address for the SendMessage tool.",
+    ],
+    commands: ["run", "attach", "managers list", "managers message", "managers wait", "managers reply", "managers outside", "workers", "host status", "host start", "host stop"],
     aliases: ["managers", "background", "latar"],
   },
   dashboard: {

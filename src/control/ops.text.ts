@@ -42,12 +42,12 @@ export function managersListText(result: unknown): string {
   ].join("\n");
 }
 
-/** One line per outside session: short id, status, project, folder and "title". */
+/** One line per outside session: short id, status, project, folder, "title" and the SendMessage peer address when known. */
 export function outsideListText(result: unknown): string {
   const items = (result as { items?: Row[] }).items ?? [];
   const lines = items.map((o) => {
     const cwd = typeof o.cwd === "string" ? o.cwd : "";
-    return [String(o.sessionId).slice(0, 8), String(o.status), cwd.split("/").filter(Boolean).at(-1) ?? "-", cwd || "-", typeof o.title === "string" ? `"${o.title}"` : ""];
+    return [String(o.sessionId).slice(0, 8), String(o.status), cwd.split("/").filter(Boolean).at(-1) ?? "-", cwd || "-", typeof o.title === "string" ? `"${o.title}"` : "", typeof o.peer === "string" ? `peer=${o.peer}` : ""];
   });
   return lines.length ? columns(lines) : "No live sessions outside the host.";
 }

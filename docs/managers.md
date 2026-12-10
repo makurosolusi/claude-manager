@@ -36,6 +36,20 @@ The page has four tabs: Team, Timeline, Memory and Abilities. From 1024 px wide,
 
 `claude-manager open manager <id> --tab abilities` opens a tab. The pre-3.0 names (`workers`, `rules`, `decisions`, `brain`) still work and map to Team, Abilities, Timeline and Memory.
 
+## Driving a manager from a script or over SSH
+
+```bash
+claude-manager managers message <id> --text "run the tests" --wait [--timeout 30m] [--json]
+claude-manager managers wait <id> [--until idle] [--timeout 30m] [--json]
+claude-manager managers reply <id> [--json]
+```
+
+- `message --wait` sends as usual, waits until that manager's turn ends (status `waiting`, `suspended`, `exited` or `stuck`), then prints the final assistant text of the turn. With `--json` it prints `{"ok":true,"id":…,"status":…,"text":…,"turnEndedAt":…}`. The status is polled from the host about every 1.5 s; no new protocol is involved.
+- On timeout it exits 1 with a message that the manager is still working. The manager keeps running: read the answer later with `managers reply`, or block again with `managers wait`. `--timeout` takes `90s`, `30m` or `2h`.
+- `wait` returns at once for an idle manager. A manager waiting on an approval (`needs_you`) is not idle, so the wait continues until you answer it or the timeout passes.
+- `reply` prints only the newest assistant message that has text, skipping tool-only messages (it reads back up to 250 messages).
+- `managers outside` adds `peer=<name>` to each live session: the name Claude Code lists it under (its pid registry's `name`, such as `claude-smart-model-d6`). Use it as the address in the SendMessage tool; `--json` has the same value as `peer`. A session with no live process has none.
+
 ## Phone access
 
 1. Run `claude-manager dashboard --host 0.0.0.0` (or set `dashboardHost`), on a trusted network or VPN.
