@@ -1,5 +1,6 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { isVaultPath } from "./policy.vault.ts";
 import type { PolicyFs } from "./policy.types.ts";
 
 // Secret file names and the real PolicyFs. Hook fast path: node built-ins only.
@@ -17,6 +18,7 @@ export function isSecretPath(p: string): boolean {
   // Windows opens `.env.`, `.env ` and the stream `.env::$DATA` as `.env`.
   const parts = p.toLowerCase().split(/[\\/]+/).map((s) => s.replace(/:.*$/, "").replace(/[. ]+$/, ""));
   const base = parts.at(-1)!;
+  if (isVaultPath(p)) return true;
   if (HARMLESS_RE.test(base)) return false;
   // An 8.3 short name (`ENV~1`, `SSH~1`) can be any file: ask.
   return SECRET_RE.test(base) || (parts.some((s) => SECRET_DIRS.includes(s)) && !DIR_HARMLESS_RE.test(base)) || parts.some((s) => SHORT_NAME_RE.test(s));

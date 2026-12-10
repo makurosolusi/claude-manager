@@ -3,6 +3,7 @@ import nodePath, { isAbsolute, join, relative, resolve } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { isSecretPath } from "./policy.eval.paths.ts";
 import { baseName, type Call } from "./policy.shell.ts";
+import { readsVault } from "./policy.vault.ts";
 
 // What a call does that the owner may want to hear about: push/release, recursive folder delete, reading or writing a
 // secret file; and, for the opt-in modes, changing this protection itself. Hook fast path: light imports only.
@@ -71,7 +72,7 @@ function fileOperands({ argv: [head = "", ...args], ins, outs }: Call): string[]
 }
 
 /** Reads or writes a real secret file. */
-export const touchesSecret = (call: Call): boolean => fileOperands(call).some(isSecretPath);
+export const touchesSecret = (call: Call): boolean => fileOperands(call).some(isSecretPath) || readsVault(call);
 
 /** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything else are free. */
 const STATE = ["config.json", "policy.compiled.json", "host", "orders"];
@@ -139,9 +140,11 @@ const MOVERS = new Set(["mv", "move", "move-item", "mi", "ren", "rename", "renam
 
 /** A `claude-manager` (or `bun src/cli.ts`) call that changes the protection; everything else the CLI does is free. */
 function changesByCli(argv: string[], worker: boolean): boolean {
-  const viaBun = baseName(argv[0] ?? "") === "bun" && /(?:^|[\\/])src[\\/]cli\.ts$/i.test(argv[1] ?? "");
-  if (!viaBun && !isCliName(argv[0] ?? "")) return false;
-  const [cmd, ...args] = argv.slice(viaBun ? 2 : 1);
+  // `bun src/cli.ts`, `bun run dist/cli.js`, `node …/cli.js`, `bun run claude-manager`: the script is the CLI.
+  const runtime = ["bun", "node"].includes(baseName(argv[0] ?? ""));
+  const script = runtime ? argv.findIndex((w, i) => i > 0 && (/(?:^|[\\/])cli\.(?:ts|js|mjs)$/i.test(w) || (argv[1] === "run" && i === 2 && isCliName(w)))) : -1;
+  if (script < 0 && !isCliName(argv[0] ?? "")) return false;
+  const [cmd, ...args] = argv.slice(script < 0 ? 1 : script + 1);
   if (args.some((w) => HELP.includes(w))) return false;
   if (cmd === "protect") return plainArgs(args).length > 0;
   if (cmd === "policy") return !!args[0] && !FREE_POLICY.includes(args[0]);
@@ -151,6 +154,7 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   // publish/token upload as the owner or set the key that does; hire/update --accept-code is the owner's yes to code that runs on this machine
   if (cmd === "market") return ((args[0] === "publish" || args[0] === "token") && !args.includes("--dry-run")) || ((args[0] === "hire" || args[0] === "update") && args.includes("--accept-code"));
   if (cmd === "uninstall") return !args.includes("--dry-run");
+  if (cmd === "secret") return args[0] === "set" || args[0] === "rm"; // owner-only; env can be cleared, so the hook asks too
   return cmd === "grant" && worker && args[0] !== "list"; // a main session's grant is its job
 }
 

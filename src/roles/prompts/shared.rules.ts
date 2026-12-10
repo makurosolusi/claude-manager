@@ -14,6 +14,10 @@ export const SCRIPT_RULE =
 export const RM_RULE =
   "Deleting files: run `rm` as its own command with absolute paths (no `cd` before it in the same command, no globs after a directory change), so Claude Code can see what is removed and won't stop to ask.";
 
+/** A secret value never goes into text that is kept; the owner stores it once and agents use it by name. */
+export const SECRET_RULE =
+  "Never put a secret value in a brief, prompt, note or commit; ask the owner to run `claude-manager secret set <name>`, then use `claude-manager secret exec <name> --stdin -- <cmd>`.";
+
 /** Working rules and the report format shared by every preset worker. */
 /** Evidence wording of `WORKER_RULES` and its variant for roles that can't run commands (see `roles.render.ts`). */
 export const EVIDENCE_LINE = '- Evidence: each command you ran and its result, or "not run: <why>"';
@@ -30,6 +34,7 @@ export const WORKER_RULES = `## Working rules
 - Two failed attempts at the same cause: stop and report what you tried, the likely root cause and one or two options.
 - Never print, log or copy secrets (\`.env*\`, keys, tokens, credentials). No git commit, push, branch switch or history rewrite unless your brief says so.
 - Remove temporary files you created.
+- ${SECRET_RULE}
 - ${SCRIPT_RULE}
 - ${RM_RULE}
 

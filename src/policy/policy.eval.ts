@@ -9,6 +9,7 @@ import { GUARDED_CAPS, isCapability, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from
 import { type Call, shellCalls } from "./policy.shell.ts";
 import { applyUnattended } from "./policy.unattended.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
+import { isVaultPath } from "./policy.vault.ts";
 import { changesProtection, deletesFolder, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 export { nodePolicyFs };
@@ -96,7 +97,8 @@ function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capabili
   const caps = [TOOL_CAP[tool]!];
   if (caps[0] !== "read" && caps[0] !== "edit") return caps;
   const paths = PATH_FIELDS.map((k) => ti[k]).filter((p): p is string => typeof p === "string");
-  if (paths.some(isSecretPath)) caps.push("secrets");
+  // a link into the vault (`ln -s ~/.claude-manager/secrets x`) is read through its target
+  if (paths.some(isSecretPath) || paths.some((p) => absDir(p) && isVaultPath(realOf(fs, p) ?? ""))) caps.push("secrets");
   if (guard && caps[0] === "edit" && editsProtection(fs, paths, cwd)) caps.push("control");
   return caps;
 }
