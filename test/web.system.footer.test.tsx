@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SyncMeta } from "../src/server/dashboard.types.ts";
@@ -8,7 +8,7 @@ import { RESTART_POLL_MS, RESTART_WAIT_MS, runSystemAction } from "../src/web/co
 import type { RestartStatus } from "../src/server/host.restart.api.ts";
 import { ThemeToggle } from "../src/web/components/theme.toggle.tsx";
 import { SYNC_IDLE_STALL_MS, SYNC_INGEST_STUCK_MS, SYNC_STEP_STUCK_MS, syncExplain, syncState, syncSummary, systemStatus } from "../src/web/lib/system.status.ts";
-import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { closeManagersSocket, getInbox } from "../src/web/lib/use.managers.ts";
 
 // The sidebar footer's System card: engine + sync status, its popover actions, the rail, and the theme button.
 
@@ -121,6 +121,10 @@ describe("footer rendering", () => {
     if (!had.location) g.location = { protocol: "http:", host: "127.0.0.1:5755", hostname: "127.0.0.1", port: "5755", hash: "" };
     if (!had.localStorage) g.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
   });
+  // The inbox is a module-level singleton shared by every test file in one `bun test` process: an earlier file that loaded it
+  // (web.poll.visible) flips the host from "checking" to "up", so the card would read Running. Put it back to its first-render
+  // state; `getInbox()` returns the live object, so resetting it in place needs no product export.
+  beforeEach(() => void Object.assign(getInbox(), { approvals: [], requests: [], error: null, loaded: false }));
   afterEach(closeManagersSocket);
   afterAll(() => {
     if (!had.location) delete g.location;
