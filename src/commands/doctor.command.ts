@@ -16,7 +16,7 @@ import type { Command } from "./command.types.ts";
 import { checkAuth } from "./doctor.auth.ts";
 import { checkBrain } from "./doctor.brain.ts";
 import { checkHost } from "./doctor.host.ts";
-import { pathHint } from "./doctor.path.ts";
+import { pathHint, sshPathCheck } from "./doctor.path.ts";
 import { checkLogDetail, checkPolicy } from "./doctor.policy.ts";
 import { checkQaBrowsers } from "./doctor.qa.ts";
 import { resolveClaudeBin } from "../claude/claude.bin.ts";
@@ -124,7 +124,7 @@ export const doctorCommand: Command = {
     const claudeVersion = claudeVersionOnce();
     const sections: [string, DoctorCheck[]][] = [
       ["Claude Code", [await checkClaude(claudeVersion), checkProvider(), await checkAuth()]],
-      ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls()), ...pathHint()]],
+      ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls()), ...pathHint(), ...sshPathCheck()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name))],
       ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion })), ...(await checkHookRuns(manifest.policy)), ...(await checkLogDetail())]],
       ["Manager host", [...(await checkHost(config)), ...checkDocumentsAccess()]],

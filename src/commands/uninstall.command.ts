@@ -8,6 +8,7 @@ import { refreshPolicySnapshot } from "../install/install.service.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { unlinkLive, unlinkLiveWindows } from "../install/live.link.ts";
+import { removeSshPath } from "../install/ssh.path.ts";
 import { uninstall } from "../install/uninstall.service.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { assertOwnerUninstalls } from "../policy/policy.owner.ts";
@@ -43,6 +44,7 @@ export async function runUninstall(args: string[], deps: { env?: NodeJS.ProcessE
     if (await removeServiceIfInstalled()) console.log("Removed the dashboard service");
     // The PATH link goes with the last install; a file in that spot that is not our link is never touched.
     if (unlinkLive()) console.log("Removed the claude-manager link from PATH");
+    for (const line of removeSshPath()) console.log(line);
     const pathLine = process.platform === "win32" ? await unlinkLiveWindows() : null; // never throws: --purge-data still runs
     if (pathLine) console.log(pathLine);
   }

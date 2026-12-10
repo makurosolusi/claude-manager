@@ -11,7 +11,8 @@ import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.s
 import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { wrapHook } from "../install/hook.command.form.ts";
 import { liveBinPath, type LiveInfo, promoteBinary } from "../install/live.binary.ts";
-import { linkLive } from "../install/live.link.ts";
+import { linkDir, linkLive } from "../install/live.link.ts";
+import { addSshPath } from "../install/ssh.path.ts";
 import { ensurePolicy } from "../policy/policy.apply.ts";
 import { canApplyHook } from "../policy/policy.hook.ts";
 import { assertAwake } from "../policy/policy.service.ts";
@@ -49,7 +50,14 @@ export async function goLive(src: string, opts: { link?: boolean; force?: boolea
   const hostDeferred = await restartDeferral(opts.force === true);
   const hostPid = hostDeferred ? null : await restartHost();
   const serviceRestarted = await restartServiceIfInstalled();
-  return { ...info, protection, statusLine, hostPid, hostDeferred, serviceRestarted, linkLines: opts.link === false ? [] : await linkLive() };
+  return { ...info, protection, statusLine, hostPid, hostDeferred, serviceRestarted, linkLines: opts.link === false ? [] : await linkWithSsh() };
+}
+
+/** The PATH link, plus the marked block that lets `ssh host claude-manager` find it (ssh.path.ts). */
+async function linkWithSsh(): Promise<string[]> {
+  const lines = await linkLive();
+  const ssh = addSshPath(linkDir());
+  return ssh ? [...lines, ssh] : lines;
 }
 
 export interface InstallClaudeOptions {
