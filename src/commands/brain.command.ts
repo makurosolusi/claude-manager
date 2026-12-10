@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { actorOfBy, addNote, doneNote, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
 import type { MemoryItem, MemoryScope } from "../brain/brain.memory.types.ts";
+import { exportNotes, importNotes, parseExport, withStructure } from "../brain/brain.transfer.ts";
 import { toSectionId } from "../brain/brain.update.ts";
 import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
@@ -19,13 +20,15 @@ const USAGE = `Usage: claude-manager brain <subcommand> [--global] [--project <d
   brain rm <id>                          Remove a note
   brain pin <id> [--off]                 Pin (always injected) or unpin a note
   brain move <id> [--section <s>]        Move a note between global and this project
+  brain export [--json]                  Every note as JSON with sections, why, pins, times and source (print it, or redirect to a file)
+  brain import notes.json [--dry-run]    Add the notes of an export that are not here yet; keeps sections, why and pins
 
   --global       only notes for every project
   --project <dir> the project (default: this directory)`;
 
 const OPTIONS = {
   global: { type: "boolean", default: false }, project: { type: "string" }, json: { type: "boolean", default: false },
-  section: { type: "string" }, why: { type: "string" }, pin: { type: "boolean", default: false }, off: { type: "boolean", default: false },
+  "dry-run": { type: "boolean", default: false }, section: { type: "string" }, why: { type: "string" }, pin: { type: "boolean", default: false }, off: { type: "boolean", default: false },
 } as const;
 
 /** The writer, as every control command sees it. */
@@ -54,7 +57,7 @@ const line = (n: MemoryItem) => {
 };
 
 function print(notes: MemoryItem[], json: boolean, empty: string): number {
-  if (json) console.log(JSON.stringify(notes, null, 2));
+  if (json) console.log(JSON.stringify(notes.map(withStructure), null, 2));
   else if (!notes.length) console.log(empty);
   else for (const n of notes) console.log(line(n));
   return 0;
@@ -93,6 +96,19 @@ async function run(args: string[]): Promise<number> {
     case "move": {
       const moved = await moveNote(scopeOfId(pos[0]), pos[0]!, actor, key, sectionOf(v.section));
       said(`moved ${pos[0]} to ${moved.scope} as ${moved.id}`);
+      return 0;
+    }
+    case "export":
+      console.log(JSON.stringify(exportNotes({ scope, key }), null, 2));
+      return 0;
+    case "import": {
+      if (v.global) throw new CliError("brain import takes every note in the file; --global applies to export only");
+      if (!pos[0]) throw new CliError(`brain import needs a file (brain import notes.json)\n${USAGE}`);
+      const file = resolve(pos[0]);
+      const f = Bun.file(file);
+      if (!(await f.exists())) throw new CliError(`brain import: ${file} not found`, 1, "not_found");
+      const r = await importNotes(parseExport(await f.text(), file), { key, actor, dryRun: v["dry-run"] });
+      said(`${v["dry-run"] ? "would add" : "added"} ${r.added}, skipped ${r.skipped} already present (of ${r.total})`);
       return 0;
     }
     default:
