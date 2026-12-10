@@ -48,6 +48,7 @@ const MANAGER_KEYS: Record<keyof ManagersSettings, Omit<Setting, "key" | "defaul
   soundTurnEnd: { type: "text", nullable: true, summary: "Sound when a turn ends while work remains (sound id, none = off)", applies: "now" },
   soundAllDone: { type: "text", nullable: true, summary: "Sound when a turn ends and all workers are done (sound id, none = off)", applies: "now" },
   soundVolume: { type: "number", summary: "Volume of notification sounds, 0 to 1", applies: "now" },
+  ownerLanguage: { type: "text", nullable: true, summary: "Language managers and workers use toward you, such as id or Indonesian (none = follow your messages)", applies: "now", ownerOnly: "the dashboard" },
   terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD },
 };
 const managers = (Object.keys(MANAGER_KEYS) as (keyof ManagersSettings)[]).map((key): Setting => ({

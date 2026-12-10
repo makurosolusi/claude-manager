@@ -28,6 +28,8 @@ export interface ManagersSettings {
   soundAllDone: string | null;
   /** 0 to 1. */
   soundVolume: number;
+  /** Language every manager and worker uses toward the owner (`id`, `Indonesian`); null = follow the owner's messages. */
+  ownerLanguage: string | null;
 }
 
 export type TerminalInput = "loopback" | "paired";
@@ -51,7 +53,11 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   soundTurnEnd: null,
   soundAllDone: null,
   soundVolume: DEFAULT_SOUND_VOLUME,
+  ownerLanguage: null,
 };
+
+/** 2-40 letters, spaces or hyphens: a BCP-47 tag or a plain name, never text that could carry instructions. */
+export const OWNER_LANGUAGE_RE = /^(?=.{2,40}$)[\p{L}\p{M}]+(?:[ -][\p{L}\p{M}]+)*$/u;
 
 const MINUTES_PER_DAY = 1440;
 /** Inclusive [min, max] per numeric key; hostMaxManagers is spec'd (1-16), the rest are chosen sane bounds. */

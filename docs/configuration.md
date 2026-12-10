@@ -45,6 +45,7 @@
 | `soundConfirm` | none | Sound played when Claude asks for confirmation (a permission prompt): `system:<Name>` or `custom:<file>`, none = off. See [Sounds](cli.md#sounds). |
 | `soundTurnEnd` | none | Sound played when a main session's turn ends while its workers still run. |
 | `soundAllDone` | none | Sound played when a main session's turn ends and none of its workers is left running (played instead of `soundTurnEnd`; with none set, `soundTurnEnd` plays at that moment too). |
+| `ownerLanguage` | none | Language every manager and worker uses toward you (`id`, `Indonesian`): 2-40 letters, spaces or hyphens. Injected as one line at session start and into worker briefs. Product artifacts stay English. `config set ownerLanguage id`; none follows your messages. |
 | `soundVolume` | `0.7` | Volume of every sound, 0 to 1. |
 
 ## Finding Claude Code

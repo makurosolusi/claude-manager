@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { summaryFor } from "../brain/brain.inject.ts";
+import { ownerLanguageLine, summaryFor } from "../brain/brain.inject.ts";
 import { brainFile, ensureBrainDir } from "../brain/brain.paths.ts";
 import * as store from "../brain/brain.store.ts";
 import type { InstallRecord } from "../install/install.manifest.ts";
@@ -62,12 +62,13 @@ export function withSummary(rec: ManagerRecord, text: string): { text: string; e
   const source = rec.transcriptPath ? "resume" : "startup";
   const summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(rec.brainKey) });
   const reminders = remindersFor(rec);
-  if (!summary && !reminders) return null;
+  const language = ownerLanguageLine();
+  if (!summary && !reminders && !language) return null;
   const fit = (parts: string[]) => {
     const out = [...parts.filter(Boolean), text].join("\n\n");
     return bytes(out) <= USER_MESSAGE_MAX_BYTES ? out : null;
   };
-  const out = fit([summary, reminders]) ?? (summary ? fit([summary]) : null);
+  const out = fit([language, summary, reminders]) ?? fit([language, summary]) ?? (summary ? fit([summary]) : null);
   return out ? { text: out, etag: view.etag } : null;
 }
 
@@ -93,7 +94,7 @@ export function takeoverTurn(old: ManagerRecord): { text: string; etag: string |
   const last = lastMessages(old) || "(none saved)";
   const parts = [
     `[claude-manager] You are taking over as manager of ${basename(old.cwd)}; the previous session ${old.id.slice(0, 8)} is unavailable.`,
-    summary, `Open tasks:\n${tasks}`, `Last messages:\n${last}`, `${TAKEOVER_TEXT} Confirm in three lines what we're doing, then continue.`,
+    ownerLanguageLine(), summary, `Open tasks:\n${tasks}`, `Last messages:\n${last}`, `${TAKEOVER_TEXT} Confirm in three lines what we're doing, then continue.`,
   ];
   const full = parts.filter(Boolean).join("\n\n");
   // Too big: drop the summary; the full brain is still readable through --add-dir.

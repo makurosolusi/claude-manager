@@ -72,6 +72,15 @@ export const TOPICS: Record<string, Topic> = {
     commands: ["preset list", "preset use", "protect", "policy show", "policy set", "policy audit", "open protection", "orders"],
     aliases: ["protect", "preset", "presets", "policy", "permissions", "proteksi", "aturan"],
   },
+  secrets: {
+    summary: "Secrets: store once, use by name",
+    text: [
+      "Never put a secret value (password, token, key) in a brief, prompt, note or command line: it lands in transcripts on disk. Ask the owner to store it once with `secret set <name>`; only the owner may set or remove one.",
+      "Then use it by name: `secret exec <name> --env VAR -- <cmd>` runs the command with the value in VAR (or on its stdin with --stdin), and the value is replaced by *** in the output. `secret list` shows names and notes only. Nothing prints a value, and reading the store directly (security find-generic-password, secret-tool lookup, ~/.claude-manager/secrets/) is blocked.",
+    ],
+    commands: ["secret list", "secret set", "secret exec", "secret rm"],
+    aliases: ["secret", "password", "credential", "token", "vault", "rahasia", "sandi"],
+  },
   sleep: {
     summary: "Owner sleep mode",
     text: ["While the owner sleeps the manager decides and queues what only the owner may do. Turning it on or off is the owner's order. `sleep off` wakes up, `sleep report` shows what managers reported."],

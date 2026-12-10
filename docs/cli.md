@@ -156,6 +156,20 @@ claude-manager brain import notes.json [--dry-run] # add what is missing; keeps 
 
 `--global` limits `list`, `search` and `add` to notes for every project; `--project <dir>` picks the project (default: this directory). Notes are loaded at the start of a session within a budget (Global 1000 and Project 1600 characters); pinned notes always load, and the rest wait in the archive, where `search` finds them. Managers use the same command, and each note records who wrote it. `export` and `import` move notes to another machine: `import` skips notes already present (same layer, section and text), so it is safe to run twice; the importer becomes the writer, and a task marked done is gone from the brain, so only open tasks travel. `doctor` warns when a project's notes no longer fit the budget. See [Project brain](managers.md#project-brain).
 
+## Secrets
+
+```bash
+claude-manager secret set noc-sudo --note "noc-1 sudo password"   # owner only; the value is typed hidden, or piped on stdin
+claude-manager secret list                                        # names, notes, created, last used; never values
+claude-manager secret exec noc-sudo --env SUDO_PASS -- ssh noc-1 ./deploy.sh   # value in $SUDO_PASS (default SECRET)
+printf %s "$X" | claude-manager secret exec noc-sudo --stdin -- sudo -S true   # value on the child's stdin
+claude-manager secret rm noc-sudo                                 # owner only
+```
+
+A secret is stored once and used by name, so its value stays out of briefs, prompts, transcripts, logs and command lines. Names are `[a-z0-9][a-z0-9-_.]{0,63}`. On macOS the value lives in the login Keychain (service `claude-manager`, passed to `security -i` on stdin, never in argv); on Linux in `secret-tool` when present, else in `~/.claude-manager/secrets/<name>` (mode 600, folder 700). Windows is not supported yet and says so. `~/.claude-manager/secrets.json` holds names, notes and dates only. There is no `secret get`.
+
+`secret exec` returns the command's exit code and replaces the exact value with `***` in its stdout and stderr, also when a chunk boundary splits it. The value is also replaced in its base64 (standard and URL-safe), hex (either case) and URL-encoded forms, and binary output passes through unchanged. A command that re-encodes it any other way (reversed, split by its own text) is not caught, so run only commands that use the value. Each `exec` adds one line to the audit log (secret name, program name, who; never the value or the arguments). Prefer `--stdin` over `--env`: an environment variable shows in `ps eww` and in `/proc/<pid>/environ` for as long as the command runs, and every child it starts inherits it, while stdin is read once and leaves no trace. Managers and workers may `list` and `exec`; `set` and `rm` are refused for them, and for anyone without a controlling terminal: run them yourself at a terminal (the value may still come from stdin). On Linux the file store never follows a symbolic link: a link at `secrets` or at a secret's name makes the command fail. With protection on, direct reads of the store (`security find-generic-password`, `secret-tool lookup`, files under `~/.claude-manager/secrets/`) count as touching a secret, and `secret set` / `secret rm` from an agent session ask the owner.
+
 ## Sounds
 
 ```bash

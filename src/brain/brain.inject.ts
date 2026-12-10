@@ -1,5 +1,7 @@
 // SessionStart summary of the brain (§7.4 "Automatic load", v2.2.0 two layers + budget). One sync file read per layer
 // (global: `_global.json`; project: the brain the caller read, plus its usage.json), no network.
+import { managersSettings } from "../config/config.managers.ts";
+import { loadConfigSync } from "../config/config.store.ts";
 import { agentCli } from "../policy/policy.cli.command.ts";
 import { readGlobal, readUsage } from "./brain.global.store.ts";
 import { projectNotes } from "./brain.memory.ts";
@@ -101,4 +103,18 @@ export function budgetWarning(view: BrainView, now = Date.now()): string | null 
   const u = budgetUse(view, now);
   const over = u.global.archived + u.project.archived;
   return over ? `Brain for ${view.cwd ?? view.key}: ${over} notes don't fit the start-of-session budget (Global ${u.global.used}/${u.global.max} · Project ${u.project.used}/${u.project.max}). The rest stay searchable.` : null;
+}
+
+/**
+ * The owner-language line for every manager, terminal session and worker; "" when `ownerLanguage` is unset or the config
+ * can't be read (the session still starts). The value is free text the owner chose, limited to letters, marks, spaces and hyphens (2-40); it is quoted as a language name, not trusted as an instruction. Only the owner can set it (ownerOnly).
+ */
+export function ownerLanguageLine(): string {
+  try {
+    const lang = managersSettings(loadConfigSync()).settings.ownerLanguage;
+    return lang ? `Write every owner-facing message (replies, reports, questions) in the language named "${lang}". Product artifacts (code, docs, commits, UI) stay in English unless the owner says otherwise.` : "";
+  } catch (err) {
+    process.stderr.write(`claude-manager: owner language left out (${(err as Error).message})\n`);
+    return "";
+  }
 }

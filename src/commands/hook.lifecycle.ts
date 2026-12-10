@@ -1,6 +1,6 @@
 import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { brainFile, brainQueueFile, BRAIN_FILE_MODE, ensureBrainRoot } from "../brain/brain.paths.ts";
-import { INJECT_MAX_CHARS, summaryFor, type InjectSource } from "../brain/brain.inject.ts";
+import { INJECT_MAX_CHARS, ownerLanguageLine, summaryFor, type InjectSource } from "../brain/brain.inject.ts";
 import { readBrain } from "../brain/brain.store.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
@@ -133,7 +133,7 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  return context("SessionStart", [summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
+  return context("SessionStart", [ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
 }
 
 /** A session the running host owns was opened here too: both write one transcript. Never blocked, only recorded once per start. */
@@ -168,7 +168,7 @@ export async function maybeHousekeep(due: () => boolean = housekeepDue, spawn: (
 /** Stdout for one lifecycle event; throws on any failure (the caller fails open). */
 export function handleLifecycle(event: LifecycleEvent, input: LifecycleInput, env: Env, owned: OwnedMap, mainAgent?: string): string {
   if (env[BRAIN_RUN_ENV]) return "";
-  if (event === "subagent-start") return context("SubagentStart", workerIdentity(loadSnapshot(), input));
+  if (event === "subagent-start") return context("SubagentStart", [workerIdentity(loadSnapshot(), input), ownerLanguageLine()].filter(Boolean).join("\n"));
   const manager = isManagerSession(input, env, owned, mainAgent);
   if (event === "session-start") {
     if (isSubagent(input)) return "";

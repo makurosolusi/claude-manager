@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 import { SOUND_ID_RE, SOUND_KEYS, SOUND_VOLUME_RANGE } from "../sounds/sounds.types.ts";
 import type { Config } from "./config.store.ts";
 import {
-  MANAGERS_DEFAULTS, MANAGERS_RANGES, MAX_ALLOWED_HOSTS, MAX_ALLOWED_ORIGINS, type ManagersSettings, type TerminalInput,
+  MANAGERS_DEFAULTS, MANAGERS_RANGES, OWNER_LANGUAGE_RE, MAX_ALLOWED_HOSTS, MAX_ALLOWED_ORIGINS, type ManagersSettings, type TerminalInput,
 } from "./config.managers.ts";
 
 // Validation of the managers keys; re-exported by config.managers.ts. Only used inside functions, so the import cycle is safe.
@@ -74,5 +74,7 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
     const [min, max] = SOUND_VOLUME_RANGE;
     typeof volume === "number" && volume >= min && volume <= max ? (settings.soundVolume = volume) : bad("soundVolume", `must be a number from ${min} to ${max}`);
   }
+  const lang = raw.ownerLanguage;
+  if (lang !== undefined && lang !== null) typeof lang === "string" && OWNER_LANGUAGE_RE.test(lang) ? (settings.ownerLanguage = lang) : bad("ownerLanguage", "must be 2-40 letters, spaces or hyphens, such as \"id\" or \"Indonesian\"");
   return { settings, warnings };
 }
