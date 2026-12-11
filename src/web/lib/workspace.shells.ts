@@ -95,12 +95,13 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
   useEffect(() => dispatch({ type: "visible", on: visible }), [visible]);
 
   /** Starts a shell (a plain login shell when `command` is empty) and shows it. */
-  const create = async (command?: string) => {
+  const create = async (command?: string): Promise<string | null> => {
     try {
       const made = await apiJson<ShellInfo>("POST", `${BASE}?${q(root)}`, { json: command ? { command } : {} });
       await reload();
       dispatch({ type: "select", id: made.id });
-    } catch (e) { setError(`Couldn't start a terminal. ${whyFailed(e)}`); }
+      return made.id;
+    } catch (e) { setError(`Couldn't start a terminal. ${whyFailed(e)}`); return null; }
   };
   /** Ends a shell (or removes an exited one) from the list. */
   const close = async (id: string) => {

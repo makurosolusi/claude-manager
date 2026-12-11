@@ -27,6 +27,11 @@ export function tailForAsk(text: string): string {
 const ask = (what: string, text: string): SuggestAct => ({ kind: "ask", text: `${what}\n\n\`\`\`\n${tailForAsk(text)}\n\`\`\`\nPlease find the cause and fix it.` });
 const hashOf = (s: string): string => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); };
 
+/** True when a task's shell ended abnormally: a non-zero code, or killed by a signal (code null). */
+export const crashedExit = (s: ShellInfo): boolean => s.state === "exited" && (s.exit?.code ? true : s.exit?.code == null && !!s.exit?.signal);
+/** "stopped with code 1" / "was killed by SIGKILL". */
+export const stopWhy = (s: ShellInfo): string => (s.exit?.code ? `stopped with code ${s.exit.code}` : `was killed by ${s.exit?.signal}`);
+
 /** The suggestions for what is going on now, most urgent first. */
 export function suggest({ detect, previews, shells, hints }: SuggestInputs): Suggestion[] {
   const out: Suggestion[] = [];
@@ -35,9 +40,9 @@ export function suggest({ detect, previews, shells, hints }: SuggestInputs): Sug
   const lastOf = <K extends ShellHint["kind"]>(kind: K, shell?: string) => mine.findLast((h) => h.hint.kind === kind && (shell === undefined || h.shell === shell))?.hint as Extract<ShellHint, { kind: K }> | undefined;
 
   for (const s of shells) {
-    if (s.state !== "exited" || s.command === null || s.exit?.code == null || s.exit.code === 0) continue;
+    if (s.state !== "exited" || s.command === null || !crashedExit(s)) continue;
     const log = lastOf("error", s.id)?.text ?? lastOf("test-fail", s.id)?.text ?? "";
-    out.push({ key: `exit:${s.id}`, text: `\`${s.command}\` stopped with code ${s.exit.code}.`, actions: [{ label: "Restart", act: { kind: "restart", command: s.command } }, { label: "Ask Claude", act: ask(`\`${s.command}\` exited with code ${s.exit.code}.`, log) }] });
+    out.push({ key: `exit:${s.id}`, text: `\`${s.command}\` ${stopWhy(s)}.`, actions: [{ label: "Restart", act: { kind: "restart", command: s.command } }, { label: "Ask Claude", act: ask(`\`${s.command}\` ${stopWhy(s)}.`, log) }] });
   }
   const err = lastOf("error");
   if (err) out.push({ key: `err:${err.file}:${err.line}`, text: `Error in ${err.file}, line ${err.line}.`, actions: [{ label: `Open ${err.file} line ${err.line}`, act: { kind: "open", file: err.file, line: err.line } }, { label: "Ask Claude to fix", act: ask(`An error in ${err.file}:${err.line}.`, err.text) }] });

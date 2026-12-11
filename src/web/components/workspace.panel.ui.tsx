@@ -28,15 +28,17 @@ export function Skeleton({ label, rows = 6, className }: { label: string; rows?:
 }
 
 /** What the panel's toast says: `tone` defaults to a self-closing success; other tones stay until closed, with an optional `action` button. */
-export interface ToastSpec { text: ReactNode; tone?: "success" | "danger" | "warning" | "info"; action?: { label: string; onClick: () => void } }
+export interface ToastSpec { text: ReactNode; tone?: "success" | "danger" | "warning" | "info"; action?: { label: string; onClick: () => void }; /** A second button, after `action`. */ also?: { label: string; onClick: () => void } }
 
 /** One toast in the shared stack; a success closes itself, a problem stays until it is closed. */
-export function PanelToast({ text, tone = "success", action, onClose }: Partial<ToastSpec> & { onClose: () => void }) {
+export function PanelToast({ text, tone = "success", action, also, onClose }: Partial<ToastSpec> & { onClose: () => void }) {
   if (!text) return null;
   return (
     <Toast tone={tone} onClose={onClose} autoDismissMs={tone === "success" ? TOAST_MS : undefined}>
       {text}
-      {action && <button type="button" onClick={() => { action.onClick(); onClose(); }} className="mt-1 block rounded font-medium underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{action.label}</button>}
+      <div className="flex gap-3">
+        {[action, also].map((a) => a && <button key={a.label} type="button" onClick={() => { a.onClick(); onClose(); }} className="mt-1 rounded font-medium underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{a.label}</button>)}
+      </div>
     </Toast>
   );
 }

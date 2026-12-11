@@ -37,7 +37,7 @@ export function PreviewTab({ pv, entry, onError, onOpenFile, onAsk }: {
     const on = (e: MessageEvent) => {
       const m = parsePreviewMessage(e, frame.current?.contentWindow, origin);
       if (!m) return;
-      if (m.kind === "load") { setLog([]); return; } // a fresh page starts a fresh console
+      if (m.kind === "nav") { setLog([]); return; } // a new page starts a fresh console; lines logged while it loads come after this
       setLog((l) => pushLog(l, { ...m, n: seq.current++ }));
       if (m.kind === "error") onErrorRef.current(m, m.source ? fileFromUrl(m.source.url, entry) : null);
     };

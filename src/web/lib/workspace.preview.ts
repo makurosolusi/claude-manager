@@ -7,14 +7,14 @@ import { projectPath } from "@/lib/workspace.mention.ts";
 
 export type Detect = { scripts: { name: string; run: string; hmr: boolean }[]; staticEntry: string | null; ports: { port: number; pid: number; name: string }[] };
 export type PreviewInfo = { id: string; kind: "static" | "port"; target: number | null; port: number; state: "up" | "down"; hmr: boolean };
-export type PreviewMsg = { cm: "preview"; v: 1; kind: "console" | "error" | "load"; level?: "log" | "info" | "warn" | "error"; text: string; source?: { url: string; line: number; col: number } };
+export type PreviewMsg = { cm: "preview"; v: 1; kind: "console" | "error" | "nav"; level?: "log" | "info" | "warn" | "error"; text: string; source?: { url: string; line: number; col: number } };
 export type PreviewTarget = { kind: "static" } | { kind: "port"; port: number };
 
 /** Console and error lines the panel keeps; older ones drop first. */
 export const LOG_MAX = 500;
 const LIST_MS = 3000;
 const DETECT_MS = 10_000;
-const KINDS = new Set(["console", "error", "load"]);
+const KINDS = new Set(["console", "error", "nav"]);
 const TEXT_MAX = 4000;
 const BASE = "/api/workspace/preview";
 const q = (root: string) => `root=${encodeURIComponent(root)}`;

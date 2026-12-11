@@ -24,6 +24,7 @@ export const CLIENT_SOURCE = `(function () {
       window.parent.postMessage(m, "*");
     } catch (e) {}
   };
+  send("nav", undefined, location.href); // a new page starts: the panel clears its console here, so lines printed during load are kept
   var show = function (a) {
     try { return typeof a === "string" ? a : a instanceof Error ? a.stack || a.message : JSON.stringify(a); } catch (e) { return String(a); }
   };
@@ -40,7 +41,6 @@ export const CLIENT_SOURCE = `(function () {
   window.addEventListener("unhandledrejection", function (e) {
     send("error", "error", "Unhandled rejection: " + show(e.reason));
   });
-  window.addEventListener("load", function () { send("load", undefined, location.href); });
   if (window.EventSource) new EventSource("${EVENTS_PATH}").addEventListener("reload", function () { location.reload(); });
 })();
 `;

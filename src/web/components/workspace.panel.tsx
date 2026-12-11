@@ -11,7 +11,7 @@ import { PreviewTab } from "@/components/workspace.preview.tsx";
 import { SuggestStrip, useSuggestions } from "@/components/workspace.suggest.tsx";
 import { onDiskChange } from "@/lib/workspace.badges.ts";
 import { usePreviews } from "@/lib/workspace.preview.ts";
-import type { SuggestAct } from "@/lib/workspace.suggest.ts";
+import { stopWhy, type SuggestAct } from "@/lib/workspace.suggest.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { baseName } from "@/lib/workspace.files.ts";
@@ -26,6 +26,9 @@ export const PANEL_ID = "workspace-panel";
 export const PANEL_TOGGLE_ID = "workspace-panel-toggle";
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const TABS: { id: PanelTab; label: string }[] = [{ id: "files", label: "Files" }, { id: "editor", label: "Editor" }, { id: "changes", label: "Changes" }, { id: "terminal", label: "Terminal" }, { id: "preview", label: "Preview" }];
+/** How long "Start and preview" waits for the dev server's first port, and how often it looks. */
+const START_WAIT_MS = 60_000;
+const START_POLL_MS = 400;
 /** Above this the Changes badge reads "99+". */
 const BADGE_MAX = 99;
 
@@ -63,8 +66,9 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
     for (const s of shells.state.items) {
       if (s.state === "running") { seenRunning.current.add(s.id); continue; }
       // Only a shell watched running that then exited toasts; ones already dead when the panel opened stay quiet.
-      if (s.command === null || !s.exit?.code || !seenRunning.current.delete(s.id)) continue;
-      setToast({ tone: "danger", text: `\`${s.command}\` stopped with code ${s.exit.code}.`, action: { label: "Show terminal", onClick: () => { shells.select(s.id); setTab("terminal"); } } });
+      if (s.command === null || !(s.exit?.code || s.exit?.signal) || !seenRunning.current.delete(s.id)) continue;
+      const command = s.command;
+      setToast({ tone: "danger", text: `\`${command}\` ${stopWhy(s)}.`, action: { label: "Restart", onClick: () => { void shells.create(command); setTab("terminal"); } }, also: { label: "Show terminal", onClick: () => { shells.select(s.id); setTab("terminal"); } } });
     }
   }, [shells.state.items]);
   useEffect(() => onDiskChange((path, conflict) => setToast({
@@ -97,9 +101,28 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
     if (!wide) setOpen(false);
   };
   const ask = (text: string) => { onAsk(text); if (!wide) setOpen(false); };
+  const itemsNow = useRef(shells.state.items);
+  itemsNow.current = shells.state.items;
+  /** One click: run the task, wait for its first port, preview that port and show it; no port in time (or it exited) offers the terminal. */
+  const startAndPreview = async (command: string) => {
+    const id = await shells.create(command);
+    if (!id) return;
+    const deadline = Date.now() + START_WAIT_MS;
+    let port: number | undefined;
+    for (;;) {
+      const s = itemsNow.current.find((i) => i.id === id);
+      port = s?.ports[0];
+      if (port !== undefined || !s || s.state === "exited" || Date.now() > deadline) break;
+      await new Promise((r) => setTimeout(r, START_POLL_MS));
+    }
+    const made = port !== undefined ? await pv.add({ kind: "port", port }) : null;
+    if (made) { setTab("preview"); return; }
+    setToast({ tone: "warning", text: `\`${command}\` did not report a port, so there is nothing to preview yet.`, action: { label: "Show terminal", onClick: () => { shells.select(id); setTab("terminal"); } } });
+  };
   /** A suggestion's button. */
   const act = (a: SuggestAct, key: string) => {
-    if (a.kind === "start" || a.kind === "restart") { void shells.create(a.command); setTab("terminal"); }
+    if (a.kind === "start") void startAndPreview(a.command);
+    else if (a.kind === "restart") { void shells.create(a.command); setTab("terminal"); }
     else if (a.kind === "static" || a.kind === "port") void pv.add(a.kind === "static" ? { kind: "static" } : { kind: "port", port: a.port }).then((i) => { if (i) setTab("preview"); });
     else if (a.kind === "open") showLine(a.file, a.line);
     else ask(a.text);
