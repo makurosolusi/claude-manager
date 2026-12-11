@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
-import { nodesDir } from "./nodes.db.ts";
+import { nodesDir } from "./nodes.paths.ts";
 import { PROTOCOL, type RoleRecord } from "./nodes.types.ts";
 
 /** Path of the role file that marks this machine as a node. */

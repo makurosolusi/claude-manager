@@ -5,7 +5,7 @@ import { KINDS } from "./nodes.types.ts";
 const ESCAPES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-_]/g;
 // eslint-disable-next-line no-control-regex -- same
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
-const WHITESPACE = /[\t\r\n  ]+/g;
+const WHITESPACE = new RegExp("[\\t\\r\\n\\u2028\\u2029]+", "g");
 
 /** One safe line of node-written text: escapes and control characters removed, newlines and tabs as single spaces, cut to `max` with "…". */
 export function cleanLine(s: string, max: number): string {
