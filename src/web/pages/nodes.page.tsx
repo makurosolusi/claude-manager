@@ -6,17 +6,16 @@ import { NodeCard } from "@/components/node.card.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { NODES_PATH, removeNode, type NodeSummary } from "@/lib/nodes.client.ts";
+import { fetchNodes, removeNode, useNodeRead, type NodeSummary } from "@/lib/nodes.client.ts";
 
 export const NO_NODES = "No nodes yet. Add a machine you can reach over SSH and it reports here.";
 
 /** `#/nodes`: remote machines the manager works with; add, see their state, read and ack their reports, switch attended mode, remove. No polling: Refresh and every action reload. */
 export function NodesPage({ dataVersion }: { dataVersion: number }) {
   const [version, setVersion] = useState(0);
-  const { data, error, loading } = useApi<{ nodes: NodeSummary[] }>(NODES_PATH, {}, dataVersion + version);
+  const { data, error, loading } = useNodeRead(fetchNodes, dataVersion + version);
   const [removing, setRemoving] = useState<NodeSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

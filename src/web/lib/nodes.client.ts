@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { NodeLive, NodeSummary, ReportView } from "../../nodes/nodes.view.types.ts";
 import { sendJson } from "./api.write.ts";
 import type { ToneKey } from "./color.tokens.ts";
@@ -15,6 +16,8 @@ export const nodePathOf = (name: string, tail = "") => `${NODES_PATH}/${encodeUR
 /** The store has no etag, so If-Match is the wildcard the header check needs (as in jobs.client). */
 const write = <T>(method: "POST" | "DELETE", path: string, body?: unknown) => sendJson<T>(method, path, body, "*");
 
+export const fetchNodes = () => apiJson<{ nodes: NodeSummary[] }>("GET", NODES_PATH);
+export const fetchNodeReports = (name: string) => apiJson<NodeReports>("GET", nodePathOf(name, "/reports"));
 export const fetchNodeStatus = (name: string) => apiJson<NodeLive>("GET", nodePathOf(name, "/status"));
 export const addNode = (name: string, alias: string) => write<{ node: NodeSummary; warning: string | null }>("POST", NODES_PATH, { name, alias });
 export const removeNode = (name: string) => write<{ removed: string; warning: string | null }>("DELETE", nodePathOf(name));
@@ -33,3 +36,20 @@ export const diskText = (bytes: number | null | undefined): string => (bytes == 
 
 /** "5m ago", or "never" for a node not seen yet. */
 export const seenText = (ms: number | null, now: number): string => (ms == null ? "never" : fmtRelative(new Date(ms).toISOString(), now));
+
+/** Loads with the page token (these routes are token-guarded; useApi sends none) on mount and whenever `tick` changes; keeps the old data while it reloads. No timers. */
+export function useNodeRead<T>(load: () => Promise<T>, tick: number): { data?: T; error?: Error; loading: boolean } {
+  const [state, setState] = useState<{ data?: T; error?: Error; loading: boolean }>({ loading: true });
+  useEffect(() => {
+    let alive = true;
+    setState((s) => ({ ...s, loading: true }));
+    load().then(
+      (data) => alive && setState({ data, loading: false }),
+      (e: unknown) => alive && setState((s) => ({ ...s, error: e instanceof Error ? e : new Error(String(e)), loading: false })),
+    );
+    return () => { alive = false; };
+    // `load` is a fresh closure each render; only the tick reloads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick]);
+  return state;
+}

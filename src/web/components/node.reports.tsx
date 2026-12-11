@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button.tsx";
-import { useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fmtRelative } from "@/lib/format.ts";
-import { ackReports, nodePathOf, type NodeReports } from "@/lib/nodes.client.ts";
+import { ackReports, fetchNodeReports, useNodeRead } from "@/lib/nodes.client.ts";
 
 /** Reports of one node as plain text: the remote machine wrote them, so no markdown, no HTML, no links. */
 export function NodeReportsList({ name, tick, onChanged }: { name: string; tick: number; onChanged: () => void }) {
-  const { data, error } = useApi<NodeReports>(nodePathOf(name, "/reports"), {}, tick);
+  const { data, error } = useNodeRead(() => fetchNodeReports(name), tick);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const ack = async (target: { ids: string[] } | { all: true }) => {

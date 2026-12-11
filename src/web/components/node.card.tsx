@@ -19,7 +19,6 @@ export function NodeCard({ node, tick, liveTick, onChanged, onRemove }: { node: 
   }, [node.name, liveTick, toggled]);
 
   const st = statusOf(node, live);
-  const mismatch = live?.mismatch ?? node.mismatch;
   const attended = live?.unattended == null ? null : !live.unattended;
   const toggle = async () => {
     if (attended === null) return;
@@ -45,7 +44,6 @@ export function NodeCard({ node, tick, liveTick, onChanged, onRemove }: { node: 
           <h3 className="font-medium">{node.name}</h3>
           <span className="font-mono text-xs text-muted-foreground">{node.alias}</span>
           <Badge variant="outline" className={TONE_CLASSES[st.tone].badge}>{st.text}</Badge>
-          {mismatch && <Badge variant="outline" className={TONE_CLASSES.danger.badge}>MISMATCH</Badge>}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy || attended === null} onClick={() => void toggle()}>{attended === null ? "Attended: —" : attended ? "Unattended" : "Attended"}</Button>
