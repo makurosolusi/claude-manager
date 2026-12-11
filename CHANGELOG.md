@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Ack is now "Mark done".** On the Remotes page the report buttons read "Mark done" and "Mark all done", with an info icon: it marks the report read and handled on this computer only (it leaves the list, stops counting as new and stops its reminder here); nothing runs on the remote. `nodes ack` and the API are unchanged.
+
 ### Added
 - **Readable remote addresses.** A remote's dashboard tunnel is now shown and opened as `http://<label>.localhost:<port>/` (for example `http://noc-1.localhost:5859/`) instead of `http://127.0.0.1:<port>/`; the port stays the same and nothing needs sudo or `/etc/hosts`. Labels are unique on the laptop (`-2`, `-3` on a clash) and the remote only answers to labels the laptop registered on it (`nodes label`, run for you on add, tunnel up, a new ssh address and a rename), never to any `*.localhost`. A remote on an older release keeps the 127.0.0.1 address with a hint to update it. Browsers that cannot resolve `*.localhost` names: the Remotes page detects this and falls back to 127.0.0.1 with a note, and `remotes open` does the same (it prints why); `remotes open --print` shows both addresses. `remotes list --json` gives each remote's `url`. See docs/nodes.md.
 - **Edit a remote, and help text on the Remotes page.** Each remote has an Edit button for its name, ssh address and local tunnel port (errors such as a port in use show in the dialog). Short help (the info icons) explains Attended and Unattended, Mode, Protocol (a mismatch means: upgrade claude-manager on both machines), the local port (each remote keeps its own stable port, 5858, 5859, ..., editable) and the Claude sign-in.

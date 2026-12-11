@@ -32,4 +32,5 @@ test("help texts are plain text and name what the owner asked", () => {
   expect(REMOTE_HELP.protocol).toContain("upgrade claude-manager on both machines");
   expect(REMOTE_HELP.localPort).toContain("5858, 5859");
   expect(REMOTE_HELP.signedIn).toContain("Unknown");
+  expect(REMOTE_HELP.markDone).toContain("Nothing runs on the remote");
 });
