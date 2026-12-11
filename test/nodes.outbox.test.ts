@@ -1,13 +1,14 @@
 import type { Database } from "bun:sqlite";
 import { beforeEach, expect, test } from "bun:test";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
-import { appendReport, readSince, recordSeen } from "../src/nodes/nodes.outbox.ts";
+import { appendReport, listedAck, readSince, recordSeen } from "../src/nodes/nodes.outbox.ts";
 import { BODY_MAX, OUTBOX_ROW_CAP, REFS_MAX, REF_MAX, RETENTION_DAYS, TITLE_MAX } from "../src/nodes/nodes.types.ts";
+import { joinRole } from "../src/nodes/nodes.role.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
 let db: Database;
-beforeEach(() => { db = openNodesDb(); });
+beforeEach(() => { db = openNodesDb(); joinRole("n", { id: "p1", name: "P" }); });
 const add = (title: string, over = {}, now?: number) => appendReport(db, { kind: "progress", title, ...over }, now);
 
 test("masks secrets in title and body, and rejects a bad kind", () => {
@@ -64,6 +65,20 @@ test("readSince returns items after the cursor and records the principal's ack",
   expect(db.query("SELECT ackedRowid FROM followers WHERE principalId = 'p1'").get()).toEqual({ ackedRowid: a.rowid });
   readSince(db, { since: 0, principalId: "p1", limit: 10 }); // an ack never moves back
   expect(db.query("SELECT ackedRowid FROM followers WHERE principalId = 'p1'").get()).toEqual({ ackedRowid: a.rowid });
+});
+
+test("an unlisted principal leaves no followers row, and an ack is clamped to the newest rowid", () => {
+  const a = add("a");
+  readSince(db, { since: 999_999, principalId: "forged", limit: 10 });
+  expect(db.query("SELECT COUNT(*) AS n FROM followers").get()).toEqual({ n: 0 });
+  readSince(db, { since: 999_999, principalId: "p1", limit: 10 });
+  expect(db.query("SELECT ackedRowid FROM followers WHERE principalId = 'p1'").get()).toEqual({ ackedRowid: a.rowid });
+  recordSeen(db, "stranger", a.rowid); // even a direct row from an unlisted id never counts as delivered
+  expect(listedAck(db)).toBe(a.rowid);
+});
+
+test("refs are masked like title and body", () => {
+  expect(add("x", { refs: ["https://u:hunter2hunter2@host/x"] }).refs[0]).not.toContain("hunter2hunter2");
 });
 
 test("a foreign instance resets to 0; expired rows give a gap", () => {

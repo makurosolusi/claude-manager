@@ -5,7 +5,7 @@ import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 
 /** Latest `user_version` of nodes.db. */
-export const NODES_SCHEMA_VERSION = 1;
+export const NODES_SCHEMA_VERSION = 2;
 
 /** Directory holding node state (nodes.db, role file). */
 export const nodesDir = () => join(appDir(), "nodes");
@@ -27,9 +27,10 @@ CREATE TABLE IF NOT EXISTS nodes (
   state TEXT NOT NULL DEFAULT 'new', lastSeenAt INTEGER, lastError TEXT
 );
 CREATE TABLE IF NOT EXISTS inbox (
-  id TEXT PRIMARY KEY, node TEXT NOT NULL, rowid INTEGER, kind TEXT NOT NULL, title TEXT NOT NULL,
+  id TEXT NOT NULL, node TEXT NOT NULL, rowid INTEGER, kind TEXT NOT NULL, title TEXT NOT NULL,
   body TEXT NOT NULL DEFAULT '', refs TEXT NOT NULL DEFAULT '[]', createdAt INTEGER NOT NULL,
-  receivedAt INTEGER NOT NULL, ackedAt INTEGER
+  receivedAt INTEGER NOT NULL, ackedAt INTEGER,
+  PRIMARY KEY (node, id)
 );
 CREATE INDEX IF NOT EXISTS inbox_node_acked ON inbox (node, ackedAt);
 CREATE TABLE IF NOT EXISTS sends (node TEXT NOT NULL, at INTEGER NOT NULL);
@@ -42,17 +43,38 @@ export function openNodesDb(path = join(nodesDir(), "nodes.db")): Database {
   chmodSync(dirname(path), 0o700);
   const db = new Database(path, { create: true, strict: true });
   chmodSync(path, 0o600);
-  db.run("PRAGMA journal_mode = WAL");
+  // busy_timeout first: switching to WAL and the schema write both contend with other nodes processes.
   db.run("PRAGMA busy_timeout = 5000");
+  db.run("PRAGMA journal_mode = WAL");
   const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
   if (current > NODES_SCHEMA_VERSION) {
     db.close();
     throw new CliError(`nodes.db schema v${current} is newer than this claude-manager (v${NODES_SCHEMA_VERSION}); upgrade the binary`);
   }
-  db.transaction(() => {
+  immediate(db, () => {
+    // Re-read inside the write lock: another process may have migrated while this one waited.
+    const v = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
+    if (v === 1) migrateInboxKey(db);
     db.run(SCHEMA);
     db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('instanceId', ?)", [Bun.randomUUIDv7()]);
     db.run(`PRAGMA user_version = ${NODES_SCHEMA_VERSION}`);
-  })();
+  });
   return db;
+}
+
+/** Runs `fn` in a BEGIN IMMEDIATE transaction: the write lock is taken up front and waits out busy_timeout, so concurrent writers queue instead of failing with "database is locked". */
+export function immediate<T>(db: Database, fn: () => T): T {
+  return db.transaction(fn).immediate();
+}
+
+/** v1 keyed the laptop inbox by id alone, so one node could pre-claim another's ids; v2 keys it by (node, id). */
+function migrateInboxKey(db: Database): void {
+  const old = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inbox'").get();
+  if (!old) return;
+  db.run("DROP TABLE IF EXISTS inbox_v1");
+  db.run("ALTER TABLE inbox RENAME TO inbox_v1");
+  db.run("DROP INDEX IF EXISTS inbox_node_acked");
+  db.run(SCHEMA);
+  db.run("INSERT OR IGNORE INTO inbox (id, node, rowid, kind, title, body, refs, createdAt, receivedAt, ackedAt) SELECT id, node, rowid, kind, title, body, refs, createdAt, receivedAt, ackedAt FROM inbox_v1");
+  db.run("DROP TABLE inbox_v1");
 }

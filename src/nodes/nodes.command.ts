@@ -10,7 +10,7 @@ import { projectRootOf } from "../host/pins.ts";
 import { openNodesDb } from "./nodes.db.ts";
 import { follow } from "./nodes.follow.ts";
 import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
-import { appendReport, readSince } from "./nodes.outbox.ts";
+import { appendReport, listedAck, readSince } from "./nodes.outbox.ts";
 import { joinRole, leaveRole, readRole } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
 
@@ -83,7 +83,7 @@ async function status(v: Values): Promise<number> {
   try {
     const one = <T>(sql: string) => db.query<T, []>(sql).get()!;
     const meta = (k: string) => db.query<{ value: string }, [string]>("SELECT value FROM meta WHERE key = ?").get(k)?.value ?? null;
-    const maxAck = one<{ m: number }>("SELECT COALESCE(MAX(ackedRowid), 0) AS m FROM followers").m;
+    const maxAck = listedAck(db);
     const total = one<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").n;
     const undelivered = db.query<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM outbox WHERE rowid > ?").get(maxAck)!.n;
     const followers = db.query("SELECT principalId, ackedRowid, lastSeenAt FROM followers").all();

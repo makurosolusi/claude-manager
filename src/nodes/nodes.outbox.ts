@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import pkg from "../../package.json" with { type: "json" };
+import { immediate } from "./nodes.db.ts";
 import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import {
@@ -28,9 +29,19 @@ const insert = (db: Database, kind: Kind, title: string, body: string, refs: str
   return Number(res.lastInsertRowid);
 };
 
+/** Highest rowid ever assigned (AUTOINCREMENT keeps it after rows are pruned). */
+const topRowid = (db: Database): number =>
+  db.query<{ s: number | null }, []>("SELECT seq AS s FROM sqlite_sequence WHERE name = 'outbox'").get()?.s ?? 0;
+
+/** Highest ack among the principals role.json lists; a row in `followers` for anyone else counts for nothing. */
+export function listedAck(db: Database): number {
+  const ids = (readRole()?.principals ?? []).map((p) => p.id);
+  return db.query<{ m: number }, [string]>("SELECT COALESCE(MAX(ackedRowid), 0) AS m FROM followers WHERE principalId IN (SELECT value FROM json_each(?))").get(JSON.stringify(ids))!.m;
+}
+
 /** Drops rows past retention or the row cap, then appends an alert when any of them was never delivered. */
 function prune(db: Database, now: number): void {
-  const maxAck = db.query<{ m: number }, []>("SELECT COALESCE(MAX(ackedRowid), 0) AS m FROM followers").get()!.m;
+  const maxAck = listedAck(db);
   const top = db.query<{ m: number }, []>("SELECT COALESCE(MAX(rowid), 0) AS m FROM outbox").get()!.m;
   const where = "createdAt < ? OR rowid <= ?";
   const args = [now - RETENTION_DAYS * DAY_MS, top - OUTBOX_ROW_CAP];
@@ -45,21 +56,21 @@ export function appendReport(db: Database, input: ReportInput, now = Date.now())
   const title = maskText((input.title ?? "").trim(), { prose: true }).text.slice(0, TITLE_MAX);
   if (!title) throw new CliError("report title is required");
   const body = maskText(input.body ?? "", { prose: true }).text.slice(0, BODY_MAX);
-  const refs = (input.refs ?? []).slice(0, REFS_MAX).map((r) => String(r).slice(0, REF_MAX));
-  const rowid = db.transaction(() => {
+  const refs = (input.refs ?? []).slice(0, REFS_MAX).map((r) => maskText(String(r), { prose: true }).text.slice(0, REF_MAX));
+  const rowid = immediate(db, () => {
     const id = insert(db, input.kind as Kind, title, body, refs, input.managerId, input.project, now);
     prune(db, now);
     return id;
-  })();
+  });
   return toItem(db.query<Row, [number]>("SELECT * FROM outbox WHERE rowid = ?").get(rowid)!);
 }
 
-/** Records that a principal is following, and the highest rowid it confirmed; `touch` false leaves lastSeenAt alone. */
+/** Records that a principal is following, and the highest rowid it confirmed (clamped to the newest rowid that exists); `touch` false leaves lastSeenAt alone. */
 export function recordSeen(db: Database, principalId: string, ackedRowid = 0, now = Date.now(), touch = true): void {
   db.run(
     `INSERT INTO followers (principalId, ackedRowid, lastSeenAt) VALUES (?1, ?2, ?3)
      ON CONFLICT (principalId) DO UPDATE SET ackedRowid = MAX(ackedRowid, ?2), lastSeenAt = CASE WHEN ?4 THEN ?3 ELSE lastSeenAt END`,
-    [principalId, ackedRowid, now, touch ? 1 : 0],
+    [principalId, Math.min(ackedRowid, topRowid(db)), now, touch ? 1 : 0],
   );
 }
 
@@ -74,7 +85,7 @@ export function readSince(db: Database, o: ReadOpts, now = Date.now()): Envelope
   const min = db.query<{ m: number | null }, []>("SELECT MIN(rowid) AS m FROM outbox").get()!.m;
   const gap = min !== null && since < min - 1 ? { after: since, before: min } : undefined;
   const rows = db.query<Row, [number, number]>("SELECT * FROM outbox WHERE rowid > ? ORDER BY rowid LIMIT ?").all(since, o.limit);
-  if (o.principalId && !reset) recordSeen(db, o.principalId, since, now);
+  if (o.principalId && !reset && readRole()?.principals.some((p) => p.id === o.principalId)) recordSeen(db, o.principalId, since, now);
   return {
     protocol: PROTOCOL, nodeVersion: pkg.version, instanceId, nodeName: readRole()?.nodeName ?? hostname(),
     items: rows.map(toItem), ...(reset ? { reset } : {}), ...(gap ? { gap } : {}),
