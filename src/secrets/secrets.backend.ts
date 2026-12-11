@@ -113,8 +113,11 @@ export const plainFile: Backend = {
   },
 };
 
-/** The store for this machine; Windows is not supported yet. `has` tells whether a program is on PATH. */
-export function pickBackend(platform: NodeJS.Platform = process.platform, has: (bin: string) => boolean = (b) => Bun.which(b) !== null): Backend {
+/**
+ * The store for this machine; Windows is not supported yet. `has` tells whether a program is on PATH.
+ * PATH is passed explicitly: Bun.which keeps the PATH from process start and ignores later changes to process.env, which runTool does see.
+ */
+export function pickBackend(platform: NodeJS.Platform = process.platform, has: (bin: string) => boolean = (b) => Bun.which(b, { PATH: process.env.PATH }) !== null): Backend {
   if (platform === "darwin") return keychain;
   if (platform === "win32") throw new CliError("secret: not supported on Windows yet. Use macOS or Linux.");
   return has("secret-tool") ? libsecret : plainFile;
