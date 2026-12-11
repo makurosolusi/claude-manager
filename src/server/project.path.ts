@@ -1,7 +1,7 @@
 // Pure path classification shared by the server (enriches /api/projects) and the web bundle (kind list). No node imports.
 
-/** What a project cwd is: a real project, an agent worktree, a temp dir, the home dir itself, or something outside home. */
-export const PROJECT_KINDS = ["project", "worktree", "temp", "home", "other"] as const;
+/** What a project cwd is: a real project, a git worktree, a temp dir, a folder that no longer exists, the home dir itself, or something outside home. */
+export const PROJECT_KINDS = ["project", "worktree", "temp", "missing", "home", "other"] as const;
 export type ProjectKind = (typeof PROJECT_KINDS)[number];
 
 /** Machine facts the classification needs; the browser cannot know them. */
@@ -17,6 +17,8 @@ export interface ProjectPath {
   kind: ProjectKind;
   /** Display path of the repo a worktree belongs to (`<repo>/.claude/worktrees/x`, `<repo>/.git/worktrees/x`); else null. */
   repo: string | null;
+  /** Set on a parent made up for worktrees whose main repo has no usage rows ("not opened"); never sent by the server. */
+  synthetic?: true;
 }
 
 const WORKTREE_REPO = /^(.+?)[\\/]\.(?:claude|git)[\\/]worktrees(?:[\\/]|$)/;

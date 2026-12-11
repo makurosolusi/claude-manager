@@ -1,5 +1,6 @@
 import { useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { GroupHeader, groupKey, type GroupDrag } from "@/components/workspace.projects.group.tsx";
+import { TEMP_TREE_ID, TempGroup } from "@/components/workspace.projects.temp.tsx";
 import { ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
 import { dropEdit, moveGroupBy, moveProjectBy, renameGroup, type DragItem, type DropOver, type Edit } from "@/lib/workspace.sidebar.ops.ts";
 import type { GroupNode, SidebarModel } from "@/lib/workspace.sidebar.model.ts";
@@ -19,11 +20,14 @@ interface Props {
   onReorder: () => void;
   onGroupMenu: (at: { x: number; y: number }, g: GroupNode) => void;
   handlers: Omit<RowHandlers, "focusId" | "onFocusItem" | "drag">;
+  /** The "Temporary & removed" group below the groups: open or folded, and the cleanup it offers (absent: folded, no button). */
+  temp?: { open: boolean; onToggle: () => void; cleaning: boolean; onClean?: () => void };
 }
 
+const FOLDED_TEMP = { open: false, onToggle: () => {}, cleaning: false };
 const shownOf = (m: SidebarModel) => m.groups.map((g) => ({ key: groupKey(g), projects: g.projects.map((p) => p.root.id) }));
 
-export function ProjectsTree({ model, selected, chatId, now, editable, folded, onFold, renaming, setRenaming, apply, onReorder, onGroupMenu, handlers }: Props) {
+export function ProjectsTree({ model, selected, chatId, now, editable, folded, onFold, renaming, setRenaming, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP }: Props) {
   const tree = useRef<HTMLUListElement>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragItem | null>(null);
@@ -71,6 +75,7 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
     const list = items();
     const i = list.indexOf(el);
     const go = (n: number) => { const t = list[Math.max(0, Math.min(n, list.length - 1))]; if (t) { e.preventDefault(); t.focus(); } };
+    if (id === TEMP_TREE_ID && ((e.key === "ArrowRight" && !temp.open) || (e.key === "ArrowLeft" && temp.open))) { e.preventDefault(); temp.onToggle(); return; }
     const isGroup = id.startsWith("group:");
     const group = isGroup ? model.groups.find((g) => groupTreeId(groupKey(g)) === id) : model.groups.find((g) => g.projects.some((p) => p.root.id === id));
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -114,6 +119,7 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
           </GroupHeader>
         );
       })}
+      {model.temp.length > 0 && <TempGroup items={model.temp} open={temp.open} onToggle={temp.onToggle} cleaning={temp.cleaning} onClean={temp.onClean} selected={selected} chatId={chatId} now={now} h={h} />}
     </ul>
   );
 }

@@ -21,7 +21,7 @@ function git(cwd: string, args: string[]): Git {
 const mtime = (p: string): number => { try { return statSync(p).mtimeMs; } catch (err) { if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0; throw err; } };
 
 /** The worktree's admin dir inside the repo (`<repo>/.git/worktrees/<id>`), read from its `.git` file; null when it can't be told. */
-function adminDir(wt: string): string | null {
+export function adminDir(wt: string): string | null {
   try {
     const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(wt, ".git"), "utf8"));
     return m ? resolve(wt, m[1]!.trim()) : null;
@@ -31,7 +31,7 @@ function adminDir(wt: string): string | null {
 }
 
 /** Newest sign of life: the folder itself, plus the HEAD/index of the worktree (a commit or stage touches those). */
-function lastTouch(wt: string, admin: string): number {
+export function lastTouch(wt: string, admin: string): number {
   return Math.max(mtime(wt), mtime(join(admin, "HEAD")), mtime(join(admin, "index")), mtime(join(admin, "locked")));
 }
 

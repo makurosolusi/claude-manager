@@ -5,6 +5,9 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { projectTotals } from "@/lib/projects.table.ts";
 import { sessionStatus } from "@/lib/status.level.ts";
 
+/** Temp folders and folders that are gone: they wait behind "Temporary & removed" and stay out of search until it is opened. */
+export const isAside = (r: Pick<ProjectRow, "kind">): boolean => r.kind === "temp" || r.kind === "missing";
+
 /** The project key the server uses for sessions without a working directory. */
 export const UNKNOWN_PROJECT = "(unknown)";
 /** Display name of a project row. */
@@ -37,16 +40,28 @@ export function rollUp(row: ProjectRow, extra: readonly ProjectRow[]): ProjectRo
   return out;
 }
 
-/** Folds each worktree under the listed project whose display path is its repo (a worktree whose repo is not listed keeps its own card), then orders cards by `sortKey` over their totals. */
+const SEP = /[\\/]/;
+/** A parent row for worktrees whose main repo has no usage of its own: named after the repo folder, no usage, marked `synthetic` ("not opened"). */
+function syntheticParent(w: ProjectRow): ProjectRow {
+  const repo = w.repo!;
+  const cut = Math.max(repo.lastIndexOf("/"), repo.lastIndexOf("\\"));
+  return { ...w, project: repo, path_display: repo, name: repo.split(SEP).pop() || repo, parent: cut > 0 ? repo.slice(0, cut) : "/", kind: "project", repo: null, synthetic: true,
+    sessions: 0, requests: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, cost_usd: 0, unpriced: 0, last_ts: null, hidden: false };
+}
+
+/** Folds each worktree under the listed project whose display path is its repo (a worktree whose repo is not listed gets a made-up "not opened" parent card), then orders cards by `sortKey` over their totals. */
 export function foldWorktrees(rows: readonly ProjectRow[], sortKey?: (r: ProjectRow) => number | string, dir: "asc" | "desc" = "desc"): ProjectCardModel[] {
   const byPath = new Map<string, { row: ProjectRow; worktrees: ProjectRow[] }>();
   for (const r of rows) if (r.kind !== "worktree") byPath.set(r.path_display, { row: r, worktrees: [] });
+  // A worktree whose repo has no row of its own gets a made-up parent, so it never stands alone.
+  for (const r of rows) if (r.kind === "worktree" && r.repo && !byPath.has(r.repo)) byPath.set(r.repo, { row: syntheticParent(r), worktrees: [] });
   const out: { row: ProjectRow; worktrees: ProjectRow[] }[] = [];
   for (const r of rows) {
     const parent = r.kind === "worktree" && r.repo ? byPath.get(r.repo) : undefined;
     if (parent) parent.worktrees.push(r);
     else out.push(r.kind === "worktree" ? { row: r, worktrees: [] } : byPath.get(r.path_display)!);
   }
+  for (const c of byPath.values()) if (c.row.synthetic) out.push(c);
   const cards = out.map((c) => ({ ...c, total: rollUp(c.row, c.worktrees) }));
   if (!sortKey) return cards;
   const sign = dir === "asc" ? 1 : -1;

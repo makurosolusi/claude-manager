@@ -49,6 +49,7 @@ export const folderOf = (r: Pick<ProjectRow, "kind" | "repo" | "parent">): strin
 export const BUCKETS = {
   other: { label: "Outside home", rank: 1 },
   temp: { label: "Temporary directories", rank: 2 },
+  missing: { label: "Removed folders", rank: 2 },
   home: { label: "Home directory (~)", rank: 3 },
 } as const;
 type BucketKind = keyof typeof BUCKETS;

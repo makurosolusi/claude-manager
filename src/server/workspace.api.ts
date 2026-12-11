@@ -5,6 +5,7 @@ import { PLAIN_AGENT } from "../host/chat.argv.ts";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { MANUAL_SQL } from "../db/sessions.archive.repository.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { classifyProject } from "../projects/projects.classify.ts";
 import { pathOfId } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 import { defaultCaller, withMarks, type HostCaller } from "./workspace.http.ts";
@@ -29,7 +30,7 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 /** The folders the page may browse: the known projects (`openedAt` on those added with Open Folder), ids as /api/claude/projects shows them. */
 function roots(db: Database): Response {
   const opened = new Map(openedFolders().map((f) => [f.path, f.openedAt]));
-  return Response.json({ roots: knownProjects(db).map(({ cwd, name, path_display, manager }) => ({ id: cwd, name, path_display, manager, openedAt: opened.get(pathOfId(cwd)) })) });
+  return Response.json({ roots: knownProjects(db).map(({ cwd, name, path_display, manager }) => ({ id: cwd, name, path_display, manager, openedAt: opened.get(pathOfId(cwd)), kind: classifyProject(pathOfId(cwd)).kind })) });
 }
 
 /** A project id (as /api/claude/projects shows it) to the real folder; the id must be one of the known projects. */

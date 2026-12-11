@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { ProjectInsight, ProjectRow } from "../src/server/dashboard.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { cacheHealth, PROJECTS_SPEC, projectTableOptions } from "../src/web/lib/projects.table.ts";
-import { cardInsight, facesOf, foldWorktrees, managersByProject, projectLinks, projectName, projectsSummary, sumSeries, UNKNOWN_PROJECT } from "../src/web/lib/projects.view.ts";
+import { cardInsight, facesOf, foldWorktrees, isAside, managersByProject, projectLinks, projectName, projectsSummary, sumSeries, UNKNOWN_PROJECT } from "../src/web/lib/projects.view.ts";
 import { runClientTable } from "../src/web/lib/table.client.ts";
 import { parseTableQuery } from "../src/web/lib/table.query.ts";
 
@@ -17,13 +17,17 @@ const mgr = (id: string, cwd: string, agent: string, status: ManagerRow["status"
 
 const ins = (project: string, spark: number[], prev: number | null, agents: string[] = []): ProjectInsight => ({ project, spark, agents, prev_cost_usd: prev });
 
-test("worktrees fold under the listed project of their repo; an orphan worktree keeps its own card", () => {
+test("worktrees fold under the listed project of their repo; a worktree whose repo is not listed gets a made-up \"not opened\" parent, never a lone card", () => {
   const web = row("~/w/web", 5);
   const wt1 = row("~/w/web/.claude/worktrees/a", 1, { kind: "worktree", repo: "~/w/web" });
   const wt2 = row("~/w/web/.git/worktrees/b", 1, { kind: "worktree", repo: "~/w/web" });
   const orphan = row("~/w/gone/.claude/worktrees/c", 1, { kind: "worktree", repo: "~/w/gone" });
   const cards = foldWorktrees([wt1, web, orphan, wt2]);
-  expect(cards.map((c) => [c.row.project, c.worktrees.map((w) => w.name)])).toEqual([["~/w/web", ["a", "b"]], [orphan.project, []]]);
+  expect(cards.map((c) => [c.row.project, c.worktrees.map((w) => w.name)])).toEqual([["~/w/web", ["a", "b"]], ["~/w/gone", ["c"]]]);
+  const made = cards[1]!.row;
+  expect(made).toMatchObject({ synthetic: true, name: "gone", kind: "project", cost_usd: 0, path_display: "~/w/gone" });
+  expect(cards[1]!.total.cost_usd).toBe(1); // its worktrees' usage rolls up
+  expect(cards[0]!.row.synthetic).toBeUndefined();
 });
 
 test("a card rolls its worktrees into cost, sessions and activity, and sorts by that total without double counting", () => {
@@ -93,4 +97,11 @@ test("sessions without a folder get a plain name", () => {
   expect(projectName(row(UNKNOWN_PROJECT, 1, { name: UNKNOWN_PROJECT, kind: "other" }))).toBe("No project folder");
   expect(projectName(row("~", 1, { kind: "home" }))).toBe("Home directory");
   expect(projectName(row("~/w/api", 1))).toBe("api");
+});
+
+test("temp and removed folders are one aside group, kept out of the main list", () => {
+  expect(isAside(row("/tmp/x", 0, { kind: "temp" }))).toBe(true);
+  expect(isAside(row("~/gone", 0, { kind: "missing" }))).toBe(true);
+  expect(isAside(row("~/a", 0))).toBe(false);
+  expect(isAside(row("~/w", 0, { kind: "worktree", repo: "~/a" }))).toBe(false);
 });

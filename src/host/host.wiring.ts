@@ -36,6 +36,7 @@ import { BEAT_SWEEP_MS, beatSessions } from "../policy/heartbeat.ts";
 import { stallTicker, STALL_INTERVAL_MS } from "./workers.stall.ts";
 import { notifyDueReminders, runNotify, type NotifyKind } from "./notify.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
+import { cleanProjectsTick } from "../projects/projects.clean.run.ts";
 import { sweepUploads, UPLOAD_SWEEP_MS } from "./chat.attachments.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
 import { startNodes } from "../nodes/nodes.host.ts";
@@ -43,6 +44,10 @@ import { startFeedback } from "../feedback/feedback.host.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
+
+/** Worktree cleanup of the project list: a minute after start, then daily. */
+const PROJECTS_CLEAN_BOOT_DELAY_MS = 60_000;
+const PROJECTS_CLEAN_INTERVAL_MS = 24 * 60 * 60_000;
 
 // `host serve` wiring: the registry, subscribers, brain, crash resumer, timers and verbs behind the daemon's socket.
 
@@ -236,6 +241,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   });
   sweepUploads(log);
   const timers = [
+    setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
+    setInterval(() => void cleanProjectsTick(log), PROJECTS_CLEAN_INTERVAL_MS),
     setInterval(() => sweepUploads(log), UPLOAD_SWEEP_MS),
     setInterval(() => void stall().catch((err: unknown) => log(`stall tick failed: ${msg(err)}`)), STALL_INTERVAL_MS),
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),

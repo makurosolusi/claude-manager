@@ -3,7 +3,7 @@ import { useState, type DragEvent, type KeyboardEvent, type MouseEvent, type Rea
 import { ChevronRight, CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, Sparkles, SquarePen, SquareTerminal } from "lucide-react";
 import { ManagerMarkFace } from "@/components/workspace.manager.mark.tsx";
 import { cn } from "@/lib/cn.ts";
-import { fmtUsd } from "@/lib/format.ts";
+import { fmtUsd, plural } from "@/lib/format.ts";
 import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
@@ -102,10 +102,11 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const extraChats = Math.max(0, node.chats.length - CHAT_LINES);
   const [allChats, setAllChats] = useState(false); // "+N more" shows every chat inline, per project, in memory only
   const [showOld, setShowOld] = useState(false); // old agent worktrees stay folded until asked
+  const [wtOpen, setWtOpen] = useState(true); // the "N worktrees" row folds all of them (per project, in memory only)
   const { fresh, old } = splitWorktrees(node.worktrees, now);
   const worktreeRow = (w: ProjectNode) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} chatId={chatId} now={now} h={h} worktree />;
   const d = h.drag;
-  const dragProps = d && !worktree ? {
+  const dragProps = d && !worktree && !node.synthetic ? {
     draggable: d.draggable, onDragStart: (e: DragEvent) => d.onDragStart(e, id), onDragOver: (e: DragEvent) => d.onDragOver(e, id),
     onDrop: (e: DragEvent) => d.onDrop(e, id), onDragEnd: d.onDragEnd,
   } : {};
@@ -131,17 +132,21 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
         {extraChats > 0 && (
           <Item id={`more:${id}`} level={level + 1} label={allChats ? `Show fewer chats in ${root.name}` : `${extraChats} more chats in ${root.name}`} expanded={allChats} h={h} onActivate={() => setAllChats((s) => !s)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">{allChats ? "Show less" : `+${extraChats} more`}</Item>
         )}
-        {fresh.map(worktreeRow)}
-        {old.length > 0 && (
+        {node.worktrees.length > 0 && (
+          <Item id={`wt:${id}`} level={level + 1} label={`${plural(node.worktrees.length, "worktree")} in ${root.name}, ${wtOpen ? "shown" : "folded"}`} expanded={wtOpen} h={h} onActivate={() => setWtOpen((s) => !s)}
+            className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11"><ChevronRight aria-hidden className={cn("size-3 flex-none motion-safe:transition-transform", wtOpen && "rotate-90")} />{plural(node.worktrees.length, "worktree")}</Item>
+        )}
+        {wtOpen && fresh.map(worktreeRow)}
+        {wtOpen && old.length > 0 && (
           <Item id={`old:${id}`} level={level + 1} label={`${old.length} old worktrees in ${root.name}, ${showOld ? "shown" : "folded"}`} expanded={showOld} h={h} onActivate={() => setShowOld((s) => !s)}
             className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11"><ChevronRight aria-hidden className={cn("size-3 flex-none motion-safe:transition-transform", showOld && "rotate-90")} />+{old.length} old worktrees</Item>
         )}
-        {showOld && old.map(worktreeRow)}
+        {wtOpen && showOld && old.map(worktreeRow)}
       </ul>
   ) : undefined;
   return (
     <Item itemClass={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel && !chatShown}
-        expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(id)} onMenu={(at) => h.onMenu(at, node)} extra={dragProps} group={kids}
+        expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={dragProps} group={kids}
         className={cn(worktree && "pl-6", isSel && (chatShown ? "bg-accent/25" : "bg-accent/60"))}>
         <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
         <StatusGlyph m={markers} live={node.live} repo={!!git} />
@@ -152,17 +157,19 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
           </span>
         )}
         {worktree && git?.dirty && <span role="img" aria-label="Uncommitted changes" className="size-1.5 flex-none rounded-full bg-amber-500" />}
+        {worktree && git?.merged && <span role="img" aria-label="Merged" title="Merged: its work is already in the main branch" className="flex-none rounded border px-1 text-[10px] text-muted-foreground">merged</span>}
         {git?.main && node.worktrees.length > 0 && <House role="img" aria-label="Main checkout" className="size-3 flex-none text-muted-foreground" />}
         {node.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
+        {node.synthetic && <span title="This repo is not in your project list; its worktrees are" className="flex-none rounded border border-dashed px-1 text-[10px] text-muted-foreground">not opened</span>}
         <span className="flex-1" />
         {node.live && <Plug role="img" aria-label="Manager connected" className="size-3 flex-none text-muted-foreground group-hover/row:hidden" />}
         {markers.unread && <UnreadDot />}
         <span className="flex-none text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden">{shortAgo(node.at, now)}</span>
-        <span className="hidden flex-none items-center gap-0.5 group-hover/row:flex">
+        {!node.synthetic && <span className="hidden flex-none items-center gap-0.5 group-hover/row:flex">
           {node.costToday > 0 && <span className="text-[11px] text-muted-foreground tabular-nums" title="Spent today">{fmtUsd(node.costToday)}</span>}
           <button type="button" tabIndex={-1} aria-label={`New chat in ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onNewChat(id); }} className="inline-flex size-6 items-center justify-center rounded hover:bg-accent"><SquarePen aria-hidden className="size-3.5" /></button>
           <button type="button" tabIndex={-1} aria-label={`More for ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className="inline-flex size-6 items-center justify-center rounded hover:bg-accent"><Ellipsis aria-hidden className="size-3.5" /></button>
-        </span>
+        </span>}
     </Item>
   );
 }

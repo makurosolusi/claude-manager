@@ -77,6 +77,7 @@ export const ProjectCard = memo(function ProjectCard({ card, insight, now, total
           <span className="flex min-w-0 items-center gap-2">
             {/* Stretched link: the whole card opens the panel; controls above it stay clickable. */}
             <a href={href} className={cn("min-w-0 truncate text-[15px] font-semibold after:absolute after:inset-0 after:rounded-lg after:content-['']", FOCUS)}>{name}</a>
+            {r.synthetic && <span className="relative z-10 shrink-0 rounded border border-dashed px-1 text-[10px] text-muted-foreground" title="This repo has no usage of its own; only its worktrees do">not opened</span>}
             {r.kind !== "project" && <span className="relative z-10 shrink-0"><KindBadge kind={r.kind} repo={r.repo} /></span>}
           </span>
           <span className="truncate font-mono text-[11px] text-muted-foreground" title={r.path_display}>{r.parent}</span>
