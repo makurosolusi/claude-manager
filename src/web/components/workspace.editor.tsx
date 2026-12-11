@@ -132,7 +132,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active }: Tex
       </Bar>
       {save === "conflict" && <ConflictBanner path={path} mine={() => handle.current?.getValue() ?? ""} disk={auto.disk} onUseDisk={auto.takeDisk} onKeepMine={auto.keepMine} />}
       {(error ?? note) && <Banner tone="danger">{error ?? note}</Banner>}
-      {auto.untracked && !error && <Banner tone="info">Saved. {UNTRACKED_SAVE_NOTE}</Banner>}
+      {auto.untracked && !error && save !== "conflict" && <Banner tone="info">Saved. {UNTRACKED_SAVE_NOTE}</Banner>}
       {state === "loading" && <Skeleton label="Loading editor…" rows={10} />}
       {state === "failed" && (
         <div role="alert" className="flex flex-col items-start gap-2 p-4 text-sm">
