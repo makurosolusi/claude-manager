@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { CliError } from "../cli.error.ts";
@@ -269,9 +269,9 @@ async function assertEnforced(config: Config, manifest: Manifest, managed: strin
   if (failed) conflict(`policy is not enforced: ${failed.label}. ${fix}`);
 }
 
-/** 400 unless `dir` is an absolute path holding `.git` (a dir, or a worktree's file); returns its realpath. */
-function gitRootOf(dir: string): string {
-  if (!isAbsolute(dir) || !existsSync(join(dir, ".git"))) throw new CliError(`${dir} is not a git root: sleep mode covers one repository, given by its root`);
+/** 400 unless `dir` is an absolute, existing directory (a git repo is not required); returns its realpath. */
+function projectRootOf(dir: string): string {
+  if (!isAbsolute(dir) || !existsSync(dir) || !statSync(dir).isDirectory()) throw new CliError(`${dir} is not an existing absolute directory: sleep mode needs a project folder`);
   return realpathSync(dir);
 }
 
@@ -283,7 +283,7 @@ export async function sleepOn(input: SleepOnInput, opts: SleepWriteOpts = {}): P
   const now = opts.now ?? new Date();
   const result = await applyPolicy(async (config, manifest) => {
     if (config.policy?.enabled) await assertEnforced(config, manifest, opts.managed ?? managedSettingsPaths());
-    return setSleep(config, { ...input, projectDir: gitRootOf(input.projectDir) }, now);
+    return setSleep(config, { ...input, projectDir: projectRootOf(input.projectDir) }, now);
   }, { ...opts, now });
   try {
     pruneSleeps();

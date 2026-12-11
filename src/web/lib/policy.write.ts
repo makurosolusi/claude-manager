@@ -7,9 +7,9 @@ const BASE = "/api/policy";
 /** Sets the protection mode, the cells set by hand, or both; applied at once. */
 export const savePolicy = (input: PolicyInput, etag: string): Promise<PolicyWriteResult> => sendJson("PUT", BASE, input, etag);
 
-/** Starts sleep mode in the dashboard's project (`confirm: true` is always sent). */
+/** Starts sleep mode in the dashboard's project. */
 export const startSleep = (input: Omit<SleepInput, "confirm">, etag: string): Promise<PolicyWriteResult> =>
-  sendJson("PUT", `${BASE}/sleep`, { ...input, confirm: true }, etag);
+  sendJson("PUT", `${BASE}/sleep`, input, etag);
 
 /** Ends sleep mode now (also finishes an expired one); the report stays. */
 export const wakeUp = (etag: string): Promise<PolicyWriteResult> => sendJson("DELETE", `${BASE}/sleep`, undefined, etag);

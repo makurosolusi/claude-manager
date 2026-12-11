@@ -88,12 +88,12 @@ None of them lifts a `deny` cell. Managers record what they decide: `claude-mana
 ## Sleep mode
 
 ```bash
-claude-manager sleep on --until 07:00 --yes   # managers the host starts; --all covers every session
+claude-manager sleep on --until 07:00         # starts at once (undo: sleep off); managers the host starts; --all covers every session
 claude-manager sleep report
 claude-manager sleep off
 ```
 
-Managers keep working while you sleep and leave a report. With protection on, what would ask you is denied and queued in that report; `--all` then also writes `permissions.denyInsteadOfPrompting`, and waking restores your settings byte for byte. With protection off the policy denies nothing, but a prompt of a manager the host runs that would wait for you is denied at once while you sleep. `install` and `update` refuse while asleep, because they restart the host.
+Managers keep working while you sleep and leave a report. With protection on, what would ask you is denied and queued in that report; `--all` then also writes `permissions.denyInsteadOfPrompting`, and waking restores your settings byte for byte. With protection off the policy denies nothing, but a prompt of a manager the host runs that would wait for you is denied at once while you sleep. `sleep on` shows what it will do and starts at once (`--yes` is accepted and ignored), up to 50 extra turns per manager session by default; outside a git repo the project is the current folder (or home). `install` and `update` refuse while asleep, because they restart the host.
 
 ## What is written
 

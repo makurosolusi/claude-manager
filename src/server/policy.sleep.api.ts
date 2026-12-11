@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import { gitRoot } from "../commands/policy.command.apply.ts";
+import { sleepRoot } from "../commands/policy.command.apply.ts";
 import { countDecisions } from "../policy/decisions.log.ts";
 import { sleepCounts } from "../db/policy.sleep.repository.ts";
 import { type PolicyApplyResult, sleepOff, sleepOn } from "../policy/policy.apply.ts";
@@ -34,12 +34,11 @@ export function sleepView(db: Database, policy: PolicyConfig | undefined, now: D
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Validates a PUT body (400s): only until/maxContinues/scope/confirm, confirm exactly true. Ranges are the service's 400s. */
+/** Validates a PUT body (400s): only until/maxContinues/scope (and a legacy, ignored confirm). Ranges are the service's 400s. */
 function sleepInput(body: unknown): { until?: string; maxContinues?: number; scope?: SleepScope } {
   if (!isObject(body)) throw new CliError("body must be a JSON object");
   const unknown = Object.keys(body).find((k) => !INPUT_KEYS.has(k));
   if (unknown) throw new CliError(`unknown field "${unknown}"`);
-  if (body.confirm !== true) throw new CliError(`PUT ${SLEEP_PATH} needs "confirm": true`);
   if (body.until !== undefined && typeof body.until !== "string") throw new CliError("until: expected HH:MM or an ISO time");
   if (body.maxContinues !== undefined && !Number.isInteger(body.maxContinues)) throw new CliError("maxContinues: expected an integer");
   if (body.scope !== undefined && body.scope !== "managers" && body.scope !== "all") throw new CliError('scope: expected "managers" or "all"');
@@ -49,7 +48,7 @@ function sleepInput(body: unknown): { until?: string; maxContinues?: number; sco
 /** PUT → `sleepOn` in the dashboard's git root; DELETE → `sleepOff` (also ends an expired sleep). Guards ran already. */
 export function sleepWrite(method: string, body: unknown, expectedEtag: string): Promise<PolicyApplyResult> {
   if (method === "DELETE") return sleepOff({ expectedEtag });
-  return sleepOn({ ...sleepInput(body), projectDir: gitRoot() }, { expectedEtag });
+  return sleepOn({ ...sleepInput(body), projectDir: sleepRoot() }, { expectedEtag });
 }
 
 /** `since` param as a canonical ISO time (400), else the current or last sleep's start (404 when there is none). */

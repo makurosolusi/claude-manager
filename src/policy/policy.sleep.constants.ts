@@ -11,7 +11,7 @@ export const SLEEP_MAX_HOURS = 24;
 /** Shortest allowed sleep window. */
 export const SLEEP_MIN_MINUTES = 10;
 /** Default Stop-hook continuations per sleep. */
-export const SLEEP_DEFAULT_CONTINUES = 10;
+export const SLEEP_DEFAULT_CONTINUES = 50;
 /** Upper bound for continuations per sleep. */
 export const SLEEP_MAX_CONTINUES = 50;
 /** Line that ends a sleep report and lets the session stop. */

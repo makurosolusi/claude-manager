@@ -91,9 +91,9 @@ describe("PUT /api/policy/sleep", () => {
   test("400 on a bad body; nothing is written", async () => {
     const before = state();
     for (const body of [
-      { until: "25:00", confirm: true }, { until: ahead(25 * HOUR), confirm: true }, { confirm: false }, {}, [], "x",
+      { until: "25:00", confirm: true }, { until: ahead(25 * HOUR), confirm: true }, [], "x",
       { confirm: true, extra: 1 }, { confirm: true, until: 7 }, { confirm: true, maxContinues: "3" },
-      { confirm: true, maxContinues: 1.5 }, { confirm: true, maxContinues: 51 }, { confirm: "true" }, { confirm: true, scope: "everyone" },
+      { confirm: true, maxContinues: 1.5 }, { confirm: true, maxContinues: 51 }, { confirm: true, scope: "everyone" },
     ]) expect([JSON.stringify(body), (await put(body)).status]).toEqual([JSON.stringify(body), 400]);
     expect(state()).toEqual(before);
   });

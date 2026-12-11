@@ -64,7 +64,7 @@ describe("sleep command", () => {
     const { out } = await run(...sleepAllArgs(dir));
     expect(out).toContain("what would ask you (push/release, recursive delete, secret files) is denied and queued");
     expect(out).toContain("denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
-    expect(out).toContain("up to 10 extra turns per manager session");
+    expect(out).toContain("up to 50 extra turns per manager session");
     expect(out).toContain(`project: ${dir}`);
     expect(out).toMatch(/until \d\d:\d\d \(2\.0 h from now\)/);
     expect(out).toContain("denyInsteadOfPrompting");
@@ -75,23 +75,20 @@ describe("sleep command", () => {
     expect(status).toContain(`project: ${dir}`);
   });
 
-  test("on without --yes on a non-TTY asks for --yes and writes nothing", async () => {
+  test("on without --yes starts at once, with no prompt", async () => {
     await enforced();
-    const before = settings();
-    expect(await fail("on", "--project", repo(), "--dev-hook")).toContain("--yes");
-    expect(settings()).toBe(before);
-    expect((await loadConfig()).policy!.sleep).toBeUndefined();
+    const { out } = await run("on", "--project", repo(), "--dev-hook");
+    expect(out).toContain("Sleep mode on until");
+    expect((await loadConfig()).policy!.sleep).toBeDefined();
   });
 
-  test("a --project outside a git repo fails before the prompt and writes nothing", async () => {
+  test("a --project outside a git repo is used as is", async () => {
     await enforced();
-    const before = settings();
     const plain = join(ctx.home, "plain");
     mkdirSync(plain, { recursive: true });
-    const msg = await fail("on", "--project", plain, "--dev-hook"); // no --yes: the non-TTY error would come second
-    expect(msg).toContain("not inside a git repository");
-    expect(msg).not.toContain("--yes");
-    expect(settings()).toBe(before);
+    const { out } = await run("on", "--project", plain, "--dev-hook");
+    expect(out).toContain(`project: ${realpathSync(plain)}`);
+    expect((await loadConfig()).policy!.sleep!.projectDir).toBe(realpathSync(plain));
   });
 
   test("invalid --until exits 1 with the message and writes nothing", async () => {
@@ -109,7 +106,7 @@ describe("sleep command", () => {
     expect(code).toBe(0);
     expect(out).toContain("protection is off: the policy denies nothing, but a prompt that would wait for you is denied at once");
     expect(out).not.toContain("owner-only");
-    expect((await loadConfig()).policy).toMatchObject({ protect: "off", sleep: { maxContinues: 10 } });
+    expect((await loadConfig()).policy).toMatchObject({ protect: "off", sleep: { maxContinues: 50 } });
     expect(settings()).not.toContain("denyInsteadOfPrompting");
     expect(settings()).not.toContain("AskUserQuestion");
   });
@@ -160,7 +157,7 @@ describe("sleep command", () => {
     const dir = repo();
     await run(...sleepOnArgs(dir));
     const json = JSON.parse((await run("status", "--json")).out);
-    expect(json).toMatchObject({ state: "asleep", projectDir: dir, maxContinues: 10, sessions: 0 });
+    expect(json).toMatchObject({ state: "asleep", projectDir: dir, maxContinues: 50, sessions: 0 });
     expect(Date.parse(json.until)).toBeGreaterThan(Date.now());
     expect(Date.parse(json.since)).toBeLessThanOrEqual(Date.now());
     expect(json.remainingMinutes).toBeGreaterThan(100);

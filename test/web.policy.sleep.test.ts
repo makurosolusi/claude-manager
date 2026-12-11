@@ -82,7 +82,7 @@ test("before starting: plain copy, wake at 07:00 with quick chips, a preview of 
   for (const chip of [">6 h<", ">8 h<", " 07:00</button>"]) expect(html).toContain(chip);
   expect(html).toContain("Saved for you: anything that would ask you.");
   expect(render(policy({ protect: "off" }))).toContain("Protection is off, so nothing");
-  expect(html).toMatch(/<details[^>]*><summary[^>]*>Advanced<\/summary>[\s\S]*Keep going after a manager stops: up to[\s\S]*value="10"[\s\S]*more rounds/);
+  expect(html).toMatch(/<details[^>]*><summary[^>]*>Advanced<\/summary>[\s\S]*Keep going after a manager stops: up to[\s\S]*value="50"[\s\S]*more rounds/);
   expect(html).toContain("When a manager finishes, it is sent back to work this many times");
   expect(submit(html)![1]).toBe("Start sleep mode");
   expect(html).not.toMatch(/<dialog|Max extra turns/);
@@ -142,13 +142,13 @@ beforeEach(() => {
 });
 afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
 
-test("startSleep sends PUT with confirm and If-Match; wakeUp sends DELETE", async () => {
+test("startSleep sends PUT with If-Match; wakeUp sends DELETE", async () => {
   await startSleep({ until: "07:00", maxContinues: 5 }, "E1");
   await wakeUp("E2");
   const [put, del] = calls.filter((c) => c.url !== "/api/session");
   const hdr = (c: Call, k: string) => (c.init.headers as Record<string, string>)[k];
   expect([put!.init.method, put!.url, hdr(put!, "If-Match")]).toEqual(["PUT", "/api/policy/sleep", "E1"]);
-  expect(JSON.parse(put!.init.body as string)).toEqual({ until: "07:00", maxContinues: 5, confirm: true });
+  expect(JSON.parse(put!.init.body as string)).toEqual({ until: "07:00", maxContinues: 5 });
   expect([del!.init.method, del!.url, hdr(del!, "If-Match"), del!.init.body]).toEqual(["DELETE", "/api/policy/sleep", "E2", undefined]);
 });
 

@@ -24,15 +24,17 @@ beforeEach(async () => {
 });
 
 describe("hire <agent file>", () => {
-  test("a file with no skill previews as Unverified and --yes installs it, whatever the file is named", async () => {
+  test("your own file with no skill installs without --yes, after the preview; one with code still waits for --accept-code", async () => {
     const path = file("shot.agent.txt", agentFileText({ ...NO_CODE }));
-    const preview = await cli(["hire", path]);
-    expect(preview).toMatchObject({ code: 1 });
-    expect(preview.out).toContain("Unverified: not reviewed by any market");
-    expect(preview.out).toContain(`Nothing installed. To confirm, run: claude-manager hire ${path} --yes`);
-    expect((await loadConfig()).customRoles.shot).toBeUndefined();
-    const hired = await cli(["hire", path, "--yes"]);
+    const hired = await cli(["hire", path]);
+    expect(hired.out).toContain("Unverified: not reviewed by any market");
     expect(hired.out).toContain("hired shot");
+    expect(hired.out).not.toContain("Nothing installed");
+    const coded = file("coded.agent", agentFileText({ name: "coded" }));
+    const waits = await cli(["hire", coded]);
+    expect(waits).toMatchObject({ code: 1 });
+    expect(waits.out).toContain(`Nothing installed. To confirm, run: claude-manager hire ${coded} --accept-code --yes`);
+    expect((await loadConfig()).customRoles.coded).toBeUndefined();
     expect((await loadConfig()).customRoles.shot!.origin).toMatchObject({ source: "file", ref: "agent-file:shot" });
   });
 
@@ -132,7 +134,7 @@ describe("hire <agent file>", () => {
 
     test("an edited copy without --keep/--take is asked keep or take, not failed in the build", async () => {
       const newer = await editedCopy();
-      answers.push("y", "y"); // update it, then keep mine
+      answers.push("y"); // no general question for your own file; keep mine
       const kept = await cli(["hire", newer]);
       expect(kept.code).toBe(0);
       expect(asked.some((q) => q.includes("Keep your edits?"))).toBe(true);
@@ -141,7 +143,7 @@ describe("hire <agent file>", () => {
 
     test("answering no to keep takes the file's text and backs the copy up", async () => {
       const newer = await editedCopy();
-      answers.push("y", "n");
+      answers.push("n");
       const took = await cli(["hire", newer]);
       expect(took.out).toContain("your copy was backed up");
       expect((await loadConfig()).customRoles.shot!.prompt).not.toBe("My own prompt.");

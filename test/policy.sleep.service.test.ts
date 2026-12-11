@@ -195,7 +195,7 @@ describe("sleepOn / sleepOff", () => {
     expect(blocked).toMatchObject({ reason: "conflict" });
     expect(blocked.message).toContain("ask your administrator");
 
-    expect((await errorOf(() => sleepOn({ projectDir: join(ctx.home, "nope") }, NO_MANAGED))).reason).toBe("invalid");
+    expect((await errorOf(() => sleepOn({ projectDir: "relative/nope" }, NO_MANAGED))).reason).toBe("invalid");
     expect((await errorOf(() => sleepOn({ projectDir: dir, until: "25:00" }, NO_MANAGED))).reason).toBe("invalid");
     expect(read(settingsFile())).toBe(bytes);
     expect(read(configPath())).toBe(cfg);

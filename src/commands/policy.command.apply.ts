@@ -1,9 +1,21 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { ConfigBuild } from "../config/config.apply.ts";
 import { type Ask, callerOf, withOwnerYes } from "../control/control.caller.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
+
+/** Project root for sleep: the git root when there is one, else `from` (default cwd), else the home directory. */
+export function sleepRoot(from = process.cwd()): string {
+  try {
+    return gitRoot(from);
+  } catch {
+    // Not in a repo is fine for sleep: fall back to the folder itself, or home when it is unusable.
+    const dir = resolve(from);
+    return existsSync(dir) && statSync(dir).isDirectory() ? dir : homedir();
+  }
+}
 
 /** Nearest ancestor of `from` holding `.git`. */
 export function gitRoot(from = process.cwd()): string {

@@ -31,12 +31,12 @@ Share an agent as one file, and install one ([agent files](market.md#agent-files
 
 ```bash
 claude-manager export coder                     # writes ./coder.agent; --out <path>, --force replaces an existing file
-claude-manager hire ./coder.agent               # preview, then asks
+claude-manager hire ./coder.agent               # your own file: preview, then installs
 claude-manager hire ./coder.agent --as coder-copy --yes
 claude-manager hire ./coder.agent --allow-downgrade   # the file is older than your copy
 ```
 
-`hire <path>` also takes `--divisions`, `--accept-code` (a file with code), `--keep|--take` (an edited copy) and `--accept-new-tools`. Without `--yes` and off a terminal, it prints the command that confirms the install.
+`hire <path>` also takes `--divisions`, `--accept-code` (a file with code), `--keep|--take` (an edited copy) and `--accept-new-tools`. Your own file installs after the preview with no question; code, an edited copy or new tools still need their flag (or an answer on a terminal), and an agent only gets the command to run. Market and plugin agents still ask.
 
 `install` and `uninstall` accept `--dry-run` to show changes without writing. `uninstall --scope project` reverts the project install. Files you edited after installing are kept and reported. `install` and `update` promote the binary, recompile the policy snapshot and restart the host and an installed service; both refuse while sleep mode is on.
 
@@ -95,8 +95,8 @@ claude-manager protect [ask|manager|off]                    # show or set the mo
 claude-manager policy set <agent> <capability> <allow|ask|deny|default>  # your own choice for one cell, in every mode
 claude-manager policy show                                  # the mode and the cells you set
 claude-manager policy audit --since 7d                      # what was asked, denied or noticed
-claude-manager sleep on --until 07:00 --yes                 # managers the host starts
-claude-manager sleep on --all --yes                         # every Claude Code session on this machine
+claude-manager sleep on --until 07:00                       # managers the host starts
+claude-manager sleep on --all                               # every Claude Code session on this machine
 claude-manager sleep status | off
 claude-manager sleep report [--last]
 claude-manager decisions list [--project] [--decision <d>] [--limit 20]

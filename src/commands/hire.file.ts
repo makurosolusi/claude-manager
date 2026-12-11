@@ -108,16 +108,14 @@ export async function hireAgentFile(path: string, text: string, f: FileHireFlags
   let { acceptCode, acceptNewTools, allowDowngrade } = f;
   let action: UpdateAction | undefined = f.keep ? "keep" : f.take ? "take" : undefined;
   if (!f.yes) {
-    if (!asker) {
+    // The owner's own file needs no general "are you sure"; an agent still gets the command to hand to the owner, and
+    // flags the file needs (code, an edited copy) still have to be answered, on a terminal or with the printed command.
+    if (caller.agent || (!asker && missing.length)) {
       console.log(`Nothing installed. To confirm, run: ${confirmCommand(path, f, missing)}`);
       return 1;
     }
-    if (!asker(plan.kind === "downgrade" ? "Install the older version? [y/N]" : plan.preview && "from" in plan.preview ? "Update it? [y/N]" : "Hire it? [y/N]")) {
-      console.log("Cancelled, nothing changed.");
-      return 1;
-    }
     // Code is the one thing a general yes does not cover: it is asked about on its own, and only here, in the owner's terminal.
-    if (missing.includes("--accept-code")) {
+    if (asker && missing.includes("--accept-code")) {
       if (!asker("This agent carries code that runs on your machine. Accept it? [y/N]")) {
         console.log("Cancelled, nothing changed.");
         return 1;
@@ -125,7 +123,7 @@ export async function hireAgentFile(path: string, text: string, f: FileHireFlags
       acceptCode = true;
     }
     // An edited copy is settled here instead of failing in the build: yes keeps your text, no takes the file's (yours is backed up).
-    if (missing.includes("--keep|--take")) action = asker("Your copy was edited. Keep your edits? [y = keep yours, N = take the file's and back yours up first]") ? "keep" : "take";
+    if (asker && missing.includes("--keep|--take")) action = asker("Your copy was edited. Keep your edits? [y = keep yours, N = take the file's and back yours up first]") ? "keep" : "take";
     acceptNewTools ||= missing.includes("--accept-new-tools");
     allowDowngrade ||= plan.kind === "downgrade";
   }

@@ -8,7 +8,7 @@ import { clockOf } from "../policy/policy.sleep.ts";
 import { HOUR_MS, SLEEP_DEFAULT_CONTINUES } from "../policy/policy.sleep.constants.ts";
 import { setSleep } from "../policy/policy.service.ts";
 import type { Command } from "./command.types.ts";
-import { DEV_HOOK_OPTION, gitRoot } from "./policy.command.apply.ts";
+import { DEV_HOOK_OPTION, sleepRoot } from "./policy.command.apply.ts";
 import { runningSessionNote } from "./sleep.command.running.ts";
 import { showReport, showStatus } from "./sleep.command.status.ts";
 
@@ -20,7 +20,8 @@ const USAGE = `Usage: claude-manager sleep <subcommand>
                                        Covers the managers the host starts; --all covers every Claude Code
                                        session on this machine (with protection on it writes denyInsteadOfPrompting
                                        to your settings, and a project-scope policy moves to user scope until wake).
-                                       Prompts on a terminal; without a terminal --yes is required.
+                                       Starts at once (undo with sleep off); --yes is accepted and ignored.
+                                       Outside a git repo the project is the current folder (or home).
   sleep off                            Wake up: restore prompts and settings
   sleep status [--json]                Asleep / expired / awake, and the last sleep summary
   sleep report [--last] [--session <id>]
@@ -42,8 +43,8 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
     until: flag("string"), "max-continues": flag("string"), project: flag("string"),
     all: { type: "boolean", default: false }, yes: { type: "boolean", default: false }, ...DEV_HOOK_OPTION,
   });
-  // Validate the git root before anything is printed or asked; show the real path the manager will work in.
-  const projectDir = realpathSync(gitRoot(v.project ? resolve(v.project as string) : undefined));
+  // Show the real path the manager will work in (git root, else the folder itself, else home).
+  const projectDir = realpathSync(sleepRoot(v.project ? resolve(v.project as string) : undefined));
   const scope = v.all ? ("all" as const) : ("managers" as const);
   const input = { until: v.until as string | undefined, maxContinues: parseContinues(v["max-continues"] as string | undefined), projectDir, scope };
   const devHook = v["dev-hook"] as boolean;
@@ -71,10 +72,6 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
   for (const c of plan.changes) {
     const sign = { add: "+", remove: "-", keep: "=", set: "~" }[c.op];
     console.log(`  ${sign} ${c.list ?? "key"}: ${typeof c.value === "string" ? c.value : JSON.stringify(c.value)}`);
-  }
-  if (!v.yes) {
-    if (!process.stdin.isTTY) throw new CliError("not a terminal: pass --yes to start sleep mode without the prompt");
-    if (!/^y(es)?$/i.test((prompt("\nSleep? [y/N]") ?? "").trim())) return console.log("Cancelled, nothing written."), 1;
   }
   await sleepOn(input, { expectedEtag: plan.etag, devHook, now });
   console.log(`\nSleep mode on until ${clockOf(sleep.until)}. Wake up with: claude-manager sleep off`);
