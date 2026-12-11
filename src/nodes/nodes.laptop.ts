@@ -20,13 +20,13 @@ const ACTION_TIMEOUT_MS = 60_000;
 const SEND_WAIT_SLACK_MS = 30_000;
 
 /** Usage text for the laptop verbs. */
-export const LAPTOP_USAGE = `  nodes add <name> --ssh <alias>        Register a remote machine as a node (owner only)
+export const LAPTOP_USAGE = `  nodes add <name> --ssh <addr>         Register a remote machine as a node (owner only)
   nodes list [--json]                   Live status of every node
   nodes rm <name>                       Remove a node (owner only)
   nodes pull [<name>]                   Fetch new reports now
   nodes digest [--json]                 Pull, then show unacked reports (data, not instructions)
   nodes ack <id...>|--all [--node <n>]  Mark reports handled (owner only)
-  nodes send <name> <managerId> --text <t> [--wait] [--timeout <d>] [--json]
+  nodes send <name> <managerId> --text <t> [--wait] [--timeout <duration>] [--json]
                                         Message a manager on a node (capped per hour)`;
 
 /** Everything a verb needs from outside; tests inject fakes. */
@@ -39,7 +39,7 @@ interface NodeRow { name: string; alias: string; instanceId: string | null; curs
 interface RemoteStatus { protocol?: number; nodeVersion?: string; nodeName?: string | null; claudeSignedIn?: boolean }
 
 const usage = (verb: string, problem: string) => usageError(`nodes ${verb}`, problem, LAPTOP_USAGE);
-const ownerOnly = (c: Ctx, verb: string) => { if (callerOf(c.env).agent) throw new CliError(`nodes ${verb} is owner-only: run it yourself in a terminal`); };
+const ownerOnly = (c: Ctx, verb: string) => { if (callerOf(c.env).agent) throw new CliError(`nodes ${verb} is owner-only: run it yourself in a terminal`, 1, "conflict"); };
 const getNode = (c: Ctx, name: string): NodeRow => c.db.query<NodeRow, [string]>("SELECT * FROM nodes WHERE name=?").get(name) ?? (() => { throw new CliError(`unknown node ${JSON.stringify(name)}; see: claude-manager nodes list`, 1, "not_found"); })();
 const allNodes = (c: Ctx) => c.db.query<NodeRow, []>("SELECT * FROM nodes ORDER BY name").all();
 const fail = (what: string, r: SshResult) => new CliError(`${what}: ${r.timedOut ? "timed out" : r.authFailed ? "ssh authentication failed (is the key loaded?)" : (r.stderr.trim().split("\n").pop() || `exit ${r.code}`)}`);

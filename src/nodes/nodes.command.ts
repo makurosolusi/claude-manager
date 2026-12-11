@@ -17,10 +17,10 @@ import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
 const NODE_USAGE = `Usage: claude-manager nodes <subcommand>
 
 On a node:
-  nodes report --kind <${KINDS.join("|")}> --title <t> [--body <b>] [--ref <r>]... [--json]
-  nodes outbox [--since <rowid>] [--instance <id>] [--principal <id>] [--follow] [--json]
+  nodes report --kind <${KINDS.join("|")}> --title <t> [--body <text>] [--ref <r>]... [--json]
+  nodes outbox [--since <n>] [--instance <id>] [--principal <id>] [--follow] [--json]
   nodes status [--json]
-  nodes join --name <node> --principal <id> --principal-name <name>   (owner only)
+  nodes join --name <name> --principal <id> --principal-name <name>   (owner only)
   nodes leave --principal <id>                                        (owner only)
 `;
 const USAGE = `${NODE_USAGE}\nOn the laptop:\n${LAPTOP_USAGE}`;
@@ -38,9 +38,9 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositi
 const out = (v: Values, data: unknown, text: string) => console.log(v.json ? JSON.stringify(data) : text);
 const need = (v: string | undefined, flag: string): string => v ?? (() => { throw new CliError(`--${flag} is required\n${NODE_USAGE}`); })();
 const ownerOnly = (what: string) => {
-  if (callerOf().agent) throw new CliError(`nodes ${what} is owner-only: run it in your own terminal, not from a manager session`);
+  if (callerOf().agent) throw new CliError(`nodes ${what} is owner-only: run it in your own terminal, not from a manager session`, 1, "conflict");
 };
-const roleOrFail = () => readRole() ?? (() => { throw new CliError("this machine is not a node (no role record); run `nodes join` first"); })();
+const roleOrFail = () => readRole() ?? (() => { throw new CliError("this machine is not a node (no role record); run `nodes join` first", 1, "conflict"); })();
 
 function report(v: Values): number {
   roleOrFail();
