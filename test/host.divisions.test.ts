@@ -35,8 +35,14 @@ describe("division managers as main sessions", () => {
 
 describe("host start verb", () => {
   const started: Record<string, unknown>[] = [];
-  const registry = { start: async (o: Record<string, unknown>) => (started.push(o), { id: "m1" }) } as unknown as ManagerRegistry;
+  const registry = { start: async (o: Record<string, unknown>) => (started.push(o), { id: "m1" }), takeRoomNote: () => null } as unknown as ManagerRegistry;
   const handlers = (loadConfig?: () => Promise<never>) => buildHandlers({ registry, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null, ...(loadConfig ? { loadConfig } : {}) });
+
+  test("the start result carries the make-room note when the registry suspended a manager", async () => {
+    const reg = { start: async () => ({ id: "m1" }), takeRoomNote: () => "suspended m0 to make room" } as unknown as ManagerRegistry;
+    const h = buildHandlers({ registry: reg, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null });
+    expect(await h.start!({ cwd: "/w" }, CTX)).toMatchObject({ id: "m1", note: "suspended m0 to make room" });
+  });
 
   test("division resolves to the division manager agent", async () => {
     const config = await withFrontend();

@@ -25,12 +25,12 @@
 | `hiddenProjects` | none | Absolute project paths hidden from the Projects page. Each entry also hides everything under it. Managed with `projects hide` and `unhide`. |
 | `smart.routing` | `auto` | Subagent routing: `auto`, `saver` or `off`. |
 | `smart.planGuard` | `true` | Pin plan-mode turns to the manager's model. |
-| `smart.budget.enabled` | `false` | The one budget switch. Off: spend is tracked and one notice a day appears once it passes `dailyUsd`; nothing is paused or downgraded. On: the limits below pause managers. A saved `dailyUsd` or `weeklyUsd` with no `enabled` key counts as on. |
+| `smart.budget.enabled` | `false` | The one budget switch. Off: spend is tracked and one notice a day appears once it passes `dailyUsd`; nothing is paused or downgraded. On: the limits below pause managers. Any saved limit with no `enabled` key counts as on; with no saved `dailyUsd` there is no global daily limit. |
 | `smart.budget.dailyUsd` | `20` | Daily limit for all managers together, in USD. |
 | `smart.budget.weeklyUsd` | none | Optional limit over the 7 local days ending today. |
 | `smart.budget.perManager` | none | Per-manager `dailyUsd` / `weeklyUsd`. They pause only while the budget is on. |
 | `smart.budgetOverride` | `{ date: "", extraUsd: 0 }` | The "+$5 today" stack: local date and extra USD. Set by the button or `budget add`; resets at midnight. |
-| `hostMaxManagers` | from the machine | Managers the host runs at once (1-16). Absent = half the cores (2 to 8), at most one per 2 GB of RAM; a manager started past the cap is refused (409), not queued. |
+| `hostMaxManagers` | from the machine | Managers the host runs at once (1-16). Absent = half the cores (2 to 8), at most one per 2 GB of RAM; at the cap the oldest quiet manager is suspended to make room (the start result says which); only when every manager is busy is the start refused (409). |
 | `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. None = the system notifier. |
 | `autopilot` | `true` | Managers recover by themselves and clean up after agents. |
 | `logDetail` | `full` | What Logs › What happened records per action: `full` (project, file or folder and the command, secrets removed), `basic` (names only, no command) or `off` (who, what kind and the outcome). Owner only. |

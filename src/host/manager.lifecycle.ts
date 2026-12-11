@@ -64,6 +64,8 @@ export abstract class RegistryCore {
   protected closing = false;
   /** Cap slots taken by spawns still in flight (counted with `live`, so concurrent starts can't pass the cap). */
   private reserved = 0;
+  /** Managers suspended to make room at the cap, until `takeRoomNote` reports them. */
+  private readonly madeRoom: string[] = [];
 
   constructor(protected readonly d: RegistryDeps) {
     this.now = d.now ?? (() => new Date());
@@ -132,12 +134,20 @@ export abstract class RegistryCore {
     });
   }
 
-  /** Takes a cap slot now (409 over `hostMaxManagers`, naming the oldest idle one); release it once the spawn is live or failed. */
-  protected reserve(): () => void {
+  /**
+   * Takes a cap slot now; release it once the spawn is live or failed. At the cap the oldest quiet manager (no turn, no
+   * pending approval, no busy worker: never one that is working or needs the owner) is suspended to make room, logged and
+   * reported by `takeRoomNote`. 409 only when every manager is busy.
+   */
+  protected async reserve(): Promise<() => void> {
     const max = this.d.settings.hostMaxManagers;
-    if (this.live.size + this.terms.size + this.reserved >= max) {
-      const idle = [...this.live].filter(([id, l]) => this.isQuiet(id, l)).sort((a, b) => a[1].activeAt - b[1].activeAt)[0]?.[0];
-      throw new CliError(`manager cap reached (${max}). Stop or suspend one: ${idle ?? "none is idle"}`, 1, "conflict");
+    for (let tries = 0; this.live.size + this.terms.size + this.reserved >= max; tries++) {
+      const quiet = [...this.live, ...this.terms].filter(([id]) => this.quietChild(id)).sort((a, b) => a[1].activeAt - b[1].activeAt)[0]?.[0];
+      if (!quiet || tries > max) throw new CliError(`manager cap reached (${max}) and every manager is busy. Wait for one to finish, or stop one`, 1, "conflict");
+      if (await this.stopWhenQuiet(quiet, "reaped")) {
+        this.log(`manager ${quiet}: suspended to make room at the cap of ${max}`);
+        this.madeRoom.push(quiet);
+      }
     }
     this.reserved++;
     let held = true;
@@ -145,6 +155,12 @@ export abstract class RegistryCore {
       if (held) this.reserved--;
       held = false;
     };
+  }
+
+  /** The managers `reserve` suspended since the last call, as the line a start result carries; null when none. */
+  takeRoomNote(): string | null {
+    const ids = this.madeRoom.splice(0);
+    return ids.length ? `suspended ${ids.join(", ")} to make room` : null;
   }
 
   /** The mod for the next spawn of `id` (`RegistryDeps.mod`); a failure is logged and the child starts without it. */

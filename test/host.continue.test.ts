@@ -124,12 +124,12 @@ describe("continue resume", () => {
     expect(await s.fail({ sessionId: SID, mode: "takeover" })).toMatchObject({ reason: "invalid" });
   });
 
-  test("the cap is a 409 naming the oldest idle manager", async () => {
+  test("the cap suspends the oldest quiet manager to make room; with every manager busy it is a 409", async () => {
     transcript(project());
     const s = setup({ settings: { hostMaxManagers: 1 } });
-    const first = await s.reg.start({ cwd: project("a") });
-    expect(await s.fail({ sessionId: SID, mode: "resume" })).toMatchObject({ reason: "conflict", message: `manager cap reached (1). Stop or suspend one: ${first.id}` });
-    expect(s.reg.list().map((m) => m.id)).toEqual([first.id]);
+    const busy = await s.reg.start({ cwd: project("a"), prompt: "work" });
+    expect(await s.fail({ sessionId: SID, mode: "resume" })).toMatchObject({ reason: "conflict", message: expect.stringContaining("every manager is busy") });
+    expect(s.reg.list().map((m) => m.id)).toEqual([busy.id]);
   });
 
   test("a resume refused as a background session is a 409 'use Fork' and leaves no record", async () => {

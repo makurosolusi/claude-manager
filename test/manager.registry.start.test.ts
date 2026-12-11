@@ -56,15 +56,28 @@ describe("start and send", () => {
     await expect(s.reg.start({ cwd: join(home.home, "nope") })).rejects.toThrow("existing directory");
   });
 
-  test("the cap is a 409 naming the oldest idle manager", async () => {
+  test("at the cap the oldest quiet manager is suspended to make room, and the start says so", async () => {
     const s = setup({ settings: { hostMaxManagers: 2 } });
     const a = await s.reg.start({ cwd: project("a") });
     s.clock.t += MIN;
-    await s.reg.start({ cwd: project("b") });
+    const b = await s.reg.start({ cwd: project("b") });
+    expect(s.reg.takeRoomNote()).toBeNull();
+    const c = await s.reg.start({ cwd: project("c") });
+    expect(s.reg.takeRoomNote()).toBe(`suspended ${a.id} to make room`);
+    expect(s.reg.takeRoomNote()).toBeNull(); // reported once
+    expect([one(s.reg, a.id).pid, one(s.reg, a.id).exit?.reason]).toEqual([null, "reaped"]);
+    expect([typeof one(s.reg, b.id).pid, typeof one(s.reg, c.id).pid]).toEqual(["number", "number"]);
+  });
+
+  test("at the cap with every manager busy, the start is a 409 and nothing is suspended", async () => {
+    const s = setup({ settings: { hostMaxManagers: 2 } });
+    const [a, b] = [await s.reg.start({ cwd: project("a"), prompt: "work" }), await s.reg.start({ cwd: project("b"), prompt: "work" })]; // turns still open
     const err = await s.reg.start({ cwd: project("c") }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CliError);
     expect((err as CliError).reason).toBe("conflict");
-    expect((err as CliError).message).toBe(`manager cap reached (2). Stop or suspend one: ${a.id}`);
+    expect((err as CliError).message).toContain("every manager is busy");
+    expect([typeof one(s.reg, a.id).pid, typeof one(s.reg, b.id).pid]).toEqual(["number", "number"]);
+    expect(s.reg.takeRoomNote()).toBeNull();
   });
 
   test("a pinned project continues; separate starts an unpinned one; pin moves", async () => {

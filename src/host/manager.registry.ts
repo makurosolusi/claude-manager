@@ -118,7 +118,7 @@ export class ManagerRegistry extends RegistrySwitch {
         this.setStatus(r, r.status, true); // sends the record with its new mode
         return r;
       }
-      const release = this.reserve();
+      const release = await this.reserve();
       try {
         const [launch, mod] = [this.hasTranscript(r) ? "resume" : "new", await this.modFor(id)] as const;
         if (mode === "terminal") this.spawnTerminal(r, launch, mod);

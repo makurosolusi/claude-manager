@@ -156,9 +156,10 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       }
       gate(null, "start");
       const rec = await reg.start(o);
+      const note = reg.takeRoomNote();
       // A pinned manager may hold an order, and the hook skips a prompt that a note or the brain summary rides ahead of.
       if (o.prompt && !detectOrder(o.prompt).length) recordHostOrder(rec.sessionId ?? rec.id, o.prompt, "loopback", d.log ?? hostLog);
-      return rec;
+      return note ? { ...rec, note } : rec;
     },
     send: async (args) => {
       const [id, text, uuid] = [str(args, "managerId"), str(args, "text"), str(args, "uuid")];

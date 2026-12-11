@@ -69,7 +69,7 @@ afterEach(() => {
 describe("PUT /api/policy/sleep", () => {
   test("200 with scope managers (the default) starts sleep and leaves the settings file alone", async () => {
     const before = text(settingsFile());
-    const res = await put({ until: ahead(2 * HOUR), confirm: true });
+    const res = await put({ until: ahead(2 * HOUR), confirm: true, projectDir: repo });
     expect(res.status).toBe(200);
     const r = (await res.json()) as PolicyWriteResult;
     expect(r.policy.sleep).toMatchObject({ state: "asleep", projectDir: repo });
@@ -78,7 +78,7 @@ describe("PUT /api/policy/sleep", () => {
   });
 
   test("200 with scope all starts sleep in the git root: the key lands, GET shows asleep", async () => {
-    const res = await put({ until: ahead(2 * HOUR), maxContinues: 3, scope: "all", confirm: true });
+    const res = await put({ until: ahead(2 * HOUR), maxContinues: 3, scope: "all", confirm: true, projectDir: repo });
     expect(res.status).toBe(200);
     const r = (await res.json()) as PolicyWriteResult;
     expect(r.policy.sleep).toMatchObject({ state: "asleep", projectDir: repo, maxContinues: 3, sessions: [] });
@@ -86,6 +86,23 @@ describe("PUT /api/policy/sleep", () => {
     expect(r.changes.some((c) => c.list === "permissions.denyInsteadOfPrompting")).toBe(true);
     expect(JSON.parse(text(settingsFile())).permissions.denyInsteadOfPrompting).toBe(true);
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  test("without a projectDir sleep starts in the home folder, never the dashboard's own working folder", async () => {
+    const res = await put({ until: ahead(2 * HOUR), confirm: true });
+    expect(res.status).toBe(200);
+    const r = (await res.json()) as PolicyWriteResult;
+    expect(r.policy.sleep!.projectDir).toBe(realpathSync(ctx.home));
+    expect(r.policy.sleep!.projectDir).not.toBe(repo);
+  });
+
+  test("400 for a projectDir that is missing, relative or not a string; nothing is written", async () => {
+    const before = state();
+    for (const projectDir of [join(ctx.home, "nope"), "relative/dir", 7]) {
+      const res = await put({ until: ahead(2 * HOUR), confirm: true, projectDir });
+      expect([String(projectDir), res.status]).toEqual([String(projectDir), 400]);
+    }
+    expect(state()).toEqual(before);
   });
 
   test("400 on a bad body; nothing is written", async () => {

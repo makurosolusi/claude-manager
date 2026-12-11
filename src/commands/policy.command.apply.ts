@@ -1,20 +1,27 @@
 import { existsSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { home } from "../app.paths.ts";
+import { dirname, join, parse, resolve } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { ConfigBuild } from "../config/config.apply.ts";
 import { type Ask, callerOf, withOwnerYes } from "../control/control.caller.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
 
-/** Project root for sleep: the git root when there is one, else `from` (default cwd), else the home directory. */
-export function sleepRoot(from = process.cwd()): string {
+const isDir = (dir: string) => existsSync(dir) && statSync(dir).isDirectory();
+
+/**
+ * Project root for sleep: the git root of `from`, else `from` itself. A path the owner named must exist (CliError otherwise).
+ * With no path the working folder is tried, and home is used when that is gone or is `/`, which is no project to sleep in.
+ */
+export function sleepRoot(from?: string): string {
+  if (from !== undefined && !isDir(resolve(from))) throw new CliError(`sleep: project ${from} does not exist or is not a folder`);
+  const dir = resolve(from ?? (isDir(process.cwd()) ? process.cwd() : home()));
+  let root = dir;
   try {
-    return gitRoot(from);
+    root = gitRoot(dir);
   } catch {
-    // Not in a repo is fine for sleep: fall back to the folder itself, or home when it is unusable.
-    const dir = resolve(from);
-    return existsSync(dir) && statSync(dir).isDirectory() ? dir : homedir();
+    // Not in a repo is fine for sleep: the folder itself.
   }
+  return root === parse(root).root ? home() : root;
 }
 
 /** Nearest ancestor of `from` holding `.git`. */

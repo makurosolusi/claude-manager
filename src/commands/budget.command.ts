@@ -51,7 +51,7 @@ async function show(json: boolean, now: Date, out: (t: string) => void): Promise
   const managers = Object.entries(state.perManager).map(([id, m]) => ({ id, level: m.level, todayUsd: m.spentTodayUsd, limitTodayUsd: m.limitTodayUsd ?? null, weekUsd: spend.perManager[id]?.week ?? 0 }));
   if (json) {
     out(JSON.stringify({ enabled: on, routing: s.routing, level: state.level, overrideUsd: extra,
-      today: { spentUsd: spend.totalToday, limitUsd: state.limitTodayUsd },week: { spentUsd: spend.totalWeek, limitUsd: s.budget.weeklyUsd ?? null }, managers }));
+      today: { spentUsd: spend.totalToday, limitUsd: state.limitTodayUsd || null },week: { spentUsd: spend.totalWeek, limitUsd: s.budget.weeklyUsd ?? null }, managers }));
     return 0;
   }
   out(`budget ${on ? "on" : "off"}  level ${state.level}  routing ${s.routing}`);

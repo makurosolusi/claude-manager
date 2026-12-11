@@ -51,7 +51,7 @@ function stateLines(s: GuideState): string[] {
   return [
     `Protection: ${s.protection.mode}`,
     `Sleep: ${s.sleep.on ? `on until ${clock(s.sleep.until!)} (${s.sleep.scope === "all" ? "every session" : "host managers"})` : "off"}`,
-    `Budget: ${b.on ? `${[`$${b.dailyUsd} a day`, b.weeklyUsd ? `$${b.weeklyUsd} a week` : ""].filter(Boolean).join(", ")}${spent}` : "off"}`,
+    `Budget: ${b.on ? `${[b.dailyUsd > 0 ? `$${b.dailyUsd} a day` : "", b.weeklyUsd ? `$${b.weeklyUsd} a week` : ""].filter(Boolean).join(", ")}${spent}` : "off"}`,
     `Host: ${s.host.running ? "running" : "not running (only background managers need it)"}; managers known: ${s.host.managers}`,
     `Versions: this ${s.versions.cli}${s.versions.live ? `, hooks run ${s.versions.live}` : ", not installed as a binary"}`,
     `Grants in force: ${listOr(s.grants.map((g) => `${g.row}.${g.cap} until ${clock(g.until)} (${g.by}, ${g.id.slice(0, 8)})`), "none")}`,

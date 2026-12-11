@@ -69,7 +69,7 @@ type Limits = SmartSettings["budget"];
 export interface LimitsDraft { dailyUsd: string; weeklyUsd: string; perManager: Record<string, { dailyUsd: string; weeklyUsd: string }> }
 const txt = (n: number | undefined): string => (n === undefined ? "" : String(n));
 export const draftOf = (b: Limits): LimitsDraft => ({
-  dailyUsd: txt(b.dailyUsd),
+  dailyUsd: b.dailyUsd > 0 ? txt(b.dailyUsd) : "",
   weeklyUsd: txt(b.weeklyUsd),
   perManager: Object.fromEntries(Object.entries(b.perManager).map(([id, l]) => [id, { dailyUsd: txt(l.dailyUsd), weeklyUsd: txt(l.weeklyUsd) }])),
 });

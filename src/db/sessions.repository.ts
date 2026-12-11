@@ -11,7 +11,7 @@ export interface SessionFilter extends StatsFilter {
   statuses?: string[];
   /** Archive state filter; absent = include (the API defaults to exclude). */
   archived?: ArchivedMode;
-  /** Count 0-request sessions as archived (config `archiveEmptySessions`); absent = false. */
+  /** Count 0-request sessions as archived (always on in the dashboard and CLI); absent = false. */
   archiveEmpty?: boolean;
 }
 

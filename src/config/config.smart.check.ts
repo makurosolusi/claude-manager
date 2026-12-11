@@ -42,7 +42,12 @@ export function smartSettings(config: Partial<Config>, now = new Date()): { sett
   else if (b) {
     if (b.enabled !== undefined) typeof b.enabled === "boolean" ? (settings.budget.enabled = b.enabled) : bad("budget.enabled", "must be a boolean");
     // A saved choice keeps its meaning: no `enabled` key + a saved global limit is a limit the owner set (pauses); a saved false turns every pause off. Old derived keys (perManagerOff, dailyOff, dailySaved) are never read.
-    if (b.enabled === undefined && [b.dailyUsd, b.weeklyUsd].some((v) => v !== undefined && v !== null)) settings.budget.enabled = true;
+    // Any saved limit (global or per manager) counts as on. Without a saved daily limit the global daily one is 0 = none, so a weekly-only or per-manager-only config adds no $20 limit.
+    const savedPer = isObj(b.perManager) && Object.values(b.perManager).some((m) => isObj(m) && [m.dailyUsd, m.weeklyUsd].some((v) => v !== undefined && v !== null));
+    if (b.enabled === undefined && (savedPer || [b.dailyUsd, b.weeklyUsd].some((v) => v !== undefined && v !== null))) {
+      settings.budget.enabled = true;
+      if (b.dailyUsd === undefined || b.dailyUsd === null) settings.budget.dailyUsd = 0;
+    }
     if (b.dailyUsd !== undefined) settings.budget.dailyUsd = num("budget.dailyUsd", b.dailyUsd, BUDGET_USD_RANGE) ?? settings.budget.dailyUsd;
     if (b.weeklyUsd !== undefined && b.weeklyUsd !== null) {
       const w = num("budget.weeklyUsd", b.weeklyUsd, BUDGET_USD_RANGE);

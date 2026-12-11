@@ -1,6 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { home } from "../src/app.paths.ts";
 import { join } from "node:path";
+import { sleepRoot } from "../src/commands/policy.command.apply.ts";
 import { CliError } from "../src/cli.error.ts";
 import { commands } from "../src/commands/commands.registry.ts";
 import { sleepCommand } from "../src/commands/sleep.command.ts";
@@ -89,6 +91,24 @@ describe("sleep command", () => {
     const { out } = await run("on", "--project", plain, "--dev-hook");
     expect(out).toContain(`project: ${realpathSync(plain)}`);
     expect((await loadConfig()).policy!.sleep!.projectDir).toBe(realpathSync(plain));
+  });
+
+  test("a --project that does not exist is an error, not a silent fallback", async () => {
+    await enforced();
+    const before = settings();
+    expect(await fail("on", "--project", join(ctx.home, "missing"), "--dev-hook")).toContain("does not exist");
+    expect((await loadConfig()).policy!.sleep).toBeUndefined();
+    expect(settings()).toBe(before);
+  });
+
+  test("sleepRoot: git root, the folder itself, home for no path outside a folder or for /", () => {
+    const plain = join(ctx.home, "plain2");
+    mkdirSync(plain, { recursive: true });
+    expect(sleepRoot(join(repo(), ".git"))).toBe(repo());
+    expect(sleepRoot(plain)).toBe(plain);
+    expect(sleepRoot("/")).toBe(home());
+    expect(() => sleepRoot(join(plain, "gone"))).toThrow(CliError);
+    expect(sleepRoot()).toBe(process.cwd().startsWith("/") && process.cwd() !== "/" ? sleepRoot(process.cwd()) : home());
   });
 
   test("invalid --until exits 1 with the message and writes nothing", async () => {

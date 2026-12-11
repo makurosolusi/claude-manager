@@ -96,10 +96,21 @@ describe("a saved choice keeps its meaning", () => {
     expect(level({ weeklyUsd: 10 }).level).toBe("runaway");
   });
 
-  test("(c) no enabled key and only a per-manager limit: the budget stays off and nothing pauses", () => {
-    const st = level({ perManager: { m1: { dailyUsd: 20 }, m2: {} } });
-    expect(st.level).toBe("ok");
-    expect(resolved({ perManager: { m1: { dailyUsd: 20 } } }).budget.enabled).toBe(false);
+  test("(c) no enabled key and only a per-manager limit: it pauses, with no global daily limit added", () => {
+    const st = evaluateBudget(spend(100, { m1: { today: 50, week: 50 }, m2: { today: 50, week: 50 } }), resolved({ perManager: { m1: { dailyUsd: 20 } } }), NOW);
+    expect(st.perManager.m1?.level).toBe("runaway");
+    expect(st.perManager.m2?.level).toBe("ok");
+    expect(resolved({ perManager: { m1: { dailyUsd: 20 } } }).budget).toMatchObject({ enabled: true, dailyUsd: 0 });
+    expect(st.limitTodayUsd).toBe(0);
+  });
+
+  test("(e) weekly only: pauses at the weekly limit, no $20 day; a saved daily limit or enabled:true keeps its own daily", () => {
+    expect(resolved({ weeklyUsd: 100 }).budget).toMatchObject({ enabled: true, dailyUsd: 0, weeklyUsd: 100 });
+    expect(evaluateBudget(spend(50), resolved({ weeklyUsd: 100 }), NOW).level).toBe("ok");
+    expect(evaluateBudget({ totalToday: 50, totalWeek: 150, perManager: {} }, resolved({ weeklyUsd: 100 }), NOW).level).toBe("runaway");
+    expect(resolved({ dailyUsd: 10 }).budget.dailyUsd).toBe(10);
+    expect(resolved({ enabled: true, weeklyUsd: 100 }).budget.dailyUsd).toBe(20);
+    expect(resolved({ enabled: false, perManager: { m1: { dailyUsd: 1 } } }).budget.enabled).toBe(false);
   });
 
   test("(d) the old derived keys in a saved config are ignored", () => {

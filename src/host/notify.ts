@@ -20,6 +20,11 @@ const clean = (s: string, max: number) => s.replace(/[\x00-\x1f\x7f]+/g, " ").tr
 
 /** Env var that turns the built-in OS notifier off (tests set it; an owner may too). `notifyCommand` still works. */
 export const NO_OS_NOTIFY_ENV = "CLAUDE_MANAGER_NO_OS_NOTIFY";
+/**
+ * Kinds the OS default notifier shows. `turn_end` is left out: whether the owner is away at the end of a whole run (not at
+ * every continue) is not known cheaply, and a notification per turn is noise. An explicit `notifyCommand` still gets every kind.
+ */
+export const OS_NOTIFY_KINDS: readonly NotifyKind[] = ["approval", "policy_request", "crash", "crash_loop", "job", "node", "reminder", "test"];
 const OS_TITLE = "claude-manager";
 /** AppleScript that takes the text from argv, so event text is never parsed as script. */
 const MAC_SCRIPT = `on run argv\ndisplay notification (item 1 of argv) with title "${OS_TITLE}"\nend run`;
@@ -43,7 +48,8 @@ export function osNotifyCommand(event: NotifyEvent, platform: string, which: (bi
 
 /**
  * Runs `notifyCommand` (exec form, no shell) with the event in CM_EVENT / CM_MANAGER / CM_TITLE. A null command uses the
- * OS notifier (see `osNotifyCommand`) unless `CLAUDE_MANAGER_NO_OS_NOTIFY` is set; with none available it is a no-op.
+ * OS notifier (see `osNotifyCommand`, only for `OS_NOTIFY_KINDS`) unless `CLAUDE_MANAGER_NO_OS_NOTIFY` is set. With no
+ * notifier at all it answers `{ ok: false, error: "no notifier" }`, so a caller never counts a message as delivered that was not.
  * Never throws: a spawn error, non-zero exit or timeout comes back as `{ ok: false, error }`.
  */
 export async function runNotify(
@@ -53,8 +59,10 @@ export async function runNotify(
   timeoutMs: number = NOTIFY_TIMEOUT_MS,
   deps: NotifyDeps = {},
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const cmd = command && command.length > 0 ? command : env[NO_OS_NOTIFY_ENV] ? null : osNotifyCommand(event, deps.platform ?? process.platform, deps.which ?? Bun.which);
-  if (!cmd) return { ok: true };
+  const explicit = command && command.length > 0;
+  if (!explicit && !OS_NOTIFY_KINDS.includes(event.kind)) return { ok: true }; // not worth an OS popup: nothing to deliver
+  const cmd = explicit ? command : env[NO_OS_NOTIFY_ENV] ? null : osNotifyCommand(event, deps.platform ?? process.platform, deps.which ?? Bun.which);
+  if (!cmd) return { ok: false, error: "no notifier" };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const proc = (deps.spawn ?? Bun.spawn)(cmd, {

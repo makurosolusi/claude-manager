@@ -77,8 +77,8 @@ test("null command on Linux uses notify-send when present, nothing otherwise", a
   await runNotify(null, ev, {}, 1000, { spawn: f.spawn, platform: "linux", which: () => "/usr/bin/notify-send" });
   expect(f.calls[0]!.slice(0, 3)).toEqual(["notify-send", "--", "claude-manager"]);
   const g = fake();
-  expect(await runNotify(null, ev, {}, 1000, { spawn: g.spawn, platform: "linux", which: () => null })).toEqual({ ok: true });
-  expect(await runNotify(null, ev, {}, 1000, { spawn: g.spawn, platform: "win32" })).toEqual({ ok: true });
+  expect(await runNotify(null, ev, {}, 1000, { spawn: g.spawn, platform: "linux", which: () => null })).toEqual({ ok: false, error: "no notifier" });
+  expect(await runNotify(null, ev, {}, 1000, { spawn: g.spawn, platform: "win32" })).toEqual({ ok: false, error: "no notifier" });
   expect(g.calls).toHaveLength(0);
 });
 
@@ -96,8 +96,19 @@ test("a failing OS notifier is reported, not thrown", async () => {
   expect(res).toEqual({ ok: false, error: "notify command exited with code 1" });
 });
 
-test("null or empty command is a no-op when the OS notifier is off", async () => {
+test("no command and no notifier answers not-ok, so escalation never marks it delivered", async () => {
   const env = { CLAUDE_MANAGER_NO_OS_NOTIFY: "1" };
-  expect(await runNotify(null, ev, env)).toEqual({ ok: true });
-  expect(await runNotify([], ev, env)).toEqual({ ok: true });
+  expect(await runNotify(null, ev, env)).toEqual({ ok: false, error: "no notifier" });
+  expect(await runNotify([], ev, env)).toEqual({ ok: false, error: "no notifier" });
+});
+
+test("the OS default skips turn_end (and market); an explicit command still gets it", async () => {
+  const f = fake();
+  const turn = { kind: "turn_end" as const, managerId: "m", title: "proj" };
+  expect(await runNotify(null, turn, {}, 1000, { spawn: f.spawn, platform: "darwin" })).toEqual({ ok: true });
+  expect(f.calls).toHaveLength(0);
+  await runNotify(["my-notifier"], turn, {}, 1000, { spawn: f.spawn });
+  expect(f.calls).toEqual([["my-notifier"]]);
+  for (const kind of ["approval", "crash", "crash_loop", "policy_request", "job", "node"] as const) await runNotify(null, { ...turn, kind }, {}, 1000, { spawn: f.spawn, platform: "darwin" });
+  expect(f.calls).toHaveLength(7);
 });

@@ -103,9 +103,9 @@ describe("reap with background workers", () => {
     expect((await s.resume()).results).toEqual([{ taskId: "task-9", outcome: "resumed" }]);
   });
 
-  test("Resume at the manager cap is refused with 409 and sends nothing", async () => {
+  test("Resume at the manager cap with every other manager busy is refused with 409 and sends nothing", async () => {
     const s = await reaped({ ...MANAGERS_DEFAULTS, hostMaxManagers: 1 });
-    await s.reg.start({ cwd: s.dir, separate: true });
+    await s.reg.start({ cwd: s.dir, separate: true, prompt: "work" });
     await expect(s.resume()).rejects.toMatchObject({ reason: "conflict", message: expect.stringContaining("manager cap reached") });
     expect(s.reg.status(s.m.id).manager.pid).toBeNull();
     expect(s.reg.workerList(s.m.id)).toMatchObject([{ taskId: "task-9", status: "stopped", by: "host" }]);

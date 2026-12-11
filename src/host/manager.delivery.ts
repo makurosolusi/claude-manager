@@ -105,7 +105,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
   protected async ensureLive(rec: ManagerRecord, restored = false): Promise<Live> {
     const live = this.live.get(rec.id);
     if (live) return live;
-    const release = this.reserve();
+    const release = await this.reserve();
     try {
       restored = (await this.d.restore?.(rec.id)) === true || restored;
       const was = rec.exit?.reason;
@@ -153,7 +153,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
   protected async ensureTerminal(rec: ManagerRecord): Promise<TermLive> {
     const t = this.terms.get(rec.id);
     if (t) return t;
-    const release = this.reserve();
+    const release = await this.reserve();
     try {
       await this.d.restore?.(rec.id);
       return this.spawnTerminal(rec, this.hasTranscript(rec) ? "resume" : "new", await this.modFor(rec.id));
@@ -176,7 +176,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
   /** Adds a record (pinned when its project has no pin) and spawns it; on failure the record is dropped and any child stopped. */
   protected async launch(o: Parameters<typeof newRecord>[0], mode: LaunchMode, prompt?: string): Promise<ManagerRecord> {
     if (prompt) checkMessage(prompt, "prompt");
-    const release = this.reserve();
+    const release = await this.reserve();
     const rec = newRecord(o, this.now());
     try {
       if (!rec.unattended && !pinnedFor(this.state, rec.projectKey)) setPin(this.state, rec, true);

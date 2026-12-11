@@ -13,6 +13,7 @@ export interface SmartBudget {
   /** The one switch. On = the limits (global and per manager) pause managers; off = spend is only tracked and `dailyUsd` raises one notice a day. */
   enabled: boolean;
   /** Global daily limit across all managers. */
+  /** 0 = no global daily limit (only read from an older config that saved just a weekly or per-manager limit). */
   dailyUsd: number;
   /** Global weekly limit; unset = none. */
   weeklyUsd?: number;

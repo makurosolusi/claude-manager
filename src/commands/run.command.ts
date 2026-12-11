@@ -76,6 +76,7 @@ export async function runManager(args: string[], deps: RunDeps = {}): Promise<nu
     const startArgs = { cwd, ...(prompt ? { prompt } : {}), ...(agent ? { agent } : {}), ...(values.separate ? { separate: true } : {}) };
     const m = await hostCall<HostResult<"start">>({ verb: "start", args: startArgs });
     id = m.id;
+    if (m.note) io.err(`${m.note}\n`);
     io.err(`manager ${id.slice(0, 8)} (${m.status}) · Ctrl-C interrupts, twice detaches\n`);
   };
   try {

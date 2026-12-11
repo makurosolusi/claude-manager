@@ -53,7 +53,7 @@ describe("budget show", () => {
     seed("owner", 90); // not a manager session: not counted
     await run(["set", "--weekly", "100"]);
     const j = JSON.parse((await run(["--json"])).text);
-    expect(j).toMatchObject({ enabled: true, routing: "auto", level: "ok", overrideUsd: 0, today: { spentUsd: 4, limitUsd: 20 }, week: { spentUsd: 4, limitUsd: 100 } });
+    expect(j).toMatchObject({ enabled: true, routing: "auto", level: "ok", overrideUsd: 0, today: { spentUsd: 4, limitUsd: null }, week: { spentUsd: 4, limitUsd: 100 } });
   });
 });
 
@@ -78,7 +78,7 @@ describe("budget set", () => {
     await run(["set", "--manager", "a", "--manager", "b", "--daily", "7"]);
     const b = (await smart()).budget;
     expect(b.perManager).toEqual({ a: { dailyUsd: 7 }, b: { dailyUsd: 7 } });
-    expect(b.dailyUsd).toBe(20);
+    expect([b.enabled, b.dailyUsd]).toEqual([true, 0]); // a saved limit counts as on; the global daily limit stays none
   });
 
   test.each([

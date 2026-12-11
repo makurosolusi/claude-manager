@@ -42,7 +42,7 @@ export function evaluateBudget(spend: BudgetSpend, settings: SmartSettings, now:
   const { budget, budgetOverride } = settings;
   const extra = budgetOverride.date === localDate(now) ? budgetOverride.extraUsd : 0;
   const on = budget.enabled;
-  const limitToday = budget.dailyUsd + extra;
+  const limitToday = budget.dailyUsd > 0 ? budget.dailyUsd + extra : 0; // 0 = no daily limit
   const globalLevel = on ? worst(levelOf(spend.totalToday, limitToday),levelOf(spend.totalWeek, budget.weeklyUsd)) : "ok";
 
   const perManager: BudgetState["perManager"] = {};

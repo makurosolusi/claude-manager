@@ -42,7 +42,7 @@ export function BudgetLimits({ budget, managers, readOnly, busy, onSave }: Props
       </label>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <label className="flex flex-col gap-1 text-sm">Daily limit (USD)<Input {...num} placeholder={budget.enabled ? `${budget.dailyUsd} (default)` : "none"} value={draft.dailyUsd} disabled={off} className={NUM} onChange={(e) => setDraft({ ...draft, dailyUsd: e.target.value })} /></label>
+          <label className="flex flex-col gap-1 text-sm">Daily limit (USD)<Input {...num} placeholder={budget.enabled && budget.dailyUsd > 0 ? `${budget.dailyUsd} (default)` : "none"} value={draft.dailyUsd} disabled={off} className={NUM} onChange={(e) => setDraft({ ...draft, dailyUsd: e.target.value })} /></label>
           <label className="flex flex-col gap-1 text-sm">Weekly limit (USD)<Input {...num} placeholder="none" value={draft.weeklyUsd} disabled={off} className={NUM} onChange={(e) => setDraft({ ...draft, weeklyUsd: e.target.value })} /></label>
         </div>
         {rows.length > 0 && (

@@ -208,4 +208,4 @@ claude-manager update --yes           # when this build is newer than the instal
 claude-manager help stats             # show the options for one command
 ```
 
-`claude-manager <command> --help` shows the same options. `doctor` flags a policy snapshot compiled by another version; run `claude-manager install` to recompile it.
+`claude-manager <command> --help` shows the same options. `doctor` flags a policy snapshot compiled by another version; run `claude-manager install` to recompile it. It also fixes what belongs to claude-manager itself without asking, including adding `.claude/settings.local.json` to the repository's `.gitignore` (one line, appended) when that file is not ignored.

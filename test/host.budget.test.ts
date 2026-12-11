@@ -264,7 +264,7 @@ describe("budget verbs in dispatch", () => {
 
   test("start passes model to the registry; a non-string model is a 400", async () => {
     const starts: unknown[] = [];
-    const registry = { start: async (o: unknown) => (starts.push(o), manager) } as unknown as ManagerRegistry;
+    const registry = { start: async (o: unknown) => (starts.push(o), manager), takeRoomNote: () => null } as unknown as ManagerRegistry;
     const h = buildHandlers({ registry, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null });
     await h.start!({ cwd: "/p", model: "haiku" }, {} as HandlerContext);
     await h.start!({ cwd: "/p" }, {} as HandlerContext);

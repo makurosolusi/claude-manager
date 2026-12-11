@@ -23,7 +23,7 @@ export function RoutingSettings({ routing, planGuard, readOnly, busy, onSave }: 
   const id = useId();
   const mode = MODES.find((m) => m.value === routing) ?? MODES[0]!;
   return (
-    <Panel title="Routing" hint="Applies to built-in subagents only. At 80% of a limit the budget forces Saver whatever is set here.">
+    <Panel title="Routing" hint="Applies to built-in subagents only. The budget never changes it.">
       <label className={FIELD_ROW}>
         <span className="w-28 shrink-0">Routing mode</span>
         <select value={routing} disabled={readOnly || busy} aria-describedby={`${id}-r`} className={SELECT} onChange={(e) => void onSave({ routing: e.target.value as RoutingMode })}>

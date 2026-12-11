@@ -73,7 +73,9 @@ describe("terminal children", () => {
   test("terminal children count toward the cap", async () => {
     const s = setup({ settings: { hostMaxManagers: 1 } });
     await s.terminal();
-    await expect(s.reg.start({ cwd: realpathSync(s.dir), separate: true })).rejects.toMatchObject({ message: expect.stringContaining("manager cap reached") });
+    const started = await s.reg.start({ cwd: realpathSync(s.dir), separate: true }); // the quiet terminal is suspended to make room
+    expect(s.reg.takeRoomNote()).toContain("to make room");
+    expect(s.reg.list().find((m) => m.id === started.id)!.pid).toBeNumber();
   });
 });
 

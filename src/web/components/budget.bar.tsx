@@ -15,7 +15,7 @@ interface Props {
   className?: string;
 }
 
-/** "Today $4.20 of $20.00" with a fill bar; at warn "Saver mode on", when paused "Paused by budget" with +$5 today and a link to the budget page. */
+/** "Today $4.20 of $20.00" with a fill bar; when paused "Paused by budget" with +$5 today and a link to the budget page. */
 export function BudgetBar({ budget: b, readOnly, managerId, className }: Props) {
   const level = levelFor(b.state, managerId);
   const tone = LEVEL_TONE[level];

@@ -124,7 +124,7 @@ export abstract class RegistrySwitch extends RegistryWorkers {
       this.d.onEvent({ type: "ev", managerId: r.id, ev });
       return;
     }
-    const release = this.reserve();
+    const release = await this.reserve();
     try {
       const [launch, mod] = [this.hasTranscript(r) ? "resume" : "new", await this.modFor(r.id)] as const;
       if (r.mode === "terminal") this.spawnTerminal(r, launch, mod);

@@ -13,9 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Fewer knobs, smarter defaults. Notifications work out of the box: with no `notifyCommand`, claude-manager uses the system notifier (macOS notification, or `notify-send` on Linux). A node blocker, approval or alert you have not read now reaches you after 30 minutes (`nodes.escalateAfterMin`, was off).
 - `sleep on` asks nothing and works outside a git repo. A sleeping session continues up to 50 times by default (was 10). Hiring one of your own local agent files asks nothing.
-- `doctor` fixes problems that belong to claude-manager itself and no longer nags with warnings about your own setup.
-- The budget is one switch, `smart.budget.enabled`. Off (the default): spend is tracked and you get at most one notice a day once it passes the daily guide; nothing is paused. On: managers pause at the limits, as before. The budget never downgrades a model on its own any more (the silent saver mode at 80% is gone).
-- The number of managers that may run at once follows the machine (half the cores, 2 to 8, at most one per 2 GB of RAM). A value you set with `hostMaxManagers` still wins. A manager started past the cap is refused, not queued.
+- `doctor` fixes problems that belong to claude-manager itself (it adds one line to a repository's `.gitignore` for `.claude/settings.local.json`) and no longer nags with warnings about your own setup.
+- The budget is one switch, `smart.budget.enabled`. Off (the default): spend is tracked and you get at most one notice a day once it passes the daily guide; nothing is paused. On: managers pause at the limits, as before. A config that saved a limit (global or per manager) without the switch counts as on, and a weekly-only or per-manager-only one gets no extra $20 daily limit. The budget never downgrades a model on its own any more (the silent saver mode at 80% is gone).
+- The number of managers that may run at once follows the machine (half the cores, 2 to 8, at most one per 2 GB of RAM). A value you set with `hostMaxManagers` still wins. At the cap, the oldest quiet manager is suspended to make room and the start says so; only when every manager is busy is the start refused.
 - The messages one node may receive from the laptop manager are capped at a fixed 30 an hour.
 
 ### Removed
