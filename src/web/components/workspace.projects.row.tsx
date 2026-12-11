@@ -106,7 +106,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const { fresh, old } = splitWorktrees(node.worktrees, now);
   const worktreeRow = (w: ProjectNode) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} chatId={chatId} now={now} h={h} worktree />;
   const d = h.drag;
-  const dragProps = d && !worktree ? {
+  const dragProps = d && !worktree && !node.synthetic ? {
     draggable: d.draggable, onDragStart: (e: DragEvent) => d.onDragStart(e, id), onDragOver: (e: DragEvent) => d.onDragOver(e, id),
     onDrop: (e: DragEvent) => d.onDrop(e, id), onDragEnd: d.onDragEnd,
   } : {};
@@ -146,7 +146,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   ) : undefined;
   return (
     <Item itemClass={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel && !chatShown}
-        expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(id)} onMenu={(at) => h.onMenu(at, node)} extra={dragProps} group={kids}
+        expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={dragProps} group={kids}
         className={cn(worktree && "pl-6", isSel && (chatShown ? "bg-accent/25" : "bg-accent/60"))}>
         <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
         <StatusGlyph m={markers} live={node.live} repo={!!git} />
@@ -160,15 +160,16 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
         {worktree && git?.merged && <span role="img" aria-label="Merged" title="Merged: its work is already in the main branch" className="flex-none rounded border px-1 text-[10px] text-muted-foreground">merged</span>}
         {git?.main && node.worktrees.length > 0 && <House role="img" aria-label="Main checkout" className="size-3 flex-none text-muted-foreground" />}
         {node.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
+        {node.synthetic && <span title="This repo is not in your project list; its worktrees are" className="flex-none rounded border border-dashed px-1 text-[10px] text-muted-foreground">not opened</span>}
         <span className="flex-1" />
         {node.live && <Plug role="img" aria-label="Manager connected" className="size-3 flex-none text-muted-foreground group-hover/row:hidden" />}
         {markers.unread && <UnreadDot />}
         <span className="flex-none text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden">{shortAgo(node.at, now)}</span>
-        <span className="hidden flex-none items-center gap-0.5 group-hover/row:flex">
+        {!node.synthetic && <span className="hidden flex-none items-center gap-0.5 group-hover/row:flex">
           {node.costToday > 0 && <span className="text-[11px] text-muted-foreground tabular-nums" title="Spent today">{fmtUsd(node.costToday)}</span>}
           <button type="button" tabIndex={-1} aria-label={`New chat in ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onNewChat(id); }} className="inline-flex size-6 items-center justify-center rounded hover:bg-accent"><SquarePen aria-hidden className="size-3.5" /></button>
           <button type="button" tabIndex={-1} aria-label={`More for ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className="inline-flex size-6 items-center justify-center rounded hover:bg-accent"><Ellipsis aria-hidden className="size-3.5" /></button>
-        </span>
+        </span>}
     </Item>
   );
 }

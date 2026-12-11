@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { gitRoot } from "../claude/claude.paths.ts";
 import { knownFolders } from "../claude/claude.projects.ts";
 import { openDb } from "../db/db.schema.ts";
-import { autopilotOn, recordAutopilot } from "../policy/autopilot.record.ts";
+import { recordAutopilot } from "../policy/autopilot.record.ts";
 import { readGit } from "../server/workspace.git.ts";
 import { cleanProjectWorktrees, cleanSummary, type CleanResult } from "./projects.clean.ts";
 
@@ -38,10 +38,9 @@ export async function cleanKnownProjects(opts: { dryRun?: boolean; now?: number;
   }
 }
 
-/** Host job: runs only while autopilot is on, and puts a "Cleaned N worktrees" line in the autopilot log. Never throws. */
+/** Host job, always on (it is safe by design: clean, merged, idle, never forced): puts a "Cleaned N worktrees" line in the autopilot log. Never throws. */
 export async function cleanProjectsTick(log: (line: string) => void): Promise<void> {
   try {
-    if (!autopilotOn()) return;
     const r = await cleanKnownProjects({ log });
     const line = cleanSummary(r);
     if (line) await recordAutopilot("cleaned", null, line);

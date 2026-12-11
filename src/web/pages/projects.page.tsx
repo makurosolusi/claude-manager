@@ -30,7 +30,7 @@ import { useProjectExtras } from "@/lib/projects.extras.ts";
 import { hiddenVia, viaLabel } from "@/lib/projects.hidden.ts";
 import { cacheHealth, groupFromUrl, groupToUrl, orderBuckets, orderGroups, parseProjectsMode, PROJECTS_FETCH_LIMIT, PROJECTS_PATH, PROJECTS_SPEC, projectsModeParams, projectTableOptions, type ProjectsMode } from "@/lib/projects.table.ts";
 import { buildTree, checkState, homeOf, selectionPaths } from "@/lib/projects.tree.ts";
-import { foldWorktrees, projectLinks, projectsSummary, UNKNOWN_PROJECT, type ProjectCardModel } from "@/lib/projects.view.ts";
+import { foldWorktrees, isAside, projectLinks, projectsSummary, UNKNOWN_PROJECT, type ProjectCardModel } from "@/lib/projects.view.ts";
 import { DEFAULT_RANGE, RANGE_LABEL } from "@/lib/range.ts";
 import { NO_GROUP } from "@/lib/table.query.ts";
 import { runClientTable } from "@/lib/table.client.ts";
@@ -55,9 +55,9 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   const { state } = view;
   const items = data?.items;
   // The Hidden view lists everything hidden, temp dirs included; elsewhere temp waits behind its toggle (or an explicit Kind = Temp).
-  const showTemp = mode.temp || mode.hidden || (state.filters.kind ?? []).includes("temp");
-  const tempCount = useMemo(() => items?.filter((r) => r.kind === "temp").length ?? 0, [items]);
-  const real = useMemo(() => items?.filter((r) => r.kind !== "temp"), [items]);
+  const showTemp = mode.temp || mode.hidden || (state.filters.kind ?? []).some((k) => k === "temp" || k === "missing");
+  const tempCount = useMemo(() => items?.filter(isAside).length ?? 0, [items]);
+  const real = useMemo(() => items?.filter((r) => !isAside(r)), [items]);
   const rows = showTemp ? items : real;
   const home = useMemo(() => homeOf(items ?? []), [items]);
   const paths = useMemo(() => items?.map((r) => r.project) ?? [], [items]);
@@ -106,6 +106,7 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   const menuOf = (c: ProjectCardModel): RowMenuItem[] => {
     const r = c.row;
     const hide: RowMenuItem[] = selectable ? [{ id: "hide", label: mode.hidden ? "Unhide" : "Hide", destructive: !mode.hidden, onSelect: () => apply(new Set([r.project, ...c.worktrees.map((w) => w.project)])) }] : [];
+    if (r.synthetic) return []; // a made-up parent: nothing of its own to open or hide
     if (r.project === UNKNOWN_PROJECT) return hide; // no folder: nothing to open, chat in or copy
     const links = projectLinks(r.project, extras.managers.get(r.project), rangeParam, extras.memory.get(r.project)?.key);
     const go = (href: string) => () => { location.hash = href.slice(1); };

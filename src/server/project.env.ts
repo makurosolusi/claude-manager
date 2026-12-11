@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import type { Page, ProjectRow } from "./dashboard.types.ts";
 import { privatePath } from "./privacy.state.ts";
+import { refineProject } from "../projects/projects.classify.ts";
 import { describeProject, type PathEnv } from "./project.path.ts";
 
 /** Well-known temp roots beyond os.tmpdir(); /var/folders is macOS's per-user temp area. */
@@ -29,7 +30,7 @@ export function withProjectPaths(page: Page<Omit<ProjectRow, "path_display" | "n
   return {
     ...page,
     items: page.items.map((r) => {
-      const p = describeProject(r.project, env);
+      const p = refineProject(r.project, describeProject(r.project, env), env.home);
       return { ...r, ...p, project: privatePath(r.project), path_display: privatePath(p.path_display), parent: privatePath(p.parent), repo: p.repo === null ? null : privatePath(p.repo) };
     }),
   };

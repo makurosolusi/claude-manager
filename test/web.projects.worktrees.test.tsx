@@ -69,3 +69,16 @@ test("opened, the group lists its projects and a keyboard-reachable Clean up now
   expect(out).toContain('aria-label="cwd1"');
   expect(out).toContain('data-tree-id="temp:clean"');
 });
+
+test("a worktree whose repo is not listed gets a made-up parent row, never a top-level row of its own", () => {
+  const m = buildSidebar({
+    roots: [root("/p/api-wt1", "worktree"), root("/p/api-wt2", "worktree")], doc: emptySidebar(), managers: [], titleOf: (x) => x.id, sort: "recent", filters: NO_FILTERS, query: "", now: NOW,
+    git: { "/p/api-wt1": chip("feat/a"), "/p/api-wt2": chip("feat/b") }, lastActive: { "/p/api-wt1": ago(1), "/p/api-wt2": ago(2) },
+  });
+  expect(m.flat.map((p) => [p.root.id, p.root.name, p.synthetic])).toEqual([["/p/api", "api", true]]);
+  expect(m.flat[0]!.worktrees.map((w) => w.root.id).sort()).toEqual(["/p/api-wt1", "/p/api-wt2"]);
+  expect(m.flat[0]!.at).toBe(ago(1));
+  const out = html(m, false);
+  expect(out).toContain("not opened");
+  expect(out).toContain('aria-label="2 worktrees in api, shown"');
+});

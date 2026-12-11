@@ -43,7 +43,7 @@ export function ProjectGrid({ cards, insights, now, totalCost, managers, hrefOf,
     <ul aria-label="Projects" aria-busy={stale || undefined} className={cn(grid, "transition-opacity", stale && "opacity-60")}>
       {cards.map((c) => (
         <li key={c.row.project} className="flex min-w-0 [&>article]:flex-1">
-          <ProjectCard card={c} insight={cardInsight(c, insights)} now={now} totalCost={totalCost} managers={managers.get(c.row.project)} href={hrefOf(c.row.project)} menu={menuOf(c)} />
+          <ProjectCard card={c} insight={cardInsight(c, insights)} now={now} totalCost={totalCost} managers={managers.get(c.row.project)} href={hrefOf(c.row.synthetic ? c.worktrees[0]!.project : c.row.project)} menu={menuOf(c)} />
         </li>
       ))}
     </ul>

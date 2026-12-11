@@ -29,3 +29,18 @@ export function classifyProject(path: string, tmpDirs?: readonly string[]): Proj
   if (facts && !facts.main && facts.repo) return { kind: "worktree", parent: facts.repo, branch: facts.branch };
   return { kind: isTempPath(path, tmpDirs) ? "temp" : "repo", parent: null, branch: facts?.branch ?? null };
 }
+
+/** Home-relative display of an absolute path (`~/x`), as describeProject shows paths. */
+const display = (p: string, home: string): string => (p === home || p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p);
+
+/**
+ * Corrects a path-only classification (project.path.ts) with what is on disk: a gone folder is "missing", a git linked
+ * worktree is "worktree" of its real main repo. Home and non-absolute keys (such as "(unknown)") are left as they are.
+ */
+export function refineProject<T extends { kind: string; repo: string | null }>(cwd: string, p: T, home: string): T {
+  if (!cwd.startsWith("/") || p.kind === "home") return p;
+  const c = classifyProject(cwd);
+  if (c.kind === "missing") return { ...p, kind: "missing", repo: null };
+  if (c.kind === "worktree" && c.parent) return { ...p, kind: "worktree", repo: display(c.parent, home) };
+  return p;
+}

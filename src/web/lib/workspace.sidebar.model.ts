@@ -39,6 +39,8 @@ export interface ProjectNode {
   hiddenNodes: ProjectNode[];
   /** What the folder is (`GET /api/workspace/roots`); temp and missing ones live in the "Temporary & removed" group. */
   kind: NonNullable<WorkspaceRoot["kind"]>;
+  /** A parent made up for worktrees whose main repo is not in the project list ("not opened"): it opens its newest worktree and has no menu. */
+  synthetic?: true;
 }
 export interface GroupNode { group: SidebarGroup | null; projects: ProjectNode[]; markers: Markers; count: number }
 export interface AttentionItem { chat: string; root: string; project: string; title: string; kind: "needs" | "done"; at: string | null }
@@ -150,6 +152,17 @@ export function buildSidebar(i: ModelInput): SidebarModel {
     if (!main || main === n) continue;
     if (i.doc.hidden.includes(n.root.id)) { main.hiddenWorktrees.push(n.root.id); main.hiddenNodes.push(n); } else main.worktrees.push(n);
     nodes.delete(n.root.id);
+  }
+  // A worktree whose main repo is not listed gets a parent made from the repo path, never a top-level row of its own.
+  for (const w of [...nodes.values()]) {
+    const repo = w.git && !w.git.main ? w.git.repo : null;
+    if (!repo || nodes.has(repo) || w.root.kind === "temp" || w.root.kind === "missing") continue;
+    const at = nodes.get(`~synthetic:${repo}`);
+    if (at) { at.worktrees.push(w); at.at = latest(at.at, w.at); nodes.delete(w.root.id); continue; }
+    const parent: ProjectNode = { ...w, root: { id: repo, name: repo.slice(repo.lastIndexOf("/") + 1) || repo, path_display: repo, kind: "repo" }, group: null, pinned: false, markers: { working: false, needs: false, unread: false },
+      chats: [], git: null, costToday: 0, live: false, worktrees: [w], hiddenWorktrees: [], hiddenNodes: [], synthetic: true };
+    nodes.delete(w.root.id);
+    nodes.set(`~synthetic:${repo}`, parent);
   }
   // Temp and missing folders leave the tree for their own group; those idle past TEMP_IDLE_DAYS (and not live or pinned) drop out.
   const aside = [...nodes.values()].filter((n) => n.root.kind === "temp" || n.root.kind === "missing");

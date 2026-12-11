@@ -12,6 +12,7 @@ export const KIND_META: Record<ProjectKind, { label: string; icon: LucideIcon; t
   project: { label: "Project", icon: FolderOpen, tone: "success", tip: () => "A working directory under your home folder" },
   worktree: { label: "Worktree", icon: GitBranch, tone: "info", tip: (repo) => (repo ? `of ${repo}` : "An agent worktree; its repo is unknown") },
   temp: { label: "Temp dir", icon: Hourglass, tone: "warning", tip: () => "Temporary directory; probably not a real project" },
+  missing: { label: "Removed", icon: Folder, tone: "neutral", tip: () => "The folder no longer exists on disk" },
   home: { label: "Home", icon: House, tone: "neutral", tip: () => "Sessions started in the home folder itself" },
   other: { label: "Other", icon: Folder, tone: "neutral", tip: () => "A directory outside your home folder" },
 };

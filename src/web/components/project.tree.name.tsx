@@ -11,7 +11,7 @@ const INDENT_PX = 16;
 const MOBILE_MAX_LEVEL = 3;
 /** Phones indent less per level, so deep rows keep room for the name. */
 const MOBILE_INDENT_PX = 10;
-const BUCKET_ICON = { temp: Hourglass, home: House, other: Folder } as const;
+const BUCKET_ICON = { temp: Hourglass, missing: Folder, home: House, other: Folder } as const;
 
 /** `text` with the first case-insensitive match of `q` marked. */
 export function Highlight({ text, q }: { text: string; q: string }) {

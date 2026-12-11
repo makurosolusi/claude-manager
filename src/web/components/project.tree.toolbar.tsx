@@ -55,7 +55,7 @@ export function ProjectsModeBar({ mode, onMode, sort, onSort, tempCount, hiddenC
       {tempCount > 0 && !mode.hidden && (
         <button type="button" aria-pressed={mode.temp} onClick={() => onMode({ temp: !mode.temp })} className={cn(BTN, "text-muted-foreground hover:bg-accent hover:text-foreground")}>
           <Hourglass aria-hidden className="size-4" />
-          {mode.temp ? "Showing " : ""}{plural(tempCount, "temporary folder")}{mode.temp ? "" : " hidden"} · <span className="text-foreground underline underline-offset-2">{mode.temp ? "Hide" : "Show"}</span>
+          {mode.temp ? "Showing " : ""}{plural(tempCount, "temporary or removed folder")}{mode.temp ? "" : " hidden"} · <span className="text-foreground underline underline-offset-2">{mode.temp ? "Hide" : "Show"}</span>
         </button>
       )}
       <Toggle on={mode.hidden} icon={EyeOff} onClick={() => onMode({ hidden: !mode.hidden })}>Hidden{hiddenCount !== undefined && ` (${fmtInt(hiddenCount)})`}</Toggle>
