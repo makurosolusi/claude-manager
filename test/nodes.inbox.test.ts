@@ -1,0 +1,86 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { ack, ingest, takeSend, unacked } from "../src/nodes/nodes.inbox.ts";
+import type { Envelope, OutboxItem } from "../src/nodes/nodes.types.ts";
+
+let home: string, db: Database;
+const prev = process.env.CLAUDE_MANAGER_HOME;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "nodes-inbox-"));
+  process.env.CLAUDE_MANAGER_HOME = home;
+  db = openNodesDb();
+  db.run("INSERT INTO nodes (name, alias, addedAt) VALUES ('n1','a1',1), ('n2','a2',1)");
+});
+afterEach(() => {
+  db.close();
+  if (prev === undefined) delete process.env.CLAUDE_MANAGER_HOME; else process.env.CLAUDE_MANAGER_HOME = prev;
+  rmSync(home, { recursive: true, force: true });
+});
+
+const item = (rowid: number): OutboxItem => ({ id: `id-${rowid}`, v: 1, kind: "progress", title: `t${rowid}`, body: "", refs: [], createdAt: 10 + rowid, rowid });
+const env = (items: OutboxItem[], over: Partial<Envelope> = {}): Envelope => ({ protocol: 1, nodeVersion: "3.0.0", instanceId: "I1", nodeName: "n1", items, ...over });
+const cursor = (n = "n1") => db.query<{ cursor: number }, [string]>("SELECT cursor FROM nodes WHERE name=?").get(n)!.cursor;
+
+test("dedupes by id and advances the cursor to the batch max", () => {
+  expect(ingest(db, "n1", env([item(1), item(2)])).added).toBe(2);
+  expect(ingest(db, "n1", env([item(2), item(3)])).added).toBe(1);
+  expect(unacked(db, "n1")).toHaveLength(3);
+  expect(cursor()).toBe(3);
+});
+
+test("cursor never goes backwards", () => {
+  ingest(db, "n1", env([item(5)]));
+  ingest(db, "n1", env([item(2)]));
+  ingest(db, "n1", env([]));
+  expect(cursor()).toBe(5);
+});
+
+test("a new instanceId resets the cursor; overlap is absorbed by dedupe", () => {
+  ingest(db, "n1", env([item(1), item(2), item(3)]));
+  const r = ingest(db, "n1", env([item(1), item(2)], { instanceId: "I2", reset: true }));
+  expect(r.reset).toBe(true);
+  expect(r.added).toBe(0);
+  expect(cursor()).toBe(2);
+  expect(db.query<{ instanceId: string }, []>("SELECT instanceId FROM nodes WHERE name='n1'").get()!.instanceId).toBe("I2");
+  // mismatch without the reset flag also resets
+  expect(ingest(db, "n1", env([], { instanceId: "I3" })).reset).toBe(true);
+  expect(cursor()).toBe(0);
+});
+
+test("a gap becomes a visible alert once", () => {
+  const e = env([item(10)], { gap: { after: 3, before: 8 } });
+  ingest(db, "n1", e);
+  ingest(db, "n1", e);
+  const alerts = unacked(db, "n1").filter((r) => r.kind === "alert");
+  expect(alerts).toHaveLength(1);
+  expect(alerts[0]!.title).toBe("4 reports expired before delivery");
+});
+
+test("an unsupported protocol marks the node incompatible and stores nothing", () => {
+  expect(() => ingest(db, "n1", env([item(1)], { protocol: 99 }))).toThrow(/protocol 99/);
+  const n = db.query<{ state: string; lastError: string }, []>("SELECT state, lastError FROM nodes WHERE name='n1'").get()!;
+  expect(n.state).toBe("incompatible");
+  expect(n.lastError).toContain("Upgrade");
+  expect(unacked(db)).toHaveLength(0);
+});
+
+test("ack by ids, all, and all for one node", () => {
+  ingest(db, "n1", env([item(1), item(2)]));
+  ingest(db, "n2", env([{ ...item(1), id: "x-1" }], { nodeName: "n2" }));
+  expect(ack(db, ["id-1", "nope"])).toBe(1);
+  expect(ack(db, { all: true, node: "n2" })).toBe(1);
+  expect(unacked(db).map((r) => r.id)).toEqual(["id-2"]);
+  expect(ack(db, { all: true })).toBe(1);
+  expect(unacked(db)).toHaveLength(0);
+});
+
+test("takeSend caps per node per hour and frees up after an hour", () => {
+  const t = 1_000_000_000;
+  expect([1, 2, 3].map(() => takeSend(db, "n1", 2, t))).toEqual([true, true, false]);
+  expect(takeSend(db, "n2", 2, t)).toBe(true);
+  expect(takeSend(db, "n1", 2, t + 3_600_001)).toBe(true);
+});
