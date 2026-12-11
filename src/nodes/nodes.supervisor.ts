@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { sshArgv, KILL_GRACE_MS } from "./nodes.ssh.ts";
 import { ingest, type IngestResult } from "./nodes.inbox.ts";
+import { principalId } from "./nodes.db.ts";
 import { cleanLine } from "./nodes.text.ts";
 import { LINE_MAX_BYTES, SUPPORTED_PROTOCOLS, type Envelope } from "./nodes.types.ts";
 
@@ -61,13 +62,13 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
   const random = d.random ?? Math.random;
   const log = d.log ?? (() => {});
   const entries = new Map<string, Entry>();
+  /** Pending KILLs (TERM already sent); each cancels its own timer. */
   const killTimers = new Set<() => void>();
   let disposed = false;
   let lastTick = now();
   let stopTick: () => void = () => {};
 
-  d.db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('principalId', ?)", [Bun.randomUUIDv7()]);
-  const principal = d.db.query<{ value: string }, []>("SELECT value FROM meta WHERE key='principalId'").get()!.value;
+  const principal = principalId(d.db);
 
   function setState(e: Entry, state: StreamState, error: string | null = null): void {
     e.state = state;
@@ -84,9 +85,12 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     e.child = undefined;
     if (!c) return;
     try { c.kill("SIGTERM"); } catch (err) { log(`${e.name}: TERM failed: ${(err as Error).message}`); }
-    const stop = setTimer(() => { killTimers.delete(stop); try { c.kill("SIGKILL"); } catch (err) { log(`${e.name}: KILL failed: ${(err as Error).message}`); } }, KILL_GRACE_MS);
-    killTimers.add(stop);
-    void c.exited.then(() => { stop(); killTimers.delete(stop); }, () => { stop(); killTimers.delete(stop); });
+    let cancel = () => {};
+    const hardKill = () => { cancel(); killTimers.delete(hardKill); try { c.kill("SIGKILL"); } catch (err) { log(`${e.name}: KILL failed: ${(err as Error).message}`); } };
+    cancel = setTimer(hardKill, KILL_GRACE_MS);
+    killTimers.add(hardKill);
+    const done = () => { cancel(); killTimers.delete(hardKill); };
+    void c.exited.then(done, done);
   }
 
   function backoffDelay(attempt: number): number {
@@ -266,6 +270,8 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
       stopTick();
       for (const e of entries.values()) { e.gen++; clearTimers(e); killChild(e); }
       entries.clear();
+      // No grace on dispose: a pending KILL timer would die with the host and leave the ssh child behind.
+      for (const hardKill of [...killTimers]) hardKill();
     },
   };
 }

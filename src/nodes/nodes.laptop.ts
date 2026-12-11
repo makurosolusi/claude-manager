@@ -6,7 +6,8 @@ import { usageError } from "../commands/command.usage.ts";
 import { parseTimeout } from "../commands/managers.drive.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { ack, ingest, takeSend, unacked } from "./nodes.inbox.ts";
-import { openNodesDb } from "./nodes.db.ts";
+import { openNodesDb, principalId } from "./nodes.db.ts";
+export { principalId };
 import { assertAlias, assertNodeName, runSsh as realRunSsh, type RunSsh, type SshResult } from "./nodes.ssh.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { nodesSettings } from "./nodes.config.ts";
@@ -48,12 +49,6 @@ const getNode = (c: Ctx, name: string): NodeRow => c.db.query<NodeRow, [string]>
 const allNodes = (c: Ctx) => c.db.query<NodeRow, []>("SELECT * FROM nodes ORDER BY name").all();
 const fail = (what: string, r: SshResult) => new CliError(`${what}: ${r.timedOut ? "timed out" : r.authFailed ? "ssh authentication failed (is the key loaded?)" : cleanLine(r.stderr.trim().split("\n").pop() || `exit ${r.code}`, ERR_MAX)}`);
 const parseJson = <T>(text: string, what: string): T => { try { return JSON.parse(text.trim().split("\n").filter(Boolean).pop() ?? "") as T; } catch { throw new CliError(`${what}: the node answered something that is not JSON; is claude-manager up to date there?`); } };
-
-/** The laptop's own principal id, created once. */
-function principalId(db: Database): string {
-  db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('principalId', ?)", [Bun.randomUUIDv7()]);
-  return db.query<{ value: string }, []>("SELECT value FROM meta WHERE key='principalId'").get()!.value;
-}
 
 async function remoteStatus(c: Ctx, alias: string, timeoutMs: number): Promise<RemoteStatus> {
   const r = await c.ssh(alias, ["nodes", "status", "--json"], { timeoutMs });

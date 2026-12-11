@@ -289,12 +289,12 @@ test("a node added at runtime is picked up on the next tick, a removed one is ki
   expect(sup.states().map((s) => s.name)).toEqual(["n2"]);
 });
 
-test("dispose TERMs every child, KILLs after 2s, and stops all retries", async () => {
+test("dispose TERMs and KILLs every child at once, and stops all retries", async () => {
   db.run("INSERT INTO nodes (name, alias, addedAt) VALUES ('n2','a2',1)");
   nodeList = [...nodeList, { name: "n2", alias: "a2" }];
   await advance(TICK_MS);
   sup.dispose();
-  expect(kids.map((k) => k.signals)).toEqual([["SIGTERM"], ["SIGTERM"]]);
+  expect(kids.map((k) => k.signals)).toEqual([["SIGTERM", "SIGKILL"], ["SIGTERM", "SIGKILL"]]);
   await advance(2_000);
   expect(kids.map((k) => k.signals)).toEqual([["SIGTERM", "SIGKILL"], ["SIGTERM", "SIGKILL"]]);
   await advance(600_000);

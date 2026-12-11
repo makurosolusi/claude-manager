@@ -78,3 +78,9 @@ function migrateInboxKey(db: Database): void {
   db.run("INSERT OR IGNORE INTO inbox (id, node, rowid, kind, title, body, refs, createdAt, receivedAt, ackedAt) SELECT id, node, rowid, kind, title, body, refs, createdAt, receivedAt, ackedAt FROM inbox_v1");
   db.run("DROP TABLE inbox_v1");
 }
+
+/** The laptop's own principal id, created once. Lives here, not in nodes.laptop.ts, whose imports would cycle through the host. */
+export function principalId(db: Database): string {
+  db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('principalId', ?)", [Bun.randomUUIDv7()]);
+  return db.query<{ value: string }, []>("SELECT value FROM meta WHERE key='principalId'").get()!.value;
+}
