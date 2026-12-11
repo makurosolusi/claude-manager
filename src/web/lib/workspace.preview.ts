@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiJson, whyFailed } from "@/lib/workspace.files.ts";
 import { projectPath } from "@/lib/workspace.mention.ts";
 
@@ -49,26 +49,34 @@ export function fileFromUrl(url: string, entry: string | null = null): string | 
   return projectPath(path);
 }
 
-/** Targets, detection and the 1 s-probed state of one project's previews. Idle until `enabled`. */
-export function usePreviews(root: string, enabled: boolean) {
+/** Targets, detection and the probed state of one project's previews. `enabled`: read once; `poll`: keep reading (only while the Preview tab shows). */
+export function usePreviews(root: string, enabled: boolean, poll: boolean) {
   const [detect, setDetect] = useState<Detect | null>(null);
   const [items, setItems] = useState<PreviewInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const busy = useRef({ list: false, detect: false });
   const loadList = useCallback(async () => {
+    if (busy.current.list) return;
+    busy.current.list = true;
     try { setItems((await apiJson<{ items: PreviewInfo[] }>("GET", `${BASE}?${q(root)}`)).items); setError(null); }
     catch (e) { setError(`Couldn't load previews. ${whyFailed(e)}`); }
+    finally { busy.current.list = false; }
   }, [root]);
   const loadDetect = useCallback(async () => {
+    if (busy.current.detect) return;
+    busy.current.detect = true;
     try { setDetect(await apiJson<Detect>("GET", `${BASE}/detect?${q(root)}`)); }
     catch (e) { setError(`Couldn't look for something to preview. ${whyFailed(e)}`); }
+    finally { busy.current.detect = false; }
   }, [root]);
   useEffect(() => {
     if (!enabled) return;
     void loadList(); void loadDetect();
+    if (!poll) return;
     const a = setInterval(() => void loadList(), LIST_MS);
     const b = setInterval(() => void loadDetect(), DETECT_MS);
     return () => { clearInterval(a); clearInterval(b); };
-  }, [enabled, loadList, loadDetect]);
+  }, [enabled, poll, loadList, loadDetect]);
 
   /** Starts (or reuses) a preview of `target`; returns it, or null with `error` set. */
   const add = async (target: PreviewTarget): Promise<PreviewInfo | null> => {

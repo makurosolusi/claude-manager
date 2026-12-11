@@ -80,7 +80,7 @@ export function badgeOf(path: string): Badge | null {
 export function useBadges(r?: string): (path: string) => Badge | null {
   // Not during render: a render may be thrown away, and a project switch must not be reset from the old project's cleanup.
   useEffect(() => { if (r !== undefined) enterRoot(r); }, [r]);
-  useSyncExternalStore((cb) => { listeners.add(cb); return () => void listeners.delete(cb); }, () => version);
+  useSyncExternalStore((cb) => { listeners.add(cb); return () => void listeners.delete(cb); }, () => version, () => version);
   return badgeOf;
 }
 

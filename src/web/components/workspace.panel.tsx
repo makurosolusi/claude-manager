@@ -51,18 +51,19 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
   const unseenShell = Object.keys(shells.state.activity).length > 0;
   const onToast = useCallback((t: string) => setToast({ text: t }), []);
   const hideToast = useCallback(() => setToast(null), []);
-  const pv = usePreviews(rootId, built && open);
+  const pv = usePreviews(rootId, built && open, open && tab === "preview");
   const suggestions = useSuggestions(socket, rootId, built, { detect: pv.detect, previews: pv.items, shells: shells.state.items });
   const previewUp = pv.items.some((p) => p.state === "up");
   const setDirtyFor = useCallback((p: string, d: boolean) => setDirtyMap((m) => (!!m[p] === d ? m : { ...m, [p]: d })), []);
 
   useEffect(() => { if (open) setBuilt(true); }, [open]);
   // Notices: a task that crashed, and an open file that changed on disk (or met unsaved edits).
-  const crashed = useRef(new Set<string>());
+  const seenRunning = useRef(new Set<string>());
   useEffect(() => {
     for (const s of shells.state.items) {
-      if (s.state !== "exited" || s.command === null || !s.exit?.code || crashed.current.has(s.id)) continue;
-      crashed.current.add(s.id);
+      if (s.state === "running") { seenRunning.current.add(s.id); continue; }
+      // Only a shell watched running that then exited toasts; ones already dead when the panel opened stay quiet.
+      if (s.command === null || !s.exit?.code || !seenRunning.current.delete(s.id)) continue;
       setToast({ tone: "danger", text: `\`${s.command}\` stopped with code ${s.exit.code}.`, action: { label: "Show terminal", onClick: () => { shells.select(s.id); setTab("terminal"); } } });
     }
   }, [shells.state.items]);
@@ -149,8 +150,7 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
               {t.id === "editor" && dirty && <><span aria-hidden className="size-1.5 rounded-full bg-tone-warning-fg" /><span className="sr-only">(unsaved changes)</span></>}
               {t.id === "preview" && (previewError || (previewUp && tab !== "preview")) && <><span aria-hidden data-marker={previewError ? "error" : "up"} className={`size-1.5 rounded-full ${previewError ? "bg-tone-danger-fg" : "bg-tone-success-fg"}`} /><span className="sr-only">{previewError ? "(preview error)" : "(preview running)"}</span></>}
               {t.id === "terminal" && unseenShell && <><span aria-hidden data-marker="activity" className="size-1.5 rounded-full bg-primary" /><span className="sr-only">(new output)</span></>}
-              {t.id === "preview" && <PreviewTab pv={pv} entry={pv.detect?.staticEntry ?? null} onError={(m, f) => onPreviewError(m, f, m.source?.line)} onOpenFile={showLine} onAsk={ask} />}
-          {t.id === "changes" && count > 0 && <span className="rounded-full bg-primary/15 px-1.5 text-[11px] leading-4 font-medium text-foreground tabular-nums">{count > BADGE_MAX ? `${BADGE_MAX}+` : count}<span className="sr-only"> entries</span></span>}
+              {t.id === "changes" && count > 0 && <span className="rounded-full bg-primary/15 px-1.5 text-[11px] leading-4 font-medium text-foreground tabular-nums">{count > BADGE_MAX ? `${BADGE_MAX}+` : count}<span className="sr-only"> entries</span></span>}
             </button>
           ))}
         </div>
@@ -171,6 +171,7 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
             </>
           )}
           {t.id === "terminal" && <ShellTab socket={socket} shells={shells} />}
+          {t.id === "preview" && <PreviewTab pv={pv} entry={pv.detect?.staticEntry ?? null} onError={(m, f) => onPreviewError(m, f, m.source?.line)} onOpenFile={showLine} onAsk={ask} />}
           {t.id === "changes" && <ChangesTab root={rootId} state={changes} focusEntry={ctl.entry} onToast={onToast} />}
         </div>
       ))}
