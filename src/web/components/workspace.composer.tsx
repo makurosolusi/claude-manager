@@ -62,9 +62,11 @@ function useDropFiles(onFiles: (files: File[]) => void): boolean {
 interface Props {
   /** Sends the text (files already named in it) with the staged image ids. */
   onSend: (text: string, images: { id: string }[]) => void;
-  /** A turn is running: Send becomes Stop, and Esc stops. */
+  /** A turn is running: Send queues the message, Stop and "Send now" appear, and Esc stops. */
   working: boolean;
   onStop: () => void;
+  /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
+  onSendNow?: (text: string, images: { id: string }[]) => void;
   /** `/clear`. */
   onNewChat: () => void;
   meta: ChatMeta;
@@ -91,7 +93,7 @@ export interface ComposerFill { text: string; n: number; prefix?: boolean }
 export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix">): string => (fill.prefix && cur.trim() ? `${fill.text}${cur.trimStart()}` : fill.text);
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
-export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel }: Props) {
+export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel }: Props) {
   const [text, setText] = useState("");
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
@@ -148,12 +150,12 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
 
   const sent = withMentions(text, mentions.items);
   const tooLong = sent.length > MESSAGE_MAX;
-  const canSend = !working && !starting && !blockedReason && !attach.uploading && !attach.failed && !tooLong && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
-  const submit = () => {
+  const canSend = !starting && !blockedReason && !attach.uploading && !attach.failed && !tooLong && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
+  const submit = (now = false) => {
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
     const done = attach.items.filter((a) => a.status === "done");
-    onSend(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id! })));
+    (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id! })));
     setText("");
     attach.clear();
     mentions.clear();
@@ -174,7 +176,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
     if (menu && e.key === "Escape") { e.preventDefault(); setDismissed(true); return; }
     if (e.key !== "Enter" || e.shiftKey || isTouch()) return;
     e.preventDefault();
-    submit();
+    submit(working && (e.metaKey || e.ctrlKey));
   };
   const onPaste = (e: React.ClipboardEvent) => {
     const files = [...e.clipboardData.files];
@@ -226,22 +228,28 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
             </div>
           </Popover>
           {chips}
-          {working ? (
-            <Tooltip side="top" content="Stop (Esc)" className="ml-auto">
-              <button type="button" aria-label="Stop" onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>
-                <Square aria-hidden className="size-3 fill-current" />
-              </button>
-            </Tooltip>
-          ) : (
-            <button type="button" aria-label={sendLabel ?? "Send message"} disabled={!canSend} onClick={submit} className={`${SEND} ml-auto bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted ${sendLabel ? "gap-1.5 sm:w-auto sm:px-3" : ""}`}>
+          <div className="ml-auto flex items-center gap-1">
+            {working && canSend && onSendNow && (
+              <Tooltip side="top" content="Stop this turn, then send (Ctrl/Cmd+Enter)">
+                <button type="button" onClick={() => submit(true)} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11">Send now</button>
+              </Tooltip>
+            )}
+            {working && (
+              <Tooltip side="top" content="Stop (Esc)">
+                <button type="button" aria-label="Stop" onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>
+                  <Square aria-hidden className="size-3 fill-current" />
+                </button>
+              </Tooltip>
+            )}
+            <button type="button" aria-label={sendLabel ?? "Send message"} disabled={!canSend} onClick={() => submit()} className={`${SEND} bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted ${sendLabel ? "gap-1.5 sm:w-auto sm:px-3" : ""}`}>
               {sendLabel && <span aria-hidden className="text-[13px] font-medium max-sm:hidden">{sendLabel}</span>}
               <ArrowUp aria-hidden className="size-4" />
             </button>
-          )}
+          </div>
         </div>
       </div>
       {!(attach.notice || mentions.notice || tooLong || blockedReason || attach.failed) && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)]:block">
-        <kbd className="font-sans">Enter</kbd> to send · <kbd className="font-sans">Shift Enter</kbd> for a new line
+        <kbd className="font-sans">Enter</kbd> to {working ? "queue" : "send"} · {working && <><kbd className="font-sans">Ctrl Enter</kbd> sends now · </>}<kbd className="font-sans">Shift Enter</kbd> for a new line
       </p>}
       {(attach.notice || mentions.notice || tooLong || blockedReason || attach.failed) && (
         <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{tooLong ? `Message is too long (max ${MESSAGE_MAX.toLocaleString()} characters).` : attach.notice ?? mentions.notice ?? blockedReason ?? FAILED_UPLOAD_NOTICE}</p>

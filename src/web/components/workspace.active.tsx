@@ -15,6 +15,7 @@ import { ChatThread, isEmptyChat, type Crew } from "@/components/workspace.chat.
 import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { QueuedMessages } from "@/components/workspace.queued.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { HeaderSlot } from "@/components/workspace.header.tsx";
 import { ContextMeter, TeamBadge } from "@/components/workspace.team.tsx";
@@ -114,8 +115,11 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   if (s.load.state === "error") return <ProblemCard problem="other" detail={s.load.message} onRetry={s.reload} />;
   const m = s.manager!;
   const { chat } = s.view;
-  const sending = out.pending.some((x) => !x.error && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
-  const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, out.pending.length);
+  // A message the host holds shows as a queued row, not as "sending…".
+  const queue = m.queue ?? [];
+  const shown = out.pending.filter((x) => !queue.some((q) => q.uuid === x.uuid));
+  const sending = shown.some((x) => !x.error && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
+  const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, shown.length);
   const crashed = m.status === "exited" && !!m.exit && CRASH_REASONS.includes(m.exit.reason);
   const working = !crashed && (chat.turn === "running" || sending); // a dead child answers nothing: no stuck Working/Stop
   const startup = crashed && m.exit?.reason === "startup-failed" ? classifyProblem(m.exit.problem) : null;
@@ -164,7 +168,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className={`${COLUMN} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
-            : <ChatThread crew={crew} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => { setStopped(false); out.send(t); }} />}
+            : <ChatThread crew={crew} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={shown} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </div>
@@ -180,8 +184,10 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
           {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} />}
           {readOnly && <ApprovalReadOnlyHint />}
+          <QueuedMessages managerId={id} items={queue} name={speaker.nickname} readOnly={readOnly} />
           <WorkspaceComposer
             onSend={(t, images) => { setStopped(false); out.send(t, images); }}
+            onSendNow={(t, images) => { setStopped(false); out.send(t, images, true); }}
             working={working}
             onStop={() => { setStopped(true); act.actions.interrupt(); }}
             onNewChat={() => { location.hash = workspaceHref(root?.id); }}

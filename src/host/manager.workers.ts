@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { workerBusyMaxMs } from "./manager.lifecycle.ts";
-import { appendNote, RegistryDelivery } from "./manager.delivery.ts";
+import { appendNote } from "./manager.delivery.ts";
+import { RegistryQueue } from "./manager.queue.ts";
 import { readBeats, workerHealth } from "../policy/heartbeat.ts";
 import { waitingOnOf, type WaitingOn } from "./waiting.on.ts";
 import type { LiveWorkers } from "./workers.control.ts";
@@ -10,7 +11,7 @@ import type { WorkerView } from "./workers.types.ts";
  * The registry layer between delivery and the verbs: a manager's workers as `workers.control` drives them, for a chat
  * child (live or last) and for a terminal manager (ledger plus carried).
  */
-export abstract class RegistryWorkers extends RegistryDelivery {
+export abstract class RegistryWorkers extends RegistryQueue {
   /** Sends one user turn (`ManagerRegistry.send`). */
   abstract override send(id: string, text: string, uuid: string): Promise<void>;
 

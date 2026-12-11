@@ -120,11 +120,11 @@ describe("slash menu", () => {
 });
 
 describe("composer controls", () => {
-  test("Send turns into Stop while a turn runs", () => {
-    expect(composer()).toContain('aria-label="Send message"');
+  test("Stop appears next to Send while a turn runs; Send stays", () => {
+    expect(composer()).not.toContain('aria-label="Stop"');
     const working = composer({ working: true });
     expect(working).toContain('aria-label="Stop"');
-    expect(working).not.toContain('aria-label="Send message"');
+    expect(working).toContain('aria-label="Send message"');
   });
 
   test("a blocked composer says why and keeps Send off", () => {

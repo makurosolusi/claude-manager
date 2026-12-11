@@ -247,7 +247,7 @@ describe("budget verbs in dispatch", () => {
     const s = setup([{ id: "a" }]);
     const sent: string[] = [];
     const registry = {
-      status: () => ({ manager }), send: async (_id: string, text: string) => void sent.push(text), start: async () => manager,
+      status: () => ({ manager }), holdsTurn: () => false, sendOwner: async (_id: string, text: string) => (sent.push(text), "sent" as const), start: async () => manager,
       resume: async () => manager, list: () => [],
     } as unknown as ManagerRegistry;
     const h = buildHandlers({ registry, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null, budget: s.budget });

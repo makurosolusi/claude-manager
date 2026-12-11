@@ -14,3 +14,11 @@ export interface ChangesVerbs {
   /** Best-effort snapshot bracket around a write; `entry` is set on `after`. `tracked: false` when snapshots are unavailable. 400 bad args. */
   "changes.mark": { args: { cwd: string; id: string; phase: "before" | "after"; label?: string }; result: { tracked: boolean; entry?: ChangeEntry } };
 }
+
+/** An owner message held while a turn runs; it reaches the child when the turn ends (or first, when sent with `now`). */
+export interface QueuedTurn { uuid: string; text: string; by: string; at: string; imageIds?: string[] }
+
+/** The queue verb: `edit` replaces a held message's text, `cancel` drops it. 409 once it was delivered. */
+export interface QueueVerbs {
+  queue: { args: { managerId: string; uuid: string; op: "edit" | "cancel"; text?: string }; result: { queue: QueuedTurn[] } };
+}

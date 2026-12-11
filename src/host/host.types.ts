@@ -9,7 +9,7 @@ import type { WaitingOn } from "./waiting.on.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
-import type { ChangesVerbs } from "./host.verbs.types.ts";
+import type { ChangesVerbs, QueuedTurn, QueueVerbs } from "./host.verbs.types.ts";
 
 export type { BudgetLevel, BudgetState } from "./host.smart.types.ts";
 
@@ -55,6 +55,8 @@ export interface ManagerRecord {
   note?: string;
   /** `note` as it was when it held only the owner's own held turns; anything appended since makes the two differ. */
   ownerNote?: string;
+  /** Owner messages held while a turn runs, oldest first; unset when none. Kept in state.json, so a host restart loses none. */
+  queue?: QueuedTurn[];
   /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
   model?: string;
   /** A Workspace chat: the idle reaper pauses it after `workspaceIdleStopMin` instead of `hostIdleSuspendMin`. */
@@ -115,7 +117,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends ChangesVerbs {
+export interface HostVerbs extends ChangesVerbs, QueueVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -127,7 +129,8 @@ export interface HostVerbs extends ChangesVerbs {
    * Restores and resumes a manager without a child first. 404, 409 cap. `by` = who typed it ("loopback" or a device
    * id, default "loopback"); an explicit order in `text` becomes the session's owner order.
    */
-  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[] }; result: { accepted: true } };
+  /** While a turn runs the message is held (`queued: true`); `now` interrupts the turn and puts the message first. */
+  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[]; now?: boolean }; result: { accepted: true; queued?: true } };
   interrupt: { args: ById; result: { accepted: true } };
   stop: { args: ById; result: ManagerRecord };
   /** Stops the child and drops the record, its pin and its MCP config. */
@@ -257,7 +260,7 @@ export type HostVerb = keyof HostVerbs;
 export type HostArgs<V extends HostVerb> = HostVerbs[V]["args"];
 export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
-  "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
+  "ping", "list", "busy", "start", "send", "queue", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "workers.list", "workers.control", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
