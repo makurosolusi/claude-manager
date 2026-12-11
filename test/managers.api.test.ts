@@ -16,6 +16,7 @@ useManagersApi();
 
 describe("managers REST, happy path", () => {
   test("GET /api/managers: host list, outside sessions, cap", async () => {
+    await saveConfig({ ...(await loadConfig()), hostMaxManagers: 4 }); // pinned: the unset default follows the machine's cores and RAM
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const r = await call(req("GET", "/api/managers"));
     warn.mockRestore();
