@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { beforeEach, expect, test } from "bun:test";
 import { escalateTick } from "../src/nodes/nodes.escalate.ts";
+import { NODES_DEFAULTS } from "../src/nodes/nodes.config.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { appendReport, recordSeen } from "../src/nodes/nodes.outbox.ts";
 import type { NotifyEvent } from "../src/host/notify.ts";
@@ -127,10 +128,18 @@ test("a long first title is cut so the (+K more) tail survives the notifier cut"
   expect(sent[0]!.title.endsWith("(+1 more)")).toBe(true);
 });
 
-test("without a notify command nothing is sent or marked escalated", async () => {
+test("with no notify command the default notifier is used and the items are marked escalated", async () => {
   add("blocker", "stuck");
   clock += 31 * MIN;
   await tick(30, "box", null);
-  expect(sent).toHaveLength(0);
-  expect(escalated()).toBe(0);
+  expect(sent).toHaveLength(1);
+  expect(escalated()).toBe(1);
+});
+
+test("escalation runs with the default setting", async () => {
+  add("blocker", "stuck");
+  clock += NODES_DEFAULTS.escalateAfterMin! * MIN + 1;
+  await tick(NODES_DEFAULTS.escalateAfterMin, "box", null);
+  expect(NODES_DEFAULTS.escalateAfterMin).toBe(30);
+  expect(sent).toHaveLength(1);
 });

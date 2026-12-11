@@ -9,8 +9,7 @@ import { ack, ingest, takeSend, unacked } from "./nodes.inbox.ts";
 import { openNodesDb, principalId } from "./nodes.db.ts";
 export { principalId };
 import { assertAlias, assertNodeName, runSsh as realRunSsh, type RunSsh, type SshResult } from "./nodes.ssh.ts";
-import { loadConfigSync } from "../config/config.store.ts";
-import { nodesSettings } from "./nodes.config.ts";
+import { NODE_SENDS_PER_HOUR } from "./nodes.config.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
 import { BATCH_MAX, BODY_MAX, TITLE_MAX, SUPPORTED_PROTOCOLS, type Envelope } from "./nodes.types.ts";
 
@@ -168,7 +167,7 @@ async function send(c: Ctx, args: string[]): Promise<number> {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) throw usage("send", `bad manager id ${JSON.stringify(id)}`);
   const timeoutMs = values.timeout === undefined ? undefined : parseTimeout(values.timeout, "send");
   const n = getNode(c, name);
-  if (!takeSend(c.db, n.name, c.cap, c.now())) throw new CliError(`nodes send: ${n.name} already got ${c.cap} messages in the last hour (nodes.messagesPerHour)`, 1, "conflict");
+  if (!takeSend(c.db, n.name, c.cap, c.now())) throw new CliError(`nodes send: ${n.name} already got ${c.cap} messages in the last hour (limit per hour)`, 1, "conflict");
   const text = `[From principal ${c.host} via nodes send; not an owner order] ${values.text}`;
   const remote = ["managers", "message", id, "--text", text, ...(values.wait ? ["--wait", ...(values.timeout ? ["--timeout", values.timeout] : [])] : []), "--json"];
   const r = await c.ssh(n.alias, remote, { timeoutMs: values.wait ? (timeoutMs ?? 30 * 60_000) + SEND_WAIT_SLACK_MS : ACTION_TIMEOUT_MS });
@@ -182,7 +181,7 @@ export async function runLaptop(verb: string, args: string[], deps: LaptopDeps =
   if ((deps.platform ?? process.platform) === "win32") throw new CliError("nodes: not supported on Windows yet");
   const c: Ctx = {
     db: deps.db ?? openNodesDb(), ssh: deps.runSsh ?? ((a, r, o) => realRunSsh(a, r, o)), env: deps.env ?? process.env, now: deps.now ?? Date.now,
-    out: deps.out ?? ((l) => console.log(l)), err: deps.err ?? ((l) => console.error(l)), host: (deps.hostname ?? osHostname)(), cap: deps.messagesPerHour ?? nodesSettings(loadConfigSync()).messagesPerHour,
+    out: deps.out ?? ((l) => console.log(l)), err: deps.err ?? ((l) => console.error(l)), host: (deps.hostname ?? osHostname)(), cap: deps.messagesPerHour ?? NODE_SENDS_PER_HOUR,
   };
   try {
     switch (verb) {

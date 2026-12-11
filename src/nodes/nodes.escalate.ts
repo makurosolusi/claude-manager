@@ -32,8 +32,7 @@ export async function escalateTick(d: EscalateDeps): Promise<void> {
   const n = d.settings.escalateAfterMin;
   try {
     const role = readRole();
-    // Without a notify command nothing could be sent, so nothing is marked escalated.
-    if (n === null || !role || !d.notifyCommand) return;
+    if (n === null || !role) return;
     const now = d.now();
     const cutoff = now - n * MIN_MS;
     const ids = JSON.stringify(role.principals.map((p) => p.id));

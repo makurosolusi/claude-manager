@@ -124,7 +124,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   });
 
   const notify = (kind: NotifyKind, managerId: string) => {
-    if (!settings.notifyCommand || subscribers.has(managerId)) return;
+    if (subscribers.has(managerId)) return;
     const rec = registry?.list().find((m) => m.id === managerId);
     void runNotify(settings.notifyCommand, { kind, managerId, title: rec ? basename(rec.cwd) : "claude-manager" })
       .then((r) => !r.ok && log(`notify ${kind} for ${managerId}: ${r.error}`));

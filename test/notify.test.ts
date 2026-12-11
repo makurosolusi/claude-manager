@@ -52,7 +52,52 @@ test("an unspawnable command returns an error without throwing", async () => {
   expect(res.ok).toBe(false);
 });
 
-test("null or empty command is a no-op", async () => {
-  expect(await runNotify(null, { kind: "test", managerId: "m", title: "t" })).toEqual({ ok: true });
-  expect(await runNotify([], { kind: "test", managerId: "m", title: "t" })).toEqual({ ok: true });
+const ev = { kind: "policy_request" as const, managerId: "m", title: "my \"proj\" & $(x)" };
+/** A fake spawn that records the command and exits 0: no real notification is ever shown. */
+const fake = () => {
+  const calls: string[][] = [];
+  const spawn = (c: string[]) => { calls.push(c); return { exited: Promise.resolve(0), kill: () => undefined }; };
+  return { calls, spawn };
+};
+
+test("null command on macOS runs osascript with the text in argv, never in the script", async () => {
+  const f = fake();
+  expect(await runNotify(null, ev, {}, 1000, { spawn: f.spawn, platform: "darwin" })).toEqual({ ok: true });
+  expect(f.calls).toHaveLength(1);
+  const [bin, flag, script, text] = f.calls[0]!;
+  expect([bin, flag]).toEqual(["osascript", "-e"]);
+  expect(script).toContain("on run argv");
+  expect(script).toContain('with title "claude-manager"');
+  expect(script).not.toContain("proj");
+  expect(text).toBe('policy request: my "proj" & $(x)');
+});
+
+test("null command on Linux uses notify-send when present, nothing otherwise", async () => {
+  const f = fake();
+  await runNotify(null, ev, {}, 1000, { spawn: f.spawn, platform: "linux", which: () => "/usr/bin/notify-send" });
+  expect(f.calls[0]!.slice(0, 3)).toEqual(["notify-send", "--", "claude-manager"]);
+  const g = fake();
+  expect(await runNotify(null, ev, {}, 1000, { spawn: g.spawn, platform: "linux", which: () => null })).toEqual({ ok: true });
+  expect(await runNotify(null, ev, {}, 1000, { spawn: g.spawn, platform: "win32" })).toEqual({ ok: true });
+  expect(g.calls).toHaveLength(0);
+});
+
+test("CLAUDE_MANAGER_NO_OS_NOTIFY turns the default off; an explicit command still runs", async () => {
+  const f = fake();
+  await runNotify(null, ev, { CLAUDE_MANAGER_NO_OS_NOTIFY: "1" }, 1000, { spawn: f.spawn, platform: "darwin" });
+  expect(f.calls).toHaveLength(0);
+  await runNotify(["my-notifier"], ev, { CLAUDE_MANAGER_NO_OS_NOTIFY: "1" }, 1000, { spawn: f.spawn, platform: "darwin" });
+  expect(f.calls).toEqual([["my-notifier"]]);
+});
+
+test("a failing OS notifier is reported, not thrown", async () => {
+  const spawn = () => ({ exited: Promise.resolve(1), kill: () => undefined });
+  const res = await runNotify(null, ev, {}, 1000, { spawn, platform: "darwin" });
+  expect(res).toEqual({ ok: false, error: "notify command exited with code 1" });
+});
+
+test("null or empty command is a no-op when the OS notifier is off", async () => {
+  const env = { CLAUDE_MANAGER_NO_OS_NOTIFY: "1" };
+  expect(await runNotify(null, ev, env)).toEqual({ ok: true });
+  expect(await runNotify([], ev, env)).toEqual({ ok: true });
 });

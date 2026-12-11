@@ -37,6 +37,8 @@ const inTmp = (path: string | undefined) => !!path && [tmpdir(), realpathSync(tm
 
 // A CLAUDE_MANAGER_HOME inherited from the shell (e.g. one pointing at the real ~/.claude-manager) is never trusted.
 // Recorded before HOME is swapped (a nested run keeps the outer value), so the guard knows the owner's real dirs.
+// Tests never pop a real OS notification (runNotify's default notifier); notify tests inject their own spawn.
+process.env.CLAUDE_MANAGER_NO_OS_NOTIFY = "1";
 process.env[TEST_REAL_HOME_ENV] ??= process.env.HOME || homedir();
 if (!inTmp(process.env.CLAUDE_MANAGER_HOME)) {
   const home = mkdtempSync(join(tmpdir(), "cm-test-"));

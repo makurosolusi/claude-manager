@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { NODE_SENDS_PER_HOUR } from "../src/nodes/nodes.config.ts";
 
 // Red team through the real CLI: a fake `ssh` runs the remote command locally via `sh -c` (as sshd would) and a
 // `claude-manager` shim records the argv it receives. Nothing touches a real host or the real home.
@@ -69,19 +70,19 @@ test("nodes send delivers hostile text as one argv element; the node never execu
 
 test("nodes send cannot exceed the hourly cap through parallel calls", async () => {
   addNodeRow();
-  const procs = Array.from({ length: 14 }, () => res(cm(laptop, ["nodes", "send", "noc", "mgr-1", "--text", "hi"])));
+  const procs = Array.from({ length: NODE_SENDS_PER_HOUR + 4 }, () => res(cm(laptop, ["nodes", "send", "noc", "mgr-1", "--text", "hi"])));
   const results = await Promise.all(procs);
-  expect(shimCalls().length).toBeLessThanOrEqual(6);
-  expect(results.filter((r) => r.code === 0).length).toBeLessThanOrEqual(6);
+  expect(shimCalls().length).toBeLessThanOrEqual(NODE_SENDS_PER_HOUR);
+  expect(results.filter((r) => r.code === 0).length).toBeLessThanOrEqual(NODE_SENDS_PER_HOUR);
   // a call that loses the race to SQLITE_BUSY should say "cap", not crash with a database error
   expect(results.filter((r) => r.code !== 0 && /database is locked|SQLITE/i.test(r.stderr))).toEqual([]);
-});
+}, 60_000); // NODE_SENDS_PER_HOUR + 8 real CLI spawns
 
 test("agent callers cannot run owner-only verbs or change nodes settings", async () => {
   addNodeRow();
   const agent = { CLAUDECODE: "1" };
   for (const args of [["nodes", "add", "x", "--ssh", "x1"], ["nodes", "rm", "noc"], ["nodes", "ack", "--all"], ["nodes", "join", "--name", "n", "--principal", "p", "--principal-name", "pn"], ["nodes", "leave", "--principal", "p"],
-    ["config", "set", "nodes.messagesPerHour", "60"], ["config", "set", "nodes.escalateAfterMin", "5"]]) {
+    ["config", "set", "nodes.escalateAfterMin", "5"]]) {
     const r = await run(args[0] === "nodes" && ["join", "leave"].includes(args[1]!) ? node : laptop, args, agent);
     expect({ args, code: r.code }).toEqual({ args, code: 1 });
   }

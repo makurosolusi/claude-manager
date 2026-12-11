@@ -18,20 +18,46 @@ export interface NotifyEvent {
 /** Control characters become spaces, then the text is trimmed and cut to `max`. */
 const clean = (s: string, max: number) => s.replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, max);
 
+/** Env var that turns the built-in OS notifier off (tests set it; an owner may too). `notifyCommand` still works. */
+export const NO_OS_NOTIFY_ENV = "CLAUDE_MANAGER_NO_OS_NOTIFY";
+const OS_TITLE = "claude-manager";
+/** AppleScript that takes the text from argv, so event text is never parsed as script. */
+const MAC_SCRIPT = `on run argv\ndisplay notification (item 1 of argv) with title "${OS_TITLE}"\nend run`;
+
+interface Proc { exited: Promise<number>; kill: (sig?: string) => void }
+export interface NotifyDeps {
+  spawn?: (cmd: string[], opts: Record<string, unknown>) => Proc;
+  platform?: string;
+  /** Path of an executable on PATH, or null. */
+  which?: (bin: string) => string | null;
+}
+
+/** The OS notifier for `event`: osascript on macOS, notify-send on Linux when installed; null elsewhere. */
+export function osNotifyCommand(event: NotifyEvent, platform: string, which: (bin: string) => string | null): string[] | null {
+  // Starts with the kind so the text can never look like an option to the notifier.
+  const text = `${clean(event.kind, FIELD_MAX).replace(/_/g, " ")}: ${clean(event.title, NOTIFY_TITLE_MAX)}`;
+  if (platform === "darwin") return ["osascript", "-e", MAC_SCRIPT, text];
+  if (platform === "linux" && which("notify-send")) return ["notify-send", "--", OS_TITLE, text];
+  return null;
+}
+
 /**
- * Runs `notifyCommand` (exec form, no shell) with the event in CM_EVENT / CM_MANAGER / CM_TITLE.
- * Null command is a no-op. Never throws: a spawn error, non-zero exit or timeout comes back as `{ ok: false, error }`.
+ * Runs `notifyCommand` (exec form, no shell) with the event in CM_EVENT / CM_MANAGER / CM_TITLE. A null command uses the
+ * OS notifier (see `osNotifyCommand`) unless `CLAUDE_MANAGER_NO_OS_NOTIFY` is set; with none available it is a no-op.
+ * Never throws: a spawn error, non-zero exit or timeout comes back as `{ ok: false, error }`.
  */
 export async function runNotify(
-  cmd: string[] | null,
+  command: string[] | null,
   event: NotifyEvent,
   env: Record<string, string | undefined> = process.env,
   timeoutMs: number = NOTIFY_TIMEOUT_MS,
+  deps: NotifyDeps = {},
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!cmd || cmd.length === 0) return { ok: true };
+  const cmd = command && command.length > 0 ? command : env[NO_OS_NOTIFY_ENV] ? null : osNotifyCommand(event, deps.platform ?? process.platform, deps.which ?? Bun.which);
+  if (!cmd) return { ok: true };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const proc = Bun.spawn(cmd, {
+    const proc = (deps.spawn ?? Bun.spawn)(cmd, {
       env: { ...env, CM_EVENT: clean(event.kind, FIELD_MAX), CM_MANAGER: clean(event.managerId, FIELD_MAX), CM_TITLE: clean(event.title, NOTIFY_TITLE_MAX) },
       stdin: "ignore",
       stdout: "ignore",
