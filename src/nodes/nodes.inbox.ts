@@ -1,37 +1,60 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import { type Envelope, SUPPORTED_PROTOCOLS } from "./nodes.types.ts";
+import { immediate } from "./nodes.db.ts";
+import { cleanKind, cleanLine } from "./nodes.text.ts";
+import { BODY_MAX, type Envelope, type Kind, type OutboxItem, REF_MAX, REFS_MAX, SUPPORTED_PROTOCOLS, TITLE_MAX } from "./nodes.types.ts";
 
 /** One stored report. */
 export interface InboxRow { id: string; node: string; rowid: number; kind: string; title: string; body: string; refs: string; createdAt: number; receivedAt: number; ackedAt: number | null }
-/** What one ingest did. */
-export interface IngestResult { added: number; cursor: number; reset: boolean; gap?: { after: number; before: number } }
+/** What one ingest did; `skipped` counts items rejected as malformed, `received` all items the node sent. */
+export interface IngestResult { added: number; cursor: number; reset: boolean; received: number; skipped: number; gap?: { after: number; before: number } }
 
-/** Stores a node's envelope: items deduped by id, cursor only forward (except reset), gap recorded; one transaction. */
+const ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+/** Largest gap the laptop believes; anything bigger is a fabricated number. */
+const GAP_MAX = 1_000_000_000;
+const isRowid = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 1;
+const text = (v: unknown, max: number) => cleanLine(typeof v === "string" ? v : "", max);
+
+/** One node-supplied item cut to the node-side limits, or null when its id or rowid is unusable. */
+function clean(it: Partial<OutboxItem> | null): (OutboxItem & { rowid: number }) | null {
+  if (!it || cleanKind(it.kind) === "unknown" || typeof it.id !== "string" || !ID_RE.test(it.id) || !isRowid(it.rowid)) return null;
+  const refs = (Array.isArray(it.refs) ? it.refs : []).slice(0, REFS_MAX).map((r) => text(r, REF_MAX));
+  const body = typeof it.body === "string" ? it.body.replace(/\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "").slice(0, BODY_MAX) : "";
+  return { id: it.id, v: 1, kind: cleanKind(it.kind) as Kind, title: text(it.title, TITLE_MAX), body, refs, createdAt: Number.isFinite(it.createdAt) ? it.createdAt! : 0, rowid: it.rowid };
+}
+
+/** Stores a node's envelope: items validated and clamped, deduped per node, cursor only forward (except reset), gap recorded; one transaction. */
 export function ingest(db: Database, node: string, env: Envelope, now = Date.now()): IngestResult {
   if (!SUPPORTED_PROTOCOLS.includes(env.protocol)) {
-    const msg = `node ${node} speaks protocol ${env.protocol}; this claude-manager supports ${SUPPORTED_PROTOCOLS.join(", ")}. Upgrade the older side (nodes first).`;
-    db.run("UPDATE nodes SET state='incompatible', protocol=?, nodeVersion=?, lastError=? WHERE name=?", [env.protocol, env.nodeVersion ?? null, msg, node]);
+    const msg = `node ${node} speaks protocol ${cleanLine(String(env.protocol), 20)}; this claude-manager supports ${SUPPORTED_PROTOCOLS.join(", ")}. Upgrade the older side (nodes first).`;
+    db.run("UPDATE nodes SET state='incompatible', protocol=?, nodeVersion=?, lastError=? WHERE name=?", [Number.isSafeInteger(env.protocol) ? env.protocol : null, text(env.nodeVersion, 40), msg, node]);
     throw new CliError(msg);
   }
-  return db.transaction((): IngestResult => {
+  const raw = Array.isArray(env.items) ? env.items : [];
+  // a kind this build does not know is dropped (and counted) rather than shown under a made-up label
+  const items = raw.map((i) => clean(i)).filter((i): i is OutboxItem & { rowid: number } => i !== null);
+  const skipped = raw.length - items.length;
+  const gap = env.gap && Number.isSafeInteger(env.gap.after) && Number.isSafeInteger(env.gap.before) && env.gap.after >= 0 && env.gap.before - env.gap.after >= 2 && env.gap.before - env.gap.after <= GAP_MAX ? env.gap : undefined;
+  return immediate(db, (): IngestResult => {
     const row = db.query<{ instanceId: string | null; cursor: number }, [string]>("SELECT instanceId, cursor FROM nodes WHERE name=?").get(node);
     if (!row) throw new CliError(`unknown node ${JSON.stringify(node)}`);
-    const reset = env.reset === true || (row.instanceId !== null && row.instanceId !== env.instanceId);
+    const instanceId = text(env.instanceId, 64);
+    const reset = env.reset === true || (row.instanceId !== null && row.instanceId !== instanceId);
     let added = 0;
-    for (const it of env.items ?? []) {
+    for (const it of items) {
       added += db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt) VALUES (?,?,?,?,?,?,?,?,?)",
-        [it.id, node, it.rowid, it.kind, it.title, it.body ?? "", JSON.stringify(it.refs ?? []), it.createdAt, now]).changes;
+        [it.id, node, it.rowid, it.kind, it.title, it.body, JSON.stringify(it.refs), it.createdAt, now]).changes;
     }
-    const max = Math.max(0, ...(env.items ?? []).map((i) => i.rowid));
+    const max = Math.max(0, ...items.map((i) => i.rowid));
     const cursor = reset ? max : Math.max(row.cursor, max);
-    db.run("UPDATE nodes SET instanceId=?, cursor=?, protocol=?, nodeVersion=?, state='ok', lastSeenAt=?, lastError=NULL WHERE name=?",
-      [env.instanceId, cursor, env.protocol, env.nodeVersion ?? null, now, node]);
+    const err = skipped ? `ignored ${skipped} malformed item${skipped === 1 ? "" : "s"} from this node` : null;
+    db.run("UPDATE nodes SET instanceId=?, cursor=?, protocol=?, nodeVersion=?, state='ok', lastSeenAt=?, lastError=? WHERE name=?",
+      [instanceId, cursor, env.protocol, text(env.nodeVersion, 40), now, err, node]);
     // the gap becomes an alert row so the digest says "N reports expired before delivery"
-    if (env.gap) db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt) VALUES (?,?,NULL,'alert',?,?, '[]',?,?)",
-      [`gap:${node}:${env.instanceId}:${env.gap.after}:${env.gap.before}`, node, `${env.gap.before - env.gap.after - 1} reports expired before delivery`, "", now, now]);
-    return { added, cursor, reset, ...(env.gap ? { gap: env.gap } : {}) };
-  })();
+    if (gap) db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt) VALUES (?,?,NULL,'alert',?,?, '[]',?,?)",
+      [`gap:${instanceId}:${gap.after}:${gap.before}`, node, `${gap.before - gap.after - 1} reports expired before delivery`, "", now, now]);
+    return { added, cursor, reset, received: raw.length, skipped, ...(gap ? { gap } : {}) };
+  });
 }
 
 /** Unacked reports, oldest first, optionally for one node. */
@@ -41,10 +64,10 @@ export function unacked(db: Database, node?: string): InboxRow[] {
     : db.query<InboxRow, [string]>("SELECT * FROM inbox WHERE ackedAt IS NULL AND node=? ORDER BY createdAt, rowid").all(node);
 }
 
-/** Marks reports acked: by ids, or every unacked one (of one node). Returns how many changed. */
-export function ack(db: Database, target: string[] | { all: true; node?: string }, now = Date.now()): number {
+/** Marks reports acked: by ids (ids repeat across nodes, so `node` narrows them), or every unacked one (of one node). Returns how many changed. */
+export function ack(db: Database, target: string[] | { all: true; node?: string }, now = Date.now(), node?: string): number {
   if (Array.isArray(target)) {
-    return db.transaction(() => target.reduce((n, id) => n + db.run("UPDATE inbox SET ackedAt=? WHERE id=? AND ackedAt IS NULL", [now, id]).changes, 0))();
+    return db.transaction(() => target.reduce((n, id) => n + db.run("UPDATE inbox SET ackedAt=? WHERE id=? AND ackedAt IS NULL AND (? IS NULL OR node=?)", [now, id, node ?? null, node ?? null]).changes, 0))();
   }
   return target.node === undefined
     ? db.run("UPDATE inbox SET ackedAt=? WHERE ackedAt IS NULL", [now]).changes
@@ -52,13 +75,13 @@ export function ack(db: Database, target: string[] | { all: true; node?: string 
 }
 
 const HOUR_MS = 3_600_000;
-/** Records a principal→node send unless the node already got `cap` in the last hour; returns whether it may go. */
+/** Records a principal→node send (a send that later fails still counts) unless the node already got `cap` in the last hour; returns whether it may go. */
 export function takeSend(db: Database, node: string, cap: number, now = Date.now()): boolean {
-  return db.transaction(() => {
+  return immediate(db, () => {
     db.run("DELETE FROM sends WHERE at < ?", [now - HOUR_MS]);
     const n = db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM sends WHERE node=?").get(node)!.n;
     if (n >= cap) return false;
     db.run("INSERT INTO sends (node, at) VALUES (?,?)", [node, now]);
     return true;
-  })();
+  });
 }

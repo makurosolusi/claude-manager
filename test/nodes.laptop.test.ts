@@ -155,3 +155,22 @@ test("send validates input; Windows is refused", async () => {
   await expect(run("send", ["nope", "m1", "--text", "x"])).rejects.toThrow(/unknown node/);
   await expect(run("list", [], { platform: "win32" })).rejects.toThrow(/Windows/);
 });
+
+test("pull follows full batches and says when more is waiting", async () => {
+  addNode();
+  let page = 0;
+  answer = () => ({ stdout: envelope(Array.from({ length: 100 }, (_, i) => rep(++page * 1000 + i))) });
+  await run("pull", []);
+  expect(calls).toHaveLength(20);
+  expect(out[0]).toContain("more waiting");
+  calls.length = 0; out.length = 0;
+  answer = () => ({ stdout: envelope([rep(999999)]) });
+  await run("pull", []);
+  expect(calls).toHaveLength(1);
+  expect(out[0]).not.toContain("more waiting");
+});
+
+test("send refuses a manager id that starts with a dash", async () => {
+  addNode();
+  await expect(run("send", ["noc", "-x", "--text", "hi"])).rejects.toThrow();
+});

@@ -84,3 +84,15 @@ test("takeSend caps per node per hour and frees up after an hour", () => {
   expect(takeSend(db, "n2", 2, t)).toBe(true);
   expect(takeSend(db, "n1", 2, t + 3_600_001)).toBe(true);
 });
+
+test("malformed items are skipped and counted without blocking the rest or moving the cursor", () => {
+  const bad = [{ ...item(1), rowid: undefined }, { ...item(2), rowid: -1 }, { ...item(3), id: "bad id!" }, { ...item(4), kind: "weird" }] as unknown as OutboxItem[];
+  const r = ingest(db, "n1", env([...bad, item(7)]));
+  expect(r).toMatchObject({ added: 1, skipped: 4, cursor: 7 });
+  expect(db.query<{ lastError: string }, []>("SELECT lastError FROM nodes WHERE name='n1'").get()!.lastError).toContain("4 malformed");
+});
+
+test("a fabricated gap is ignored", () => {
+  ingest(db, "n1", env([], { gap: { after: 10, before: 3 } }));
+  expect(unacked(db, "n1")).toHaveLength(0);
+});

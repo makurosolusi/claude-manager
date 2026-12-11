@@ -41,10 +41,34 @@ export type RunSsh = (alias: string, remote: string[], opts: SshOpts) => Promise
 export type Spawn = (argv: string[], stdin: string | undefined) => { exited: Promise<number>; stdout: ReadableStream; stderr: ReadableStream; kill(sig?: number | NodeJS.Signals): void };
 const bunSpawn: Spawn = (argv, stdin) => Bun.spawn(argv, { stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin), stdout: "pipe", stderr: "pipe" });
 
-/** Runs `claude-manager <remote>` on the alias over ssh; TERM at the timeout, KILL 2 s later. Never rejects on a failed call. */
+/** Most bytes read from one ssh call's stdout or stderr; a node may not stream more at the laptop. */
+export const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
+
+/** Reads a stream as text, giving up (null) once it passes the cap. */
+async function readCapped(stream: ReadableStream, cap: number, onOver: () => void): Promise<string | null> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > cap) { onOver(); void reader.cancel().catch(() => {}); return null; }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** Runs `claude-manager <remote>` on the alias over ssh; TERM at the timeout, KILL 2 s later; output over the cap kills the call. Never rejects on a failed call. */
 export async function runSsh(alias: string, remote: string[], opts: SshOpts, spawn: Spawn = bunSpawn): Promise<SshResult> {
   if (process.platform === "win32") throw new CliError("nodes: not supported on Windows yet");
-  const p = spawn(sshArgv(alias, remote), opts.stdin);
+  const argv = sshArgv(alias, remote);
+  let p: ReturnType<Spawn>;
+  try {
+    p = spawn(argv, opts.stdin);
+  } catch (e) {
+    throw new CliError(`could not start ssh for ${alias} (${remote.slice(0, 2).join(" ")}): ${(e as Error).message}; is ssh installed?`);
+  }
   let timedOut = false;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const termTimer = setTimeout(() => {
@@ -52,8 +76,12 @@ export async function runSsh(alias: string, remote: string[], opts: SshOpts, spa
     p.kill("SIGTERM");
     killTimer = setTimeout(() => p.kill("SIGKILL"), KILL_GRACE_MS);
   }, opts.timeoutMs);
+  const kill = () => p.kill("SIGKILL");
   try {
-    const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    const [stdout, stderr, code] = await Promise.all([readCapped(p.stdout, MAX_OUTPUT_BYTES, kill), readCapped(p.stderr, MAX_OUTPUT_BYTES, kill), p.exited]);
+    if (stdout === null || stderr === null) {
+      throw new CliError(`${alias}: ${remote.slice(0, 2).join(" ")} answered more than ${MAX_OUTPUT_BYTES / 1024 / 1024} MiB; call killed`);
+    }
     return { code, stdout, stderr, timedOut, authFailed: code === 255 && /Permission denied/i.test(stderr) };
   } finally {
     clearTimeout(termTimer);
