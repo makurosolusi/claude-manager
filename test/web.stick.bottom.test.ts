@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JumpToLatest } from "../src/web/components/scroll.pane.tsx";
-import { AT_BOTTOM_PX, isAtBottom, isJumpKey, unseenAfter } from "../src/web/lib/stick.bottom.ts";
+import { AT_BOTTOM_PX, isAtBottom, isJumpKey, nextStick, unseenAfter } from "../src/web/lib/stick.bottom.ts";
 
-const key = (k: string, over: Partial<Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "defaultPrevented", boolean>> = {}) =>
+const key = (k: string, over: Partial<Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing", boolean>> = {}) =>
   ({ key: k, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...over });
 
 describe("isAtBottom", () => {
@@ -30,22 +30,51 @@ describe("unseenAfter", () => {
 });
 
 describe("isJumpKey", () => {
-  const page = { tagName: "DIV" };
-  test("End, Cmd+Down and Ctrl+End jump outside a field", () => {
-    expect(isJumpKey(key("End"), page)).toBe(true);
-    expect(isJumpKey(key("ArrowDown", { metaKey: true }), page)).toBe(true);
-    expect(isJumpKey(key("End", { ctrlKey: true }), page)).toBe(true);
+  const inPane = { tagName: "DIV" };
+  const widget = { tagName: "DIV", closest: (sel: string) => (sel.includes("listbox") ? {} : null) };
+  const inDialog = { tagName: "BUTTON", closest: (sel: string) => (sel.includes("dialog") ? {} : null) };
+  const outside = { tagName: "BUTTON" };
+  const pane = { contains: (n: unknown) => n === inPane || n === widget || n === inDialog };
+  test("End, Cmd+Down and Ctrl+End jump from the page or inside the pane", () => {
+    for (const t of [inPane, { tagName: "BODY" }, null]) {
+      expect(isJumpKey(key("End"), t, pane)).toBe(true);
+      expect(isJumpKey(key("ArrowDown", { metaKey: true }), t, pane)).toBe(true);
+      expect(isJumpKey(key("End", { ctrlKey: true }), t, pane)).toBe(true);
+    }
   });
-  test("plain Down, Shift/Alt combos and handled keys do not", () => {
-    expect(isJumpKey(key("ArrowDown"), page)).toBe(false);
-    expect(isJumpKey(key("End", { shiftKey: true }), page)).toBe(false);
-    expect(isJumpKey(key("End", { altKey: true }), page)).toBe(false);
-    expect(isJumpKey(key("End", { defaultPrevented: true }), page)).toBe(false);
+  test("plain Down, Shift/Alt combos, handled keys and IME composing do not", () => {
+    expect(isJumpKey(key("ArrowDown"), inPane, pane)).toBe(false);
+    expect(isJumpKey(key("End", { shiftKey: true }), inPane, pane)).toBe(false);
+    expect(isJumpKey(key("End", { altKey: true }), inPane, pane)).toBe(false);
+    expect(isJumpKey(key("End", { defaultPrevented: true }), inPane, pane)).toBe(false);
+    expect(isJumpKey(key("End", { isComposing: true }), inPane, pane)).toBe(false);
   });
   test("never fires inside input, textarea, select or contenteditable", () => {
     for (const t of [{ tagName: "TEXTAREA" }, { tagName: "input" }, { tagName: "SELECT" }, { tagName: "DIV", isContentEditable: true }]) {
-      expect(isJumpKey(key("End"), t)).toBe(false);
+      expect(isJumpKey(key("End"), t, pane)).toBe(false);
     }
+  });
+  test("ignores targets outside the pane, in a dialog, or in a widget that owns those keys", () => {
+    expect(isJumpKey(key("End"), outside, pane)).toBe(false);
+    expect(isJumpKey(key("End"), inDialog, pane)).toBe(false);
+    expect(isJumpKey(key("End"), widget, pane)).toBe(false);
+  });
+});
+
+describe("nextStick", () => {
+  const at = (top: number) => ({ scrollHeight: 4000, scrollTop: top, clientHeight: 400 });
+  test("without a jump it follows the position", () => {
+    expect(nextStick(at(3600), false)).toEqual({ atBottom: true, jumping: false });
+    expect(nextStick(at(100), false)).toEqual({ atBottom: false, jumping: false });
+  });
+  test("during a jump in-between positions still count as at the bottom; it ends only at the true end", () => {
+    expect(nextStick(at(100), true)).toEqual({ atBottom: true, jumping: true });
+    expect(nextStick(at(3590), true)).toEqual({ atBottom: true, jumping: true });
+    expect(nextStick(at(3599), true)).toEqual({ atBottom: true, jumping: false });
+  });
+  test("a shrink that brings the end into view reads as at the bottom again", () => {
+    expect(nextStick({ scrollHeight: 4000, scrollTop: 3000, clientHeight: 400 }, false).atBottom).toBe(false);
+    expect(nextStick({ scrollHeight: 3420, scrollTop: 3000, clientHeight: 400 }, false).atBottom).toBe(true);
   });
 });
 

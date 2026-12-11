@@ -23,7 +23,8 @@ export function JumpToLatest({ onJump, unseen }: { onJump: () => void; unseen: n
 export function ScrollPane({ scroll, className, children }: { scroll: ReturnType<typeof useStickToEnd>; className?: string; children: ReactNode }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={scroll.ref} onScroll={scroll.onScroll} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", className)}>{children}</div>
+      <div ref={scroll.ref} tabIndex={-1} onScroll={scroll.onScroll} onScrollEnd={scroll.onScrollEnd} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-hidden", className)}>{children}</div>
+      <span role="status" aria-live="polite" className="sr-only">{!scroll.atBottom && scroll.unseen > 0 ? `${scroll.unseen} new ${scroll.unseen === 1 ? "message" : "messages"}` : ""}</span>
       {!scroll.atBottom && <JumpToLatest onJump={scroll.jump} unseen={scroll.unseen} />}
     </div>
   );
