@@ -69,6 +69,17 @@ Page state lives in the URL hash, so a reload or a shared link keeps the same vi
 
 API: `GET /api/reminders?status=open|done|all&limit=&before=` (returns `items`, `next`, `due` and `counts`), `GET /api/reminders/history?id=&limit=&before=`, `POST /api/reminders` (`text`, `at` or `nextSession`, `global`, `project`), `PATCH /api/reminders/:id` (`text`, `at`, `status: done|open`), `POST /api/reminders/:id/snooze` (`at`) and `DELETE /api/reminders/:id`. `at` is an ISO time or a human form such as `in 2h`, `tomorrow 9am` or `next-session`; a bad one is a 400 that lists the accepted forms.
 
+## Workspace panel
+
+The panel beside the chat at `#/workspace` has five tabs: Files, Editor, Changes, Terminal and Preview. Terminal and Preview work only from the computer that runs claude-manager (phone pairing is on hold and hidden) and not in a read-only dashboard. On Windows the Terminal is not available. Routes and frames: [workspace.interfaces.md](workspace.interfaces.md#phase-4-terminal-autosave-preview-suggestions).
+
+- **Terminal**: **New** opens a shell in the project folder. Each shell has its own tab, with a dot when it prints while you look elsewhere, "(exited)" when it ends and a `:5173` badge when it prints a local address. Reloading the page brings the shell back with its recent output. Shells end when the dashboard stops.
+- **Preview**: shows static HTML, or a dev server on a local port (Vite, Next, `bun --hot`) through a proxy. Pick a target, a width (Fill, 390, 768 or 1280) and Reload, or open it in a new tab. A static preview reloads when a file changes; a dev server that hot-reloads on its own is left alone. The Console panel lists logs and page errors (last 500); an error links to its file and line and offers **Ask Claude to fix**.
+- **Autosave**: the editor saves 800 ms after you stop typing, and when you leave the file or close the panel. The pill shows saved, saving, unsaved, conflict or not saved. Many quick saves count as one entry in Changes.
+- **Conflicts**: if a file changes on disk while you have unsaved edits, a banner pauses autosave until you pick **Compare**, **Use disk version** (Undo brings yours back) or **Keep mine**. If you have no edits, the file reloads by itself.
+- **Badges**: file rows and tabs show **Conflict**, **Not saved**, **Saving**, **Unsaved**, or **Claude** for files in Claude's latest reply (it clears when you open the file).
+- **Suggestions**: a strip under the panel offers to start your dev script and preview it, preview `index.html`, preview a port that is listening, open a file at an error line, restart a task that crashed, or ask Claude to fix an error or failing test (it fills the chat box; you press send). Dismiss one with the x; it stays away for the session. Toasts report a crashed task, a preview error, and a file that changed on disk.
+
 ## Screenshots
 
 | Home | Home on a phone |

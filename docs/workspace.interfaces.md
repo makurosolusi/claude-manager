@@ -160,3 +160,92 @@ Paths may start with `~` (expanded on the server); anything else must be absolut
 - Open: real path, `rootProblem()`, then `addOpenedFolder()`. `openedAt` is the same contract as the native bridge: `#/workspace?opened=<openedAt>` + `rootForOpened` selects it.
 - Create: name not empty, at most 100 characters and 255 UTF-8 bytes, no `\p{Cf}` (bidi, zero-width), no `/` `\`, no `..`, no leading dot, no control characters, no leading or trailing space. The parent is HOME or a folder `rootProblem` accepts, never inside a system root (temp folders excepted) or `~/Library`; a path too long for the disk is 400; `mkdir` is not recursive and an existing name is 409. `git init` runs only when `findGit()` finds a usable git (on macOS `/usr/bin/git` only with the Command Line Tools), with `GIT_*` dropped and `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`; otherwise `git: "missing"` with a `note`, and the folder is still created and opened.
 - Web (`lib/workspace.folders.ts`, `components/workspace.folder.{browser,dialogs}.tsx`): the project picker and the no-projects state offer Open folder… and New project… (hidden in a read-only dashboard); ⌘O opens the Open folder dialog in a browser. In the macOS app Open folder… stays the native panel; New project… is the web dialog in both. Success goes to `?opened=`, which selects the project and shows a new chat. New project… remembers its last location (`localStorage` `cm-workspace-new-parent`, default `~/Documents`).
+
+# Phase 4 (terminal, autosave, preview, suggestions)
+
+Source: `PLAN/plan.workspace-phase4.md`. One change from the plan: the preview message kind `load` is `nav` (`src/web/lib/workspace.preview.ts:10`).
+No new dependencies. Shells and previews are **loopback only**: phone pairing is on hold and hidden, so no paired device can reach them.
+All routes need `?root=<id from /roots>`. GETs use `checkRead`, writes use `checkWrite` (a read-only dashboard gets 403); a non-loopback caller gets 403.
+
+## Shell routes (`workspace.shells.api.ts`)
+| Route | Result | Errors |
+|---|---|---|
+| `GET /api/workspace/shells` | `{items: ShellInfo[]}` | 403, 501 |
+| `POST /api/workspace/shells` `{command?, title?, cols?, rows?}` | 201 `ShellInfo` | 400 non-string field or cols/rows outside 1-500 / 1-200 |
+| `DELETE /api/workspace/shells?id=` | `{closed:true}` | 404 not a shell of this project |
+
+- Windows answers 501 `unsupported` (no PTY).
+- Without `command` the shell is `$SHELL -l` (default `/bin/zsh`); with it, a task: `$SHELL -lc <command>`. Both run in the project folder with `COLORTERM=truecolor`, 100x30 unless sized. Id is `sh-<8 hex>`.
+- `ShellInfo {id, root, title (max 80), command|null, startedAt, state:"running"|"exited", exit?:{code,signal}, ports:number[]}`. An exited shell stays listed until `DELETE`. Close sends SIGHUP to the process group, then stops the PTY.
+- Shells live in the dashboard process and end when it stops (the SIGINT handler awaits `stopAll()`).
+
+## WebSocket frames on `/api/managers/ws` (after hello and token)
+| Client to server | Notes |
+|---|---|
+| `fsub{root}` / `funsub{root}` | Watch a project (id). Needed before any `shsub` for its shells. 404 for an unknown project. |
+| `shsub{id}` / `shunsub{id}` | A repeat `shsub` resends a fresh snapshot. 403 until the project's `fsub`. |
+| `shin{id, data}` | base64, at most `MAX_TIN_BYTES` (64 KiB). |
+| `shresize{id, cols, rows}` | 1-500 x 1-200; last writer wins. |
+
+| Server to client | Notes |
+|---|---|
+| `sh.snapshot{id, data, cols, rows}` | On subscribe: the PTY's newest 256 KiB of output (`PTY_SCROLLBACK_BYTES`), base64. |
+| `sh.data{id, data}` | Live output, base64. |
+| `sh.exit{id, code, signal}` | Also sent on subscribe to an exited shell. |
+| `sh.hint{id, hint}` | See below. |
+| `sh.list{root, items}` | The full list of a project, sent to sockets that did `fsub` it; `root` is the project id, never a real path. |
+| `sherror{id, error, status}` | 400 bad frame, 403 read-only / not loopback / no `fsub`, 404 unknown, 501 Windows. |
+| `fs{root, paths, overflow?}` | Changed paths relative to the project: one batch per burst, at most 200 (`overflow: true` if more). |
+
+Subscriptions are dropped when the socket closes (`leaveAll`).
+
+**Hints** (`workspace.shells.hints.ts`, pure regexes, no LLM) come from the shell output, one line at a time:
+- `{kind:"port", port, url}`: a `http://localhost|127.0.0.1|0.0.0.0|[::1]:<port>` URL. Adds the port to `ShellInfo.ports`.
+- `{kind:"error", text, file, line, col?}`: `file:line[:col]` where `file` is an existing regular file inside the project.
+- `{kind:"test-fail", text}`: a `(fail)`, `FAIL`, `✗`, `✕` or `×` line, or "N failed".
+- The same text is reported once per 30 s.
+
+**File watcher** (`workspace.watch.ts`): one recursive `fs.watch` per project, shared by all subscribers and closed with the last. Events are debounced 150 ms (a burst that never goes quiet is still sent every 1 s). `.git`, `node_modules`, `dist`, `.next`, `build` and `.turbo` are ignored. If the watch fails (for example no recursive watch on Linux) the server logs one warning and sends no file events.
+
+## Preview routes (`workspace.preview.api.ts`)
+| Route | Result | Errors |
+|---|---|---|
+| `GET /api/workspace/preview/detect` | `Detect {scripts:[{name,run,hmr}], staticEntry|null, ports:[{port,pid,name}]}` | |
+| `GET /api/workspace/preview` | `{items: PreviewInfo[]}`; `state` is a 1 s TCP probe of the target | |
+| `POST /api/workspace/preview` `{kind:"static"}` or `{kind:"port", port}` | 201 `PreviewInfo`; the same target again returns the existing one | 400 bad body, or the port is the dashboard or another preview |
+| `DELETE /api/workspace/preview?id=` | `{closed:true}` | 404 |
+
+- `PreviewInfo {id: "pv-<8 hex>", kind, target (dev-server port|null), port (the preview's own port), state:"up"|"down", hmr}`.
+- Detect: `scripts` are the `dev`, `start`, `serve`, `preview` entries of `package.json`, in that order; the runner comes from the lockfile (`bun run`, `pnpm run`, `yarn`, else `npm run`). `hmr` is true for vite, next, nuxt, astro, react-scripts, webpack-dev-server, parcel, remix, svelte-kit and vinxi. `staticEntry` is the first of `index.html`, `public/index.html`, `dist/index.html`, `build/index.html`. `ports` are TCP listeners (`lsof`) whose process runs inside the project; none without `lsof` or on Windows.
+
+## Preview origin and security
+- Each preview is its own `Bun.serve` on `127.0.0.1`, random port, so the previewed page never shares an origin with the dashboard. The iframe `sandbox` is `allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads`.
+- Every request must have a Host on the preview's own loopback names (stops DNS rebinding), an `Origin` that is the preview itself or the dashboard (or none), and not `Sec-Fetch-Site: cross-site`; otherwise 403.
+- **Static:** serves files of the project through `confine()` (no `..`, no escaping symlinks); `.git` is 404; GET and HEAD only; `/` shows `index.html` or redirects to the detected entry. Every HTML response gets `<script src="/__cm/preview.js">` as the first thing in `<head>`.
+- **Proxy:** forwards to `127.0.0.1`, then `[::1]`. Host, Origin and Referer are rewritten to the target (so Vite `allowedHosts` and Next `allowedDevOrigins` accept it). `content-encoding`, `content-length`, `x-frame-options` and the CSP `frame-ancestors` directive are dropped from responses; redirects to localhost lose their origin. HTML is decoded, re-sent as UTF-8 and gets the script. WebSockets are piped and keep `sec-websocket-protocol`. Request bodies over 50 MiB get 413; a dead target gets 502.
+- **Reserved paths:** `/__cm/preview.js` (console and error hook) and `/__cm/events` (SSE; sends `reload`).
+- **Live reload:** a static preview reloads on any file change in the project. A proxied one reloads only when `hmr` is false, so a dev server with its own hot reload is left alone. `hmr` also turns true when the dev server requests a Vite, Next, webpack or Nuxt HMR path.
+- **Page to dashboard:** the script sends `PreviewMsg {cm:"preview", v:1, kind:"console"|"error"|"nav", level?, text (max 4000), source?:{url,line,col}}` by `postMessage`. `nav` fires when a page starts and clears the console. The dashboard accepts a message only if `e.source` is the iframe's window and `e.origin` is the preview's origin (`parsePreviewMessage`). It keeps the last 500 lines.
+- Previews end when the dashboard stops or when closed with `DELETE`.
+
+## Autosave and conflicts
+- `PUT /files/text` (phase 2) is unchanged; the page adds `X-CM-Autosave: <editId>`. With a valid id (`[A-Za-z0-9_-]{1,64}`) all saves of that burst are one Changes entry: `before` is marked on the first save, `after` 15 s after the last (`workspace.autosave.marks.ts`). Without it, each save is its own entry. Open bursts are closed when the dashboard stops (`flushAutosaveMarks`). The page starts a new edit id after 15 s of quiet.
+- The page saves 800 ms after the last edit, and at once on blur, tab switch, panel close and `pagehide` (a `keepalive` request when the body is at most 64 KiB). It uses the existing `If-Match` etag.
+- Save states: `saved`, `unsaved`, `saving`, `conflict`, `error` (`lib/workspace.autosave.ts`, `saveReducer`).
+- Conflict: a 409 `changed-since`, or a file event with a different etag while there are unsaved edits. Autosave stops until the owner picks one of **Compare** (read-only diff, yours beside the disk version), **Use disk version** (Undo brings your text back) or **Keep mine** (overwrites the disk version).
+- A file event while the editor is clean re-reads the file; a new etag replaces the text and keeps undo. A 404 on save means the file was deleted; the next save recreates it.
+- Badges (`lib/workspace.badges.ts`) in the tree and tabs: **Conflict**, **Not saved**, **Saving**, **Unsaved**, **Claude** (files in the newest turn or worker Changes entry; cleared when you open the file). Worst first; a conflict hides Claude.
+
+## Suggestions and toasts (`lib/workspace.suggest.ts`, local rules, no LLM)
+Shown as a strip under the panel: at most two, each with buttons and a dismiss button. Dismissed keys are kept per project in `sessionStorage` (`cm.ws.suggest.dismissed.<root>`). A suggestion only offers; the owner clicks.
+| When | Text and buttons |
+|---|---|
+| A task shell ended with a non-zero code or a signal | "`<cmd>` stopped with code N / was killed by SIGNAL." **Restart**, **Ask Claude** |
+| A hint named a project file | "Error in `<file>`, line N." **Open `<file>` line N**, **Ask Claude to fix** |
+| A test failure hint | "A test failed." **Ask Claude to fix** |
+| A port is listening (from detect or a shell hint) and not previewed | "Port N is listening." **Preview it** |
+| A script exists and no port listens and no task shell runs | "Start `<runner> <script>` and preview?" **Start** |
+| A static entry exists and no static preview | "Preview `<entry>`?" **Preview** |
+- **Start** runs the script as a task shell, waits up to 60 s for its first port, previews it and opens the Preview tab. With no port in time, or if it exits, a toast offers **Show terminal**.
+- **Ask Claude** puts the text in the chat box (last 80 lines, at most 6 KB, in a code block); the owner presses send. The panel closes on narrow screens.
+- Toasts (`PanelToast` has `tone` and `action`): a task that crashed (**Restart**, **Show terminal**), a preview error (**Open `<file>` line N** when the stack names a project file), and an open file that changed on disk (reloaded, or met your unsaved edits; **Open**).
