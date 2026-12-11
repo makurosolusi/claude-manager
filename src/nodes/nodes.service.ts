@@ -30,7 +30,7 @@ export interface NodesCtx { db: Database; ssh: RunSsh; now: () => number; host: 
 /** One row of the nodes table. */
 export interface NodeRow { name: string; alias: string; instanceId: string | null; cursor: number; state: string; lastSeenAt: number | null; nodeVersion: string | null; protocol: number | null; lastError: string | null }
 /** What a node's `nodes status --json` says. */
-export interface RemoteStatus { protocol?: number; nodeVersion?: string; instanceId?: string | null; nodeName?: string | null; principals?: { id: string }[]; claudeSignedIn?: boolean | null; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean } }
+export interface RemoteStatus { protocol?: number; nodeVersion?: string; instanceId?: string | null; nodeName?: string | null; principals?: { id: string }[]; claudeSignedIn?: boolean | null; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean; localhostNames?: boolean } }
 
 /** The stored node, or a not_found error that names the list command. */
 export function getNode(db: Database, name: string): NodeRow {
@@ -137,11 +137,11 @@ export function reportsOf(db: Database, node: string, limit: number): { reports:
   return { reports, total };
 }
 
-interface SummaryRow extends NodeRow { unacked: number; blockers: number; asks: number; localPort: number | null; remotePort: number | null; tunnelOn: number | null }
+interface SummaryRow extends NodeRow { unacked: number; blockers: number; asks: number; localPort: number | null; remotePort: number | null; tunnelOn: number | null; localhostNames: number | null; label: string | null }
 
 /** Every node with its report counts, as the Nodes page lists it. Online = the stream is up and was heard from recently. */
 export function nodeRows(db: Database, now: number): NodeSummary[] {
-  const sql = `SELECT n.*, r.localPort, r.remotePort, r.tunnelOn,
+  const sql = `SELECT n.*, r.localPort, r.remotePort, r.tunnelOn, r.localhostNames, r.label,
     (SELECT COUNT(*) FROM inbox i WHERE i.node=n.name AND i.ackedAt IS NULL) AS unacked,
     (SELECT COUNT(*) FROM inbox i WHERE i.node=n.name AND i.ackedAt IS NULL AND i.kind='blocker') AS blockers,
     (SELECT COUNT(*) FROM inbox i WHERE i.node=n.name AND i.ackedAt IS NULL AND i.kind='ask') AS asks
@@ -151,6 +151,6 @@ export function nodeRows(db: Database, now: number): NodeSummary[] {
     online: ONLINE_STATES.includes(r.state) && r.lastSeenAt !== null && now - r.lastSeenAt <= SEEN_GRACE * SEEN_WRITE_MS,
     version: r.nodeVersion, protocol: r.protocol, mismatch: r.state === "incompatible" || isMismatch(r.protocol), lastSeenAt: r.lastSeenAt,
     lastError: r.lastError === null ? null : cleanLine(r.lastError, ERR_MAX), unacked: r.unacked, blockers: r.blockers, asks: r.asks,
-    remote: r.localPort === null ? null : { localPort: r.localPort, remotePort: r.remotePort!, tunnelOn: r.tunnelOn === 1 },
+    remote: r.localPort === null ? null : { localPort: r.localPort, remotePort: r.remotePort!, tunnelOn: r.tunnelOn === 1, localhostNames: r.localhostNames === 1, label: r.label },
   }));
 }

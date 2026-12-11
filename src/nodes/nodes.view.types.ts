@@ -53,10 +53,13 @@ export interface TunnelView {
   /** Since when the tunnel has been out (null while connected or stopped). */
   outageSince: number | null;
   latencyMs: number | null;
+  /** The <label>.localhost name once the remote accepted it; null (or absent, from an older host) = use 127.0.0.1. */
+  label?: string | null;
 }
 
 /** The tunnel part of a node row; null for a node without a tunnel. */
-export interface RemoteTunnel { localPort: number; remotePort: number; tunnelOn: boolean }
+/** `label`: its <label>.localhost name, unique on this laptop; `localhostNames`: the remote accepted that label (older releases refuse that Host). */
+export interface RemoteTunnel { localPort: number; remotePort: number; tunnelOn: boolean; localhostNames: boolean; label: string | null }
 
 /** Host socket verbs of the remotes supervisor; `HostVerbs` extends this. */
 export interface RemotesVerbs {

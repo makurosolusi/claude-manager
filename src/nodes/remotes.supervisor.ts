@@ -41,6 +41,8 @@ export interface RemotesSupervisorDeps {
   setTimer?: SetTimer;
   random?: () => number;
   log?: (line: string) => void;
+  /** Registers the remote's <label>.localhost (`nodes label` over ssh) for a row without one; called once per connect. */
+  registerLabel?: (name: string, alias: string) => Promise<{ label: string; ok: boolean; reason: string | null }>;
 }
 
 interface Entry extends TunnelView {
@@ -111,7 +113,7 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
   let disposed = false;
 
   const views = (): TunnelView[] => [...entries.values()].map((e) => ({
-    name: e.name, localPort: e.localPort, remotePort: e.remotePort, state: e.state, reason: e.reason, nextRetryAt: e.nextRetryAt, outageSince: e.outageSince, latencyMs: e.latencyMs,
+    name: e.name, localPort: e.localPort, remotePort: e.remotePort, state: e.state, reason: e.reason, nextRetryAt: e.nextRetryAt, outageSince: e.outageSince, latencyMs: e.latencyMs, label: e.label ?? null,
   }));
   const changed = () => { try { d.onChange(views()); } catch (err) { log(`remote tunnel: change hook failed: ${(err as Error).message}`); } };
   const savePid = (name: string, pid: number | null) => { try { d.savePid(name, pid); } catch (err) { log(`${name}: could not record tunnel pid: ${(err as Error).message}`); } };
@@ -168,12 +170,28 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
         clearTimers(e);
         Object.assign(e, { state: "connected", reason: null, nextRetryAt: null, outageSince: null, connectedAt: now() });
         updateNotice();
+        if (e.label == null) register(e, gen);
       }
       // A steady tunnel re-probes every 30 s: only a real latency move is worth a push.
       if (arrived || latencyMoved(e.latencyMs, r.latencyMs)) { e.latencyMs = r.latencyMs; changed(); }
     }
     clearTimers(e); // connected: the only pending timer is the re-probe this replaces
     schedule(e, gen, REPROBE_MS);
+  }
+
+  /**
+   * A remote added before labels (or upgraded since) gets its label on connect: one `nodes label` call, no retry until the next connect.
+   * A refusal (an older release does not know the verb) keeps 127.0.0.1; the reason is only logged as debug.
+   */
+  function register(e: Entry, gen: number): void {
+    if (!d.registerLabel) return;
+    d.registerLabel(e.name, e.alias).then(
+      (r) => {
+        if (disposed || e.gen !== gen) return;
+        if (r.ok) { e.label = r.label; changed(); } else log(`debug: ${e.name}: keeping 127.0.0.1: ${r.reason}`);
+      },
+      (err: Error) => log(`debug: ${e.name}: keeping 127.0.0.1: ${err.message}`),
+    );
   }
 
   function schedule(e: Entry, gen: number, ms: number): void {
@@ -230,7 +248,7 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
       if (!e) {
         // A pid at first sight was left by an earlier host: its ssh may still hold the port.
         if (r.pid !== null && r.pid !== freed.get(r.localPort)?.pid) { try { killOrphan(r.pid, r.localPort); } catch (err) { log(`${r.name}: orphan check failed: ${(err as Error).message}`); } savePid(r.name, null); }
-        e = { name: r.name, alias: r.alias, localPort: r.localPort, remotePort: r.remotePort, state: "stopped", reason: null, nextRetryAt: null, outageSince: null, latencyMs: null, attempt: 0, gen: 0, misses: 0, connectedAt: null, cancel: [] };
+        e = { name: r.name, alias: r.alias, localPort: r.localPort, remotePort: r.remotePort, state: "stopped", reason: null, nextRetryAt: null, outageSince: null, latencyMs: null, attempt: 0, gen: 0, misses: 0, connectedAt: null, cancel: [], label: r.localhostNames ? r.label : null };
         entries.set(r.name, e);
         if (!r.tunnelOn) changed();
       }
@@ -238,6 +256,8 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
         if (e.state !== "stopped") { stopEntry(e); Object.assign(e, { state: "stopped", reason: null, nextRetryAt: null, outageSince: null, latencyMs: null, attempt: 0 }); changed(); }
         continue;
       }
+      const label = r.localhostNames ? r.label : null;
+      if ((e.label ?? null) !== label) { e.label = label; changed(); }
       const moved = e.alias !== r.alias || e.localPort !== r.localPort || e.remotePort !== r.remotePort;
       if (moved) Object.assign(e, { alias: r.alias, localPort: r.localPort, remotePort: r.remotePort });
       if (e.state === "stopped" || moved) { e.attempt = 0; connect(e, freed.get(e.localPort)); }

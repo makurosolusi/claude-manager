@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { hostLabels } from "../nodes/remotes.names.ts";
 import { callerOfRequest, hostOf, LOOPBACK_IPS, PROXY_HEADERS, requestInfo, type Access } from "./access.guard.ts";
 
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -23,9 +24,24 @@ export type WriteOpts = WriteSession & { port: number; isWriteRoute: boolean; to
 export type WriteCheck = { ok: true; body: unknown } | { ok: false; res: Response };
 
 /**
+ * Host names a tunnelled browser may use, on any port: localhost, 127.0.0.1, or `<label>.localhost` for one label the owner registered
+ * here with `nodes label` (remotes.names.ts). Not any *.localhost: a browser that asks DNS for *.localhost (Safari before macOS 26)
+ * could be handed 127.0.0.1 by a hostile resolver for a name the attacker picked (DNS rebinding); registered names keep that to the
+ * owner's own labels. No trailing dot, userinfo, brackets, extra labels or non-ASCII; the name is matched case-insensitively.
+ */
+const TUNNEL_HOST = /^(?:(127\.0\.0\.1|localhost)|([a-z0-9-]{1,63})\.localhost)(?::\d{1,5})?$/;
+
+/** True when `host` (as sent) is a TUNNEL_HOST. */
+function isTunnelHost(host: string): boolean {
+  const m = TUNNEL_HOST.exec(host.toLowerCase());
+  if (!m) return false;
+  return m[1] !== undefined || hostLabels().has(m[2]!);
+}
+
+/**
  * True for a browser reaching this dashboard through the owner's own ssh tunnel (laptop localhost:L -> this machine's dashboard):
- * the TCP peer is loopback, no proxy header is present and the Host names loopback on any port. The Host NAME stays loopback, so DNS rebinding
- * (a foreign name) is still refused. isLocal stays strict: a tunnelled browser is not the owner's computer.
+ * the TCP peer is loopback, no proxy header is present and the Host is a TUNNEL_HOST on any port: loopback or a label the owner
+ * registered, so a foreign name (DNS rebinding) is refused. isLocal stays strict: a tunnelled browser is not the owner's computer.
  * The peer comes from the access gate (or `peer`, for a server that has not run it yet), so a request that never passed it (unit tests, in-process callers) is not a tunnel.
  */
 export function isTunnelRequest(req: Request, peer?: string): boolean {
@@ -33,8 +49,7 @@ export function isTunnelRequest(req: Request, peer?: string): boolean {
   const ip = peer ?? requestInfo(req).ip;
   if (!ip.startsWith("127.") && !LOOPBACK_IPS.includes(ip)) return false;
   if (PROXY_HEADERS.some((h) => req.headers.has(h))) return false;
-  const m = /^(.+?)(?::\d{1,5})?$/.exec(hostOf(req));
-  return m !== null && LOCAL_HOSTS.includes(m[1]!);
+  return isTunnelHost(hostOf(req));
 }
 
 /** A tunnelled request whose Origin equals its own Host: the same-origin test for a page served through a tunnel. */

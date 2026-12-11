@@ -1,10 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import type { HostHandlers } from "../host/host.socket.ts";
 import type { HostEvent } from "../host/host.types.ts";
 import { nodesDir, openNodesDb } from "./nodes.db.ts";
 import type { TunnelView } from "./nodes.view.types.ts";
+import { runSsh, type RunSsh } from "./nodes.ssh.ts";
+import { registerLabel } from "./remotes.register.ts";
 import { remoteRows, setRemotePid } from "./remotes.service.ts";
 import { startRemotesSupervisor, type RemotesSupervisorDeps } from "./remotes.supervisor.ts";
 
@@ -17,6 +20,8 @@ export interface RemotesHostDeps {
   withdraw: (code: string) => void;
   /** test-only: opens nodes.db (default: the real one, only once it exists). */
   openDb?: () => Database | null;
+  /** test-only: the ssh runner for `nodes label` (default: real ssh). */
+  ssh?: RunSsh;
   /** test-only: supervisor seams (spawn, probe, clock, timers). */
   supervisor?: Partial<RemotesSupervisorDeps>;
 }
@@ -49,7 +54,9 @@ export function startRemotes(d: RemotesHostDeps): { dispose(): void; handlers: H
       sup = startRemotesSupervisor({
         rows: () => remoteRows(h), savePid: (name, pid) => setRemotePid(h, name, pid),
         onChange: () => { if (!disposed && listeners.size) pending ??= setTimeout(flush, PUSH_COALESCE_MS); },
-        notice: d.notice, withdraw: d.withdraw, log: d.log, ...d.supervisor,
+        notice: d.notice, withdraw: d.withdraw, log: d.log,
+        registerLabel: (name, alias) => registerLabel({ db: h, ssh: d.ssh ?? ((a, r, o) => runSsh(a, r, o)), now: Date.now, host: hostname() }, name, alias, true),
+        ...d.supervisor,
       });
     } catch (err) {
       d.log(`remotes host start failed: ${err instanceof Error ? err.message : String(err)}`);
