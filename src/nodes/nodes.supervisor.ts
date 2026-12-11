@@ -3,7 +3,13 @@ import { sshArgv, KILL_GRACE_MS } from "./nodes.ssh.ts";
 import { ingest, type IngestResult } from "./nodes.inbox.ts";
 import { principalId } from "./nodes.db.ts";
 import { cleanLine } from "./nodes.text.ts";
-import { LINE_MAX_BYTES, SUPPORTED_PROTOCOLS, type Envelope } from "./nodes.types.ts";
+import { BATCH_MAX, LINE_MAX_BYTES, SUPPORTED_PROTOCOLS, type Envelope } from "./nodes.types.ts";
+import {
+  AUTH_RETRY_MS, backoffDelay, CONNECT_DEADLINE_MS, defaultSetTimer, defaultSpawn, ERR_MAX, lastLine, NO_NODES_CMD, parseEnvelope, SEEN_WRITE_MS,
+  SILENCE_MS, slurp, STABLE_MS, TICK_MS, WAKE_GAP_MS,
+} from "./nodes.supervisor.stream.ts";
+
+export * from "./nodes.supervisor.stream.ts";
 
 /** Stream state of one node as the supervisor sees it. */
 export type StreamState = "connecting" | "streaming" | "backoff" | "incompatible";
@@ -32,23 +38,6 @@ export interface SupervisorDeps {
   onState?: (node: string, state: StreamState, error: string | null) => void;
 }
 
-export const CONNECT_DEADLINE_MS = 20_000;
-export const SILENCE_MS = 45_000;
-export const BACKOFF_BASE_MS = 5_000;
-export const BACKOFF_MAX_MS = 300_000;
-export const JITTER = 0.2;
-export const STABLE_MS = 60_000;
-export const AUTH_RETRY_MS = 300_000;
-export const TICK_MS = 10_000;
-export const WAKE_GAP_MS = 30_000;
-export const SEEN_WRITE_MS = 60_000;
-const ERR_MAX = 300;
-const STDERR_MAX = 4096;
-const NO_NODES_CMD = /unknown command|command not found|not found/i;
-
-const defaultSpawn = (argv: string[]): StreamChild => Bun.spawn(argv, { stdin: "pipe", stdout: "pipe", stderr: "pipe" }) as unknown as StreamChild;
-const defaultSetTimer: SetTimer = (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); };
-
 interface Entry {
   name: string; alias: string; state: StreamState; error: string | null; attempt: number; gen: number;
   child?: StreamChild; cancel: (() => void)[]; streamingAt: number | null; seenWrittenAt: number; envelopes: number;
@@ -73,8 +62,9 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
   function setState(e: Entry, state: StreamState, error: string | null = null): void {
     e.state = state;
     e.error = error;
-    d.db.run("UPDATE nodes SET state=?, lastError=? WHERE name=?", [state, error, e.name]);
-    d.onState?.(e.name, state, error);
+    // A busy or broken db must not stop the retry that follows a state change.
+    try { d.db.run("UPDATE nodes SET state=?, lastError=? WHERE name=?", [state, error, e.name]); } catch (err) { log(`${e.name}: could not record state ${state}: ${(err as Error).message}`); }
+    try { d.onState?.(e.name, state, error); } catch (err) { log(`${e.name}: state hook failed: ${(err as Error).message}`); }
   }
 
   function clearTimers(e: Entry): void { e.cancel.splice(0).forEach((c) => c()); }
@@ -93,11 +83,6 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     void c.exited.then(done, done);
   }
 
-  function backoffDelay(attempt: number): number {
-    const base = Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS);
-    return Math.round(base * (1 - JITTER + 2 * JITTER * random()));
-  }
-
   /** Ends the current attempt (if `gen` is still current) and schedules the next connect. */
   function fail(e: Entry, gen: number, reason: string, opts: { fixedMs?: number; incompatible?: boolean } = {}): void {
     if (disposed || e.gen !== gen) return;
@@ -109,7 +94,7 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     const msg = cleanLine(reason, ERR_MAX);
     if (opts.incompatible) { setState(e, "incompatible", msg); log(`${e.name}: incompatible: ${msg}`); return; }
     if (wasStable) e.attempt = 0;
-    const delay = opts.fixedMs ?? backoffDelay(e.attempt);
+    const delay = opts.fixedMs ?? backoffDelay(e.attempt, random);
     if (opts.fixedMs === undefined) e.attempt++;
     setState(e, "backoff", msg);
     log(`${e.name}: retry in ${Math.round(delay / 1000)}s: ${msg}`);
@@ -117,12 +102,15 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
   }
 
   function onEnvelope(e: Entry, gen: number, env: Envelope): void {
+    if (Array.isArray(env.items) && env.items.length > BATCH_MAX) return fail(e, gen, `envelope with ${env.items.length} items (max ${BATCH_MAX})`);
     const t = now();
     const first = e.envelopes++ === 0;
     // A bare heartbeat (no items, no reset/gap) on an already-ingested stream only proves liveness.
     const heartbeat = !first && Array.isArray(env.items) && env.items.length === 0 && !env.reset && !env.gap && SUPPORTED_PROTOCOLS.includes(env.protocol);
     if (heartbeat) {
-      if (t - e.seenWrittenAt >= SEEN_WRITE_MS) { d.db.run("UPDATE nodes SET lastSeenAt=? WHERE name=?", [t, e.name]); e.seenWrittenAt = t; }
+      if (t - e.seenWrittenAt >= SEEN_WRITE_MS) {
+        try { d.db.run("UPDATE nodes SET lastSeenAt=? WHERE name=?", [t, e.name]); e.seenWrittenAt = t; } catch (err) { log(`${e.name}: could not record last seen: ${(err as Error).message}`); }
+      }
     } else {
       let res: IngestResult;
       try {
@@ -133,7 +121,7 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
         return;
       }
       e.seenWrittenAt = t;
-      d.onIngest?.(e.name, res);
+      try { d.onIngest?.(e.name, res); } catch (err) { log(`${e.name}: ingest hook failed: ${(err as Error).message}`); }
       try { e.child?.stdin.write(`${JSON.stringify({ ack: res.cursor })}\n`); } catch (err) { log(`${e.name}: ack write failed: ${(err as Error).message}`); }
     }
     if (e.state === "connecting") { e.streamingAt = t; setState(e, "streaming"); }
@@ -158,8 +146,7 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
           if (!line) continue;
           let env: Envelope;
           try {
-            env = JSON.parse(line) as Envelope;
-            if (env === null || typeof env !== "object" || Array.isArray(env)) throw new Error("not an object");
+            env = parseEnvelope(line);
           } catch (err) {
             return fail(e, gen, `bad line from node: ${(err as Error).message}`);
           }
@@ -175,28 +162,19 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     }
   }
 
-  async function slurp(stream: ReadableStream<Uint8Array>): Promise<string> {
-    let out = "";
-    const dec = new TextDecoder();
-    try {
-      const reader = stream.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (out.length < STDERR_MAX) out += dec.decode(value, { stream: true });
-      }
-    } catch (err) {
-      log(`stderr read failed: ${(err as Error).message}`);
-    }
-    return out.slice(0, STDERR_MAX);
-  }
-
   function connect(e: Entry): void {
     if (disposed) return;
     const gen = ++e.gen;
     clearTimers(e);
     e.envelopes = 0;
-    const row = d.db.query<{ cursor: number; instanceId: string | null }, [string]>("SELECT cursor, instanceId FROM nodes WHERE name=?").get(e.name);
+    let row: { cursor: number; instanceId: string | null } | null;
+    try {
+      row = d.db.query<{ cursor: number; instanceId: string | null }, [string]>("SELECT cursor, instanceId FROM nodes WHERE name=?").get(e.name);
+    } catch (err) {
+      log(`${e.name}: cannot read its cursor, retrying: ${(err as Error).message}`);
+      e.cancel.push(setTimer(() => connect(e), TICK_MS));
+      return;
+    }
     if (!row) return; // removed between rescans
     setState(e, "connecting");
     const remote = ["nodes", "outbox", "--follow", "--json", "--since", String(row.cursor), ...(row.instanceId ? ["--instance", row.instanceId] : []), "--principal", principal];
@@ -208,12 +186,12 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     }
     e.child = child;
     e.cancel.push(setTimer(() => fail(e, gen, `no valid envelope within ${CONNECT_DEADLINE_MS / 1000}s`), CONNECT_DEADLINE_MS));
-    const errText = slurp(child.stderr);
+    const errText = slurp(child.stderr, log);
     void pump(e, gen, child.stdout);
     child.exited.then(async (code) => {
       if (e.gen !== gen) return;
       const err = (await errText).trim();
-      const last = err.split("\n").filter(Boolean).pop() ?? "";
+      const last = lastLine(err);
       if (code === 255 && /Permission denied/i.test(err)) return fail(e, gen, "ssh authentication failed (is the key loaded?)", { fixedMs: AUTH_RETRY_MS });
       if (e.envelopes === 0 && code !== 0 && code !== 255 && NO_NODES_CMD.test(err)) return fail(e, gen, `node has no nodes command: ${last}`, { incompatible: true });
       fail(e, gen, `stream ended (exit ${code})${last ? `: ${last}` : ""}`);
@@ -242,6 +220,10 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
 
   function tick(): void {
     if (disposed) return;
+    try { tickBody(); } catch (err) { log(`supervisor tick failed: ${(err as Error).message}`); } finally { stopTick = setTimer(tick, TICK_MS); }
+  }
+
+  function tickBody(): void {
     const t = now();
     const slept = t - lastTick > WAKE_GAP_MS;
     lastTick = t;
@@ -257,11 +239,9 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
       }
     }
     scan();
-    stopTick = setTimer(tick, TICK_MS);
   }
 
-  scan();
-  stopTick = setTimer(tick, TICK_MS);
+  tick();
 
   return {
     states: () => [...entries.values()].map((e) => ({ name: e.name, state: e.state, error: e.error, attempt: e.attempt })),

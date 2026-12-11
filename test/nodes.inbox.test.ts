@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
-import { ack, ingest, takeSend, unacked } from "../src/nodes/nodes.inbox.ts";
+import { ack, ingest, INBOX_UNACKED_MAX, takeSend, unacked } from "../src/nodes/nodes.inbox.ts";
 import type { Envelope, OutboxItem } from "../src/nodes/nodes.types.ts";
 
 let home: string, db: Database;
@@ -95,4 +95,16 @@ test("malformed items are skipped and counted without blocking the rest or movin
 test("a fabricated gap is ignored", () => {
   ingest(db, "n1", env([], { gap: { after: 10, before: 3 } }));
   expect(unacked(db, "n1")).toHaveLength(0);
+});
+
+test("unacked rows per node are capped; one alert marks the overflow and other nodes are unaffected", () => {
+  db.run("INSERT INTO inbox (id,node,rowid,kind,title,createdAt,receivedAt) WITH RECURSIVE s(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM s WHERE v < ?) SELECT 'f' || v, 'n1', v, 'progress', 't', 1, 1 FROM s", [INBOX_UNACKED_MAX]);
+  const r = ingest(db, "n1", env([item(5001), item(5002)]), 100);
+  expect(r.added).toBe(0);
+  ingest(db, "n1", env([item(5003)]), 101);
+  expect(db.query<{ c: number }, []>("SELECT COUNT(*) AS c FROM inbox WHERE node='n1' AND id LIKE 'overflow:%'").get()!.c).toBe(1);
+  expect(cursor()).toBe(5003);
+  expect(ingest(db, "n2", env([item(1)], { nodeName: "n2" })).added).toBe(1);
+  ack(db, { all: true, node: "n1" });
+  expect(ingest(db, "n1", env([item(5004)]), 102).added).toBe(1);
 });

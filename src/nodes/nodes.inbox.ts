@@ -9,6 +9,8 @@ export interface InboxRow { id: string; node: string; rowid: number; kind: strin
 /** What one ingest did; `skipped` counts items rejected as malformed, `received` all items the node sent. */
 export interface IngestResult { added: number; cursor: number; reset: boolean; received: number; skipped: number; gap?: { after: number; before: number } }
 
+/** Most unacked reports kept per node; a node that floods past it is dropped with one alert row until the owner acks. */
+export const INBOX_UNACKED_MAX = 2000;
 const ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 /** Largest gap the laptop believes; anything bigger is a fabricated number. */
 const GAP_MAX = 1_000_000_000;
@@ -41,9 +43,19 @@ export function ingest(db: Database, node: string, env: Envelope, now = Date.now
     const instanceId = text(env.instanceId, 64);
     const reset = env.reset === true || (row.instanceId !== null && row.instanceId !== instanceId);
     let added = 0;
+    let room = INBOX_UNACKED_MAX - db.query<{ c: number }, [string]>("SELECT COUNT(*) AS c FROM inbox WHERE node=? AND ackedAt IS NULL").get(node)!.c;
+    let dropped = 0;
     for (const it of items) {
-      added += db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt) VALUES (?,?,?,?,?,?,?,?,?)",
+      if (room <= 0) { dropped++; continue; }
+      const n = db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt) VALUES (?,?,?,?,?,?,?,?,?)",
         [it.id, node, it.rowid, it.kind, it.title, it.body, JSON.stringify(it.refs), it.createdAt, now]).changes;
+      added += n;
+      room -= n;
+    }
+    // one alert per flood, not per envelope: skipped while an earlier one is still unacked
+    if (dropped && !db.query("SELECT 1 FROM inbox WHERE node=? AND id LIKE 'overflow:%' AND ackedAt IS NULL").get(node)) {
+      db.run("INSERT INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt) VALUES (?,?,NULL,'alert',?,?, '[]',?,?)",
+        [`overflow:${node}:${now}`, node, `more than ${INBOX_UNACKED_MAX} unread reports; newer ones are being dropped until you ack`, "", now, now]);
     }
     const max = Math.max(0, ...items.map((i) => i.rowid));
     const cursor = reset ? max : Math.max(row.cursor, max);

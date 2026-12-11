@@ -107,3 +107,23 @@ test("dispose kills the ssh children at once and withdraws notices", async () =>
   expect(kids[0]!.signals).toContain("SIGKILL");
   expect(shown.size).toBe(0);
 });
+
+test("ingest-driven recomputes are throttled to one per second, with a trailing one", async () => {
+  addNode();
+  const h = start();
+  await flush();
+  const calls: string[] = [];
+  shown = new Map();
+  const set = shown.set.bind(shown);
+  shown.set = (k, v) => { calls.push(v); return set(k, v); };
+  kids[0]!.line(env([item(1, "progress")]));
+  await flush();
+  kids[0]!.line(env([item(2, "progress")]));
+  kids[0]!.line(env([item(3, "progress")]));
+  await flush();
+  expect(calls).toEqual(["n1: 1 new report. Run `claude-manager nodes digest`"]);
+  await new Promise((r) => setTimeout(r, 1100));
+  expect(calls.at(-1)).toBe("n1: 3 new reports. Run `claude-manager nodes digest`");
+  expect(calls).toHaveLength(2);
+  h.dispose();
+});

@@ -13,6 +13,8 @@ export const NOTICE_TICK_MS = 60_000;
 const REPORTS = "nodes.reports";
 const INCOMPATIBLE = "nodes.incompatible";
 const AUTH = "nodes.auth";
+/** Least gap between notice recomputes driven by ingest, so a flooding node cannot make the host query on every envelope. */
+export const INGEST_REFRESH_MS = 1000;
 const AUTH_ERR = /authentication failed/i;
 
 export interface NodesHostDeps {
@@ -53,6 +55,8 @@ export function startNodes(d: NodesHostDeps): { dispose(): void } {
   let nodeStarted = false;
   let disposed = false;
   let attaching = false;
+  let lastIngestRefresh = 0;
+  let pending: ReturnType<typeof setTimeout> | undefined;
   const shown = new Map<string, string>();
 
   const hasNodes = (h: Database) => h.query("SELECT 1 FROM nodes LIMIT 1").get() !== null;
@@ -82,6 +86,13 @@ export function startNodes(d: NodesHostDeps): { dispose(): void } {
     }
   }
 
+  function refreshAfterIngest(): void {
+    const wait = lastIngestRefresh + INGEST_REFRESH_MS - Date.now();
+    if (wait <= 0) { lastIngestRefresh = Date.now(); refresh(); return; }
+    // the trailing call keeps the notice current after a burst
+    pending ??= setTimeout(() => { pending = undefined; lastIngestRefresh = Date.now(); refresh(); }, wait);
+  }
+
   /** Starts whichever parts this machine now qualifies for; a first `nodes add` after boot is picked up here. */
   function attach(): void {
     const role = nodeStarted ? null : readRole();
@@ -93,7 +104,7 @@ export function startNodes(d: NodesHostDeps): { dispose(): void } {
     if (!supervisor && (db || existsSync(dbFile))) {
       db ??= openNodesDb();
       if (!hasNodes(db)) return;
-      supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest: refresh, onState: refresh });
+      supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest: refreshAfterIngest, onState: refresh });
     }
   }
 
@@ -105,6 +116,7 @@ export function startNodes(d: NodesHostDeps): { dispose(): void } {
     dispose() {
       disposed = true;
       clearInterval(timer);
+      clearTimeout(pending);
       supervisor?.dispose();
       escalation?.dispose();
       for (const code of shown.keys()) d.withdraw(code);

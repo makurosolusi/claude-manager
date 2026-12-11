@@ -18,8 +18,8 @@ let logs: string[];
 beforeEach(() => { db = openNodesDb(); clock = T0; sent = []; ok = true; logs = []; writeRole("box"); });
 
 const add = (kind: string, title: string, at = T0) => appendReport(db, { kind, title }, at);
-const tick = (min: number | null = 30, nodeName = "box") => escalateTick({
-  db, settings: { escalateAfterMin: min }, notifyCommand: ["x"], now: () => clock, log: (l) => logs.push(l), nodeName,
+const tick = (min: number | null = 30, nodeName = "box", cmd: string[] | null = ["x"]) => escalateTick({
+  db, settings: { escalateAfterMin: min }, notifyCommand: cmd, now: () => clock, log: (l) => logs.push(l), nodeName,
   notify: async (_c, e) => { sent.push(e); return ok ? { ok: true } : { ok: false, error: "boom" }; },
 });
 const escalated = () => db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM outbox WHERE escalatedAt IS NOT NULL").get()!.n;
@@ -116,4 +116,21 @@ test("titles are sanitized", async () => {
   clock += 31 * MIN;
   await tick(30, "bo\nx\x1b[0m");
   expect(sent[0]!.title).toBe("bo x: bad red line two");
+});
+
+test("a long first title is cut so the (+K more) tail survives the notifier cut", async () => {
+  add("blocker", "x".repeat(150), T0);
+  add("alert", "y", T0 + 1);
+  clock += 31 * MIN;
+  await tick();
+  expect(sent[0]!.title.length).toBeLessThanOrEqual(80);
+  expect(sent[0]!.title.endsWith("(+1 more)")).toBe(true);
+});
+
+test("without a notify command nothing is sent or marked escalated", async () => {
+  add("blocker", "stuck");
+  clock += 31 * MIN;
+  await tick(30, "box", null);
+  expect(sent).toHaveLength(0);
+  expect(escalated()).toBe(0);
 });

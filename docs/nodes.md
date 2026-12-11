@@ -29,6 +29,18 @@ Each manager session on a node gets a start-of-session line naming the node and 
 
 Reports never wake the laptop manager. Optional escalation: `config set nodes.escalateAfterMin 30` sends you a notification when a blocker, approval or alert stays unread that long (default off).
 
+## Live stream and host notices
+
+While the host runs, it keeps one `nodes outbox --follow` ssh stream per node, so reports arrive as the node writes them. A dropped stream reconnects with backoff (5 s doubling to 5 min), and after the laptop sleeps every stream reconnects at once. The host shows counts only, never report text, for example "noc-1: 3 new reports (1 blocker). Run `claude-manager nodes digest`". Notice codes:
+
+- `nodes.reports`: unacked reports per node. Withdrawn when everything is acked.
+- `nodes.incompatible`: the node's claude-manager is too old or missing. It is not retried until you run `nodes rm <name>` and `nodes add` again after upgrading it.
+- `nodes.auth`: ssh authentication failed. It retries every 5 minutes; load the key (`ssh-add`) and check `ssh <alias> true`.
+
+Limits: an envelope with more than 100 items is refused as a bad line, and each node keeps at most 2000 unacked reports; past that, newer ones are dropped with one alert until you ack.
+
+**stdout must be clean.** The stream reads JSON lines from the remote shell, so anything the shell prints first (a banner, `echo` or `motd` in `.bashrc` or `.zshrc`) breaks it. Guard such output with an interactive check (`[[ $- == *i* ]] || return` at the top of the rc file) so non-interactive ssh stays quiet.
+
 ## Commands
 
 - Node: `nodes report`, `nodes outbox`, `nodes status`, `nodes join`, `nodes leave`.

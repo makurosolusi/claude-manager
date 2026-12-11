@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { runNotify } from "../host/notify.ts";
+import { NOTIFY_TITLE_MAX, runNotify } from "../host/notify.ts";
 import { immediate } from "./nodes.db.ts";
 import type { NodesSettings } from "./nodes.config.ts";
 import { listedAck } from "./nodes.outbox.ts";
@@ -10,6 +10,7 @@ const MIN_MS = 60_000;
 /** How often the node host checks for reports to escalate. */
 export const ESCALATE_TICK_MS = 60_000;
 const TITLE_CLEAN_MAX = 200;
+const MIN_TITLE = 10;
 
 export interface EscalateDeps {
   db: Database;
@@ -31,7 +32,8 @@ export async function escalateTick(d: EscalateDeps): Promise<void> {
   const n = d.settings.escalateAfterMin;
   try {
     const role = readRole();
-    if (n === null || !role) return;
+    // Without a notify command nothing could be sent, so nothing is marked escalated.
+    if (n === null || !role || !d.notifyCommand) return;
     const now = d.now();
     const cutoff = now - n * MIN_MS;
     const ids = JSON.stringify(role.principals.map((p) => p.id));
@@ -42,7 +44,9 @@ export async function escalateTick(d: EscalateDeps): Promise<void> {
     ).all(cutoff, listedAck(d.db));
     if (rows.length === 0) return;
     const more = rows.length > 1 ? ` (+${rows.length - 1} more)` : "";
-    const title = `${cleanLine(d.nodeName, TITLE_CLEAN_MAX)}: ${cleanLine(rows[0]!.title, TITLE_CLEAN_MAX)}${more}`;
+    const head = `${cleanLine(d.nodeName, TITLE_CLEAN_MAX)}: `;
+    // The notifier cuts at NOTIFY_TITLE_MAX; cut the first title, not the "(+K more)" tail.
+    const title = `${head}${cleanLine(rows[0]!.title, Math.max(MIN_TITLE, NOTIFY_TITLE_MAX - head.length - more.length))}${more}`;
     const res = await (d.notify ?? runNotify)(d.notifyCommand, { kind: "node", managerId: "nodes", title });
     if (!res.ok) { d.log(`nodes escalation notify failed: ${res.error}`); return; }
     immediate(d.db, () => {
