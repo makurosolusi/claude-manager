@@ -20,8 +20,15 @@ const MIN_SECRET = 6;
 const MIN_NAME = 3;
 /** The product's own name stays readable: feedback is about it. */
 const KEEP = new Set(["claude-manager", "claude", "manager"]);
-// POSIX paths of two or more segments, and Windows drive paths; a URL's "//host/path" is not one (no letter, digit or colon before).
-const PATH = /(?<![\w:/.~-])\/(?:[\w.@+~-]+\/)+[\w.@+~-]*|\b[A-Za-z]:\\(?:[^\s\\'"`<>]+\\?)+/g;
+const SEG = "[\\p{L}\\p{N}_.@+~-]";
+// Quoted paths (spaces allowed), then `~/` and POSIX paths of two or more segments (Unicode letters allowed), then Windows drive
+// paths. A URL's "//host/path" is not a path: a letter, digit, colon or slash right before the "/" rules it out.
+const PATH = new RegExp([
+  "([\"'`])(?:~/|/|[A-Za-z]:[\\\\/])[^\"'`\\n]*[/\\\\ ][^\"'`\\n]*\\1",
+  `(?<![\\p{L}\\p{N}_:/.~-])~/${SEG}+(?:/${SEG}*)*`,
+  `(?<![\\p{L}\\p{N}_:/.~-])/(?:${SEG}+/)+${SEG}*`,
+  "\\b[A-Za-z]:\\\\(?:[^\\s\\\\'\"`<>]+\\\\?)+",
+].join("|"), "gu");
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Removes secrets, absolute paths, and the home and project names from text that is about to leave this machine. */

@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
-import { assertTestSafeUrl, feedbackUrl } from "./feedback.config.ts";
+import { assertUrlUsable, feedbackUrl } from "./feedback.config.ts";
 import { ADMIN_HINT, ADMIN_TOKEN_NAME, cachePath, FEEDBACK_STATUSES, SEND_TIMEOUT_MS } from "./feedback.types.ts";
 import { readVaultValue } from "./feedback.vault.ts";
 
@@ -15,11 +15,12 @@ async function admin(method: string, path: string, body?: unknown): Promise<unkn
   const url = feedbackUrl(await loadConfig());
   let res: Response;
   try {
-    assertTestSafeUrl(url);
+    assertUrlUsable(url);
     res = await fetch(`${url}${path}`, {
       method,
       headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
+      redirect: "manual", // a redirect would carry the token to another host
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
   } catch (err) {

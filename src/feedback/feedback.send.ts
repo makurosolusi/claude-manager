@@ -3,7 +3,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../config/config.store.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { countPending, enqueue, fail, openOutbox, pending, remove } from "./feedback.db.ts";
-import { assertTestSafeUrl, feedbackUrl } from "./feedback.config.ts";
+import { assertUrlUsable, feedbackUrl } from "./feedback.config.ts";
 import { knownProjectNames } from "./feedback.projects.ts";
 import { fingerprint, redactFeedback } from "./feedback.redact.ts";
 import { DEVICE_TOKEN_NAME, FEEDBACK_KINDS, SEND_TIMEOUT_MS, TOKEN_HINT, type FeedbackKind } from "./feedback.types.ts";
@@ -18,11 +18,12 @@ export interface FlushResult { sent: number; dropped: number; pending: number; n
 /** POSTs one item. Resolves to "ok", "drop" (the server refused it for good) or an error text (keep it). */
 async function post(url: string, token: string, it: { id: string; kind: string; title: string; body: string; fingerprint: string }): Promise<"ok" | "drop" | string> {
   try {
-    assertTestSafeUrl(url);
+    assertUrlUsable(url);
     const res = await fetch(`${url}/v1/feedback`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ clientId: it.id, kind: it.kind, title: it.title, body: it.body, fingerprint: it.fingerprint, cmVersion: pkg.version, os: `${process.platform}-${process.arch}` }),
+      redirect: "manual", // a redirect would carry the token to another host
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     if (res.ok) return "ok";

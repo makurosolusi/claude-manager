@@ -29,6 +29,8 @@ export const BACKOFF_MAX_MS = 21_600_000;
 export const QUEUE_CAP = 200;
 /** Titles shown in the session-start block. */
 export const BLOCK_TITLES = 3;
+/** A cached new-items count older than this is not shown. */
+export const CACHE_MAX_AGE_MS = 86_400_000;
 
 export const feedbackDir = () => join(appDir(), "feedback");
 /** Count of new items the host last saw, read by the session-start hook (no sqlite, no network). */

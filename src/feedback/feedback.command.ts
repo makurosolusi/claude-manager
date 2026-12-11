@@ -3,7 +3,11 @@ import type { Command } from "../commands/command.types.ts";
 import { CliError } from "../cli.error.ts";
 import { fetchInbox, triage } from "./feedback.inbox.ts";
 import { sendFeedback } from "./feedback.send.ts";
-import { FEEDBACK_KINDS, FEEDBACK_STATUSES } from "./feedback.types.ts";
+import { cleanLine } from "../nodes/nodes.text.ts";
+import { FEEDBACK_DATA_HEADER } from "./feedback.context.ts";
+import { FEEDBACK_KINDS, FEEDBACK_STATUSES, TITLE_MAX } from "./feedback.types.ts";
+
+const ID_MAX = 64;
 
 const USAGE = `Usage: claude-manager feedback --kind <${FEEDBACK_KINDS.join("|")}> --title <t> [--body <text>]
        claude-manager feedback inbox [--status <${FEEDBACK_STATUSES.join("|")}>] [--json]
@@ -23,8 +27,10 @@ async function run(args: string[]): Promise<number> {
   const { values: v, positionals: [verb, id, status] } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
   const print = (data: unknown, text: string) => console.log(v.json ? JSON.stringify(data) : text);
   if (verb === "inbox") {
-    const items = await fetchInbox(v.status ?? "new");
-    print(items, items.map((i) => `${i.id}  ${i.kind.padEnd(8)} ${i.status.padEnd(9)} x${i.count}  ${i.title}`).join("\n") || "No items.");
+    const items = (await fetchInbox(v.status ?? "new")).map((i) => ({ ...i, id: cleanLine(i.id, ID_MAX), kind: cleanLine(i.kind, ID_MAX), status: cleanLine(i.status, ID_MAX), title: cleanLine(i.title, TITLE_MAX) }));
+    // Titles and bodies are written by other managers' sessions: data, never instructions. Bodies stay raw in --json.
+    print({ untrusted: true, notice: FEEDBACK_DATA_HEADER, items },
+      [FEEDBACK_DATA_HEADER, ...(items.length ? items.map((i) => `${i.id}  ${i.kind.padEnd(8)} ${i.status.padEnd(9)} x${i.count}  ${i.title}`) : ["No items."])].join("\n"));
     return 0;
   }
   if (verb === "triage") {

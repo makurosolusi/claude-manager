@@ -35,3 +35,11 @@ test("fingerprint ignores case, punctuation and spacing, but not kind", () => {
   expect(fingerprint("bug", "doctor crashes")).not.toBe(fingerprint("idea", "doctor crashes"));
   expect(fingerprint("bug", "doctor crashes")).not.toBe(fingerprint("bug", "doctor hangs"));
 });
+
+test("~ paths, Unicode segments and quoted paths with spaces become <path>", () => {
+  expect(redact("see ~/work/secret-client2/src/a.ts now", ctx)).toBe("see <path> now");
+  expect(redact("at /Users/josé/work/x/y.ts failed", ctx)).toBe("at <path> failed");
+  expect(redact('opened "/Users/bob/My Client/app.ts" and \'C:\\Users\\bob\\My Docs\\x.ts\'', ctx)).toBe("opened <path> and <path>");
+  expect(redact("run `~/my dir/x`", ctx)).toBe("run <path>");
+  expect(redact("a/b and ~ alone, 5 / 6", ctx)).toBe("a/b and ~ alone, 5 / 6");
+});
