@@ -220,6 +220,10 @@ describe("managers WebSocket", () => {
     expect((await up({ host: T, origin: `http://${T}`, "x-forwarded-for": "10.0.0.2" })).status).toBe(403);
     expect((await up({ host: T, origin: "http://localhost:9999" })).status).toBe(403);
     expect((await up({ host: T, origin: "http://evil.example" })).status).toBe(403);
+    const N = "noc-1.localhost:5859"; // test-only: a remote's readable name
+    expect((await up({ host: N, origin: `http://${N}` })).status).not.toBe(403);
+    expect((await up({ host: N, origin: `http://${T}` })).status).toBe(403);
+    expect((await up({ host: "localhost.evil.example:5859", origin: "http://localhost.evil.example:5859" })).status).toBe(403);
   });
 
   test("a send buffer over 1 MiB closes the socket with 4408", () => {

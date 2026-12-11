@@ -20,9 +20,6 @@ export const editRemote = (name: string, patch: RemoteEditPatch) => sendJson<{ r
 /** Starts or stops the managed tunnel of a node; a node without one gets it. */
 export const setTunnel = (name: string, on: boolean) => write<{ name: string; tunnelOn: boolean }>(`${REMOTES_PATH}/${encodeURIComponent(name)}/tunnel`, { on });
 
-/** Local dashboard address of a tunnel; the only thing "Open dashboard" links to. */
-export const dashboardUrl = (localPort: number): string => `http://127.0.0.1:${localPort}/`;
-
 /** "retry at hh:mm:ss" as a fixed local time, so it needs no timer to stay right. */
 export function retryAtText(at: number): string {
   const d = new Date(at);

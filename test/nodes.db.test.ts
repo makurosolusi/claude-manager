@@ -79,6 +79,20 @@ test("a v1 inbox keyed by id alone migrates to (node, id) and keeps its rows", (
   db.close();
 });
 
+test("a v3 remotes table without localhostNames gains it with 0, keeping its rows", () => {
+  const path = join(nodesDir(), "nodes.db");
+  openNodesDb().close();
+  const raw = new Database(path);
+  raw.run("DROP TABLE remotes");
+  raw.run("CREATE TABLE remotes (node TEXT PRIMARY KEY, localPort INTEGER NOT NULL UNIQUE, remotePort INTEGER NOT NULL, tunnelOn INTEGER NOT NULL DEFAULT 1, pid INTEGER, addedAt INTEGER NOT NULL)");
+  raw.run("INSERT INTO remotes (node, localPort, remotePort, addedAt) VALUES ('a', 5858, 5757, 1)");
+  raw.close();
+  const db = openNodesDb();
+  expect(db.query("SELECT node, localhostNames FROM remotes").all()).toEqual([{ node: "a", localhostNames: 0 }]);
+  db.close();
+  openNodesDb().close(); // a second open does not add it again
+});
+
 test("a v2 nodes.db gains the remotes table on open and keeps its nodes", () => {
   const path = join(nodesDir(), "nodes.db");
   openNodesDb().close();

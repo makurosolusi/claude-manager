@@ -13,9 +13,10 @@ let home: string, db: Database;
 let sshCalls: string[][];
 let out: string[], err: string[], opened: string[], kicks: number;
 let hostUp: boolean;
+let resolvesName: boolean;
 let live: TunnelView[];
 const prev = process.env.CLAUDE_MANAGER_HOME;
-const STATUS = JSON.stringify({ protocol: 1, nodeVersion: "3.1.0", nodeName: "noc", claudeSignedIn: true, dashboard: { port: 5757, running: true } });
+const STATUS = JSON.stringify({ protocol: 1, nodeVersion: "3.1.0", nodeName: "noc", claudeSignedIn: true, dashboard: { port: 5757, running: true, localhostNames: true } });
 const OLD_STATUS = JSON.stringify({ protocol: 1, nodeVersion: "3.0.0", nodeName: "noc", claudeSignedIn: true });
 let status = STATUS;
 const ssh: RunSsh = async (_alias, remote) => {
@@ -26,7 +27,8 @@ const deps = (over: RemotesDeps = {}): RemotesDeps => ({
   db, runSsh: ssh, bindable: () => true, // test-only: no real port binding
    env: {}, now: () => 5000, hostname: () => "laptop", platform: "linux",
   out: (l) => out.push(l), err: (l) => err.push(l), browse: (u) => opened.push(u),
-  kick: async () => { kicks++; return hostUp; }, state: async () => (hostUp ? live : null), ...over,
+  kick: async () => { kicks++; return hostUp; }, state: async () => (hostUp ? live : null),
+  probe: { resolves: async () => resolvesName, defaultBrowser: async () => "com.apple.safari", findApp: () => null, platform: "darwin" }, ...over,
 });
 const run = (args: string[], over?: RemotesDeps) => runRemotes(args, deps(over));
 const tunnels = () => db.query<{ node: string; localPort: number; remotePort: number; tunnelOn: number }, []>("SELECT node, localPort, remotePort, tunnelOn FROM remotes ORDER BY node").all();
@@ -36,7 +38,7 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "remotes-cmd-"));
   process.env.CLAUDE_MANAGER_HOME = home;
   db = openNodesDb();
-  sshCalls = []; out = []; err = []; opened = []; kicks = 0; hostUp = true; live = []; status = STATUS;
+  sshCalls = []; out = []; err = []; opened = []; kicks = 0; hostUp = true; live = []; status = STATUS; resolvesName = true;
 });
 afterEach(() => {
   db.close();
@@ -53,7 +55,7 @@ describe("remotes add", () => {
     expect(t!.localPort).toBeGreaterThanOrEqual(5858);
     expect(sshCalls.filter((r) => r[1] === "status")).toHaveLength(1);
     expect(kicks).toBe(1);
-    expect(out[0]).toContain(`http://127.0.0.1:${t!.localPort}/`);
+    expect(out[0]).toContain(`http://noc.localhost:${t!.localPort}/`);
   });
 
   test("a new node without --ssh is a usage-level error and changes nothing", async () => {
@@ -114,14 +116,34 @@ describe("list, open, tunnel, rm", () => {
     expect(JSON.parse(out[0]!)).toMatchObject({ hostRunning: false, remotes: [{ name: "noc", state: null }] });
   });
 
-  test("open browses the tunnel address; --print only prints it", async () => {
+  test("open browses the name address when it resolves; --print only prints both", async () => {
+    const t = tunnels()[0]!;
+    await run(["open", "noc"]);
+    expect(opened).toEqual([`http://noc.localhost:${t.localPort}/`]);
+    expect(err).toEqual([]);
+    opened = []; out = [];
+    await run(["open", "noc", "--print"]);
+    expect(opened).toEqual([]);
+    expect(out).toEqual([`http://noc.localhost:${t.localPort}/`, `http://127.0.0.1:${t.localPort}/`]);
+  });
+
+  test("a remote that does not accept <name>.localhost gets 127.0.0.1 everywhere, with an update hint on open", async () => {
+    db.run("UPDATE remotes SET localhostNames=0");
     const t = tunnels()[0]!;
     await run(["open", "noc"]);
     expect(opened).toEqual([`http://127.0.0.1:${t.localPort}/`]);
-    opened = [];
+    expect(err).toEqual([`note: opening 127.0.0.1: update claude-manager on noc to use noc.localhost`]);
+    out = [];
     await run(["open", "noc", "--print"]);
-    expect(opened).toEqual([]);
-    expect(out.at(-1)).toBe(`http://127.0.0.1:${t.localPort}/`);
+    expect(out).toEqual([`http://127.0.0.1:${t.localPort}/`]);
+  });
+
+  test("open falls back to 127.0.0.1 and says why when the name does not resolve for Safari", async () => {
+    resolvesName = false;
+    const t = tunnels()[0]!;
+    await run(["open", "noc"]);
+    expect(opened).toEqual([`http://127.0.0.1:${t.localPort}/`]);
+    expect(err[0]).toMatch(/does not resolve noc\.localhost.*Safari before macOS 26/);
   });
 
   test("open refuses an unknown remote and a stopped tunnel", async () => {
@@ -158,7 +180,7 @@ describe("remotes edit", () => {
 
   test("renames and moves the port, prints the new address and kicks the host", async () => {
     expect(await run(["edit", "noc", "--name", "office", "--port", "6100"])).toBe(0);
-    expect(out).toEqual(["remote office: ssh noc-1, http://127.0.0.1:6100/"]);
+    expect(out).toEqual(["remote office: ssh noc-1, http://office.localhost:6100/"]);
     expect(tunnels()).toEqual([{ node: "office", localPort: 6100, remotePort: 5757, tunnelOn: 1 }]);
     expect(sshCalls).toEqual([]);
     expect(kicks).toBe(1);

@@ -27,7 +27,7 @@ const flush = () => new Promise<void>((r) => setTimeout(r, 5));
 let latency = 12;
 let clock: number, timers: { at: number; fn: () => void; dead: boolean }[], kids: Fake[], rows: RemoteRow[], probeOk: boolean;
 let pids: [string, number | null][], notices: string[], withdrawn: string[], changes: TunnelView[][], orphans: [number, number][], sup: ReturnType<typeof startRemotesSupervisor>;
-const row = (over: Partial<RemoteRow> = {}): RemoteRow => ({ name: "r1", alias: "a1", localPort: 5858, remotePort: 5757, tunnelOn: true, pid: null, ...over });
+const row = (over: Partial<RemoteRow> = {}): RemoteRow => ({ name: "r1", alias: "a1", localPort: 5858, remotePort: 5757, tunnelOn: true, pid: null, localhostNames: false, ...over });
 
 function start(probe?: () => Promise<ProbeResult>) {
   sup = startRemotesSupervisor({

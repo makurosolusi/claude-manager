@@ -85,6 +85,40 @@ describe("Origin check on writes through a tunnel", () => {
   });
 });
 
+describe("<name>.localhost through a tunnel", () => {
+  const ACCEPTED = ["noc-1.localhost:5859", "NOC-1.LocalHost:5859", "a.b-c.localhost:5859", "x.localhost", "localhost:5859", `${"a".repeat(63)}.localhost:1`];
+  const REFUSED = [
+    "localhost.evil.com:5859", "evil.com.localhost.:5859", "evil.localhost.:5859", "a..localhost:5859", ".localhost:5859", "-a.localhost:5859", "a-.localhost:5859",
+    "user@noc.localhost:5859", "[::1]:5859", "[noc.localhost]:5859", "nöc.localhost:5859", "noc_1.localhost:5859", `${"a".repeat(64)}.localhost:5859`,
+    "noc.localhost:123456", "noc.localhost:", "noc.localhostx:5859", "127.0.0.2:5859", `${"a.".repeat(130)}localhost:5859`,
+  ];
+
+  test("accepts one or more DNS labels before .localhost, any case, any port", () => {
+    for (const h of ACCEPTED) expect([h, isTunnelRequest(gated(h))]).toEqual([h, true]);
+  });
+
+  test("refuses look-alikes, trailing dots, empty or bad labels, userinfo, brackets and non-ASCII", () => {
+    for (const h of REFUSED) expect([h, isTunnelRequest(new Request("http://x/", { headers: { host: h } }), "127.0.0.1")]).toEqual([h, false]);
+  });
+
+  test("same conditions as localhost: loopback peer, no proxy header, Origin equal to Host", async () => {
+    const N = "noc-1.localhost:5859";
+    expect(session$(gated(N)).status).toBe(200);
+    expect(session$(gated(N, "192.168.1.30")).status).toBe(403);
+    expect(session$(gated(N, "127.0.0.1", { "x-forwarded-for": "1.2.3.4" })).status).toBe(403);
+    const write = (origin: string) => checkWrite(gated(N, "127.0.0.1", { origin, "x-cm-token": TOKEN, "content-type": "application/json" }, { method: "POST", body: "{}" }, "/api/x"), { ...session, port: PORT, isWriteRoute: true });
+    expect((await write(`http://${N}`)).ok).toBe(true);
+    expect((await write("http://other.localhost:5859")).ok).toBe(false);
+    expect((await write(`http://localhost:5859`)).ok).toBe(false);
+  });
+
+  test("a *.localhost Host is never local, even on the dashboard's own port", () => {
+    const r = gated(`noc-1.localhost:${PORT}`, "127.0.0.1", { origin: `http://noc-1.localhost:${PORT}` });
+    expect(isTunnelRequest(r)).toBe(true);
+    expect(isLocal(r, new URL(r.url), PORT)).toBe(false);
+  });
+});
+
 describe("isLocal stays strict", () => {
   test("a tunnelled browser is not the owner's computer", () => {
     const r = gated(`localhost:${TUNNEL_PORT}`, "127.0.0.1", { origin: `http://localhost:${TUNNEL_PORT}` });

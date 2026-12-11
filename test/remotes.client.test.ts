@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { dashboardUrl, parseRemoteLines, readRemotesStream, RECONNECT_MIN_MS, retryAtText, setTunnel, tunnelBadge, waitAfterPush, type TunnelView } from "../src/web/lib/remotes.client.ts";
+import { parseRemoteLines, readRemotesStream, RECONNECT_MIN_MS, retryAtText, setTunnel, tunnelBadge, waitAfterPush, type TunnelView } from "../src/web/lib/remotes.client.ts";
 
 const tv = (over: Partial<TunnelView> = {}): TunnelView => ({ name: "a", localPort: 5858, remotePort: 5858, state: "connected", reason: null, nextRetryAt: null, outageSince: null, latencyMs: 12, ...over });
 
@@ -24,10 +24,9 @@ test("tunnelBadge names each state with a tone", () => {
     .toEqual([{ text: "Connected", tone: "success" }, { text: "Connecting", tone: "neutral" }, { text: "Reconnecting", tone: "warning" }, { text: "Down", tone: "danger" }, { text: "Stopped", tone: "neutral" }]);
 });
 
-test("retryAtText is a fixed hh:mm:ss local time; dashboardUrl is the loopback address", () => {
+test("retryAtText is a fixed hh:mm:ss local time", () => {
   const at = new Date(2026, 11, 11, 9, 5, 7).getTime();
   expect(retryAtText(at)).toBe("retry at 09:05:07");
-  expect(dashboardUrl(5859)).toBe("http://127.0.0.1:5859/");
 });
 
 test("parseRemoteLines returns whole lines, keeps the unfinished tail and skips junk", () => {

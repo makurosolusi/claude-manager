@@ -56,7 +56,8 @@ export interface TunnelView {
 }
 
 /** The tunnel part of a node row; null for a node without a tunnel. */
-export interface RemoteTunnel { localPort: number; remotePort: number; tunnelOn: boolean }
+/** `localhostNames`: the remote said it accepts http://<name>.localhost:<port>/ (older releases refuse that Host). */
+export interface RemoteTunnel { localPort: number; remotePort: number; tunnelOn: boolean; localhostNames: boolean }
 
 /** Host socket verbs of the remotes supervisor; `HostVerbs` extends this. */
 export interface RemotesVerbs {

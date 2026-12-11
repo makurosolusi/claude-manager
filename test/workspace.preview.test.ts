@@ -216,6 +216,10 @@ describe("cross-site protection", () => {
     expect((await post({ host: "evil.example:5858", origin: "http://evil.example:5858" })).status).toBe(403);
     expect((await post({ host: H, origin: `http://${H}`, "x-forwarded-for": "10.0.0.2" })).status).toBe(403);
     expect((await post({ host: H, origin: "http://localhost:9999" })).status).toBe(403);
+    const N = "noc-1.localhost:5859"; // test-only: a remote's readable name
+    expect((await post({ host: N, origin: `http://${N}` })).status).toBe(200);
+    expect((await post({ host: N, origin: `http://${H}` })).status).toBe(403);
+    expect((await post({ host: "evil.com.localhost.:5859", origin: "http://evil.com.localhost.:5859" })).status).toBe(403);
   });
 
   test("a request body over the cap is 413; the static redirect keeps the query and never starts with //", async () => {

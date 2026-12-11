@@ -23,8 +23,17 @@ export type WriteOpts = WriteSession & { port: number; isWriteRoute: boolean; to
 export type WriteCheck = { ok: true; body: unknown } | { ok: false; res: Response };
 
 /**
+ * Host names a tunnelled browser may use, on any port: localhost, 127.0.0.1, or `<label>.localhost` with one or more DNS labels
+ * (a-z0-9-, 1-63 chars, no leading/trailing '-', case-insensitive). Browsers resolve *.localhost to loopback themselves (RFC 6761),
+ * and no public name ends in .localhost, so DNS rebinding still cannot reach us. No trailing dot, userinfo, brackets or non-ASCII.
+ */
+const TUNNEL_HOST = /^(?:127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*localhost)(?::\d{1,5})?$/i;
+/** RFC 1035 name length cap, plus room for ":65535". */
+const MAX_HOST_CHARS = 253 + 6;
+
+/**
  * True for a browser reaching this dashboard through the owner's own ssh tunnel (laptop localhost:L -> this machine's dashboard):
- * the TCP peer is loopback, no proxy header is present and the Host names loopback on any port. The Host NAME stays loopback, so DNS rebinding
+ * the TCP peer is loopback, no proxy header is present and the Host is a TUNNEL_HOST on any port. The Host NAME stays loopback, so DNS rebinding
  * (a foreign name) is still refused. isLocal stays strict: a tunnelled browser is not the owner's computer.
  * The peer comes from the access gate (or `peer`, for a server that has not run it yet), so a request that never passed it (unit tests, in-process callers) is not a tunnel.
  */
@@ -33,8 +42,8 @@ export function isTunnelRequest(req: Request, peer?: string): boolean {
   const ip = peer ?? requestInfo(req).ip;
   if (!ip.startsWith("127.") && !LOOPBACK_IPS.includes(ip)) return false;
   if (PROXY_HEADERS.some((h) => req.headers.has(h))) return false;
-  const m = /^(.+?)(?::\d{1,5})?$/.exec(hostOf(req));
-  return m !== null && LOCAL_HOSTS.includes(m[1]!);
+  const host = hostOf(req);
+  return host.length <= MAX_HOST_CHARS && TUNNEL_HOST.test(host);
 }
 
 /** A tunnelled request whose Origin equals its own Host: the same-origin test for a page served through a tunnel. */

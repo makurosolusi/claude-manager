@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { immediate, principalId } from "./nodes.db.ts";
 import { addNode, getNode, remoteStatus, signInWarning, STATUS_TIMEOUT_MS, type NodeRow, type NodesCtx, type RemoteStatus } from "./nodes.service.ts";
 import { assertAlias, assertNodeName } from "./nodes.ssh.ts";
+import { ipUrl, nameUrl } from "./remotes.label.ts";
 
 // A remote = a node plus the laptop→remote dashboard tunnel the host keeps for it. Shared by the `remotes` CLI and the dashboard API.
 
@@ -11,8 +12,8 @@ export const REMOTE_PORT_FIRST = 5858;
 /** How many laptop ports tunnels may use, from REMOTE_PORT_FIRST. */
 export const REMOTE_PORT_COUNT = 100;
 
-/** One stored tunnel joined with its node's ssh alias. */
-export interface RemoteRow { name: string; alias: string; localPort: number; remotePort: number; tunnelOn: boolean; pid: number | null }
+/** One stored tunnel joined with its node's ssh alias; `localhostNames`: the remote accepts http://<name>.localhost:<port>/. */
+export interface RemoteRow { name: string; alias: string; localPort: number; remotePort: number; tunnelOn: boolean; pid: number | null; localhostNames: boolean }
 /** Whether a laptop port can be bound on 127.0.0.1 now; tests replace it. */
 export type CanBind = (port: number) => boolean;
 
@@ -36,9 +37,9 @@ export function canBind(port: number, listen: Listen = bunListen): boolean {
 
 /** Every tunnel with its node's alias, by name. */
 export function remoteRows(db: Database): RemoteRow[] {
-  return db.query<Omit<RemoteRow, "tunnelOn"> & { tunnelOn: number }, []>(
-    "SELECT r.node AS name, n.alias, r.localPort, r.remotePort, r.tunnelOn, r.pid FROM remotes r JOIN nodes n ON n.name=r.node WHERE n.alias IS NOT NULL ORDER BY r.node",
-  ).all().map((r) => ({ ...r, tunnelOn: r.tunnelOn === 1 }));
+  return db.query<Omit<RemoteRow, "tunnelOn" | "localhostNames"> & { tunnelOn: number; localhostNames: number }, []>(
+    "SELECT r.node AS name, n.alias, r.localPort, r.remotePort, r.tunnelOn, r.pid, r.localhostNames FROM remotes r JOIN nodes n ON n.name=r.node WHERE n.alias IS NOT NULL ORDER BY r.node",
+  ).all().map((r) => ({ ...r, tunnelOn: r.tunnelOn === 1, localhostNames: r.localhostNames === 1 }));
 }
 
 /** One remote by node name, or null when the node has no tunnel. */
@@ -89,6 +90,10 @@ function reportedPort(st: RemoteStatus): number | null {
   return Number.isInteger(p) && p! >= 1 && p! <= 65535 ? p! : null;
 }
 
+/** Whether the remote's dashboard says it accepts a <name>.localhost Host (older releases do not say, and refuse it). */
+const reportsNames = (st: RemoteStatus): boolean => st.dashboard?.localhostNames === true;
+const storeNames = (db: Database, name: string, on: boolean) => db.run("UPDATE remotes SET localhostNames=? WHERE node=?", [on ? 1 : 0, name]);
+
 /** `reportedPort`, or an error that asks for an upgrade. */
 function dashboardPort(st: RemoteStatus, alias: string): number {
   const p = reportedPort(st);
@@ -107,11 +112,13 @@ export async function setTunnel(c: NodesCtx, name: string, on: boolean, o: Remot
     c.db.run("UPDATE remotes SET tunnelOn=0 WHERE node=?", [name]);
     return remoteOf(c.db, name)!;
   }
-  const remotePort = dashboardPort(await remoteStatus(c, n.alias, STATUS_TIMEOUT_MS), n.alias);
+  const st = await remoteStatus(c, n.alias, STATUS_TIMEOUT_MS);
+  const remotePort = dashboardPort(st, n.alias);
   const had = remoteOf(c.db, name);
   if (!had) insertRemote(c.db, name, remotePort, c.now(), o.bindable);
   else if (had.localPort === remotePort) claimPort(c.db, name, remotePort, (port) => c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=?, localPort=? WHERE node=?", [remotePort, port, name]), o.bindable ?? ((p) => canBind(p)));
   else c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=? WHERE node=?", [remotePort, name]);
+  storeNames(c.db, name, reportsNames(st));
   return remoteOf(c.db, name)!;
 }
 
@@ -130,6 +137,7 @@ export async function addRemote(c: NodesCtx, name: string, alias?: string, o: Re
     return { remote: null, warning: [added.warning, `node added without a tunnel: ${(e as Error).message}`].filter(Boolean).join(" ") };
   }
   insertRemote(c.db, name, remotePort, c.now(), o.bindable);
+  storeNames(c.db, name, reportsNames(added.status));
   return { remote: remoteOf(c.db, name), warning: added.warning };
 }
 
@@ -142,12 +150,12 @@ export interface RemoteEdit { newName?: string; alias?: string; localPort?: numb
 const NODE_COLUMNS = [["nodes", "name"], ["remotes", "node"], ["inbox", "node"], ["sends", "node"]] as const;
 
 /** Checks that `alias` reaches node `n` (joined to this laptop, same instance when both are known); gives its dashboard port (null when not reported) and sign-in warning. */
-async function sameNode(c: NodesCtx, n: NodeRow, alias: string): Promise<{ port: number | null; warning: string | null }> {
+async function sameNode(c: NodesCtx, n: NodeRow, alias: string): Promise<{ port: number | null; names: boolean; warning: string | null }> {
   const st = await remoteStatus(c, alias, STATUS_TIMEOUT_MS);
   const me = principalId(c.db);
   if (!st.principals?.some((p) => p.id === me)) throw new CliError(`${alias} answers but has not joined this laptop as a node; is it the machine of ${n.name}?`, 1, "conflict");
   if (n.instanceId && st.instanceId && st.instanceId !== n.instanceId) throw new CliError(`${alias} is another node than ${n.name} (its instance id differs)`, 1, "conflict");
-  return { port: reportedPort(st), warning: signInWarning(st, alias) };
+  return { port: reportedPort(st), names: reportsNames(st), warning: signInWarning(st, alias) };
 }
 
 /**
@@ -185,6 +193,7 @@ export async function editRemote(c: NodesCtx, name: string, e: RemoteEdit, o: Re
     if (cur && localPort === remotePort) throw new CliError(`laptop port ${localPort} is the dashboard port of ${name}; a browser on it would count as local there. Pick another port`, 1, "conflict");
     if (alias !== undefined) c.db.run("UPDATE nodes SET alias=? WHERE name=?", [alias, name]);
     if (cur) c.db.run("UPDATE remotes SET localPort=?, remotePort=? WHERE node=?", [localPort!, remotePort!, name]);
+    if (cur && checked) storeNames(c.db, name, checked.names);
     if (newName !== undefined) for (const [table, col] of NODE_COLUMNS) c.db.run(`UPDATE ${table} SET ${col}=? WHERE ${col}=?`, [newName, name]);
   };
   try {
@@ -199,14 +208,17 @@ export async function editRemote(c: NodesCtx, name: string, e: RemoteEdit, o: Re
   return { name: now, alias: alias ?? n.alias, remote: remoteOf(c.db, now), warning: checked?.warning ?? null };
 }
 
-/** The laptop address of a remote's tunnel. */
-export const remoteUrl = (r: Pick<RemoteRow, "localPort">): string => `http://127.0.0.1:${r.localPort}/`;
+/** The laptop address of a remote's tunnel: http://<label>.localhost:<port>/ when the remote accepts that name, else http://127.0.0.1:<port>/. */
+export const remoteUrl = (r: Pick<RemoteRow, "name" | "localPort" | "localhostNames">): string => (r.localhostNames ? nameUrl(r.name, r.localPort) : ipUrl(r.localPort));
+/** The same tunnel by IP (http://127.0.0.1:<port>/), for browsers that cannot resolve *.localhost. */
+export const remoteIpUrl = (r: Pick<RemoteRow, "localPort">): string => ipUrl(r.localPort);
 
 /** This machine's own dashboard, for `nodes status --json`: the port it listens on (or would) and whether it runs. */
-export async function localDashboard(): Promise<{ port: number; running: boolean }> {
+export async function localDashboard(): Promise<{ port: number; running: boolean; localhostNames: true }> {
   const [{ runningDashboard }, { loadConfigSync }, { DEFAULT_DASHBOARD_PORT }] = await Promise.all([
     import("../control/control.call.ts"), import("../config/config.store.ts"), import("../server/dashboard.api.ts"),
   ]);
   const entry = runningDashboard();
-  return { port: entry?.port ?? loadConfigSync().dashboardPort ?? DEFAULT_DASHBOARD_PORT, running: entry !== null };
+  // localhostNames: this release accepts a tunnelled Host of <name>.localhost (write.guard.ts isTunnelRequest).
+  return { port: entry?.port ?? loadConfigSync().dashboardPort ?? DEFAULT_DASHBOARD_PORT, running: entry !== null, localhostNames: true };
 }
