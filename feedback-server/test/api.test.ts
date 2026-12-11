@@ -190,6 +190,13 @@ describe("PATCH /v1/feedback/:id", () => {
   });
 });
 
+test("unknown route answers 404 not found", async () => {
+  fresh();
+  const r = await s.call("GET", "/nope");
+  expect(r.status).toBe(404);
+  expect(await r.json()).toEqual({ error: "not found" });
+});
+
 describe("GET / page", () => {
   const evil = { kind: "idea", title: `<script>alert(1)</script>`, body: `"><img src=x onerror=alert(2)>`, os: "a&b" };
   test("lists items with all output escaped", async () => {
@@ -206,10 +213,10 @@ describe("GET / page", () => {
     expect(html).toContain("a&amp;b");
   });
   test("FEEDBACK_PAGE_TOKEN requires ?t=", async () => {
-    fresh({ FEEDBACK_PAGE_TOKEN: "page-token-0123456789" });
+    fresh({ FEEDBACK_PAGE_TOKEN: "page-token-0123456789-abcdef" });
     expect((await s.call("GET", "/")).status).toBe(401);
     expect((await s.call("GET", "/?t=wrong")).status).toBe(401);
-    expect((await s.call("GET", "/?t=page-token-0123456789")).status).toBe(200);
+    expect((await s.call("GET", "/?t=page-token-0123456789-abcdef")).status).toBe(200);
     await Bun.sleep(20);
     expect(s.logs.join("\n")).toContain("GET / 200");
     expect(s.logs.join("\n")).not.toContain("page-token");

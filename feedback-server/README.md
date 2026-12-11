@@ -8,8 +8,8 @@ Collects feature ideas, bug reports and questions that managers send with `claud
 | --- | --- | --- |
 | `FEEDBACK_ADMIN_TOKEN` | yes | Bearer token of the claude-manager project manager (read and triage). At least 16 characters. |
 | `FEEDBACK_DEVICE_TOKENS` | no | Comma-separated `name:token` pairs, one per device (send only). The name is stored as the item's `device`. Tokens at least 16 characters and unique. |
-| `FEEDBACK_PAGE_TOKEN` | no | When set, `GET /` also needs `?t=<value>` (fallback next to Cloudflare Access). |
-| `PORT` | no | Listen port on `127.0.0.1` (default 3001; the panel sets it). |
+| `FEEDBACK_PAGE_TOKEN` | no | At least 24 characters. When set, `GET /` also needs `?t=<value>` (fallback next to Cloudflare Access). |
+| `PORT` | no | Listen port on `127.0.0.1` (1-65535, default 3001; empty or invalid stops the start; the panel sets it). |
 | `FEEDBACK_DATA_DIR` | no | Database folder (default `./data`). The panel needs the default. |
 
 The server refuses to start with a missing or malformed token (the message names the variable, never the value). Generate tokens with `openssl rand -hex 24`.

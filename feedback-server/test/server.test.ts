@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.ts";
-import { openDb } from "../src/db.ts";
+import { Database } from "bun:sqlite";
+import { addFeedback, findByClientId, getFeedback, openDb } from "../src/db.ts";
 import { ADMIN, DEV_A } from "./helpers.ts";
 
 const ENTRY = join(import.meta.dir, "../src/index.ts");
@@ -75,7 +76,9 @@ describe("config", () => {
     expect(() => loadConfig({ ...base, FEEDBACK_DEVICE_TOKENS: "no-colon" })).toThrow("name:token");
     expect(() => loadConfig({ ...base, FEEDBACK_DEVICE_TOKENS: "a:short" })).toThrow("shorter");
     expect(() => loadConfig({ ...base, FEEDBACK_DEVICE_TOKENS: `a:${ADMIN}` })).toThrow("unique");
-    expect(() => loadConfig({ ...base, PORT: "abc" })).toThrow("PORT");
+    for (const PORT of ["abc", "", "0", "70000", "-1", "30.5"]) expect(() => loadConfig({ ...base, PORT })).toThrow("PORT");
+    expect(() => loadConfig({ ...base, FEEDBACK_PAGE_TOKEN: "short" })).toThrow("FEEDBACK_PAGE_TOKEN");
+    expect(loadConfig({ ...base, FEEDBACK_PAGE_TOKEN: "p".repeat(24) }).pageToken).toHaveLength(24);
   });
   test("binds IPv4 loopback", () => {
     expect(loadConfig(base).host).toBe("127.0.0.1");
@@ -91,5 +94,36 @@ describe("migrations", () => {
     expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
     expect((db.query("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
     db.close();
+  });
+});
+
+describe("migration v1 to v2", () => {
+  const V1 = `CREATE TABLE feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, cm_version TEXT NOT NULL, os TEXT NOT NULL, device TEXT NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', note TEXT, count INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE occurrence (id INTEGER PRIMARY KEY AUTOINCREMENT, feedback_id INTEGER NOT NULL REFERENCES feedback(id) ON DELETE CASCADE, body TEXT NOT NULL, cm_version TEXT NOT NULL, os TEXT NOT NULL, device TEXT NOT NULL, created_at INTEGER NOT NULL);
+    INSERT INTO feedback (kind,title,body,cm_version,os,device,fingerprint,created_at,updated_at) VALUES ('bug','old','b','1','x','phone','fp-old-12345',1,1);
+    PRAGMA user_version = 1;`;
+  const f = (clientId: string | null) => ({ kind: "bug" as const, title: "new", body: "n", cmVersion: "1", os: "x", fingerprint: "fp-new-12345", clientId });
+
+  test("keeps the row, adds clientId dedupe, and reopening is safe", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fb-mig-"));
+    dirs.push(dir);
+    const raw = new Database(join(dir, "feedback.db"));
+    raw.run("PRAGMA journal_mode = WAL");
+    raw.exec(V1);
+    raw.close();
+
+    const db = openDb(dir);
+    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
+    expect(getFeedback(db, 1)).toMatchObject({ title: "old", device: "phone", count: 1, status: "new" });
+    const first = addFeedback(db, f("cid-1"), "phone");
+    expect(addFeedback(db, f("cid-1"), "phone")).toEqual(first);
+    expect(findByClientId(db, "phone", "cid-1")).toEqual(first);
+    db.close();
+
+    const again = openDb(dir);
+    expect((again.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
+    expect(getFeedback(again, 1)).toMatchObject({ title: "old" });
+    expect(findByClientId(again, "phone", "cid-1")).toEqual(first);
+    again.close();
   });
 });

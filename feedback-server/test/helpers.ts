@@ -12,7 +12,7 @@ export const DEV_B = "device-b-token-0123456789";
 
 export function makeServer(extraEnv: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "fb-test-"));
-  const cfg = loadConfig({ FEEDBACK_ADMIN_TOKEN: ADMIN, FEEDBACK_DEVICE_TOKENS: `phone:${DEV_A},laptop:${DEV_B}`, FEEDBACK_DATA_DIR: dir, PORT: "0", ...extraEnv });
+  const cfg = loadConfig({ FEEDBACK_ADMIN_TOKEN: ADMIN, FEEDBACK_DEVICE_TOKENS: `phone:${DEV_A},laptop:${DEV_B}`, FEEDBACK_DATA_DIR: dir, PORT: "3001", ...extraEnv });
   const db = openDb(dir);
   const logs: string[] = [];
   const app = createApp(cfg, db, (l) => logs.push(l));

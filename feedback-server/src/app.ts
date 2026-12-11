@@ -25,15 +25,16 @@ const intParam = (v: string | undefined): number | undefined | null => {
 export function createApp(cfg: Config, db: Database, log: (line: string) => void = console.log) {
   const limiter = createRateLimiter();
 
-  const need = (req: Request, role: Identity["role"]): Identity | Response => {
+  const need = <R extends Identity["role"]>(req: Request, role: R): Extract<Identity, { role: R }> | Response => {
     const who = identify(req.headers.get("authorization"), cfg);
     if (!who) return fail(401, "missing or invalid token");
-    return who.role === role ? who : fail(403, `this endpoint needs a ${role} token`);
+    return who.role === role ? (who as Extract<Identity, { role: R }>) : fail(403, `this endpoint needs a ${role} token`);
   };
 
   return new Elysia({ serve: { maxRequestBodySize: MAX_BODY_BYTES } })
     .onAfterResponse(({ request, path, response, set }) => log(`${request.method} ${path} ${response instanceof Response ? response.status : (set.status ?? 200)}`))
-    .onError(({ error, request, path }) => {
+    .onError(({ error, request, path, code }) => {
+      if (code === "NOT_FOUND") return fail(404, "not found");
       const status = (error as { status?: number }).status;
       if (typeof status === "number" && status < 500) return fail(status, "bad request");
       log(`ERROR ${request.method} ${path} ${error instanceof Error ? error.message : "unknown"}`);
@@ -49,7 +50,6 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
     .post("/v1/feedback", async ({ request }) => {
       const who = need(request, "device");
       if (who instanceof Response) return who;
-      if (who.role !== "device") return fail(403, "device token required");
       let input: unknown;
       try { input = await request.json(); } catch { return fail(400, "body must be valid JSON"); }
       const parsed = parseNewFeedback(input);

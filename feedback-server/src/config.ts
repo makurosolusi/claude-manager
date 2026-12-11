@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 export const MIN_TOKEN_LENGTH = 16;
+export const MIN_PAGE_TOKEN_LENGTH = 24;
 export const RATE_LIMIT_PER_HOUR = 30;
 export const MAX_BODY_BYTES = 64 * 1024;
 
@@ -30,14 +31,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     devices.set(token, name);
   }
 
-  const port = Number(env.PORT ?? 3001);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("PORT must be an integer 0-65535");
+  const rawPort = env.PORT ?? "3001";
+  const port = /^\d{1,5}$/.test(rawPort) ? Number(rawPort) : 0;
+  if (port < 1 || port > 65535) throw new Error("PORT must be an integer 1-65535");
+  const pageToken = env.FEEDBACK_PAGE_TOKEN?.trim() || null;
+  if (pageToken && pageToken.length < MIN_PAGE_TOKEN_LENGTH) throw new Error(`FEEDBACK_PAGE_TOKEN must be at least ${MIN_PAGE_TOKEN_LENGTH} chars when set`);
   return {
     port,
     host: "127.0.0.1",
     dataDir: env.FEEDBACK_DATA_DIR ?? join(process.cwd(), "data"),
     adminToken,
     devices,
-    pageToken: env.FEEDBACK_PAGE_TOKEN?.trim() || null,
+    pageToken,
   };
 }
