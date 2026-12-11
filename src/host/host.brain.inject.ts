@@ -10,6 +10,7 @@ import type { ManagerRecord } from "./host.types.ts";
 import { projectRootOf } from "./pins.ts";
 import { vaultDir } from "./vault.ts";
 import { markNextSession } from "../reminders/reminder.store.ts";
+import { nodesBlock } from "../nodes/nodes.context.ts";
 import { remindersBlock } from "../commands/hook.reminders.ts";
 
 // What the host puts into a manager's first turn (the brain summary without lifecycle hooks, the takeover turn), the
@@ -63,12 +64,13 @@ export function withSummary(rec: ManagerRecord, text: string): { text: string; e
   const summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(rec.brainKey) });
   const reminders = remindersFor(rec);
   const language = ownerLanguageLine();
-  if (!summary && !reminders && !language) return null;
+  const nodes = nodesBlock();
+  if (!summary && !reminders && !language && !nodes) return null;
   const fit = (parts: string[]) => {
     const out = [...parts.filter(Boolean), text].join("\n\n");
     return bytes(out) <= USER_MESSAGE_MAX_BYTES ? out : null;
   };
-  const out = fit([language, summary, reminders]) ?? fit([language, summary]) ?? (summary ? fit([summary]) : null);
+  const out = fit([language, summary, reminders, nodes]) ?? fit([language, summary, reminders]) ?? fit([language, summary]) ?? (summary ? fit([summary]) : null);
   return out ? { text: out, etag: view.etag } : null;
 }
 

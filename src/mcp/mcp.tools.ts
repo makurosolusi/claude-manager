@@ -7,6 +7,7 @@ import { HostCallError } from "../host/host.client.ts";
 import type { HostCall, PolicyRequestReply } from "../host/host.types.ts";
 import { toolError, toolOk, type McpTool } from "./mcp.server.ts";
 import { guideTool } from "./mcp.guide.ts";
+import { nodeTools } from "../nodes/nodes.mcp.ts";
 import { statusTool } from "./mcp.status.ts";
 import { appTools } from "./mcp.app.ts";
 import { brainTools } from "./mcp.brain.ts";
@@ -234,6 +235,6 @@ function listGrantsTool(d: ToolDeps): McpTool {
 
 /** The tools this server offers; `approve` only when the dormant flag (or the override) is on. */
 export function buildTools(d: ToolDeps, approve = APPROVE_TOOL_ENABLED): McpTool[] {
-  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d)];
+  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d)];
   return approve ? [approveTool(d), ...tools] : tools;
 }

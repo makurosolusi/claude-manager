@@ -2,7 +2,6 @@ import { maskText } from "../claude/secret.mask.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { MANAGERS_DEFAULTS, type ManagersSettings } from "../config/config.managers.ts";
-import { assess } from "./approvals.manager.ts";
 import { awayDecision, type Approval, toCliResult, type ApprovalKind } from "./approvals.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import type { ChatProcess } from "./chat.process.ts";
@@ -19,14 +18,14 @@ const FENCE = "```";
 /** How long a worker's prompt waits for its manager while the owner sleeps (the `managerApprovalGraceMin` default), before it is denied as in 3.20.1. */
 export const MANAGER_APPROVAL_GRACE_MS = MANAGERS_DEFAULTS.managerApprovalGraceMin * MINUTE_MS;
 
-/** The two managers settings this file reads; an unreadable config.json counts as `off`, logged. */
+/** The two managers settings this file reads; an unreadable config.json counts as off, logged. */
 function approvalSettings(log: (line: string) => void): Pick<ManagersSettings, "managerApprovals" | "managerApprovalGraceMin"> {
   try {
     const { managerApprovals, managerApprovalGraceMin } = managersSettings(loadConfigSync()).settings;
     return { managerApprovals, managerApprovalGraceMin };
   } catch (err) {
     log(`managerApprovals: config unreadable, treated as off: ${msg(err)}`);
-    return { managerApprovals: "off", managerApprovalGraceMin: MANAGERS_DEFAULTS.managerApprovalGraceMin };
+    return { managerApprovals: false, managerApprovalGraceMin: MANAGERS_DEFAULTS.managerApprovalGraceMin };
   }
 }
 
@@ -38,7 +37,7 @@ const oneLine = (a: Approval) => {
 /**
  * Files the approval, broadcasts it, and answers the child when it is resolved. A prompt while asleep is denied at once
  * (protection on or off). With `managerApprovals` on, a worker's tool prompt may instead wait up to the grace window for its
- * manager (told by `notify`); still pending when it ends, it is denied exactly as before. In `low` only a low-risk request waits.
+ * manager (told by `notify`, awake or asleep); still pending when it ends, it is denied exactly as before.
  * `changed` runs after each step that can move the status; `setTimer` is for tests.
  */
 export function bridgePermission(o: {
@@ -53,8 +52,7 @@ export function bridgePermission(o: {
   }, now);
   let grace: unknown;
   const away = awayDecision(a, d.loadSnapshot(), rec.cwd, now, o.log);
-  const { managerApprovals: mode, managerApprovalGraceMin: graceMin } = a.agentId && a.kind === "tool" ? approvalSettings(o.log) : { managerApprovals: "off", managerApprovalGraceMin: 0 };
-  const managerPath = mode !== "off" && (mode !== "low" || assess(a, rec.cwd).risk === "low") && (away !== null || mode !== "sleep-only");
+  const { managerApprovals: managerPath, managerApprovalGraceMin: graceMin } = a.agentId && a.kind === "tool" ? approvalSettings(o.log) : { managerApprovals: false, managerApprovalGraceMin: 0 };
   if (away && !managerPath) d.approvals.resolve(a.id, away, now);
   else {
     d.onEvent({ type: "approval", managerId: rec.id, approval: a });

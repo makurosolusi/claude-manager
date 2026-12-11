@@ -1,4 +1,5 @@
-import { MANAGER_APPROVALS, MANAGERS_DEFAULTS, MANAGERS_RANGES, type ManagersSettings, managersSettings } from "../config/config.managers.ts";
+import { MANAGERS_DEFAULTS, MANAGERS_RANGES, type ManagersSettings, managersSettings } from "../config/config.managers.ts";
+import { NODE_SETTINGS } from "../nodes/nodes.config.ts";
 import { checkClaudeBin } from "../claude/claude.bin.ts";
 import { BUDGET_USD_RANGE, smartDefaults, smartSettings } from "../config/config.smart.ts";
 import { agentMayPublish, archivesEmpty, type Config, DEFAULT_TIER_MODELS, logDetailOf, type Tier, TIERS } from "../config/config.store.ts";
@@ -49,7 +50,7 @@ const MANAGER_KEYS: Record<keyof ManagersSettings, Omit<Setting, "key" | "defaul
   soundAllDone: { type: "text", nullable: true, summary: "Sound when a turn ends and all workers are done (sound id, none = off)", applies: "now" },
   soundVolume: { type: "number", summary: "Volume of notification sounds, 0 to 1", applies: "now" },
   ownerLanguage: { type: "text", nullable: true, summary: "Language managers and workers use toward you, such as id or Indonesian (none = follow your messages)", applies: "now", ownerOnly: "the dashboard" },
-  managerApprovals: { type: "text", values: MANAGER_APPROVALS, summary: "Whether a manager may answer its own workers' permission prompts: off, low (low-risk only), all, or sleep-only (all, while sleep mode covers the project)", applies: "now", ownerOnly: "the dashboard" },
+  managerApprovals: { type: "bool", summary: "A manager may answer its own workers' permission prompts, with a reason (each answer is logged)", applies: "now", ownerOnly: "the dashboard" },
   managerApprovalGraceMin: { type: "int", summary: "Minutes a worker's prompt waits for its manager while you sleep before it is denied (1-10)", applies: "now", ownerOnly: "the dashboard" },
   terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD },
 };
@@ -82,6 +83,7 @@ export const SETTINGS: readonly Setting[] = [
   { key: "marketAgentPublish", type: "bool", default: true, summary: "Let the manager publish to a market with your saved token (on by default; turning it back on after off needs you, not an agent)", applies: "now", get: agentMayPublish },
   { key: "claudePath", type: "text", nullable: true, default: null, summary: "Full path of the Claude Code program to run (none = find it automatically)", applies: "now", get: (c) => c.claudePath ?? null, check: checkClaudeBin, ownerOnly: "the dashboard's Claude page" },
   ...managers,
+  ...NODE_SETTINGS,
 ];
 
 /** Keys of config.json set by other commands, so `config list` can say where. */

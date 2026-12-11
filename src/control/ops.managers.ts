@@ -43,7 +43,7 @@ export const MANAGER_OPS: readonly Op[] = [
   { id: "managers.approval-history", method: "GET", path: "/api/approvals/history", summary: "Answered approvals" },
   ...(["approve", "deny"] as const).map((verb): Op => ({
     id: `managers.${verb}`, method: "POST", path: "/api/approvals/:id/manager",
-    summary: `${verb === "approve" ? "Allow" : "Deny"} one pending approval of your own worker (once; needs the owner's managerApprovals setting)`,
+    summary: `${verb === "approve" ? "Allow" : "Deny"} one pending approval of your own worker (once; on unless the owner turned managerApprovals off)`,
     fields: [text("reason", { required: true, hint: "why" }), text("risk", { values: ["low", "medium", "high"] })],
     body: (v) => ({ ...v, decision: verb === "approve" ? "allow" : "deny" }),
   })),

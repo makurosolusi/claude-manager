@@ -60,7 +60,7 @@ export function appTools(d: AppToolDeps): McpTool[] {
     {
       name: "app_change",
       description: "Change anything the dashboard can, as the owner's deputy; recorded as yours in the audit. Destructive operations show what they would change until you pass confirm: true. " +
-        'Settings: op "config.set" with input {key, value}, or "config.reset" with {key}. Pairing a phone and secret values stay with the owner, and so do approvals except a pending prompt of your own worker, when the owner turned managerApprovals on (op managers.approve or managers.deny, with a reason).',
+        'Settings: op "config.set" with input {key, value}, or "config.reset" with {key}. Pairing a phone and secret values stay with the owner, and so do approvals except a pending prompt of your own worker, unless the owner turned managerApprovals off (op managers.approve or managers.deny, with a reason).',
       inputSchema: { type: "object", properties: { op: OP, input: INPUT, dryRun: { type: "boolean" }, confirm: { type: "boolean" } }, required: ["op"] },
       handler: (args) => args.op !== "config.set" && args.op !== "config.reset" ? run("app_change", args, true) : guarded("app_change", async () => {
         const { changeSetting } = await import("../control/config.change.ts");

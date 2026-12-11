@@ -30,14 +30,11 @@ export interface ManagersSettings {
   soundVolume: number;
   /** Language every manager and worker uses toward the owner (`id`, `Indonesian`); null = follow the owner's messages. */
   ownerLanguage: string | null;
-  /** Whether a manager may answer its own workers' permission prompts: off, low-risk ones only, all, or all but only while sleep mode covers the project. */
-  managerApprovals: ManagerApprovals;
+  /** A manager may answer its own workers' permission prompts (with a reason; each answer is logged). */
+  managerApprovals: boolean;
   /** Minutes a worker's prompt waits for its manager while the owner sleeps before it is denied (`managerApprovals` on). */
   managerApprovalGraceMin: number;
 }
-
-export const MANAGER_APPROVALS = ["off", "low", "all", "sleep-only"] as const;
-export type ManagerApprovals = (typeof MANAGER_APPROVALS)[number];
 
 export type TerminalInput = "loopback" | "paired";
 
@@ -61,7 +58,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   soundAllDone: null,
   soundVolume: DEFAULT_SOUND_VOLUME,
   ownerLanguage: null,
-  managerApprovals: "off",
+  managerApprovals: true,
   managerApprovalGraceMin: 2,
 };
 

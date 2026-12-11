@@ -1,0 +1,127 @@
+import type { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { loadConfigSync } from "../config/config.store.ts";
+import { nodesDir, openNodesDb } from "./nodes.db.ts";
+import { nodesSettings } from "./nodes.config.ts";
+import { startEscalation } from "./nodes.escalate.ts";
+import { readRole } from "./nodes.role.ts";
+import { startSupervisor, type SupervisorDeps } from "./nodes.supervisor.ts";
+
+/** How often the host notice is recomputed (it is also recomputed after every ingest). */
+export const NOTICE_TICK_MS = 60_000;
+const REPORTS = "nodes.reports";
+const INCOMPATIBLE = "nodes.incompatible";
+const AUTH = "nodes.auth";
+/** Least gap between notice recomputes driven by ingest, so a flooding node cannot make the host query on every envelope. */
+export const INGEST_REFRESH_MS = 1000;
+const AUTH_ERR = /authentication failed/i;
+
+export interface NodesHostDeps {
+  notifyCommand: string[] | null;
+  log: (line: string) => void;
+  notice: (code: string, message: string) => void;
+  withdraw: (code: string) => void;
+  /** Test seam for the ssh child. */
+  spawn?: SupervisorDeps["spawn"];
+}
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/** Notice lines per code from the laptop db; counts and node names only, never report text. */
+function noticeLines(db: Database): Record<string, string> {
+  const out: Record<string, string> = {};
+  const reports = db.query<{ node: string; total: number; blockers: number }, []>(
+    "SELECT node, COUNT(*) AS total, SUM(kind='blocker') AS blockers FROM inbox WHERE ackedAt IS NULL GROUP BY node ORDER BY node").all();
+  if (reports.length) out[REPORTS] = `${reports.map((r) => `${r.node}: ${plural(r.total, "new report")}${r.blockers ? ` (${plural(r.blockers, "blocker")})` : ""}`).join("; ")}. Run \`claude-manager nodes digest\``;
+  const nodes = db.query<{ name: string; alias: string | null; state: string; lastError: string | null }, []>("SELECT name, alias, state, lastError FROM nodes ORDER BY name").all();
+  const bad = nodes.filter((n) => n.state === "incompatible");
+  if (bad.length) out[INCOMPATIBLE] = `${bad.map((n) => n.name).join(", ")}: incompatible claude-manager version. Upgrade claude-manager there, then \`claude-manager nodes rm ${bad[0]!.name}\` and \`nodes add\` it again`;
+  const auth = nodes.filter((n) => n.state === "backoff" && n.lastError && AUTH_ERR.test(n.lastError));
+  if (auth.length) out[AUTH] = `${auth.map((n) => n.name).join(", ")}: ssh authentication failed. Load the key (\`ssh-add\`) and check \`ssh ${auth[0]!.alias ?? auth[0]!.name} true\``;
+  return out;
+}
+
+/**
+ * Runs the laptop supervisor (when nodes are registered) and the node escalation (when role.json exists) inside the host.
+ * A machine with neither does nothing and never creates nodes.db. Never throws: failures are logged.
+ */
+export function startNodes(d: NodesHostDeps): { dispose(): void } {
+  const noop = { dispose() {} };
+  if (process.platform === "win32") return noop;
+  let db: Database | undefined;
+  let supervisor: { dispose(): void } | undefined;
+  let escalation: { dispose(): void } | undefined;
+  let nodeStarted = false;
+  let disposed = false;
+  let attaching = false;
+  let lastIngestRefresh = 0;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const shown = new Map<string, string>();
+
+  const hasNodes = (h: Database) => h.query("SELECT 1 FROM nodes LIMIT 1").get() !== null;
+  const dbFile = join(nodesDir(), "nodes.db");
+
+  function show(lines: Record<string, string>): void {
+    for (const code of [REPORTS, INCOMPATIBLE, AUTH]) {
+      const msg = lines[code];
+      if (shown.get(code) === msg) continue;
+      d.withdraw(code);
+      shown.delete(code);
+      if (msg) { d.notice(code, msg); shown.set(code, msg); }
+    }
+  }
+
+  function refresh(): void {
+    // The supervisor reports its first states while it is being built; that re-entry must not start a second one.
+    if (disposed || attaching) return;
+    try {
+      attaching = true;
+      attach();
+      attaching = false;
+      if (supervisor && db) show(noticeLines(db));
+    } catch (err) {
+      attaching = false;
+      d.log(`nodes host refresh failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  function refreshAfterIngest(): void {
+    const wait = lastIngestRefresh + INGEST_REFRESH_MS - Date.now();
+    if (wait <= 0) { lastIngestRefresh = Date.now(); refresh(); return; }
+    // the trailing call keeps the notice current after a burst
+    pending ??= setTimeout(() => { pending = undefined; lastIngestRefresh = Date.now(); refresh(); }, wait);
+  }
+
+  /** Starts whichever parts this machine now qualifies for; a first `nodes add` after boot is picked up here. */
+  function attach(): void {
+    const role = nodeStarted ? null : readRole();
+    if (role) {
+      db ??= openNodesDb();
+      escalation = startEscalation({ db, settings: nodesSettings(loadConfigSync()), notifyCommand: d.notifyCommand, now: Date.now, log: d.log, nodeName: role.nodeName });
+      nodeStarted = true;
+    }
+    if (!supervisor && (db || existsSync(dbFile))) {
+      db ??= openNodesDb();
+      if (!hasNodes(db)) return;
+      supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest: refreshAfterIngest, onState: refresh });
+    }
+  }
+
+  const timer = setInterval(refresh, NOTICE_TICK_MS);
+  timer.unref?.();
+  refresh();
+
+  return {
+    dispose() {
+      disposed = true;
+      clearInterval(timer);
+      clearTimeout(pending);
+      supervisor?.dispose();
+      escalation?.dispose();
+      for (const code of shown.keys()) d.withdraw(code);
+      shown.clear();
+      db?.close();
+    },
+  };
+}

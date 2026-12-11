@@ -14,7 +14,7 @@ import { snapshotFor } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // The identity layers around `managers approve|deny`: the hook refuses a subagent, the route refuses a call with no manager
-// session, the setting is the owner's, and a prompt raised while asleep waits for the manager only when the owner allowed it.
+// session, the setting is the owner's, and a prompt raised while asleep waits for the manager unless the owner turned the switch off.
 
 const home = useTempHome();
 const CMD = "claude-manager managers approve ap-1 --reason 'a reason that is long enough'";
@@ -107,18 +107,18 @@ describe("the op, the route and the setting", () => {
 
   test("an agent can't set managerApprovals; the owner can", async () => {
     const agent = { agent: true, id: "m1", by: "manager:m1" };
-    await expect(changeSetting("managerApprovals", { value: "all" }, { db, caller: agent, dryRun: true })).rejects.toThrow("owner-only");
+    await expect(changeSetting("managerApprovals", { value: false }, { db, caller: agent, dryRun: true })).rejects.toThrow("owner-only");
     await expect(changeSetting("managerApprovals", { value: "bogus" }, { db, caller: { agent: false, id: null, by: "cli" }, dryRun: true })).rejects.toThrow();
-    await changeSetting("managerApprovals", { value: "low" }, { db, caller: { agent: false, id: null, by: "cli" }, dryRun: false });
-    expect(JSON.parse(await Bun.file(join(home.app, "config.json")).text()).managerApprovals).toBe("low");
+    await changeSetting("managerApprovals", { value: false }, { db, caller: { agent: false, id: null, by: "cli" }, dryRun: false });
+    expect(JSON.parse(await Bun.file(join(home.app, "config.json")).text()).managerApprovals).toBe(false);
   });
 });
 
 describe("a worker's prompt while the owner sleeps", () => {
   afterEach(async () => { await Promise.all(regs.splice(0).map((r) => r.stopAll())); });
-  const run = async (managerApprovals?: string) => {
+  const run = async (managerApprovals: boolean) => {
     mkdirSync(home.app, { recursive: true });
-    writeFileSync(join(home.app, "config.json"), JSON.stringify(managerApprovals ? { managerApprovals } : {}));
+    writeFileSync(join(home.app, "config.json"), JSON.stringify({ managerApprovals }));
     const cwd = projectIn(home.home, "proj");
     const fixture = join(home.home, "worker-prompt.jsonl");
     writeFileSync(fixture, [
@@ -136,13 +136,13 @@ describe("a worker's prompt while the owner sleeps", () => {
   };
 
   test("off: denied at once, as before", async () => {
-    const s = await run();
+    const s = await run(false);
     await s.turnEnd();
     expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "away", by: "away" });
   });
 
   test("managerApprovals on: filed and left for the manager", async () => {
-    const s = await run("sleep-only");
+    const s = await run(true);
     const a = await s.approval();
     expect(a).toMatchObject({ status: "pending", agentId: "ag1" });
     s.approvals.answer(a.id, "loopback", "deny", { message: "no" });
