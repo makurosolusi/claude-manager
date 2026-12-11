@@ -1,0 +1,138 @@
+import { parseArgs } from "node:util";
+import { createInterface } from "node:readline";
+import pkg from "../../package.json" with { type: "json" };
+import { authStatus } from "../claude/claude.auth.ts";
+import type { Command } from "../commands/command.types.ts";
+import { CliError } from "../cli.error.ts";
+import { callerOf } from "../control/control.caller.ts";
+import { pingHost } from "../host/host.client.ts";
+import { projectRootOf } from "../host/pins.ts";
+import { openNodesDb } from "./nodes.db.ts";
+import { follow } from "./nodes.follow.ts";
+import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
+import { appendReport, readSince } from "./nodes.outbox.ts";
+import { joinRole, leaveRole, readRole } from "./nodes.role.ts";
+import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
+
+const NODE_USAGE = `Usage: claude-manager nodes <subcommand>
+
+On a node:
+  nodes report --kind <${KINDS.join("|")}> --title <t> [--body <b>] [--ref <r>]... [--json]
+  nodes outbox [--since <rowid>] [--instance <id>] [--principal <id>] [--follow] [--json]
+  nodes status [--json]
+  nodes join --name <node> --principal <id> --principal-name <name>   (owner only)
+  nodes leave --principal <id>                                        (owner only)
+`;
+const USAGE = `${NODE_USAGE}\nOn the laptop:\n${LAPTOP_USAGE}`;
+const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave"]);
+const LAPTOP_VERBS = new Set(["add", "list", "rm", "pull", "digest", "ack", "send"]);
+
+const OPTIONS = {
+  kind: { type: "string" }, title: { type: "string" }, body: { type: "string" }, ref: { type: "string", multiple: true },
+  since: { type: "string" }, instance: { type: "string" }, principal: { type: "string" }, follow: { type: "boolean", default: false },
+  json: { type: "boolean", default: false }, name: { type: "string" }, "principal-name": { type: "string" },
+} as const;
+
+type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
+
+const out = (v: Values, data: unknown, text: string) => console.log(v.json ? JSON.stringify(data) : text);
+const need = (v: string | undefined, flag: string): string => v ?? (() => { throw new CliError(`--${flag} is required\n${NODE_USAGE}`); })();
+const ownerOnly = (what: string) => {
+  if (callerOf().agent) throw new CliError(`nodes ${what} is owner-only: run it in your own terminal, not from a manager session`);
+};
+const roleOrFail = () => readRole() ?? (() => { throw new CliError("this machine is not a node (no role record); run `nodes join` first"); })();
+
+function report(v: Values): number {
+  roleOrFail();
+  const db = openNodesDb();
+  try {
+    const caller = callerOf();
+    const item = appendReport(db, { kind: need(v.kind, "kind"), title: need(v.title, "title"), body: v.body, refs: v.ref, managerId: caller.id ?? undefined, project: projectRootOf(process.cwd()) });
+    out(v, item, `Reported ${item.kind} ${item.id}`);
+  } finally {
+    db.close();
+  }
+  return 0;
+}
+
+async function outbox(v: Values): Promise<number> {
+  roleOrFail();
+  const since = v.since === undefined ? 0 : Number(v.since);
+  if (!Number.isInteger(since) || since < 0) throw new CliError(`invalid --since ${JSON.stringify(v.since)}: expected a rowid`);
+  const db = openNodesDb();
+  try {
+    if (v.follow) {
+      const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+      await follow(db, { since, instance: v.instance, principalId: v.principal, role: readRole() }, {
+        write: (line) => void process.stdout.write(line, (err) => err && lines.return?.()),
+        stdin: { [Symbol.asyncIterator]: () => lines }, now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      });
+      return 0;
+    }
+    const env = readSince(db, { since, instance: v.instance, principalId: v.principal, limit: BATCH_MAX });
+    out(v, env, env.items.map((i) => `${i.rowid}  ${i.kind.padEnd(8)} ${i.title}`).join("\n") || "No reports.");
+  } finally {
+    db.close();
+  }
+  return 0;
+}
+
+async function status(v: Values): Promise<number> {
+  const role = readRole();
+  const db = openNodesDb();
+  try {
+    const one = <T>(sql: string) => db.query<T, []>(sql).get()!;
+    const meta = (k: string) => db.query<{ value: string }, [string]>("SELECT value FROM meta WHERE key = ?").get(k)?.value ?? null;
+    const maxAck = one<{ m: number }>("SELECT COALESCE(MAX(ackedRowid), 0) AS m FROM followers").m;
+    const total = one<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").n;
+    const undelivered = db.query<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM outbox WHERE rowid > ?").get(maxAck)!.n;
+    const followers = db.query("SELECT principalId, ackedRowid, lastSeenAt FROM followers").all();
+    const data = {
+      protocol: PROTOCOL, nodeVersion: pkg.version, instanceId: meta("instanceId"), role: role?.role ?? null, nodeName: role?.nodeName ?? null,
+      principals: role?.principals ?? [], outbox: { total, undelivered }, followers,
+      hostRunning: (await pingHost({ timeoutMs: 1500 })) !== null, claudeSignedIn: (await authStatus()).state === "signed-in",
+    };
+    out(v, data, `${role ? `Node ${role.nodeName}` : "Not a node"} · protocol ${PROTOCOL} · v${pkg.version}\nOutbox: ${total} reports, ${undelivered} undelivered · host ${data.hostRunning ? "running" : "stopped"} · Claude ${data.claudeSignedIn ? "signed in" : "not signed in"}`);
+  } finally {
+    db.close();
+  }
+  return 0;
+}
+
+function join(v: Values): number {
+  ownerOnly("join");
+  const role = joinRole(need(v.name, "name"), { id: need(v.principal, "principal"), name: need(v["principal-name"], "principal-name") });
+  out(v, role, `Joined as node ${role.nodeName}; principals: ${role.principals.map((p) => p.name).join(", ")}`);
+  return 0;
+}
+
+function leave(v: Values): number {
+  ownerOnly("leave");
+  const id = need(v.principal, "principal");
+  if (!leaveRole(id)) throw new CliError(`principal ${id} is not listed on this node`);
+  out(v, { left: id }, `Principal ${id} removed.`);
+  return 0;
+}
+
+async function run(args: string[]): Promise<number> {
+  const [verb, ...rest] = args;
+  if (!verb || verb === "help" || verb === "--help") return console.log(USAGE), 0;
+  if (process.platform === "win32") throw new CliError("nodes: not supported on Windows yet");
+  if (LAPTOP_VERBS.has(verb)) return runLaptop(verb, rest, {});
+  if (!NODE_VERBS.has(verb)) throw new CliError(`unknown nodes subcommand "${verb}"\n${USAGE}`);
+  const { values } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
+  switch (verb) {
+    case "report": return report(values);
+    case "outbox": return outbox(values);
+    case "status": return status(values);
+    case "join": return join(values);
+    default: return leave(values);
+  }
+}
+
+export const nodesCommand: Command = {
+  name: "nodes",
+  summary: "Report from a node to the laptop manager, and manage nodes from the laptop",
+  usage: USAGE,
+  run,
+};
