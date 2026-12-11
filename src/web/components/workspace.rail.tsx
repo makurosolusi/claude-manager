@@ -41,6 +41,8 @@ interface Props {
   onNavigate: () => void;
   /** A chat was renamed or deleted here: read Recents again. */
   onChanged?: () => void;
+  /** A project was removed from or restored to the Workspace: read `roots` again. */
+  onRootsChanged?: () => void;
   /** Claude sign-in state for the status at the bottom; absent: the status is not shown. */
   auth?: Pick<Auth, "view" | "err">;
   /** Opens the sign-in sheet (signed out, signing in, or Claude Code missing). */
@@ -97,7 +99,7 @@ const chatPick = (c: ChatLine): ChatPick => ({ id: c.id, live: true, sessionId: 
 const blockOf = (i: Item): string | null => (i.kind === "live" ? deleteBlock({ status: isWorking(i.m) ? "working" : i.m.status }) : null);
 
 /** Left rail: the projects pane (groups, markers, drag and drop; collapses to a strip), then New chat, a chat filter, Recents grouped by day (rename, archive, delete to the trash with Undo, clear, multi-select, Clean up…), Archived, and the Claude sign-in status. */
-export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged, auth, onSignIn, onFolder }: Props) {
+export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged, onRootsChanged, auth, onSignIn, onFolder }: Props) {
   const teams = useTeams();
   const panel = useChatsPanel();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -145,7 +147,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
     body: DELETE_BODY });
   const blocked = chosen.filter((i) => blockOf(i) !== null);
   return (
-    <ProjectsPane chats={panel} roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder}
+    <ProjectsPane chats={panel} roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder} onRootsChanged={onRootsChanged}
       onArchiveChat={(c) => clean.archive([chatPick(c)])} onDeleteChat={(c) => setAsk({ op: "delete", title: "Delete this chat?", label: "Delete chat", picks: [chatPick(c)], body: DELETE_BODY })}>
     <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
       <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1">

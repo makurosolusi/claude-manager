@@ -7,7 +7,7 @@ import {
 } from "@/lib/workspace.sidebar.ops.ts";
 import { deleteBlock } from "@/lib/workspace.chats.clean.ts";
 import { isLinkedWorktree, removeBlock, type WorktreeState } from "@/lib/workspace.worktree.ts";
-import { removeProjectBlock, type ChatLine, type GroupNode, type ProjectNode, type SidebarModel } from "@/lib/workspace.sidebar.model.ts";
+import { nodeById, removeProjectBlock, type ChatLine, type GroupNode, type ProjectNode, type SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 
 // Row menus of the sidebar: project (New chat, Pin, Move to group…, Move up/down; a worktree adds Hide and Remove…), chat (Pin,
 // Mark as unread/read, Archive, Delete) and
@@ -39,9 +39,9 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
   let label = "";
   let items: MenuItem[] = [];
   if (menu.kind === "project") {
-    const n = menu.node;
-    const id = n.root.id;
-    const siblings = model.groups.find((g) => g.projects.includes(n))?.projects.map((p) => p.root.id) ?? [];
+    const id = menu.node.root.id;
+    const n = nodeById(model, id) ?? menu.node; // the row in this render's model: `menu.node` is from the render the menu was opened in
+    const siblings = model.groups.find((g) => g.projects.some((p) => p.root.id === id))?.projects.map((p) => p.root.id) ?? [];
     const move = (d: -1 | 1) => { apply(moveProjectBy(id, d, siblings, shown)); onReorder(); };
     label = `${n.root.name} actions`;
     items = [

@@ -1,0 +1,73 @@
+import type { SidebarDoc } from "../../server/workspace.sidebar.types.ts";
+import { apiJson, FilesError, whyFailed } from "./workspace.files.ts";
+import { emptySidebar, removedChanged, type Edit } from "./workspace.sidebar.ops.ts";
+
+// The sidebar document's copy in the browser and its save queue, without React so it can be tested with a mocked fetch.
+// `useSidebarDoc` (workspace.sidebar.use.ts) is a thin wrapper that puts `onDoc` into state.
+
+export const SIDEBAR_URL = "/api/workspace/sidebar";
+const STALE = 412;
+
+interface View { doc: SidebarDoc; etag: string }
+
+export interface SidebarSyncHooks {
+  /** The document to show (after an edit, a read, or a failed save falling back to what is stored). */
+  onDoc: (doc: SidebarDoc) => void;
+  onError: (message: string) => void;
+  /**
+   * The stored "removed from the Workspace" list changed after the first read, by a save here or by a re-read after a 412.
+   * The server filters that list out of the project list, so whoever holds the project list must read it again.
+   * A plain `reload()` does not call this: its caller is the one that just read the project list.
+   */
+  onRemovedChange?: () => void;
+}
+
+export interface SidebarSync {
+  /** First read; rejects when the document cannot be read. */
+  load: () => Promise<void>;
+  /** Reads the stored document again, after the saves already queued. */
+  reload: () => Promise<void>;
+  /** Shows an edit at once, then saves it; a 412 re-reads and re-applies it once. */
+  apply: (edit: Edit) => void;
+}
+
+export function createSidebarSync(hooks: SidebarSyncHooks): SidebarSync {
+  let current: SidebarDoc = emptySidebar();
+  let server: View | null = null;
+  let chain: Promise<unknown> = Promise.resolve();
+
+  const show = (doc: SidebarDoc) => { current = doc; hooks.onDoc(doc); };
+  /** Takes a stored view as the server's state; `notify` tells the project list's owner when the removed list moved. */
+  const take = (v: View, notify: boolean) => {
+    const was = server;
+    server = v;
+    if (notify && was && removedChanged(was.doc.removed, v.doc.removed)) hooks.onRemovedChange?.();
+  };
+  const read = (notify: boolean) => apiJson<View>("GET", SIDEBAR_URL).then((v) => { take(v, notify); show(v.doc); return v; });
+
+  const save = async (edit: Edit, retry: boolean): Promise<void> => {
+    const base = server ?? (await read(true));
+    try {
+      take(await apiJson<View>("PUT", SIDEBAR_URL, { json: edit(base.doc), headers: { "If-Match": base.etag } }), true);
+    } catch (e) {
+      if (retry && e instanceof FilesError && e.status === STALE) { await read(true); return save(edit, false); }
+      throw e;
+    }
+  };
+
+  return {
+    load: () => read(true).then(() => undefined),
+    reload: () => {
+      const run = chain.then(() => read(false)).then(() => undefined, (e: unknown) => hooks.onError(`Could not reload your project groups: ${whyFailed(e)}`));
+      chain = run;
+      return run;
+    },
+    apply: (edit) => {
+      show(edit(current));
+      chain = chain.then(() => save(edit, true)).catch((e: unknown) => {
+        hooks.onError(`Could not save the sidebar change: ${whyFailed(e)}`);
+        if (server) show(server.doc); // show what is really stored
+      });
+    },
+  };
+}

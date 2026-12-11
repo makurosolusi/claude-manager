@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Remotes page: a node whose Claude sign-in could not be read over ssh now shows "Unknown" instead of a wrong "not signed in".
+- **Workspace: Remove from Workspace takes effect at once.** The project leaves the sidebar right after you confirm, instead of staying until a page reload. If it was the open project, the page moves to the next one and Undo brings you back. Undo, Restore and opening the folder again show it again at once, and a failed refresh of the project list keeps the list and shows a note with Retry instead of an error page.
 
 ## [3.21.0] - 2026-12-11
 

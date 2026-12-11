@@ -3,17 +3,16 @@ import type { GitChip } from "../../server/workspace.git.ts";
 import type { SidebarDoc } from "../../server/workspace.sidebar.types.ts";
 import type { ProjectsResponse } from "../../server/dashboard.types.ts";
 import { getJson } from "./api.client.ts";
-import { apiJson, FilesError, whyFailed } from "./workspace.files.ts";
+import { apiJson, whyFailed } from "./workspace.files.ts";
 import { emptySidebar, type Edit } from "./workspace.sidebar.ops.ts";
+import { createSidebarSync } from "./workspace.sidebar.sync.ts";
 import { NO_FILTERS, type Filters, type SortMode } from "./workspace.sidebar.model.ts";
 import { startOfDay } from "./workspace.hero.ts";
 
 // Data hooks of the projects sidebar: the shared document (GET/PUT with an etag), the per-project facts that refresh on
 // focus (git chips, today's cost, last activity) and the UI choices kept in this browser.
 
-const SIDEBAR_URL = "/api/workspace/sidebar";
 const GIT_URL = "/api/workspace/git";
-const STALE = 412;
 /** How far back "active 3d ago" looks for projects with no live chat. */
 export const ACTIVE_LOOKBACK_DAYS = 30;
 const PROJECTS_PAGE = 200;
@@ -21,34 +20,21 @@ const DAY_MS = 86_400_000;
 /** Least time between two focus refreshes of the project facts. */
 export const FOCUS_REFRESH_MS = 15_000;
 
-interface View { doc: SidebarDoc; etag: string }
-
-/** The sidebar document. `apply` shows an edit at once, then saves it; a 412 re-reads and re-applies it once. */
-export function useSidebarDoc(): { doc: SidebarDoc; loaded: boolean; error: string | null; apply: (edit: Edit) => void; clearError: () => void } {
+/**
+ * The sidebar document (queue and etag logic: workspace.sidebar.sync.ts). `apply` shows an edit at once, then saves it;
+ * `reload` reads it again (call it when the project list changed). `onRemovedChange` runs when a save here, or the re-read
+ * after a 412, finds the stored "removed from the Workspace" list changed: the server filters that list out of the project
+ * list, so whoever holds the project list must read it again. Changes made in another tab are only seen at the next such read.
+ */
+export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; loaded: boolean; error: string | null; apply: (edit: Edit) => void; reload: () => void; clearError: () => void } {
   const [doc, setDoc] = useState<SidebarDoc>(emptySidebar);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const server = useRef<View | null>(null);
-  const chain = useRef<Promise<unknown>>(Promise.resolve());
-  const load = useCallback(() => apiJson<View>("GET", SIDEBAR_URL).then((v) => { server.current = v; setDoc(v.doc); setLoaded(true); return v; }), []);
-  useEffect(() => { load().catch((e: unknown) => { setLoaded(true); setError(`Could not load your project groups: ${whyFailed(e)}`); }); }, [load]);
-  const save = useCallback(async (edit: Edit, retry: boolean): Promise<void> => {
-    const base = server.current ?? (await load());
-    try {
-      server.current = await apiJson<View>("PUT", SIDEBAR_URL, { json: edit(base.doc), headers: { "If-Match": base.etag } });
-    } catch (e) {
-      if (retry && e instanceof FilesError && e.status === STALE) { await load(); return save(edit, false); }
-      throw e;
-    }
-  }, [load]);
-  const apply = useCallback((edit: Edit) => {
-    setDoc((d) => edit(d));
-    chain.current = chain.current.then(() => save(edit, true)).catch((e: unknown) => {
-      setError(`Could not save the sidebar change: ${whyFailed(e)}`);
-      if (server.current) setDoc(server.current.doc); // show what is really stored
-    });
-  }, [save]);
-  return { doc, loaded, error, apply, clearError: useCallback(() => setError(null), []) };
+  const changed = useRef(onRemovedChange);
+  changed.current = onRemovedChange;
+  const [sync] = useState(() => createSidebarSync({ onDoc: setDoc, onError: setError, onRemovedChange: () => changed.current?.() }));
+  useEffect(() => { sync.load().then(() => setLoaded(true), (e: unknown) => { setLoaded(true); setError(`Could not load your project groups: ${whyFailed(e)}`); }); }, [sync]);
+  return { doc, loaded, error, apply: sync.apply, reload: useCallback(() => { void sync.reload(); }, [sync]), clearError: useCallback(() => setError(null), []) };
 }
 
 /** Per-project facts, read on mount and whenever the page regains focus (never on a timer per row). */

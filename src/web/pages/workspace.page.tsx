@@ -31,7 +31,7 @@ const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-med
 
 /** `#/workspace?root=<id>&chat=<managerId>`: a claude.ai-like chat over the manager chat, for people who do not use a terminal. */
 export function WorkspacePage({ params }: Pick<PageProps, "params">) {
-  const { roots, error, reload } = useRoots();
+  const { roots, error, refreshError, reload } = useRoots();
   const rootId = params.get("root");
   const chat = params.get("chat") ?? undefined;
   // Where to land: the link's project, else the last used, else the first. A bare `#/workspace` also reopens that project's last chat.
@@ -154,8 +154,13 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       newChatHref={workspaceHref(root?.id)}
       details={chat && !termId ? `#/managers/${encodeURIComponent(chat)}` : undefined}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
-      rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
+      rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >
+      {refreshError && (
+        <div className="mx-auto w-full max-w-[760px] px-4 pt-2">
+          <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={reload}>Retry</Button>}>Could not refresh the project list: {refreshError.message}</Strip>
+        </div>
+      )}
       {headerFailure && (
         <div className="mx-auto w-full max-w-[760px] px-4 pt-2">
           <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setHeaderFailure(null)}>Dismiss</Button>}>{headerFailure}</Strip>
