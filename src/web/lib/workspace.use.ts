@@ -10,17 +10,21 @@ export const RECENTS_POLL_MS = 10_000;
 /** Width from which the rail sits beside the chat (below it, a drawer). */
 export const WIDE_QUERY = "(min-width: 1024px)";
 
-/** Known project folders: `undefined` while loading, `Error` when the call failed. */
-export function useRoots(): { roots: WorkspaceRoot[] | undefined; error: Error | undefined; reload: () => void } {
+/** Where a failed read of the project list shows: as the page's error when there is nothing to show yet, else as a small note over the list already read. */
+export const rootsFailure = (roots: readonly unknown[] | undefined, failure: Error | undefined): { error: Error | undefined; refreshError: Error | undefined } =>
+  roots ? { error: undefined, refreshError: failure } : { error: failure, refreshError: undefined };
+
+/** Known project folders: `undefined` while loading; `error` when the first read failed, `refreshError` when a later read did (the old list stays). */
+export function useRoots(): { roots: WorkspaceRoot[] | undefined; error: Error | undefined; refreshError: Error | undefined; reload: () => void } {
   const [roots, setRoots] = useState<WorkspaceRoot[]>();
-  const [error, setError] = useState<Error>();
+  const [failure, setError] = useState<Error>();
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     listRoots().then((r) => { if (alive) { setRoots(r); setError(undefined); } }, (e: unknown) => { if (alive) setError(e instanceof Error ? e : new Error(String(e))); });
     return () => { alive = false; };
   }, [tick]);
-  return { roots, error, reload: useCallback(() => { setError(undefined); setTick((n) => n + 1); }, []) };
+  return { roots, ...rootsFailure(roots, failure), reload: useCallback(() => { setError(undefined); setTick((n) => n + 1); }, []) };
 }
 
 const within = (cwd: string | null | undefined, root: string | undefined) => !root || (!!cwd && (cwd === root || cwd.startsWith(`${root}/`)));

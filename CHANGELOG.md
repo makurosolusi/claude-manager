@@ -6,7 +6,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **Workspace: Remove from Workspace takes effect at once.** The project disappears from the sidebar right after you confirm, instead of staying until a page reload; Undo and Restore also work for projects removed earlier.
 ### Added
 - **Edit a remote, and help text on the Remotes page.** Each remote has an Edit button for its name, ssh address and local tunnel port (errors such as a port in use show in the dialog). Short help (the info icons) explains Attended and Unattended, Mode, Protocol (a mismatch means: upgrade claude-manager on both machines), the local port (each remote keeps its own stable port, 5858, 5859, ..., editable) and the Claude sign-in.
 - **Remotes page with a managed dashboard tunnel.** The Nodes page is now System, Remotes (`#/nodes` still works). Each remote can keep an ssh tunnel to its dashboard: the page shows connected, reconnecting (with the reason and a retry time), down or stopped, the latency and local port, Start/Stop, "Add tunnel" for a node without one, and "Open dashboard" to browse it at `http://127.0.0.1:<port>/`. Adding a remote has a "Keep a dashboard tunnel" box, on by default. State is pushed live, with no polling. A dashboard reached through a tunnel is not the local one, so Claude sign-in, Nodes management and restart are not available there. Both machines need this release; a remote on an older one is refused with an upgrade hint. `claude-manager remotes add|list|rm|open|tunnel up|down` does the same from the terminal. `nodes.db` moves to schema v3, which older claude-manager refuses (rollback: drop the `remotes` table and set `user_version` to 2). Any local user on the laptop who can reach `127.0.0.1:<port>` reaches the remote dashboard and its session token, as with a manual `ssh -L`. See docs/nodes.md.
@@ -14,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Remotes page: a node whose Claude sign-in could not be read over ssh now shows "Unknown" instead of a wrong "not signed in".
+- **Workspace: Remove from Workspace takes effect at once.** The project leaves the sidebar right after you confirm, instead of staying until a page reload. If it was the open project, the page moves to the next one and Undo brings you back. Undo, Restore and opening the folder again show it again at once, and a failed refresh of the project list keeps the list and shows a note with Retry instead of an error page.
 
 ## [3.21.0] - 2026-12-11
 

@@ -75,7 +75,7 @@ export const removeProjects = (ids: readonly string[]): Edit => (doc) => ({ ...d
 export const restoreProjects = (ids: readonly string[]): Edit => (doc) => ({ ...doc, removed: doc.removed.filter((r) => !ids.includes(r)) });
 /** Whether two removed lists differ as sets: then the project list (read once per page load, filtered by the server) is stale. */
 export const removedChanged = (a: readonly string[], b: readonly string[]): boolean => a.length !== b.length || a.some((x) => !b.includes(x));
-export const togglePinChat =(chat: string): Edit => (doc) => ({ ...doc, pinnedChats: toggle(doc.pinnedChats, chat) });
+export const togglePinChat = (chat: string): Edit => (doc) => ({ ...doc, pinnedChats: toggle(doc.pinnedChats, chat) });
 
 /**
  * The full manual order with the shown projects in their display order: each slot a shown project holds is refilled in

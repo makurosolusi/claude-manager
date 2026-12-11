@@ -15,6 +15,7 @@ import { useTeams } from "@/components/managers.persona.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useLiveWorkers, workingFor } from "@/lib/agents.live.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { forgetRoute } from "@/lib/workspace.sidebar.forget.ts";
 import { plural } from "@/lib/format.ts";
 import { addGroup, deleteGroup, hideRows, markSeen, newGroupId, nextColor, removeProjects, restoreGroup, restoreProjects, setAlias, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import { buildSidebar, isWorking, nextNeedsYou, type ChatLine, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
@@ -60,7 +61,11 @@ function LiveStatus({ onStatus }: { onStatus: (m: ManagerRecord) => void }) {
 
 export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, chats, onNavigate, onFolder, onRootsChanged, onArchiveChat, onDeleteChat, children }: Props) {
   const editable = onFolder !== undefined; // absent in a read-only dashboard
-  const { doc, loaded, error, apply, clearError } = useSidebarDoc(onRootsChanged);
+  const { doc, loaded, error, apply, reload: reloadDoc, clearError } = useSidebarDoc(onRootsChanged);
+  // The project list changed (Open Folder, a reload after a removal): the server may have dropped a project from the removed list, so read the document again or it keeps hiding it.
+  const rootsKey = roots.map((r) => r.id).join("\n");
+  const firstKey = useRef(true);
+  useEffect(() => { if (firstKey.current) { firstKey.current = false; return; } reloadDoc(); }, [rootsKey, reloadDoc]);
   const [prefs, setPrefs] = useSidebarPrefs();
   const wide = useWide(); // below 1024 px the rail is a drawer: always the full pane
   const facts = useProjectFacts();
@@ -68,7 +73,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [ask, setAsk] = useState<SidebarGroup | null>(null);
-  const [undo, setUndo] = useState<{ text: string; edit?: Edit } | null>(null);
+  const [undo, setUndo] = useState<{ text: string; edit?: Edit; /** Runs after the edit when Undo is clicked. */ then?: () => void } | null>(null);
   const [worktree, setWorktree] = useState<WorktreeState | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const [removing, setRemoving] = useState<ProjectNode | null>(null);
@@ -156,11 +161,11 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const forget = (node: ProjectNode) => {
     const id = node.root.id;
     apply(removeProjects([id]));
-    if (root?.id === id) { // the open project is gone from the list: land on the next one, not on a project the sidebar no longer shows
-      const next = model.flat.find((p) => p.root.id !== id);
-      location.hash = hashHref("/workspace", { root: next?.root.id });
-    }
-    setUndo({ text: `Removed “${node.root.name}” from the Workspace. Its folder is untouched.`, edit: restoreProjects([id]) });
+    // The open project is gone from the list: land on the next one, not on a project the sidebar no longer shows; Undo comes back to it.
+    const route = forgetRoute(model.flat, id, { root: root?.id, chat: chatId });
+    if (route) location.hash = route.away;
+    const back = route && (() => { if (location.hash === route.away) location.hash = route.back; }); // not when the owner went elsewhere since
+    setUndo({ text: `Removed “${node.root.name}” from the Workspace. Its folder is untouched.`, edit: restoreProjects([id]), then: back || undefined });
   };
 
   // "Clean up now": the outcome is one line in the status area below the tree, no popup.
@@ -215,7 +220,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           {(error || undo) && (
             <div role={error ? "alert" : "status"} className="mx-1 mt-2 flex items-center gap-2 rounded-md border bg-card px-2 py-1.5 text-xs">
               <span className={error ? "flex-1 text-tone-danger-fg" : "flex-1"}>{error ?? undo?.text}</span>
-              {undo?.edit && !error && <button type="button" onClick={() => { if (undo.edit) apply(undo.edit); setUndo(null); }} className={`rounded px-1.5 py-0.5 font-medium text-primary hover:bg-accent ${FOCUS}`}>Undo</button>}
+              {undo?.edit && !error && <button type="button" onClick={() => { if (undo.edit) apply(undo.edit); undo.then?.(); setUndo(null); }} className={`rounded px-1.5 py-0.5 font-medium text-primary hover:bg-accent ${FOCUS}`}>Undo</button>}
               <button type="button" aria-label="Dismiss" onClick={() => { clearError(); setUndo(null); }} className={`rounded px-1.5 py-0.5 text-muted-foreground hover:bg-accent ${FOCUS}`}>✕</button>
             </div>
           )}
