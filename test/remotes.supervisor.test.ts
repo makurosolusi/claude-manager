@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { TunnelView } from "../src/nodes/nodes.view.types.ts";
 import type { RemoteRow } from "../src/nodes/remotes.service.ts";
 import {
-  DOWN_NOTICE, OUTAGE_NOTICE_MS, PROBE_EVERY_MS, REPROBE_MS, startRemotesSupervisor, TUNNEL_DEADLINE_MS, type ProbeResult, type TunnelChild,
+  DOWN_NOTICE, latencyMoved, OUTAGE_NOTICE_MS, PROBE_EVERY_MS, REPROBE_MS, startRemotesSupervisor, TUNNEL_DEADLINE_MS, type ProbeResult, type TunnelChild,
 } from "../src/nodes/remotes.supervisor.ts";
 import { AUTH_RETRY_MS, TICK_MS, WAKE_GAP_MS } from "../src/nodes/nodes.supervisor.stream.ts";
 
@@ -24,6 +24,7 @@ class Fake implements TunnelChild {
 }
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 5));
+let latency = 12;
 let clock: number, timers: { at: number; fn: () => void; dead: boolean }[], kids: Fake[], rows: RemoteRow[], probeOk: boolean;
 let pids: [string, number | null][], notices: string[], withdrawn: string[], changes: TunnelView[][], orphans: [number, number][], sup: ReturnType<typeof startRemotesSupervisor>;
 const row = (over: Partial<RemoteRow> = {}): RemoteRow => ({ name: "r1", alias: "a1", localPort: 5858, remotePort: 5757, tunnelOn: true, pid: null, ...over });
@@ -33,14 +34,14 @@ function start() {
     rows: () => rows, savePid: (n, p) => void pids.push([n, p]), onChange: (v) => void changes.push(v),
     notice: (code, m) => void notices.push(`${code}: ${m}`), withdraw: (code) => void withdrawn.push(code),
     spawn: (argv) => { const k = new Fake(argv); kids.push(k); return k; },
-    probe: async (): Promise<ProbeResult> => (probeOk ? { ok: true, latencyMs: 12 } : { ok: false, error: "connection refused" }),
+    probe: async (): Promise<ProbeResult> => (probeOk ? { ok: true, latencyMs: latency } : { ok: false, error: "connection refused" }),
     killOrphan: (pid, port) => void orphans.push([pid, port]),
     now: () => clock, random: () => 0.5, log: () => {},
     setTimer: (fn, ms) => { const t = { at: clock + ms, fn, dead: false }; timers.push(t); return () => { t.dead = true; }; },
   });
 }
 beforeEach(() => {
-  clock = 1_000_000; timers = []; kids = []; rows = [row()]; probeOk = false; pids = []; notices = []; withdrawn = []; changes = []; orphans = [];
+  clock = 1_000_000; latency = 12; timers = []; kids = []; rows = [row()]; probeOk = false; pids = []; notices = []; withdrawn = []; changes = []; orphans = [];
 });
 afterEach(() => sup.dispose());
 
@@ -201,4 +202,26 @@ test("a pid left by an earlier host is checked and killed before connecting; a s
   expect(pids.slice(0, 2)).toEqual([["r1", null], ["r1", kids[0]!.pid]]);
   expect(kids.length).toBe(1);
   expect(view("r2").state).toBe("stopped");
+});
+
+test("a steady tunnel's re-probes push nothing; a real latency move pushes once", async () => {
+  start();
+  await connected();
+  const pushes = changes.length;
+  latency = 30; // +18 ms: noise
+  await advance(REPROBE_MS);
+  await advance(REPROBE_MS);
+  expect(changes.length).toBe(pushes);
+  expect(view().latencyMs).toBe(12);
+  latency = 200;
+  await advance(REPROBE_MS);
+  expect(changes.length).toBe(pushes + 1);
+  expect(view().latencyMs).toBe(200);
+});
+
+test("latencyMoved needs both 50 ms and 20 % of the shown value", () => {
+  expect(latencyMoved(null, 5)).toBe(true);
+  expect(latencyMoved(10, 40)).toBe(false); // 30 ms
+  expect(latencyMoved(400, 460)).toBe(false); // 15 %
+  expect(latencyMoved(100, 160)).toBe(true);
 });

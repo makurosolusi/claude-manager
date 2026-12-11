@@ -1,0 +1,78 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { HandlerContext } from "../src/host/host.socket.ts";
+import type { HostEvent } from "../src/host/host.types.ts";
+import { nodesDir, openNodesDb } from "../src/nodes/nodes.db.ts";
+import { PUSH_COALESCE_MS, startRemotes } from "../src/nodes/remotes.host.ts";
+import type { TunnelChild } from "../src/nodes/remotes.supervisor.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+
+class Fake implements TunnelChild {
+  pid = 1;
+  signals: string[] = [];
+  stderr = new ReadableStream<Uint8Array>();
+  exited = new Promise<number>(() => {});
+  kill(sig: NodeJS.Signals = "SIGTERM") { this.signals.push(sig); }
+}
+
+let db: Database | null, kids: Fake[], host: ReturnType<typeof startRemotes>;
+const pushed: HostEvent[] = [];
+const ctx = (): HandlerContext => ({ conn: {}, push: (e) => void pushed.push(e), onClose: () => {} });
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const addRemote = (name: string, port: number) => {
+  db!.run("INSERT INTO nodes (name, alias, addedAt) VALUES (?, ?, 1)", [name, `${name}-ssh`]);
+  db!.run("INSERT INTO remotes (node, localPort, remotePort, addedAt) VALUES (?, ?, 5757, 1)", [name, port]);
+};
+const start = (withDb = true) => {
+  db = withDb ? openNodesDb() : null;
+  host = startRemotes({
+    log: () => {}, notice: () => {}, withdraw: () => {}, ...(withDb ? { openDb: () => db } : {}),
+    supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
+  });
+};
+
+beforeEach(() => { kids = []; pushed.length = 0; });
+afterEach(() => host.dispose());
+
+test("subscribe gets the current tunnels at once", () => {
+  start();
+  addRemote("a", 5858);
+  host.handlers["remotes.kick"]!({}, ctx());
+  expect(host.handlers["remotes.subscribe"]!({}, ctx())).toEqual({ subscribed: true });
+  expect(pushed).toEqual([{ type: "remotes", remotes: [expect.objectContaining({ name: "a", localPort: 5858, state: "connecting" })] }]);
+});
+
+test("changes within the window reach a subscriber as one push", async () => {
+  start();
+  host.handlers["remotes.subscribe"]!({}, ctx());
+  pushed.length = 0;
+  addRemote("a", 5858);
+  addRemote("b", 5859);
+  host.handlers["remotes.kick"]!({}, ctx()); // two tunnels start: two changes
+  expect(kids.length).toBe(2);
+  expect(pushed).toEqual([]);
+  await sleep(PUSH_COALESCE_MS + 50);
+  expect(pushed.length).toBe(1);
+  expect((pushed[0] as Extract<HostEvent, { type: "remotes" }>).remotes.map((r) => r.name)).toEqual(["a", "b"]);
+  expect(host.handlers["remotes.state"]!({}, ctx())).toMatchObject({ remotes: [{ name: "a" }, { name: "b" }] });
+});
+
+test("kick before nodes.db exists answers and does not create it", () => {
+  start(false);
+  expect(host.handlers["remotes.kick"]!({}, ctx())).toEqual({ kicked: true });
+  expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [] });
+  expect(existsSync(join(nodesDir(), "nodes.db"))).toBe(false);
+});
+
+test("dispose stops the supervisor and kills its tunnels", () => {
+  start();
+  addRemote("a", 5858);
+  host.handlers["remotes.kick"]!({}, ctx());
+  host.dispose();
+  expect(kids[0]!.signals).toEqual(["SIGTERM", "SIGKILL"]);
+  expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [] });
+});

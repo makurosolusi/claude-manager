@@ -14,6 +14,9 @@ export const REPROBE_MS = 30_000;
 export const PROBE_TIMEOUT_MS = 3_000;
 /** An outage this long turns the state to `down` and raises the host notice. */
 export const OUTAGE_NOTICE_MS = 10 * 60_000;
+/** Least latency change (ms, and share of the shown value) that is pushed; smaller moves are probe noise. */
+export const LATENCY_PUSH_MS = 50;
+export const LATENCY_PUSH_RATIO = 0.2;
 /** Host notice code naming the remotes out for OUTAGE_NOTICE_MS or longer. */
 export const DOWN_NOTICE = "remotes.down";
 
@@ -61,6 +64,13 @@ export function killOrphanTunnel(pid: number, localPort: number, log: (line: str
   const ps = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)]);
   if (ps.exitCode !== 0 || !ps.stdout.toString().includes(`-L 127.0.0.1:${localPort}:`)) return;
   try { process.kill(pid, "SIGTERM"); log(`remote tunnel: killed orphaned ssh ${pid} on port ${localPort}`); } catch (err) { log(`remote tunnel: could not kill orphaned ssh ${pid}: ${(err as Error).message}`); }
+}
+
+/** A latency change shown to the owner: at least LATENCY_PUSH_MS and LATENCY_PUSH_RATIO of the shown value. */
+export function latencyMoved(shown: number | null, fresh: number): boolean {
+  if (shown === null) return true;
+  const delta = Math.abs(fresh - shown);
+  return delta >= LATENCY_PUSH_MS && delta >= shown * LATENCY_PUSH_RATIO;
 }
 
 /** Why the tunnel ssh ended, in the owner's words; auth failures retry on the fixed AUTH_RETRY_MS. */
@@ -138,13 +148,14 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
       if (++e.misses >= 2) return fail(e, gen, `dashboard on ${e.alias} is not answering: ${r.error}`);
     } else {
       e.misses = 0;
-      if (e.state !== "connected") {
+      const arrived = e.state !== "connected";
+      if (arrived) {
         clearTimers(e);
         Object.assign(e, { state: "connected", reason: null, nextRetryAt: null, outageSince: null, connectedAt: now() });
         updateNotice();
       }
-      e.latencyMs = r.latencyMs;
-      changed();
+      // A steady tunnel re-probes every 30 s: only a real latency move is worth a push.
+      if (arrived || latencyMoved(e.latencyMs, r.latencyMs)) { e.latencyMs = r.latencyMs; changed(); }
     }
     clearTimers(e); // connected: the only pending timer is the re-probe this replaces
     schedule(e, gen, REPROBE_MS);

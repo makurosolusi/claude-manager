@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { hostname } from "node:os";
-import { hostCall, hostStream, HostDownError } from "../host/host.client.ts";
+import { hostStream } from "../host/host.client.ts";
 import { addRemote, canBind, setTunnel, type CanBind, type RemoteRow } from "../nodes/remotes.service.ts";
 import { assertNodeName } from "../nodes/nodes.ssh.ts";
 import type { NodesCtx } from "../nodes/nodes.service.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
-import { nodesApiDeps, refuseNodes } from "./nodes.api.ts";
+import { kick, nodesApiDeps, refuseNodes } from "./nodes.api.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 
 // /api/remotes: the dashboard side of `claude-manager remotes`: add a remote, turn its tunnel on or off, and a push stream of tunnel states.
@@ -34,17 +34,6 @@ const isWrite = (method: string, path: string): boolean => {
 const localOnly = () => Response.json({ error: "Manage remotes on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
 const obj = (b: unknown): Record<string, unknown> => (b !== null && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 const view = (r: RemoteRow | null) => (r ? { name: r.name, localPort: r.localPort, remotePort: r.remotePort, tunnelOn: r.tunnelOn } : null);
-
-/** Tells the host to rescan the tunnels now; false when the host is not running (the tunnels start with it). */
-async function kick(): Promise<boolean> {
-  try {
-    await hostCall({ verb: "remotes.kick", args: {} });
-    return true;
-  } catch (err) {
-    if (err instanceof HostDownError) return false;
-    throw new Error(`remotes.kick failed: ${(err as Error).message}`, { cause: err });
-  }
-}
 
 /** Pushes `{type:"remotes",remotes,hostRunning}` lines: the host's states at once and on change; a stopped host is one line with hostRunning false, then the end. */
 function events(): Response {

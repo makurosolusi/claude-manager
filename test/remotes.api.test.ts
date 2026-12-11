@@ -90,6 +90,20 @@ describe("POST /api/remotes/:name/tunnel", () => {
   });
 });
 
+describe("DELETE /api/nodes/:name", () => {
+  test("removes the node with its tunnel and kicks a running host; a stopped host is fine", async () => {
+    startHost();
+    await call(req("POST", "/api/remotes", { name: "noc", alias: "noc-1" }));
+    kicks = 0;
+    expect((await call(req("DELETE", "/api/nodes/noc"))).body).toMatchObject({ removed: "noc" });
+    expect(tunnels()).toEqual([]);
+    expect(kicks).toBe(1);
+    hostStop?.(); hostStop = null;
+    seedNode("n2");
+    expect((await call(req("DELETE", "/api/nodes/n2"))).status).toBe(200);
+  });
+});
+
 describe("who may write", () => {
   test("an agent caller is refused: 403, no ssh, no row change, no kick", async () => {
     startHost();

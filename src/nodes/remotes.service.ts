@@ -15,16 +15,23 @@ export interface RemoteRow { name: string; alias: string; localPort: number; rem
 /** Whether a laptop port can be bound on 127.0.0.1 now; tests replace it. */
 export type CanBind = (port: number) => boolean;
 
-/** True when nothing listens on 127.0.0.1:port (bind, then release at once). Any bind error counts as taken. */
-export const canBind: CanBind = (port) => {
+/** Binds 127.0.0.1:port and releases it at once; throws the bind error. */
+export type Listen = (port: number) => void;
+const bunListen: Listen = (port) => Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }).stop(true);
+/** Bind errors that mean "this port is taken for us" (in use, or not ours to bind). */
+const TAKEN_CODES = new Set(["EADDRINUSE", "EACCES"]);
+
+/** True when 127.0.0.1:port can be bound now. In use or forbidden = false; any other error (no local binding at all) throws. */
+export function canBind(port: number, listen: Listen = bunListen): boolean {
   try {
-    Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }).stop(true);
+    listen(port);
     return true;
-  } catch {
-    // EADDRINUSE, EACCES and the like: whatever stops this bind would stop ssh's too, so the port is not usable.
-    return false;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code && TAKEN_CODES.has(code)) return false;
+    throw new CliError(`cannot test laptop port ${port} for a tunnel (${code ?? "no code"}: ${(err as Error).message}); is binding local ports allowed here?`, 1, "server");
   }
-};
+}
 
 /** Every tunnel with its node's alias, by name. */
 export function remoteRows(db: Database): RemoteRow[] {
@@ -42,7 +49,7 @@ export function setRemotePid(db: Database, name: string, pid: number | null): vo
 }
 
 /** The first laptop port in the tunnel range that no remote holds and that can be bound now; `skip` = ports lost to a race. */
-export function pickPort(db: Database, bindable: CanBind = canBind, skip: ReadonlySet<number> = new Set()): number {
+export function pickPort(db: Database, bindable: CanBind = (p) => canBind(p), skip: ReadonlySet<number> = new Set()): number {
   const held = new Set(db.query<{ localPort: number }, []>("SELECT localPort FROM remotes").all().map((r) => r.localPort));
   for (let p = REMOTE_PORT_FIRST; p < REMOTE_PORT_FIRST + REMOTE_PORT_COUNT; p++) {
     if (!held.has(p) && !skip.has(p) && bindable(p)) return p;
@@ -51,7 +58,7 @@ export function pickPort(db: Database, bindable: CanBind = canBind, skip: Readon
 }
 
 /** Stores a tunnel for `node` on a fresh laptop port; another process taking the same port first (UNIQUE) moves on to the next one. */
-export function insertRemote(db: Database, node: string, remotePort: number, now: number, bindable: CanBind = canBind): number {
+export function insertRemote(db: Database, node: string, remotePort: number, now: number, bindable: CanBind = (p) => canBind(p)): number {
   const lost = new Set<number>();
   for (;;) {
     const port = pickPort(db, bindable, lost);

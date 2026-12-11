@@ -49,6 +49,14 @@ describe("ports", () => {
     }
   });
 
+  test("canBind: in use or forbidden is false; any other bind error throws with the port and code", () => {
+    const fail = (code: string) => () => { throw Object.assign(new Error("Failed to listen at 127.0.0.1"), { code }); };
+    expect(canBind(5900, fail("EADDRINUSE"))).toBe(false);
+    expect(canBind(5900, fail("EACCES"))).toBe(false);
+    expect(() => canBind(5900, fail("EPERM"))).toThrow(/cannot test laptop port 5900 for a tunnel \(EPERM/);
+    expect(canBind(5900, () => {})).toBe(true);
+  });
+
   test("a port taken by another process between pick and insert (UNIQUE) moves on to the next", () => {
     node("a"); node("rival");
     let raced = false;
