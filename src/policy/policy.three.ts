@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import nodePath, { isAbsolute, join, relative, resolve } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { isSecretPath } from "./policy.eval.paths.ts";
-import { baseName, type Call } from "./policy.shell.ts";
+import { baseName, shellCalls, type Call } from "./policy.shell.ts";
 import { readsVault } from "./policy.vault.ts";
 
 // What a call does that the owner may want to hear about: push/release, recursive folder delete, reading or writing a
@@ -177,27 +177,33 @@ const bindsCli = ({ argv }: Call): boolean =>
 
 /** `managers approve|deny` and its twin `app change managers.approve|deny`: a manager's answer to its worker's prompt. */
 const ANSWER_OPS = ["managers.approve", "managers.deny"];
-/** Package runners that start a program by name: `npx x`, `bun x x`, `pnpm dlx|exec x`, `npm exec x`, `yarn dlx x`. */
-const RUNNERS: Record<string, readonly string[]> = { npx: [], bunx: [], pnpx: [], bun: ["x"], pnpm: ["dlx", "exec"], npm: ["exec"], yarn: ["dlx"] };
-/** The call a runner starts (`bun x claude-manager@latest managers approve` → `claude-manager managers approve`), else the argv itself. */
-function unwrapRunner(argv: string[]): string[] {
-  const subs = RUNNERS[baseName(argv[0] ?? "")];
-  if (!subs || (subs.length && !subs.includes(argv[1] ?? ""))) return argv;
-  const rest = argv.slice(subs.length ? 2 : 1).filter((w, i, all) => !(w.startsWith("-") && all.slice(0, i).every((p) => p.startsWith("-"))));
-  return rest.length ? [rest[0]!.replace(/@[^/]*$/, ""), ...rest.slice(1)] : argv;
+/** Package managers that start a program by name (`npx x`, `bun x x`, `bun x`, `pnpm dlx|exec x`, `npm exec x`, `yarn dlx|exec x`). */
+const RUNNERS = new Set(["npx", "bunx", "pnpx", "bun", "pnpm", "npm", "yarn"]);
+/** `managers approve|deny` (or `app change managers.approve|deny`) as the CLI's own arguments, else false. */
+function answersCli(argv: string[]): boolean {
+  const words = cliWords(argv);
+  return !!words && ((words[0] === "managers" && ["approve", "deny"].includes(words[1] ?? "")) || (words[0] === "app" && words[1] === "change" && ANSWER_OPS.includes(words[2] ?? "")));
 }
 /**
  * A call a worker must not make: it would answer a permission prompt as its manager, who shares its env. The CLI call itself,
- * also started through a runner (npx, bunx, bun x, pnpm dlx|exec, npm exec, yarn dlx), and the host's socket; with protection
+ * also started through a package manager (npx, bunx, bun, pnpm, npm, yarn, with any options and `-c`/`--call` strings), and the host's socket; with protection
  * off also a call that binds the CLI to a name (with protection on that call already asks). Checked for subagents only.
  * Best-effort, not a sandbox: a script file, a program that builds the CLI's name or the socket path at run time, and unreadable
  * code are not seen (protection asks about those). The host's own checks (owner, manager, worker origin) still hold.
  */
 export function answersApproval(call: Call, guard = true): boolean {
   if (!guard && bindsCli(call)) return true;
-  const argv = unwrapRunner(call.argv);
-  const words = cliWords(argv);
-  if (words) return (words[0] === "managers" && ["approve", "deny"].includes(words[1] ?? "")) || (words[0] === "app" && words[1] === "change" && ANSWER_OPS.includes(words[2] ?? ""));
+  const { argv } = call;
+  if (answersCli(argv)) return true;
+  // `shellCalls` drops some launchers (npx, bunx) from `argv`, so the runner is looked for in the raw words. Option words and
+  // their values are skipped by trying every later position, not by knowing each runner's flags; a word with spaces
+  // (`npx -c "claude-manager managers approve x"`) is read as a command line of its own.
+  const at = call.raw.findIndex((w) => RUNNERS.has(baseName(w)));
+  const tail = at < 0 ? [] : call.raw.slice(at + 1);
+  for (let i = 0; i < tail.length; i++) {
+    if (answersCli(tail.slice(i))) return true;
+    if (/\s/.test(tail[i]!) && shellCalls(tail[i]!).some((c) => answersApproval(c, guard))) return true;
+  }
   const name = baseName(argv[0] ?? "");
   return !(READERS.has(name) || name === "sed") && argv.slice(1).some((w) => SOCKET_RE.test(w));
 }

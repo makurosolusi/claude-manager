@@ -46,6 +46,20 @@ describe("the hook: only the main thread answers", () => {
     expect(bash("bun x prettier --write src", WORKER).rule).not.toBe("worker:answer-approval");
   });
 
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`runner option and value forms are denied for a subagent with protection ${protect}`, () => {
+      const ans = "claude-manager managers approve x --reason y";
+      for (const command of [`pnpm --silent dlx ${ans}`, `pnpm -C . dlx ${ans}`, `npm --prefix . exec ${ans}`, `npm exec -p claude-manager -- ${ans}`,
+        `npx -c "${ans}"`, `npx --call '${ans}'`, `npm exec -c "${ans}"`, `pnpm dlx -c "${ans}"`, `pnpm dlx --call "${ans}"`, `bunx -p claude-manager ${ans}`,
+        `npx --package claude-manager ${ans}`, `bun ${ans}`, `yarn exec ${ans}`, `pnpm ${ans}`, `yarn dlx -p claude-manager ${ans}`, `npx -y -p claude-manager@latest ${ans.replace("approve", "deny")}`,
+        `npx -c "claude-manager app change managers.deny --id x --reason y"`]) {
+        expect([command, hook({ tool_name: "Bash", tool_input: { command }, ...WORKER }, snapshotFor(protect)).rule]).toEqual([command, "worker:answer-approval"]);
+      }
+      expect(bash("npx -c 'echo hi'", WORKER).rule).not.toBe("worker:answer-approval");
+      expect(bash("pnpm --silent install", WORKER).rule).not.toBe("worker:answer-approval");
+    });
+  }
+
   test("a CLI bound to a variable or alias is denied for a subagent when protection is off (with it on, it already asks)", () => {
     const command = "$c='claude-manager'; & $c managers approve x --reason y";
     expect(hook({ tool_name: "PowerShell", tool_input: { command }, ...WORKER }, snapshotFor("off")).rule).toBe("worker:answer-approval");
