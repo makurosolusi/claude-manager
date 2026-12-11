@@ -3,7 +3,8 @@ import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../config/config.store.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { countPending, enqueue, fail, openOutbox, pending, remove } from "./feedback.db.ts";
-import { feedbackUrl } from "./feedback.config.ts";
+import { assertTestSafeUrl, feedbackUrl } from "./feedback.config.ts";
+import { knownProjectNames } from "./feedback.projects.ts";
 import { fingerprint, redactFeedback } from "./feedback.redact.ts";
 import { DEVICE_TOKEN_NAME, FEEDBACK_KINDS, SEND_TIMEOUT_MS, TOKEN_HINT, type FeedbackKind } from "./feedback.types.ts";
 import { readableVaultValues, readVaultValue } from "./feedback.vault.ts";
@@ -15,12 +16,13 @@ const PERMANENT = new Set([400, 413, 422]);
 export interface FlushResult { sent: number; dropped: number; pending: number; noToken: boolean }
 
 /** POSTs one item. Resolves to "ok", "drop" (the server refused it for good) or an error text (keep it). */
-async function post(url: string, token: string, it: { kind: string; title: string; body: string; fingerprint: string }): Promise<"ok" | "drop" | string> {
+async function post(url: string, token: string, it: { id: string; kind: string; title: string; body: string; fingerprint: string }): Promise<"ok" | "drop" | string> {
   try {
+    assertTestSafeUrl(url);
     const res = await fetch(`${url}/v1/feedback`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ ...it, cmVersion: pkg.version, os: `${process.platform}-${process.arch}` }),
+      body: JSON.stringify({ clientId: it.id, kind: it.kind, title: it.title, body: it.body, fingerprint: it.fingerprint, cmVersion: pkg.version, os: `${process.platform}-${process.arch}` }),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     if (res.ok) return "ok";
@@ -63,7 +65,7 @@ export async function sendFeedback(input: SendInput): Promise<SendResult> {
   if (!(FEEDBACK_KINDS as readonly string[]).includes(input.kind)) throw new CliError(`unknown feedback kind "${String(input.kind).slice(0, 40)}"; expected one of ${FEEDBACK_KINDS.join(", ")}`);
   const kind = input.kind as FeedbackKind;
   const secrets = await readableVaultValues();
-  const clean = redactFeedback(input.title ?? "", input.body ?? "", { secrets, project: projectRootOf(input.project ?? process.cwd()) });
+  const clean = redactFeedback(input.title ?? "", input.body ?? "", { secrets, project: projectRootOf(input.project ?? process.cwd()), names: knownProjectNames() });
   if (!clean.title) throw new CliError("feedback title is required");
   const db = openOutbox();
   try {

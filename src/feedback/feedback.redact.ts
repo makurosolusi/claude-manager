@@ -10,6 +10,8 @@ export interface RedactCtx {
   secrets?: string[];
   /** The caller's project root; its folder name and the user's home name become `<project>`. */
   project?: string;
+  /** Folder names of every other project claude-manager knows. */
+  names?: string[];
   /** The home directory; defaults to the process one. */
   home?: string;
 }
@@ -27,7 +29,7 @@ export function redact(text: string, ctx: RedactCtx = {}): string {
   let out = text;
   for (const s of ctx.secrets ?? []) if (s.length >= MIN_SECRET) out = out.split(s).join("***");
   out = out.replace(PATH, "<path>");
-  const names = [ctx.project ? basename(ctx.project) : "", basename(ctx.home ?? homedir())]
+  const names = [ctx.project ? basename(ctx.project) : "", basename(ctx.home ?? homedir()), ...(ctx.names ?? [])]
     .filter((n) => n.length >= MIN_NAME && !KEEP.has(n.toLowerCase()));
   for (const n of new Set(names)) out = out.replace(new RegExp(`(?<![\\w-])${escape(n)}(?![\\w-])`, "gi"), "<project>");
   return maskText(out, { prose: true }).text;

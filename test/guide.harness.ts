@@ -58,8 +58,9 @@ function seed(): string {
   mkdirSync(join(home, ".claude"), { recursive: true });
   mkdirSync(join(app, "host"), { recursive: true });
   const policy = { enabled: true, scope: "user", overrides: {}, delegation: { caps: CAPABILITIES, maxTtlMin: 720 }, protect: "manager" };
+  // feedbackUrl is a dead loopback address: an example such as `feedback --kind bug ...` can never reach the real server.
   writeFileSync(join(app, "config.json"), JSON.stringify({ tiers: DEFAULT_TIER_MODELS, policy, disabledRoles: ["writer"],
-    customRoles: {} }));
+    customRoles: {}, feedbackUrl: "http://127.0.0.1:9" }));
   writeFileSync(join(home, "work", "prompt.md"), "Do the work.");
   Object.assign(process.env, {
     HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CLAUDE_MANAGER_HOME: app, CLAUDE_MANAGER_INSTALL_DIR: join(home, "bin"),

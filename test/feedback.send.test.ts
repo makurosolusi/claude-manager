@@ -1,3 +1,8 @@
+import { Database } from "bun:sqlite";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { appDir, dbPath } from "../src/app.paths.ts";
+import { hostDir, hostStatePath } from "../src/host/host.paths.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { openOutbox } from "../src/feedback/feedback.db.ts";
 import { feedbackTick } from "../src/feedback/feedback.host.ts";
@@ -96,4 +101,50 @@ test("the feedback_send MCP tool queues and reports; a bad kind is a tool error"
   expect(ok.isError).not.toBe(true);
   expect(ok.content[0]!.text).toContain("waiting to be sent");
   expect(queued()[0]!.body).toBe("in <path>");
+});
+
+test("under test a non-loopback server is refused before any request, even with a device token", async () => {
+  env({ "cm-feedback-token": DEVICE });
+  writeFileSync(join(appDir(), "config.json"), JSON.stringify({ feedbackUrl: "https://cm-feedback.malikkurosaki.com" }));
+  const real = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; return new Response("{}"); }) as unknown as typeof fetch;
+  try {
+    expect(await sendFeedback({ kind: "bug", title: "never leaves" })).toMatchObject({ sent: 0, pending: 1 });
+    expect(calls).toBe(0);
+    expect(queued()[0]!.attempts).toBe(1);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("the guide harness seeds a dead loopback feedbackUrl, so no example can reach the real server", async () => {
+  const text = await Bun.file(join(import.meta.dir, "guide.harness.ts")).text();
+  expect(text).toContain('feedbackUrl: "http://127.0.0.1:9"');
+  expect(text).not.toContain("malikkurosaki");
+});
+
+test("each item carries a stable clientId, the same on every retry", async () => {
+  env({ "cm-feedback-token": DEVICE });
+  fake.status = 503;
+  await sendFeedback({ kind: "bug", title: "twice" });
+  await flush(openOutbox(), { force: true });
+  fake.status = 200;
+  await flush(openOutbox(), { force: true });
+  const ids = fake.posts.map((p) => p.body.clientId);
+  expect(ids).toHaveLength(3);
+  expect(new Set(ids).size).toBe(1);
+  expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test("names of known projects (host managers, recorded sessions) are masked as whole words", async () => {
+  env({});
+  mkdirSync(hostDir(), { recursive: true });
+  writeFileSync(hostStatePath(), JSON.stringify({ version: 1, managers: [{ cwd: "/w/Zebra-Shop" }], pins: {} }));
+  const db = new Database(dbPath(), { create: true });
+  db.run("CREATE TABLE sessions (id TEXT PRIMARY KEY, project_cwd TEXT)");
+  db.run("INSERT INTO sessions VALUES ('s1', '/w/orchid')");
+  db.close();
+  await sendFeedback({ kind: "bug", title: "zebra-shop build fails", body: "Orchid and orchids differ; orchid-x too" });
+  expect(queued()[0]).toMatchObject({ title: "<project> build fails", body: "<project> and orchids differ; orchid-x too" });
 });
