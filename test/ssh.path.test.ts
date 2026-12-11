@@ -29,13 +29,13 @@ unix.test("zsh: adds the block once to a new ~/.zshenv, and the clean-env shell 
   expect(sshFindsCli("zsh")).toBe("found");
 });
 
-unix.test("bash: the block goes above an early-return guard and an ssh-like bash finds the command", () => {
+unix.test("bash on Linux: the block goes above an early-return guard (and an ssh-like bash finds the command off macOS)", () => {
   stand();
   const guard = '[ -z "$PS1" ] && return\nalias ll="ls -l"';
   writeFileSync(bashrc(), guard); // no trailing newline on purpose
-  expect(addSshPath(dir(), { shell: "/bin/bash" })).toContain(bashrc());
+  expect(addSshPath(dir(), { shell: "/bin/bash", platform: "linux" })).toContain(bashrc());
   expect(readFileSync(bashrc(), "utf8").startsWith(SSH_BLOCK_START)).toBe(true);
-  expect(sshFindsCli("bash")).toBe("found");
+  if (process.platform !== "darwin") expect(sshFindsCli("bash")).toBe("found");
   expect(removeSshPath()).toEqual([`Removed the claude-manager PATH block from ${bashrc()}`]);
   expect(readFileSync(bashrc(), "utf8")).toBe(guard); // byte-identical
 });
@@ -87,4 +87,18 @@ unix.test("an unwritable dotfile is a warning, never a throw (install and uninst
   const add = addSshPath(dir(), { shell: "zsh" });
   expect(add).toStartWith(`Warning: could not edit ${zshenv()}`);
   expect(removeSshPath()[0]).toStartWith(`Warning: could not edit ${zshenv()}`);
+});
+
+unix.test("macOS with a bash login shell: the block goes to ~/.zshenv, never ~/.bashrc", () => {
+  expect(addSshPath(dir(), { shell: "/bin/bash", platform: "darwin" })).toContain(zshenv());
+  expect(existsSync(bashrc())).toBe(false);
+});
+
+unix.test("doctor on macOS bash: always a warn naming chsh, never a false ok, even with the command findable", () => {
+  stand();
+  addSshPath(dir(), { shell: "zsh" });
+  const [c] = sshPathCheck(true, "/bin/bash", "darwin");
+  expect(c?.ok).toBe("warn");
+  expect(c?.label).toContain("chsh -s /bin/zsh");
+  if (process.platform === "darwin") expect(sshFindsCli("bash")).toBe("failed"); // the probe no longer claims bash sources ~/.bashrc
 });
