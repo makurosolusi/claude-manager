@@ -33,7 +33,7 @@ describe("socket shell frames", () => {
     s.shSubscribe("b");
     expect(s.shSend({ type: "shresize", id: "a", cols: 90, rows: 20 })).toBe(true);
     s.fsSubscribe("root1");
-    s.fsSubscribe("root1");
+    s.fsSubscribe("root1"); // a second view of the same root: counted, not sent again
     s.shUnsubscribe("b");
     expect(last().sent.slice(1)).toEqual([{ type: "shsub", id: "a" }, { type: "shsub", id: "b" }, { type: "shresize", id: "a", cols: 90, rows: 20 }, { type: "fsub", root: "root1" }, { type: "shunsub", id: "b" }]);
 
@@ -44,11 +44,13 @@ describe("socket shell frames", () => {
     await flush();
     last().onopen?.({});
     last().recv({ type: "ready" });
-    expect(last().sent.slice(1)).toEqual([{ type: "shsub", id: "a" }, { type: "shresize", id: "a", cols: 90, rows: 20 }, { type: "fsub", root: "root1" }]);
+    expect(last().sent.slice(1)).toEqual([{ type: "fsub", root: "root1" }, { type: "shsub", id: "a" }, { type: "shresize", id: "a", cols: 90, rows: 20 }]); // fsub first
 
     s.shSubscribe("a", true); // a fresh view asks for a new snapshot
     s.fsUnsubscribe("root1");
-    expect(last().sent.slice(-2)).toEqual([{ type: "shsub", id: "a" }, { type: "funsub", root: "root1" }]);
+    expect(last().sent.at(-1)).toEqual({ type: "shsub", id: "a" }); // one view still wants the root
+    s.fsUnsubscribe("root1");
+    expect(last().sent.at(-1)).toEqual({ type: "funsub", root: "root1" });
     s.close();
   });
 });

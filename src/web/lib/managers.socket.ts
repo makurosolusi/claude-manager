@@ -58,8 +58,8 @@ export class ManagersSocket {
   private readonly terms = new Map<string, { cols: number; rows: number }>();
   /** Watched shells and the size each was last resized to (null: never). */
   private readonly shells = new Map<string, { cols: number; rows: number } | null>();
-  /** Project roots whose file events are wanted. */
-  private readonly roots = new Set<string>();
+  /** Project roots whose file events are wanted, with how many views want each (the shell tab and the editor share one). */
+  private readonly roots = new Map<string, number>();
   private readonly listeners = new Map<string, Set<Listener>>();
   private readonly o: Required<SocketOptions>;
 
@@ -126,13 +126,19 @@ export class ManagersSocket {
     return this.sendFrame(frame);
   }
 
-  /** Wants `fs` events for a project root; sent again after every reconnect. */
+  /** Wants `fs` events for a project root (counted: each call needs its own `fsUnsubscribe`); sent again after every reconnect. */
   fsSubscribe(root: string): void {
-    if (!this.roots.has(root)) { this.roots.add(root); this.sendFrame({ type: "fsub", root }); }
+    const n = this.roots.get(root) ?? 0;
+    this.roots.set(root, n + 1);
+    if (n === 0) this.sendFrame({ type: "fsub", root });
   }
 
   fsUnsubscribe(root: string): void {
-    if (this.roots.delete(root)) this.sendFrame({ type: "funsub", root });
+    const n = this.roots.get(root);
+    if (!n) return;
+    if (n > 1) return void this.roots.set(root, n - 1);
+    this.roots.delete(root);
+    this.sendFrame({ type: "funsub", root });
   }
 
   /** Stops for good: no reconnect. */
@@ -184,11 +190,12 @@ export class ManagersSocket {
       this.tokenRetried = false;
       for (const id of this.ids) this.sendFrame({ type: "sub", id });
       for (const [id, size] of this.terms) this.sendFrame({ type: "tsub", id, ...size });
+      // fsub first: the host refuses a shell of a project this socket does not watch.
+      for (const root of this.roots.keys()) this.sendFrame({ type: "fsub", root });
       for (const [id, size] of this.shells) {
         this.sendFrame({ type: "shsub", id });
         if (size) this.sendFrame({ type: "shresize", id, ...size });
       }
-      for (const root of this.roots) this.sendFrame({ type: "fsub", root });
       this.emit("connection", { up: true });
     }
     if (frame.type === "revoked") this.revokedSeen = true; // the 4403 close that follows must not emit it again

@@ -70,6 +70,7 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
 
   useEffect(() => {
     if (!enabled) return;
+    socket.fsSubscribe(root); // the host refuses `shsub` for a project this socket does not watch; the effect below runs after this one
     void reload();
     const offs = [
       socket.on("sh.data", (f: { id: string }) => dispatch({ type: "data", id: f.id })),
@@ -78,7 +79,7 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
       socket.on("sh.list", (f: { root: string; items: ShellInfo[] }) => f.root === root && dispatch({ type: "list", items: f.items })),
       socket.on("connection", (f: { up: boolean }) => f.up && void reload()),
     ];
-    return () => offs.forEach((off) => off());
+    return () => { offs.forEach((off) => off()); socket.fsUnsubscribe(root); };
   }, [socket, root, enabled, reload]);
 
   // Every listed shell is watched, so a hidden tab still shows output and exit markers.

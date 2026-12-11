@@ -75,11 +75,11 @@ export const ENTRIES: readonly SettingEntry[] = [
   { id: "markets", section: "market", label: "Markets", help: "Trusted markets and the key pinned for each.", keywords: ["agents", "signature", "key"], store: "markets", scope: "machine", gate: "write" },
 
   { id: "devices", section: "access", label: "Paired devices", help: "Phones and computers that may use this dashboard.", keywords: ["phone", "pair", "revoke"], store: "devices", scope: "machine", gate: "write" },
-  cfg("access", "dashboardHost", "Dashboard address", "Address the dashboard binds; 0.0.0.0 reaches every interface and phones must pair.", ["host", "bind", "network"]),
+  cfg("access", "dashboardHost", "Dashboard address", `Address the dashboard binds; 0.0.0.0 reaches every interface${PHONE_UI_ENABLED ? " and phones must pair" : ""}.`, ["host", "bind", "network"]),
   cfg("access", "dashboardPort", "Dashboard port", "Port of the dashboard.", ["port"]),
   cfg("access", "allowedHosts", "Allowed host names", "Extra Host names the dashboard answers to, such as a proxy's name.", ["proxy", "host"]),
   cfg("access", "allowedOrigins", "Allowed origins", "Extra origins that may write.", ["cors", "origin"]),
-  cfg("access", "terminalInput", "Terminal input", "Who may type into a terminal manager: this computer only, or paired devices too.", ["terminal", "typing"]),
+  cfg("access", "terminalInput", "Terminal input", PHONE_UI_ENABLED ? "Who may type into a terminal manager: this computer only, or paired devices too." : "Who may type into a terminal manager: this computer only, or other devices too.", ["terminal", "typing"]),
 
   { id: "service", section: "service", label: "Background service", help: "Start claude-manager at login and keep it running.", keywords: ["launchd", "login", "restart", "daemon"], store: "service", scope: "machine", gate: "write" },
 ];
