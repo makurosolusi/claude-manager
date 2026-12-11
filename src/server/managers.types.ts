@@ -1,6 +1,8 @@
 import type { Warning } from "../host/health.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
 import type { OutsideSession } from "../managers/outside.sessions.ts";
+import type { ShellInfo } from "./workspace.shells.ts";
+import type { ShellHint } from "./workspace.shells.hints.ts";
 
 // REST and WebSocket contract of /api/managers* and /api/approvals* (PLAN/10 §12).
 
@@ -74,11 +76,20 @@ export type ClientFrame =
   /** Keyboard bytes, base64. tin/tresize/tkey need input rights (loopback, or `terminalInput: "paired"`) and a writable dashboard. */
   | { type: "tin"; id: string; data: string }
   | { type: "tresize"; id: string; cols: number; rows: number }
-  | { type: "tkey"; id: string; take: boolean };
+  | { type: "tkey"; id: string; take: boolean }
+  /** Workspace web shells (phase 4): `shin` is base64 ≤64 KiB, `shresize` is last writer wins; `fsub` is a project id from /api/workspace/roots. */
+  | { type: "shsub" | "shunsub"; id: string }
+  | { type: "shin"; id: string; data: string }
+  | { type: "shresize"; id: string; cols: number; rows: number }
+  | { type: "fsub" | "funsub"; root: string };
 
 /** The terminal client frame types. */
 export const TERM_FRAMES = ["tsub", "tunsub", "tin", "tresize", "tkey"] as const;
 export type TermFrame = Extract<ClientFrame, { type: (typeof TERM_FRAMES)[number] }>;
+
+/** The shell and file-watch client frame types. */
+export const SHELL_FRAMES = ["shsub", "shunsub", "shin", "shresize", "fsub", "funsub"] as const;
+export type ShellFrame = Extract<ClientFrame, { type: (typeof SHELL_FRAMES)[number] }>;
 
 /** Server → client frames: every HostEvent as is, plus these. */
 export type ServerFrame =
@@ -90,7 +101,16 @@ export type ServerFrame =
   | { type: "revoked" }
   | { type: "error"; managerId?: string; status?: number; error: string }
   /** A refused terminal action (`id` = the manager): 400 bad frame, 403 no input rights, else the host's status (503 host down). */
-  | { type: "terror"; id: string; error: string; status: number };
+  | { type: "terror"; id: string; error: string; status: number }
+  | { type: "sh.snapshot"; id: string; data: string; cols: number; rows: number }
+  | { type: "sh.data"; id: string; data: string }
+  | { type: "sh.exit"; id: string; code: number | null; signal: string | null }
+  | { type: "sh.hint"; id: string; hint: ShellHint }
+  | { type: "sh.list"; root: string; items: ShellInfo[] }
+  /** A refused shell or watch action (`id` = the shell id, or the root for fsub): 400 bad frame, 403 no rights, 404 unknown. */
+  | { type: "sherror"; id: string; error: string; status: number }
+  /** Paths (relative, ≤200) that changed under the subscribed root; `overflow` when there were more. */
+  | { type: "fs"; root: string; paths: string[]; overflow?: true };
 
 /** WebSocket close codes (§12). */
 export const WS_CLOSE = { badHello: 4401, revoked: 4403, tooSlow: 4408 } as const;

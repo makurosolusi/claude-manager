@@ -32,14 +32,19 @@ function roots(db: Database): Response {
   return Response.json({ roots: knownProjects(db).map(({ cwd, name, path_display, manager }) => ({ id: cwd, name, path_display, manager, openedAt: opened.get(pathOfId(cwd)) })) });
 }
 
-/** `?root=<project id>` to the real folder; the id must be one of the known projects. */
-export function rootParam(db: Database, url: URL): string {
-  const id = url.searchParams.get("root");
-  if (!id) throw new CliError("root: expected a project id from GET /api/workspace/roots");
+/** A project id (as /api/claude/projects shows it) to the real folder; the id must be one of the known projects. */
+export function rootById(db: Database, id: string): string {
   const known = knownProjects(db);
   const hit = known.find((p) => p.cwd === id);
   if (!hit) throw new CliError("root: not a known project folder", 1, "not_found");
   return resolveRoot(pathOfId(hit.cwd), known.map((p) => pathOfId(p.cwd)));
+}
+
+/** `?root=<project id>` to the real folder. */
+export function rootParam(db: Database, url: URL): string {
+  const id = url.searchParams.get("root");
+  if (!id) throw new CliError("root: expected a project id from GET /api/workspace/roots");
+  return rootById(db, id);
 }
 
 /** One past chat of the project: the id to resume, a title and when it last moved. */

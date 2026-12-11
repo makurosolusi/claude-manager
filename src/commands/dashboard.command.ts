@@ -15,6 +15,8 @@ import { cancelLogin } from "../claude/claude.auth.login.ts";
 import { gatedFetch, serveDashboard, startupLines } from "../server/dashboard.serve.ts";
 import { MANAGERS_WS_PATH } from "../server/managers.api.ts";
 import { UNDO_PATH } from "../server/workspace.changes.api.ts";
+import { rootById } from "../server/workspace.api.ts";
+import { stopAll as stopShells } from "../server/workspace.shells.ts";
 import { createManagersHub, type ManagersHub } from "../server/managers.ws.ts";
 import index from "../web/index.html";
 import type { Command } from "./command.types.ts";
@@ -79,10 +81,10 @@ Options:
     const meta = liveMeta(state);
     const readOnly = values["read-only"] ?? false;
     const session = { readOnly, token: readOnly ? null : createSessionToken(), access: allowlists(settings, bind, port) };
-    const hub = createManagersHub(session, port);
 
     if (isSupervised()) rotateServiceLog();
     const db = openDb();
+    const hub = createManagersHub(session, port, { resolveRoot: (id) => rootById(db, id) });
     console.log("Syncing transcripts (the first run can take a minute)…");
     const server = await sync(db)
       .then((r) => {
@@ -110,6 +112,7 @@ Options:
         if (purger) clearInterval(purger);
         unregisterDashboard();
         hub.stop();
+        void stopShells().catch((err: Error) => console.warn(`dashboard: stop web shells: ${err.message}`));
         cancelLogin(); // the detached `claude auth login` child would outlive the dashboard
         server.stop(true);
         db.close();
