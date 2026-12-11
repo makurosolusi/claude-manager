@@ -1,0 +1,148 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CliError } from "../src/cli.error.ts";
+import type { Config } from "../src/config/config.store.ts";
+import { Approvals, type ApprovalKind } from "../src/host/approvals.ts";
+import { managerAnswer, type ManagerAnswerDeps } from "../src/host/approvals.manager.ts";
+import { buildHandlers } from "../src/host/host.dispatch.ts";
+import type { DecisionInput } from "../src/policy/decisions.log.ts";
+import type { PolicySnapshot } from "../src/policy/policy.types.ts";
+
+// The host's side of "a manager answers its own workers' approvals": every refusal, the modes and the decision log.
+
+const NOW = new Date(2026, 11, 11, 23, 0);
+const CWD = realpathSync(mkdtempSync(join(tmpdir(), "mgr-appr-"))); // test-only
+const REASON = "psql read-only check inside /tmp for the brief";
+const snap = (o: { sleep?: boolean; matrix?: PolicySnapshot["matrix"] } = {}): PolicySnapshot => ({
+  version: 3, compiledBy: "test", configSha: "test", protect: "ask", matrix: o.matrix ?? {}, testCommands: [], delegate: { caps: [], maxTtlMin: 0 },
+  ...(o.sleep ? { sleep: { since: NOW.toISOString(), until: new Date(2026, 11, 12, 7).toISOString(), projectDir: CWD, maxContinues: 5 } } : {}),
+});
+
+function setup(on: boolean, o: { sleep?: boolean; matrix?: PolicySnapshot["matrix"]; snapshot?: null } = {}) {
+  const approvals = new Approvals({ timeoutMin: 0, audit: () => null });
+  const logged: DecisionInput[] = [];
+  const deps: ManagerAnswerDeps = {
+    approvals, loadConfig: () => ({ managerApprovals: on } as unknown as Config), loadSnapshot: () => (o.snapshot === null ? null : snap(o)),
+    cwdOf: (id) => (id === "m1" || id === "m2" ? CWD : undefined), now: () => NOW, record: ((d: DecisionInput) => (logged.push(d), d)) as never,
+  };
+  const file = (a: { managerId?: string; agentId?: string | null; kind?: ApprovalKind; tool?: string; input?: Record<string, unknown> } = {}) =>
+    approvals.createApproval({
+      managerId: a.managerId ?? "m1", requestId: "r", tool: a.tool ?? "Bash", input: a.input ?? { command: "psql -c 'select 1' > /tmp/out.txt" }, kind: a.kind ?? "tool",
+      ...(a.agentId === null ? {} : { agentId: a.agentId ?? "worker-1" }),
+    }, NOW);
+  const answer = (id: string, over: Record<string, unknown> = {}) => managerAnswer({ managerId: "m1", approvalId: id, decision: "allow", reason: REASON, ...over }, deps);
+  return { approvals, logged, file, answer, deps };
+}
+const refused = async (p: Promise<unknown>, text: RegExp | string) => {
+  const err = await p.then(() => null, (e: unknown) => e);
+  expect(err).toBeInstanceOf(CliError);
+  expect((err as CliError).message).toMatch(text);
+  return err as CliError;
+};
+
+describe("who may answer", () => {
+  test("the owning manager answers its worker's approval once, as manager:<id>", async () => {
+    const s = setup(true);
+    const a = s.file();
+    const done = await s.answer(a.id);
+    expect([done.status, done.by, done.always]).toEqual(["allowed", "manager:m1", undefined]);
+    await refused(s.answer(a.id), "already answered");
+  });
+
+  test("another manager's session is refused, and the approval stays pending", async () => {
+    const s = setup(true);
+    const a = s.file({ managerId: "m2" });
+    await refused(s.answer(a.id), /another manager's session/);
+    expect(s.approvals.get(a.id)!.status).toBe("pending");
+    await refused(managerAnswer({ managerId: "stranger", approvalId: a.id, decision: "allow", reason: REASON }, s.deps), /not found/);
+  });
+
+  test("the manager's own prompt (no worker agent id) is refused", async () => {
+    const s = setup(true);
+    const a = s.file({ agentId: null });
+    await refused(s.answer(a.id), /your own prompt/);
+    expect(s.approvals.get(a.id)!.status).toBe("pending");
+  });
+
+  test("questions, plans and terminal prompts stay with the owner", async () => {
+    const s = setup(true);
+    for (const kind of ["question", "plan", "terminal"] as const) await refused(s.answer(s.file({ kind, tool: "X" }).id), /for the owner/);
+  });
+
+  test("without a policy snapshot (no hook to tell a worker from the manager) it refuses", async () => {
+    const s = setup(true, { snapshot: null });
+    await refused(s.answer(s.file().id), /No permission policy/);
+  });
+
+  test("the generic approval.answer verb never takes a manager:<id> name", () => {
+    const s = setup(true);
+    const handlers = buildHandlers({ registry: {} as never, approvals: s.approvals } as never);
+    const a = s.file();
+    expect(() => (handlers["approval.answer"] as (args: unknown) => unknown)({ approvalId: a.id, decision: "allow", by: "manager:m1" })).toThrow(/approval.manager only/);
+    expect(s.approvals.get(a.id)!.status).toBe("pending");
+  });
+});
+
+describe("the switch", () => {
+  test("off: refused for allow and deny, nothing logged", async () => {
+    const s = setup(false);
+    const a = s.file();
+    await refused(s.answer(a.id), /managerApprovals is off/);
+    await refused(s.answer(a.id, { decision: "deny" }), /managerApprovals is off/);
+    expect([s.approvals.get(a.id)!.status, s.logged.length]).toEqual(["pending", 0]);
+  });
+});
+
+describe("limits", () => {
+  test("a Block cell can't be approved, in any mode; a deny still goes through", async () => {
+    for (const sleep of [false, true]) {
+      const s = setup(true, { sleep, matrix: { coder: { shell: "deny" } } });
+      const a = s.file();
+      await refused(s.answer(a.id), /protection blocks this/);
+      expect(s.approvals.get(a.id)!.status).toBe("pending");
+      expect((await s.answer(a.id, { decision: "deny" })).status).toBe("denied");
+    }
+  });
+
+  test("the reason is required (10+ characters) and nothing is answered without it", async () => {
+    const s = setup(true);
+    const a = s.file();
+    for (const reason of [undefined, "", "short", "   "]) await refused(s.answer(a.id, { reason }), /reason is required/);
+    expect([s.approvals.get(a.id)!.status, s.logged.length]).toEqual(["pending", 0]);
+  });
+
+  test('"always" is never offered: an answer carries no remembered rule', async () => {
+    const s = setup(true);
+    const a = s.file();
+    const done = await s.answer(a.id, { always: true });
+    expect(done.always).toBeUndefined();
+  });
+
+  test("a deny tells the worker why", async () => {
+    const s = setup(true);
+    const done = await s.answer(s.file().id, { decision: "deny" });
+    expect(done.message).toContain(REASON);
+  });
+});
+
+describe("decision log", () => {
+  test("each answer is logged with manager, worker, tool and command, reason and the manager's own risk", async () => {
+    const s = setup(true);
+    await s.answer(s.file().id, { risk: "low" });
+    await s.answer(s.file({ agentId: "w2", input: { command: "cat /etc/hosts" } }).id, { decision: "deny" });
+    expect(s.logged).toHaveLength(2);
+    expect(s.logged[0]).toMatchObject({ project: CWD, managerId: "m1", worker: "worker-1", decision: "granted", reason: REASON, riskCheck: { risk: "low" } });
+    expect(s.logged[0]!.summary).toContain("Bash: psql");
+    expect(s.logged[1]).toMatchObject({ worker: "w2", decision: "declined", riskCheck: { risk: "medium" } });
+  });
+
+  test("a failing log stops the answer: the approval stays pending", async () => {
+    const s = setup(true);
+    s.deps.record = () => { throw new Error("disk full"); };
+    const a = s.file();
+    await expect(s.answer(a.id)).rejects.toThrow("disk full");
+    expect(s.approvals.get(a.id)!.status).toBe("pending");
+  });
+});

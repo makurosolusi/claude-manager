@@ -19,7 +19,7 @@ test("valid values pass through", () => {
     hostMaxManagers: 8, hostIdleSuspendMin: 5, workspaceIdleStopMin: 3, approvalTimeoutMin: 0, crashMaxResumes: 0, crashWindowMin: 30,
     brainCheckpointMinIntervalMin: 2, brainMirrorToAutoMemory: false, dashboardHost: "0.0.0.0",
     allowedHosts: ["phone.tail:5757"], allowedOrigins: ["https://x.example"], notifyCommand: ["ntfy", "pub"], terminalInput: "paired" as const, autopilot: false,
-    soundConfirm: "system:Glass", soundTurnEnd: "custom:end.mp3", soundAllDone: null, soundVolume: 0.3, ownerLanguage: "id",
+    soundConfirm: "system:Glass", soundTurnEnd: "custom:end.mp3", soundAllDone: null, soundVolume: 0.3, ownerLanguage: "id", managerApprovals: false, managerApprovalGraceMin: 5,
   };
   const { settings, warnings } = run(over);
   expect(settings).toEqual(over);
@@ -95,4 +95,22 @@ test("a config round-trip keeps the managers keys and drops unknown ones", () =>
   expect("bogus" in cfg).toBe(false);
   expect(managersSettings(parseConfig(JSON.stringify(cfg), "config.json")).settings.hostMaxManagers).toBe(2);
   expect("hostMaxManagers" in parseConfig("{}", "config.json")).toBe(false);
+});
+
+test("managerApprovals: on by default, a boolean, else a warning and on", () => {
+  expect(run({}).settings.managerApprovals).toBe(true);
+  expect(run({ managerApprovals: false }).settings.managerApprovals).toBe(false);
+  const r = run({ managerApprovals: "off" });
+  expect(r.settings.managerApprovals).toBe(true);
+  expect(r.warnings[0]).toContain("managerApprovals");
+});
+
+test("managerApprovalGraceMin: 2 by default, a custom 1-10 value passes, out of range is clamped with a warning", () => {
+  expect(run({}).settings.managerApprovalGraceMin).toBe(2);
+  expect(run({ managerApprovalGraceMin: 7 }).settings.managerApprovalGraceMin).toBe(7);
+  for (const v of [0, 11, 1.5, "3"]) {
+    const r = run({ managerApprovalGraceMin: v });
+    expect(r.settings.managerApprovalGraceMin).toBe(v === 0 ? 1 : v === 11 ? 10 : 2);
+    expect(r.warnings[0]).toContain("managerApprovalGraceMin");
+  }
 });

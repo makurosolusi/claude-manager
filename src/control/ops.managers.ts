@@ -41,6 +41,12 @@ export const MANAGER_OPS: readonly Op[] = [
   { id: "managers.dismiss", method: "POST", path: `${M}/host/dismiss`, summary: "Dismiss a host warning", fields: [text("code", { required: true, hint: "code" })] },
   { id: "managers.approvals", method: "GET", path: "/api/approvals", summary: "Approvals waiting for the owner" },
   { id: "managers.approval-history", method: "GET", path: "/api/approvals/history", summary: "Answered approvals" },
+  ...(["approve", "deny"] as const).map((verb): Op => ({
+    id: `managers.${verb}`, method: "POST", path: "/api/approvals/:id/manager",
+    summary: `${verb === "approve" ? "Allow" : "Deny"} one pending approval of your own worker (once; on unless the owner turned managerApprovals off)`,
+    fields: [text("reason", { required: true, hint: "why" }), text("risk", { values: ["low", "medium", "high"] })],
+    body: (v) => ({ ...v, decision: verb === "approve" ? "allow" : "deny" }),
+  })),
   { id: "workers.list", method: "GET", path: `${M}/:id/workers`, summary: "A manager's workers" },
   ...(["stop", "pause", "resume"] as const).map((a): Op => ({
     id: `workers.${a}`, method: "POST", path: `${M}/:id/workers/:task/${a}`, summary: `${a[0]!.toUpperCase()}${a.slice(1)} one worker`,

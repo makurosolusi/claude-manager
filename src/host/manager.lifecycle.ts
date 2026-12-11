@@ -39,6 +39,9 @@ export const workerBusyMaxMs = (s: ManagersSettings) => WORKER_BUSY_IDLE_WINDOWS
  * persistence. `ManagerRegistry` adds the verbs on top; every spawn and stop of one manager runs under its writer lock.
  */
 export abstract class RegistryCore {
+  /** Delivers one app message to a manager (the delivery `managers message` uses). */
+  abstract send(id: string, text: string, uuid: string): Promise<void>;
+
   readonly locks = new WriterLocks();
   /** Status each record had when the previous host run ended (crash recovery reads `working` ones). */
   readonly bootStatus = new Map<string, ManagerStatus>();
@@ -175,7 +178,7 @@ export abstract class RegistryCore {
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
-    child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d }));
+    child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d, notify: (text) => this.send(rec.id, text, crypto.randomUUID()) }));
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
     this.persistNow(rec.id);

@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import nodePath, { isAbsolute, join, relative, resolve } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { isSecretPath } from "./policy.eval.paths.ts";
-import { baseName, type Call } from "./policy.shell.ts";
+import { baseName, shellCalls, type Call } from "./policy.shell.ts";
 import { readsVault } from "./policy.vault.ts";
 
 // What a call does that the owner may want to hear about: push/release, recursive folder delete, reading or writing a
@@ -132,19 +132,24 @@ function callsApi(name: string, argv: string[]): boolean {
 const SOCKET_RE = /host[\\/]host\.sock\b|(?:^|[:=])host\.sock$|claude-manager-[0-9a-f]{12}\b|pipe[\\/]+claude-manager-/i;
 
 /** The CLI's name as a command word: `claude-manager`, its 8.3 name `CLAUDE~1`, or spelled around cmd's `%x%` (which may be empty). */
-const isCliName = (word: string) => /^claude(?:-manager|~\d+)$/.test(baseName(word.replace(/%[^%]*%/g, "")));
+const isCliName = (word: string) => /^claude(?:-manager|~\d+)$/.test(baseName(word.replace(/%[^%]*%/g, "").replace(/@[\w.^~-]+$/, "")) /* `claude-manager@latest` */);
 /** Programs that bind a name, alias, variable or new process to a word; given the CLI's name, the next step is unreadable. */
 const BINDERS = new Set(["set-alias", "sal", "new-alias", "nal", "alias", "set", "setx", "set-variable", "sv", "new-variable", "nv", "start-process", "saps"]);
 /** Programs that move, rename or link a folder: given the state folder or a parent of it, the protection moves away. */
 const MOVERS = new Set(["mv", "move", "move-item", "mi", "ren", "rename", "rename-item", "rni", "mklink", "new-item", "ni", "ln", "junction"]);
 
 /** A `claude-manager` (or `bun src/cli.ts`) call that changes the protection; everything else the CLI does is free. */
-function changesByCli(argv: string[], worker: boolean): boolean {
-  // `bun src/cli.ts`, `bun run dist/cli.js`, `node …/cli.js`, `bun run claude-manager`: the script is the CLI.
+/** The words after the CLI's name (`bun src/cli.ts`, `bun run dist/cli.js`, `node …/cli.js` and `bun run claude-manager` too: the script is the CLI), or null when the call is not the CLI. */
+function cliWords(argv: string[]): string[] | null {
   const runtime = ["bun", "node"].includes(baseName(argv[0] ?? ""));
   const script = runtime ? argv.findIndex((w, i) => i > 0 && (/(?:^|[\\/])cli\.(?:ts|js|mjs)$/i.test(w) || (argv[1] === "run" && i === 2 && isCliName(w)))) : -1;
-  if (script < 0 && !isCliName(argv[0] ?? "")) return false;
-  const [cmd, ...args] = argv.slice(script < 0 ? 1 : script + 1);
+  return script < 0 && !isCliName(argv[0] ?? "") ? null : argv.slice(script < 0 ? 1 : script + 1);
+}
+
+function changesByCli(argv: string[], worker: boolean): boolean {
+  const words = cliWords(argv);
+  if (!words) return false;
+  const [cmd, ...args] = words;
   if (args.some((w) => HELP.includes(w))) return false;
   if (cmd === "protect") return plainArgs(args).length > 0;
   if (cmd === "policy") return !!args[0] && !FREE_POLICY.includes(args[0]);
@@ -166,6 +171,43 @@ function holdsState(word: string, cwd: string | undefined, home = process.env.HO
   return !rel.startsWith("..") && !isAbsolute(rel);
 }
 
+/** `Set-Alias cm claude-manager`, `set x=claude-manager`, `$c='claude-manager'`: the call that follows can't be read. */
+const bindsCli = ({ argv }: Call): boolean =>
+  (BINDERS.has(baseName(argv[0] ?? "")) || /^\$[\w:]+=/.test(argv[0] ?? "")) && argv.some((w) => isCliName(w.replace(/^\$?[\w:]+=/, "")));
+
+/** `managers approve|deny` and its twin `app change managers.approve|deny`: a manager's answer to its worker's prompt. */
+const ANSWER_OPS = ["managers.approve", "managers.deny"];
+/** Package managers that start a program by name (`npx x`, `bun x x`, `bun x`, `pnpm dlx|exec x`, `npm exec x`, `yarn dlx|exec x`). */
+const RUNNERS = new Set(["npx", "bunx", "pnpx", "bun", "pnpm", "npm", "yarn"]);
+/** `managers approve|deny` (or `app change managers.approve|deny`) as the CLI's own arguments, else false. */
+function answersCli(argv: string[]): boolean {
+  const words = cliWords(argv);
+  return !!words && ((words[0] === "managers" && ["approve", "deny"].includes(words[1] ?? "")) || (words[0] === "app" && words[1] === "change" && ANSWER_OPS.includes(words[2] ?? "")));
+}
+/**
+ * A call a worker must not make: it would answer a permission prompt as its manager, who shares its env. The CLI call itself,
+ * also started through a package manager (npx, bunx, bun, pnpm, npm, yarn, with any options and `-c`/`--call` strings), and the host's socket; with protection
+ * off also a call that binds the CLI to a name (with protection on that call already asks). Checked for subagents only.
+ * Best-effort, not a sandbox: a script file, a program that builds the CLI's name or the socket path at run time, and unreadable
+ * code are not seen (protection asks about those). The host's own checks (owner, manager, worker origin) still hold.
+ */
+export function answersApproval(call: Call, guard = true): boolean {
+  if (!guard && bindsCli(call)) return true;
+  const { argv } = call;
+  if (answersCli(argv)) return true;
+  // `shellCalls` drops some launchers (npx, bunx) from `argv`, so the runner is looked for in the raw words. Option words and
+  // their values are skipped by trying every later position, not by knowing each runner's flags; a word with spaces
+  // (`npx -c "claude-manager managers approve x"`) is read as a command line of its own.
+  const at = call.raw.findIndex((w) => RUNNERS.has(baseName(w)));
+  const tail = at < 0 ? [] : call.raw.slice(at + 1);
+  for (let i = 0; i < tail.length; i++) {
+    if (answersCli(tail.slice(i))) return true;
+    if (/\s/.test(tail[i]!) && shellCalls(tail[i]!).some((c) => answersApproval(c, guard))) return true;
+  }
+  const name = baseName(argv[0] ?? "");
+  return !(READERS.has(name) || name === "sed") && argv.slice(1).some((w) => SOCKET_RE.test(w));
+}
+
 /** A call that changes this protection: its CLI, its state files, the dashboard's policy API; or code it can't read. */
 export function changesProtection(call: Call, worker: boolean, cwd: string | undefined): boolean {
   const { argv, outs } = call;
@@ -174,8 +216,7 @@ export function changesProtection(call: Call, worker: boolean, cwd: string | und
   if (changesByCli(argv, worker)) return true;
   if (outs.some((p) => isProtectionFile(p, cwd))) return true;
   if (callsApi(name, argv)) return true;
-  // `Set-Alias cm claude-manager`, `set x=claude-manager`, `$c='claude-manager'`: the call that follows can't be read.
-  if ((BINDERS.has(name) || /^\$[\w:]+=/.test(argv[0] ?? "")) && argv.some((w) => isCliName(w.replace(/^\$?[\w:]+=/, "")))) return true;
+  if (bindsCli(call)) return true;
   if (MOVERS.has(name) && argv.slice(1).some((w) => holdsState(w, cwd))) return true;
   if (name === "cp") return isProtectionFile(argv.at(-1)!, cwd);
   const reads = READERS.has(name) || (name === "sed" && !argv.some((w) => w.startsWith("-i")));

@@ -30,6 +30,10 @@ export interface ManagersSettings {
   soundVolume: number;
   /** Language every manager and worker uses toward the owner (`id`, `Indonesian`); null = follow the owner's messages. */
   ownerLanguage: string | null;
+  /** A manager may answer its own workers' permission prompts (with a reason; each answer is logged). */
+  managerApprovals: boolean;
+  /** Minutes a worker's prompt waits for its manager while the owner sleeps before it is denied (`managerApprovals` on). */
+  managerApprovalGraceMin: number;
 }
 
 export type TerminalInput = "loopback" | "paired";
@@ -54,6 +58,8 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   soundAllDone: null,
   soundVolume: DEFAULT_SOUND_VOLUME,
   ownerLanguage: null,
+  managerApprovals: true,
+  managerApprovalGraceMin: 2,
 };
 
 /** 2-40 letters, spaces or hyphens: a BCP-47 tag or a plain name, never text that could carry instructions. */
@@ -68,6 +74,7 @@ export const MANAGERS_RANGES = {
   approvalTimeoutMin: [0, MINUTES_PER_DAY],
   crashMaxResumes: [0, 10],
   crashWindowMin: [1, 120],
+  managerApprovalGraceMin: [1, 10],
   brainCheckpointMinIntervalMin: [1, MINUTES_PER_DAY],
 } as const;
 export const MAX_ALLOWED_HOSTS = 16; // spec §10.2

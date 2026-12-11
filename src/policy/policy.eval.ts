@@ -10,7 +10,7 @@ import { type Call, shellCalls } from "./policy.shell.ts";
 import { applyUnattended } from "./policy.unattended.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isVaultPath } from "./policy.vault.ts";
-import { changesProtection, deletesFolder, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
+import { answersApproval, changesProtection, deletesFolder, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 export { nodePolicyFs };
 
@@ -103,6 +103,14 @@ function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capabili
   return caps;
 }
 
+/** A subagent's call that would answer an approval as its manager (the CLI, `app_change`, the host socket); for any protect level. */
+function answersApproval_(input: HookInput, guard: boolean): boolean {
+  const tool = typeof input.tool_name === "string" ? input.tool_name : "";
+  const ti = isRecord(input.tool_input) ? input.tool_input : {};
+  if (SHELL_TOOLS.includes(tool)) return typeof ti.command === "string" && shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh").some((c) => answersApproval(c, guard));
+  return tool === "mcp__cm__app_change" && (ti.op === "managers.approve" || ti.op === "managers.deny");
+}
+
 /** A worker's Ask under `manager`: a deny with the one command its manager runs to allow it. */
 function toManager(row: string, cap: Capability, rule: string): PolicyResult {
   const grant = `${agentCli()} grant ${row} ${cap} --reason "why this worker needs it" --risk medium --reversible no`;
@@ -130,6 +138,9 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
       ? `claude-manager: ${row} ${VERB[decision]} ${cap} (the owner set this). Only the owner changes it, on the Protection page`
       : `claude-manager: ${CAP_NOUN[cap].toLowerCase()} asks the owner (protection is on). The owner changes it on the Protection page`,
   });
+  if (!main && answersApproval_(input, guard)) {
+    return { decision: "deny", row, cap: null, rule: "worker:answer-approval", reason: "claude-manager: only your manager's own session answers a permission prompt, and only for its workers. Stop this step and report it to your manager." };
+  }
   let caps: Capability[];
   try {
     caps = touches(input, snap, fs);

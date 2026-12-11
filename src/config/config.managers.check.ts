@@ -76,5 +76,7 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
   }
   const lang = raw.ownerLanguage;
   if (lang !== undefined && lang !== null) typeof lang === "string" && OWNER_LANGUAGE_RE.test(lang) ? (settings.ownerLanguage = lang) : bad("ownerLanguage", "must be 2-40 letters, spaces or hyphens, such as \"id\" or \"Indonesian\"");
+  const approvals = raw.managerApprovals;
+  if (approvals !== undefined) typeof approvals === "boolean" ? (settings.managerApprovals = approvals) : bad("managerApprovals", "must be a boolean");
   return { settings, warnings };
 }
