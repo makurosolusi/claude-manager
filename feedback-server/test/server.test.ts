@@ -88,7 +88,7 @@ describe("migrations", () => {
     dirs.push(dir);
     openDb(dir).close();
     const db = openDb(dir);
-    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(1);
+    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
     expect((db.query("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
     db.close();
   });

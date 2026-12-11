@@ -18,7 +18,7 @@ The server refuses to start with a missing or malformed token (the message names
 
 All JSON, `Authorization: Bearer <token>`.
 
-- `POST /v1/feedback` (device token): `{ kind: bug|idea|question, title (<=120), body? (<=8000), cmVersion?, os?, fingerprint? }` returns `{ id, duplicate }`. An open item (`new`/`accepted`) with the same fingerprint gets `count + 1` and the body as an occurrence. Without a fingerprint the server hashes the normalized kind and title. 30 requests per hour per token (429 after that; the counter is in memory and resets on restart).
+- `POST /v1/feedback` (device token): `{ clientId? (<=64, A-Za-z0-9_-; a retry with the same one returns the first answer and counts nothing), kind: bug|idea|question, title (<=120), body? (<=8000), cmVersion?, os?, fingerprint? }` returns `{ id, duplicate }`. An open item (`new`/`accepted`) with the same fingerprint gets `count + 1` and the body as an occurrence. Without a fingerprint the server hashes the normalized kind and title. 30 requests per hour per token (429 after that; the counter is in memory and resets on restart).
 - `GET /v1/feedback?status=&since=&before=&limit=` (admin): newest first. `since` is epoch ms on the last update, `before` an id cursor, `limit` 1-200 (default 50). Returns `{ items, nextBefore }`; pass `nextBefore` as `before` for the next page.
 - `GET /v1/feedback/:id` (admin): the item with its occurrences.
 - `PATCH /v1/feedback/:id` (admin): `{ status: new|accepted|duplicate|done|rejected, note? }`.

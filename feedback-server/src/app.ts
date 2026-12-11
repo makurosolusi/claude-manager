@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import pkg from "../package.json" with { type: "json" };
 import { identify, safeEqual, type Identity } from "./auth.ts";
 import { MAX_BODY_BYTES, type Config } from "./config.ts";
-import { addFeedback, getFeedback, listFeedback, updateFeedback } from "./db.ts";
+import { addFeedback, findByClientId, getFeedback, listFeedback, updateFeedback } from "./db.ts";
 import { renderPage } from "./page.ts";
 import { createRateLimiter } from "./rate.limit.ts";
 import { parseNewFeedback, parsePatch, STATUSES, type Status } from "./validate.ts";
@@ -50,11 +50,14 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
       const who = need(request, "device");
       if (who instanceof Response) return who;
       if (who.role !== "device") return fail(403, "device token required");
-      if (!limiter.allow(who.name)) return fail(429, "rate limit: 30 per hour per token");
       let input: unknown;
       try { input = await request.json(); } catch { return fail(400, "body must be valid JSON"); }
       const parsed = parseNewFeedback(input);
       if (!parsed.ok) return fail(400, parsed.error);
+      // A retry of an accepted post is free: it neither counts again nor uses the rate limit.
+      const again = findByClientId(db, who.name, parsed.value.clientId);
+      if (again) return json(200, again);
+      if (!limiter.allow(who.name)) return fail(429, "rate limit: 30 per hour per token");
       return json(200, addFeedback(db, parsed.value, who.name));
     }, { parse: "none" })
     .get("/v1/feedback", ({ request, query }) => {

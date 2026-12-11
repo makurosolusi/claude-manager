@@ -17,6 +17,7 @@ export interface NewFeedback {
   cmVersion: string;
   os: string;
   fingerprint: string;
+  clientId: string | null;
 }
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -30,7 +31,7 @@ export function fingerprintOf(kind: string, title: string): string {
 
 export function parseNewFeedback(input: unknown): Result<NewFeedback> {
   if (!isObj(input)) return { ok: false, error: "body must be a JSON object" };
-  const { kind, title, body, cmVersion, os, fingerprint } = input;
+  const { kind, title, body, cmVersion, os, fingerprint, clientId } = input;
   if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) return { ok: false, error: `kind must be one of ${KINDS.join(", ")}` };
   if (typeof title !== "string" || !title.trim() || title.length > MAX_TITLE) return { ok: false, error: `title must be 1-${MAX_TITLE} characters` };
   if (body !== undefined && (typeof body !== "string" || body.length > MAX_BODY)) return { ok: false, error: `body must be a string of at most ${MAX_BODY} characters` };
@@ -38,9 +39,11 @@ export function parseNewFeedback(input: unknown): Result<NewFeedback> {
     if (v !== undefined && (typeof v !== "string" || v.length > MAX_SHORT)) return { ok: false, error: `${k} must be a string of at most ${MAX_SHORT} characters` };
   }
   if (fingerprint !== undefined && (typeof fingerprint !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(fingerprint))) return { ok: false, error: "fingerprint must be 8-128 characters of A-Z a-z 0-9 _ -" };
+  if (clientId !== undefined && (typeof clientId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(clientId))) return { ok: false, error: "clientId must be 1-64 characters of A-Z a-z 0-9 _ -" };
   return {
     ok: true,
     value: {
+      clientId: (clientId as string | undefined) ?? null,
       kind: kind as Kind,
       title: title.trim(),
       body: (body as string | undefined) ?? "",

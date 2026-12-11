@@ -105,6 +105,43 @@ describe("POST /v1/feedback", () => {
   });
 });
 
+describe("clientId idempotency", () => {
+  const post = async (token: string, body: object) => (await (await s.call("POST", "/v1/feedback", { token, body })).json()) as { id: number; duplicate: boolean };
+  test("a retry returns the original answer and changes nothing", async () => {
+    fresh();
+    const a = await post(DEV_A, { ...valid, clientId: "0190-aaaa" });
+    expect(await post(DEV_A, { ...valid, clientId: "0190-aaaa" })).toEqual(a);
+    const item = (await (await s.call("GET", `/v1/feedback/${a.id}`, { token: ADMIN })).json()) as { count: number };
+    expect(item.count).toBe(1);
+  });
+  test("a retried occurrence returns duplicate:true without counting again", async () => {
+    fresh();
+    const a = await post(DEV_A, valid);
+    const b = await post(DEV_A, { ...valid, clientId: "occ-1" });
+    expect(b).toEqual({ id: a.id, duplicate: true });
+    expect(await post(DEV_A, { ...valid, clientId: "occ-1" })).toEqual(b);
+    const item = (await (await s.call("GET", `/v1/feedback/${a.id}`, { token: ADMIN })).json()) as { count: number; occurrences: unknown[] };
+    expect(item.count).toBe(2);
+    expect(item.occurrences).toHaveLength(1);
+  });
+  test("the same clientId from another device is a separate post", async () => {
+    fresh();
+    const a = await post(DEV_A, { ...valid, clientId: "same-id" });
+    const b = await post(DEV_B, { ...valid, title: "other", clientId: "same-id" });
+    expect(b.id).not.toBe(a.id);
+  });
+  test("a repeated clientId uses the rate limit once", async () => {
+    fresh();
+    for (let i = 0; i < 100; i++) expect((await s.call("POST", "/v1/feedback", { token: DEV_A, body: { ...valid, clientId: "one" } })).status).toBe(200);
+    for (let i = 0; i < 29; i++) expect((await s.call("POST", "/v1/feedback", { token: DEV_A, body: { ...valid, title: `t${i}` } })).status).toBe(200);
+    expect((await s.call("POST", "/v1/feedback", { token: DEV_A, body: { ...valid, title: "over" } })).status).toBe(429);
+  });
+  test("rejects a bad clientId", async () => {
+    fresh();
+    for (const clientId of ["", "a".repeat(65), "bad id!", 5]) expect((await s.call("POST", "/v1/feedback", { token: DEV_A, body: { ...valid, clientId } })).status).toBe(400);
+  });
+});
+
 describe("GET /v1/feedback", () => {
   test("newest first, filtered and paginated", async () => {
     fresh();

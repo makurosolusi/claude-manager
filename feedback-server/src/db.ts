@@ -32,6 +32,11 @@ const MIGRATIONS = [
      created_at INTEGER NOT NULL
    );
    CREATE INDEX IF NOT EXISTS occurrence_feedback ON occurrence(feedback_id);`,
+  // Idempotent posts: a retry with the same client id (per device) must not count twice. Nullable, so old rows stay valid.
+  `ALTER TABLE feedback ADD COLUMN client_id TEXT;
+   ALTER TABLE occurrence ADD COLUMN client_id TEXT;
+   CREATE UNIQUE INDEX IF NOT EXISTS feedback_client ON feedback(device, client_id) WHERE client_id IS NOT NULL;
+   CREATE UNIQUE INDEX IF NOT EXISTS occurrence_client ON occurrence(device, client_id) WHERE client_id IS NOT NULL;`,
 ];
 
 /** Items in these states still collect duplicates; accepted work is open until done. */
@@ -69,16 +74,27 @@ export function openDb(dataDir: string): Database {
   return db;
 }
 
-/** Stores a report, or counts it on the open item with the same fingerprint. */
+/** The result of an earlier post with this client id from this device, or null. */
+export function findByClientId(db: Database, device: string, clientId: string | null): { id: number; duplicate: boolean } | null {
+  if (!clientId) return null;
+  const item = db.query("SELECT id FROM feedback WHERE device = ? AND client_id = ?").get(device, clientId) as { id: number } | null;
+  if (item) return { id: item.id, duplicate: false };
+  const occ = db.query("SELECT feedback_id FROM occurrence WHERE device = ? AND client_id = ?").get(device, clientId) as { feedback_id: number } | null;
+  return occ ? { id: occ.feedback_id, duplicate: true } : null;
+}
+
+/** Stores a report, or counts it on the open item with the same fingerprint. A repeated client id changes nothing. */
 export function addFeedback(db: Database, f: NewFeedback, device: string, now = Date.now()): { id: number; duplicate: boolean } {
   return db.transaction(() => {
+    const again = findByClientId(db, device, f.clientId);
+    if (again) return again;
     const open = db.query(`SELECT id FROM feedback WHERE fingerprint = ? AND status IN ${OPEN} ORDER BY id DESC LIMIT 1`).get(f.fingerprint) as { id: number } | null;
     if (open) {
       db.query("UPDATE feedback SET count = count + 1, updated_at = ? WHERE id = ?").run(now, open.id);
-      db.query("INSERT INTO occurrence (feedback_id, body, cm_version, os, device, created_at) VALUES (?,?,?,?,?,?)").run(open.id, f.body, f.cmVersion, f.os, device, now);
+      db.query("INSERT INTO occurrence (feedback_id, body, cm_version, os, device, client_id, created_at) VALUES (?,?,?,?,?,?,?)").run(open.id, f.body, f.cmVersion, f.os, device, f.clientId, now);
       return { id: open.id, duplicate: true };
     }
-    const r = db.query("INSERT INTO feedback (kind, title, body, cm_version, os, device, fingerprint, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)").run(f.kind, f.title, f.body, f.cmVersion, f.os, device, f.fingerprint, now, now);
+    const r = db.query("INSERT INTO feedback (kind, title, body, cm_version, os, device, fingerprint, client_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)").run(f.kind, f.title, f.body, f.cmVersion, f.os, device, f.fingerprint, f.clientId, now, now);
     return { id: Number(r.lastInsertRowid), duplicate: false };
   })();
 }
