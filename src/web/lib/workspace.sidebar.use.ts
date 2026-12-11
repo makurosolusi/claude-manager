@@ -4,7 +4,7 @@ import type { SidebarDoc } from "../../server/workspace.sidebar.types.ts";
 import type { ProjectsResponse } from "../../server/dashboard.types.ts";
 import { getJson } from "./api.client.ts";
 import { apiJson, FilesError, whyFailed } from "./workspace.files.ts";
-import { emptySidebar, type Edit } from "./workspace.sidebar.ops.ts";
+import { emptySidebar, removedChanged, type Edit } from "./workspace.sidebar.ops.ts";
 import { NO_FILTERS, type Filters, type SortMode } from "./workspace.sidebar.model.ts";
 import { startOfDay } from "./workspace.hero.ts";
 
@@ -23,24 +23,36 @@ export const FOCUS_REFRESH_MS = 15_000;
 
 interface View { doc: SidebarDoc; etag: string }
 
-/** The sidebar document. `apply` shows an edit at once, then saves it; a 412 re-reads and re-applies it once. */
-export function useSidebarDoc(): { doc: SidebarDoc; loaded: boolean; error: string | null; apply: (edit: Edit) => void; clearError: () => void } {
+/**
+ * The sidebar document. `apply` shows an edit at once, then saves it; a 412 re-reads and re-applies it once.
+ * `onRemovedChange` runs when the stored "removed from the Workspace" list changes after the first read (saved here, or
+ * by another tab): the server filters that list out of the project list, so whoever holds the project list must read it again.
+ */
+export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; loaded: boolean; error: string | null; apply: (edit: Edit) => void; clearError: () => void } {
   const [doc, setDoc] = useState<SidebarDoc>(emptySidebar);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const server = useRef<View | null>(null);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
-  const load = useCallback(() => apiJson<View>("GET", SIDEBAR_URL).then((v) => { server.current = v; setDoc(v.doc); setLoaded(true); return v; }), []);
+  const changed = useRef(onRemovedChange);
+  changed.current = onRemovedChange;
+  /** Takes a stored view as the server's state, telling the owner of the project list when its removed list moved. */
+  const take = useCallback((v: View) => {
+    const was = server.current;
+    server.current = v;
+    if (was && removedChanged(was.doc.removed, v.doc.removed)) changed.current?.();
+  }, []);
+  const load = useCallback(() => apiJson<View>("GET", SIDEBAR_URL).then((v) => { take(v); setDoc(v.doc); setLoaded(true); return v; }), [take]);
   useEffect(() => { load().catch((e: unknown) => { setLoaded(true); setError(`Could not load your project groups: ${whyFailed(e)}`); }); }, [load]);
   const save = useCallback(async (edit: Edit, retry: boolean): Promise<void> => {
     const base = server.current ?? (await load());
     try {
-      server.current = await apiJson<View>("PUT", SIDEBAR_URL, { json: edit(base.doc), headers: { "If-Match": base.etag } });
+      take(await apiJson<View>("PUT", SIDEBAR_URL, { json: edit(base.doc), headers: { "If-Match": base.etag } }));
     } catch (e) {
       if (retry && e instanceof FilesError && e.status === STALE) { await load(); return save(edit, false); }
       throw e;
     }
-  }, [load]);
+  }, [load, take]);
   const apply = useCallback((edit: Edit) => {
     setDoc((d) => edit(d));
     chain.current = chain.current.then(() => save(edit, true)).catch((e: unknown) => {

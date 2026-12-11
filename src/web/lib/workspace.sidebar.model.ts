@@ -132,7 +132,10 @@ function keep(n: ProjectNode, i: ModelInput): boolean {
 }
 
 /** Builds the sidebar: groups in the owner's order then Ungrouped, each sorted (pinned first), filtered and searched. */
-export function buildSidebar(i: ModelInput): SidebarModel {
+export function buildSidebar(input: ModelInput): SidebarModel {
+  // The roots list is read once per page load, so a project removed since is still in it: the doc's `removed` list hides it at once (the server filters the same list on the next read).
+  const removed = new Set(input.doc.removed);
+  const i: ModelInput = removed.size ? { ...input, roots: input.roots.filter((r) => !removed.has(r.id)) } : input;
   const byRoot = new Map<string, ManagerRow[]>();
   for (const m of i.managers) {
     const r = ownerOf(m.cwd, i.roots);

@@ -43,6 +43,8 @@ interface Props {
   /** Sessions running in the owner's own terminal (all projects), from the same poll. */ terminal?: OutsideSession[];
   /** Folded state and tree height of the chats panel below the tree (absent: the fixed layout). */ chats?: ChatsPanel;
   onNavigate: () => void; onFolder?: (kind: FolderDialogKind) => void;
+  /** The list of projects removed from the Workspace changed (here or in another tab): read `roots` again. */
+  onRootsChanged?: () => void;
   /** Archive / Delete of an open chat from its sub-row menu; the rail owns both (confirm, trash, Undo). */
   onArchiveChat?: (chat: ChatLine) => void; onDeleteChat?: (chat: ChatLine) => void;
   /** The chats of the selected project, shown below the tree, or beside the strip when collapsed. */
@@ -56,9 +58,9 @@ function LiveStatus({ onStatus }: { onStatus: (m: ManagerRecord) => void }) {
   return null;
 }
 
-export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, chats, onNavigate, onFolder, onArchiveChat, onDeleteChat, children }: Props) {
+export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, chats, onNavigate, onFolder, onRootsChanged, onArchiveChat, onDeleteChat, children }: Props) {
   const editable = onFolder !== undefined; // absent in a read-only dashboard
-  const { doc, loaded, error, apply, clearError } = useSidebarDoc();
+  const { doc, loaded, error, apply, clearError } = useSidebarDoc(onRootsChanged);
   const [prefs, setPrefs] = useSidebarPrefs();
   const wide = useWide(); // below 1024 px the rail is a drawer: always the full pane
   const facts = useProjectFacts();
@@ -154,6 +156,10 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const forget = (node: ProjectNode) => {
     const id = node.root.id;
     apply(removeProjects([id]));
+    if (root?.id === id) { // the open project is gone from the list: land on the next one, not on a project the sidebar no longer shows
+      const next = model.flat.find((p) => p.root.id !== id);
+      location.hash = hashHref("/workspace", { root: next?.root.id });
+    }
     setUndo({ text: `Removed “${node.root.name}” from the Workspace. Its folder is untouched.`, edit: restoreProjects([id]) });
   };
 

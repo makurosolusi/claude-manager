@@ -4,9 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SidebarMenus } from "../src/web/components/workspace.projects.menus.tsx";
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import type { ManagerRow } from "../src/server/managers.types.ts";
+import type { SidebarDoc } from "../src/server/workspace.sidebar.types.ts";
 import type { WorkspaceRoot } from "../src/web/lib/workspace.client.ts";
 import { buildSidebar, NO_FILTERS, removeProjectBlock, visibleChats } from "../src/web/lib/workspace.sidebar.model.ts";
-import { emptySidebar, removeProjects, restoreProjects, setAlias } from "../src/web/lib/workspace.sidebar.ops.ts";
+import { emptySidebar, moveProjectBy, removedChanged, removeProjects, restoreProjects, setAlias, setGroup, togglePin } from "../src/web/lib/workspace.sidebar.ops.ts";
 
 // test-only fixtures
 const NOW = Date.parse("2026-12-06T12:00:00Z");
@@ -67,6 +68,49 @@ describe("remove, undo, restore", () => {
     expect(menu(idle, setAlias("/p/api", "Billing")(emptySidebar()))).toContain("Reset name");
     const busy = build({ managers: [mgr("c1", "/p/api", "working")] }).flat[0]!;
     expect(menu(busy)).toMatch(/disabled=""[^>]*>.*Remove from Workspace….*running/);
+  });
+});
+
+describe("a removed project leaves the sidebar at once (the roots list is read once per page load)", () => {
+  const roots = [root("/p/api"), root("/p/web"), root("/p/docs")];
+
+  test("the model drops a project the doc lists as removed, from the tree, the strip's flat list, the count and the bell", () => {
+    const managers = [mgr("c1", "/p/api", "needs_you")];
+    const before = build({ roots, managers });
+    expect(before.flat.map((n) => n.root.id)).toContain("/p/api");
+    expect(before.attention.map((a) => a.root)).toEqual(["/p/api"]);
+    const gone = build({ roots, managers, doc: removeProjects(["/p/api"])(emptySidebar()) });
+    expect(gone.groups.flatMap((g) => g.projects.map((n) => n.root.id))).toEqual(["/p/web", "/p/docs"]);
+    expect(gone.flat.map((n) => n.root.id)).toEqual(["/p/web", "/p/docs"]);
+    expect(gone.total).toBe(2);
+    expect(gone.attention).toEqual([]);
+  });
+
+  test("Undo / Restore brings the same project back with its pin and alias", () => {
+    const base = setAlias("/p/api", "Billing")({ ...emptySidebar(), pins: ["/p/api"] });
+    const gone = removeProjects(["/p/api"])(base);
+    expect(build({ roots, doc: gone }).flat.map((n) => n.root.id)).not.toContain("/p/api");
+    const back = build({ roots, doc: restoreProjects(["/p/api"])(gone) }).flat[0]!;
+    expect(back.root.name).toBe("Billing");
+    expect(back.pinned).toBe(true);
+  });
+
+  test("the project list is read again when the stored removed list changes (a Restore of an earlier removal, another tab), not for other edits", () => {
+    expect(removedChanged([], ["/p/api"])).toBe(true); // removed
+    expect(removedChanged(["/p/api"], [])).toBe(true); // restored: the server list has it again, the page's copy does not
+    expect(removedChanged(["/p/api", "/p/web"], ["/p/web", "/p/api"])).toBe(false); // same set, other order
+    expect(removedChanged(["/p/api"], ["/p/web"])).toBe(true);
+    expect(removedChanged([], [])).toBe(false);
+  });
+
+  test("the other project menu actions already show at once: pin, move to group, move up, rename", () => {
+    const d0: SidebarDoc = { ...emptySidebar(), groups: [{ id: "g1", name: "Work", color: "blue" }] };
+    const ids = (doc: SidebarDoc) => build({ roots, doc }).flat.map((n) => n.root.id);
+    expect(ids(togglePin("/p/docs")(d0))[0]).toBe("/p/docs");
+    expect(build({ roots, doc: setGroup("/p/web", "g1")(d0) }).groups.find((g) => g.group?.id === "g1")!.projects.map((n) => n.root.id)).toEqual(["/p/web"]);
+    expect(build({ roots, doc: setAlias("/p/web", "Site")(d0) }).flat.map((n) => n.root.name)).toContain("Site");
+    const order = moveProjectBy("/p/docs", -1, ids(d0), ids(d0))(d0);
+    expect(ids(order)).toEqual(["/p/api", "/p/docs", "/p/web"]);
   });
 });
 
