@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Nodes: run managers on other machines (for example an always-on office Mac) and have them report to the manager on your laptop. `claude-manager nodes add <name> --ssh <alias>` registers a machine over SSH. Every manager there then knows it is a node and reports progress, blockers and questions with `claude-manager nodes report`. While your laptop is awake, reports arrive at once over a supervised SSH stream; while it is closed, they wait on the node and arrive when it opens again. Nothing is lost or duplicated, and nothing listens on your laptop. `nodes list`, `nodes digest`, `nodes ack` and `nodes send` (limited per hour) work from the laptop, and the dashboard shows a notice when new reports arrive. Reports are shown to you as data, never followed as instructions. Optionally (`nodes.escalateAfterMin`), a node sends urgent reports to your notify command when the laptop has been away too long. macOS and Linux only. See docs/nodes.md.
+
 ## [3.20.1] - 2026-12-11
 
 ### Fixed
