@@ -21,7 +21,7 @@ test("masks secrets in title and body, and rejects a bad kind", () => {
 });
 
 test("caps title, body and refs", () => {
-  const item = add("t".repeat(500), { body: "lorem ipsum ".repeat(1000), refs: Array.from({ length: 30 }, () => "r".repeat(900)) });
+  const item = add("status update ".repeat(40), { body: "lorem ipsum ".repeat(1000), refs: Array.from({ length: 30 }, () => "ref/path ".repeat(100)) });
   expect(item.title).toHaveLength(TITLE_MAX);
   expect(item.body).toHaveLength(BODY_MAX);
   expect(item.refs).toHaveLength(REFS_MAX);
@@ -41,7 +41,8 @@ test("prunes past retention and past the row cap, alerting when undelivered rows
 });
 
 test("the row cap drops the oldest rows", () => {
-  db.run("INSERT INTO outbox (id, v, kind, title, createdAt) WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < ?) SELECT 'id' || n, 1, 'progress', 't', ? FROM s", [OUTBOX_ROW_CAP, Date.now()]);
+  const ins = db.prepare("INSERT INTO outbox (id, v, kind, title, createdAt) VALUES (?, 1, 'progress', 't', ?)");
+  db.transaction(() => { for (let n = 1; n <= OUTBOX_ROW_CAP; n++) ins.run(`id${n}`, Date.now()); })();
   recordSeen(db, "p1", OUTBOX_ROW_CAP);
   add("one more");
   expect(db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM outbox").get()!.n).toBe(OUTBOX_ROW_CAP);
