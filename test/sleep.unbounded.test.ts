@@ -9,6 +9,13 @@ import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { SLEEP_NO_END, SLEEP_NO_END_TEXT } from "../src/policy/policy.sleep.constants.ts";
+import { changesProtection, isProtectionFile } from "../src/policy/policy.three.ts";
+import { shellCalls } from "../src/policy/policy.shell.ts";
+import { renderOverview } from "../src/guide/guide.render.ts";
+import { commands } from "../src/commands/commands.registry.ts";
+import { configEvents } from "../src/config/config.events.ts";
+import { STATE as GUIDE_STATE } from "./guide.fixture.ts";
+import { appDir } from "../src/app.paths.ts";
 import { assertSleep, asleepAt, clockOf, countToday, localDay, parseFor, parseUntil, stopDecision } from "../src/policy/policy.sleep.ts";
 import { setProtect } from "../src/policy/policy.service.ts";
 import { writeState } from "../src/policy/sleep.store.ts";
@@ -144,5 +151,49 @@ describe("owner only", () => {
     await expect(sleepWrite("DELETE", undefined, "x", AGENT)).rejects.toThrow(/Only the owner/);
     await run("off");
     await expect(sleepWrite("PUT", { until: "off" }, "x", AGENT)).rejects.toThrow(/Only the owner/);
+  });
+});
+
+describe("review gaps", () => {
+  test("the guide says until you wake it for a sleep with no end", () => {
+    const text = renderOverview({ ...GUIDE_STATE, sleep: { on: true, until: SLEEP_NO_END, scope: "managers" } }, commands);
+    expect(text).toContain("Sleep: on until you wake it (host managers)");
+    expect(text).not.toContain("9999");
+  });
+  test("the hook asks when an agent runs sleep on/off or nodes attended, env cleared or not", () => {
+    const changes = (c: string) => shellCalls(c, "sh").some((w) => changesProtection(w, false, undefined));
+    for (const c of ["claude-manager sleep on --until off", "claude-manager sleep off", "env -u CLAUDECODE claude-manager nodes attended on"]) expect([c, changes(c)]).toEqual([c, true]);
+    for (const c of ["claude-manager sleep status", "claude-manager sleep report --last", "claude-manager nodes status", "claude-manager sleep on --help"]) expect([c, changes(c)]).toEqual([c, false]);
+  });
+  test("the sleep reports and nodes/role.json are protected state", () => {
+    for (const p of ["sleep/2026-12-11T22-00-00Z/s1.state.json", "nodes/role.json"]) expect(isProtectionFile(join(appDir(), p), undefined, ctx.home)).toBe(true);
+  });
+  test("a huge --for is a 400, not a RangeError; a far until clamps to no end", () => {
+    for (const bad of ["99999999999999d", "9999999999d", "999999999999999999999h"]) expect(() => parseFor(bad, NOW)).toThrow(CliError);
+    expect(parseUntil("+275760-09-13T00:00:00.000Z", NOW)).toBe(SLEEP_NO_END);
+    expect(parseUntil("9999-12-31T00:00:00.000Z", NOW)).toBe(SLEEP_NO_END);
+  });
+  test("a date alone is local midnight", () => {
+    expect(parseUntil("2026-12-20", NOW)).toBe(new Date(2026, 11, 20).toISOString());
+    expect(() => parseUntil("2026-13-40", NOW)).toThrow(CliError);
+  });
+  test("the config event says until you wake it", () => {
+    const cfg = (until: string | null) => ({ policy: { enabled: true, protect: "ask", overrides: {}, scope: "user", ...(until ? { sleep: { since: NOW.toISOString(), until, projectDir: "/p", maxContinues: 1 } } : {}) } }) as never;
+    expect(configEvents(cfg(null), cfg(SLEEP_NO_END))[0]!.detail).toBe("until you wake it");
+  });
+  test("a corrupt state file does not crash sleep status", async () => {
+    await enforced();
+    await run(...on("--until", "off"));
+    const since = (await loadConfig()).policy!.sleep!.since;
+    const { appendReport, sleepDir } = await import("../src/policy/sleep.store.ts");
+    appendReport(since, "bad", "x");
+    await Bun.write(join(sleepDir(since), "bad.state.json"), "{not json");
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await run("status")).toContain("extra turns left today: 50 of 50");
+      expect(err).toHaveBeenCalled();
+    } finally {
+      err.mockRestore();
+    }
   });
 });

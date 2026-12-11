@@ -75,7 +75,7 @@ function fileOperands({ argv: [head = "", ...args], ins, outs }: Call): string[]
 export const touchesSecret = (call: Call): boolean => fileOperands(call).some(isSecretPath) || readsVault(call);
 
 /** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything else are free. */
-const STATE = ["config.json", "policy.compiled.json", "host", "orders"];
+const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db
 /** How a command names the home folder: `~`, `$HOME`, cmd's `%USERPROFILE%`, PowerShell's `$env:USERPROFILE`. */
 const HOME_RE = /^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\$\{?env:(?:USERPROFILE|HOME)\}?)(?=$|[\\/])/i;
 
@@ -158,6 +158,8 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   if (cmd === "devices") return args[0] === "pair";
   // publish/token upload as the owner or set the key that does; hire/update --accept-code is the owner's yes to code that runs on this machine
   if (cmd === "market") return ((args[0] === "publish" || args[0] === "token") && !args.includes("--dry-run")) || ((args[0] === "hire" || args[0] === "update") && args.includes("--accept-code"));
+  if (cmd === "sleep") return args[0] === "on" || args[0] === "off"; // owner-only; env can be cleared, so the hook asks too
+  if (cmd === "nodes") return args[0] === "attended";
   if (cmd === "uninstall") return !args.includes("--dry-run");
   if (cmd === "secret") return args[0] === "set" || args[0] === "rm"; // owner-only; env can be cleared, so the hook asks too
   return cmd === "grant" && worker && args[0] !== "list"; // a main session's grant is its job

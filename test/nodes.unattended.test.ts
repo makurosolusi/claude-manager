@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { awayDecision, type Approval } from "../src/host/approvals.ts";
 import { sleepSpawnSettings } from "../src/host/host.sleep.ts";
+import { nodesDir } from "../src/nodes/nodes.paths.ts";
 import { nodesCommand } from "../src/nodes/nodes.command.ts";
 import { isUnattended, joinRole, readRole, roleFile } from "../src/nodes/nodes.role.ts";
 import { SLEEP_UNATTENDED_DENY } from "../src/policy/policy.sleep.constants.ts";
@@ -35,6 +36,16 @@ describe("role flag", () => {
     writeFileSync(roleFile(), JSON.stringify({ ...readRole(), unattended: false }));
     joinRole("noc-1", { id: "phone", name: "phone" }, 2);
     expect(readRole()!.unattended).toBe(false);
+  });
+  test("a corrupt role.json still counts as unattended", () => {
+    mkdirSync(join(nodesDir(), ""), { recursive: true });
+    writeFileSync(roleFile(), "{not json");
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(isUnattended()).toBe(true);
+    } finally {
+      err.mockRestore();
+    }
   });
   test("a record without the flag counts as unattended; a machine without a role never does", () => {
     expect(isUnattended()).toBe(false);

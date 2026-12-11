@@ -65,7 +65,7 @@ export function SleepForm({ policy, busy, onStart }: Props) {
       </fieldset>
       <ul className="flex list-disc flex-col gap-1 pl-5 text-sm" aria-label="Overnight">
         <li>{policy.protect === "off" ? "Protection is off, so nothing of claude-manager's asks you." : "Saved for you: anything that would ask you."}</li>
-        <li>{span === 0 ? "Sleeps until you wake it. Nothing ends it by itself." : span !== null ? `Wakes by itself ${SLEEP_SPANS[span]!.label.toLowerCase()} from now.` : `Wakes by itself at ${until || "the time you pick"}.`}</li>
+        <li>{span === 0 ? "Sleeps until you wake it. Nothing ends it by itself." : span !== null ? `Wakes by itself ${SLEEP_SPANS[span]!.label.replace("For ", "")} from now.` : `Wakes by itself at ${until || "the time you pick"}.`}</li>
       </ul>
       <details className="text-sm">
         <summary className={`min-h-11 cursor-pointer py-2 text-muted-foreground sm:min-h-0 ${FOCUS}`}>Advanced</summary>

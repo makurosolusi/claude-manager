@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { nodesDir } from "./nodes.paths.ts";
@@ -84,7 +84,8 @@ export function leaveRole(principalId: string): boolean {
 /** True on a node machine nobody sits at: its managers' prompts are decided at once, as when the owner sleeps. A missing flag counts as unattended. */
 export function isUnattended(): boolean {
   const role = readRole();
-  return !!role && role.unattended !== false;
+  if (!role) return existsSync(roleFile()); // a role file that cannot be read is still a node: fail toward not waiting on nobody (readRole logged it once)
+  return role.unattended !== false;
 }
 
 /** Sets whether this node is unattended (`nodes attended off` = true); a CliError when this machine is not a node. */

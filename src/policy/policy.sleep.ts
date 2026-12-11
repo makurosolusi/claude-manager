@@ -68,11 +68,16 @@ const UNIT_MS = { m: MINUTE_MS, h: HOUR_MS, d: 24 * HOUR_MS } as const;
 export function parseFor(input: string, now: Date): string {
   const m = DURATION_RE.exec(input.trim());
   if (!m || Number(m[1]) <= 0) throw new CliError(`sleep: bad duration "${input.trim()}". Use a number and m, h or d, e.g. 90m, 8h, 3d`);
-  return new Date(now.getTime() + Number(m[1]) * UNIT_MS[m[2]!.toLowerCase() as keyof typeof UNIT_MS]).toISOString();
+  const at = now.getTime() + Number(m[1]) * UNIT_MS[m[2]!.toLowerCase() as keyof typeof UNIT_MS];
+  if (!Number.isFinite(at) || at >= Date.parse(SLEEP_NO_END)) throw new CliError(`sleep: "${input.trim().slice(0, 40)}" is too long. Use --until off for a sleep with no end`);
+  return new Date(at).toISOString();
 }
 
 /** The machine's local calendar day of `now`, `YYYY-MM-DD`: the unit `maxContinues` is counted in. */
 export const localDay = (now: Date): string => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+/** An end at or past the sentinel (or too big for a Date) is "no end". */
+const clampEnd = (ms: number): string => (ms >= Date.parse(SLEEP_NO_END) ? SLEEP_NO_END : new Date(ms).toISOString());
 
 /** Continuations a session used today: a stored count from an earlier local day is spent. */
 export const countToday = (state: { count: number; day?: string }, now: Date): number => (state.day === localDay(now) ? state.count : 0);
@@ -94,7 +99,12 @@ export function parseUntil(input: string | undefined, now: Date, tz = Intl.DateT
       if (at > now.getTime()) return new Date(at).toISOString();
     }
   }
-  if (!m && isTime(text)) return new Date(text).toISOString();
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text); // a date alone is local midnight, not UTC
+  if (day) {
+    const at = new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
+    if (at.getMonth() === Number(day[2]) - 1) return clampEnd(at.getTime());
+  }
+  if (!m && !day && isTime(text)) return clampEnd(Date.parse(text));
   throw new CliError(`sleep: bad time "${text}". Use HH:MM, an ISO time or off`);
 }
 

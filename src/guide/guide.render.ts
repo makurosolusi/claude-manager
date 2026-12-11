@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { Command } from "../commands/command.types.ts";
+import { clockOf } from "../policy/policy.sleep.ts";
 import type { GuideState, RowFacts } from "./guide.state.ts";
 import { ACT_RULE, INTENTS, MOST_USED, TOPICS, topicOf } from "./guide.topics.ts";
 import { examples, fill, synopses } from "./guide.usage.ts";
@@ -50,7 +51,7 @@ function stateLines(s: GuideState): string[] {
   const spent = b.spentTodayUsd === undefined ? "" : `, $${b.spentTodayUsd.toFixed(2)} spent today (${b.level})`;
   return [
     `Protection: ${s.protection.mode}`,
-    `Sleep: ${s.sleep.on ? `on until ${clock(s.sleep.until!)} (${s.sleep.scope === "all" ? "every session" : "host managers"})` : "off"}`,
+    `Sleep: ${s.sleep.on ? `on until ${clockOf(s.sleep.until!)} (${s.sleep.scope === "all" ? "every session" : "host managers"})` : "off"}`,
     `Budget: ${b.on ? `${[b.dailyUsd > 0 ? `$${b.dailyUsd} a day` : "", b.weeklyUsd ? `$${b.weeklyUsd} a week` : ""].filter(Boolean).join(", ")}${spent}` : "off"}`,
     `Host: ${s.host.running ? "running" : "not running (only background managers need it)"}; managers known: ${s.host.managers}`,
     `Versions: this ${s.versions.cli}${s.versions.live ? `, hooks run ${s.versions.live}` : ", not installed as a binary"}`,

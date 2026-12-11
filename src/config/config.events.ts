@@ -1,3 +1,4 @@
+import { SLEEP_NO_END } from "../policy/policy.sleep.constants.ts";
 import type { EventKind } from "../events/events.log.ts";
 import type { Config } from "./config.store.ts";
 
@@ -28,7 +29,7 @@ export function configEvents(prev: Config, next: Config): ConfigEvent[] {
   const out: ConfigEvent[] = [];
   const s0 = prev.policy?.sleep;
   const s1 = next.policy?.sleep;
-  if (!s0 && s1) out.push({ kind: "sleep.on", project: null, detail: `until ${s1.until}` });
+  if (!s0 && s1) out.push({ kind: "sleep.on", project: null, detail: s1.until === SLEEP_NO_END ? "until you wake it" : `until ${s1.until}` });
   else if (s0 && !s1) out.push({ kind: "sleep.off", project: null, detail: "" });
   const p0 = prev.policy?.presets?.active?.id;
   const p1 = next.policy?.presets?.active?.id;

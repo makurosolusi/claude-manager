@@ -38,7 +38,14 @@ export const nodeNote = (): string => (isUnattended() ? "node is unattended; pro
 /** Extra turns left today for the busiest session of the sleep that began at `since`. */
 function continuesLeft(since: string, max: number, now: Date): number {
   const day = localDay(now);
-  const used = listReports(since).map((r) => readState(since, r.sessionId)).filter((st) => st.day === day).map((st) => st.count);
+  const used = listReports(since).map((r) => {
+    try {
+      return readState(since, r.sessionId);
+    } catch (err) {
+      console.error(`sleep: ignoring the unreadable counter of session ${r.sessionId}: ${(err as Error).message}`); // status must still answer
+      return { count: 0, day: undefined };
+    }
+  }).filter((st) => st.day === day).map((st) => st.count);
   return Math.max(0, max - Math.max(0, ...used));
 }
 
