@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { realpathSync } from "node:fs";
 import { gitRoot } from "../claude/claude.paths.ts";
 import { knownFolders } from "../claude/claude.projects.ts";
 import { openDb } from "../db/db.schema.ts";
@@ -21,10 +22,18 @@ export function reposOf(folders: readonly string[]): string[] {
   return [...repos];
 }
 
+const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+
 /** Last recorded chat per project folder, in ms. */
 function lastChats(db: Database): Map<string, number> {
   const rows = db.query<{ cwd: string; ts: string }, []>(`SELECT project_cwd AS cwd, MAX(last_ts) AS ts FROM sessions WHERE project_cwd IS NOT NULL AND project_cwd != '' GROUP BY project_cwd`).all();
-  return new Map(rows.map((r) => [r.cwd, Date.parse(r.ts)] as const).filter(([, ms]) => Number.isFinite(ms)));
+  const out = new Map<string, number>();
+  for (const r of rows) { // by real path: a chat recorded under a symlink still counts for the folder
+    const ms = Date.parse(r.ts);
+    const k = real(r.cwd);
+    if (Number.isFinite(ms) && ms > (out.get(k) ?? 0)) out.set(k, ms);
+  }
+  return out;
 }
 
 /** Cleans the worktrees of the project list. Never throws for a repo-level failure (logged by the cleaner). */
@@ -32,7 +41,7 @@ export async function cleanKnownProjects(opts: { dryRun?: boolean; now?: number;
   const db = opts.db ?? openDb();
   try {
     const chats = lastChats(db);
-    return await cleanProjectWorktrees({ repos: reposOf(knownFolders(db)), dryRun: opts.dryRun, now: opts.now, log: opts.log, lastActive: (p) => chats.get(p) ?? null });
+    return await cleanProjectWorktrees({ repos: reposOf(knownFolders(db)), dryRun: opts.dryRun, now: opts.now, log: opts.log, lastActive: (p) => chats.get(real(p)) ?? null });
   } finally {
     if (!opts.db) db.close();
   }

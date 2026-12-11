@@ -17,12 +17,14 @@ async function git(cwd: string, args: string[]): Promise<{ code: number; out: st
   }
 }
 
-/** The repo's default branch: origin/HEAD's target, else main or master, else null (the caller then trusts nothing). */
+/** The repo's default branch: origin/HEAD's target, else main or master, else the main checkout's branch, else null (the caller then trusts nothing). */
 export async function defaultBranch(repo: string): Promise<string | null> {
   const origin = await git(repo, ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]);
   if (origin.code === 0 && origin.out) return origin.out;
   for (const name of DEFAULT_BRANCHES) if ((await git(repo, ["rev-parse", "--verify", "-q", `refs/heads/${name}`])).code === 0) return name;
-  return null;
+  // Neither: the branch the main checkout has out is the one its owner treats as the default (trunk, develop, ...).
+  const head = await git(repo, ["symbolic-ref", "-q", "--short", "HEAD"]);
+  return head.code === 0 && head.out ? head.out : null;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanProjectWorktrees, cleanSummary, WORKTREE_IDLE_MS } from "../src/projects/projects.clean.ts";
@@ -101,4 +101,72 @@ test("reposOf maps folders to their main checkouts: a repo, a worktree of it and
   const plain = join(root, "plain");
   mkdirSync(plain);
   expect(reposOf([repo, wt, plain, join(root, "gone")])).toEqual([repo]);
+});
+
+test("a worktree that is the cwd of a live process is kept (real lsof scan)", async () => {
+  const wt = addWt("busy");
+  const p = Bun.spawn(["sleep", "30"], { cwd: join(wt), stdout: "ignore", stderr: "ignore" });
+  try {
+    const lines: string[] = [];
+    const r = await run({ log: (l) => lines.push(l) });
+    expect(r.removed).toEqual([]);
+    expect(existsSync(wt)).toBe(true);
+    expect(lines.join("\n")).toContain("a running process works in it");
+  } finally {
+    p.kill();
+    await p.exited;
+  }
+  expect((await run()).removed).toEqual([wt]); // same worktree goes once nothing runs in it
+});
+
+test("when the process scan fails nothing is removed", async () => {
+  const wt = addWt("unknown");
+  const r = await run({ liveCwds: async () => { throw new Error("boom"); } });
+  expect(r.removed).toEqual([]);
+  expect(existsSync(wt)).toBe(true);
+});
+
+test("a chat recorded under a symlinked path counts as activity", async () => {
+  const wt = addWt("linked");
+  const link = join(root, "link");
+  symlinkSync(wt, link);
+  const chats = new Map([[realpathSync(link), OLD - 60_000]]);
+  const { realpathSync: rp } = await import("node:fs");
+  expect((await run({ lastActive: (p) => chats.get(rp(p)) ?? null })).removed).toEqual([]);
+  expect(existsSync(wt)).toBe(true);
+});
+
+test("only prunable records are pruned: a worktree on a missing (unmounted) path is left alone", async () => {
+  const wt = addWt("unmounted");
+  git(repo, "worktree", "lock", wt); // git never marks a locked worktree prunable
+  rmSync(wt, { recursive: true });
+  const r = await run();
+  expect(r.pruned).toBe(0);
+  expect(git(repo, "worktree", "list")).toContain("unmounted");
+});
+
+test("a branch with a stash keeps its worktree, and the log says why", async () => {
+  const wt = addWt("stashy");
+  writeFileSync(join(wt, "a.txt"), "changed");
+  git(wt, "stash");
+  const lines: string[] = [];
+  const r = await run({ log: (l) => lines.push(l) });
+  expect(r.removed).toEqual([]);
+  expect(lines.join("\n")).toContain("has a stash");
+});
+
+test("a detached HEAD worktree is removed without touching any branch; a default branch named trunk works", async () => {
+  git(repo, "branch", "-m", "main", "trunk");
+  const wt = addWt("det");
+  git(wt, "checkout", "-q", "--detach");
+  const r = await run();
+  expect(r.removed).toEqual([wt]);
+  expect(r.branches).toEqual([]);
+  expect(branches()).toEqual(expect.arrayContaining(["trunk", "det"]));
+});
+
+test("repo-level failures go through the log, not the console", async () => {
+  const lines: string[] = [];
+  await run({ repos: [join(root, "not-a-repo")], log: (l) => lines.push(l) });
+  expect(lines.join("\n")).toContain("not-a-repo skipped");
 });
