@@ -15,7 +15,7 @@ export const NO_NODES = "No nodes yet. Add a machine you can reach over SSH and 
 
 /** `#/remotes` (`#/nodes` too): remote machines the manager works with and their managed dashboard tunnel; add, see their state, read and ack their reports, switch attended mode, start or stop the tunnel, remove. Tunnel state is pushed by the stream; no polling: Refresh and every action reload. */
 export function RemotesPage({ dataVersion }: { dataVersion: number }) {
-  const { tunnels } = useRemotesStream();
+  const { tunnels, hostRunning } = useRemotesStream();
   const [version, setVersion] = useState(0);
   const { data, error, loading } = useNodeRead(fetchNodes, dataVersion + version);
   const [removing, setRemoving] = useState<NodeSummary | null>(null);
@@ -52,7 +52,7 @@ export function RemotesPage({ dataVersion }: { dataVersion: number }) {
         {error && !data ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load remotes", error.message)}</p>
           : !data ? <p className="text-sm text-muted-foreground">Loading…</p>
           : data.nodes.length === 0 ? <p className="text-sm text-muted-foreground">{NO_NODES}</p>
-          : <ul className="flex flex-col gap-3">{data.nodes.map((n) => <NodeCard key={n.name} node={n} tunnel={tunnels.get(n.name)} tick={tick} liveTick={liveTick} onChanged={refresh} onRemove={setRemoving} />)}</ul>}
+          : <ul className="flex flex-col gap-3">{data.nodes.map((n) => <NodeCard key={n.name} node={n} tunnel={tunnels.get(n.name)} hostRunning={hostRunning} tick={tick} liveTick={liveTick} onChanged={refresh} onRemove={setRemoving} />)}</ul>}
         {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       </Panel>
       <ConfirmDialog open={removing !== null} title="Remove this node?" destructive busy={busy} confirmLabel="Remove"

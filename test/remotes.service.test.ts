@@ -69,6 +69,14 @@ describe("ports", () => {
     expect(remoteOf(db, "rival")!.localPort).toBe(REMOTE_PORT_FIRST);
   });
 
+  test("never picks the remote's own dashboard port; on refresh a clashing local port moves", async () => {
+    node("a"); node("b");
+    expect(insertRemote(db, "a", REMOTE_PORT_FIRST, NOW, free)).toBe(REMOTE_PORT_FIRST + 1);
+    insertRemote(db, "b", 5757, NOW, free); // gets REMOTE_PORT_FIRST
+    answer = (r) => (r[1] === "status" ? { stdout: STATUS({ dashboard: { port: REMOTE_PORT_FIRST, running: true } }) } : {});
+    expect(await setTunnel(ctx(), "b", true, { bindable: free })).toMatchObject({ localPort: REMOTE_PORT_FIRST + 2, remotePort: REMOTE_PORT_FIRST });
+  });
+
   test("a second tunnel for the same node is a conflict", () => {
     node("a");
     insertRemote(db, "a", 5757, NOW, free);

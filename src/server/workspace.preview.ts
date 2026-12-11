@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
-import { LOCAL_HOSTS } from "./write.guard.ts";
+import { isTunnelOrigin, isTunnelRequest, LOCAL_HOSTS } from "./write.guard.ts";
 import { allowlists, checkAccess, hostOf } from "./access.guard.ts";
 import { CliError } from "../cli.error.ts";
 import { detect, readScripts, staticEntryOf } from "./workspace.detect.ts";
@@ -109,12 +109,13 @@ export function createPreviewRegistry(bind: string = BIND, watch: typeof watchRo
       async fetch(req, srv) {
         const own = allowlists(NO_ACCESS, bind, srv.port ?? 0);
         // The Host check also guards a loopback bind: it is what stops DNS rebinding. No device is ever accepted here.
-        if (!own.hosts.includes(hostOf(req))) return text(403, "forbidden host");
+        const peer = srv.requestIP(req)?.address ?? "";
+        if (!own.hosts.includes(hostOf(req)) && !isTunnelRequest(req, peer)) return text(403, "forbidden host");
         // CSRF and cross-site WebSocket: a website must not drive the dev server (or its proxied sockets) through this port.
         const origin = req.headers.get("origin");
         const okOrigins = [srv.port, dashboardPort].flatMap((p) => (p === undefined ? [] : LOCAL_HOSTS.map((h) => `http://${h}:${p}`)));
-        if ((origin !== null && !okOrigins.includes(origin)) || req.headers.get("sec-fetch-site") === "cross-site") return text(403, "forbidden origin");
-        const denied = checkAccess(req, srv.requestIP(req)?.address ?? "", own, () => false);
+        if ((origin !== null && !okOrigins.includes(origin) && !isTunnelOrigin(req, origin, peer)) || req.headers.get("sec-fetch-site") === "cross-site") return text(403, "forbidden origin");
+        const denied = checkAccess(req, peer, own, () => false);
         if (denied) return denied;
         const { pathname } = new URL(req.url);
         if (pathname === CLIENT_PATH) return new Response(CLIENT_SOURCE, { headers: { "content-type": "text/javascript; charset=utf-8", ...noStore } });

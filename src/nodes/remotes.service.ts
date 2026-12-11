@@ -57,13 +57,16 @@ export function pickPort(db: Database, bindable: CanBind = (p) => canBind(p), sk
   throw new CliError(`no free laptop port for a tunnel in ${REMOTE_PORT_FIRST}-${REMOTE_PORT_FIRST + REMOTE_PORT_COUNT - 1}`, 1, "conflict");
 }
 
-/** Stores a tunnel for `node` on a fresh laptop port; another process taking the same port first (UNIQUE) moves on to the next one. */
-export function insertRemote(db: Database, node: string, remotePort: number, now: number, bindable: CanBind = (p) => canBind(p)): number {
-  const lost = new Set<number>();
+/**
+ * Gives `node` a fresh laptop port via `write` (insert or update); another process taking the same port first (UNIQUE) moves on
+ * to the next one. Never the remote's own dashboard port: a browser on 127.0.0.1:<that port> would count as local over there.
+ */
+function claimPort(db: Database, node: string, remotePort: number, write: (port: number) => void, bindable: CanBind): number {
+  const lost = new Set<number>([remotePort]);
   for (;;) {
     const port = pickPort(db, bindable, lost);
     try {
-      immediate(db, () => db.run("INSERT INTO remotes (node, localPort, remotePort, tunnelOn, addedAt) VALUES (?,?,?,1,?)", [node, port, remotePort, now]));
+      immediate(db, () => write(port));
       return port;
     } catch (e) {
       const m = (e as Error).message;
@@ -72,6 +75,11 @@ export function insertRemote(db: Database, node: string, remotePort: number, now
       throw new CliError(`could not store the tunnel of ${node}: ${m}`, 1, "server");
     }
   }
+}
+
+/** Stores a tunnel for `node` on a fresh laptop port (see `claimPort`). */
+export function insertRemote(db: Database, node: string, remotePort: number, now: number, bindable: CanBind = (p) => canBind(p)): number {
+  return claimPort(db, node, remotePort, (port) => db.run("INSERT INTO remotes (node, localPort, remotePort, tunnelOn, addedAt) VALUES (?,?,?,1,?)", [node, port, remotePort, now]), bindable);
 }
 
 /** The remote dashboard port from `nodes status --json`; an older claude-manager there does not say it. */
@@ -93,8 +101,10 @@ export async function setTunnel(c: NodesCtx, name: string, on: boolean, o: Remot
     return remoteOf(c.db, name)!;
   }
   const remotePort = dashboardPort(await remoteStatus(c, n.alias, STATUS_TIMEOUT_MS), n.alias);
-  if (remoteOf(c.db, name)) c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=? WHERE node=?", [remotePort, name]);
-  else insertRemote(c.db, name, remotePort, c.now(), o.bindable);
+  const had = remoteOf(c.db, name);
+  if (!had) insertRemote(c.db, name, remotePort, c.now(), o.bindable);
+  else if (had.localPort === remotePort) claimPort(c.db, name, remotePort, (port) => c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=?, localPort=? WHERE node=?", [remotePort, port, name]), o.bindable ?? ((p) => canBind(p)));
+  else c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=? WHERE node=?", [remotePort, name]);
   return remoteOf(c.db, name)!;
 }
 

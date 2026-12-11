@@ -7,7 +7,7 @@ import type { NodeSummary } from "@/lib/nodes.client.ts";
 import { dashboardUrl, retryAtText, setTunnel, tunnelBadge, type TunnelView } from "@/lib/remotes.client.ts";
 
 /** A node's managed dashboard tunnel: state, latency, local port, Start/Stop, "Add tunnel" when it has none, and the link to its dashboard. State comes from the stream; no timers. */
-export function RemoteTunnel({ node, tunnel, onChanged }: { node: NodeSummary; tunnel: TunnelView | undefined; onChanged: () => void }) {
+export function RemoteTunnel({ node, tunnel, hostRunning = true, onChanged }: { node: NodeSummary; tunnel: TunnelView | undefined; /** False while the background service is off: no tunnel runs then. */ hostRunning?: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const remote = node.remote;
@@ -36,7 +36,7 @@ export function RemoteTunnel({ node, tunnel, onChanged }: { node: NodeSummary; t
   const full = tunnel;
   // Before the stream has said anything, the stored row decides the badge.
   const state = full?.state ?? (remote.tunnelOn ? "connecting" : "stopped");
-  const badge = tunnelBadge({ state });
+  const badge = tunnelBadge({ state }, hostRunning);
   const localPort = full?.localPort ?? remote.localPort;
   const running = state !== "stopped";
   return (

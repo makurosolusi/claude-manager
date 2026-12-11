@@ -8,7 +8,7 @@ import { createFeeds, type FeedOptions } from "./managers.hub.ts";
 import { createTerms, keyboardIdOf, type TermOptions, type TermWs as Ws, type WsData } from "./managers.term.ts";
 import { SHELL_FRAMES, TERM_FRAMES, WS_CLOSE, type ClientFrame, type ShellFrame, type TermFrame } from "./managers.types.ts";
 import { createShellFrames } from "./workspace.shells.api.ts";
-import { LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
+import { isTunnelOrigin, isTunnelRequest, LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 
 export { MAX_BUFFERED_BYTES, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS } from "./managers.hub.ts";
 export type { WsData } from "./managers.term.ts";
@@ -82,9 +82,9 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
 
   /** Same Host/device rules as the API plus a required allowed Origin; undefined once upgraded. No CORS headers on a refusal. */
   function upgrade(req: Request, server: Server<unknown>): Response | undefined {
-    if (!hosts.includes(hostOf(req))) return fail(HTTP.forbidden, "forbidden host");
+    if (!hosts.includes(hostOf(req)) && !isTunnelRequest(req)) return fail(HTTP.forbidden, "forbidden host"); // a tunnelled page keeps its terminals
     const origin = req.headers.get("origin");
-    if (!origin || !origins.has(origin)) return fail(HTTP.forbidden, "forbidden origin");
+    if (!origin || !(origins.has(origin) || isTunnelOrigin(req, origin))) return fail(HTTP.forbidden, "forbidden origin");
     const device = deviceOf(req);
     const { loopback } = requestInfo(req);
     if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");

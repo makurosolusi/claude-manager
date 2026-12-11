@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { TunnelView } from "../src/nodes/nodes.view.types.ts";
 import type { RemoteRow } from "../src/nodes/remotes.service.ts";
 import {
-  DOWN_NOTICE, latencyMoved, OUTAGE_NOTICE_MS, PROBE_EVERY_MS, REPROBE_MS, startRemotesSupervisor, TUNNEL_DEADLINE_MS, type ProbeResult, type TunnelChild,
+  DOWN_NOTICE, isTunnelCommand, killOrphanTunnel, latencyMoved, OLD_EXIT_WAIT_MS, OUTAGE_NOTICE_MS, PROBE_EVERY_MS, REPROBE_MS, startRemotesSupervisor, TUNNEL_DEADLINE_MS, type ProbeResult, type TunnelChild,
 } from "../src/nodes/remotes.supervisor.ts";
 import { AUTH_RETRY_MS, TICK_MS, WAKE_GAP_MS } from "../src/nodes/nodes.supervisor.stream.ts";
 
@@ -29,12 +29,12 @@ let clock: number, timers: { at: number; fn: () => void; dead: boolean }[], kids
 let pids: [string, number | null][], notices: string[], withdrawn: string[], changes: TunnelView[][], orphans: [number, number][], sup: ReturnType<typeof startRemotesSupervisor>;
 const row = (over: Partial<RemoteRow> = {}): RemoteRow => ({ name: "r1", alias: "a1", localPort: 5858, remotePort: 5757, tunnelOn: true, pid: null, ...over });
 
-function start() {
+function start(probe?: () => Promise<ProbeResult>) {
   sup = startRemotesSupervisor({
     rows: () => rows, savePid: (n, p) => void pids.push([n, p]), onChange: (v) => void changes.push(v),
     notice: (code, m) => void notices.push(`${code}: ${m}`), withdraw: (code) => void withdrawn.push(code),
     spawn: (argv) => { const k = new Fake(argv); kids.push(k); return k; },
-    probe: async (): Promise<ProbeResult> => (probeOk ? { ok: true, latencyMs: latency } : { ok: false, error: "connection refused" }),
+    probe: probe ?? (async (): Promise<ProbeResult> => (probeOk ? { ok: true, latencyMs: latency } : { ok: false, error: "connection refused" })),
     killOrphan: (pid, port) => void orphans.push([pid, port]),
     now: () => clock, random: () => 0.5, log: () => {},
     setTimer: (fn, ms) => { const t = { at: clock + ms, fn, dead: false }; timers.push(t); return () => { t.dead = true; }; },
@@ -182,8 +182,12 @@ test("a changed port restarts the tunnel on the new one", async () => {
   await connected();
   rows = [row({ remotePort: 6000 })];
   sup.kick();
-  expect(last().argv).toContain("127.0.0.1:5858:127.0.0.1:6000");
   expect(kids[0]!.signals).toEqual(["SIGTERM"]);
+  expect(kids.length).toBe(1); // the old ssh still holds port 5858
+  kids[0]!.exit(143);
+  await flush();
+  expect(last().argv).toContain("127.0.0.1:5858:127.0.0.1:6000");
+  expect(view().state).toBe("connecting"); // the old ssh's exit is not read as a failure
 });
 
 test("dispose kills every tunnel at once (no grace) and withdraws its notice", async () => {
@@ -224,4 +228,47 @@ test("latencyMoved needs both 50 ms and 20 % of the shown value", () => {
   expect(latencyMoved(10, 40)).toBe(false); // 30 ms
   expect(latencyMoved(400, 460)).toBe(false); // 15 %
   expect(latencyMoved(100, 160)).toBe(true);
+});
+
+test("a restart waits for the old ssh to exit, at most OLD_EXIT_WAIT_MS", async () => {
+  start();
+  await connected();
+  rows = [row({ remotePort: 6000 })];
+  sup.kick();
+  await advance(OLD_EXIT_WAIT_MS - 1);
+  expect(kids.length).toBe(1);
+  await advance(1); // the old one never exited: spawn anyway
+  expect(kids.length).toBe(2);
+});
+
+test("wake after a long outage starts fresh: no straight flip to down, no notice", async () => {
+  start();
+  for (let t = 0; t < OUTAGE_NOTICE_MS - 2 * TICK_MS; t += TICK_MS) await advance(TICK_MS);
+  expect(view().state).toBe("reconnecting");
+  clock += OUTAGE_NOTICE_MS; // slept long enough to pass the threshold
+  await advance(TICK_MS);
+  expect(view()).toMatchObject({ state: "connecting", outageSince: null });
+  expect(notices).toEqual([]);
+});
+
+test("a probe answer from an earlier connect is ignored", async () => {
+  const pending: ((r: ProbeResult) => void)[] = [];
+  start(() => new Promise<ProbeResult>((res) => pending.push(res)));
+  await advance(PROBE_EVERY_MS); // probe of connect 1 in flight
+  last().exit(255, "Connection closed\n");
+  await flush();
+  pending[0]!({ ok: true, latencyMs: 5 });
+  await flush();
+  expect(view().state).toBe("reconnecting");
+});
+
+test("orphan check: only an ssh whose argv forwards our port is killed", () => {
+  expect(isTunnelCommand("/usr/bin/ssh -N -o BatchMode=yes -L 127.0.0.1:5858:127.0.0.1:5757 box", 5858)).toBe(true);
+  expect(isTunnelCommand("ssh -N -L 127.0.0.1:5859:127.0.0.1:5757 box", 5858)).toBe(false);
+  const killed: number[] = [];
+  const ops = (command: string | null) => ({ command: () => command, kill: (pid: number) => void killed.push(pid) });
+  killOrphanTunnel(7, 5858, () => {}, ops("vim notes -L 127.0.0.1:5858: ssh"));
+  killOrphanTunnel(8, 5858, () => {}, ops(null));
+  killOrphanTunnel(9, 5858, () => {}, ops("ssh -N -L 127.0.0.1:5858:127.0.0.1:5757 box"));
+  expect(killed).toEqual([9]);
 });

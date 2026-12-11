@@ -1,5 +1,5 @@
 import { childKiller, startTicker, type Killable, type SetTimer } from "./nodes.child.ts";
-import { tunnelArgv } from "./nodes.ssh.ts";
+import { KILL_GRACE_MS, tunnelArgv } from "./nodes.ssh.ts";
 import { AUTH_RETRY_MS, backoffDelay, defaultSetTimer, lastLine, STABLE_MS, TICK_MS, WAKE_GAP_MS, slurp } from "./nodes.supervisor.stream.ts";
 import type { TunnelState, TunnelView } from "./nodes.view.types.ts";
 import type { RemoteRow } from "./remotes.service.ts";
@@ -17,6 +17,8 @@ export const OUTAGE_NOTICE_MS = 10 * 60_000;
 /** Least latency change (ms, and share of the shown value) that is pushed; smaller moves are probe noise. */
 export const LATENCY_PUSH_MS = 50;
 export const LATENCY_PUSH_RATIO = 0.2;
+/** Longest wait for a killed tunnel ssh to exit (KILL comes at KILL_GRACE_MS) before its replacement binds the same port. */
+export const OLD_EXIT_WAIT_MS = KILL_GRACE_MS + 500;
 /** Host notice code naming the remotes out for OUTAGE_NOTICE_MS or longer. */
 export const DOWN_NOTICE = "remotes.down";
 
@@ -59,11 +61,24 @@ export async function probeDashboard(port: number): Promise<ProbeResult> {
   }
 }
 
+/** True when a `ps` command line is an ssh (argv[0] basename) forwarding laptop `localPort`. */
+export function isTunnelCommand(command: string, localPort: number): boolean {
+  const argv0 = command.trim().split(/\s+/)[0] ?? "";
+  return argv0.split("/").pop() === "ssh" && command.includes(` -L 127.0.0.1:${localPort}:`);
+}
+
+/** Seams of `killOrphanTunnel`: the process's command line (null = gone), and the signal. */
+export interface OrphanOps { command(pid: number): string | null; kill(pid: number): void }
+const realOrphanOps: OrphanOps = {
+  command: (pid) => { const ps = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)]); return ps.exitCode === 0 ? ps.stdout.toString() : null; },
+  kill: (pid) => process.kill(pid, "SIGTERM"),
+};
+
 /** Kills `pid` only when `ps` shows it is still our tunnel ssh for `localPort` (pids get reused). */
-export function killOrphanTunnel(pid: number, localPort: number, log: (line: string) => void = () => {}): void {
-  const ps = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)]);
-  if (ps.exitCode !== 0 || !ps.stdout.toString().includes(`-L 127.0.0.1:${localPort}:`)) return;
-  try { process.kill(pid, "SIGTERM"); log(`remote tunnel: killed orphaned ssh ${pid} on port ${localPort}`); } catch (err) { log(`remote tunnel: could not kill orphaned ssh ${pid}: ${(err as Error).message}`); }
+export function killOrphanTunnel(pid: number, localPort: number, log: (line: string) => void = () => {}, ops: OrphanOps = realOrphanOps): void {
+  const command = ops.command(pid);
+  if (command === null || !isTunnelCommand(command, localPort)) return;
+  try { ops.kill(pid); log(`remote tunnel: killed orphaned ssh ${pid} on port ${localPort}`); } catch (err) { log(`remote tunnel: could not kill orphaned ssh ${pid}: ${(err as Error).message}`); }
 }
 
 /** A latency change shown to the owner: at least LATENCY_PUSH_MS and LATENCY_PUSH_RATIO of the shown value. */
@@ -169,11 +184,21 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
     }, ms));
   }
 
+  /** Restarts the tunnel; a still-running old ssh is killed and awaited first (bounded), or the new one would find its port busy. */
   function connect(e: Entry): void {
     if (disposed) return;
+    const old = e.child;
     stopEntry(e);
     const gen = e.gen;
     Object.assign(e, { state: e.outageSince === null ? "connecting" : outageState(e), nextRetryAt: null, misses: 0 });
+    if (!old) return spawnTunnel(e, gen);
+    changed();
+    let go = () => { go = () => {}; if (!disposed && e.gen === gen) spawnTunnel(e, gen); };
+    e.cancel.push(setTimer(() => go(), OLD_EXIT_WAIT_MS));
+    void old.exited.then(() => go(), () => go());
+  }
+
+  function spawnTunnel(e: Entry, gen: number): void {
     let child: TunnelChild;
     try {
       child = spawn(tunnelArgv(e.alias, e.localPort, e.remotePort));
@@ -218,7 +243,8 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
 
   function wake(): void {
     log("wake detected: reconnecting all tunnels");
-    for (const e of entries.values()) if (e.state !== "stopped") { e.attempt = 0; e.connectedAt = null; connect(e); }
+    // A fresh start: the sleep is not an outage, so an old outageSince must not turn the state straight to down.
+    for (const e of entries.values()) if (e.state !== "stopped") { e.attempt = 0; e.connectedAt = null; e.outageSince = null; connect(e); }
   }
 
   function tick(): void {

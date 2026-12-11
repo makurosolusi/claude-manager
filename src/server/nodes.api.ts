@@ -49,14 +49,14 @@ export function refuseNodes(req: Request, port: number): Response | null {
   return null;
 }
 
-/** Tells the host to rescan the tunnels now; false when the host is not running (a stopped host has no tunnel to stop or start). */
+/** Tells the host to rescan the tunnels now; false when it could not (host stopped: nothing to stop or start). The change is already saved, so a failure only warns. */
 export async function kick(): Promise<boolean> {
   try {
     await hostCall({ verb: "remotes.kick", args: {} });
     return true;
   } catch (err) {
-    if (err instanceof HostDownError) return false;
-    throw new Error(`remotes.kick failed: ${(err as Error).message}`, { cause: err });
+    if (!(err instanceof HostDownError)) console.warn(`remotes.kick failed after the change was saved; the host picks it up on its next tick: ${(err as Error).message}`);
+    return false;
   }
 }
 

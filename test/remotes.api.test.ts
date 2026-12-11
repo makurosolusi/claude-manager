@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { openDb } from "../src/db/db.schema.ts";
 import { serveHost } from "../src/host/host.socket.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
@@ -101,6 +101,24 @@ describe("DELETE /api/nodes/:name", () => {
     hostStop?.(); hostStop = null;
     seedNode("n2");
     expect((await call(req("DELETE", "/api/nodes/n2"))).status).toBe(200);
+  });
+});
+
+describe("kick is best effort", () => {
+  test("a host that fails the kick still gets the change reported as done, with a warning", async () => {
+    const host = serveHost({ handlers: { ...HANDLERS, "remotes.kick": () => { throw new Error("boom"); } }, log: () => {} });
+    hostStop = () => host.stop();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await call(req("POST", "/api/remotes", { name: "noc", alias: "noc-1" }));
+      const r = await call(req("DELETE", "/api/nodes/noc"));
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ removed: "noc" });
+      expect(tunnels()).toEqual([]);
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("remotes.kick failed"))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

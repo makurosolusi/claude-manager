@@ -27,8 +27,9 @@ export function retryAtText(at: number): string {
   return `retry at ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
-/** The badge word and tone for a tunnel state. */
-export function tunnelBadge(t: Pick<TunnelView, "state">): { text: string; tone: ToneKey } {
+/** The badge word and tone for a tunnel state; with the host stopped no tunnel runs, whatever the last state was. */
+export function tunnelBadge(t: Pick<TunnelView, "state">, hostRunning = true): { text: string; tone: ToneKey } {
+  if (!hostRunning) return { text: "Host stopped", tone: "neutral" };
   switch (t.state) {
     case "connected": return { text: "Connected", tone: "success" };
     case "connecting": return { text: "Connecting", tone: "neutral" };
@@ -38,16 +39,19 @@ export function tunnelBadge(t: Pick<TunnelView, "state">): { text: string; tone:
   }
 }
 
-/** Splits an NDJSON buffer into the tunnel lists it holds and the unfinished tail; lines that are not a remotes message are skipped. */
-export function parseRemoteLines(buffer: string): { lists: TunnelView[][]; rest: string } {
+/** One push of the stream; `hostRunning` is false when the server could not reach the host (it then ends the stream). */
+export interface RemotesPush { remotes: TunnelView[]; hostRunning: boolean }
+
+/** Splits an NDJSON buffer into the pushes it holds and the unfinished tail; lines that are not a remotes message are skipped. */
+export function parseRemoteLines(buffer: string): { lists: RemotesPush[]; rest: string } {
   const parts = buffer.split("\n");
   const rest = parts.pop() ?? "";
-  const lists: TunnelView[][] = [];
+  const lists: RemotesPush[] = [];
   for (const line of parts) {
     if (!line.trim()) continue;
     try {
-      const msg = JSON.parse(line) as { type?: string; remotes?: TunnelView[] };
-      if (msg.type === "remotes" && Array.isArray(msg.remotes)) lists.push(msg.remotes);
+      const msg = JSON.parse(line) as { type?: string; remotes?: TunnelView[]; hostRunning?: boolean };
+      if (msg.type === "remotes" && Array.isArray(msg.remotes)) lists.push({ remotes: msg.remotes, hostRunning: msg.hostRunning !== false });
     } catch {
       // A malformed line is dropped; the next push carries the full state anyway.
     }
@@ -56,7 +60,7 @@ export function parseRemoteLines(buffer: string): { lists: TunnelView[][]; rest:
 }
 
 /** Reads one stream until it ends; resolves true when at least one message arrived. Throws on a refused request. */
-export async function readRemotesStream(onList: (l: TunnelView[]) => void, signal: AbortSignal): Promise<boolean> {
+export async function readRemotesStream(onList: (p: RemotesPush) => void, signal: AbortSignal): Promise<boolean> {
   const token = (getSession() ?? (await loadSession())).token;
   const res = await fetch(REMOTES_EVENTS_PATH, { cache: "no-store", signal, headers: token ? { "X-CM-Token": token } : {} });
   if (!res.ok || !res.body) throw new Error(`GET ${REMOTES_EVENTS_PATH} failed (${res.status})`);
@@ -72,10 +76,14 @@ export async function readRemotesStream(onList: (l: TunnelView[]) => void, signa
   }
 }
 
+/** Wait before the next reconnect: a push from a running host proves the stream works and resets it; a stopped host's one-line answer does not, so the wait keeps growing instead of polling. */
+export const waitAfterPush = (wait: number, hostRunning: boolean): number => (hostRunning ? RECONNECT_MIN_MS : wait);
+
 /** Live tunnels by node name. The server pushes on every change; the only timer is the reconnect wait after the stream ends (1 s doubling to 15 s). */
-export function useRemotesStream(): { tunnels: Map<string, TunnelView>; live: boolean } {
+export function useRemotesStream(): { tunnels: Map<string, TunnelView>; live: boolean; hostRunning: boolean } {
   const [tunnels, setTunnels] = useState<Map<string, TunnelView>>(new Map());
   const [live, setLive] = useState(false);
+  const [hostRunning, setHostRunning] = useState(true);
   useEffect(() => {
     const ctl = new AbortController();
     let wait = RECONNECT_MIN_MS;
@@ -83,7 +91,7 @@ export function useRemotesStream(): { tunnels: Map<string, TunnelView>; live: bo
     const run = async () => {
       try {
         setLive(true);
-        await readRemotesStream((l) => { wait = RECONNECT_MIN_MS; setTunnels(new Map(l.map((t) => [t.name, t]))); }, ctl.signal);
+        await readRemotesStream((p) => { wait = waitAfterPush(wait, p.hostRunning); setHostRunning(p.hostRunning); setTunnels(new Map(p.remotes.map((t) => [t.name, t]))); }, ctl.signal);
       } catch {
         // Refused or dropped: the reconnect below is the handling.
       }
@@ -95,5 +103,5 @@ export function useRemotesStream(): { tunnels: Map<string, TunnelView>; live: bo
     void run();
     return () => { ctl.abort(); clearTimeout(timer); };
   }, []);
-  return { tunnels, live };
+  return { tunnels, live, hostRunning };
 }

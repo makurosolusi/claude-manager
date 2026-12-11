@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { dashboardUrl, parseRemoteLines, readRemotesStream, retryAtText, setTunnel, tunnelBadge, type TunnelView } from "../src/web/lib/remotes.client.ts";
+import { dashboardUrl, parseRemoteLines, readRemotesStream, RECONNECT_MIN_MS, retryAtText, setTunnel, tunnelBadge, waitAfterPush, type TunnelView } from "../src/web/lib/remotes.client.ts";
 
 const tv = (over: Partial<TunnelView> = {}): TunnelView => ({ name: "a", localPort: 5858, remotePort: 5858, state: "connected", reason: null, nextRetryAt: null, outageSince: null, latencyMs: 12, ...over });
 
@@ -33,14 +33,15 @@ test("retryAtText is a fixed hh:mm:ss local time; dashboardUrl is the loopback a
 test("parseRemoteLines returns whole lines, keeps the unfinished tail and skips junk", () => {
   const one = JSON.stringify({ type: "remotes", remotes: [tv()] });
   const out = parseRemoteLines(`${one}\nnot json\n{"type":"other"}\n\n${one.slice(0, 10)}`);
-  expect(out.lists).toEqual([[tv()]]);
+  expect(out.lists).toEqual([{ remotes: [tv()], hostRunning: true }]);
+  expect(parseRemoteLines('{"type":"remotes","remotes":[],"hostRunning":false}\n').lists).toEqual([{ remotes: [], hostRunning: false }]);
   expect(out.rest).toBe(one.slice(0, 10));
 });
 
 test("readRemotesStream sends the page token, delivers each push and reports the end", async () => {
   streamBody = `${JSON.stringify({ type: "remotes", remotes: [tv()] })}\n${JSON.stringify({ type: "remotes", remotes: [tv({ state: "down" })] })}\n`;
   const got: string[] = [];
-  const any = await readRemotesStream((l) => got.push(l.map((t) => t.state).join()), new AbortController().signal);
+  const any = await readRemotesStream((p) => got.push(p.remotes.map((t) => t.state).join()), new AbortController().signal);
   expect(any).toBe(true);
   expect(got).toEqual(["connected", "down"]);
   expect(seen).toEqual([{ url: "/api/remotes/events", method: "GET", token: "tok-1", body: null }]);
@@ -49,4 +50,11 @@ test("readRemotesStream sends the page token, delivers each push and reports the
 test("setTunnel posts the on flag for the encoded node name with the token", async () => {
   await setTunnel("a b", false);
   expect(seen).toEqual([{ url: "/api/remotes/a%20b/tunnel", method: "POST", token: "tok-1", body: JSON.stringify({ on: false }) }]);
+});
+
+test("a stopped host does not reset the reconnect wait, a running one does; the badge says Host stopped", () => {
+  expect(waitAfterPush(8_000, false)).toBe(8_000);
+  expect(waitAfterPush(8_000, true)).toBe(RECONNECT_MIN_MS);
+  expect(tunnelBadge({ state: "connected" }, false)).toEqual({ text: "Host stopped", tone: "neutral" });
+  expect(tunnelBadge({ state: "connected" }, true).text).toBe("Connected");
 });
