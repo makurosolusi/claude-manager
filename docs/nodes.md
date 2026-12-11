@@ -23,7 +23,7 @@ Each manager session on a node gets a start-of-session line naming the node and 
 
 ## How reports flow
 
-1. A node manager runs `claude-manager nodes report --kind blocker --title "..." [--body ...] [--ref ...]` or calls `node_report`. Kinds: progress, done, blocker, ask, approval, alert. Text is masked for secrets and capped (title 120, body 4000).
+1. A node manager runs `claude-manager nodes report --kind blocker --title "..." [--body <text>] [--ref <r>]` or calls `node_report`. Kinds: progress, done, blocker, ask, approval, alert. Text is masked for secrets and capped (title 120, body 4000).
 2. The laptop pulls them over ssh (`nodes pull`) and stores them in `~/.claude-manager/nodes/nodes.db`.
 3. `nodes digest` lists unread reports; `nodes ack <id...>|--all` marks them read. A laptop manager session starts with counts and at most 3 blocker, approval or alert titles, never bodies.
 
