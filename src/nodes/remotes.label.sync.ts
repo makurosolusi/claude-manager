@@ -36,40 +36,57 @@ export interface LabelTarget { name: string; alias: string; localPort: number; l
 export interface LabelSyncDeps { registerLabel?: RegisterLabel; checkLabel?: CheckLabel; now: () => number; log: (line: string) => void }
 
 /**
- * Called after every answered probe of a connected tunnel (`arrived` = the first after a (re)connect). Resolves to the accepted label
- * when it changed (null = back to 127.0.0.1), or undefined when nothing changed or no call was due.
+ * Called after every answered probe of a connected tunnel (`arrived` = the first after a (re)connect). Resolves to the verdict on the
+ * label (null = use 127.0.0.1), or undefined when it learned nothing. The HTTP check is trusted over the ssh result: a name the remote
+ * answers to is shown even when `nodes label` just failed, and a refused one is hidden at once, inside the retry window too.
+ * A reconnect while a call for the same remote is in flight shares that call's result instead of being dropped.
  */
 export function createLabelSync(d: LabelSyncDeps): (t: LabelTarget, arrived: boolean) => Promise<{ label: string | null } | undefined> {
   const check = d.checkLabel ?? labelAccepted;
   const lastTry = new Map<string, number>();
-  const busy = new Set<string>();
+  const inFlight = new Map<string, Promise<{ label: string | null } | undefined>>();
 
-  async function register(t: LabelTarget): Promise<{ label: string | null } | undefined> {
+  /** `nodes label` over ssh: the accepted label, or null with the label the laptop keeps for it. */
+  async function register(t: LabelTarget): Promise<{ ok: boolean; label: string | null }> {
     lastTry.set(t.name, d.now());
-    busy.add(t.name);
     try {
       const r = await d.registerLabel!(t.name, t.alias);
-      if (!r.ok) d.log(`debug: ${t.name}: keeping 127.0.0.1: ${r.reason}`);
-      const label = r.ok ? r.label : null;
-      return label === t.label ? undefined : { label };
+      if (!r.ok) d.log(`debug: ${t.name}: nodes label failed: ${r.reason}`);
+      return { ok: r.ok, label: r.label };
     } catch (err) {
-      d.log(`debug: ${t.name}: keeping 127.0.0.1: ${(err as Error).message}`);
-      return t.label === null ? undefined : { label: null };
-    } finally {
-      busy.delete(t.name);
+      d.log(`debug: ${t.name}: nodes label failed: ${(err as Error).message}`);
+      return { ok: false, label: t.stored };
     }
   }
 
-  return async (t, arrived) => {
-    if (!d.registerLabel || busy.has(t.name)) return undefined;
-    if (arrived) return register(t);
-    const due = d.now() - (lastTry.get(t.name) ?? -Infinity) >= LABEL_RETRY_MS;
-    if (t.stored === null) return due ? register(t) : undefined;
-    const accepted = await check(t.localPort, t.stored);
-    if (accepted === null || (accepted && t.label === t.stored)) return undefined;
-    // Not accepted (upgraded or reinstalled remote), or accepted while the laptop still shows 127.0.0.1: register to fix both sides.
-    if (due) return register(t);
-    // Inside the retry window a refused name is never shown: it answers 403 on every /api call.
-    return !accepted && t.label !== null ? { label: null } : undefined;
+  async function step(t: LabelTarget, arrived: boolean): Promise<{ label: string | null } | undefined> {
+    const due = arrived || d.now() - (lastTry.get(t.name) ?? -Infinity) >= LABEL_RETRY_MS;
+    let stored = t.stored;
+    if (d.registerLabel && arrived) {
+      const r = await register(t);
+      if (r.ok) return { label: r.label };
+      stored = r.label; // failed: the HTTP check below still decides
+    }
+    if (stored === null) {
+      if (!d.registerLabel || !due) return undefined;
+      const r = await register(t);
+      return { label: r.ok ? r.label : null };
+    }
+    const accepted = await check(t.localPort, stored);
+    if (accepted === null) return undefined;
+    if (accepted) return { label: stored };
+    if (d.registerLabel && due && !arrived) {
+      const r = await register(t);
+      if (r.ok) return { label: r.label };
+    }
+    return { label: null };
+  }
+
+  return (t, arrived) => {
+    const running = inFlight.get(t.name);
+    if (running) return arrived ? running : Promise.resolve(undefined);
+    const p = step(t, arrived).finally(() => inFlight.delete(t.name));
+    inFlight.set(t.name, p);
+    return p;
   };
 }

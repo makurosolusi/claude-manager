@@ -45,7 +45,7 @@ export interface RemotesSupervisorDeps {
 }
 
 interface Entry extends TunnelView {
-  alias: string; attempt: number; gen: number; misses: number; connectedAt: number | null; stored: string | null; refused: string | null;
+  alias: string; attempt: number; gen: number; misses: number; connectedAt: number | null; stored: string | null; verdict: { label: string | null; ok: boolean } | null;
   child?: TunnelChild; cancel: (() => void)[];
 }
 
@@ -145,12 +145,11 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
   function ensureLabel(e: Entry, gen: number, arrived: boolean): void {
     syncLabel({ name: e.name, alias: e.alias, localPort: e.localPort, label: e.label ?? null, stored: e.stored }, arrived).then(
       (r) => {
-        if (!r || disposed || e.gen !== gen || (e.label ?? null) === r.label) return;
-        // A refused name stays hidden until a registration succeeds, though nodes.db still says accepted (scan reads it every tick).
-        e.refused = r.label === null ? e.stored : null;
-        e.label = r.label;
+        if (!r || disposed || e.gen !== gen) return;
+        // The verdict outranks nodes.db's localhostNames, which scan reads every tick: a refused name stays hidden, an answering one shown.
         if (r.label !== null) e.stored = r.label;
-        changed();
+        e.verdict = { label: r.label ?? e.stored, ok: r.label !== null };
+        if ((e.label ?? null) !== r.label) { e.label = r.label; changed(); }
       },
       (err: Error) => log(`${e.name}: label check failed: ${err.message}`),
     );
@@ -210,7 +209,7 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
       if (!e) {
         // A pid at first sight was left by an earlier host: its ssh may still hold the port.
         if (r.pid !== null && r.pid !== freed.get(r.localPort)?.pid) { try { killOrphan(r.pid, r.localPort); } catch (err) { log(`${r.name}: orphan check failed: ${(err as Error).message}`); } savePid(r.name, null); }
-        e = { name: r.name, alias: r.alias, localPort: r.localPort, remotePort: r.remotePort, state: "stopped", reason: null, nextRetryAt: null, outageSince: null, latencyMs: null, attempt: 0, gen: 0, misses: 0, connectedAt: null, cancel: [], label: r.localhostNames ? r.label : null, stored: r.label, refused: null };
+        e = { name: r.name, alias: r.alias, localPort: r.localPort, remotePort: r.remotePort, state: "stopped", reason: null, nextRetryAt: null, outageSince: null, latencyMs: null, attempt: 0, gen: 0, misses: 0, connectedAt: null, cancel: [], label: r.localhostNames ? r.label : null, stored: r.label, verdict: null };
         entries.set(r.name, e);
         if (!r.tunnelOn) changed();
       }
@@ -219,7 +218,7 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
         continue;
       }
       e.stored = r.label;
-      const label = r.localhostNames && r.label !== e.refused ? r.label : null;
+      const label = r.label !== null && (e.verdict?.label === r.label ? e.verdict.ok : r.localhostNames) ? r.label : null;
       if ((e.label ?? null) !== label) { e.label = label; changed(); }
       const moved = e.alias !== r.alias || e.localPort !== r.localPort || e.remotePort !== r.remotePort;
       if (moved) Object.assign(e, { alias: r.alias, localPort: r.localPort, remotePort: r.remotePort });

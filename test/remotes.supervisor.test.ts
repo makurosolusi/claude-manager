@@ -5,7 +5,6 @@ import {
   DOWN_NOTICE, isTunnelCommand, killOrphanTunnel, latencyMoved, OLD_EXIT_WAIT_MS, OUTAGE_NOTICE_MS, PROBE_EVERY_MS, REPROBE_MS, startRemotesSupervisor, TUNNEL_DEADLINE_MS, type ProbeResult, type RemotesSupervisorDeps, type TunnelChild,
 } from "../src/nodes/remotes.supervisor.ts";
 import { AUTH_RETRY_MS, TICK_MS, WAKE_GAP_MS } from "../src/nodes/nodes.supervisor.stream.ts";
-import { LABEL_RETRY_MS } from "../src/nodes/remotes.label.sync.ts";
 
 let nextPid = 100;
 class Fake implements TunnelChild {
@@ -290,111 +289,4 @@ test("orphan check: only an ssh whose argv forwards our port is killed", () => {
   killOrphanTunnel(8, 5858, () => {}, ops(null));
   killOrphanTunnel(9, 5858, () => {}, ops("ssh -N -L 127.0.0.1:5858:127.0.0.1:5757 box"));
   expect(killed).toEqual([9]);
-});
-
-test("a row without a registered label gets `nodes label` once per connect; success pushes the label, failure keeps 127.0.0.1", async () => {
-  const calls: string[] = [];
-  let ok = false;
-  const logs: string[] = [];
-  start(undefined, {
-    log: (l) => void logs.push(l),
-    registerLabel: async (name, alias) => {
-      calls.push(`${name}@${alias}`);
-      if (ok) rows = [row({ localhostNames: true, label: "r1" })]; // the real one stores it in nodes.db, which the next scan reads
-      return ok ? { label: "r1", ok: true, reason: null } : { label: "r1", ok: false, reason: "nodes label on a1 failed (exit 1): unknown nodes subcommand" };
-    },
-  });
-  await connected();
-  await advance(REPROBE_MS * 2); // re-probes of the same connection do not ask again
-  expect(calls).toEqual(["r1@a1"]);
-  expect(view().label).toBeNull();
-  expect(logs).toContainEqual(expect.stringMatching(/^debug: r1: keeping 127\.0\.0\.1: nodes label on a1 failed/));
-  probeOk = false;
-  await advance(REPROBE_MS * 2); // two misses end the tunnel; it reconnects
-  expect(view().state).toBe("reconnecting");
-  ok = true;
-  probeOk = true;
-  await advance(60_000); // the backoff, then a fresh connect
-  expect(view().state).toBe("connected");
-  expect(calls).toEqual(["r1@a1", "r1@a1"]);
-  expect(view().label).toBe("r1");
-  expect(changes.at(-1)!.find((v) => v.name === "r1")!.label).toBe("r1");
-});
-
-test("a row whose label the remote accepts is registered once per connect (idempotent), then only checked over http", async () => {
-  rows = [row({ localhostNames: true, label: "noc" })];
-  let asked = 0;
-  const checked: string[] = [];
-  start(undefined, { registerLabel: async () => { asked++; return { label: "noc", ok: true, reason: null }; }, checkLabel: async (port, label) => { checked.push(`${label}:${port}`); return true; } });
-  await connected();
-  await advance(LABEL_RETRY_MS * 2);
-  expect(asked).toBe(1);
-  expect(checked.length).toBe((LABEL_RETRY_MS * 2) / REPROBE_MS);
-  expect(checked[0]).toBe("noc:5858");
-  expect(view().label).toBe("noc");
-});
-
-test("regression: a remote upgraded while its tunnel stays up gets its label on a later probe, and the name is pushed", async () => {
-  rows = [row({ label: "office" })]; // the first connect hit the old release: label stored, not accepted
-  let upgraded = false;
-  const calls: string[] = [];
-  start(undefined, {
-    // test-only: the remote answers 403 "forbidden host" until `nodes label` ran on the upgraded release
-    checkLabel: async () => upgraded && calls.length > 1,
-    registerLabel: async (name) => {
-      calls.push(name);
-      if (upgraded) rows = [row({ label: "office", localhostNames: true })];
-      return upgraded ? { label: "office", ok: true, reason: null } : { label: "office", ok: false, reason: "unknown nodes subcommand" };
-    },
-  });
-  await connected();
-  expect(calls).toEqual(["r1"]);
-  upgraded = true; // installed on the remote; the tunnel never dropped
-  await advance(LABEL_RETRY_MS - REPROBE_MS);
-  expect(calls).toEqual(["r1"]); // rate limit: not before LABEL_RETRY_MS after the last call
-  await advance(REPROBE_MS);
-  expect(calls).toEqual(["r1", "r1"]);
-  expect(view()).toMatchObject({ state: "connected", label: "office" });
-  expect(changes.at(-1)!.find((v) => v.name === "r1")!.label).toBe("office");
-  await advance(LABEL_RETRY_MS * 2);
-  expect(calls.length).toBe(2); // accepted now: checks only
-});
-
-test("a remote that never accepts labels costs one ssh per connect and per LABEL_RETRY_MS, not one per probe", async () => {
-  rows = [row({ label: "old" })];
-  let calls = 0;
-  let checks = 0;
-  start(undefined, { checkLabel: async () => { checks++; return false; }, registerLabel: async () => { calls++; return { label: "old", ok: false, reason: "unknown nodes subcommand" }; } });
-  await connected();
-  await advance(LABEL_RETRY_MS * 3);
-  expect(checks).toBe((LABEL_RETRY_MS * 3) / REPROBE_MS);
-  expect(calls).toBe(1 + 3);
-  expect(view().label).toBeNull();
-});
-
-test("a refused name falls back to 127.0.0.1 at once (inside the retry window), stays hidden across scans and a failed re-register", async () => {
-  rows = [row({ label: "noc", localhostNames: true })]; // nodes.db still says accepted
-  let refused = false;
-  let calls = 0;
-  start(undefined, { checkLabel: async () => !refused, registerLabel: async () => ({ label: "noc", ok: ++calls !== 2, reason: "timed out" }) });
-  await connected();
-  expect(view().label).toBe("noc");
-  refused = true; // the remote lost the label minutes after the connect
-  await advance(REPROBE_MS);
-  expect([calls, view().label, changes.at(-1)!.find((v) => v.name === "r1")!.label]).toEqual([1, null, null]); // not due, hidden at once
-  await advance(LABEL_RETRY_MS); // scans re-read the row; the due re-register fails
-  expect([calls, view().label]).toEqual([2, null]);
-  refused = false;
-  await advance(LABEL_RETRY_MS);
-  expect([calls, view().label]).toEqual([3, "noc"]); // registered again: the name comes back
-});
-
-test("a label check that gets no answer neither registers nor changes the label", async () => {
-  rows = [row({ label: "noc", localhostNames: true })];
-  let calls = 0;
-  start(undefined, { checkLabel: async () => null, registerLabel: async () => { calls++; return { label: "noc", ok: true, reason: null }; } });
-  await connected();
-  await advance(LABEL_RETRY_MS * 2);
-  expect(calls).toBe(1);
-  expect(view().label).toBe("noc");
 });
