@@ -72,8 +72,8 @@ test("PUT refuses with the right status: stale 412, no If-Match 428, bad body 40
 });
 
 test("a key with its own section or an owner-only key is 409 and writes nothing", async () => {
-  for (const key of ["archiveEmptySessions", "smart.budget.dailyUsd", "tiers.work", "claudePath"]) {
-    const res = await put({ key, value: key === "archiveEmptySessions" ? false : "x" });
+  for (const key of ["smart.budget.dailyUsd", "tiers.work", "claudePath"]) {
+    const res = await put({ key, value: "x" });
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toContain("own section");
   }

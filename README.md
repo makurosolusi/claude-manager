@@ -79,7 +79,7 @@ The manager can pick a cheaper or stronger model for a single task. It does quic
 ## What it does by itself
 
 - **Smart routing.** In managers the host starts, Explore runs on haiku and general-purpose on sonnet unless the manager names a model. Plan mode stays on the manager's own model. Settings: `smart.routing`, `smart.planGuard`.
-- **Budget.** Spend is tracked, and you get one notice a day once managers pass $20; nothing is paused by default. Save a limit (dashboard or `claude-manager budget set`) to turn pausing on. With a limit, at 80% you get a warning and cheaper routing. At 100% the manager pauses once it is quiet. At 150% the turn is interrupted. `claude-manager budget add` gives +$5 until midnight. The dashboard computes spend and pushes it to the host, so keep the dashboard running. Spend is an estimate at list prices.
+- **Budget.** Spend is tracked, and you get one notice a day once managers pass $20; nothing is paused by default. Turn the budget switch on (dashboard or `claude-manager budget set --on`) to pause at the limits. Models are never downgraded for cost. At 100% the manager pauses once it is quiet. At 150% the turn is interrupted. `claude-manager budget add` gives +$5 until midnight. The dashboard computes spend and pushes it to the host, so keep the dashboard running. Spend is an estimate at list prices.
 - **Stalled workers.** Hooks record a heartbeat. A worker silent for 5 minutes (beyond its Bash timeout) is stalled. A host manager gets a note once. `claude-manager workers status` and the dashboard show it. A manager in a plain Claude Code terminal is not woken when idle, so it relies on a scheduled check, `workers status` and the dashboard.
 - **Crash recovery.** A pinned chat manager that crashes mid-turn resumes after 10 s, 60 s and 5 min. A fourth crash in the window stops it. Terminal-mode managers do not resume by themselves. You tap Resume.
 - **After compaction.** A manager gets its goal, open tasks, decisions and running workers back.
@@ -129,7 +129,7 @@ The dashboard has a Divisions, a Jobs and a Market page. Run `claude-manager gui
 
 Each project has a brain at `~/.claude-manager/brain/<key>/brain.md`: goal, state, decisions, roadmap, tasks, conventions, don'ts and risks. A new or resumed manager starts with a summary of up to 6,000 characters.
 
-- A cheap haiku pass (at most $0.05 a run) updates it after a turn that changed something, at 80% context, on compaction and at exit. Checkpoints are on by default, at most once every 10 minutes (`brainCheckpointMinIntervalMin`). **Checkpoint now** runs one on demand.
+- A cheap haiku pass (at most $0.05 a run) updates it after a turn that changed something, at 80% context, on compaction and at exit. Checkpoints are on by default, at most once every 10 minutes. **Checkpoint now** runs one on demand.
 - Global notes apply to every project. Manage them on the Memory page or with `claude-manager brain`.
 - Notes you write are yours: managers cannot change or remove them. Every change goes into history with Undo, and secret-looking text is rejected.
 

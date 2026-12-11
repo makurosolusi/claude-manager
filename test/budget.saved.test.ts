@@ -17,7 +17,7 @@ import { budgetAbility } from "../src/web/lib/abilities.text.ts";
 import { draftOf, limitsPatch, todayText, turnOn } from "../src/web/lib/budget.model.ts";
 import { useTempHome } from "./test.home.ts";
 
-// A limit pauses only when the owner saved it, and only the toggle changes a saved off.
+// The budget is one switch: limits pause only while it is on; saving a limit while a saved off stands never flips it.
 
 useTempHome();
 const NOW = new Date(2026, 10, 25, 15, 30); // test-only: local
@@ -57,42 +57,21 @@ describe("the page's form", () => {
     expect(limitsPatch({ ...draftOf(s), weeklyUsd: "" }, s)).toEqual({ budget: { weeklyUsd: null } });
   });
 
-  test("a typed 20 is saved; an unsaved one is never shown as saved", async () => {
+  test("the daily field shows the effective limit; an untouched one is never sent", () => {
     for (const raw of [{}, { enabled: false }, { enabled: true }]) {
       save(raw);
-      const s = settings().budget;
-      expect(draftOf(s).dailyUsd).toBe("");
-      const patch = limitsPatch({ ...draftOf(s), dailyUsd: "20" }, s);
-      expect(patch).toEqual({ budget: { dailyUsd: 20 } });
-      await put((patch as { budget: unknown }).budget);
-      expect(saved()).toEqual({ ...raw, dailyUsd: 20 });
-      expect(draftOf(settings().budget).dailyUsd).toBe("20");
+      const st = settings().budget;
+      expect(draftOf(st).dailyUsd).toBe("20");
+      expect(limitsPatch(draftOf(st), st)).toEqual({ budget: {} });
     }
   });
 
-  test("the tick turns a saved limit back on as saved, and saves true only when there is none", async () => {
-    for (const raw of [{ dailyUsd: 20 }, { weeklyUsd: 60 }, { dailyUsd: 10, weeklyUsd: 60 }]) {
-      save({ ...raw, enabled: false });
-      await put(turnOn(settings().budget));
-      expect(saved()).toEqual(raw);
-      expect(settings().budget.enabled).toBe(true);
-    }
-    for (const raw of [{ enabled: false }, { perManager: { m1: { dailyUsd: 3 } } }]) {
+  test("the toggle saves enabled: true and nothing else", async () => {
+    for (const raw of [{ enabled: false }, { dailyUsd: 20 }, { perManager: { m1: { dailyUsd: 3 } } }]) {
       save(raw);
-      await put(turnOn(settings().budget));
+      await put(turnOn());
       expect(saved()).toEqual({ ...raw, enabled: true });
-    }
-  });
-
-  test("a weekly-only budget shows no daily limit anywhere", () => {
-    save({ weeklyUsd: 60 });
-    const state = evaluateBudget({ totalToday: 4.2, totalWeek: 4.2, perManager: { m1: { today: 4.2, week: 4.2 } } }, settings(), NOW);
-    for (const s of [state, hostBudgetState(state, settings())]) {
-      expect(todayText(s)).toBe("Today $4.20");
-      const out = renderToStaticMarkup(createElement(SummaryStrip,{ host: "running", budget: { state: s, busy: false, error: null, onOverride: () => {} }, attention: [], canWrite: true } as never));
-      expect(out).toContain("$4.20");
-      expect(out).not.toContain("of $");
-      expect(budgetAbility({manager: { id: "m1" }, budget: { state: s, settings: settings().budget } } as never)).toContain("All managers spent est. $4.20 today.");
+      expect(settings().budget.enabled).toBe(true);
     }
   });
 
@@ -105,20 +84,20 @@ describe("the page's form", () => {
   });
 });
 
-describe("only a saved limit pauses", () => {
-  test("weekly only: no pause at an unsaved $20 a day, from every route", async () => {
-    const ways: (() => Promise<unknown>)[] = [() => put({ weeklyUsd: 100 }), () => budget("set", "--weekly", "100"), () => config("set", "smart.budget.weeklyUsd", "100")];
-    for (const way of ways) {
-      save({});
-      await way();
-      expect([level(25), level(90), level(100)]).toEqual(["ok", "warn", "paused"]);
-      const state = evaluateBudget({ totalToday: 25, totalWeek: 25, perManager: {} }, settings(), NOW);
-      expect(hostBudgetState(state, settings())).toMatchObject({ limitTodayUsd: 0, guideUsd: 20 }); // the host sees no daily limit
-      expect(draftOf(settings().budget).dailyUsd).toBe("");
-    }
+describe("limits pause only while the switch is on", () => {
+  test("off by default: nothing pauses, whatever is spent; the host sees a guide, not a limit", () => {
+    save({});
+    expect([level(25), level(500)]).toEqual(["ok", "ok"]);
+    const state = evaluateBudget({ totalToday: 25, totalWeek: 25, perManager: {} }, settings(), NOW);
+    expect(hostBudgetState(state, settings())).toMatchObject({ limitTodayUsd: 0, guideUsd: 20 });
   });
 
-  test("a daily limit set then reset stops pausing", async () => {
+  test("on: the $20 day pauses at 100% and interrupts at 150%", () => {
+    save({ enabled: true });
+    expect([level(19), level(20), level(30)]).toEqual(["ok", "paused", "runaway"]);
+  });
+
+  test("a saved daily or weekly limit without enabled keeps pausing (older configs)", async () => {
     for (const set of [() => budget("set", "--daily", "10"), () => config("set", "smart.budget.dailyUsd", "10"), () => put({ dailyUsd: 10 })]) {
       save({});
       await set();
@@ -128,21 +107,10 @@ describe("only a saved limit pauses", () => {
     }
   });
 
-  test("enabled saved by the toggle keeps the $20 day; a typed 20 is a saved limit", async () => {
-    save({ enabled: true, weeklyUsd: 500 });
-    expect(level(20)).toBe("paused");
-    save({});
-    await budget("set", "--on");
-    expect([saved(), level(20)]).toEqual([{ enabled: true }, "paused"]);
-    save({});
-    await config("set", "smart.budget.dailyUsd", "20");
-    expect([saved(), level(20)]).toEqual([{ dailyUsd: 20 }, "paused"]);
-  });
-
-  test("budget set with a limit turns a saved off back on: that command says so", async () => {
+  test("budget set with a limit turns a saved off back on", async () => {
     save({ enabled: false });
     await budget("set", "--weekly", "100");
-    expect([level(25), level(100)]).toEqual(["ok", "paused"]);
+    expect(level(100)).not.toBe("ok");
   });
 });
 

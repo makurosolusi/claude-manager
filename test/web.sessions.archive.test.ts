@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
 import {
-  archiveDoneText, archiveFailure, archiveSessions, checkState, EMPTY_STAYS_ARCHIVED, forgetSessions, rangeIds, saveArchiveSetting, shownIds, splitUnarchive, toggleIds, unarchiveDoneText, unarchiveSessions,
+  archiveDoneText, archiveFailure, archiveSessions, checkState, EMPTY_STAYS_ARCHIVED, forgetSessions, rangeIds, shownIds, splitUnarchive, toggleIds, unarchiveDoneText, unarchiveSessions,
 } from "../src/web/lib/sessions.archive.ts";
 import { groupByDay } from "../src/web/lib/sessions.day.ts";
 
@@ -55,7 +55,7 @@ let reply: () => Response = () => Response.json({});
 beforeEach(() => {
   calls.length = 0;
   resetSession();
-  reply = () => Response.json({ archived: 2, unarchived: 0, forgotten: 2, archiveEmptySessions: false, etag: "e2" });
+  reply = () => Response.json({ archived: 2, unarchived: 0, forgotten: 2 });
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     calls.push({ url, init });
     return url === "/api/session" ? Response.json({ token: "tok", write: true }) : reply(); // test-only token
@@ -76,12 +76,6 @@ describe("request builders", () => {
     expect([unarch!.init.method, unarch!.url, body(unarch!)]).toEqual(["PUT", "/api/sessions/archive", { unarchive: ["c"] }]);
     expect([forget!.init.method, forget!.url, body(forget!)]).toEqual(["POST", "/api/sessions/forget", { ids: ["d", "e"], confirm: true }]);
     for (const c of writes()) expect([hdr(c, "X-CM-Token"), hdr(c, "Content-Type")]).toEqual(["tok", "application/json"]);
-  });
-
-  test("the settings PATCH carries the etag as If-Match", async () => {
-    expect(await saveArchiveSetting(false, "E1")).toMatchObject({ archiveEmptySessions: false });
-    const [patch] = writes();
-    expect([patch!.init.method, patch!.url, hdr(patch!, "If-Match"), body(patch!)]).toEqual(["PATCH", "/api/sessions/settings", "E1", { archiveEmptySessions: false }]);
   });
 
   test("a rejected write throws ApiWriteError with the server's message", async () => {
@@ -111,8 +105,7 @@ describe("failure mapping", () => {
     expect(archiveFailure(many, ids).text).toContain("(id0, id1, id2, id3, id4 and 3 more)");
   });
 
-  test("a settings 412 asks for a reload; other errors pass the message through", () => {
-    expect(archiveFailure(new ApiWriteError("PATCH", "/api/sessions/settings", 412, "etag mismatch"))).toMatchObject({ reload: true, notArchived: [] });
+  test("other errors pass the message through", () => {
     expect(archiveFailure(new ApiWriteError("PUT", "/api/sessions/archive", 403, "read-only"))).toEqual({ text: "read-only", notArchived: [], reload: false });
     expect(archiveFailure(new Error("network down")).text).toBe("network down");
   });

@@ -37,10 +37,11 @@ describe("budget show", () => {
   test("prints today and week against the limits, per manager", async () => {
     seed("m1", 18);
     seed("m1", 2, new Date(2026, 10, 25, 9).toISOString()); // earlier this week
+    await run(["set", "--on"]);
     await run(["set", "--manager", "m1", "--daily", "10", "--weekly", "50"]);
     const { code, text } = await run([]);
     expect(code).toBe(0);
-    expect(text).toContain("budget off  level runaway"); // m1: 18 of 10
+    expect(text).toContain("budget on  level runaway"); // m1: 18 of 10
     expect(text).toContain("today  $18.00 / $20.00");
     expect(text).toContain("week   $20.00 / no limit");
     expect(text).toContain("manager m1  today $18.00 / $10.00  week $20.00  runaway");
@@ -52,7 +53,7 @@ describe("budget show", () => {
     seed("owner", 90); // not a manager session: not counted
     await run(["set", "--weekly", "100"]);
     const j = JSON.parse((await run(["--json"])).text);
-    expect(j).toMatchObject({ enabled: true, routing: "auto", level: "ok", overrideUsd: 0, today: { spentUsd: 4, limitUsd: null }, week: { spentUsd: 4, limitUsd: 100 } });
+    expect(j).toMatchObject({ enabled: true, routing: "auto", level: "ok", overrideUsd: 0, today: { spentUsd: 4, limitUsd: 20 }, week: { spentUsd: 4, limitUsd: 100 } });
   });
 });
 

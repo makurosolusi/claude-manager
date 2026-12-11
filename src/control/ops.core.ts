@@ -84,8 +84,6 @@ const SESSIONS: Op[] = [
   { id: "sessions.request-groups", method: "GET", path: "/api/sessions/:id/requests/groups", summary: "A session's requests grouped", fields: [text("by", { required: true, values: ["agent", "family", "stop"] })] },
   { id: "sessions.timeline", method: "GET", path: "/api/sessions/:id/timeline", summary: "A session's prompts in order", fields: PAGE },
   { id: "sessions.live", method: "GET", path: "/api/live", summary: "Sessions active in the last minutes" },
-  { id: "sessions.settings", method: "GET", path: "/api/sessions/settings", summary: "Whether empty sessions count as archived" },
-  { id: "sessions.set", method: "PATCH", path: "/api/sessions/settings", summary: "Count empty sessions as archived or not", etag: bodyEtag("/api/sessions/settings"), fields: [{ name: "archiveEmptySessions", type: "bool", required: true }] },
   { id: "sessions.archive", method: "PUT", path: "/api/sessions/archive", summary: "Hide sessions (reversible), or bring them back", fields: [{ name: "archive", type: "list", hint: "id,..." }, { name: "unarchive", type: "list", hint: "id,..." }] },
   { id: "sessions.forget", method: "POST", path: "/api/sessions/forget", summary: "Delete archived sessions from the database for good (transcripts stay)", destructive: true,
     fields: [{ name: "ids", type: "list", required: true, hint: "id,..." }], before: (v) => session({ id: (v.ids as string[])[0] }), body: (v) => ({ ...v, confirm: true }) },

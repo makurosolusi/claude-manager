@@ -48,13 +48,6 @@ describe("budget bar", () => {
     expect(out).not.toContain("+$5 today");
   });
 
-  test("warn: Saver mode on, still no button", () => {
-    const out = html(createElement(BudgetBar, { budget: ctl("warn"), readOnly: false }));
-    expect(out).toContain("Saver mode on");
-    expect(out).toContain("bg-tone-warning");
-    expect(out).not.toContain("+$5 today");
-  });
-
   test("paused and runaway: Paused by budget, +$5 today and the budget link", () => {
     for (const level of ["paused", "runaway"] as const) {
       const out = html(createElement(BudgetBar, { budget: ctl(level), readOnly: false }));
@@ -86,7 +79,7 @@ describe("budget bar", () => {
       approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
       onStartHost: () => {}, onNew: () => {}, onContinue: () => {}, onAnswered: () => {},
     };
-    expect(html(createElement(ManagersView, { ...base, budget: ctl("warn") }))).toContain("Today est. $4.20 of $20.00");
+    expect(html(createElement(ManagersView, { ...base, budget: ctl("ok") }))).toContain("Today est. $4.20 of $20.00");
     expect(html(createElement(ManagersView, base))).not.toContain("Today $");
   });
 });
@@ -160,7 +153,7 @@ describe("budget page", () => {
   });
 
   test("a limits draft becomes a PUT body: empty weekly clears, empty manager rows are dropped, bad input names the field", () => {
-    const now = { enabled: true, dailySaved: true as const, dailyUsd: 20, weeklyUsd: 60, perManager: {} };
+    const now = { enabled: true, dailyUsd: 20, weeklyUsd: 60, perManager: {} };
     expect(limitsPatch({ dailyUsd: "25", weeklyUsd: "", perManager: { a: { dailyUsd: "3", weeklyUsd: "" }, b: { dailyUsd: "", weeklyUsd: "" } } }, now))
       .toEqual({ budget: { dailyUsd: 25, weeklyUsd: null, perManager: { a: { dailyUsd: 3 } } } });
     expect(limitsPatch({ dailyUsd: "", weeklyUsd: "", perManager: {} }, now)).toHaveProperty("error");

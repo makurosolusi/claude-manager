@@ -18,12 +18,6 @@ describe("budget line when global limits are off", () => {
   test("no key: tracked, notice once a day, nothing paused", () => {
     expect(budgetLine(b(), state)).toContain("nothing is paused. One notice a day once spend passes $20");
   });
-  test("saved false: nothing is paused at all", () => {
-    expect(budgetLine({ ...b(), perManagerOff: true }, state)).toBe("Budget is off: nothing is paused. Spend is only tracked.");
-  });
-  test("per-manager limit only: those still pause", () => {
-    expect(budgetLine({ ...b(), perManager: { m1: { dailyUsd: 5 } } }, state)).toContain("per-manager limits still pause");
-  });
   test("global limit on: today's spend", () => {
     expect(budgetLine({ ...b(), enabled: true }, state)).toBe("Today $4.20 of $20.00");
   });

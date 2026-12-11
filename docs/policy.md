@@ -2,7 +2,7 @@
 
 By default claude-manager never denies, asks or prompts, for any agent, in any permission mode. Your Claude Code mode decides. It only records three things so you can see them later: push/release, recursive folder delete, and reading or writing a secret file. A manager's changes to the app are recorded too, and so is a host session that was also opened in a terminal. The record holds the agent, the session and the time; never the command or a path. Read it under "What happened" on the Protection page (`claude-manager open protection`) or with `claude-manager policy audit`.
 
-A manager is your deputy: it may read and change anything in the app, settings included. Only these stay yours: secret values, pairing a phone, answering your approval cards, switching skip permissions on, a new `allow`, weakening a cell you set, and uninstalling while cells are set or protection is on. A worker you stopped stays stopped, in every mode. A main session hears once when its context passes 60, 75 and 90%; that is information, not a block.
+A manager is your deputy: it may read and change anything in the app, settings included. Only these stay yours: secret values, pairing a phone, answering your approval cards, switching skip permissions on, a new `allow`, weakening a cell you set, and uninstalling while cells are set or protection is on. A worker you stopped stays stopped, in every mode.
 
 If you want to be asked first, turn it on:
 

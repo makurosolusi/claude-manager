@@ -1,7 +1,11 @@
 import { DEFAULT_SOUND_VOLUME } from "../sounds/sounds.types.ts";
+import { APPROVAL_TIMEOUT_MIN, autoMaxManagers, BRAIN_CHECKPOINT_MIN_INTERVAL_MIN, CRASH_MAX_RESUMES, CRASH_WINDOW_MIN, HOST_IDLE_SUSPEND_MIN, WORKSPACE_IDLE_STOP_MIN } from "./config.managers.limits.ts";
 import type { Config } from "./config.store.ts";
 
-/** Manager-host settings (PLAN/10 §4.3, §5, §7, §10); all optional in config.json, resolved by `managersSettings`. */
+/**
+ * Manager-host settings (PLAN/10 §4.3, §5, §7, §10); all optional in config.json, resolved by `managersSettings`.
+ * The six timing fields (`FIXED_KEYS`) are not read from config.json: they carry the constants of config.managers.limits.ts so tests can inject others.
+ */
 export interface ManagersSettings {
   hostMaxManagers: number;
   hostIdleSuspendMin: number;
@@ -39,13 +43,13 @@ export interface ManagersSettings {
 export type TerminalInput = "loopback" | "paired";
 
 export const MANAGERS_DEFAULTS: ManagersSettings = {
-  hostMaxManagers: 4,
-  hostIdleSuspendMin: 30,
-  workspaceIdleStopMin: 10,
-  approvalTimeoutMin: 60,
-  crashMaxResumes: 3,
-  crashWindowMin: 10,
-  brainCheckpointMinIntervalMin: 10,
+  hostMaxManagers: autoMaxManagers(),
+  hostIdleSuspendMin: HOST_IDLE_SUSPEND_MIN,
+  workspaceIdleStopMin: WORKSPACE_IDLE_STOP_MIN,
+  approvalTimeoutMin: APPROVAL_TIMEOUT_MIN,
+  crashMaxResumes: CRASH_MAX_RESUMES,
+  crashWindowMin: CRASH_WINDOW_MIN,
+  brainCheckpointMinIntervalMin: BRAIN_CHECKPOINT_MIN_INTERVAL_MIN,
   brainMirrorToAutoMemory: true,
   dashboardHost: "127.0.0.1",
   allowedHosts: [],
@@ -65,22 +69,18 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
 /** 2-40 letters, spaces or hyphens: a BCP-47 tag or a plain name, never text that could carry instructions. */
 export const OWNER_LANGUAGE_RE = /^(?=.{2,40}$)[\p{L}\p{M}]+(?:[ -][\p{L}\p{M}]+)*$/u;
 
-const MINUTES_PER_DAY = 1440;
-/** Inclusive [min, max] per numeric key; hostMaxManagers is spec'd (1-16), the rest are chosen sane bounds. */
+/** Inclusive [min, max] per numeric key; hostMaxManagers is spec'd (1-16), the other is a chosen sane bound. */
 export const MANAGERS_RANGES = {
   hostMaxManagers: [1, 16],
-  hostIdleSuspendMin: [1, MINUTES_PER_DAY],
-  workspaceIdleStopMin: [1, MINUTES_PER_DAY],
-  approvalTimeoutMin: [0, MINUTES_PER_DAY],
-  crashMaxResumes: [0, 10],
-  crashWindowMin: [1, 120],
   managerApprovalGraceMin: [1, 10],
-  brainCheckpointMinIntervalMin: [1, MINUTES_PER_DAY],
 } as const;
+
+/** Fixed since 2.0.0: an old config.json may still carry these keys; they load and are ignored. */
+export const FIXED_KEYS = ["hostIdleSuspendMin", "workspaceIdleStopMin", "approvalTimeoutMin", "crashMaxResumes", "crashWindowMin", "brainCheckpointMinIntervalMin"] as const;
 export const MAX_ALLOWED_HOSTS = 16; // spec §10.2
 export const MAX_ALLOWED_ORIGINS = 16;
 
-const KEYS = Object.keys(MANAGERS_DEFAULTS) as (keyof ManagersSettings)[];
+const KEYS = (Object.keys(MANAGERS_DEFAULTS) as (keyof ManagersSettings)[]).filter((k) => !(FIXED_KEYS as readonly string[]).includes(k));
 
 /** The managers keys present in a parsed config.json, untouched (validation happens in `managersSettings`). */
 export function pickManagers(saved: Partial<Config>): Partial<ManagersSettings> {

@@ -89,7 +89,7 @@ marks are best-effort (decision 1).
 Errors are `{error, code?}`; writes go through `checkWrite`. Types live in `src/claude/claude.auth.types.ts`.
 
 ## Decisions
-1. `workspaceIdleStopMin` defaults to 10 (range 1-1440); the prompt cache lapses after about 5 minutes, so resuming costs nothing extra.
+1. `WORKSPACE_IDLE_STOP_MIN` is 10 (a fixed constant, not a setting); the prompt cache lapses after about 5 minutes, so resuming costs nothing extra.
 2. No pasted login codes. If the browser shows a code, the UI says "Finish in Terminal: claude auth login". We never touch credentials.
 3. Sign-in only from the computer running claude-manager; a paired phone gets "Sign in on the computer that runs claude-manager".
 4. No automatic slot freeing on a new chat; the CapCard stays.
@@ -120,7 +120,7 @@ interface AuthView { state: AuthState; method: string | null; checkedAt: string;
 | `POST /api/managers`, `POST /api/managers/continue` | body gains `workspace?: boolean` | 400 if not a boolean. |
 
 ## Host
-No new verbs. `start` and `continue` pass `workspace` into `newRecord`. `reapTick` uses `(rec.workspace ? workspaceIdleStopMin : hostIdleSuspendMin) * MINUTE_MS`.
+No new verbs. `start` and `continue` pass `workspace` into `newRecord`. `reapTick` uses `(rec.workspace ? WORKSPACE_IDLE_STOP_MIN : HOST_IDLE_SUSPEND_MIN) * MINUTE_MS`.
 `isQuiet` is unchanged: a pending approval, a running turn or a busy worker is never stopped. Exit reason stays `reaped`, status `suspended`.
 
 ## CLI

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { MANAGERS_DEFAULTS, MANAGERS_RANGES, managersSettings } from "../src/config/config.managers.ts";
+import { FIXED_KEYS, MANAGERS_DEFAULTS, MANAGERS_RANGES, managersSettings } from "../src/config/config.managers.ts";
+import { autoMaxManagers } from "../src/config/config.managers.limits.ts";
 import { parseConfig } from "../src/config/config.store.ts";
 
 const get = (o: object, key: string) => (o as Record<string, unknown>)[key];
@@ -9,20 +10,19 @@ test("empty config yields the spec defaults and no warnings", () => {
   const { settings, warnings } = run({});
   expect(settings).toEqual(MANAGERS_DEFAULTS);
   expect(warnings).toEqual([]);
-  expect(settings.hostMaxManagers).toBe(4);
+  expect(settings.hostMaxManagers).toBe(autoMaxManagers());
   expect(settings.notifyCommand).toBeNull();
   expect(settings.allowedHosts).not.toBe(MANAGERS_DEFAULTS.allowedHosts); // no shared mutable default
 });
 
 test("valid values pass through", () => {
   const over = {
-    hostMaxManagers: 8, hostIdleSuspendMin: 5, workspaceIdleStopMin: 3, approvalTimeoutMin: 0, crashMaxResumes: 0, crashWindowMin: 30,
-    brainCheckpointMinIntervalMin: 2, brainMirrorToAutoMemory: false, dashboardHost: "0.0.0.0",
+    hostMaxManagers: 8, brainMirrorToAutoMemory: false, dashboardHost: "0.0.0.0",
     allowedHosts: ["phone.tail:5757"], allowedOrigins: ["https://x.example"], notifyCommand: ["ntfy", "pub"], terminalInput: "paired" as const, autopilot: false,
     soundConfirm: "system:Glass", soundTurnEnd: "custom:end.mp3", soundAllDone: null, soundVolume: 0.3, ownerLanguage: "id", managerApprovals: false, managerApprovalGraceMin: 5,
   };
   const { settings, warnings } = run(over);
-  expect(settings).toEqual(over);
+  expect(settings).toEqual({ ...MANAGERS_DEFAULTS, ...over });
   expect(warnings).toEqual([]);
 });
 
@@ -44,6 +44,20 @@ for (const [key, [min, max]] of Object.entries(MANAGERS_RANGES) as [string, [num
 test("hostMaxManagers is 1-16 per spec", () => {
   expect(run({ hostMaxManagers: 0 }).settings.hostMaxManagers).toBe(1);
   expect(run({ hostMaxManagers: 99 }).settings.hostMaxManagers).toBe(16);
+});
+
+test("the fixed timing keys of an old config load without a warning and are ignored", () => {
+  const old = Object.fromEntries(FIXED_KEYS.map((k) => [k, 7]));
+  const r = run({ ...old, archiveEmptySessions: false });
+  expect(r.warnings).toEqual([]);
+  expect(r.settings).toEqual(MANAGERS_DEFAULTS);
+  expect(Object.keys(parseConfig(JSON.stringify(old), "config.json"))).toEqual(expect.not.arrayContaining([...FIXED_KEYS]));
+});
+
+test("autoMaxManagers: half the cores (2 to 8), one manager per 2 GB of RAM, never below 1", () => {
+  const GB = 1024 ** 3;
+  expect([autoMaxManagers(1, 64 * GB), autoMaxManagers(8, 64 * GB), autoMaxManagers(64, 64 * GB)]).toEqual([2, 4, 8]);
+  expect([autoMaxManagers(16, 8 * GB), autoMaxManagers(16, 1 * GB)]).toEqual([4, 1]);
 });
 
 test("boolean and string keys fall back with a warning", () => {

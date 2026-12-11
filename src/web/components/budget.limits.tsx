@@ -35,20 +35,14 @@ export function BudgetLimits({ budget, managers, readOnly, busy, onSave }: Props
     void onSave(patch);
   };
   return (
-    <Panel title="Limits" hint="Off by default: spend is counted and a notice appears once a day past the daily amount, but nothing is paused. A daily or weekly limit you save pauses, unless you turned pausing off below. Spend is counted per local day; the weekly window is the last 7 days. At 80% the budget warns, at 100% a manager stops after its turn, at 150% it is interrupted.">
+    <Panel title="Limits" hint="Off by default: spend is counted and a notice appears once a day past the daily amount, but nothing is paused. Turn the switch on and the limits pause managers: at 100% a manager stops after its turn, at 150% it is interrupted. Models are never downgraded for cost. Spend is counted per local day; the weekly window is the last 7 days.">
       <label className={CHECK_ROW}>
-        <input type="checkbox" checked={budget.enabled} disabled={off} className={CHECK_BOX} onChange={(e) => void onSave({ budget: e.target.checked ? turnOn(budget) : { enabled: false } })} />
+        <input type="checkbox" checked={budget.enabled} disabled={off} className={CHECK_BOX} onChange={(e) => void onSave({ budget: e.target.checked ? turnOn() : { enabled: false } })} />
         Pause managers at these limits
       </label>
-      {budget.perManagerOff && Object.keys(budget.perManager).length > 0 && (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-tone-warning-fg">
-          Limits are off, so these per-manager limits do not pause anything.
-          {!off && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => void onSave({ budget: turnOn(budget) })}>Turn limits on</Button>}
-        </p>
-      )}
       <form onSubmit={submit} className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <label className="flex flex-col gap-1 text-sm">Daily limit (USD)<Input {...num} placeholder={budget.enabled && !budget.dailyOff ? `${budget.dailyUsd} (default)` : "none"} value={draft.dailyUsd} disabled={off} className={NUM} onChange={(e) => setDraft({ ...draft, dailyUsd: e.target.value })} /></label>
+          <label className="flex flex-col gap-1 text-sm">Daily limit (USD)<Input {...num} placeholder={budget.enabled ? `${budget.dailyUsd} (default)` : "none"} value={draft.dailyUsd} disabled={off} className={NUM} onChange={(e) => setDraft({ ...draft, dailyUsd: e.target.value })} /></label>
           <label className="flex flex-col gap-1 text-sm">Weekly limit (USD)<Input {...num} placeholder="none" value={draft.weeklyUsd} disabled={off} className={NUM} onChange={(e) => setDraft({ ...draft, weeklyUsd: e.target.value })} /></label>
         </div>
         {rows.length > 0 && (

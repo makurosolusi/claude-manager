@@ -46,7 +46,7 @@ describe("budget tick", () => {
     expect(r.calls.map((c) => c.verb)).toEqual(["budget.state"]);
     expect(r.state()).toMatchObject({
       level: "runaway", spentTodayUsd: 18, limitTodayUsd: 20,
-      perManager: { m1: { level: "warn", spentTodayUsd: 10 }, fork: { level: "runaway", spentTodayUsd: 8, limitTodayUsd: 5 } },
+      perManager: { m1: { level: "ok", spentTodayUsd: 10 }, fork: { level: "runaway", spentTodayUsd: 8, limitTodayUsd: 5 } },
     });
   });
 
@@ -56,7 +56,7 @@ describe("budget tick", () => {
     const r = run({ smart: { budget: { enabled: true, dailyUsd: 20, weeklyUsd: 10, perManager: {} } } });
     await r.tick;
     expect(weekWindowStart(NOW)).toBe(new Date(2026, 10, 23).toISOString());
-    expect(r.state()).toMatchObject({ level: "warn", spentTodayUsd: 0 });
+    expect(r.state()).toMatchObject({ level: "ok", spentTodayUsd: 0 });
   });
 
   test("budget off: level ok and the limit sent as 0 (no limit)", async () => {

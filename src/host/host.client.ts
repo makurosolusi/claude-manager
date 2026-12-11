@@ -1,4 +1,4 @@
-import { MANAGERS_RANGES } from "../config/config.managers.ts";
+import { APPROVAL_TIMEOUT_MIN } from "../config/config.managers.limits.ts";
 import { CLAUDE_UPDATE_TIMEOUT_MS } from "./claude.update.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { hostSockPath } from "./host.paths.ts";
@@ -18,10 +18,10 @@ export const UNDO_TIMEOUT_MS = 60_000;
 /** `workers.control`: the stop_task ack wait (parallel in all mode), then the fallback TaskStop turn (a send), plus a margin. */
 const WORKERS_CONTROL_TIMEOUT_MS = STOP_TASK_ACK_MS + SEND_TIMEOUT_MS + WORKERS_CONTROL_MARGIN_MS;
 /**
- * `approval.request` waits for the owner: the longest `approvalTimeoutMin` plus a margin. The PTY hook passes its own
+ * `approval.request` waits for the owner: `APPROVAL_TIMEOUT_MIN` plus a margin. The PTY hook passes its own
  * shorter timeout; this default only keeps other callers from giving up before the host's timeout deny.
  */
-const APPROVAL_REQUEST_TIMEOUT_MS = (MANAGERS_RANGES.approvalTimeoutMin[1] + 1) * 60_000;
+const APPROVAL_REQUEST_TIMEOUT_MS = (APPROVAL_TIMEOUT_MIN + 1) * 60_000;
 /** `model`: the host waits up to `SET_MODEL_ACK_MS` for the child's set_model ack, so its own 503 must beat our timeout. */
 const MODEL_TIMEOUT_MS = SET_MODEL_ACK_MS + 5_000;
 

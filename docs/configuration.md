@@ -12,7 +12,7 @@
 
 ## config.json
 
-`~/.claude-manager/config.json` holds your settings. The CLI also writes tier, role and install state to this file.
+`~/.claude-manager/config.json` holds your settings. The CLI also writes tier, role and install state to this file. Keys of removed settings (`archiveEmptySessions`, `hostIdleSuspendMin`, `workspaceIdleStopMin`, `approvalTimeoutMin`, `crashMaxResumes`, `crashWindowMin`, `brainCheckpointMinIntervalMin`) still load; they are ignored and dropped on the next write.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -23,23 +23,19 @@
 | `allowedHosts` | none | Extra Host header names to accept (VPN, proxy). |
 | `allowedOrigins` | none | Extra `http(s)://` origins to accept. |
 | `hiddenProjects` | none | Absolute project paths hidden from the Projects page. Each entry also hides everything under it. Managed with `projects hide` and `unhide`. |
-| `archiveEmptySessions` | `true` | Treat sessions with 0 requests as archived. |
 | `smart.routing` | `auto` | Subagent routing: `auto`, `saver` or `off`. |
 | `smart.planGuard` | `true` | Pin plan-mode turns to the manager's model. |
-| `smart.budget.enabled` | `true` | Enforce spend limits. |
+| `smart.budget.enabled` | `false` | The one budget switch. Off: spend is tracked and one notice a day appears once it passes `dailyUsd`; nothing is paused or downgraded. On: the limits below pause managers. A saved `dailyUsd` or `weeklyUsd` with no `enabled` key counts as on. |
 | `smart.budget.dailyUsd` | `20` | Daily limit for all managers together, in USD. |
 | `smart.budget.weeklyUsd` | none | Optional limit over the 7 local days ending today. |
-| `smart.budget.perManager` | none | Per-manager `dailyUsd` / `weeklyUsd`. |
+| `smart.budget.perManager` | none | Per-manager `dailyUsd` / `weeklyUsd`. They pause only while the budget is on. |
 | `smart.budgetOverride` | `{ date: "", extraUsd: 0 }` | The "+$5 today" stack: local date and extra USD. Set by the button or `budget add`; resets at midnight. |
-| `hostMaxManagers` | `4` | Managers the host runs at once (1-16). |
-| `hostIdleSuspendMin` | `30` | Minutes idle before a manager is suspended. |
-| `workspaceIdleStopMin` | `10` | Minutes a quiet Workspace chat runs before it pauses (1-1440). The next message resumes it. |
-| `approvalTimeoutMin` | `60` | Minutes an approval waits before it is denied. `0` waits forever. |
-| `crashMaxResumes` | `3` | Automatic resumes after crashes within `crashWindowMin`. |
-| `crashWindowMin` | `10` | Window for counting crashes, in minutes. |
-| `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. |
+| `hostMaxManagers` | from the machine | Managers the host runs at once (1-16). Absent = half the cores (2 to 8), at most one per 2 GB of RAM; a manager started past the cap is refused (409), not queued. |
+| `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. None = the system notifier. |
+| `autopilot` | `true` | Managers recover by themselves and clean up after agents. |
+| `logDetail` | `full` | What Logs › What happened records per action: `full` (project, file or folder and the command, secrets removed), `basic` (names only, no command) or `off` (who, what kind and the outcome). Owner only. |
+| `marketAgentPublish` | `true` | Let a manager publish to a market with your saved token. Turning it back on after off needs you, not an agent. |
 | `brainMirrorToAutoMemory` | `true` | Also write a short brain summary into Claude Code's auto memory for the project (`claude_manager_brain.md` plus one MEMORY.md index line). |
-| `brainCheckpointMinIntervalMin` | `10` | Minimum minutes between automatic brain checkpoints after turns. |
 | `claudePath` | none | Full path of the Claude Code program. Absent = found automatically, see [Finding Claude Code](#finding-claude-code). `claude-manager config set claudePath <path>` and the Claude page run `<path> --version` first and refuse a program that is not Claude Code. `config reset claudePath` goes back to automatic. Owner-only: refused from an agent session and from `PUT /api/config` (a manager's shell, MCP `app_change`). |
 | `terminalInput` | `loopback` | Who may type in a terminal-mode manager: `loopback` (local browser only) or `paired` (paired phones too). |
 | `soundConfirm` | none | Sound played when Claude asks for confirmation (a permission prompt): `system:<Name>` or `custom:<file>`, none = off. See [Sounds](cli.md#sounds). |

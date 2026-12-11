@@ -1,7 +1,7 @@
 // v0.7.0 "Smart" settings (PLAN/15 §3): routing, plan guard and budget. Stored raw under `smart` in config.json,
 // resolved by `smartSettings` (config.smart.check.ts), which clamps and never throws.
 
-/** `auto` downgrades built-in subagents unless the Agent call names a model; `saver` (forced at budget warn) also refuses upgrades. */
+/** `auto` downgrades built-in subagents unless the Agent call names a model; `saver` also refuses upgrades (only the owner sets it; the budget never forces it). */
 export type RoutingMode = "auto" | "saver" | "off";
 
 export interface ManagerBudget {
@@ -10,14 +10,8 @@ export interface ManagerBudget {
 }
 
 export interface SmartBudget {
-  /** On = the global limits pause managers; off = spend is only tracked and `dailyUsd` raises one notice a day. Per-manager limits always apply. */
+  /** The one switch. On = the limits (global and per manager) pause managers; off = spend is only tracked and `dailyUsd` raises one notice a day. */
   enabled: boolean;
-  /** Set only when `enabled: false` was saved: that turns off every pause, per-manager limits included. */
-  perManagerOff?: true;
-  /** Set when only the weekly limit is saved and `enabled` isn't: `dailyUsd` is then the default guide and pauses nothing. */
-  dailyOff?: true;
-  /** Set when `dailyUsd` is the owner's saved limit, not the default. */
-  dailySaved?: true;
   /** Global daily limit across all managers. */
   dailyUsd: number;
   /** Global weekly limit; unset = none. */
@@ -40,8 +34,7 @@ export interface SmartSettings {
   budgetOverride: BudgetOverride;
 }
 
-/** Spend / limit ratios: warn switches routing to saver, pause stops at the end of the turn, runaway interrupts. */
-export const BUDGET_WARN_RATIO = 0.8;
+/** Spend / limit ratios: pause stops at the end of the turn, runaway interrupts. */
 export const BUDGET_PAUSE_RATIO = 1.0;
 export const BUDGET_RUNAWAY_RATIO = 1.5;
 /** One owner override step, added to today's limit. */

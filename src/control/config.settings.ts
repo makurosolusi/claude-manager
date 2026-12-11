@@ -1,8 +1,8 @@
-import { MANAGERS_DEFAULTS, MANAGERS_RANGES, type ManagersSettings, managersSettings } from "../config/config.managers.ts";
+import { MANAGERS_DEFAULTS, FIXED_KEYS, MANAGERS_RANGES, type ManagersSettings, managersSettings } from "../config/config.managers.ts";
 import { NODE_SETTINGS } from "../nodes/nodes.config.ts";
 import { checkClaudeBin } from "../claude/claude.bin.ts";
 import { BUDGET_USD_RANGE, smartDefaults, smartSettings } from "../config/config.smart.ts";
-import { agentMayPublish, archivesEmpty, type Config, DEFAULT_TIER_MODELS, logDetailOf, type Tier, TIERS } from "../config/config.store.ts";
+import { agentMayPublish, type Config, DEFAULT_TIER_MODELS, logDetailOf, type Tier, TIERS } from "../config/config.store.ts";
 import { SOUND_VOLUME_RANGE } from "../sounds/sounds.types.ts";
 import { DEFAULT_LOG_DETAIL, LOG_DETAILS } from "../policy/audit.detail.ts";
 import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
@@ -31,19 +31,13 @@ export interface Setting {
 }
 
 const [ON_HOST, ON_DASHBOARD] = ["host restart", "dashboard restart"] as const;
-const MANAGER_KEYS: Record<keyof ManagersSettings, Omit<Setting, "key" | "default" | "get" | "range">> = {
+const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[number]>, Omit<Setting, "key" | "default" | "get" | "range">> = {
   hostMaxManagers: { type: "int", summary: "Managers that may run at once", applies: ON_HOST },
-  hostIdleSuspendMin: { type: "int", summary: "Minutes idle before a manager is suspended", applies: ON_HOST },
-  workspaceIdleStopMin: { type: "int", summary: "Minutes a quiet Workspace chat runs before it pauses; the next message resumes it", applies: ON_HOST },
-  approvalTimeoutMin: { type: "int", summary: "Minutes an approval waits for you (0 = forever)", applies: ON_HOST },
-  crashMaxResumes: { type: "int", summary: "Automatic resumes after crashes within the crash window", applies: ON_HOST },
-  crashWindowMin: { type: "int", summary: "Crash window in minutes", applies: ON_HOST },
-  brainCheckpointMinIntervalMin: { type: "int", summary: "Minutes between automatic brain checkpoints", applies: ON_HOST },
   brainMirrorToAutoMemory: { type: "bool", summary: "Copy a project's brain into Claude Code's auto memory", applies: ON_HOST },
   dashboardHost: { type: "text", summary: "Address the dashboard binds (0.0.0.0 = every interface; phones must pair)", applies: ON_DASHBOARD },
   allowedHosts: { type: "list", summary: "Extra Host names the dashboard answers to (a proxy's name)", applies: ON_DASHBOARD },
   allowedOrigins: { type: "list", summary: "Extra origins that may write", applies: ON_DASHBOARD },
-  notifyCommand: { type: "list", nullable: true, summary: "Program and arguments run for a notification (none = off)", applies: ON_HOST, ownerOnly: "the dashboard" },
+  notifyCommand: { type: "list", nullable: true, summary: "Program and arguments run for a notification (none = the system notifier)", applies: ON_HOST, ownerOnly: "the dashboard" },
   autopilot: { type: "bool", summary: "Managers recover by themselves and clean up after agents", applies: "now" },
   soundConfirm: { type: "text", nullable: true, summary: "Sound when Claude asks for confirmation (sound id, none = off); see `claude-manager sounds`", applies: "now" },
   soundTurnEnd: { type: "text", nullable: true, summary: "Sound when a turn ends while work remains (sound id, none = off)", applies: "now" },
@@ -54,7 +48,7 @@ const MANAGER_KEYS: Record<keyof ManagersSettings, Omit<Setting, "key" | "defaul
   managerApprovalGraceMin: { type: "int", summary: "Minutes a worker's prompt waits for its manager while you sleep before it is denied (1-10)", applies: "now", ownerOnly: "the dashboard" },
   terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD },
 };
-const managers = (Object.keys(MANAGER_KEYS) as (keyof ManagersSettings)[]).map((key): Setting => ({
+const managers = (Object.keys(MANAGER_KEYS) as (keyof typeof MANAGER_KEYS)[]).map((key): Setting => ({
   key, ...MANAGER_KEYS[key], default: MANAGERS_DEFAULTS[key], get: (c) => managersSettings(c).settings[key],
   ...(Object.hasOwn(MANAGERS_RANGES, key) ? { range: MANAGERS_RANGES[key as keyof typeof MANAGERS_RANGES] } : {}),
   ...(key === "soundVolume" ? { range: SOUND_VOLUME_RANGE } : {}),
@@ -75,7 +69,6 @@ export const SETTINGS: readonly Setting[] = [
   { key: "smart.budget.enabled", type: "bool", default: D.budget.enabled, summary: "Enforce the spend limits", applies: "now", get: (c) => smart(c).budget.enabled, op: budget("enabled") },
   { key: "smart.budget.dailyUsd", type: "number", range: BUDGET_USD_RANGE, default: D.budget.dailyUsd, summary: "Daily spend limit in USD, all managers together", applies: "now", get: (c) => smart(c).budget.dailyUsd, op: budget("dailyUsd") },
   { key: "smart.budget.weeklyUsd", type: "number", range: BUDGET_USD_RANGE, nullable: true, default: null, summary: "Weekly spend limit in USD (none = no limit)", applies: "now", get: (c) => smart(c).budget.weeklyUsd ?? null, op: budget("weeklyUsd") },
-  { key: "archiveEmptySessions", type: "bool", default: true, summary: "Count sessions without requests as archived", applies: "now", get: archivesEmpty, op: (value) => ({ id: "sessions.set", values: { archiveEmptySessions: value } }) },
   { key: "storePromptText", type: "bool", default: true, summary: "Keep prompt text in the local database (off = metadata only)", applies: "now", get: (c) => c.storePromptText },
   { key: "logDetail", type: "text", values: LOG_DETAILS, default: DEFAULT_LOG_DETAIL, summary: "What Logs › What happened records per action: full = project, file or folder and the command (secrets removed); basic = names only, no command; off = only who, what kind and the outcome", applies: "now", get: logDetailOf, ownerOnly: "the dashboard" },
   { key: "dashboardPort", type: "int", range: [1, 65_535], default: DEFAULT_DASHBOARD_PORT, summary: "Port of the dashboard", applies: ON_DASHBOARD, get: (c) => c.dashboardPort ?? DEFAULT_DASHBOARD_PORT },

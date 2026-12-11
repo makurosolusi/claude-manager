@@ -1,14 +1,11 @@
 import { isAbsolute } from "node:path";
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import { applyConfig, assertEtag, configEtag, type ConfigBuild } from "../config/config.apply.ts";
-import { archivesEmpty, configPath, loadConfig } from "../config/config.store.ts";
 import { archiveSessions, assertIdCount, forgetSessions, NotArchivedError, sessionIds, unarchiveSessions } from "../db/sessions.archive.repository.ts";
 import { sessionFacets, sessionGroups, sessionsPage } from "../db/sessions.repository.ts";
 import { withWriteLock } from "../ingest/ingest.lock.ts";
-import { readText } from "../install/install.target.ts";
 import { pageQuery, sessionFilter, sessionGroupBy, sessionQuery, wantsFacets } from "./dashboard.params.ts";
-import type { ArchiveResult, SessionGroups, SessionSettingsResponse, SessionsResponse } from "./dashboard.types.ts";
+import type { ArchiveResult, SessionGroups, SessionsResponse } from "./dashboard.types.ts";
 import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { privatePath } from "./privacy.state.ts";
@@ -17,14 +14,13 @@ import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const ARCHIVE_PATH = "/api/sessions/archive";
 const FORGET_PATH = "/api/sessions/forget";
-const SETTINGS_PATH = "/api/sessions/settings";
-const WRITE_METHOD: Record<string, string> = { [ARCHIVE_PATH]: "PUT", [FORGET_PATH]: "POST", [SETTINGS_PATH]: "PATCH" };
+const WRITE_METHOD: Record<string, string> = { [ARCHIVE_PATH]: "PUT", [FORGET_PATH]: "POST" };
 const METHOD_NOT_ALLOWED = 405;
 
-/** True for the session archive / forget / settings paths (the list and groups stay in dashboard.api.ts). */
+/** True for the session archive / forget paths (the list and groups stay in dashboard.api.ts). */
 export const isSessionsPath = (pathname: string) => Object.hasOwn(WRITE_METHOD, trim(pathname));
 
-/** True for PUT archive, POST forget and PATCH settings. */
+/** True for PUT archive and POST forget. */
 export const isSessionsWriteRoute = (method: string, pathname: string) => WRITE_METHOD[trim(pathname)] === method;
 
 const configuredArchiveEmpty = () => configured().archiveEmpty;
@@ -47,17 +43,8 @@ export function sessionGroupsResponse(db: Database, url: URL, now = Date.now()):
   return found.by === "project" ? { ...found, groups: found.groups.map((g) => ({ ...g, key: isAbsolute(g.key) ? privatePath(g.key) : g.key })) } : found;
 }
 
-/** GET /api/sessions/settings: the effective flag and the config etag for If-Match; works read-only. Archive and forget are write-only. */
-export async function routeSessionsRead(_db: Database, url: URL): Promise<Response> {
-  const path = trim(url.pathname);
-  if (path !== SETTINGS_PATH) return fail(METHOD_NOT_ALLOWED, "method not allowed");
-  try {
-    const [config, text] = await Promise.all([loadConfig(), readText(configPath())]);
-    return Response.json({ archiveEmptySessions: archivesEmpty(config), etag: configEtag(text) } satisfies SessionSettingsResponse);
-  } catch (err) {
-    return errorResponse(err, `GET ${path}`);
-  }
-}
+/** GET on a sessions write path: nothing to read (archive and forget are write-only). */
+export const routeSessionsRead = async (): Promise<Response> => fail(METHOD_NOT_ALLOWED, "method not allowed");
 
 function object(body: unknown, keys: readonly string[]): Record<string, unknown> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) throw new CliError("body must be a JSON object");
@@ -88,21 +75,7 @@ function forget(db: Database, body: unknown): Response {
   }
 }
 
-/** Config transform for PATCH /api/sessions/settings; an unchanged effective value returns the same object (no write). */
-const archiveEmptyBuild = (value: boolean): ConfigBuild => (config) =>
-  archivesEmpty(config) === value ? config : { ...config, archiveEmptySessions: value };
-
-async function settings(req: Request, body: unknown): Promise<Response> {
-  const ifMatch = req.headers.get("if-match");
-  if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
-  await assertEtag(ifMatch); // 412 before body validation (400); applyConfig re-checks under the lock
-  const value = object(body, ["archiveEmptySessions"]).archiveEmptySessions;
-  if (typeof value !== "boolean") throw new CliError("archiveEmptySessions: expected true or false");
-  const { config, etag } = await applyConfig(archiveEmptyBuild(value), { expectedEtag: ifMatch, skipUnchanged: true });
-  return Response.json({ archiveEmptySessions: archivesEmpty(config), etag } satisfies SessionSettingsResponse);
-}
-
-/** PUT archive, POST forget, PATCH settings (Host check already done): write guard first, then validate and write. */
+/** PUT archive, POST forget (Host check already done): write guard first, then validate and write. */
 export async function routeSessionsWrite(req: Request, db: Database, pathname: string, session: WriteSession, port: number): Promise<Response> {
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: isSessionsWriteRoute(req.method, pathname) });
   if (!checked.ok) return checked.res;
@@ -111,8 +84,7 @@ export async function routeSessionsWrite(req: Request, db: Database, pathname: s
     // Queued behind the background sync's open per-file transaction: a write never joins (and dies with) its rollback.
     return await withWriteLock(db, () => {
       if (path === ARCHIVE_PATH) return Response.json(archive(db, checked.body));
-      if (path === FORGET_PATH) return forget(db, checked.body);
-      return settings(req, checked.body);
+      return forget(db, checked.body);
     });
   } catch (err) {
     return errorResponse(err, `${req.method} ${path}`);

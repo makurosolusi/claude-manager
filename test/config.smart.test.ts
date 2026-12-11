@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  BUDGET_OVERRIDE_STEP_USD, BUDGET_PAUSE_RATIO, BUDGET_RUNAWAY_RATIO, BUDGET_WARN_RATIO, localDate, nextBudgetOverride, smartDefaults, smartSettings,
+  BUDGET_OVERRIDE_STEP_USD, BUDGET_PAUSE_RATIO, BUDGET_RUNAWAY_RATIO, localDate, nextBudgetOverride, smartDefaults, smartSettings,
 } from "../src/config/config.smart.ts";
 import { parseConfig } from "../src/config/config.store.ts";
 
@@ -20,14 +20,14 @@ test("defaults: auto routing, plan guard on, $20/day budget off (notify only)", 
 });
 
 test("the constants match the owner's decisions", () => {
-  expect([BUDGET_WARN_RATIO, BUDGET_PAUSE_RATIO, BUDGET_RUNAWAY_RATIO]).toEqual([0.8, 1.0, 1.5]);
+  expect([BUDGET_PAUSE_RATIO, BUDGET_RUNAWAY_RATIO]).toEqual([1.0, 1.5]);
   expect(BUDGET_OVERRIDE_STEP_USD).toBe(5);
 });
 
 test("valid values pass through", () => {
   const smart = {
     routing: "saver", planGuard: false,
-    budget: { enabled: false, perManagerOff: true, dailySaved: true, dailyUsd: 12.5, weeklyUsd: 60, perManager: { m1: { dailyUsd: 3 }, m2: { weeklyUsd: 10 } } },
+    budget: { enabled: false, dailyUsd: 12.5, weeklyUsd: 60, perManager: { m1: { dailyUsd: 3 }, m2: { weeklyUsd: 10 } } },
     budgetOverride: { date: "2026-11-29", extraUsd: 10 },
   };
   const { settings, warnings } = run(smart);

@@ -12,7 +12,6 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { PrivacyToggle } from "@/components/privacy.control.tsx";
 import { ServiceCard } from "@/components/service.card.tsx";
-import { ArchiveSettings } from "@/components/session.archive.bar.tsx";
 import { AboutBlock } from "@/components/settings.about.tsx";
 import { GenericSettingRow, REMOTE_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
@@ -72,7 +71,6 @@ function ConfigRows({ entries, config, write }: { entries: SettingEntry[] } & Pi
 
 function General({ config, write }: SectionProps) {
   const privacy = usePrivacy();
-  const [archiveTick, setArchiveTick] = useState(0);
   return (
     <>
       <Header id="general" />
@@ -84,9 +82,6 @@ function General({ config, write }: SectionProps) {
           <span className="flex items-center gap-2 text-sm text-muted-foreground">{privacy ? "On" : "Off"}<PrivacyToggle on={privacy === true} /></span>
         </SettingBlock>
         <ConfigRows entries={entriesOf("general")} config={config} write={write} />
-      </SettingGroup>
-      <SettingGroup title="Sessions">
-        <SettingBlock entry={entry("archive")}><ArchiveSettings tick={archiveTick} onSaved={() => setArchiveTick((t) => t + 1)} /></SettingBlock>
       </SettingGroup>
       <SettingGroup title="About">
         <AboutBlock entry={entry("about")} />

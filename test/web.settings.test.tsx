@@ -101,7 +101,7 @@ describe("nav, about and page", () => {
     expect(renderToStaticMarkup(<SettingsPage {...ctx} section="nope" />)).toContain("Page not found");
     const html = renderToStaticMarkup(<SettingsPage {...ctx} />);
     expect(html).toContain('href="#/settings/general" aria-current="page"');
-    for (const id of ["theme", "privacy", "archive", "about"]) expect(html).toContain(`id="setting-${id}"`);
+    for (const id of ["theme", "privacy", "about"]) expect(html).toContain(`id="setting-${id}"`);
   });
   test("each section renders", () => {
     // Budget is left out: BudgetPage opens the managers socket from `location` while rendering, which a server render lacks.

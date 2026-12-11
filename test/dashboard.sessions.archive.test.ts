@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
-import type { SessionGroups, SessionSettingsResponse, SessionsResponse } from "../src/server/dashboard.types.ts";
+import type { SessionGroups, SessionsResponse } from "../src/server/dashboard.types.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -41,11 +41,6 @@ const send = (method: string, path: string, body: unknown, over: { headers?: Rec
   call(path, { method, headers: { ...HEADERS, ...over.headers }, body: typeof body === "string" ? body : JSON.stringify(body) }, over.session);
 const archive = (body: unknown, over = {}) => send("PUT", "/api/sessions/archive", body, over);
 const forget = (body: unknown, over = {}) => send("POST", "/api/sessions/forget", body, over);
-const settings = async (session?: WriteSession) => (await (await call("/api/sessions/settings", undefined, session)).json()) as SessionSettingsResponse;
-async function patch(body: unknown, over: { headers?: Record<string, string>; session?: WriteSession; match?: string | null } = {}) {
-  const match = over.match === undefined ? (await settings()).etag : over.match;
-  return send("PATCH", "/api/sessions/settings", body, { ...over, headers: { ...over.headers, ...(match === null ? {} : { "if-match": match }) } });
-}
 const count = (table: string) => db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n;
 
 beforeEach(() => {
@@ -84,17 +79,6 @@ describe("GET /api/sessions archived filter", () => {
   test("counts follow the other filters", async () => {
     const r = await list("?project=/w/b");
     expect([ids(r), r.archived_count]).toEqual([["s2"], 1]);
-  });
-
-  test("turning the empty rule off shows empty sessions", async () => {
-    expect(await settings()).toEqual({ archiveEmptySessions: true, etag: "none" });
-    const res = await patch({ archiveEmptySessions: false });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as SessionSettingsResponse).archiveEmptySessions).toBe(false);
-    expect(JSON.parse(readFileSync(configPath(), "utf8")).archiveEmptySessions).toBe(false);
-    const r = await list();
-    expect([r.total, r.archived_count]).toEqual([5, 0]);
-    expect(ids(await list("?archived=only"))).toEqual([]);
   });
 
   test("unknown archived value is 400", async () => {
@@ -172,28 +156,10 @@ describe("POST /api/sessions/forget", () => {
   });
 });
 
-describe("PATCH /api/sessions/settings", () => {
-  test("428 without If-Match, 412 on a stale etag (before body checks), 400 on a bad body", async () => {
-    const none = await patch({ archiveEmptySessions: false }, { match: null });
-    expect([none.status, await msg(none)]).toEqual([428, "If-Match header is required"]);
-    expect((await patch({ archiveEmptySessions: false }, { match: "stale" })).status).toBe(412);
-    expect((await patch({ bogus: 1 }, { match: "stale" })).status).toBe(412);
-    expect((await patch({ archiveEmptySessions: "no" })).status).toBe(400);
-    expect((await patch({ bogus: 1 })).status).toBe(400);
-    expect(existsSync(configPath())).toBe(false);
-  });
-
-  test("a no-op PATCH writes nothing", async () => {
-    expect((await patch({ archiveEmptySessions: true })).status).toBe(200);
-    expect(existsSync(configPath())).toBe(false);
-  });
-});
-
 describe("write guard on every session write", () => {
   const writes: [string, string, unknown][] = [
     ["PUT", "/api/sessions/archive", { archive: ["s0"] }],
     ["POST", "/api/sessions/forget", { ids: ["s3"], confirm: true }],
-    ["PATCH", "/api/sessions/settings", { archiveEmptySessions: false }],
   ];
   const ifMatch = { "if-match": "none" };
 
@@ -212,13 +178,12 @@ describe("write guard on every session write", () => {
     expect(db.query("SELECT COUNT(*) AS n FROM sessions WHERE archived_at IS NOT NULL").get()).toEqual({ n: 0 });
   });
 
-  test("wrong methods are 405; GET settings works read-only; no CORS headers", async () => {
+  test("wrong methods are 405; no CORS headers", async () => {
     expect((await call("/api/sessions/archive")).status).toBe(405);
     expect((await call("/api/sessions/forget")).status).toBe(405);
     expect((await send("POST", "/api/sessions/archive", {})).status).toBe(405);
-    expect((await send("PUT", "/api/sessions/settings", {})).status).toBe(405);
-    expect((await settings(RO)).archiveEmptySessions).toBe(true);
-    const responses = [await archive({ archive: ["s0"] }), await forget({ ids: ["s0"], confirm: true }), await patch({ archiveEmptySessions: false }), await call("/api/sessions"), await call("/api/sessions/settings")];
+    expect((await call("/api/sessions/settings")).status).toBe(404);
+    const responses = [await archive({ archive: ["s0"] }), await forget({ ids: ["s0"], confirm: true }), await call("/api/sessions")];
     for (const res of responses) {
       expect(res.status).toBe(200);
       expect([...res.headers.keys()].filter((h) => h.startsWith("access-control-"))).toEqual([]);

@@ -134,13 +134,13 @@ describe("agent.spawn routing", () => {
     expect((await spawn(m, { subagentType: "general-purpose", model: "opus", isTeammate: true })).model).toBe("opus");
   });
 
-  test("saver: upgrades above work become work; per-manager saver does the same", async () => {
+  test("saver: upgrades above work become work", async () => {
     const m = await loadMod(baseState({ routing: "saver" }));
     await start(m);
     expect((await spawn(m, { subagentType: "general-purpose", model: "opus" })).model).toBe(TIERS.work);
     expect((await spawn(m, { subagentType: "Explore", model: "claude-opus-5-5" })).model).toBe(TIERS.work);
     expect((await spawn(m, { subagentType: "Explore", model: "haiku" })).model).toBe("haiku");
-    const p = await loadMod(baseState({ perManager: { [SID]: { saver: true } } }));
+    const p = await loadMod(baseState({ routing: "saver" }));
     await start(p);
     expect((await spawn(p, { subagentType: "general-purpose", model: "opus" })).model).toBe(TIERS.work);
   });
@@ -210,7 +210,7 @@ describe("prompt.submit budget gate", () => {
 describe("/cm", () => {
   test("prints spend, routing and model from state; no account fields", async () => {
     const m = await loadMod({
-      ...baseState({ routing: "auto", perManager: { [SID]: { model: "sonnet", saver: true, spentTodayUsd: 1.5, limitTodayUsd: 5 } } }),
+      ...baseState({ routing: "auto", perManager: { [SID]: { model: "sonnet", spentTodayUsd: 1.5, limitTodayUsd: 5 } } }),
       spentTodayUsd: 3.2,
       limitTodayUsd: 20,
     });
@@ -218,7 +218,8 @@ describe("/cm", () => {
     const { text } = await cm(m);
     expect(text).toContain("spend today: $3.20 of $20.00");
     expect(text).toContain("this manager today: $1.50 of $5.00");
-    expect(text).toContain("routing: auto (saver forced by budget)");
+    expect(text).toContain("routing: auto");
+    expect(text).not.toContain("saver");
     expect(text).toContain("model: sonnet");
     expect(text).not.toContain("triage");
     for (const bad of [/email/i, /account/i, /organi[sz]ation/i, /@/, /subscription/i, /plan: (pro|max)/i]) expect(text).not.toMatch(bad);

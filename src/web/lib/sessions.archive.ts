@@ -1,10 +1,9 @@
-import type { ArchiveResult, ArchivedReason, SessionSettingsResponse } from "../../server/dashboard.types.ts";
+import type { ArchiveResult, ArchivedReason } from "../../server/dashboard.types.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { plural } from "./format.ts";
 
 export const ARCHIVE_PATH = "/api/sessions/archive";
 export const FORGET_PATH = "/api/sessions/forget";
-export const SETTINGS_PATH = "/api/sessions/settings";
 /** Archive and forget are write-guarded but not versioned; sendJson always sends an If-Match header, so it gets an empty one the server ignores. */
 const NO_ETAG = "";
 /** How many ids a failure message names before it says "and N more". */
@@ -46,8 +45,6 @@ export const archiveSessions = (ids: readonly string[]): Promise<ArchiveResult> 
 export const unarchiveSessions = (ids: readonly string[]): Promise<ArchiveResult> => sendJson("PUT", ARCHIVE_PATH, { unarchive: ids }, NO_ETAG);
 /** POST forget: permanently deletes archived `ids` from claude-manager's database. */
 export const forgetSessions = (ids: readonly string[]): Promise<{ forgotten: number }> => sendJson("POST", FORGET_PATH, { ids, confirm: true }, NO_ETAG);
-/** PATCH settings: turns the automatic archiving of empty sessions on or off (If-Match: `etag`). */
-export const saveArchiveSetting = (value: boolean, etag: string): Promise<SessionSettingsResponse> => sendJson("PATCH", SETTINGS_PATH, { archiveEmptySessions: value }, etag);
 
 /** "Archived 3 sessions." / "Unarchived 1 session." / "Deleted 2 sessions." */
 export const archiveDoneText = (verb: "Archived" | "Unarchived" | "Deleted", n: number): string => `${verb} ${plural(n, "session")}.`;

@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A manager can answer its own workers' permission prompts: `claude-manager managers approve|deny <approval-id> --reason "..."`. On by default (`managerApprovals`; only you can change it): the manager reads the request itself, must say why, and is told about each prompt. It answers one request at a time, never overrides a Block, only works from the manager's own session (a worker can't), and every answer is recorded in the decision log. You can still answer first. While you sleep, a prompt waits `managerApprovalGraceMin` minutes (1 to 10, default 2) for the manager, then is denied as before.
 - Nodes: run managers on other machines (for example an always-on office Mac) and have them report to the manager on your laptop. `claude-manager nodes add <name> --ssh <alias>` registers a machine over SSH. Every manager there then knows it is a node and reports progress, blockers and questions with `claude-manager nodes report`. While your laptop is awake, reports arrive at once over a supervised SSH stream; while it is closed, they wait on the node and arrive when it opens again. Nothing is lost or duplicated, and nothing listens on your laptop. `nodes list`, `nodes digest`, `nodes ack` and `nodes send` (limited per hour) work from the laptop, and the dashboard shows a notice when new reports arrive. Reports are shown to you as data, never followed as instructions. Optionally (`nodes.escalateAfterMin`), a node sends urgent reports to your notify command when the laptop has been away too long. macOS and Linux only. See docs/nodes.md.
 
+### Changed
+- Fewer knobs, smarter defaults. Notifications work out of the box: with no `notifyCommand`, claude-manager uses the system notifier (macOS notification, or `notify-send` on Linux). A node blocker, approval or alert you have not read now reaches you after 30 minutes (`nodes.escalateAfterMin`, was off).
+- `sleep on` asks nothing and works outside a git repo. A sleeping session continues up to 50 times by default (was 10). Hiring one of your own local agent files asks nothing.
+- `doctor` fixes problems that belong to claude-manager itself and no longer nags with warnings about your own setup.
+- The budget is one switch, `smart.budget.enabled`. Off (the default): spend is tracked and you get at most one notice a day once it passes the daily guide; nothing is paused. On: managers pause at the limits, as before. The budget never downgrades a model on its own any more (the silent saver mode at 80% is gone).
+- The number of managers that may run at once follows the machine (half the cores, 2 to 8, at most one per 2 GB of RAM). A value you set with `hostMaxManagers` still wins. A manager started past the cap is refused, not queued.
+- The messages one node may receive from the laptop manager are capped at a fixed 30 an hour.
+
+### Removed
+- Settings that nobody needed to tune are now fixed: `archiveEmptySessions` (empty sessions are always archived; the checkbox and `/api/sessions/settings` are gone), `hostIdleSuspendMin` (30), `workspaceIdleStopMin` (10), `approvalTimeoutMin` (60), `crashMaxResumes` (3), `crashWindowMin` (10), `brainCheckpointMinIntervalMin` (10) and `nodes.messagesPerHour` (30). Old config files that still have these keys keep working; the keys are ignored and dropped on the next save.
+
 ## [3.20.1] - 2026-12-11
 
 ### Fixed

@@ -42,7 +42,7 @@ describe("the over-guide notice", () => {
     const { shown, push } = setup();
     push(25);
     expect([...shown]).toEqual(["budget-over-guide"]);
-    push(25, { enabled: true, dailySaved: true });
+    push(25, { enabled: true });
     expect([...shown]).toEqual([]);
   });
   test("is taken back when the guide is raised above the spend", () => {

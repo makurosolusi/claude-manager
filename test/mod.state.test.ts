@@ -11,7 +11,7 @@ const state: ModState = {
   routing: "saver",
   planGuard: true,
   tiers: { basic: "claude-haiku-5-5", work: "claude-sonnet-5-5", think: "claude-opus-5-5" },
-  perManager: { "s-1": { saver: true, dropPrompts: true, model: "haiku" } },
+  perManager: { "s-1": { dropPrompts: true, model: "haiku" } },
 };
 
 describe("mod state", () => {

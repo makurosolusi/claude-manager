@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { loadConfig, configPath } from "../src/config/config.store.ts";
 import { OPS } from "../src/control/ops.catalog.ts";
 import { openDb } from "../src/db/db.schema.ts";
@@ -54,8 +55,8 @@ describe("app_read and app_change", () => {
     expect((await loadConfig()).disabledRoles).toEqual([]);
   });
   test("config.set validates and changes any setting", async () => {
-    expect((await call("app_change", { op: "config.set", input: { key: "hostMaxManagers", value: 7 } })).json).toMatchObject({ from: 4, to: 7 });
-    expect((await call("app_change", { op: "config.reset", input: { key: "hostMaxManagers" } })).json).toMatchObject({ to: 4 });
+    expect((await call("app_change", { op: "config.set", input: { key: "hostMaxManagers", value: 15 } })).json).toMatchObject({ from: MANAGERS_DEFAULTS.hostMaxManagers, to: 15 });
+    expect((await call("app_change", { op: "config.reset", input: { key: "hostMaxManagers" } })).json).toMatchObject({ to: MANAGERS_DEFAULTS.hostMaxManagers });
     expect(await call("app_change", { op: "config.set", input: { key: "hostMaxManagers", value: 99 } })).toMatchObject({ error: true });
     expect((await call("app_change", { op: "config.set", input: { key: "terminalInput", value: "paired" } })).json).toMatchObject({ ok: true });
     expect(JSON.parse(readFileSync(configPath(), "utf8")).terminalInput).toBe("paired");

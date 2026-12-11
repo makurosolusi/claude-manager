@@ -9,7 +9,6 @@ export const MOD_FILE_MODE = 0o600;
 
 /** Per-session switches, keyed by the claude session id (`$.session.id()` in the mod). */
 export interface ModManagerState {
-  saver?: boolean;
   dropPrompts?: boolean;
   /** The session's chosen model (alias or full id); the plan guard pins main-loop steps to it. */
   model?: string;

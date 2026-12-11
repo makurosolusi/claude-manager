@@ -36,7 +36,7 @@ export interface GuideState {
   /** `goesTo`: who a worker's Ask goes to. */
   protection: { mode: string; on: boolean; goesTo: "manager" | "owner"; self?: RowFacts; rows: RowFacts[]; delegate: { caps: string[]; maxTtlMin: number }; order: string[] };
   sleep: { on: boolean; until?: string; scope?: string };
-  budget: { on: boolean; dailyUsd: number; dailyOff?: boolean; weeklyUsd?: number; level?: string; spentTodayUsd?: number };
+  budget: { on: boolean; dailyUsd: number; weeklyUsd?: number; level?: string; spentTodayUsd?: number };
   host: { running: boolean; managers: number };
   versions: { cli: string; live?: string; hookRules?: string };
   grants: { id: string; row: string; cap: string; until: string; by: string }[];
@@ -80,7 +80,7 @@ function protectionOf(config: Config, agent: string | undefined, skipped: string
 
 function budgetOf(config: Config): GuideState["budget"] {
   const { budget } = smartSettings(config).settings;
-  const base = { on: budget.enabled, dailyUsd: budget.dailyUsd, ...(budget.dailyOff ? { dailyOff: true } : {}), ...(budget.weeklyUsd === undefined ? {} : { weeklyUsd: budget.weeklyUsd }) };
+  const base = { on: budget.enabled, dailyUsd: budget.dailyUsd, ...(budget.weeklyUsd === undefined ? {} : { weeklyUsd: budget.weeklyUsd }) };
   if (!existsSync(budgetStatePath())) return base;
   const s = JSON.parse(readFileSync(budgetStatePath(), "utf8")) as { level?: unknown; spentTodayUsd?: unknown; at?: unknown };
   const today = typeof s.at === "string" && new Date(s.at).toDateString() === new Date().toDateString();

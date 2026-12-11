@@ -60,8 +60,7 @@ function spawnModel(s, m, e) {
   const tier = ROUTED[e.subagentType]
   if (!tier) return undefined
   if (!e.model) return tierModel(s, tier)
-  const saver = s.routing === 'saver' || (m && m.saver === true)
-  if (saver && aboveWork(s, e.model)) return tierModel(s, 'work')
+  if (s.routing === 'saver' && aboveWork(s, e.model)) return tierModel(s, 'work')
   return undefined
 }
 
@@ -100,12 +99,11 @@ async function cmText($) {
       model = 'unknown'
     }
   }
-  const saver = s.routing === 'saver' || m.saver === true
   const lines = [
     'claude-manager',
     spendLine('spend today', s.spentTodayUsd, s.limitTodayUsd),
     spendLine('this manager today', m.spentTodayUsd, m.limitTodayUsd),
-    `routing: ${s.routing}${saver && s.routing !== 'saver' ? ' (saver forced by budget)' : ''}`,
+    `routing: ${s.routing}`,
     `plan guard: ${s.planGuard ? 'on' : 'off'}`,
     `model: ${model}`,
     m.dropPrompts ? 'budget: used up, prompts are paused' : null,

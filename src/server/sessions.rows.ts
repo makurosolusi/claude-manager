@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import { archivesEmpty, loadConfigSync } from "../config/config.store.ts";
+import { ARCHIVE_EMPTY_SESSIONS, loadConfigSync } from "../config/config.store.ts";
 import { titleInputs, type SessionPageRow } from "../db/sessions.repository.ts";
 import type { SessionListRow, SessionRow } from "./dashboard.types.ts";
 import { HttpError } from "./filter.params.ts";
@@ -8,11 +8,11 @@ import { STATUS } from "./policy.api.ts";
 import { maskTitle, privateSession } from "./privacy.state.ts";
 import { deriveTitle, type TitleInputs } from "./session.title.ts";
 
-/** Effective `archiveEmptySessions` and `storePromptText`; a broken config.json is the server's fault (500), not the request's. */
+/** `archiveEmpty` and the effective `storePromptText`; a broken config.json is the server's fault (500), not the request's. */
 export function configured(): { archiveEmpty: boolean; storePromptText: boolean } {
   try {
     const config = loadConfigSync();
-    return { archiveEmpty: archivesEmpty(config), storePromptText: config.storePromptText };
+    return { archiveEmpty: ARCHIVE_EMPTY_SESSIONS, storePromptText: config.storePromptText };
   } catch (err) {
     if (err instanceof CliError) throw new HttpError(STATUS.internal, err.message);
     throw err;

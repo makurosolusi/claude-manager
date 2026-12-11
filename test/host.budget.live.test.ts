@@ -65,7 +65,7 @@ describe("HostBudget on the real registry", () => {
     expect(after(s.cmds[0]!, "--max-budget-usd")).toBe("20.0000");
     await until(() => s.exitReason() === "budget", "the budget stop");
     expect(s.reg.list()[0]!.status).toBe("suspended");
-    s.budget.apply(budgetState("warn", 16));
+    s.budget.apply(budgetState("paused", 16));
     await s.reg.send(s.rec.id, "again", crypto.randomUUID());
     expect(after(s.cmds[1]!, "--max-budget-usd")).toBe("14.0000");
     await until(() => s.reg.list()[0]!.pid === null, "the second budget stop");
@@ -76,7 +76,7 @@ describe("HostBudget on the real registry", () => {
 
   test("paused with a background worker running: no stop at turn_end, the stop comes once the worker ended", async () => {
     const s = setup("worker-tasks");
-    s.budget.apply(budgetState("warn", 15));
+    s.budget.apply(budgetState("ok", 15));
     await s.reg.send(s.rec.id, "launch a sleeper", crypto.randomUUID()); // an owner policy answer goes this way, past the gate
     await until(() => s.reg.workerList(s.rec.id).some((w) => w.status === "running"), "the worker");
     await until(() => s.reg.list()[0]!.status === "waiting", "turn 1's end");

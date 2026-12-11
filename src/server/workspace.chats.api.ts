@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import { archivesEmpty, loadConfig } from "../config/config.store.ts";
+import { ARCHIVE_EMPTY_SESSIONS, loadConfig } from "../config/config.store.ts";
 import { archiveSessions, assertIdCount, MANUAL_SQL, MAX_SESSION_IDS, sessionIds } from "../db/sessions.archive.repository.ts";
 import { HostDownError } from "../host/host.client.ts";
 import type { ManagerRecord } from "../host/host.types.ts";
@@ -105,7 +105,7 @@ async function trash(db: Database, body: Record<string, unknown>, call: HostCall
   for (const r of recent) if (!busy.has(r.id)) busy.set(r.id, "it was active a moment ago and may be open in a terminal");
   if (busy.size) return fail(STATUS.conflict, `Not deleted: ${[...busy].map(([id, why]) => `${id.slice(0, 8)} (${why})`).join(", ")}`, { ids: [...busy.keys()] });
   if (body.dryRun === true) return Response.json({ dryRun: true, ids: batch }); // the client checks first, so it stops no chat that would not be deleted
-  const archiveEmpty = archivesEmpty(await loadConfig());
+  const archiveEmpty = ARCHIVE_EMPTY_SESSIONS;
   const result: TrashResult = trashSessions(db, batch, archiveEmpty);
   return Response.json({ ...result, more });
 }

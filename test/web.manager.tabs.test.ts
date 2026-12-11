@@ -207,8 +207,8 @@ describe("Abilities text", () => {
     expect(lines("Model", {})).toEqual(["It runs on the model set for its role."]);
     expect(lines("Model", { manager: { id: ID, model: "opus" } })[0]).toContain("Opus");
     expect(lines("Budget", { budget: { settings: { enabled: false } } })).toEqual(["The budget is off."]);
-    const state = { level: "warn", spentTodayUsd: 8, limitTodayUsd: 10, perManager: { [ID]: { level: "warn", spentTodayUsd: 2 } }, at: "" };
-    expect(lines("Budget", { budget: { settings: { enabled: true }, state } })).toEqual(["All managers spent est. $8.00 of $10.00 today.", "This manager spent est. $2.00 today.", "Saver mode on."]);
+    const state = { level: "ok", spentTodayUsd: 8, limitTodayUsd: 10, perManager: { [ID]: { level: "ok", spentTodayUsd: 2 } }, at: "" };
+    expect(lines("Budget", { budget: { settings: { enabled: true }, state } })).toEqual(["All managers spent est. $8.00 of $10.00 today.", "This manager spent est. $2.00 today."]);
     expect(lines("Team", { workers: [worker(), worker({ status: "failed" })] })).toEqual(["2 workers: 1 running, 0 paused, 1 ended."]);
     expect(lines("Team", { workers: [] })).toEqual(["It has no workers yet."]);
     for (const t of ["Protection", "What it may grant", "Budget", "Team"]) expect(lines(t, {})).toEqual(["—"]);

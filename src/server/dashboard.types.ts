@@ -43,7 +43,7 @@ export interface SessionFacets { project: FacetCount[]; family: FacetCount[]; ro
 /** Which sessions /api/sessions returns by archive state (`?archived=`, default exclude). */
 export const ARCHIVED_MODES = ["exclude", "only", "include"] as const;
 export type ArchivedMode = (typeof ARCHIVED_MODES)[number];
-/** Why a session counts as archived: archived by hand, or empty (0 requests) while `archiveEmptySessions` is on. */
+/** Why a session counts as archived: archived by hand, or empty (0 requests). */
 export type ArchivedReason = "manual" | "empty";
 /** One model's share of a session's requests. */
 export interface ModelShare { model: string; requests: number }
@@ -63,8 +63,6 @@ export interface SessionsSummary { current: SessionTotals; prev: SessionTotals |
 export type SessionsResponse = Page<SessionListRow> & { facets?: SessionFacets; archived_count: number };
 /** PUT /api/sessions/archive body. */
 export interface ArchiveResult { archived: number; unarchived: number }
-/** GET and PATCH /api/sessions/settings body; send `etag` back as If-Match. */
-export interface SessionSettingsResponse { archiveEmptySessions: boolean; etag: string }
 export interface GroupRow extends Usage { key: string; count: number; last_ts: string | null }
 export interface SessionGroups { by: SessionGroupBy; groups: GroupRow[]; total_groups: number }
 export interface AgentNode extends Usage { id: string; parent_agent_id: string | null; agent_type: string | null; description: string | null; spawn_depth: number | null; first_ts: string | null; models: string[] }

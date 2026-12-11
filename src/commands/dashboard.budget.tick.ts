@@ -47,7 +47,7 @@ export const budgetStateOf = (db: Database, settings: SmartSettings, now: Date, 
 
 /** What the host receives: the evaluated state, with `limitTodayUsd` 0 ("no limit") when no daily limit pauses. */
 export const hostBudgetState = (state: BudgetState, settings: SmartSettings): BudgetState =>
-  settings.budget.enabled && !settings.budget.dailyOff ? state : { ...state, limitTodayUsd: 0, guideUsd: state.limitTodayUsd || settings.budget.dailyUsd + settings.budgetOverride.extraUsd };
+  settings.budget.enabled ? state : { ...state, limitTodayUsd: 0, guideUsd: state.limitTodayUsd || settings.budget.dailyUsd + settings.budgetOverride.extraUsd };
 
 /**
  * Tells the host about limits that were just saved, so it neither pauses nor refuses by the old ones until the next sync.

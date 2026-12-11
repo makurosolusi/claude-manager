@@ -51,11 +51,11 @@ async function show(json: boolean, now: Date, out: (t: string) => void): Promise
   const managers = Object.entries(state.perManager).map(([id, m]) => ({ id, level: m.level, todayUsd: m.spentTodayUsd, limitTodayUsd: m.limitTodayUsd ?? null, weekUsd: spend.perManager[id]?.week ?? 0 }));
   if (json) {
     out(JSON.stringify({ enabled: on, routing: s.routing, level: state.level, overrideUsd: extra,
-      today: { spentUsd: spend.totalToday, limitUsd: s.budget.dailyOff ? null : state.limitTodayUsd },week: { spentUsd: spend.totalWeek, limitUsd: s.budget.weeklyUsd ?? null }, managers }));
+      today: { spentUsd: spend.totalToday, limitUsd: state.limitTodayUsd },week: { spentUsd: spend.totalWeek, limitUsd: s.budget.weeklyUsd ?? null }, managers }));
     return 0;
   }
   out(`budget ${on ? "on" : "off"}  level ${state.level}  routing ${s.routing}`);
-  out(`today  ${usd(spend.totalToday)} / ${limitOf(s.budget.dailyOff ? undefined : state.limitTodayUsd)}${extra > 0 ? ` (includes +${usd(extra)} override)` : ""}`);
+  out(`today  ${usd(spend.totalToday)} / ${limitOf(state.limitTodayUsd)}${extra > 0 ? ` (includes +${usd(extra)} override)` : ""}`);
   out(`week   ${usd(spend.totalWeek)} / ${limitOf(s.budget.weeklyUsd)}`);
   for (const m of managers) out(`manager ${m.id}  today ${usd(m.todayUsd)} / ${limitOf(m.limitTodayUsd ?? undefined)}  week ${usd(m.weekUsd)}  ${m.level}`);
   return 0;
@@ -93,7 +93,7 @@ async function set(values: { daily?: string; weekly?: string; manager?: string[]
     }
     return { ...config, smart: { ...raw, budget } } as unknown as Config; // raw config.smart is validated by smartSettings on read
   }, { underLock: async () => { saved = await view(clock()); } });
-  if (ids.length && smartSettings(await loadConfig(), now).settings.budget.perManagerOff) out("note: limits are off (budget.enabled is false), so this limit pauses nothing. Run: claude-manager budget set --on");
+  if (ids.length && smartSettings(await loadConfig(), now).settings.budget.enabled === false) out("note: limits are off (budget.enabled is false), so this limit pauses nothing. Run: claude-manager budget set --on");
   if (!saved) return out("budget updated; the host takes it on the next sync"), 0;
   await pushSaved(call, saved.state, saved.settings);
   out("budget updated");

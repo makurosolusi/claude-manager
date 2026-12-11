@@ -64,8 +64,6 @@ export interface Config extends Partial<ManagersSettings> {
   policy?: PolicyConfig;
   /** Normalized absolute project cwds hidden from the dashboard's Projects list (each hides everything under it); sorted, key omitted when empty. */
   hiddenProjects?: string[];
-  /** Treat sessions with 0 requests as archived in the dashboard; absent = true (see `archivesEmpty`). */
-  archiveEmptySessions?: boolean;
   /** v0.7.0 smart settings (PLAN/15), kept raw; `smartSettings` validates. Absent = all defaults. */
   smart?: Partial<import("./config.smart.ts").SmartSettings>;
   /** The status line the owner chose; absent = never set up. "off" is remembered: setup and update leave it off. */
@@ -86,8 +84,8 @@ const STATUS_LINE_MODES: readonly unknown[] = ["standard", "minimal", "off"];
 /** The effective `logDetail` (absent = "full"). The hook reads config.json itself, with the same rules (`readLogDetail`). */
 export const logDetailOf = (config: Config): LogDetail => config.logDetail ?? DEFAULT_LOG_DETAIL;
 
-/** The effective `archiveEmptySessions` (absent = true). */
-export const archivesEmpty = (config: Config): boolean => config.archiveEmptySessions ?? true;
+/** Sessions with 0 requests count as archived in the dashboard and the CLI (was the `archiveEmptySessions` setting; an old key is ignored). */
+export const ARCHIVE_EMPTY_SESSIONS = true;
 
 /** The effective `marketAgentPublish` (absent = on). */
 export const agentMayPublish = (config: Config): boolean => config.marketAgentPublish !== false;
@@ -110,7 +108,6 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(typeof saved.dashboardPrivacy === "boolean" ? { dashboardPrivacy: saved.dashboardPrivacy } : {}),
     ...(saved.policy ? { policy: saved.policy } : {}),
     ...(hidden.length ? { hiddenProjects: hidden } : {}),
-    ...(typeof saved.archiveEmptySessions === "boolean" ? { archiveEmptySessions: saved.archiveEmptySessions } : {}),
     ...(saved.smart !== undefined ? { smart: saved.smart } : {}), // raw; `smartSettings` validates
     ...(STATUS_LINE_MODES.includes(saved.statusLine?.mode) ? { statusLine: { mode: saved.statusLine!.mode } } : {}),
     ...(typeof saved.claudePath === "string" && isAbsolute(saved.claudePath) ? { claudePath: saved.claudePath } : {}),

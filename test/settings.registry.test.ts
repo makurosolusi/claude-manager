@@ -39,7 +39,7 @@ describe("settings registry", () => {
     expect(ids("opus")).toContain("models");
     expect(ids("claudePath")).toEqual(["claude"]);
     expect(ids("zebra")).toEqual([]);
-    expect(ids("zebra", [{ key: "crashWindowMin", summary: "Zebra window" }])).toEqual(["crashWindowMin"]);
+    expect(ids("zebra", [{ key: "dashboardHost", summary: "Zebra window" }])).toEqual(["dashboardHost"]);
     expect(ids("dashboard port")).toEqual(["dashboardPort"]);
   });
 });

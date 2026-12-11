@@ -1,4 +1,4 @@
-import { MANAGERS_DEFAULTS, MANAGERS_RANGES } from "../config/config.managers.ts";
+import { APPROVAL_TIMEOUT_MIN } from "../config/config.managers.limits.ts";
 import { hostCall, type CallOptions } from "../host/host.client.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
 import type { HostCall } from "../host/host.types.ts";
@@ -16,15 +16,14 @@ export type RelayCall = (req: HostCall, opts: CallOptions) => Promise<unknown>;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** `approvalTimeoutMin` × 60 s + 60 s. `approvalTimeoutMin` 0 (host waits forever) still gives up after the margin. */
+/** approval minutes × 60 s + 60 s. 0 (host waits forever) still gives up after the margin. */
 export const relayTimeoutMs = (approvalTimeoutMin: number) => approvalTimeoutMin * MINUTE_MS + RELAY_MARGIN_MS;
 
-/** `--timeout-min <n>` (the config's `approvalTimeoutMin`, passed by `termSettings` so the hook never loads config). */
+/** `--timeout-min <n>` (`APPROVAL_TIMEOUT_MIN`, passed by `termSettings` so the hook never loads config). */
 export function timeoutMinOf(args: string[]): number {
   const i = args.indexOf("--timeout-min");
   const n = i >= 0 ? Number(args[i + 1]) : NaN;
-  const [min, max] = MANAGERS_RANGES.approvalTimeoutMin;
-  return Number.isInteger(n) && n >= min && n <= max ? n : MANAGERS_DEFAULTS.approvalTimeoutMin;
+  return Number.isInteger(n) && n >= 0 && n <= APPROVAL_TIMEOUT_MIN ? n : APPROVAL_TIMEOUT_MIN;
 }
 
 /**

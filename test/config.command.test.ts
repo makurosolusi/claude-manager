@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { runConfig } from "../src/commands/config.command.ts";
-import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
+import { FIXED_KEYS, MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { smartDefaults, smartSettings } from "../src/config/config.smart.ts";
 import { configPath, loadConfig } from "../src/config/config.store.ts";
 import { CONFIG_ELSEWHERE, SETTINGS } from "../src/control/config.settings.ts";
@@ -26,11 +26,12 @@ async function cli(args: string[], env: NodeJS.ProcessEnv = {}) {
     return { code: err.exitCode, text: err.message, json: null };
   }
 }
+const AUTO = MANAGERS_DEFAULTS.hostMaxManagers; // follows the machine
 const raw = () => (existsSync(configPath()) ? JSON.parse(readFileSync(configPath(), "utf8")) : {});
 
 test("the table has every field of config.json, or says which command sets it", async () => {
-  const keys = [...Object.keys(MANAGERS_DEFAULTS), ...Object.keys(smartDefaults()).map((k) => `smart.${k}`)];
-  const own = [...Object.keys(await loadConfig()), "archiveEmptySessions", "dashboardPrivacy", "hiddenProjects", "policy", "smart", "roleOverrides"];
+  const keys = [...Object.keys(MANAGERS_DEFAULTS).filter((k) => !(FIXED_KEYS as readonly string[]).includes(k)), ...Object.keys(smartDefaults()).map((k) => `smart.${k}`)];
+  const own = [...Object.keys(await loadConfig()), "dashboardPrivacy", "hiddenProjects", "policy", "smart", "roleOverrides"];
   const listed = (k: string) => k in CONFIG_ELSEWHERE || SETTINGS.some((s) => s.key === k || s.key.startsWith(`${k}.`));
   // budgetOverride is today's "+$5", set by `budget add`.
   expect([...keys, ...own].filter((k) => k !== "smart.budgetOverride" && !listed(k))).toEqual([]);
@@ -40,7 +41,7 @@ test("list and get give value, allowed values, default, meaning and when it appl
   const { json } = await cli(["list", "--json"]);
   expect(json.settings).toHaveLength(SETTINGS.length);
   for (const s of json.settings) expect([s.key, !!s.summary && !!s.allowed && !!s.applies && s.default !== undefined]).toEqual([s.key, true]);
-  expect((await cli(["get", "hostMaxManagers", "--json"])).json).toMatchObject({ ok: true, setting: { value: 4, default: 4, allowed: "1 to 16", type: "int" } });
+  expect((await cli(["get", "hostMaxManagers", "--json"])).json).toMatchObject({ ok: true, setting: { value: AUTO, default: AUTO, allowed: "1 to 16", type: "int" } });
   expect((await cli(["get", "smart.routing"])).text).toContain("auto|saver|off");
 });
 
@@ -50,9 +51,9 @@ test("every default reads back as the default on a fresh install", async () => {
 });
 
 test("set writes a plain key, reset removes it, and both report from and to", async () => {
-  expect((await cli(["set", "hostMaxManagers", "8", "--json"])).json).toMatchObject({ ok: true, from: 4, to: 8, changed: true, applies: "host restart" });
-  expect(raw().hostMaxManagers).toBe(8);
-  expect((await cli(["reset", "hostMaxManagers", "--json"])).json).toMatchObject({ from: 8, to: 4 });
+  expect((await cli(["set", "hostMaxManagers", "15", "--json"])).json).toMatchObject({ ok: true, from: AUTO, to: 15, changed: true, applies: "host restart" });
+  expect(raw().hostMaxManagers).toBe(15);
+  expect((await cli(["reset", "hostMaxManagers", "--json"])).json).toMatchObject({ from: 15, to: AUTO });
   expect(raw()).not.toHaveProperty("hostMaxManagers");
   await cli(["set", "storePromptText", "off"]);
   expect(raw().storePromptText).toBe(false);
@@ -71,13 +72,12 @@ test("logDetail is owner-only: a host session or any Claude Code session can't l
   expect(raw()).not.toHaveProperty("logDetail");
 });
 
-test("tiers, routing, budget and archived sessions go through the page's operations", async () => {
+test("tiers, routing and budget go through the page's operations", async () => {
   await cli(["set", "tiers.basic", "claude-haiku-5"]);
   await cli(["set", "smart.routing", "saver"]);
   await cli(["set", "smart.budget.weeklyUsd", "99.5"]);
-  await cli(["set", "archiveEmptySessions", "false"]);
   const c = raw();
-  expect([c.tiers.basic, c.smart.routing, c.smart.budget.weeklyUsd, c.archiveEmptySessions]).toEqual(["claude-haiku-5", "saver", 99.5, false]);
+  expect([c.tiers.basic, c.smart.routing, c.smart.budget.weeklyUsd]).toEqual(["claude-haiku-5", "saver", 99.5]);
   await cli(["reset", "smart.budget.weeklyUsd"]);
   expect(raw().smart.budget).not.toHaveProperty("weeklyUsd");
 });
@@ -104,14 +104,13 @@ test("a saved budget choice never changes meaning: clearing and resetting remove
     save({ budget: { enabled, perManager: {} } });
     await cli(["reset", "smart.budget.enabled"]);
     expect(saved()).toEqual({ perManager: {} });
-    expect((await now()).perManagerOff).toBeUndefined();
   }
   save({ budget: "x" }); // hand-broken: a dry run still answers
   expect((await cli(["reset", "smart.budget.dailyUsd", "--dry-run"])).code).toBe(0);
   // (d) enabled set to false with no key saved: saved, although it reads as false already
   save({});
   expect((await cli(["set", "smart.budget.enabled", "false", "--json"])).json).toMatchObject({ changed: true, to: false });
-  expect([saved(), (await now()).perManagerOff]).toEqual([{ enabled: false }, true]);
+  expect(saved()).toEqual({ enabled: false });
   expect((await cli(["set", "smart.budget.enabled", "false", "--json"])).json).toMatchObject({ changed: false });
   // a reset of routing and the guard removes those keys too
   save({ routing: "off", planGuard: false });
@@ -175,12 +174,12 @@ test("dashboardHost and allowedHosts take only a host name or an IP address", as
 
 test("a manager's change is in the audit; an edit by hand of another key stays", async () => {
   mkdirSync(dirname(configPath()), { recursive: true });
-  writeFileSync(configPath(), JSON.stringify({ crashMaxResumes: 5 }));
+  writeFileSync(configPath(), JSON.stringify({ brainMirrorToAutoMemory: false }));
   await cli(["set", "hostMaxManagers", "6"], { CLAUDE_CODE_SESSION_ID: "s-1" });
   await cli(["set", "smart.routing", "off"], { CLAUDE_CODE_SESSION_ID: "s-1" });
   const rules = readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").map((l) => JSON.parse(l).rule);
   expect(rules).toEqual(["manager-change:config.hostMaxManagers", "manager-change:budget.set"]);
-  expect(raw().crashMaxResumes).toBe(5);
+  expect(raw().brainMirrorToAutoMemory).toBe(false);
 });
 
 // A #!/bin/sh fake and /bin/echo; the Windows resolver rules are in windows.spawn.test.ts.

@@ -1,11 +1,8 @@
-import { useState } from "react";
 import { Archive, ArchiveRestore, Download, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
-import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
-import { archiveFailure, EMPTY_STAYS_ARCHIVED, saveArchiveSetting, SETTINGS_PATH } from "@/lib/sessions.archive.ts";
-import type { SessionSettingsResponse } from "../../server/dashboard.types.ts";
+import { EMPTY_STAYS_ARCHIVED } from "@/lib/sessions.archive.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const DANGER = "border-tone-danger-border text-tone-danger-fg hover:bg-tone-danger-bg/70";
@@ -34,34 +31,5 @@ export function SessionBulkBar({ count, archived, busy, onArchive, onUnarchive, 
       {onExport && <Button type="button" size="sm" variant="outline" onClick={onExport} className={cn("max-sm:h-11", FOCUS)}><Download aria-hidden />Export CSV</Button>}
       <Button type="button" size="sm" variant="ghost" onClick={onClear} className={cn("max-sm:h-11", FOCUS)}>Clear</Button>
     </div>
-  );
-}
-
-/** "Archive empty sessions automatically" checkbox: reads the setting and its etag, PATCHes on change, reloads on 412. `onSaved` must bump `tick` so the setting and the list refetch. */
-export function ArchiveSettings({ tick, onSaved }: { tick: number; onSaved: () => void }) {
-  const { data } = useApi<SessionSettingsResponse>(SETTINGS_PATH, {}, tick);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (!data) return null;
-  const change = async (value: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await saveArchiveSetting(value, data.etag);
-    } catch (err) {
-      setError(archiveFailure(err).text);
-    } finally {
-      onSaved(); // bumps `tick`: success shows the new value, a 412 the current one, and the list refetches
-      setBusy(false);
-    }
-  };
-  return (
-    <span className="ml-2 inline-flex flex-wrap items-center gap-x-2">
-      <label className="inline-flex items-center gap-1.5 max-sm:min-h-11">
-        <input type="checkbox" checked={data.archiveEmptySessions} disabled={busy} onChange={(e) => change(e.target.checked)} className={cn("size-4 accent-primary", FOCUS)} />
-        Archive empty sessions automatically
-      </label>
-      {error && <span role="alert" className="text-tone-danger-fg">{error}</span>}
-    </span>
   );
 }

@@ -20,7 +20,7 @@ import { writeWorkersJson } from "./workers.unsafe.ts";
 /** The `result` subtype of a chat turn stopped by `--max-budget-usd` (PLAN/13 §2: `is_error`, `terminal_reason: budget_exhausted`). */
 export const MAX_BUDGET_SUBTYPE = "error_max_budget_usd";
 
-const RANK: Record<BudgetLevel, number> = { ok: 0, warn: 1, paused: 2, runaway: 3 };
+const RANK: Record<BudgetLevel, number> = { ok: 0, paused: 1, runaway: 2 };
 const at = (l: BudgetLevel, min: BudgetLevel) => RANK[l] >= RANK[min];
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -31,7 +31,7 @@ export interface HostBudgetDeps {
   log: (line: string) => void;
   /** Broadcasts the `budget` event. */
   onEvent: (e: HostEvent) => void;
-  /** `host/mod/state.json` writer (`writeModState`): saver routing at warn, the `prompt.submit` drop at paused. */
+  /** `host/mod/state.json` writer (`writeModState`): the `prompt.submit` drop at paused. */
   writeModState: (s: ModState) => void;
   /** The config part of the mod state, re-read on each write (settings are never cached across midnight). */
   modBase: () => Pick<ModState, "routing" | "planGuard" | "tiers">;
@@ -142,7 +142,7 @@ export class HostBudget {
     return current <= (this.d.now ?? (() => new Date()))().getTime() && Date.parse(state.at) < current;
   }
 
-  /** Enforces a new state: warn = saver routing, paused = stop once quiet, runaway = interrupt and stop now. */
+  /** Enforces a new state: paused = stop once quiet, runaway = interrupt and stop now. */
   apply(state: BudgetState): void {
     if (this.outdated(state)) return this.d.log(`budget: ignored a state from ${state.at}, older than the one in effect`);
     const before = this.fresh()?.level ?? "ok"; // a state from yesterday counts as ok
@@ -181,7 +181,7 @@ export class HostBudget {
         const own = s?.perManager[m.id];
         this.models.set(m.id, m.model);
         perManager[m.id] = {
-          saver: at(level, "warn"), dropPrompts: at(level, "paused"), model: m.model ?? (this.d.defaultModel ?? thinkTier)(m, base.tiers),
+          dropPrompts: at(level, "paused"), model: m.model ?? (this.d.defaultModel ?? thinkTier)(m, base.tiers),
           ...(own ? { spentTodayUsd: own.spentTodayUsd, ...(own.limitTodayUsd === undefined ? {} : { limitTodayUsd: own.limitTodayUsd }) } : {}),
         };
       }
@@ -266,7 +266,7 @@ const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "o
 export function checkState(v: unknown): BudgetState {
   const bad = (why: string) => new CliError(`state: ${why}`);
   if (!obj(v)) throw bad("must be an object");
-  if (typeof v.level !== "string" || !(v.level in RANK)) throw bad("level must be ok, warn, paused or runaway");
+  if (typeof v.level !== "string" || !(v.level in RANK)) throw bad("level must be ok, paused or runaway");
   if (!num(v.spentTodayUsd) || !num(v.limitTodayUsd)) throw bad("spentTodayUsd and limitTodayUsd must be numbers");
   if (v.guideUsd !== undefined && !num(v.guideUsd)) throw bad("guideUsd must be a number");
   if (typeof v.at !== "string" || !obj(v.perManager)) throw bad("at must be a string and perManager an object");

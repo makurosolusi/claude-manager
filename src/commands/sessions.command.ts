@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
-import { archivesEmpty, loadConfig } from "../config/config.store.ts";
+import { ARCHIVE_EMPTY_SESSIONS } from "../config/config.store.ts";
 import { openDb } from "../db/db.schema.ts";
 import { archiveSessions, assertIdCount, forgetSessions, sessionIds, unarchiveSessions } from "../db/sessions.archive.repository.ts";
 import { sessionsPage } from "../db/sessions.repository.ts";
@@ -46,7 +46,7 @@ const USAGE = `Usage: claude-manager sessions <list|archive|unarchive|forget> [o
   sessions forget <id...> [--yes]  Delete archived sessions from claude-manager's database for good;
                                    sync never re-imports them. Needs --yes when not on a terminal.
 
-Empty sessions (0 requests) count as archived while config "archiveEmptySessions" is on (default).
+Empty sessions (0 requests) count as archived.
 Claude Code transcripts are never touched, so "claude --resume" keeps working.
 
 Example:
@@ -64,7 +64,7 @@ export const sessionsCommand: Command = {
     });
     const [sub, ...rawIds] = positionals;
     if (!sub || !SUBCOMMANDS.includes(sub)) throw usageError("sessions", sub ? `unknown subcommand "${sub}"` : "missing subcommand", USAGE);
-    const archiveEmpty = archivesEmpty(await loadConfig());
+    const archiveEmpty = ARCHIVE_EMPTY_SESSIONS;
     if (sub === "list") {
       if (rawIds.length) throw new CliError('"sessions list" takes no ids');
       list(values.archived, archiveEmpty);

@@ -46,14 +46,14 @@ const entry = (level: BudgetLevel, spentTodayUsd = 1, limitTodayUsd?: number) =>
 const settle = () => Bun.sleep(5);
 
 describe("HostBudget.apply", () => {
-  test("warn: broadcasts the state and the mod state turns saver for that manager only", () => {
+  test("ok: broadcasts the state; the mod state never turns saver on and drops no prompts", () => {
     const s = setup([{ id: "a", model: "sonnet" }, { id: "b" }]);
-    const st = state("warn", { a: entry("warn"), b: entry("ok") });
+    const st = state("ok", { a: entry("ok"), b: entry("ok") });
     s.budget.apply(st);
     expect(s.events).toEqual([{ type: "budget", state: st }]);
     expect(s.mods.at(-1)).toMatchObject({
       version: 1, routing: "auto", planGuard: true, tiers: TIERS, spentTodayUsd: 10, limitTodayUsd: 20,
-      perManager: { a: { saver: true, dropPrompts: false, model: "sonnet", spentTodayUsd: 1 }, b: { saver: false, dropPrompts: false } },
+      perManager: { a: { dropPrompts: false, model: "sonnet", spentTodayUsd: 1 }, b: { dropPrompts: false } },
     });
     expect(s.calls).toEqual([]);
   });
@@ -63,7 +63,7 @@ describe("HostBudget.apply", () => {
     s.budget.apply(state("paused", { a: entry("paused") }));
     await settle();
     expect(s.calls).toEqual(["stop a budget"]);
-    expect(s.mods.at(-1)!.perManager.a).toMatchObject({ saver: true, dropPrompts: true });
+    expect(s.mods.at(-1)!.perManager.a).toMatchObject({ dropPrompts: true });
   });
 
   test("paused while working: stopped once quiet, not before", async () => {
@@ -102,7 +102,7 @@ describe("HostBudget.apply", () => {
     const s = setup([{ id: "b", status: "working" }]);
     s.busy.add("b");
     s.budget.apply(state("paused", { b: entry("paused") }));
-    s.budget.apply(state("warn", { b: entry("warn") }));
+    s.budget.apply(state("ok", { b: entry("ok") }));
     s.busy.delete("b");
     s.budget.onEvent({ type: "ev", managerId: "b", ev: { type: "turn_end" } });
     await settle();
@@ -143,7 +143,7 @@ describe("HostBudget.apply", () => {
     expect(() => s.budget.gate("a", "send")).not.toThrow();
     expect(s.budget.remainingUsd("a")).toBeNull();
     expect(s.calls).toEqual([]);
-    expect(s.mods.at(-1)!.perManager.a).toMatchObject({ saver: false, dropPrompts: false });
+    expect(s.mods.at(-1)!.perManager.a).toMatchObject({ dropPrompts: false });
     s.budget.apply({ ...state("paused", { a: entry("paused", 6, 5) }, 25, 20), at: new Date(2026, 10, 30, 0, 5).toISOString() });
     expect(s.budget.level("a")).toBe("paused");
   });
@@ -218,9 +218,9 @@ describe("HostBudget.gate and remainingUsd", () => {
     expect(s.budget.level("a")).toBe("ok");
   });
 
-  test("409 at paused and runaway with the spend, never at warn; the per-manager figures when they govern", () => {
+  test("409 at paused and runaway with the spend, never at ok; the per-manager figures when they govern", () => {
     const s = setup([{ id: "a" }, { id: "b" }]);
-    s.budget.apply(state("paused", { a: entry("paused", 6, 5), b: entry("warn", 1) }, 17, 20));
+    s.budget.apply(state("paused", { a: entry("paused", 6, 5), b: entry("ok", 1) }, 17, 20));
     expect(() => s.budget.gate("a", "send")).toThrow("budget paused for today: $6.00 of $5.00. Add +$5 in the dashboard or run claude-manager budget add");
     expect(() => s.budget.gate("a", "send")).toThrow(expect.objectContaining({ reason: "conflict" }));
     expect(() => s.budget.gate("b", "send")).not.toThrow();
@@ -256,9 +256,9 @@ describe("budget verbs in dispatch", () => {
 
   test("budget.state applies a valid state and 400s a malformed one; model is served", async () => {
     const { s, h, ctx } = handlers();
-    expect(await h["budget.state"]!({ state: state("warn") }, ctx)).toEqual({ accepted: true });
-    expect(s.budget.current()?.level).toBe("warn");
-    expect(() => h["budget.state"]!({ state: { level: "broke" } } as never, ctx)).toThrow("state: level must be ok, warn, paused or runaway");
+    expect(await h["budget.state"]!({ state: state("ok") }, ctx)).toEqual({ accepted: true });
+    expect(s.budget.current()?.level).toBe("ok");
+    expect(() => h["budget.state"]!({ state: { level: "broke" } } as never, ctx)).toThrow("state: level must be ok, paused or runaway");
     expect(h.model).toBeFunction();
   });
 

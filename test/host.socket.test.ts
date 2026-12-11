@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { relayTimeoutMs } from "../src/commands/hook.permission.ts";
-import { MANAGERS_RANGES } from "../src/config/config.managers.ts";
+import { APPROVAL_TIMEOUT_MIN } from "../src/config/config.managers.limits.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "../src/host/chat.process.ts";
 import { HOST_CALL_TIMEOUT_MS, HOST_VERB_TIMEOUT_MS, HostCallError, HostDownError, hostCall, hostSubscribe } from "../src/host/host.client.ts";
 import { hostKeyPath, readHostKey } from "../src/host/host.key.ts";
@@ -179,7 +179,7 @@ describe("hostCall timeouts", () => {
   test("slow verbs get longer defaults than the plain call; an explicit timeoutMs wins", () => {
     expect(HOST_VERB_TIMEOUT_MS).toEqual({
       stop: 20_000, forget: 20_000, continue: 10_000, start: 10_000, recover: 10_000, send: 15_000, "workers.control": 25_000,
-      "approval.request": (MANAGERS_RANGES.approvalTimeoutMin[1] + 1) * 60_000,
+      "approval.request": (APPROVAL_TIMEOUT_MIN + 1) * 60_000,
       mode: 30_000, "term.keyboard": 10_000, // mode = stop the old child + spawn the new one
       model: 10_000, "changes.undo": 60_000, // an undo snapshots a big tree twice
       "claude.update": 190_000, // the download (180 s cap), then the version re-reads
@@ -189,7 +189,7 @@ describe("hostCall timeouts", () => {
     expect(HOST_VERB_TIMEOUT_MS["grants.set"]).toBeUndefined();
     expect(HOST_VERB_TIMEOUT_MS.mode!).toBeGreaterThanOrEqual(HOST_VERB_TIMEOUT_MS.stop! + HOST_VERB_TIMEOUT_MS.start!);
     // The PTY hook passes its own timeout; any other caller must outlast the host's longest approval timeout.
-    expect(HOST_VERB_TIMEOUT_MS["approval.request"]!).toBeGreaterThanOrEqual(relayTimeoutMs(MANAGERS_RANGES.approvalTimeoutMin[1]));
+    expect(HOST_VERB_TIMEOUT_MS["approval.request"]!).toBeGreaterThanOrEqual(relayTimeoutMs(APPROVAL_TIMEOUT_MIN));
     // A worker stop waits for the stop_task ack, then the fallback TaskStop turn (a send): never reported as "host down" first.
     expect(HOST_VERB_TIMEOUT_MS["workers.control"]!).toBeGreaterThan(STOP_TASK_ACK_MS + HOST_VERB_TIMEOUT_MS.send!);
     expect(HOST_VERB_TIMEOUT_MS.ping).toBeUndefined();

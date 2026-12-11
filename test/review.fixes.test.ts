@@ -48,7 +48,7 @@ const stateOf = (usd: number, over: object = {}, at = NOW, perManager: Record<st
   hostBudgetState(evaluateBudget({ totalToday: usd, totalWeek: usd, perManager }, settings(over), at), settings(over));
 
 describe("M1: a budget turned off caps nothing", () => {
-  const off = { enabled: false, perManagerOff: true, perManager: { m1: { dailyUsd: 1 } } };
+  const off = { enabled: false, perManager: { m1: { dailyUsd: 1 } } };
   test("no per-manager limit is sent, so a turn gets no spend cap", () => {
     const s = stateOf(5, off, NOW, { m1: { today: 5, week: 5 } });
     expect(s.perManager.m1).toEqual({ level: "ok", spentTodayUsd: 5 });
@@ -57,7 +57,7 @@ describe("M1: a budget turned off caps nothing", () => {
     expect(b.remainingUsd("m1")).toBeNull();
   });
   test("while it still applies, the limit stays", () => {
-    const s = stateOf(5, { perManager: { m1: { dailyUsd: 10 } } }, NOW, { m1: { today: 5, week: 5 } });
+    const s = stateOf(5, { enabled: true, perManager: { m1: { dailyUsd: 10 } } }, NOW, { m1: { today: 5, week: 5 } });
     expect(s.perManager.m1!.limitTodayUsd).toBe(10);
   });
 });
@@ -226,17 +226,14 @@ describe("M5: an older budget state never replaces a newer one", () => {
   });
 });
 
-describe("M6: 'Nothing was paused' is never said while something is", () => {
-  test("a paused manager withdraws it, and keeps it from being raised", () => {
-    const { b, shown } = budgetHost();
-    const per = { perManager: { m1: { dailyUsd: 5 } } };
-    b.apply(stateOf(25, per, NOW, { m1: { today: 1, week: 1 } }));
-    expect([...shown]).toEqual(["budget-over-guide"]);
-    b.apply(stateOf(25, per, NOW, { m1: { today: 6, week: 6 } }));
-    expect([...shown]).toEqual([]);
-    const fresh = budgetHost();
-    fresh.b.apply(stateOf(25, per, NOW, { m1: { today: 9, week: 9 } }));
-    expect([...fresh.shown]).toEqual([]);
+describe("M6: 'Nothing was paused' is never said while the budget can pause", () => {
+  test("off: one guide notice over the guide; on: no guide notice, the pause speaks", () => {
+    const off = budgetHost();
+    off.b.apply(stateOf(25, { perManager: { m1: { dailyUsd: 5 } } }, NOW, { m1: { today: 6, week: 6 } }));
+    expect([...off.shown]).toEqual(["budget-over-guide"]);
+    const on = budgetHost();
+    on.b.apply(stateOf(25, { enabled: true, perManager: { m1: { dailyUsd: 5 } } }, NOW, { m1: { today: 6, week: 6 } }));
+    expect([...on.shown]).toEqual([]);
   });
 });
 

@@ -14,10 +14,9 @@ const settings = (f?: (s: SmartSettings) => void): SmartSettings => {
 };
 
 describe("levelOf boundaries", () => {
-  test("ok below 0.8, warn at 0.8, paused at 1.0, runaway at 1.5", () => {
-    expect(levelOf(7.99, 10)).toBe("ok");
-    expect(levelOf(8, 10)).toBe("warn");
-    expect(levelOf(9.99, 10)).toBe("warn");
+  test("ok below 1.0, paused at 1.0, runaway at 1.5", () => {
+    expect(levelOf(8, 10)).toBe("ok");
+    expect(levelOf(9.99, 10)).toBe("ok");
     expect(levelOf(10, 10)).toBe("paused");
     expect(levelOf(14.99, 10)).toBe("paused");
     expect(levelOf(15, 10)).toBe("runaway");
@@ -31,7 +30,7 @@ describe("levelOf boundaries", () => {
 describe("evaluateBudget", () => {
   test("global daily limit sets the level and the reported numbers", () => {
     const st = evaluateBudget(spend({ totalToday: 8 }), settings(), NOW);
-    expect(st).toMatchObject({ level: "warn", spentTodayUsd: 8, limitTodayUsd: 10, at: NOW.toISOString() });
+    expect(st).toMatchObject({ level: "ok", spentTodayUsd: 8, limitTodayUsd: 10, at: NOW.toISOString() });
   });
 
   test("global weekly limit applies too", () => {
@@ -87,14 +86,14 @@ describe("evaluateBudget", () => {
     expect(evaluateBudget(spend({ totalWeek: 20 }), s, NOW).level).toBe("paused");
   });
 
-  test("disabled switches the global limits off; a manager's own limit still holds", () => {
+  test("disabled switches every limit off, a manager's own included", () => {
     const s = settings((x) => {
       x.budget.enabled = false;
       x.budget.perManager = { m1: { dailyUsd: 1 } };
     });
     const st = evaluateBudget(spend({ totalToday: 999, totalWeek: 999, perManager: { m1: { today: 999, week: 999 } } }), s, NOW);
-    expect(st.level).toBe("runaway");
-    expect(st.perManager.m1?.level).toBe("runaway");
+    expect(st.level).toBe("ok");
+    expect(st.perManager.m1).toEqual({ level: "ok", spentTodayUsd: 999 });
   });
 });
 

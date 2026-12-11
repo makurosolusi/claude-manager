@@ -69,15 +69,15 @@ describe("budget default is notify only", () => {
     expect(h.notices).toEqual([]);
   });
 
-  test("a per-manager limit pauses even while the global budget stays off", async () => {
+  test("a per-manager limit pauses nothing while the budget is off", async () => {
     const h = host();
     const s = smartDefaults();
     s.budget.perManager = { m1: { dailyUsd: 5 } };
     push(h.budget, s, spend(6, { m1: { today: 6, week: 6 } }));
     await Bun.sleep(5);
     expect(s.budget.enabled).toBe(false);
-    expect(h.budget.paused("m1")).toBe(true);
-    expect(() => h.budget.gate("m1", "send")).toThrow(/budget paused/);
+    expect(h.budget.paused("m1")).toBe(false);
+    expect(() => h.budget.gate("m1", "send")).not.toThrow();
   });
 });
 
@@ -96,11 +96,14 @@ describe("a saved choice keeps its meaning", () => {
     expect(level({ weeklyUsd: 10 }).level).toBe("runaway");
   });
 
-  test("(c) no enabled key and only a per-manager limit: that limit pauses, the global one does not", () => {
+  test("(c) no enabled key and only a per-manager limit: the budget stays off and nothing pauses", () => {
     const st = level({ perManager: { m1: { dailyUsd: 20 }, m2: {} } });
-    expect(st.perManager.m1?.level).toBe("runaway");
+    expect(st.level).toBe("ok");
     expect(resolved({ perManager: { m1: { dailyUsd: 20 } } }).budget.enabled).toBe(false);
-    const other = evaluateBudget(spend(50, { m2: { today: 50, week: 50 } }), resolved({ perManager: { m1: { dailyUsd: 20 } } }), NOW);
-    expect(other.perManager.m2?.level).toBe("ok");
+  });
+
+  test("(d) the old derived keys in a saved config are ignored", () => {
+    const b = resolved({ enabled: false, perManagerOff: true, dailyOff: true, dailySaved: true, dailyUsd: 10 }).budget;
+    expect(b).toEqual({ enabled: false, dailyUsd: 10, perManager: {} });
   });
 });
