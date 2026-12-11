@@ -62,7 +62,7 @@ describe("openUrl (remotes open)", () => {
   test("127.0.0.1 with a reason for Safari or an unknown browser", async () => {
     const r = await openUrl(R, { resolves: no, defaultBrowser: async () => "com.apple.safari", findApp: () => { throw new Error("Safari needs no bundle check"); }, platform: "darwin" });
     expect(r.url).toBe(IP);
-    expect(r.note).toMatch(/noc-1\.localhost.*com\.apple\.safari.*Safari before macOS 26/);
+    expect(r.note).toMatch(/noc-1\.localhost.*com\.apple\.safari.*Safari on a Mac whose resolver lacks \*\.localhost/);
     expect((await openUrl(R, { resolves: no, defaultBrowser: async () => "com.example.web", findApp: notFound, platform: "darwin" })).url).toBe(IP);
   });
 

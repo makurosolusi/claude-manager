@@ -143,7 +143,7 @@ describe("list, open, tunnel, rm", () => {
     const t = tunnels()[0]!;
     await run(["open", "noc"]);
     expect(opened).toEqual([`http://127.0.0.1:${t.localPort}/`]);
-    expect(err[0]).toMatch(/does not resolve noc\.localhost.*Safari before macOS 26/);
+    expect(err[0]).toMatch(/does not resolve noc\.localhost.*Safari on a Mac whose resolver lacks \*\.localhost/);
   });
 
   test("open refuses an unknown remote and a stopped tunnel", async () => {
