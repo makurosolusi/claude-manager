@@ -127,7 +127,8 @@ export interface HostVerbs extends ChangesVerbs {
    * Restores and resumes a manager without a child first. 404, 409 cap. `by` = who typed it ("loopback" or a device
    * id, default "loopback"); an explicit order in `text` becomes the session's owner order.
    */
-  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[] }; result: { accepted: true } };
+  /** `now`: the running turn is interrupted first, so the message is the next thing the manager reads. */
+  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[]; now?: boolean }; result: { accepted: true } };
   interrupt: { args: ById; result: { accepted: true } };
   stop: { args: ById; result: ManagerRecord };
   /** Stops the child and drops the record, its pin and its MCP config. */

@@ -182,6 +182,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => { setStopped(false); out.send(t, images); }}
+            onSendNow={(t, images) => { setStopped(false); out.send(t, images, true); }}
             working={working}
             onStop={() => { setStopped(true); act.actions.interrupt(); }}
             onNewChat={() => { location.hash = workspaceHref(root?.id); }}

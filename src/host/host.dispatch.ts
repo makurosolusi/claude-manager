@@ -171,6 +171,8 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       recordHostOrder(manager.sessionId ?? id, text, by, d.log ?? hostLog);
       const a = args as Record<string, unknown>;
       const imageIds = a.imageIds === undefined ? undefined : Array.isArray(a.imageIds) && a.imageIds.every((x) => typeof x === "string") ? (a.imageIds as string[]) : bad("imageIds must be an array of strings");
+      if (a.now !== undefined && typeof a.now !== "boolean") bad("now must be true or false");
+      if (a.now) await reg.interrupt(id);
       await reg.send(id, text, uuid, "owner", imageIds);
       return { accepted: true };
     },

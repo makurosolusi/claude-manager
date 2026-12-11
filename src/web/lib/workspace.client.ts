@@ -27,10 +27,10 @@ export async function listHistory(root: string, before?: string): Promise<{ item
   return call("GET", `/api/workspace/history?${q}`);
 }
 
-/** Sends a chat message with optional image attachments (their staged ids from the upload route; the messages route takes bare id strings) under a fresh uuid; resolves with the uuid. */
-export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[]): Promise<{ uuid: string }> {
+/** Sends a chat message with optional image attachments (their staged ids from the upload route; the messages route takes bare id strings) under a fresh uuid; resolves with the uuid. `now`: the host interrupts the running turn first. */
+export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[], now = false): Promise<{ uuid: string }> {
   const uuid = crypto.randomUUID();
-  await call("POST", `/api/managers/${enc(id)}/messages`, { text, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}) });
+  await call("POST", `/api/managers/${enc(id)}/messages`, { text, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}), ...(now ? { now } : {}) });
   return { uuid };
 }
 

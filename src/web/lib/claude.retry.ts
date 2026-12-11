@@ -23,6 +23,6 @@ export function retryNote(r: RetryInfo): string {
   return `Something went wrong on Claude's side. Trying again${count}.`;
 }
 
-/** What a message waits on after the host accepted it: the current turn, until the host echoes it. */
-export const pendingLabel = (accepted: boolean, running: boolean): string =>
-  accepted && running ? "Queued: sends after the current reply" : "Sending…";
+/** What a message waits on after the host accepted it: Claude Code reads it at its next step of the running turn, and the host echoes it then. */
+export const pendingLabel = (accepted: boolean, running: boolean, name = "Claude"): string =>
+  accepted && running ? `Sent — ${name} will see it at its next step` : "Sending…";

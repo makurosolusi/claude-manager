@@ -7,10 +7,10 @@ import { sendWorkspaceMessage } from "./workspace.client.ts";
 export function useWorkspaceSend(id: string) {
   const [pending, setPending] = useState<PendingSend[]>([]);
   const patch = (key: string, p: Partial<PendingSend>) => setPending((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
-  const send = (text: string, attachments?: { id: string }[]) => {
+  const send = (text: string, attachments?: { id: string }[], now = false) => {
     const key = crypto.randomUUID();
     setPending((l) => [...l, { key, text }]);
-    sendWorkspaceMessage(id, text, attachments).then((r) => patch(key, { uuid: r.uuid }), (e: unknown) => patch(key, { error: whyOf(e) }));
+    sendWorkspaceMessage(id, text, attachments, now).then((r) => patch(key, { uuid: r.uuid }), (e: unknown) => patch(key, { error: whyOf(e) }));
   };
   return { pending, send, dismiss: (key: string) => setPending((l) => l.filter((x) => x.key !== key)) };
 }
