@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { hostCall, HostDownError } from "../host/host.client.ts";
 import { openNodesDb, nodesDir } from "../nodes/nodes.db.ts";
 import { ackReports, addNode, DIGEST_HEADER, getNode, liveStatus, nodeRows, removeNode, reportsOf, setAttended, type NodesCtx } from "../nodes/nodes.service.ts";
 import { assertNodeName, runSsh } from "../nodes/nodes.ssh.ts";
@@ -42,10 +43,21 @@ const isWrite = (method: string, path: string): boolean => {
 };
 
 /** Refuses a request that is not the owner's own page on this computer, or that comes from an agent. */
-function refuseNodes(req: Request, port: number): Response | null {
+export function refuseNodes(req: Request, port: number): Response | null {
   if (!isLocal(req, new URL(req.url), port)) return Response.json({ error: "Manage nodes on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
   if (callerOfRequest(req)?.agent) return fail(FORBIDDEN, "An agent may not add, remove or change nodes: ask the owner to use the Nodes page");
   return null;
+}
+
+/** Tells the host to rescan the tunnels now; false when it could not (host stopped: nothing to stop or start). The change is already saved, so a failure only warns. */
+export async function kick(): Promise<boolean> {
+  try {
+    await hostCall({ verb: "remotes.kick", args: {} });
+    return true;
+  } catch (err) {
+    if (!(err instanceof HostDownError)) console.warn(`remotes.kick failed after the change was saved; the host picks it up on its next tick: ${(err as Error).message}`);
+    return false;
+  }
 }
 
 const ctxOf = (db: Database): NodesCtx => ({ db, ssh: nodesApiDeps.runSsh, now: Date.now, host: hostname() });
@@ -116,7 +128,12 @@ async function apply(method: string, name: string | undefined, sub: string | und
       return Response.json({ node: nodeRows(db!, Date.now()).find((r) => r.name === added.name), warning: added.warning }, { status: CREATED });
     });
   }
-  if (method === "DELETE") return withDb(false, "remove node", async (db) => (db ? Response.json(await removeNode(ctxOf(db), name)) : fail(NOT_FOUND, `unknown node ${JSON.stringify(name)}`)));
+  if (method === "DELETE") return withDb(false, "remove node", async (db) => {
+    if (!db) return fail(NOT_FOUND, `unknown node ${JSON.stringify(name)}`);
+    const removed = await removeNode(ctxOf(db), name);
+    await kick(); // the host's tunnel for this node stops at once, not on its next tick
+    return Response.json(removed);
+  });
   if (sub === "attended") {
     if (typeof body.on !== "boolean") return fail(BAD, "on must be true or false");
     const on = body.on;

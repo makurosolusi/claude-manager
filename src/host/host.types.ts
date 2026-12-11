@@ -10,6 +10,7 @@ import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
 import type { ChangesVerbs } from "./host.verbs.types.ts";
+import type { RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
 
 export type { BudgetLevel, BudgetState } from "./host.smart.types.ts";
 
@@ -115,7 +116,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends ChangesVerbs {
+export interface HostVerbs extends ChangesVerbs, RemotesVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -263,11 +264,12 @@ export const HOST_VERBS = [
   "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "workers.list", "workers.control", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
+  "remotes.subscribe", "remotes.kick", "remotes.state",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
-  "workers.list", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff",
+  "workers.list", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */
@@ -302,7 +304,9 @@ export type HostEvent =
   /** Broadcast to every subscriber after each `budget.state`. */
   | { type: "budget"; state: BudgetState }
   /** Broadcast to every subscriber: a manager's grants changed (set, revoke, forget). Expiry sends none: an expired grant just stops applying. */
-  | { type: "grants"; managerId: string };
+  | { type: "grants"; managerId: string }
+  /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
+  | { type: "remotes"; remotes: TunnelView[] };
 
 /** Any line the host writes. */
 export type HostWireMessage = HostResponse | { type: "event"; event: HostEvent };

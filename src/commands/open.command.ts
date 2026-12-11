@@ -39,7 +39,7 @@ const POLL_MS = 200;
 export interface OpenDeps extends CliDeps { browse?: (url: string) => void; start?: () => Promise<void>; running?: typeof runningDashboard }
 
 /** The OS default browser, detached; the address is an argument, never shell text. */
-function browse(url: string): void {
+export function browse(url: string): void {
   const argv = process.platform === "darwin" ? ["open", url] : process.platform === "win32" ? ["explorer", url] : ["xdg-open", url];
   Bun.spawn(argv, { stdio: ["ignore", "ignore", "ignore"], ...hidden() }).unref();
 }

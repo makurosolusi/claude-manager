@@ -206,6 +206,18 @@ describe("cross-site protection", () => {
     ok.close();
   });
 
+  test("through an ssh tunnel (localhost on another port, loopback peer) the preview answers; foreign host, proxy header and mismatched Origin are refused", async () => {
+    const t = fakeVite();
+    const { root } = proj({ "index.html": "<p>x</p>" });
+    const info = newReg().start(root, { kind: "port", port: t.port });
+    const H = "localhost:5858"; // test-only: the laptop's end of the tunnel
+    const post = (headers: Record<string, string>) => fetch(url(info.port, "/api"), { method: "POST", headers });
+    expect((await post({ host: H, origin: `http://${H}` })).status).toBe(200);
+    expect((await post({ host: "evil.example:5858", origin: "http://evil.example:5858" })).status).toBe(403);
+    expect((await post({ host: H, origin: `http://${H}`, "x-forwarded-for": "10.0.0.2" })).status).toBe(403);
+    expect((await post({ host: H, origin: "http://localhost:9999" })).status).toBe(403);
+  });
+
   test("a request body over the cap is 413; the static redirect keeps the query and never starts with //", async () => {
     const t = fakeVite();
     const { root } = proj({ "sub/index.html": "x" });

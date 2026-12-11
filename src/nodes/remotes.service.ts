@@ -1,0 +1,136 @@
+import type { Database } from "bun:sqlite";
+import { CliError } from "../cli.error.ts";
+import { immediate } from "./nodes.db.ts";
+import { addNode, getNode, remoteStatus, STATUS_TIMEOUT_MS, type NodesCtx, type RemoteStatus } from "./nodes.service.ts";
+
+// A remote = a node plus the laptop→remote dashboard tunnel the host keeps for it. Shared by the `remotes` CLI and the dashboard API.
+
+/** First laptop port for tunnels: DEFAULT_DASHBOARD_PORT (5757) + 101, literal so the host does not load the dashboard server. */
+export const REMOTE_PORT_FIRST = 5858;
+/** How many laptop ports tunnels may use, from REMOTE_PORT_FIRST. */
+export const REMOTE_PORT_COUNT = 100;
+
+/** One stored tunnel joined with its node's ssh alias. */
+export interface RemoteRow { name: string; alias: string; localPort: number; remotePort: number; tunnelOn: boolean; pid: number | null }
+/** Whether a laptop port can be bound on 127.0.0.1 now; tests replace it. */
+export type CanBind = (port: number) => boolean;
+
+/** Binds 127.0.0.1:port and releases it at once; throws the bind error. */
+export type Listen = (port: number) => void;
+const bunListen: Listen = (port) => Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }).stop(true);
+/** Bind errors that mean "this port is taken for us" (in use, or not ours to bind). */
+const TAKEN_CODES = new Set(["EADDRINUSE", "EACCES"]);
+
+/** True when 127.0.0.1:port can be bound now. In use or forbidden = false; any other error (no local binding at all) throws. */
+export function canBind(port: number, listen: Listen = bunListen): boolean {
+  try {
+    listen(port);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code && TAKEN_CODES.has(code)) return false;
+    throw new CliError(`cannot test laptop port ${port} for a tunnel (${code ?? "no code"}: ${(err as Error).message}); is binding local ports allowed here?`, 1, "server");
+  }
+}
+
+/** Every tunnel with its node's alias, by name. */
+export function remoteRows(db: Database): RemoteRow[] {
+  return db.query<Omit<RemoteRow, "tunnelOn"> & { tunnelOn: number }, []>(
+    "SELECT r.node AS name, n.alias, r.localPort, r.remotePort, r.tunnelOn, r.pid FROM remotes r JOIN nodes n ON n.name=r.node WHERE n.alias IS NOT NULL ORDER BY r.node",
+  ).all().map((r) => ({ ...r, tunnelOn: r.tunnelOn === 1 }));
+}
+
+/** One remote by node name, or null when the node has no tunnel. */
+export const remoteOf = (db: Database, name: string): RemoteRow | null => remoteRows(db).find((r) => r.name === name) ?? null;
+
+/** Records the tunnel's current ssh pid (null when none runs), so a later host can kill an orphan. */
+export function setRemotePid(db: Database, name: string, pid: number | null): void {
+  db.run("UPDATE remotes SET pid=? WHERE node=?", [pid, name]);
+}
+
+/** The first laptop port in the tunnel range that no remote holds and that can be bound now; `skip` = ports lost to a race. */
+export function pickPort(db: Database, bindable: CanBind = (p) => canBind(p), skip: ReadonlySet<number> = new Set()): number {
+  const held = new Set(db.query<{ localPort: number }, []>("SELECT localPort FROM remotes").all().map((r) => r.localPort));
+  for (let p = REMOTE_PORT_FIRST; p < REMOTE_PORT_FIRST + REMOTE_PORT_COUNT; p++) {
+    if (!held.has(p) && !skip.has(p) && bindable(p)) return p;
+  }
+  throw new CliError(`no free laptop port for a tunnel in ${REMOTE_PORT_FIRST}-${REMOTE_PORT_FIRST + REMOTE_PORT_COUNT - 1}`, 1, "conflict");
+}
+
+/**
+ * Gives `node` a fresh laptop port via `write` (insert or update); another process taking the same port first (UNIQUE) moves on
+ * to the next one. Never the remote's own dashboard port: a browser on 127.0.0.1:<that port> would count as local over there.
+ */
+function claimPort(db: Database, node: string, remotePort: number, write: (port: number) => void, bindable: CanBind): number {
+  const lost = new Set<number>([remotePort]);
+  for (;;) {
+    const port = pickPort(db, bindable, lost);
+    try {
+      immediate(db, () => write(port));
+      return port;
+    } catch (e) {
+      const m = (e as Error).message;
+      if (/UNIQUE.*remotes\.localPort/i.test(m)) { lost.add(port); continue; }
+      if (/UNIQUE.*remotes\.node/i.test(m)) throw new CliError(`node ${node} already has a tunnel`, 1, "conflict");
+      throw new CliError(`could not store the tunnel of ${node}: ${m}`, 1, "server");
+    }
+  }
+}
+
+/** Stores a tunnel for `node` on a fresh laptop port (see `claimPort`). */
+export function insertRemote(db: Database, node: string, remotePort: number, now: number, bindable: CanBind = (p) => canBind(p)): number {
+  return claimPort(db, node, remotePort, (port) => db.run("INSERT INTO remotes (node, localPort, remotePort, tunnelOn, addedAt) VALUES (?,?,?,1,?)", [node, port, remotePort, now]), bindable);
+}
+
+/** The remote dashboard port from `nodes status --json`; an older claude-manager there does not say it. */
+function dashboardPort(st: RemoteStatus, alias: string): number {
+  const p = st.dashboard?.port;
+  if (!Number.isInteger(p) || p! < 1 || p! > 65535) throw new CliError(`${alias} does not report its dashboard port; upgrade claude-manager on ${alias}`);
+  return p!;
+}
+
+/** Options of `addRemote` and `setTunnel`; tests replace the bind check. */
+export interface RemoteOpts { bindable?: CanBind }
+
+/** Turns a node's tunnel on (one status call refreshes the remote port; a node without one gets a laptop port) or off. */
+export async function setTunnel(c: NodesCtx, name: string, on: boolean, o: RemoteOpts = {}): Promise<RemoteRow> {
+  const n = getNode(c.db, name);
+  if (!on) {
+    if (!remoteOf(c.db, name)) throw new CliError(`node ${name} has no tunnel; add one with: claude-manager remotes add ${name}`, 1, "not_found");
+    c.db.run("UPDATE remotes SET tunnelOn=0 WHERE node=?", [name]);
+    return remoteOf(c.db, name)!;
+  }
+  const remotePort = dashboardPort(await remoteStatus(c, n.alias, STATUS_TIMEOUT_MS), n.alias);
+  const had = remoteOf(c.db, name);
+  if (!had) insertRemote(c.db, name, remotePort, c.now(), o.bindable);
+  else if (had.localPort === remotePort) claimPort(c.db, name, remotePort, (port) => c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=?, localPort=? WHERE node=?", [remotePort, port, name]), o.bindable ?? ((p) => canBind(p)));
+  else c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=? WHERE node=?", [remotePort, name]);
+  return remoteOf(c.db, name)!;
+}
+
+/**
+ * Makes `name` a remote: an unknown node is added first over `alias` (its status answer gives the dashboard port, no second
+ * ssh call); a known one gets its tunnel turned on. A new node whose claude-manager is too old stays added, without tunnel, and the warning says why.
+ */
+export async function addRemote(c: NodesCtx, name: string, alias?: string, o: RemoteOpts = {}): Promise<{ remote: RemoteRow | null; warning: string | null }> {
+  if (c.db.query("SELECT 1 FROM nodes WHERE name=?").get(name)) return { remote: await setTunnel(c, name, true, o), warning: null };
+  if (!alias) throw new CliError(`node ${name} is new: give its ssh alias with --ssh <alias>`);
+  const added = await addNode(c, name, alias);
+  let remotePort: number;
+  try {
+    remotePort = dashboardPort(added.status, alias);
+  } catch (e) {
+    return { remote: null, warning: [added.warning, `node added without a tunnel: ${(e as Error).message}`].filter(Boolean).join(" ") };
+  }
+  insertRemote(c.db, name, remotePort, c.now(), o.bindable);
+  return { remote: remoteOf(c.db, name), warning: added.warning };
+}
+
+/** This machine's own dashboard, for `nodes status --json`: the port it listens on (or would) and whether it runs. */
+export async function localDashboard(): Promise<{ port: number; running: boolean }> {
+  const [{ runningDashboard }, { loadConfigSync }, { DEFAULT_DASHBOARD_PORT }] = await Promise.all([
+    import("../control/control.call.ts"), import("../config/config.store.ts"), import("../server/dashboard.api.ts"),
+  ]);
+  const entry = runningDashboard();
+  return { port: entry?.port ?? loadConfigSync().dashboardPort ?? DEFAULT_DASHBOARD_PORT, running: entry !== null };
+}

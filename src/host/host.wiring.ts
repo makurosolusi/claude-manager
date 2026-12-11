@@ -40,6 +40,7 @@ import { cleanProjectsTick } from "../projects/projects.clean.run.ts";
 import { sweepUploads, UPLOAD_SWEEP_MS } from "./chat.attachments.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
 import { startNodes } from "../nodes/nodes.host.ts";
+import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
@@ -201,15 +202,16 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
+  /** One dismissable host notice per code; `withdraw` drops it again. */
+  const notice = (code: string, message: string) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
+  const withdraw = (code: string) => void dismiss({ code });
   budget = new HostBudget({ reg, log, onEvent: (e) => subscribers.emit(e), writeModState: o.writeModState ?? writeModState, modBase,
     defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec), statePath: budgetStatePath(),
-    notice: (code, message) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code } } }); },
-    withdraw: (code) => void dismiss({ code }),
+    notice, withdraw,
   });
   budget.writeMod();
-  const nodes = startNodes({ notifyCommand: settings.notifyCommand, log,
-    notice: (code, message) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code } } }); },
-    withdraw: (code) => void dismiss({ code }) });
+  const nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw });
+  const remotes = startRemotes({ log, notice, withdraw });
   const feedback = startFeedback({ log });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
@@ -272,7 +274,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     stopping: () => shuttingDown, log,
   });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss, "claude.update": () => claude.update() },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, "health.dismiss": dismiss, "claude.update": () => claude.update() },
     managers: () => reg.list(),
     health: () => hostWarnings,
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
@@ -285,6 +287,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       wake.dispose();
       brain.beginClose();
       nodes.dispose();
+      remotes.dispose();
       feedback.dispose();
     },
     onShutdown: async () => {

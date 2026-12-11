@@ -56,14 +56,21 @@ Limits: an envelope with more than 100 items is refused as a bad line, and each 
 
 ## Dashboard
 
-The Nodes page (System, Nodes) is the owner's view of the same data, on the computer that runs claude-manager only (a paired phone or a proxied request gets 403, and so does an agent on every change).
+The Remotes page (System, Remotes; `#/nodes` still opens it) is the owner's view of the same data, on the computer that runs claude-manager only (a paired phone or a proxied request gets 403, and so does an agent on every change).
 
-- **Add node:** a name and an SSH alias. The server runs the same steps as `nodes add` (status check, join, store) and shows the warning if Claude is not signed in there.
+- **Add remote:** a name and an SSH alias, plus "Keep a dashboard tunnel" (on by default). The server runs the same steps as `nodes add` (status check, join, store) and shows the warning if Claude is not signed in there.
 - **List:** online or offline (the stream is up and was heard from within two minutes), claude-manager version, protocol mismatch, Claude sign-in, free disk and last seen. Version, sign-in and disk come from one `nodes status` call per node when the page opens; no polling.
 - **Reports:** unacked reports of a node, blockers and asks first, as plain text. Ack one report or all of that node's.
+- **Dashboard tunnel:** each node with a tunnel shows its state (connected, reconnecting with the reason and "retry at hh:mm:ss", down after 10 minutes out, stopped), latency, the local port, Start/Stop and "Open dashboard" (opens `http://127.0.0.1:<port>/` in a new tab). A node without a tunnel has "Add tunnel". The page receives state as pushes over one stream (`GET /api/remotes/events`), so there is no polling; it reconnects only when the stream ends. A dashboard opened through a tunnel is not the local one: Claude sign-in, Nodes and restart are unavailable there.
 - **Buttons:** Attended / Unattended (runs `nodes attended on|off` there) and Remove (same as `nodes rm`).
 
-API: `GET /api/nodes`, `GET /api/nodes/:name/status`, `GET /api/nodes/:name/reports?limit=`, `POST /api/nodes`, `DELETE /api/nodes/:name`, `POST /api/nodes/:name/attended`, `POST /api/nodes/:name/ack`. `nodes status --json` now also reports `freeDiskBytes`.
+API: `GET /api/nodes`, `GET /api/nodes/:name/status`, `GET /api/nodes/:name/reports?limit=`, `POST /api/nodes`, `DELETE /api/nodes/:name`, `POST /api/nodes/:name/attended`, `POST /api/nodes/:name/ack`, `GET /api/remotes/events`, `POST /api/remotes`, `POST /api/remotes/:name/tunnel`. `nodes status --json` now also reports `freeDiskBytes`.
+
+## Remotes CLI and upgrade notes
+
+- `claude-manager remotes add <name> [--ssh <addr>]`, `remotes list`, `remotes rm <name>`, `remotes open <name>`, `remotes tunnel up|down <name>` do the same as the Remotes page.
+- Tunnels need the new release on both machines; a remote on an older release is refused with a hint to upgrade it.
+- `nodes.db` moves to schema v3 (adds the `remotes` table). An older claude-manager refuses it. Rollback: drop the `remotes` table and set `PRAGMA user_version = 2`.
 
 ## Security
 
@@ -71,4 +78,5 @@ API: `GET /api/nodes`, `GET /api/nodes/:name/status`, `GET /api/nodes/:name/repo
 - **Nothing listens on the laptop.** All traffic is laptop to node over ssh with `BatchMode`, hard timeouts and quoted arguments. Advise a tailnet ACL that denies node to laptop, so a compromised node cannot reach the laptop at all.
 - **Owner-only:** `add`, `rm` and `ack` on the laptop, `join` and `leave` on the node, and `nodes.escalateAfterMin`.
 - **ssh as the owner:** anyone who can `ssh <alias>` as the node's user is the owner on that node; owner-only actions there are done through ssh, the node's dashboard over a port-forward, or a paired phone. Protect that account's keys accordingly.
+- **Tunnel port is open to local users:** any local user on the laptop who can reach `127.0.0.1:<port>` reaches the remote dashboard and its session token, as with a manual `ssh -L` today.
 - **Rollback:** delete `~/.claude-manager/nodes/` on a machine to return it to today's behaviour.

@@ -210,6 +210,18 @@ describe("managers WebSocket", () => {
     expect((await up(lan.port, { origin: `http://127.0.0.1:${lan.port}` })).status).toBe(401);
   });
 
+  test("through an ssh tunnel (loopback peer, localhost on another port) the upgrade works; foreign host, proxy header and mismatched Origin are refused", async () => {
+    const loop = start();
+    const T = "localhost:5858"; // test-only: the laptop's end of the tunnel
+    const up = (headers: Record<string, string>) =>
+      fetch(`http://127.0.0.1:${loop.port}/api/managers/ws`, { headers: { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", ...headers } });
+    expect((await up({ host: T, origin: `http://${T}` })).status).not.toBe(403);
+    expect((await up({ host: "evil.example:5858", origin: "http://evil.example:5858" })).status).toBe(403);
+    expect((await up({ host: T, origin: `http://${T}`, "x-forwarded-for": "10.0.0.2" })).status).toBe(403);
+    expect((await up({ host: T, origin: "http://localhost:9999" })).status).toBe(403);
+    expect((await up({ host: T, origin: "http://evil.example" })).status).toBe(403);
+  });
+
   test("a send buffer over 1 MiB closes the socket with 4408", () => {
     const hub = createManagersHub({ readOnly: false, token: TOKEN }, 5757);
     cleanups.push(() => hub.stop());

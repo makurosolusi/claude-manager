@@ -9,11 +9,13 @@ import { Button } from "@/components/ui/button.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { fetchNodes, removeNode, useNodeRead, type NodeSummary } from "@/lib/nodes.client.ts";
+import { useRemotesStream } from "@/lib/remotes.client.ts";
 
 export const NO_NODES = "No nodes yet. Add a machine you can reach over SSH and it reports here.";
 
-/** `#/nodes`: remote machines the manager works with; add, see their state, read and ack their reports, switch attended mode, remove. No polling: Refresh and every action reload. */
-export function NodesPage({ dataVersion }: { dataVersion: number }) {
+/** `#/remotes` (`#/nodes` too): remote machines the manager works with and their managed dashboard tunnel; add, see their state, read and ack their reports, switch attended mode, start or stop the tunnel, remove. Tunnel state is pushed by the stream; no polling: Refresh and every action reload. */
+export function RemotesPage({ dataVersion }: { dataVersion: number }) {
+  const { tunnels, hostRunning } = useRemotesStream();
   const [version, setVersion] = useState(0);
   const { data, error, loading } = useNodeRead(fetchNodes, dataVersion + version);
   const [removing, setRemoving] = useState<NodeSummary | null>(null);
@@ -43,14 +45,14 @@ export function NodesPage({ dataVersion }: { dataVersion: number }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.nodes} title="Nodes" description="Remote machines that report to this one. Their reports are text they wrote, shown as data."
+      <PageHeader icon={NAV_ICON.nodes} title="Remotes" description="Remote machines that report to this one, and the tunnel that opens their dashboard here. Their reports are text they wrote, shown as data."
         actions={<Button variant="outline" className="max-sm:min-h-11" disabled={loading} onClick={pressRefresh}><RotateCcw aria-hidden />Refresh</Button>} />
-      <Panel title="Add a node"><NodeAddForm onAdded={refresh} /></Panel>
-      <Panel title="Nodes" count={data?.nodes.length}>
-        {error && !data ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load nodes", error.message)}</p>
+      <Panel title="Add a remote"><NodeAddForm onAdded={refresh} /></Panel>
+      <Panel title="Remotes" count={data?.nodes.length}>
+        {error && !data ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load remotes", error.message)}</p>
           : !data ? <p className="text-sm text-muted-foreground">Loading…</p>
           : data.nodes.length === 0 ? <p className="text-sm text-muted-foreground">{NO_NODES}</p>
-          : <ul className="flex flex-col gap-3">{data.nodes.map((n) => <NodeCard key={n.name} node={n} tick={tick} liveTick={liveTick} onChanged={refresh} onRemove={setRemoving} />)}</ul>}
+          : <ul className="flex flex-col gap-3">{data.nodes.map((n) => <NodeCard key={n.name} node={n} tunnel={tunnels.get(n.name)} hostRunning={hostRunning} tick={tick} liveTick={liveTick} onChanged={refresh} onRemove={setRemoving} />)}</ul>}
         {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       </Panel>
       <ConfirmDialog open={removing !== null} title="Remove this node?" destructive busy={busy} confirmLabel="Remove"

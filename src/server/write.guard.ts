@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import type { Access } from "./access.guard.ts";
+import { callerOfRequest, hostOf, LOOPBACK_IPS, PROXY_HEADERS, requestInfo, type Access } from "./access.guard.ts";
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const TOKEN_HEADER = "x-cm-token";
@@ -21,6 +21,24 @@ export type WriteSession = { token: string | null; readOnly: boolean; access?: A
 export type WriteOpts = WriteSession & { port: number; isWriteRoute: boolean; tokenless?: boolean; maxBytes?: number; raw?: boolean };
 /** `body` is the parsed JSON, or the raw bytes when `opts.raw` is set. */
 export type WriteCheck = { ok: true; body: unknown } | { ok: false; res: Response };
+
+/**
+ * True for a browser reaching this dashboard through the owner's own ssh tunnel (laptop localhost:L -> this machine's dashboard):
+ * the TCP peer is loopback, no proxy header is present and the Host names loopback on any port. The Host NAME stays loopback, so DNS rebinding
+ * (a foreign name) is still refused. isLocal stays strict: a tunnelled browser is not the owner's computer.
+ * The peer comes from the access gate (or `peer`, for a server that has not run it yet), so a request that never passed it (unit tests, in-process callers) is not a tunnel.
+ */
+export function isTunnelRequest(req: Request, peer?: string): boolean {
+  if (callerOfRequest(req)) return false;
+  const ip = peer ?? requestInfo(req).ip;
+  if (!ip.startsWith("127.") && !LOOPBACK_IPS.includes(ip)) return false;
+  if (PROXY_HEADERS.some((h) => req.headers.has(h))) return false;
+  const m = /^(.+?)(?::\d{1,5})?$/.exec(hostOf(req));
+  return m !== null && LOCAL_HOSTS.includes(m[1]!);
+}
+
+/** A tunnelled request whose Origin equals its own Host: the same-origin test for a page served through a tunnel. */
+export const isTunnelOrigin = (req: Request, origin: string, peer?: string): boolean => origin === `http://${hostOf(req)}` && isTunnelRequest(req, peer);
 
 /** 32 random bytes as 64 hex chars; the caller must never log it. */
 export function createSessionToken(): string {
@@ -75,7 +93,8 @@ export async function checkWrite(req: Request, opts: WriteOpts): Promise<WriteCh
   if (!opts.isWriteRoute || !WRITE_METHODS.includes(req.method)) return deny(STATUS.notAllowed, "method not allowed");
   if (opts.readOnly || opts.token === null) return deny(STATUS.forbidden, "dashboard is read-only (started with --read-only)");
   const origin = req.headers.get(ORIGIN_HEADER);
-  const sameOrigin = (o: string) => LOCAL_HOSTS.some((h) => o === `http://${h}:${opts.port}`) || (opts.access?.origins.includes(o) ?? false);
+  // Through a tunnel the browser's port is the laptop's, so the Origin only has to equal the (loopback) Host.
+  const sameOrigin = (o: string) => LOCAL_HOSTS.some((h) => o === `http://${h}:${opts.port}`) || (opts.access?.origins.includes(o) ?? false) || isTunnelOrigin(req, o);
   if (!origin || !sameOrigin(origin)) return deny(STATUS.forbidden, "forbidden origin");
   const site = req.headers.get(FETCH_SITE_HEADER);
   if (site !== null && site !== SAME_ORIGIN) return deny(STATUS.forbidden, "forbidden origin");

@@ -11,7 +11,7 @@ import { FAVICON_PATHS, faviconResponse } from "./favicon.ts";
 import { MONACO_PREFIX, serveMonaco } from "./monaco.assets.ts";
 import { XTERM_PATH, xtermResponse } from "./assets.xterm.ts";
 import { API_MODULES, isWriteRoute } from "./api.routes.ts";
-import { LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
+import { isTunnelRequest, LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 import { routeSessionDetail } from "./session.detail.api.ts";
 import { PRESET_ROLES } from "../roles/roles.presets.ts";
 import { projectInsightsResponse, projectsResponse } from "./projects.api.ts";
@@ -85,7 +85,8 @@ function guard(req: Request, url: URL, port: number, hosts?: readonly string[]):
   // Bun.serve builds req.url from Host, so url.host is the fallback when the header is absent.
   // `hosts` (access.guard allowlists) replaces the loopback list on a non-loopback bind.
   const host = req.headers.get("host") ?? url.host;
-  if (!(hosts ?? LOCAL_HOSTS.map((h) => `${h}:${port}`)).includes(host)) return fail(HTTP.forbidden, "forbidden host");
+  // A tunnelled browser (loopback peer, no proxy header, loopback host NAME) may use any port: see isTunnelRequest.
+  if (!(hosts ?? LOCAL_HOSTS.map((h) => `${h}:${port}`)).includes(host) && !isTunnelRequest(req)) return fail(HTTP.forbidden, "forbidden host");
   if (req.method !== "GET" && !isWriteRoute(req.method, url.pathname)) return fail(HTTP.notAllowed, "method not allowed");
   return undefined;
 }

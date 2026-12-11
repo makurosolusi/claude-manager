@@ -36,6 +36,17 @@ export function sshArgv(alias: string, remote: string[]): string[] {
   return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", alias, cmd];
 }
 
+/**
+ * argv of the dashboard tunnel to `alias`: laptop 127.0.0.1:localPort → the remote's 127.0.0.1:remotePort. No shared
+ * ControlMaster (a dead master would take the tunnel with it); ExitOnForwardFailure makes a busy local port end ssh visibly.
+ */
+export function tunnelArgv(alias: string, localPort: number, remotePort: number): string[] {
+  assertAlias(alias);
+  for (const p of [localPort, remotePort]) if (!Number.isInteger(p) || p < 1 || p > 65535) throw new CliError(`invalid tunnel port ${p}`);
+  return ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+    "-o", "ConnectTimeout=10", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-L", `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`, alias];
+}
+
 /** Result of one ssh call. */
 export interface SshResult { code: number; stdout: string; stderr: string; timedOut: boolean; authFailed: boolean }
 /** Options for one ssh call. */

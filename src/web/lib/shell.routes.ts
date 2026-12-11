@@ -31,7 +31,7 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "system", label: "System", items: [
     { path: "/machine", label: "Machine", icon: NAV_ICON.machine },
-    { path: "/nodes", label: "Nodes", icon: NAV_ICON.nodes },
+    { path: "/remotes", label: "Remotes", icon: NAV_ICON.nodes },
   ] },
 ];
 
@@ -48,6 +48,7 @@ export function activeNav(path: string): string | undefined {
   if (path === "/") return "/";
   if (under(path, "/live")) return "/managers";
   if (path === "/roles") return "/agents";
+  if (path === "/nodes") return "/remotes";
   if (under(path, SETTINGS_NAV.path)) return SETTINGS_NAV.path;
   return NAV_GROUPS.flatMap((g) => g.items).find((i) => i.path !== "/" && under(path, i.path))?.path;
 }
@@ -85,6 +86,7 @@ export function crumbs(path: string): Crumb[] {
   if (job) return [{ label: "Jobs", path: "/jobs" }, { label: job }];
   const memory = sub("/memory");
   if (memory) return [{ label: "Memory", path: "/memory" }, { label: memory === "_global" ? "Global" : "Notes" }];
+  if (path === "/nodes") return crumbs("/remotes");
   const item = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_NAV, ...OFF_NAV_PAGES].find((i) => i.path === path);
   return [{ label: item?.label ?? "Not found" }];
 }

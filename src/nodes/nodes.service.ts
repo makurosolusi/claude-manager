@@ -30,7 +30,7 @@ export interface NodesCtx { db: Database; ssh: RunSsh; now: () => number; host: 
 /** One row of the nodes table. */
 export interface NodeRow { name: string; alias: string; instanceId: string | null; cursor: number; state: string; lastSeenAt: number | null; nodeVersion: string | null; protocol: number | null; lastError: string | null }
 /** What a node's `nodes status --json` says. */
-export interface RemoteStatus { protocol?: number; nodeVersion?: string; nodeName?: string | null; claudeSignedIn?: boolean; unattended?: boolean | null; freeDiskBytes?: number | null }
+export interface RemoteStatus { protocol?: number; nodeVersion?: string; nodeName?: string | null; claudeSignedIn?: boolean; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean } }
 
 /** The stored node, or a not_found error that names the list command. */
 export function getNode(db: Database, name: string): NodeRow {
@@ -65,7 +65,7 @@ const cleanVersion = (v: unknown): string | null => (v == null ? null : cleanLin
 const isMismatch = (protocol: number | null | undefined): boolean => protocol !== undefined && protocol !== null && !SUPPORTED_PROTOCOLS.includes(protocol);
 
 /** Registers a node: checks it over ssh (protocol, sign-in), joins it as this laptop, stores it. The warning says what needs the owner's attention. */
-export async function addNode(c: NodesCtx, name: string, alias: string): Promise<{ name: string; alias: string; warning: string | null }> {
+export async function addNode(c: NodesCtx, name: string, alias: string): Promise<{ name: string; alias: string; warning: string | null; status: RemoteStatus }> {
   assertNodeName(name); assertAlias(alias);
   const exists = () => new CliError(`node ${name} already exists; remove it first: claude-manager nodes rm ${name}`, 1, "conflict");
   if (c.db.query("SELECT 1 FROM nodes WHERE name=?").get(name)) throw exists();
@@ -82,15 +82,15 @@ export async function addNode(c: NodesCtx, name: string, alias: string): Promise
     if (/UNIQUE|constraint/i.test((e as Error).message)) throw exists();
     throw new CliError(`could not store node ${name}: ${(e as Error).message}`, 1, "server");
   }
-  return { name, alias, warning: st.claudeSignedIn === false ? `Claude is not signed in on ${alias}; its managers cannot work until you sign in there.` : null };
+  return { name, alias, warning: st.claudeSignedIn === false ? `Claude is not signed in on ${alias}; its managers cannot work until you sign in there.` : null, status: st };
 }
 
-/** Forgets a node: tells it to leave (a failure only warns) and deletes its row, inbox and send log. */
+/** Forgets a node: tells it to leave (a failure only warns) and deletes its row, inbox, send log and tunnel. */
 export async function removeNode(c: NodesCtx, name: string): Promise<{ removed: string; warning: string | null }> {
   const n = getNode(c.db, name);
   const r = await c.ssh(n.alias, ["nodes", "leave", "--principal", principalId(c.db)], { timeoutMs: ACTION_TIMEOUT_MS });
   const warning = r.code === 0 ? null : `could not tell ${n.alias} to leave (${sshFail("nodes leave", r).message}); removed locally anyway. Run \`claude-manager nodes leave\` there to clean up.`;
-  c.db.transaction(() => { c.db.run("DELETE FROM inbox WHERE node=?", [n.name]); c.db.run("DELETE FROM sends WHERE node=?", [n.name]); c.db.run("DELETE FROM nodes WHERE name=?", [n.name]); })();
+  c.db.transaction(() => { c.db.run("DELETE FROM inbox WHERE node=?", [n.name]); c.db.run("DELETE FROM sends WHERE node=?", [n.name]); c.db.run("DELETE FROM remotes WHERE node=?", [n.name]); c.db.run("DELETE FROM nodes WHERE name=?", [n.name]); })();
   return { removed: n.name, warning };
 }
 
@@ -133,19 +133,20 @@ export function reportsOf(db: Database, node: string, limit: number): { reports:
   return { reports, total };
 }
 
-interface SummaryRow extends NodeRow { unacked: number; blockers: number; asks: number }
+interface SummaryRow extends NodeRow { unacked: number; blockers: number; asks: number; localPort: number | null; remotePort: number | null; tunnelOn: number | null }
 
 /** Every node with its report counts, as the Nodes page lists it. Online = the stream is up and was heard from recently. */
 export function nodeRows(db: Database, now: number): NodeSummary[] {
-  const sql = `SELECT n.*,
+  const sql = `SELECT n.*, r.localPort, r.remotePort, r.tunnelOn,
     (SELECT COUNT(*) FROM inbox i WHERE i.node=n.name AND i.ackedAt IS NULL) AS unacked,
     (SELECT COUNT(*) FROM inbox i WHERE i.node=n.name AND i.ackedAt IS NULL AND i.kind='blocker') AS blockers,
     (SELECT COUNT(*) FROM inbox i WHERE i.node=n.name AND i.ackedAt IS NULL AND i.kind='ask') AS asks
-    FROM nodes n ORDER BY n.name`;
+    FROM nodes n LEFT JOIN remotes r ON r.node=n.name ORDER BY n.name`;
   return db.query<SummaryRow, []>(sql).all().map((r) => ({
     name: r.name, alias: r.alias, state: r.state,
     online: ONLINE_STATES.includes(r.state) && r.lastSeenAt !== null && now - r.lastSeenAt <= SEEN_GRACE * SEEN_WRITE_MS,
     version: r.nodeVersion, protocol: r.protocol, mismatch: r.state === "incompatible" || isMismatch(r.protocol), lastSeenAt: r.lastSeenAt,
     lastError: r.lastError === null ? null : cleanLine(r.lastError, ERR_MAX), unacked: r.unacked, blockers: r.blockers, asks: r.asks,
+    remote: r.localPort === null ? null : { localPort: r.localPort, remotePort: r.remotePort!, tunnelOn: r.tunnelOn === 1 },
   }));
 }

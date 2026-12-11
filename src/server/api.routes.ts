@@ -26,6 +26,7 @@ import { marketPublishModule } from "./market.publish.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
 import { modeModule } from "./managers.mode.api.ts";
 import { nodesModule } from "./nodes.api.ts";
+import { remotesModule } from "./remotes.api.ts";
 import { switchModule } from "./managers.switch.api.ts";
 import { teamSpendModule } from "./team.spend.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
@@ -99,6 +100,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   remindersModule, // /api/reminders (own prefix, no overlap)
   jobsModule, // /api/jobs (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
+  remotesModule, // /api/remotes and /api/remotes/{events,:name/tunnel} (own prefix, no overlap)
   serviceModule, // /api/service and /api/service/{install,uninstall,restart} (exact paths)
   grantsModule, // /api/authority (no overlap with the prefixes below)
   claudeSettingsModule, // /api/claude/{projects,settings,hooks}; the four /api/claude modules match exact paths, no overlap
