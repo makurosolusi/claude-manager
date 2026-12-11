@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Nodes page in the dashboard.** System, Nodes lists your nodes (online or offline, version, protocol mismatch, Claude sign-in, free disk, last seen), adds one from a name and an SSH alias, shows each node's unacked reports with blockers and asks first (ack one or all), switches a node between attended and unattended, and removes it. It works on the computer that runs claude-manager only, never for an agent. `nodes status` also reports free disk. See docs/nodes.md.
+
 ## [3.21.0] - 2026-12-11
 
 ### Added

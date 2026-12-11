@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { statfsSync, type StatsFs } from "node:fs";
 import { createInterface } from "node:readline";
 import pkg from "../../package.json" with { type: "json" };
 import { authStatus } from "../claude/claude.auth.ts";
@@ -7,7 +8,7 @@ import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { pingHost } from "../host/host.client.ts";
 import { projectRootOf } from "../host/pins.ts";
-import { openNodesDb } from "./nodes.db.ts";
+import { nodesDir, openNodesDb } from "./nodes.db.ts";
 import { follow } from "./nodes.follow.ts";
 import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
 import { appendReport, listedAck, readSince } from "./nodes.outbox.ts";
@@ -42,7 +43,17 @@ const need = (v: string | undefined, flag: string): string => v ?? (() => { thro
 const ownerOnly = (what: string) => {
   if (callerOf().agent) throw new CliError(`nodes ${what} is owner-only: run it in your own terminal, not from a manager session`, 1, "conflict");
 };
-const roleOrFail = () => readRole() ?? (() => { throw new CliError("this machine is not a node (no role record); run `nodes join` first", 1, "conflict"); })();
+/** Bytes a normal user can still write on the disk holding `dir` (bavail * bsize); null when the disk cannot be read. */
+export function freeDiskBytes(dir: string, statfs: (path: string) => Pick<StatsFs, "bavail" | "bsize"> = statfsSync): number | null {
+  try {
+    const s = statfs(dir);
+    const free = Number(s.bavail) * Number(s.bsize);
+    return Number.isFinite(free) ? free : null;
+  } catch {
+    return null; // a missing dir or an unsupported filesystem just means "unknown"; the page shows no disk figure
+  }
+}
+const roleOrFail =() => readRole() ?? (() => { throw new CliError("this machine is not a node (no role record); run `nodes join` first", 1, "conflict"); })();
 
 function report(v: Values): number {
   roleOrFail();
@@ -91,7 +102,7 @@ async function status(v: Values): Promise<number> {
     const followers = db.query("SELECT principalId, ackedRowid, lastSeenAt FROM followers").all();
     const data = {
       protocol: PROTOCOL, nodeVersion: pkg.version, instanceId: meta("instanceId"), role: role?.role ?? null, nodeName: role?.nodeName ?? null,
-      principals: role?.principals ?? [], unattended: role ? role.unattended !== false : null, outbox: { total, undelivered }, followers,
+      principals: role?.principals ?? [], unattended: role ? role.unattended !== false : null, freeDiskBytes: freeDiskBytes(nodesDir()), outbox: { total, undelivered }, followers,
       hostRunning: (await pingHost({ timeoutMs: 1500 })) !== null, claudeSignedIn: (await authStatus()).state === "signed-in",
     };
     out(v, data, `${role ? `Node ${role.nodeName}` : "Not a node"} · protocol ${PROTOCOL} · v${pkg.version}\nOutbox: ${total} reports, ${undelivered} undelivered · host ${data.hostRunning ? "running" : "stopped"} · Claude ${data.claudeSignedIn ? "signed in" : "not signed in"}`);

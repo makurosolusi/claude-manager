@@ -18,7 +18,7 @@ test("sshArgv sets options, quotes args and guards non-join calls with CLAUDECOD
   expect(a[8]).toBe(`${REMOTE_PATH} 'env' 'CLAUDECODE=1' 'claude-manager' 'managers' 'message' 'm1' '--text' 'x'\\''y'`);
   expect(sshArgv("n", ["nodes", "join", "--name", "a"])[8]).not.toContain("CLAUDECODE");
   expect(sshArgv("n", ["nodes", "leave"])[8]).not.toContain("CLAUDECODE");
-  expect(sshArgv("n", ["nodes", "status"])[8]).toContain("CLAUDECODE=1");
+  expect(sshArgv("n", ["nodes", "attended", "on"])[8]).not.toContain("CLAUDECODE");  expect(sshArgv("n", ["nodes", "status"])[8]).toContain("CLAUDECODE=1");
 });
 
 test("the remote string finds claude-manager under sh with a short PATH, using only $HOME/.local/bin", () => {

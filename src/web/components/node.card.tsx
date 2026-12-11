@@ -1,0 +1,76 @@
+import { useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { NodeReportsList } from "@/components/node.reports.tsx";
+import { couldnt } from "@/lib/error.copy.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { diskText, fetchNodeStatus, seenText, setAttended, statusOf, type NodeLive, type NodeSummary } from "@/lib/nodes.client.ts";
+
+/** One node: state, version, sign-in, disk, last seen, the Attended toggle, Remove and its reports. Live status is fetched once on mount. */
+export function NodeCard({ node, tick, onChanged, onRemove }: { node: NodeSummary; tick: number; onChanged: () => void; onRemove: (n: NodeSummary) => void }) {
+  const [live, setLive] = useState<NodeLive | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetchNodeStatus(node.name).then((l) => alive && setLive(l), (e: unknown) => alive && setProblem(couldnt("read the node's live status", e instanceof Error ? e.message : String(e))));
+    return () => { alive = false; };
+  }, [node.name]);
+
+  const st = statusOf(node, live);
+  const mismatch = live?.mismatch ?? node.mismatch;
+  const attended = live?.unattended == null ? null : !live.unattended;
+  const toggle = async () => {
+    if (attended === null) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      // The toggle's label says the mode it switches to, so "on" means attended.
+      await setAttended(node.name, !attended);
+      setLive({ ...live!, unattended: attended });
+      onChanged();
+    } catch (e) {
+      setProblem(couldnt("change the attended mode", e instanceof Error ? e.message : String(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const version = live?.version ?? node.version;
+  const error = live?.error ?? (node.online ? null : node.lastError);
+  return (
+    <li className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 className="font-medium">{node.name}</h3>
+          <span className="font-mono text-xs text-muted-foreground">{node.alias}</span>
+          <Badge variant="outline" className={TONE_CLASSES[st.tone].badge}>{st.text}</Badge>
+          {mismatch && <Badge variant="outline" className={TONE_CLASSES.danger.badge}>MISMATCH</Badge>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy || attended === null} onClick={() => void toggle()}>{attended === null ? "Attended: —" : attended ? "Unattended" : "Attended"}</Button>
+          <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => onRemove(node)}>Remove</Button>
+        </div>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+        <Fact label="Version" value={version ? `v${version}` : "—"} />
+        <Fact label="Protocol" value={(live?.protocol ?? node.protocol)?.toString() ?? "—"} />
+        <Fact label="Claude" value={live?.signedIn == null ? "—" : live.signedIn ? "signed in" : "not signed in"} />
+        <Fact label="Free disk" value={diskText(live?.freeDiskBytes)} />
+        <Fact label="Last seen" value={seenText(node.lastSeenAt, Date.now())} />
+        <Fact label="Mode" value={attended === null ? "—" : attended ? "attended" : "unattended"} />
+      </dl>
+      {error && <p className="break-words text-sm text-muted-foreground">{error}</p>}
+      {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
+      {node.unacked > 0 && (
+        <div className="flex flex-col gap-2">
+          <h4 className="text-[13px] font-medium text-muted-foreground">Reports ({node.unacked}{node.blockers + node.asks > 0 ? `, ${node.blockers} blockers, ${node.asks} asks` : ""})</h4>
+          <NodeReportsList name={node.name} tick={tick} onChanged={onChanged} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+const Fact = ({ label, value }: { label: string; value: string }) => (
+  <div className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="truncate tabular-nums">{value}</dd></div>
+);

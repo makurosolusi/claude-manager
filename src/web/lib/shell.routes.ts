@@ -31,6 +31,7 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "system", label: "System", items: [
     { path: "/machine", label: "Machine", icon: NAV_ICON.machine },
+    { path: "/nodes", label: "Nodes", icon: NAV_ICON.nodes },
   ] },
 ];
 

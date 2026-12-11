@@ -1,0 +1,30 @@
+import { expect, test } from "bun:test";
+import { diskText, nodePathOf, seenText, statusOf } from "../src/web/lib/nodes.client.ts";
+
+const row = { online: true, mismatch: false };
+
+test("statusOf: online, offline and mismatch, with live data winning over the stored row", () => {
+  expect(statusOf(row)).toEqual({ text: "Online", tone: "success" });
+  expect(statusOf({ online: false, mismatch: false })).toEqual({ text: "Offline", tone: "neutral" });
+  expect(statusOf({ online: true, mismatch: true })).toEqual({ text: "Protocol mismatch", tone: "danger" });
+  expect(statusOf(row, { online: false, mismatch: false }).text).toBe("Offline");
+  expect(statusOf({ online: false, mismatch: false }, { online: true, mismatch: false }).text).toBe("Online");
+  expect(statusOf(row, { online: true, mismatch: true }).tone).toBe("danger");
+  expect(statusOf(row, null).text).toBe("Online");
+});
+
+test("diskText shows a dash when the free disk is unknown", () => {
+  expect(diskText(null)).toBe("—");
+  expect(diskText(undefined)).toBe("—");
+  expect(diskText(0)).not.toBe("—");
+  expect(diskText(5 * 1024 ** 3)).toMatch(/5/);
+});
+
+test("seenText says never for a node not seen yet and a relative age otherwise", () => {
+  expect(seenText(null, 1_000)).toBe("never");
+  expect(seenText(1_000_000 - 5 * 60_000, 1_000_000)).toBe("5m ago");
+});
+
+test("nodePathOf encodes the node name", () => {
+  expect(nodePathOf("a b", "/ack")).toBe("/api/nodes/a%20b/ack");
+});
