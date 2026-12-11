@@ -5,16 +5,21 @@ import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { previewPolicy, sleepOff, sleepOn } from "../policy/policy.apply.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
-import { HOUR_MS, SLEEP_DEFAULT_CONTINUES } from "../policy/policy.sleep.constants.ts";
+import { HOUR_MS, SLEEP_DEFAULT_CONTINUES, SLEEP_NO_END } from "../policy/policy.sleep.constants.ts";
+import { ownerOnly } from "../policy/policy.owner.ts";
 import { setSleep } from "../policy/policy.service.ts";
+import { callerOf } from "../control/control.caller.ts";
 import type { Command } from "./command.types.ts";
 import { DEV_HOOK_OPTION, sleepRoot } from "./policy.command.apply.ts";
 import { runningSessionNote } from "./sleep.command.running.ts";
-import { showReport, showStatus } from "./sleep.command.status.ts";
+import { nodeNote, showReport, showStatus } from "./sleep.command.status.ts";
 
 const USAGE = `Usage: claude-manager sleep <subcommand>
 
-  sleep on [--until 07:00|ISO] [--max-continues ${SLEEP_DEFAULT_CONTINUES}] [--project <dir>] [--all] [--yes] [--dev-hook]
+  sleep on [--until 07:00|ISO|off | --for 90m|8h|3d] [--max-continues ${SLEEP_DEFAULT_CONTINUES}] [--project <dir>] [--all] [--yes] [--dev-hook]
+                                       No end: --until off (or never) sleeps until sleep off; --for and --until have no upper cap.
+                                       Without either it sleeps 8 h. --max-continues counts per manager session and local day.
+                                       Owner only: a manager session cannot turn sleep on, off or longer.
                                        Owner sleep mode: the manager decides and keeps working. With
                                        protection on, what would ask you is denied and queued.
                                        Covers the managers the host starts; --all covers every Claude Code
@@ -39,14 +44,16 @@ function parseContinues(raw: string | undefined): number | undefined {
 }
 
 async function sleepStart(args: string[], now: Date): Promise<number> {
+  const caller = callerOf();
+  ownerOnly(caller, "turn sleep mode on");
   const v = opts(args, {
-    until: flag("string"), "max-continues": flag("string"), project: flag("string"),
+    until: flag("string"), for: flag("string"), "max-continues": flag("string"), project: flag("string"),
     all: { type: "boolean", default: false }, yes: { type: "boolean", default: false }, ...DEV_HOOK_OPTION,
   });
   // Show the real path the manager will work in (git root, else the folder itself, else home).
   const projectDir = realpathSync(sleepRoot(v.project ? resolve(v.project as string) : undefined));
   const scope = v.all ? ("all" as const) : ("managers" as const);
-  const input = { until: v.until as string | undefined, maxContinues: parseContinues(v["max-continues"] as string | undefined), projectDir, scope };
+  const input = { until: v.until as string | undefined, for: v.for as string | undefined, maxContinues: parseContinues(v["max-continues"] as string | undefined), projectDir, scope };
   const devHook = v["dev-hook"] as boolean;
   // Preview with the same input (400/409 before any prompt); sleepOn re-checks enforcement when it writes.
   const config = await loadConfig();
@@ -54,7 +61,9 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
   const sleep = next.policy!.sleep!;
   const plan = await previewPolicy(next, { devHook });
   if (scope === "all" && config.policy?.scope === "project") console.log("the policy moves to user scope for the night; wake moves it back");
-  console.log(`asleep until ${clockOf(sleep.until)} (${((Date.parse(sleep.until) - now.getTime()) / HOUR_MS).toFixed(1)} h from now)`);
+  console.log(sleep.until === SLEEP_NO_END
+    ? "asleep until you wake it (no end; sleep off wakes it)"
+    : `asleep until ${clockOf(sleep.until)} (${((Date.parse(sleep.until) - now.getTime()) / HOUR_MS).toFixed(1)} h from now)`);
   console.log(`project: ${projectDir}`);
   const guard = next.policy!.protect !== "off";
   console.log(guard
@@ -67,21 +76,25 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
     console.log("a manager already running gets the night's settings on its next start; until then its prompts are denied by the host");
   }
   for (const line of await runningSessionNote(projectDir)) console.log(line);
-  console.log(`up to ${sleep.maxContinues} extra turns per manager session`);
+  console.log(`up to ${sleep.maxContinues} extra turns per manager session and local day (the count restarts at midnight)`);
   console.log(`settings: ${plan.settingsPath ?? "-"}`);
   for (const c of plan.changes) {
     const sign = { add: "+", remove: "-", keep: "=", set: "~" }[c.op];
     console.log(`  ${sign} ${c.list ?? "key"}: ${typeof c.value === "string" ? c.value : JSON.stringify(c.value)}`);
   }
-  await sleepOn(input, { expectedEtag: plan.etag, devHook, now });
+  await sleepOn(input, { expectedEtag: plan.etag, devHook, now, caller });
   console.log(`\nSleep mode on until ${clockOf(sleep.until)}. Wake up with: claude-manager sleep off`);
   return 0;
 }
 
 async function sleepWake(): Promise<number> {
+  const caller = callerOf();
+  ownerOnly(caller, "turn sleep mode off");
   if (!(await loadConfig()).policy?.sleep) return console.log("not asleep"), 0;
-  await sleepOff();
+  await sleepOff({ caller });
   console.log("awake; prompts restored");
+  const note = nodeNote();
+  if (note) console.log(note);
   return 0;
 }
 

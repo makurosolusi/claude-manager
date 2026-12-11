@@ -11,7 +11,7 @@ import { openNodesDb } from "./nodes.db.ts";
 import { follow } from "./nodes.follow.ts";
 import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
 import { appendReport, listedAck, readSince } from "./nodes.outbox.ts";
-import { joinRole, leaveRole, readRole } from "./nodes.role.ts";
+import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
 
 const NODE_USAGE = `Usage: claude-manager nodes <subcommand>
@@ -22,9 +22,11 @@ On a node:
   nodes status [--json]
   nodes join --name <name> --principal <id> --principal-name <name>   (owner only)
   nodes leave --principal <id>                                        (owner only)
+  nodes attended on|off                                               (owner only)
+      A node is unattended by default: nobody answers prompts here, so managers decide or queue them. "attended on" says a person sits at this machine.
 `;
 const USAGE = `${NODE_USAGE}\nOn the laptop:\n${LAPTOP_USAGE}`;
-const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave"]);
+const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave", "attended"]);
 const LAPTOP_VERBS = new Set(["add", "list", "rm", "pull", "digest", "ack", "send"]);
 
 const OPTIONS = {
@@ -89,7 +91,7 @@ async function status(v: Values): Promise<number> {
     const followers = db.query("SELECT principalId, ackedRowid, lastSeenAt FROM followers").all();
     const data = {
       protocol: PROTOCOL, nodeVersion: pkg.version, instanceId: meta("instanceId"), role: role?.role ?? null, nodeName: role?.nodeName ?? null,
-      principals: role?.principals ?? [], outbox: { total, undelivered }, followers,
+      principals: role?.principals ?? [], unattended: role ? role.unattended !== false : null, outbox: { total, undelivered }, followers,
       hostRunning: (await pingHost({ timeoutMs: 1500 })) !== null, claudeSignedIn: (await authStatus()).state === "signed-in",
     };
     out(v, data, `${role ? `Node ${role.nodeName}` : "Not a node"} · protocol ${PROTOCOL} · v${pkg.version}\nOutbox: ${total} reports, ${undelivered} undelivered · host ${data.hostRunning ? "running" : "stopped"} · Claude ${data.claudeSignedIn ? "signed in" : "not signed in"}`);
@@ -114,18 +116,28 @@ function leave(v: Values): number {
   return 0;
 }
 
+function attended(positionals: string[]): number {
+  ownerOnly("attended");
+  const [state, extra] = positionals;
+  if ((state !== "on" && state !== "off") || extra !== undefined) throw new CliError(`nodes attended: expected "on" or "off"\n${NODE_USAGE}`);
+  setUnattended(state === "off");
+  console.log(state === "on" ? "Attended: prompts of managers on this node wait for you again." : "Unattended: managers on this node decide or queue every prompt; blockers go out with nodes report --kind blocker.");
+  return 0;
+}
+
 async function run(args: string[]): Promise<number> {
   const [verb, ...rest] = args;
   if (!verb || verb === "help" || verb === "--help") return console.log(USAGE), 0;
   if (process.platform === "win32") throw new CliError("nodes: not supported on Windows yet");
   if (LAPTOP_VERBS.has(verb)) return runLaptop(verb, rest, {});
   if (!NODE_VERBS.has(verb)) throw new CliError(`unknown nodes subcommand "${verb}"\n${USAGE}`);
-  const { values } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
+  const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
   switch (verb) {
     case "report": return report(values);
     case "outbox": return outbox(values);
     case "status": return status(values);
     case "join": return join(values);
+    case "attended": return attended(positionals);
     default: return leave(values);
   }
 }

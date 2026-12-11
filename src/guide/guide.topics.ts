@@ -84,7 +84,7 @@ export const TOPICS: Record<string, Topic> = {
   },
   sleep: {
     summary: "Owner sleep mode",
-    text: ["While the owner sleeps the manager decides and queues what only the owner may do. Turning it on or off is the owner's order. `sleep off` wakes up, `sleep report` shows what managers reported."],
+    text: ["While the owner sleeps the manager decides and queues what only the owner may do. Only the owner turns it on, off or longer (`sleep on --until off` sleeps until `sleep off`; `--for 8h` / `--until 07:00` set an end). A manager session is refused: never try to re-arm or extend it, and when it nears its end say so in your report. `sleep off` wakes up. `sleep status` shows the end (or \"until you wake it\") and the continuations left today, `sleep report` what managers reported. A node machine (`nodes join`) is unattended even when sleep is off: its prompts are denied at once, so decide or queue, and report blockers with `claude-manager nodes report --kind blocker`."],
     commands: ["sleep on", "sleep off", "sleep status", "sleep report"],
     aliases: ["asleep", "tidur", "matikan sleep", "bangun"],
   },

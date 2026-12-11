@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Moon } from "lucide-react";
 import { Panel } from "@/components/panel.tsx";
 import { TemporaryList } from "@/components/policy.authority.overlays.tsx";
-import { SleepForm } from "@/components/policy.sleep.form.tsx";
+import { SleepForm, type SleepWhen } from "@/components/policy.sleep.form.tsx";
 import { SleepReportView } from "@/components/policy.sleep.report.tsx";
 import { SleepActive, SleepEnded } from "@/components/policy.sleep.status.tsx";
 import { useApi } from "@/lib/api.client.ts";
@@ -50,8 +50,8 @@ export function PolicySleep({ policy, writable, reportOpen, onDone, onFailure }:
     try { await fn(); onDone(text); } catch (e) { onFailure(e); } finally { setBusy(false); }
   };
   const wake = () => run(() => wakeUp(policy.etag), "Awake. Agents ask you again, and the settings are back to how they were.");
-  const start = (until: string, maxContinues: number, scope: SleepScope) =>
-    run(() => startSleep({ until, maxContinues, scope }, policy.etag), `Sleep mode is on until ${until}. Wake now any time to undo it.`);
+  const start = (when: SleepWhen, maxContinues: number, scope: SleepScope) =>
+    run(() => startSleep({ ...when, maxContinues, scope }, policy.etag), `Sleep mode is on${"until" in when ? ` until ${when.until === "off" ? "you wake it" : when.until}` : ` for ${when.for}`}. Wake now any time to undo it.`);
 
   return (
     <Panel title="Sleep mode" action={<Moon aria-hidden className="size-3.5 text-muted-foreground" />}>

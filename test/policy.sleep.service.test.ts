@@ -81,7 +81,6 @@ describe("pure transforms", () => {
     const config = balanced(await loadConfig());
     for (const input of [
       { until: "25:00", projectDir: dir },
-      { until: new Date(now.getTime() + 25 * HOUR).toISOString(), projectDir: dir },
       { until: new Date(now.getTime() + 5 * 60_000).toISOString(), projectDir: dir },
       { maxContinues: 51, projectDir: dir },
       { projectDir: "relative/repo" },

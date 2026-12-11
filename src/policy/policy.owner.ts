@@ -73,9 +73,17 @@ export function assertOwnerUninstalls(config: Config, caller: Caller): void {
   if (cells || (p?.enabled && p.protect !== "off")) ownerOnly(caller, "uninstall while cells are set or protection is on");
 }
 
-/** 409 unless the owner made this change: no caller = a dashboard click; a command line must have asked in a terminal. */
+/** True when a write turns sleep on, off or changes its end (an expiry the clock ended is not a change). */
+function sleepChanged(before: Config, next: Config): boolean {
+  const [a, b] = [before.policy?.sleep, next.policy?.sleep];
+  if (a && !b) return next.policy?.lastSleep?.how !== "auto";
+  return JSON.stringify(a) !== JSON.stringify(b);
+}
+
+/** 409 unless the owner made this change: no caller = a dashboard click; a command line must have asked in a terminal. An agent never starts, ends or extends sleep. */
 export async function assertOwnerLoosens(before: Config, next: Config, caller: Caller | undefined): Promise<void> {
   if (!caller) return;
+  if (caller.agent && sleepChanged(before, next)) ownerOnly(caller, "turn sleep mode on, off or longer");
   const what = (await loosened(before, next)).join(", ");
   if (!what || (!caller.agent && caller.confirmed === what)) return;
   if (caller.agent) conflict(`Only the owner allows this: ${what}. Ask them to set it on the Protection page.`);

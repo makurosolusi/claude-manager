@@ -63,7 +63,10 @@ export function joinRole(nodeName: string, principal: { id: string; name: string
   if (!principal.name.trim()) throw new CliError("principal name is required");
   const cur = readRole();
   const rest = (cur?.principals ?? []).filter((p) => p.id !== principal.id);
-  const role: RoleRecord = { role: "node", nodeName: nodeName.trim(), protocol: PROTOCOL, principals: [...rest, { id: principal.id, name: principal.name.trim(), addedAt: now }] };
+  const role: RoleRecord = {
+    role: "node", nodeName: nodeName.trim(), protocol: PROTOCOL, principals: [...rest, { id: principal.id, name: principal.name.trim(), addedAt: now }],
+    unattended: cur?.unattended ?? true, // a node has no person at its keyboard unless the owner says so
+  };
   write(role);
   return role;
 }
@@ -76,4 +79,19 @@ export function leaveRole(principalId: string): boolean {
   if (principals.length) write({ ...cur, principals });
   else rmSync(roleFile(), { force: true });
   return true;
+}
+
+/** True on a node machine nobody sits at: its managers' prompts are decided at once, as when the owner sleeps. A missing flag counts as unattended. */
+export function isUnattended(): boolean {
+  const role = readRole();
+  return !!role && role.unattended !== false;
+}
+
+/** Sets whether this node is unattended (`nodes attended off` = true); a CliError when this machine is not a node. */
+export function setUnattended(unattended: boolean): RoleRecord {
+  const cur = readRole();
+  if (!cur) throw new CliError("this machine is not a node (no role record); run nodes join first");
+  const role = { ...cur, unattended };
+  write(role);
+  return role;
 }

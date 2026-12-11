@@ -34,6 +34,8 @@ const CAP_MARKER = "\n[session report cap reached; further messages dropped]\n";
 export interface SleepState {
   count: number;
   lastHash: string | null;
+  /** Local calendar day (`YYYY-MM-DD`) `count` belongs to; a count from another day is spent. */
+  day?: string;
 }
 
 export type AppendResult = "written" | "truncated" | "capped";
@@ -111,7 +113,7 @@ export function readState(sinceIso: string, sessionId: string): SleepState {
   }
   try {
     const v = JSON.parse(text) as Partial<SleepState>;
-    return { count: Number.isInteger(v.count) ? (v.count as number) : 0, lastHash: typeof v.lastHash === "string" ? v.lastHash : null };
+    return { count: Number.isInteger(v.count) ? (v.count as number) : 0, lastHash: typeof v.lastHash === "string" ? v.lastHash : null, ...(typeof v.day === "string" ? { day: v.day } : {}) };
   } catch (err) {
     throw new Error(`invalid state JSON in ${path}: ${(err as Error).message}`, { cause: err });
   }
@@ -123,7 +125,7 @@ export function writeState(sinceIso: string, sessionId: string, state: SleepStat
   sleepDir(sinceIso);
   const tmp = `${path}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, `${JSON.stringify({ count: state.count, lastHash: state.lastHash })}\n`, { mode: FILE_MODE });
+    writeFileSync(tmp, `${JSON.stringify({ count: state.count, lastHash: state.lastHash, day: state.day })}\n`, { mode: FILE_MODE });
     renameSync(tmp, path);
   } catch (err) {
     rmSync(tmp, { force: true });

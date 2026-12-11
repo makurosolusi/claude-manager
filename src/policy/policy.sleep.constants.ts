@@ -6,14 +6,19 @@ export const SLEEP_DEFAULT_SCOPE: SleepScope = "managers";
 
 /** Default sleep length when no end time is given. */
 export const SLEEP_DEFAULT_HOURS = 8;
-/** Longest allowed sleep window. */
-export const SLEEP_MAX_HOURS = 24;
+/** `until` of a sleep with no end (`--until off`): a far-future ISO time, so every `Date.parse(until)` comparison keeps working. */
+export const SLEEP_NO_END = "9999-12-31T00:00:00.000Z";
+/** What `clockOf` says for it, so "asleep until ..." reads "asleep until you wake it". */
+export const SLEEP_NO_END_TEXT = "you wake it";
 /** Shortest allowed sleep window. */
 export const SLEEP_MIN_MINUTES = 10;
-/** Default Stop-hook continuations per sleep. */
+/** Default Stop-hook continuations per manager session and local day. */
 export const SLEEP_DEFAULT_CONTINUES = 50;
-/** Upper bound for continuations per sleep. */
+/** Upper bound for continuations per manager session and local day. */
 export const SLEEP_MAX_CONTINUES = 50;
+/** The deny text on a node nobody sits at: the sleep wording, told to decide or queue and to report blockers. */
+export const SLEEP_UNATTENDED_DENY =
+  'This node is unattended: nobody answers prompts here. Don\'t wait for an answer: decide yourself or queue it under "Queued for the owner" in your report, and report blockers with `claude-manager nodes report --kind blocker --title "..."`, then continue.';
 /** Line that ends a sleep report and lets the session stop. */
 export const SLEEP_DONE_MARKER = "SLEEP-REPORT: DONE";
 /** A finished sleep stays in the wake summary for this many hours. */

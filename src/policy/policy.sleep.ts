@@ -4,11 +4,11 @@ import { CliError } from "../cli.error.ts";
 import { absDir } from "./policy.eval.paths.ts";
 import type { Capability, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot, SleepConfig, SleepScope } from "./policy.types.ts";
 
-import { HOUR_MS, SLEEP_DEFAULT_HOURS,SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES } from "./policy.sleep.constants.ts";
+import { HOUR_MS, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MIN_MINUTES, SLEEP_NO_END, SLEEP_NO_END_TEXT } from "./policy.sleep.constants.ts";
 
 // Owner sleep mode (v0.5.0). Hook fast path: light imports only (no config store, no sqlite).
 export {
-  SLEEP_DEFAULT_CONTINUES, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES,
+  SLEEP_DEFAULT_CONTINUES, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MIN_MINUTES, SLEEP_NO_END,
 } from "./policy.sleep.constants.ts";
 
 const MINUTE_MS = 60_000;
@@ -22,8 +22,9 @@ export const CAP_NOUN: Record<Capability, string> = {
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
-/** HH:MM of an ISO time in the machine's local time zone; the one formatter for every sleep message. */
+/** HH:MM of an ISO time in the machine's local time zone (or "you wake it" for no end); the one formatter for every sleep message. */
 export function clockOf(iso: string): string {
+  if (iso === SLEEP_NO_END) return SLEEP_NO_END_TEXT;
   const d = new Date(iso);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
@@ -39,9 +40,7 @@ export function assertSleep(cfg: unknown, now: Date): asserts cfg is SleepConfig
   if (!isTime(cfg.since)) throw new CliError("sleep.since: expected an ISO time");
   if (!isTime(cfg.until)) throw new CliError("sleep.until: expected an ISO time");
   const ahead = Date.parse(cfg.until) - now.getTime();
-  if (ahead <= SLEEP_MIN_MINUTES * MINUTE_MS || ahead > SLEEP_MAX_HOURS * HOUR_MS) {
-    throw new CliError(`sleep.until: must be more than ${SLEEP_MIN_MINUTES} minutes and at most ${SLEEP_MAX_HOURS} hours from now`);
-  }
+  if (ahead <= SLEEP_MIN_MINUTES * MINUTE_MS) throw new CliError(`sleep.until: must be more than ${SLEEP_MIN_MINUTES} minutes from now`);
   if (!isCount(cfg.maxContinues, SLEEP_MAX_CONTINUES)) throw new CliError(`sleep.maxContinues: expected an integer from 0 to ${SLEEP_MAX_CONTINUES}`);
   if (typeof cfg.projectDir !== "string" || !isAbsolute(cfg.projectDir)) throw new CliError("sleep.projectDir: expected an absolute path");
   if (cfg.scope !== undefined && !isSleepScope(cfg.scope)) throw new CliError('sleep.scope: expected "managers" or "all"');
@@ -62,13 +61,30 @@ const offsetMs = (ms: number, tz: string) => {
   return Date.UTC(w.y, w.mo, w.d, w.h, w.mi, w.s) - Math.floor(ms / 1000) * 1000;
 };
 
+const DURATION_RE = /^(\d+)([mhd])$/i;
+const UNIT_MS = { m: MINUTE_MS, h: HOUR_MS, d: 24 * HOUR_MS } as const;
+
+/** Sleep end as ISO for a length like `90m`, `8h` or `3d` (no upper cap; the minimum is `assertSleep`'s). 400 CliError otherwise. */
+export function parseFor(input: string, now: Date): string {
+  const m = DURATION_RE.exec(input.trim());
+  if (!m || Number(m[1]) <= 0) throw new CliError(`sleep: bad duration "${input.trim()}". Use a number and m, h or d, e.g. 90m, 8h, 3d`);
+  return new Date(now.getTime() + Number(m[1]) * UNIT_MS[m[2]!.toLowerCase() as keyof typeof UNIT_MS]).toISOString();
+}
+
+/** The machine's local calendar day of `now`, `YYYY-MM-DD`: the unit `maxContinues` is counted in. */
+export const localDay = (now: Date): string => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+/** Continuations a session used today: a stored count from an earlier local day is spent. */
+export const countToday = (state: { count: number; day?: string }, now: Date): number => (state.day === localDay(now) ? state.count : 0);
+
 /**
- * Sleep end time as ISO: `HH:MM` = its next occurrence in `tz` (default the machine's zone), else any ISO time, else
- * (empty input) now + SLEEP_DEFAULT_HOURS. Throws a 400 CliError for anything else. Range checks are `assertSleep`'s job.
+ * Sleep end time as ISO: `off`/`never` = no end (SLEEP_NO_END), `HH:MM` = its next occurrence in `tz` (default the machine's zone),
+ * else any ISO time or date, else (empty input) now + SLEEP_DEFAULT_HOURS. Throws a 400 CliError for anything else. Range checks are `assertSleep`'s job.
  */
 export function parseUntil(input: string | undefined, now: Date, tz = Intl.DateTimeFormat().resolvedOptions().timeZone): string {
   const text = input?.trim() ?? "";
   if (!text) return new Date(now.getTime() + SLEEP_DEFAULT_HOURS * HOUR_MS).toISOString();
+  if (/^(off|never)$/i.test(text)) return SLEEP_NO_END;
   const m = HHMM_RE.exec(text);
   if (m) {
     const today = wall(now.getTime(), tz);
@@ -79,7 +95,7 @@ export function parseUntil(input: string | undefined, now: Date, tz = Intl.DateT
     }
   }
   if (!m && isTime(text)) return new Date(text).toISOString();
-  throw new CliError(`sleep: bad time "${text}". Use HH:MM or an ISO time`);
+  throw new CliError(`sleep: bad time "${text}". Use HH:MM, an ISO time or off`);
 }
 
 /** Snapshot `sleep` field: undefined when missing; throws `policy snapshot: bad sleep` when malformed. A v1 `mainRow` is ignored. */
@@ -149,7 +165,7 @@ export interface StopInput {
   sessionOk: boolean;
   until: string;
   maxContinues: number;
-  /** Continuations already forced this sleep. */
+  /** Continuations already forced today (local day); the caller resets it at midnight. */
   count: number;
   lastHash: string | null;
   /** The last assistant message. */

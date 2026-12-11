@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import type { HookGroup } from "../install/settings.hooks.ts";
+import { isUnattended } from "../nodes/nodes.role.ts";
 import { sleepHooks } from "../policy/policy.hook.ts";
 import { asleepAt } from "../policy/policy.sleep.ts";
 import type { PolicySnapshot } from "../policy/policy.types.ts";
@@ -27,18 +28,21 @@ export interface SleepSpawnSettings {
 }
 
 /**
- * What a manager child spawned now in `cwd` gets from sleep: null unless a scope-"managers" sleep covers `cwd`.
+ * What a manager child spawned now in `cwd` gets from sleep: null unless a scope-"managers" sleep covers `cwd`. On an
+ * unattended node (no person at the keyboard) it always gets the deny key and the AskUserQuestion guard, asleep or not.
  * The hook groups need a hook command; when none can be built (a source-run host without the dev opt-in) the child
  * still gets the deny key and `log` says why the hooks are missing.
  */
 export function sleepSpawnSettings(
   snap: PolicySnapshot | null, cwd: string, now: Date, log: (line: string) => void, execPath = process.execPath,
+  unattended = isUnattended(),
 ): SleepSpawnSettings | null {
-  if (!snap?.sleep || snap.sleep.scope !== "managers" || !asleepAt(snap, now, [realOr(cwd)])) return null;
-  const guard = snap.protect !== "off";
+  const asleep = !!snap?.sleep && snap.sleep.scope === "managers" && asleepAt(snap, now, [realOr(cwd)]);
+  if (!asleep && !unattended) return null;
+  const guard = !asleep || snap!.protect !== "off";
   const hooks: Record<string, HookGroup[]> = {};
   try {
-    for (const h of sleepHooks(execPath, undefined, guard)) (hooks[h.event] ??= []).push(h.group);
+    for (const h of sleepHooks(execPath, undefined, guard)) if (asleep || h.event === "PreToolUse") (hooks[h.event] ??= []).push(h.group);
   } catch (err) {
     log(`sleep: starting the manager without the sleep hooks (no continuations or sleep notes): ${(err as Error).message}`);
   }

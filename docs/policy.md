@@ -89,11 +89,15 @@ None of them lifts a `deny` cell. Managers record what they decide: `claude-mana
 
 ```bash
 claude-manager sleep on --until 07:00         # starts at once (undo: sleep off); managers the host starts; --all covers every session
+claude-manager sleep on --until off          # no end: asleep until sleep off (alias: --until never)
+claude-manager sleep on --for 3d             # a length: 90m, 8h, 3d; --until also takes an ISO time or date. No upper cap
 claude-manager sleep report
 claude-manager sleep off
 ```
 
-Managers keep working while you sleep and leave a report. With protection on, what would ask you is denied and queued in that report; `--all` then also writes `permissions.denyInsteadOfPrompting`, and waking restores your settings byte for byte. With protection off the policy denies nothing, but a prompt of a manager the host runs that would wait for you is denied at once while you sleep. `sleep on` shows what it will do and starts at once (`--yes` is accepted and ignored), up to 50 extra turns per manager session by default; outside a git repo the project is the current folder (or home). `install` and `update` refuse while asleep, because they restart the host.
+Managers keep working while you sleep and leave a report. With protection on, what would ask you is denied and queued in that report; `--all` then also writes `permissions.denyInsteadOfPrompting`, and waking restores your settings byte for byte. With protection off the policy denies nothing, but a prompt of a manager the host runs that would wait for you is denied at once while you sleep. `sleep on` shows what it will do and starts at once (`--yes` is accepted and ignored), up to 50 extra turns per manager session and local calendar day by default (the count restarts at midnight, so a sleep with no end still has a nightly brake; `sleep status` shows what is left today); a plain `sleep on` still sleeps 8 h; outside a git repo the project is the current folder (or home). `install` and `update` refuse while asleep, because they restart the host.
+
+Only the owner turns sleep on, off or longer. A manager session is refused whether it uses the CLI, the dashboard API or the app tools, so a manager cannot re-arm sleep in the middle of an update. A **node** machine (see [nodes](nodes.md)) is unattended by default: its managers' prompts are denied at once as if you slept, and `sleep off` does not change that; `sleep status` says "node is unattended; prompts are decided by managers".
 
 ## What is written
 

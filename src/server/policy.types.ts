@@ -37,8 +37,8 @@ export interface SleepView {
   sessions: string[];
 }
 
-/** PUT /api/policy/sleep body; the project is the dashboard's git root. */
-export interface SleepInput { until?: string; maxContinues?: number; scope?: SleepScope; confirm: true }
+/** PUT /api/policy/sleep body; the project is the dashboard's git root. `until` is HH:MM, an ISO time or "off" (no end); `for` is a length like 8h or 3d. */
+export interface SleepInput { until?: string; for?: string; maxContinues?: number; scope?: SleepScope; confirm: true }
 
 /** GET /api/policy/sleep/report?since&session. `text` totals at most 256 KiB; `bytes` is the full report file size. */
 export interface SleepReport { sessions: { id: string; text: string; bytes: number }[] }

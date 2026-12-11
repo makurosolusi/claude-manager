@@ -2,11 +2,11 @@ import type { PolicyResponse } from "../../server/policy.types.ts";
 import { plural } from "./format.ts";
 import { settingsHref } from "./settings.routes.ts";
 // policy.sleep.ts pulls in node modules, so the browser keeps its own clock format; the constants file is node-free.
-import { HOUR_MS, SLEEP_DEFAULT_HOURS } from "../../policy/policy.sleep.constants.ts";
+import { HOUR_MS, SLEEP_DEFAULT_HOURS, SLEEP_NO_END, SLEEP_NO_END_TEXT } from "../../policy/policy.sleep.constants.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** HH:MM of an ISO time in the browser's local time zone. */
-export const clockOf = (iso: string): string => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+export const clockOf = (iso: string): string => { if (iso === SLEEP_NO_END) return SLEEP_NO_END_TEXT; const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const MINUTE_MS = 60_000;
 const FIVE_MIN_MS = 5 * MINUTE_MS;
 const MINUTES_PER_HOUR = 60;
@@ -44,8 +44,9 @@ export function sleepBlocker(p: Pick<PolicyResponse, "can_apply" | "config">): s
   return p.config?.enabled ? null : "Not installed yet. Run: claude-manager install";
 }
 
-/** "3h 12m" left until `until`; "under a minute" at the end. */
+/** "3h 12m" left until `until`; "under a minute" at the end; "no end" for a sleep that lasts until you wake it. */
 export function timeLeft(until: string, now: number = Date.now()): string {
+  if (until === SLEEP_NO_END) return "no end";
   const min = Math.max(0, Math.floor((Date.parse(until) - now) / MINUTE_MS));
   if (min < 1) return "under a minute";
   return min < MINUTES_PER_HOUR ? `${min}m` : `${Math.floor(min / MINUTES_PER_HOUR)}h ${min % MINUTES_PER_HOUR}m`;

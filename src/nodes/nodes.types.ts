@@ -60,4 +60,6 @@ export interface RoleRecord {
   nodeName: string;
   protocol: number;
   principals: { id: string; name: string; addedAt: number }[];
+  /** Nobody sits at this machine's keyboard, so manager prompts are decided at once (absent = true). Set by `nodes attended`. */
+  unattended?: boolean;
 }

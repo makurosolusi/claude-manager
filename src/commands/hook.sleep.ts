@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
+import { isUnattended } from "../nodes/nodes.role.ts";
 import { readModState } from "../mod/mod.state.ts";
-import { asleepAt, clockOf, sleepContext, sleepCovers, sleepRoots, stopDecision } from "../policy/policy.sleep.ts";
+import { SLEEP_UNATTENDED_DENY } from "../policy/policy.sleep.constants.ts";
+import { asleepAt, clockOf, countToday, localDay, sleepContext, sleepCovers, sleepRoots, stopDecision } from "../policy/policy.sleep.ts";
 import { appendReport, readState, SLEEP_SESSION_RE, writeState } from "../policy/sleep.store.ts";
 import type { HookInput, PolicySnapshot } from "../policy/policy.types.ts";
 import { appendAudit, type AuditLine, readStdin, safe } from "./hook.command.ts";
@@ -36,11 +38,15 @@ const covered = (snap: PolicySnapshot) => !!snap.sleep && sleepCovers(snap.sleep
 /** The host paused this session's manager for the budget; a missing mod state means no pause. A bad one throws (no continuation). */
 const budgetPaused = (sessionId: string) => readModState()?.perManager?.[sessionId]?.dropPrompts === true;
 
+const deny = (reason: string, rule: string): Outcome =>
+  ({ out: JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }), decision: "deny", rule });
+
 function askUser(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome | null {
-  if (input.tool_name !== ASK_USER_TOOL || !covered(snap) || !asleepAt(snap, now, roots(input))) return null;
-  const reason = `The owner is asleep until ${clockOf(snap.sleep!.until)}. Decide yourself, log the decision in your sleep report and continue.`;
-  const out = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
-  return { out, decision: "deny", rule: "asleep:ask-user" };
+  if (input.tool_name !== ASK_USER_TOOL) return null;
+  // An unattended node's host managers have nobody to ask, asleep or not.
+  if (process.env.CLAUDE_MANAGER_HOST_SESSION && isUnattended()) return deny(SLEEP_UNATTENDED_DENY, "unattended:ask-user");
+  if (!covered(snap) || !asleepAt(snap, now, roots(input))) return null;
+  return deny(`The owner is asleep until ${clockOf(snap.sleep!.until)}. Decide yourself, log the decision in your sleep report and continue.`, "asleep:ask-user");
 }
 
 function context(input: SleepHookInput, snap: PolicySnapshot, now: Date, event: string): Outcome | null {
@@ -58,14 +64,16 @@ function stop(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome |
   if (!sessionId) return null;
   const message = typeof input.last_assistant_message === "string" ? input.last_assistant_message : "";
   appendReport(sleep.since, sessionId, message);
-  const state = readState(sleep.since, sessionId);
+  const stored = readState(sleep.since, sessionId);
+  const day = localDay(now);
+  const state = { count: countToday(stored, now), lastHash: stored.lastHash }; // the count restarts each local day
   const d = stopDecision({
     asleep: true, sessionOk: true, until: sleep.until, maxContinues: sleep.maxContinues, count: state.count, lastHash: state.lastHash,
     message, stopHookActive: input.stop_hook_active === true, permissionMode: input.permission_mode, budgetPaused: budgetPaused(sessionId),
   });
   if (d.decision === "allow" && d.rule === "sleep:budget") process.stderr.write("claude-manager hook sleep: budget paused, not continuing\n");
   if (d.decision === "allow") return { out: "", decision: "allow", rule: d.rule };
-  writeState(sleep.since, sessionId, { count: d.nextCount, lastHash: d.hash });
+  writeState(sleep.since, sessionId, { count: d.nextCount, lastHash: d.hash, day });
   return { out: JSON.stringify({ decision: "block", reason: d.reason }), decision: "block", rule: "sleep:continue" };
 }
 

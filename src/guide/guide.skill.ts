@@ -32,7 +32,7 @@ export function renderSkill(commands: readonly Command[], absolute: string): str
     "- In the main session you ARE the manager of the workers you start with the Agent tool. They report to you; you report to the owner, the person at the keyboard.",
     "- Briefing, checking, unblocking, granting and stopping workers is your job. Granting inside what the owner delegated is not a bypass of the owner: the owner set that scope and every grant is recorded for them.",
     "- If another agent started you with a brief, you are a worker: stop at a block, report the exact command to your manager, and never grant.",
-    "- The owner decides on install, update, uninstall, protection, sleep, budget and agent changes. Do them when the owner asks, not on your own.",
+    "- The owner decides on install, update, uninstall, protection, sleep, budget and agent changes. Do them when the owner asks, not on your own; sleep on, off or longer is owner-only and refused for you, so never re-arm it.",
     "", "# First rule: look it up, never guess", "",
     "Before you suggest or run any claude-manager command, run `claude-manager guide <command>` and use exactly its syntax. Never invent a subcommand or a flag.",
     "Run `claude-manager guide` for who you are here, your workers, the agents, the current state, and what you can do without the owner. State changes: run it again instead of remembering.",

@@ -2,6 +2,7 @@
 // the preview and the page print the same thing. Docs read 2026-11-30 (code.claude.com/docs/en/statusline): every line
 // has to be 4 columns narrower than COLUMNS; a missing or null field is normal, so it is left out, never guessed.
 import { contextLevel, type ContextLevel } from "../web/lib/context.level.ts";
+import { SLEEP_NO_END } from "../policy/policy.sleep.constants.ts";
 
 export type StatusLineStyle = "standard" | "minimal";
 
@@ -68,6 +69,7 @@ const folder = (v: unknown) => (typeof v === "string" ? clean(v.split(/[/\\]/).f
 
 function sleepPart(f: Facts, now: Date): Part[] {
   const until = f.sleepUntil ? new Date(f.sleepUntil) : undefined;
+  if (f.sleepUntil === SLEEP_NO_END) return [{ text: "Sleep until woken", keep: 8, level: "warn" }];
   return until && until > now ? [{ text: `Sleep until ${pad(until.getHours())}:${pad(until.getMinutes())}`, keep: 8, level: "warn" }] : [];
 }
 

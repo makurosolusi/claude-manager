@@ -19,6 +19,10 @@ claude-manager nodes list
 - **Principal:** your laptop and its managers. Its tasks bind a node manager only inside that node's own rules (Protection, permission mode, sleep). They are not owner orders.
 - **Node:** any machine with a role record. A machine without one behaves as before.
 
+## Unattended nodes
+
+Nobody sits at a node's keyboard, so a prompt that waits for you there is never answered. `nodes join` therefore stores `unattended: true` in `role.json`, and the host treats the node's manager sessions as asleep even with sleep mode off: a prompt (including AskUserQuestion) is denied at once with "decide yourself or queue it, and report blockers with `claude-manager nodes report --kind blocker`". `sleep off` does not override this. If a person does work at that machine, run `claude-manager nodes attended on` there (owner only; `attended off` goes back to unattended). A role file without the flag counts as unattended.
+
 Each manager session on a node gets a start-of-session line naming the node and the principal, and a `node_report` tool.
 
 ## How reports flow

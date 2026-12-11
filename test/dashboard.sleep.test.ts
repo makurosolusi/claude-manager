@@ -16,6 +16,7 @@ import { sleepView } from "../src/server/policy.sleep.api.ts";
 import type { PolicyResponse, PolicyWriteResult, SleepReport } from "../src/server/policy.types.ts";
 import type { SyncMeta } from "../src/server/dashboard.types.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
+import { SLEEP_NO_END } from "../src/policy/policy.sleep.constants.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -105,10 +106,21 @@ describe("PUT /api/policy/sleep", () => {
     expect(state()).toEqual(before);
   });
 
+  test("accepts until \"off\" (no end) and for \"3d\", with no upper cap", async () => {
+    const res = await put({ until: "off", projectDir: repo });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as PolicyWriteResult).policy.sleep).toMatchObject({ state: "asleep", until: SLEEP_NO_END });
+    expect((await send("DELETE")).status).toBe(200);
+    const far = await put({ for: "3d", projectDir: repo });
+    expect(far.status).toBe(200);
+    const until = Date.parse(((await far.json()) as PolicyWriteResult).policy.sleep!.until);
+    expect(Math.abs(until - Date.now() - 3 * 24 * HOUR)).toBeLessThan(60_000);
+  });
+
   test("400 on a bad body; nothing is written", async () => {
     const before = state();
     for (const body of [
-      { until: "25:00", confirm: true }, { until: ahead(25 * HOUR), confirm: true }, [], "x",
+      { until: "25:00", confirm: true }, { for: "soon", confirm: true }, { for: 3, confirm: true }, { until: "off", for: "8h" }, [], "x",
       { confirm: true, extra: 1 }, { confirm: true, until: 7 }, { confirm: true, maxContinues: "3" },
       { confirm: true, maxContinues: 1.5 }, { confirm: true, maxContinues: 51 }, { confirm: true, scope: "everyone" },
     ]) expect([JSON.stringify(body), (await put(body)).status]).toEqual([JSON.stringify(body), 400]);

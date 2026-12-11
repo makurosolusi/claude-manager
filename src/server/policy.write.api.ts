@@ -65,7 +65,7 @@ export async function routePolicyWrite(req: Request, db: Database, pathname: str
     const ifMatch = req.headers.get("if-match");
     if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
     if (path === SLEEP_PATH) {
-      const { plan, etag } = await sleepWrite(req.method, checked.body, ifMatch);
+      const { plan, etag } = await sleepWrite(req.method, checked.body, ifMatch, callerOfRequest(req));
       return Response.json({ policy: await policyResponse(db), changes: privateChanges(plan.changes), etag } satisfies PolicyWriteResult);
     }
     const build = writeBuild(req.method, path, checked.body);

@@ -4,7 +4,7 @@ import type { Config } from "../config/config.store.ts";
 import { assertDelegation, delegationOf } from "./policy.delegation.ts";
 import { assertRow, effectivePolicy } from "./policy.effective.ts";
 import { assertOverrides, assertTestCommands, CAPABILITIES, DECISIONS, isCapability, isDecision, isProtect, PROTECT_MODES } from "./policy.presets.ts";
-import { assertSleep, clockOf, parseUntil, SLEEP_DEFAULT_CONTINUES } from "./policy.sleep.ts";
+import { assertSleep, clockOf, parseFor, parseUntil, SLEEP_DEFAULT_CONTINUES } from "./policy.sleep.ts";
 import { SLEEP_DEFAULT_SCOPE } from "./policy.sleep.constants.ts";
 import type { Capability, Decision, PolicyConfig, Protect, SleepScope } from "./policy.types.ts";
 import { assertPresets } from "./preset.check.ts";
@@ -102,6 +102,12 @@ export function setProtect(config: Config, protect: Protect, where: { scope: "us
   return withPolicy(config, { overrides: {}, ...where, ...config.policy, enabled: true, protect });
 }
 
+/** The sleep end: `for` (a length) or `until` (a time, a date or off), never both. */
+function sleepEnd(input: { until?: string; for?: string }, now: Date): string {
+  if (input.for?.trim() && input.until?.trim()) throw new CliError("sleep: give --for or --until, not both");
+  return input.for?.trim() ? parseFor(input.for, now) : parseUntil(input.until, now);
+}
+
 /**
  * Starts a sleep window for `projectDir` (absolute; the git-root check is the apply layer's). `until` is HH:MM, ISO or
  * empty (default hours). `scope` (default "managers") = who it covers. Only for "all", a project-scope policy moves to
@@ -109,7 +115,7 @@ export function setProtect(config: Config, protect: Protect, where: { scope: "us
  * machine-wide (the host passes it per spawn). 409 without an enabled policy or while asleep, 400 on bad input.
  */
 export function setSleep(
-  config: Config, input: { until?: string; maxContinues?: number; projectDir: string; scope?: SleepScope }, now: Date,
+  config: Config, input: { until?: string; for?: string; maxContinues?: number; projectDir: string; scope?: SleepScope }, now: Date,
 ): Config {
   const stored = config.policy;
   if (!stored?.enabled) return conflict(NOT_INSTALLED);
@@ -118,7 +124,7 @@ export function setSleep(
   const scope = input.scope ?? SLEEP_DEFAULT_SCOPE;
   const restore = scope === "all" && stored.scope === "project" ? { scope: { projectDir: scopeDir! } } : undefined;
   const sleep = {
-    since: now.toISOString(), until: parseUntil(input.until, now), projectDir: input.projectDir,
+    since: now.toISOString(), until: sleepEnd(input, now), projectDir: input.projectDir,
     maxContinues: input.maxContinues ?? SLEEP_DEFAULT_CONTINUES, scope, ...(restore ? { restore } : {}),
   };
   assertSleep(sleep, now);

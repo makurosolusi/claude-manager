@@ -115,7 +115,7 @@ describe("sleep command", () => {
     await enforced();
     const before = settings();
     expect(await fail(...sleepOnArgs(repo(), "tomorrow-ish"))).toContain('bad time "tomorrow-ish"');
-    expect(await fail(...sleepOnArgs(repo(), isoIn(30)))).toContain("until");
+    expect(await fail(...sleepOnArgs(repo(), isoIn(0.05)))).toContain("until");
     expect(await fail("on", "--max-continues", "x", "--project", repo(), "--yes")).toContain("--max-continues");
     expect(settings()).toBe(before);
   });

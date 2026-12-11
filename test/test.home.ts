@@ -46,6 +46,8 @@ export function useTempHome() {
     process.env.CLAUDE_MANAGER_HOME = ctx.app;
     delete process.env.CLAUDE_MANAGER_INSTALL_DIR; // the link dir then defaults under the temp HOME, never the real ~/.local/bin
     delete process.env.XDG_CONFIG_HOME; // git's global config then resolves under the temp HOME, never the real one
+    // The suite may run inside a Claude Code session; the commands under test then see the owner's terminal, not an agent.
+    for (const k of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_MANAGER_HOST_SESSION"]) delete process.env[k];
     // Source-run tests apply policies; product code allows a source hook only with this opt-in.
     process.env.CLAUDE_MANAGER_DEV_POLICY = "1";
     assertTestWriteSafe(appDir()); // a test must never resolve the app dir into the real home

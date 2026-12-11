@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { PolicyResponse, SleepView } from "../src/server/policy.types.ts";
 import { managerDecisionsLine } from "../src/web/components/policy.sleep.status.tsx";
 import { PolicySleep } from "../src/web/components/policy.sleep.tsx";
-import { SLEEP_SCOPE_HELP, SLEEP_SCOPE_TEXT } from "../src/web/components/policy.sleep.form.tsx";
+import { SLEEP_SPANS, SLEEP_SCOPE_HELP, SLEEP_SCOPE_TEXT } from "../src/web/components/policy.sleep.form.tsx";
+import { SLEEP_NO_END } from "../src/policy/policy.sleep.constants.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { clockOf, defaultWake, sleepBanner, sleepBlocker, timeLeft, wakeChips } from "../src/web/lib/policy.status.ts";
 import { fetchSleepReport, startSleep, wakeUp } from "../src/web/lib/policy.write.ts";
@@ -73,6 +74,17 @@ test("read-only hides the start button", () => {
   expect(submit(html)).toBeNull();
   expect(html).not.toContain("<form");
   expect(html).toContain("Sleep mode is off.");
+});
+
+test("the form offers Until I wake it and 8 h, 1 d, 3 d; a sleep with no end reads as until you wake it", () => {
+  const html = render(policy());
+  for (const label of ["Until I wake it", "For 8 h", "For 1 d", "For 3 d"]) expect(html).toContain(`>${label}</button>`);
+  expect(SLEEP_SPANS.map((c) => c.body)).toEqual([{ until: "off" }, { for: "8h" }, { for: "1d" }, { for: "3d" }]);
+  expect(clockOf(SLEEP_NO_END)).toBe("you wake it");
+  expect(timeLeft(SLEEP_NO_END)).toBe("no end");
+  const active = render(policy({ sleep: view("asleep", { until: SLEEP_NO_END }) }));
+  expect(active).toContain("Sleeping until you wake it");
+  expect(active).toContain("Until you wake it");
 });
 
 test("before starting: plain copy, wake at 07:00 with quick chips, a preview of the night, extra rounds under Advanced", () => {

@@ -1,5 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { realOr } from "./host.sleep.ts";
+import { isUnattended } from "../nodes/nodes.role.ts";
+import { SLEEP_UNATTENDED_DENY } from "../policy/policy.sleep.constants.ts";
 import { asleepAt, clockOf } from "../policy/policy.sleep.ts";
 import type { PolicySnapshot } from "../policy/policy.types.ts";
 import type { PermissionUpdate } from "./chat.permission.ts";
@@ -78,10 +80,11 @@ export const timeoutMessage = (min: number) =>
   `The owner did not answer within ${min} minutes. Don't retry; continue with what you can and list this in your report.`;
 
 /**
- * Away while asleep: deny at once with the sleep wording (never waits for an answer that won't come). Protection on or off:
+ * Away while asleep or on an unattended node: deny at once with the sleep wording (never waits for an answer that won't come). Protection on or off:
  * a prompt left pending would only time out into the same deny. `cwd` is realpath'd, as the stored sleep project is.
  */
 export function awayDecision(_approval: Approval, snapshot: PolicySnapshot | null, cwd: string, now: Date, log?: (line: string) => void): ApprovalDecision | null {
+  if (isUnattended()) return { decision: "deny", by: "away", message: SLEEP_UNATTENDED_DENY }; // a node has nobody to ask, with or without sleep mode
   if (!snapshot?.sleep || !asleepAt(snapshot, now, [realOr(cwd, log)])) return null;
   return {
     decision: "deny", by: "away",

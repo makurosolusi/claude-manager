@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SLEEP_NO_END } from "../src/policy/policy.sleep.constants.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../src/policy/policy.eval.ts";
 import {
   applySleep, assertSleep, asleepAt, clockOf, parseSleep, parseUntil, SLEEP_DONE_MARKER, sleepContext,
@@ -146,11 +147,12 @@ describe("assertSleep", () => {
     expect(() => assertSleep(cfg(), NOW)).not.toThrow();
     expect(() => assertSleep(cfg({ until: min(11), maxContinues: 0 }), NOW)).not.toThrow();
     expect(() => assertSleep(cfg({ until: min(24 * 60), maxContinues: 50 }), NOW)).not.toThrow();
+    expect(() => assertSleep(cfg({ until: min(90 * 24 * 60) }), NOW)).not.toThrow(); // no upper cap
+    expect(() => assertSleep(cfg({ until: SLEEP_NO_END }), NOW)).not.toThrow();
   });
   test("rejects out-of-range values", () => {
     expect(() => assertSleep(cfg({ until: min(10) }), NOW)).toThrow(/sleep.until/);
     expect(() => assertSleep(cfg({ until: min(-5) }), NOW)).toThrow(/sleep.until/);
-    expect(() => assertSleep(cfg({ until: min(24 * 60 + 1) }), NOW)).toThrow(/sleep.until/);
     expect(() => assertSleep(cfg({ until: "nope" }), NOW)).toThrow(/sleep.until/);
     expect(() => assertSleep(cfg({ maxContinues: 51 }), NOW)).toThrow(/maxContinues/);
     expect(() => assertSleep(cfg({ maxContinues: -1 }), NOW)).toThrow(/maxContinues/);

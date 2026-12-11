@@ -1,6 +1,7 @@
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { plural } from "@/lib/format.ts";
 import { clockOf, SLEEP_REPORT_HREF, timeLeft } from "@/lib/policy.status.ts";
+import { SLEEP_NO_END } from "../../policy/policy.sleep.constants.ts";
 import type { SleepView } from "../../server/policy.types.ts";
 
 const projectName = (dir: string) => dir.split("/").filter(Boolean).pop() ?? dir;
@@ -21,7 +22,7 @@ export function SleepActive({ s, writable, busy, onWake }: { s: SleepView; writa
       <div className="min-w-0 flex-1 text-sm">
         <p role="status" className="font-medium">{asleepLine(s)}</p>
         <p className="mt-1 break-words text-muted-foreground">
-          {s.state === "expired" ? "Agents still can't ask you until you wake." : `${timeLeft(s.until)} left`} · project{" "}
+          {s.state === "expired" ? "Agents still can't ask you until you wake." : s.until === SLEEP_NO_END ? "Until you wake it" : `${timeLeft(s.until)} left`} · project{" "}
           <span title={s.projectDir} className="font-mono text-xs">{projectName(s.projectDir)}</span>
         </p>
       </div>

@@ -275,8 +275,8 @@ function projectRootOf(dir: string): string {
   return realpathSync(dir);
 }
 
-export interface SleepOnInput { until?: string; maxContinues?: number; projectDir: string; scope?: SleepScope }
-type SleepWriteOpts = PolicyWriteOpts & { expectedEtag?: string; now?: Date; /** test-only override */ managed?: string[] };
+export interface SleepOnInput { until?: string; for?: string; maxContinues?: number; projectDir: string; scope?: SleepScope }
+type SleepWriteOpts = PolicyWriteOpts & { expectedEtag?: string; now?: Date; caller?: Caller; /** test-only override */ managed?: string[] };
 
 /** Starts sleep mode through `applyPolicy` (409 preconditions, 400 bad input), then prunes old reports (warning on failure). */
 export async function sleepOn(input: SleepOnInput, opts: SleepWriteOpts = {}): Promise<PolicyApplyResult> {
