@@ -25,7 +25,7 @@ export type WriteCheck = { ok: true; body: unknown } | { ok: false; res: Respons
 
 /**
  * Host names a tunnelled browser may use, on any port: localhost, 127.0.0.1, or `<label>.localhost` for one label the owner registered
- * here with `nodes label` (remotes.names.ts). Not any *.localhost: a browser that asks DNS for *.localhost (Safari before macOS 26)
+ * here with `nodes label` (remotes.names.ts). Not any *.localhost: a browser that asks DNS for *.localhost (Safari on a Mac whose resolver lacks *.localhost)
  * could be handed 127.0.0.1 by a hostile resolver for a name the attacker picked (DNS rebinding); registered names keep that to the
  * owner's own labels. No trailing dot, userinfo, brackets, extra labels or non-ASCII; the name is matched case-insensitively.
  */

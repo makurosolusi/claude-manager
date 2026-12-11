@@ -10,7 +10,7 @@ export function dnsLabel(name: string): string {
   return label || DNS_LABEL_FALLBACK;
 }
 
-/** The tunnel address by name; browsers resolve *.localhost to loopback (Safari before macOS 26 does not, see docs/nodes.md). */
+/** The tunnel address by name; browsers resolve *.localhost to loopback (Safari on a Mac whose resolver lacks *.localhost does not, see docs/nodes.md). */
 export const nameUrl = (name: string, port: number): string => `http://${dnsLabel(name)}.localhost:${port}/`;
 /** The same tunnel by IP, for browsers that cannot resolve *.localhost. */
 export const ipUrl = (port: number): string => `http://127.0.0.1:${port}/`;

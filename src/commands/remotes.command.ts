@@ -26,7 +26,7 @@ ${EDIT_USAGE}
   remotes tunnel up|down <name>        Turn a remote's dashboard tunnel on or off (owner only)
 
 A remote is a node plus an ssh tunnel that claude-manager keeps from this computer's 127.0.0.1:<port> to the remote's dashboard.
-Its address is http://<name>.localhost:<port>/; "open" uses http://127.0.0.1:<port>/ when the browser cannot resolve that (Safari before macOS 26).
+Its address is http://<name>.localhost:<port>/; "open" uses http://127.0.0.1:<port>/ when the browser cannot resolve that (Safari on a Mac whose resolver lacks *.localhost).
 The tunnel runs inside the host (claude-manager host start); with the host stopped, "list" shows the saved settings only.`;
 
 /** Seams for tests: the nodes db, ssh, the host, the browser and output. */

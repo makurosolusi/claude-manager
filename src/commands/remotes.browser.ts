@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { dnsLabel, ipUrl, nameUrl } from "../nodes/remotes.label.ts";
 
 // Which address `remotes open` hands the browser. Chrome and Firefox (84+) resolve *.localhost to loopback themselves;
-// Safari asks the OS, and the macOS resolver only does so from macOS 26 (https://bugs.webkit.org/show_bug.cgi?id=160504,
+// Safari asks the OS, and some macOS releases do not (macOS 15.6.1 does) (https://bugs.webkit.org/show_bug.cgi?id=160504,
 // comments 19-20). So: the name when the OS resolves it or the default browser is Chromium/Firefox, else 127.0.0.1.
 
 /** Fast path: bundle id prefixes of macOS browsers known to resolve *.localhost on their own (Chromium and Firefox families). */
@@ -137,7 +137,7 @@ export async function openUrl(r: { name: string; localPort: number; localhostNam
     if (await resolvesSoon(host, p.resolves ?? osResolvesLoopback)) return byName;
     if (id === null) return ip(`this system does not resolve ${host}`);
     if (id !== SAFARI && browserResolvesNames(id, p)) return byName;
-    return ip(`this Mac does not resolve ${host} and the default browser (${id}) relies on it (Safari before macOS 26)`);
+    return ip(`this Mac does not resolve ${host} and the default browser (${id}) relies on it (Safari on a Mac whose resolver lacks *.localhost)`);
   } catch (err) {
     return ip((err as Error).message);
   }

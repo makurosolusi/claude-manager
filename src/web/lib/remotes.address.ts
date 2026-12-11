@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { dnsLabel, ipUrl, nameUrl } from "../../nodes/remotes.label.ts";
 
 // Which address the page shows and links for a tunnel. The name (http://<label>.localhost:<port>/) is the default: Chrome and
-// Firefox (84+) resolve *.localhost to loopback themselves. Safari asks the OS, and macOS only does so from macOS 26
+// Firefox (84+) resolve *.localhost to loopback themselves. Safari asks the OS, and some macOS releases do not (verified: macOS 15.6.1 does) 
 // (https://bugs.webkit.org/show_bug.cgi?id=160504, comments 19-20). So the page probes the name once at runtime instead of sniffing the
 // user agent, and falls back to 127.0.0.1 when the probe fails while the tunnel is up.
 
@@ -16,7 +16,7 @@ export type NameProbe = "pending" | "ok" | "failed";
 
 /**
  * The address to show and open for a tunnel, plus the note to show when it fell back to 127.0.0.1: `label` is null until the remote
- * accepted its label (an older release refuses that Host), or the probe failed while the tunnel is connected (Safari before macOS 26,
+ * accepted its label (an older release refuses that Host), or the probe failed while the tunnel is connected (Safari on a Mac whose resolver lacks *.localhost,
  * or just too slow: the note does not guess which).
  */
 export function tunnelAddress(name: string, label: string | null, port: number, connected: boolean, probe: NameProbe): { url: string; host: string; note: string | null } {
