@@ -82,6 +82,8 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/workspace/chats/trash", reason: "dashboard only: the owner deletes Workspace chats to the trash; the route refuses agent callers and running chats" },
   { method: "POST", path: "/api/workspace/shells", reason: "dashboard only: interactive terminal, the owner types into it on this computer; an agent runs commands with its own tools" },
   { method: "DELETE", path: "/api/workspace/shells", reason: "dashboard only: interactive terminal, the owner closes the tab on this computer" },
+  { method: "POST", path: "/api/workspace/preview", reason: "dashboard only: the owner opens a web preview of a project on this computer; an agent runs and checks its own dev server" },
+  { method: "DELETE", path: "/api/workspace/preview", reason: "dashboard only: the owner closes the preview tab on this computer" },
   { method: "POST", path: "/api/workspace/chats/untrash", reason: "dashboard only: Undo of a chat delete; the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/chats/archive-stale", reason: "dashboard only: the owner's Clean up of old chats; the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/worktree", reason: "dashboard only: the owner removes a clean, merged git worktree from the sidebar; the route refuses agent callers" },

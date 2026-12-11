@@ -17,6 +17,7 @@ import { gatedFetch, serveDashboard, startupLines } from "../server/dashboard.se
 import { MANAGERS_WS_PATH } from "../server/managers.api.ts";
 import { UNDO_PATH } from "../server/workspace.changes.api.ts";
 import { rootById } from "../server/workspace.api.ts";
+import { stopAll as stopPreviews } from "../server/workspace.preview.ts";
 import { stopAll as stopShells } from "../server/workspace.shells.ts";
 import { createManagersHub, type ManagersHub } from "../server/managers.ws.ts";
 import index from "../web/index.html";
@@ -113,6 +114,7 @@ Options:
         if (purger) clearInterval(purger);
         unregisterDashboard();
         hub.stop();
+        stopPreviews();
         void stopShells().catch((err: Error) => console.warn(`dashboard: stop web shells: ${err.message}`));
         cancelLogin(); // the detached `claude auth login` child would outlive the dashboard
         server.stop(true);

@@ -50,6 +50,7 @@ import { workspaceModule } from "./workspace.api.ts";
 import { changesModule } from "./workspace.changes.api.ts";
 import { filesModule } from "./workspace.files.api.ts";
 import { openModule } from "./workspace.open.api.ts";
+import { previewModule } from "./workspace.preview.api.ts";
 import { shellsModule } from "./workspace.shells.api.ts";
 import { sidebarModule } from "./workspace.sidebar.api.ts";
 import { chatsModule } from "./workspace.chats.api.ts";
@@ -122,6 +123,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   changesModule, // /api/workspace/changes{,/diff,/undo} (exact paths)
   openModule, // /api/workspace/{browse,open,create} (exact paths)
   shellsModule, // /api/workspace/shells (exact path)
+  previewModule, // /api/workspace/preview{,/detect} (exact paths)
   sidebarModule, // /api/workspace/{sidebar,git} (exact paths)
   chatsModule, // /api/workspace/chats/{cleanup,trash,untrash,archive-stale} (exact paths)
   worktreeModule, // /api/workspace/worktree (exact path)
