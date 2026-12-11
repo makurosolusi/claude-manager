@@ -15,7 +15,7 @@ import { browse } from "./open.command.ts";
 
 const USAGE = `Usage: claude-manager remotes <subcommand>
 
-  remotes add <name> [--ssh <alias>]   Add a remote: a new node needs --ssh; a node you already have gets a dashboard tunnel (owner only)
+  remotes add <name> [--ssh <addr>]   Add a remote: a new node needs --ssh; a node you already have gets a dashboard tunnel (owner only)
   remotes list [--json]                Every remote with its tunnel state
   remotes rm <name>                    Remove the remote and its node (owner only)
   remotes open <name> [--print]        Open the remote's dashboard in your browser through its tunnel (owner only)
@@ -62,7 +62,7 @@ async function afterChange(c: Ctx): Promise<void> {
 async function add(c: Ctx, args: string[]): Promise<number> {
   ownerOnly(c, "add");
   const { values, positionals } = parseArgs({ args, options: { ssh: { type: "string" } }, allowPositionals: true, strict: true });
-  if (positionals.length !== 1) throw usage("add", "expects <name> [--ssh <alias>]");
+  if (positionals.length !== 1) throw usage("add", "expects <name> [--ssh <addr>]");
   const done = await addRemote(c, positionals[0]!, values.ssh, { bindable: c.bindable });
   if (done.warning) c.err(`warning: ${done.warning}`);
   if (!done.remote) return 1;
@@ -79,7 +79,7 @@ async function list(c: Ctx, args: string[]): Promise<number> {
     return { name: r.name, alias: r.alias, localPort: r.localPort, remotePort: r.remotePort, tunnelOn: r.tunnelOn, state: t?.state ?? (live ? "stopped" : null), reason: t?.reason ?? null, latencyMs: t?.latencyMs ?? null };
   });
   if (values.json) c.out(JSON.stringify({ hostRunning: live !== null, remotes: rows }));
-  else if (!rows.length) c.out("No remotes. Add one: claude-manager remotes add <name> --ssh <alias>");
+  else if (!rows.length) c.out("No remotes. Add one: claude-manager remotes add <name> --ssh <addr>");
   else for (const r of rows) c.out(`${r.name}  ${r.alias}  ${url(r)}  tunnel ${r.tunnelOn ? "on" : "off"}  ${r.state ?? "host stopped"}${r.latencyMs === null ? "" : `  ${r.latencyMs} ms`}${r.reason ? `  [${r.reason}]` : ""}`);
   return 0;
 }
