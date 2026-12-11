@@ -4,12 +4,14 @@ import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
 import { TranscriptItem } from "@/components/manager.chat.list.tsx";
-import { CHAT_COLUMN, SESSION_FRAME, useStickToEnd } from "@/components/manager.session.view.tsx";
+import { CHAT_COLUMN, SESSION_FRAME } from "@/components/manager.session.view.tsx";
+import { ScrollPane } from "@/components/scroll.pane.tsx";
 import { FailurePanel } from "@/components/managers.failure.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useContinue } from "@/lib/continue.session.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
 import { fetchTranscript, listOutside } from "@/lib/managers.client.ts";
 import { continueOf } from "@/lib/managers.list.ts";
 
@@ -69,12 +71,12 @@ export function OutsideSessionView({ id, readOnly }: { id: string; readOnly: boo
           <p className="flex items-center gap-1 text-xs text-muted-foreground"><Eye aria-hidden className="size-3.5" /> Read-only · running outside the host</p>
         </div>
       </header>
-      <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <ScrollPane scroll={scroll}>
         <ol aria-label="Conversation" className={`${CHAT_COLUMN} flex flex-col gap-4 py-4`}>
           {before != null && <li className="flex justify-center"><Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => void loadEarlier()}>Load earlier</Button></li>}
           {items.map((m) => <li key={m.id}><TranscriptItem m={m} /></li>)}
         </ol>
-      </div>
+      </ScrollPane>
       <div className="border-t pb-[env(safe-area-inset-bottom)]">
         <div className={`${CHAT_COLUMN} flex flex-col gap-2 py-3`}>
           {error && <p role="alert" className="text-xs break-words text-tone-danger-fg">{error}</p>}

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { CircleAlert, Pause } from "lucide-react";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
-import { useStickToEnd } from "@/components/manager.session.chat.tsx";
+import { ScrollPane } from "@/components/scroll.pane.tsx";
+import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
 import { AnsweredCards, PinnedCards } from "@/components/manager.session.cards.tsx";
 import { HealthStrip } from "@/components/manager.session.health.tsx";
 import { crashMaxOf, systemRows } from "@/components/manager.session.model.tsx";
@@ -82,7 +83,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
   const readOnly = useWriteMode() === false;
-  const scroll = useStickToEnd();
+  const scroll = useStickToEnd(s.view.chat.messages.length);
   // Plain Claude has no team; a manager or division chat reads its division and the bots' spend.
   const teamData = useTeamData(s.manager?.sessionId ?? s.manager?.id, !!s.manager && s.manager.agent !== "claude");
   const [fill, setFill] = useState<ComposerFill>();
@@ -161,13 +162,13 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       </HeaderSlot>
       {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speaker.nickname} />}
       {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}
-      <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+      <ScrollPane scroll={scroll} className="overscroll-contain">
         <div className={`${COLUMN} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
             : <ChatThread crew={crew} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
-      </div>
+      </ScrollPane>
       <div className="pb-[env(safe-area-inset-bottom)]">
         <div className={`${COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <HealthStrip health={startup ? s.health.filter((h) => h.code !== "startup-failed") : s.health} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} />
