@@ -73,12 +73,14 @@ function Banner({ tone, children, actions }: { tone: "warning" | "danger" | "inf
   );
 }
 
-interface TextProps { root: string; path: string; initial: { text: string; etag: string }; onDirty: (dirty: boolean) => void; actions: ReactNode; note: string | null; active: boolean }
+/** Scroll to `line`; a new `n` scrolls again even to the same line. */
+export interface Reveal { line: number; n: number }
+interface TextProps { reveal?: Reveal; root: string; path: string; initial: { text: string; etag: string }; onDirty: (dirty: boolean) => void; actions: ReactNode; note: string | null; active: boolean }
 
 const PILL: Record<SaveState, string> = { saved: "Saved", unsaved: "Unsaved", saving: "Saving…", conflict: "Conflict", error: "Not saved" };
 
 /** Monaco on one text file: autosave with a visible state, Save now (and Cmd/Ctrl+S), Markdown Edit / Preview, and the Compare / Use disk version / Keep mine choice when the file changes on disk under your edits. */
-function TextEditor({ root, path, initial, onDirty, actions, note, active }: TextProps) {
+function TextEditor({ root, path, initial, onDirty, actions, note, active, reveal }: TextProps) {
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<EditorHandle | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
@@ -95,6 +97,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active }: Tex
   onEdit.current = auto.onEdit;
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  useEffect(() => { if (reveal && state === "ready") handle.current?.revealLine(reveal.line); }, [reveal, state]);
   // A hidden tab lays Monaco out at ~0 px wide; automaticLayout only catches up a frame after the tab shows again, and a click or
   // keystroke in that frame scrolls the text sideways to "reveal" the cursor in a 5 px viewport. Measure before the first paint instead.
   useLayoutEffect(() => { if (active && state === "ready") handle.current?.relayout(); }, [active, state, preview]);
@@ -148,7 +151,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active }: Tex
 
 /** One open file in the Editor tab: an image preview, a "download instead" card, or the text editor. */
 /** `active`: this file's tab is the one on screen (its editor re-measures when it becomes so). */
-export function EditorPane({ root, path, active, onDirty, onMention }: { root: string; path: string; active: boolean; onDirty: (dirty: boolean) => void; onMention: (path: string) => void; onToast?: (text: string) => void }) {
+export function EditorPane({ root, path, active, reveal, onDirty, onMention }: { reveal?: Reveal; root: string; path: string; active: boolean; onDirty: (dirty: boolean) => void; onMention: (path: string) => void; onToast?: (text: string) => void }) {
   const [note, setNote] = useState<string | null>(null);
   const file = useFile(root, path);
   if (!file) return <><Bar path={path}>{null}</Bar><Skeleton label={`Opening ${baseName(path)}…`} rows={10} /></>;
@@ -160,7 +163,7 @@ export function EditorPane({ root, path, active, onDirty, onMention }: { root: s
     </>
   );
   if (file.kind === "text") {
-    return <TextEditor key={path} root={root} path={path} initial={file} onDirty={onDirty} actions={actions} note={note} active={active} />;
+    return <TextEditor key={path} root={root} path={path} initial={file} onDirty={onDirty} actions={actions} note={note} active={active} reveal={reveal} />;
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">

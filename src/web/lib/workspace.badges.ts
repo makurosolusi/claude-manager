@@ -36,6 +36,17 @@ export function publishSave(r: string, path: string, state: SaveState): void {
   bump();
 }
 
+const diskListeners = new Set<(path: string, conflict: boolean) => void>();
+/** An open file changed on disk: `conflict` when the owner's unsaved edits meet it, else the editor took the new text. */
+export function noteDiskChange(r: string, path: string, conflict: boolean): void {
+  if (r === root) for (const l of [...diskListeners]) l(path, conflict);
+}
+/** Listens for `noteDiskChange`; returns the stop function. */
+export function onDiskChange(cb: (path: string, conflict: boolean) => void): () => void {
+  diskListeners.add(cb);
+  return () => void diskListeners.delete(cb);
+}
+
 /** The owner opened `path`: its "Claude" badge goes away until Claude changes it again. */
 export function clearClaude(r: string, path: string): void {
   if (r !== root) return;

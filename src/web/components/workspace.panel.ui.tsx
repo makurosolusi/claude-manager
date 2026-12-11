@@ -27,8 +27,16 @@ export function Skeleton({ label, rows = 6, className }: { label: string; rows?:
   );
 }
 
-/** One short confirmation in the shared toast stack; it closes itself. */
-export function PanelToast({ text, onClose }: { text: ReactNode; onClose: () => void }) {
+/** What the panel's toast says: `tone` defaults to a self-closing success; other tones stay until closed, with an optional `action` button. */
+export interface ToastSpec { text: ReactNode; tone?: "success" | "danger" | "warning" | "info"; action?: { label: string; onClick: () => void } }
+
+/** One toast in the shared stack; a success closes itself, a problem stays until it is closed. */
+export function PanelToast({ text, tone = "success", action, onClose }: Partial<ToastSpec> & { onClose: () => void }) {
   if (!text) return null;
-  return <Toast tone="success" onClose={onClose} autoDismissMs={TOAST_MS}>{text}</Toast>;
+  return (
+    <Toast tone={tone} onClose={onClose} autoDismissMs={tone === "success" ? TOAST_MS : undefined}>
+      {text}
+      {action && <button type="button" onClick={() => { action.onClick(); onClose(); }} className="mt-1 block rounded font-medium underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{action.label}</button>}
+    </Toast>
+  );
 }

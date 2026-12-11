@@ -3,10 +3,15 @@ import { X } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ChangesTab } from "@/components/workspace.changes.tsx";
 import { EditorPane, NoFileOpen } from "@/components/workspace.editor.tsx";
-import { IconButton, PanelToast } from "@/components/workspace.panel.ui.tsx";
+import { IconButton, PanelToast, type ToastSpec } from "@/components/workspace.panel.ui.tsx";
 import { EditorTabs, fileTabId } from "@/components/workspace.tabs.tsx";
 import { FileTree } from "@/components/workspace.tree.tsx";
 import { ShellTab } from "@/components/workspace.shell.tsx";
+import { PreviewTab } from "@/components/workspace.preview.tsx";
+import { SuggestStrip, useSuggestions } from "@/components/workspace.suggest.tsx";
+import { onDiskChange } from "@/lib/workspace.badges.ts";
+import { usePreviews } from "@/lib/workspace.preview.ts";
+import type { SuggestAct } from "@/lib/workspace.suggest.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { baseName } from "@/lib/workspace.files.ts";
@@ -20,22 +25,23 @@ import { useShells } from "@/lib/workspace.shells.ts";
 export const PANEL_ID = "workspace-panel";
 export const PANEL_TOGGLE_ID = "workspace-panel-toggle";
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
-const TABS: { id: PanelTab; label: string }[] = [{ id: "files", label: "Files" }, { id: "editor", label: "Editor" }, { id: "changes", label: "Changes" }, { id: "terminal", label: "Terminal" }];
-// "preview" is a PanelTab but not listed here: it stays hidden until the preview pane exists (phase 2).
+const TABS: { id: PanelTab; label: string }[] = [{ id: "files", label: "Files" }, { id: "editor", label: "Editor" }, { id: "changes", label: "Changes" }, { id: "terminal", label: "Terminal" }, { id: "preview", label: "Preview" }];
 /** Above this the Changes badge reads "99+". */
 const BADGE_MAX = 99;
 
-interface Props { ctl: PanelController; rootId: string; changes: ChangesState; onMention: (path: string) => void; /** A selection's "Mention in chat": chips in the composer. */ onMentionItems: (items: Mention[]) => void }
+interface Props { ctl: PanelController; rootId: string; changes: ChangesState; onMention: (path: string) => void; /** A selection's "Mention in chat": chips in the composer. */ onMentionItems: (items: Mention[]) => void; /** "Ask Claude to fix": puts the text in the chat box; the owner presses send. */ onAsk: (text: string) => void }
 
 /** Files / Editor / Changes beside the chat from 1024 px, a full-screen sheet below. It is built on first open and then only hidden,
  *  and every open file keeps its own editor, so unsaved edits survive closing the panel and switching files. */
-export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems }: Props) {
+export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems, onAsk }: Props) {
   const wide = useWide();
   const [built, setBuilt] = useState(ctl.open);
   const [files, setFiles] = useState<string[]>([]);
   const [dirtyMap, setDirtyMap] = useState<Record<string, boolean>>({});
   const [closing, setClosing] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastSpec | null>(null);
+  const [reveal, setReveal] = useState<{ path: string; line: number; n: number } | null>(null);
+  const [previewError, setPreviewError] = useState(false);
   const tabs = useRef<HTMLDivElement>(null);
   const dirty = Object.values(dirtyMap).some(Boolean);
   const guard = useDirtyGuard(dirty);
@@ -43,11 +49,29 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
   const socket = useManagersSocket();
   const shells = useShells(socket, rootId, built, open && tab === "terminal");
   const unseenShell = Object.keys(shells.state.activity).length > 0;
-  const onToast = useCallback((t: string) => setToast(t), []);
+  const onToast = useCallback((t: string) => setToast({ text: t }), []);
   const hideToast = useCallback(() => setToast(null), []);
+  const pv = usePreviews(rootId, built && open);
+  const suggestions = useSuggestions(socket, rootId, built, { detect: pv.detect, previews: pv.items, shells: shells.state.items });
+  const previewUp = pv.items.some((p) => p.state === "up");
   const setDirtyFor = useCallback((p: string, d: boolean) => setDirtyMap((m) => (!!m[p] === d ? m : { ...m, [p]: d })), []);
 
   useEffect(() => { if (open) setBuilt(true); }, [open]);
+  // Notices: a task that crashed, and an open file that changed on disk (or met unsaved edits).
+  const crashed = useRef(new Set<string>());
+  useEffect(() => {
+    for (const s of shells.state.items) {
+      if (s.state !== "exited" || s.command === null || !s.exit?.code || crashed.current.has(s.id)) continue;
+      crashed.current.add(s.id);
+      setToast({ tone: "danger", text: `\`${s.command}\` stopped with code ${s.exit.code}.`, action: { label: "Show terminal", onClick: () => { shells.select(s.id); setTab("terminal"); } } });
+    }
+  }, [shells.state.items]);
+  useEffect(() => onDiskChange((path, conflict) => setToast({
+    tone: conflict ? "warning" : "info",
+    text: conflict ? `${baseName(path)} changed on disk while you have unsaved edits.` : `${baseName(path)} changed on disk and was reloaded.`,
+    action: { label: "Open", onClick: () => openFile(path) },
+  })), [rootId]);
+  useEffect(() => { if (open && tab === "preview") setPreviewError(false); }, [open, tab]);
   useEffect(() => { if (file) setFiles((f) => withTab(f, file)); }, [file]);
   // Saves, creates, deletes and uploads close their entry without a socket event, so opening the tab reads the list again.
   const reloadChanges = changes.reload;
@@ -70,6 +94,20 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
     if (why) { onToast(`This path can't be mentioned: ${why}.`); return; }
     onMention(path);
     if (!wide) setOpen(false);
+  };
+  const ask = (text: string) => { onAsk(text); if (!wide) setOpen(false); };
+  /** A suggestion's button. */
+  const act = (a: SuggestAct, key: string) => {
+    if (a.kind === "start" || a.kind === "restart") { void shells.create(a.command); setTab("terminal"); }
+    else if (a.kind === "static" || a.kind === "port") void pv.add(a.kind === "static" ? { kind: "static" } : { kind: "port", port: a.port }).then((i) => { if (i) setTab("preview"); });
+    else if (a.kind === "open") showLine(a.file, a.line);
+    else ask(a.text);
+    if (a.kind === "open" || a.kind === "ask" || a.kind === "restart") suggestions.dismiss(key);
+  };
+  const showLine = (path: string, line: number) => { openFile(path); setReveal((r) => ({ path, line, n: (r?.n ?? 0) + 1 })); };
+  const onPreviewError = (m: { text: string }, f: string | null, line?: number) => {
+    if (!(open && tab === "preview")) setPreviewError(true);
+    setToast({ tone: "danger", text: `Preview error: ${m.text.slice(0, 160)}`, action: f && line ? { label: `Open ${f} line ${line}`, onClick: () => showLine(f, line) } : undefined });
   };
   const mentionItems = (items: Mention[]) => { onMentionItems(items); if (!wide) setOpen(false); };
   /** Drops the tabs at or under `path` without asking (closed with ×, or the file was deleted). */
@@ -109,8 +147,10 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
               {t.label}
               {t.id === "editor" && files.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{files.length}</span>}
               {t.id === "editor" && dirty && <><span aria-hidden className="size-1.5 rounded-full bg-tone-warning-fg" /><span className="sr-only">(unsaved changes)</span></>}
+              {t.id === "preview" && (previewError || (previewUp && tab !== "preview")) && <><span aria-hidden data-marker={previewError ? "error" : "up"} className={`size-1.5 rounded-full ${previewError ? "bg-tone-danger-fg" : "bg-tone-success-fg"}`} /><span className="sr-only">{previewError ? "(preview error)" : "(preview running)"}</span></>}
               {t.id === "terminal" && unseenShell && <><span aria-hidden data-marker="activity" className="size-1.5 rounded-full bg-primary" /><span className="sr-only">(new output)</span></>}
-              {t.id === "changes" && count > 0 && <span className="rounded-full bg-primary/15 px-1.5 text-[11px] leading-4 font-medium text-foreground tabular-nums">{count > BADGE_MAX ? `${BADGE_MAX}+` : count}<span className="sr-only"> entries</span></span>}
+              {t.id === "preview" && <PreviewTab pv={pv} entry={pv.detect?.staticEntry ?? null} onError={(m, f) => onPreviewError(m, f, m.source?.line)} onOpenFile={showLine} onAsk={ask} />}
+          {t.id === "changes" && count > 0 && <span className="rounded-full bg-primary/15 px-1.5 text-[11px] leading-4 font-medium text-foreground tabular-nums">{count > BADGE_MAX ? `${BADGE_MAX}+` : count}<span className="sr-only"> entries</span></span>}
             </button>
           ))}
         </div>
@@ -125,7 +165,7 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
               {files.length === 0 && <NoFileOpen />}
               {files.map((p, i) => (
                 <div key={p} id={`${fileTabId(PANEL_ID, i)}-pane`} role="tabpanel" aria-labelledby={fileTabId(PANEL_ID, i)} hidden={p !== file} className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
-                  <EditorPane root={rootId} path={p} active={open && tab === "editor" && p === file} onDirty={(d) => setDirtyFor(p, d)} onMention={mention} onToast={onToast} />
+                  <EditorPane root={rootId} path={p} active={open && tab === "editor" && p === file} reveal={reveal?.path === p ? reveal : undefined} onDirty={(d) => setDirtyFor(p, d)} onMention={mention} onToast={onToast} />
                 </div>
               ))}
             </>
@@ -134,7 +174,8 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
           {t.id === "changes" && <ChangesTab root={rootId} state={changes} focusEntry={ctl.entry} onToast={onToast} />}
         </div>
       ))}
-      <PanelToast text={toast} onClose={hideToast} />
+      <SuggestStrip items={suggestions.items} onAct={(a, s) => act(a, s.key)} onDismiss={suggestions.dismiss} />
+      <PanelToast {...toast} onClose={hideToast} />
       <ConfirmDialog
         open={closing !== null}
         destructive

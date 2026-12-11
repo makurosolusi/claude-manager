@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { EditorHandle } from "@/components/workspace.monaco.ts";
-import { clearClaude, publishSave } from "./workspace.badges.ts";
+import { clearClaude, noteDiskChange, publishSave } from "./workspace.badges.ts";
 import { useFsEvents } from "./workspace.fs.ts";
 import { FilesError, readText, saveText, whyFailed } from "./workspace.files.ts";
 
@@ -86,6 +86,7 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
     } catch (e) {
       if (e instanceof FilesError && e.status === 409 && e.code === "changed-since") {
         send({ type: "conflict" });
+        noteDiskChange(root, path, true);
         // Best effort: the disk text feeds Compare and Use disk version; without it only Keep mine works.
         readText(root, path).then((d) => setDiskBoth({ text: d.text, etag: d.etag }), () => setDiskBoth(null));
       } else {
@@ -116,9 +117,11 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
       etag.current = d.etag;
       saved.current = d.text;
       handle.current?.replaceKeepingUndo(d.text);
+      noteDiskChange(root, path, false);
       return;
     }
     send({ type: "external" });
+    noteDiskChange(root, path, true);
     setDiskBoth(d);
   }, [root, path, handle, send]);
 
