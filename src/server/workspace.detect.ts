@@ -13,7 +13,7 @@ export interface Detect { scripts: DetectScript[]; staticEntry: string | null; p
 /** Script names worth offering, in the order they are offered. */
 const SCRIPT_ORDER = ["dev", "start", "serve", "preview"];
 /** Dev servers that push changes to the page themselves; the preview must not also reload for them. */
-const HMR_TOOLS = /\b(vite|next|nuxt|astro|react-scripts|webpack(?:-dev-server| serve)|parcel|remix|svelte-kit|vinxi)\b/;
+const HMR_TOOLS = /\b(vite(?! preview)|next(?! start)|nuxt|astro|react-scripts|webpack(?:-dev-server| serve)|parcel|remix|svelte-kit|vinxi)\b/;
 const STATIC_ENTRIES = ["index.html", "public/index.html", "dist/index.html", "build/index.html"];
 /** Lockfile to the command that runs a script. */
 const RUNNERS: [string, string][] = [["bun.lock", "bun run"], ["bun.lockb", "bun run"], ["pnpm-lock.yaml", "pnpm run"], ["yarn.lock", "yarn"]];
@@ -63,7 +63,13 @@ export async function listeningPorts(root: string, selfPid = process.pid): Promi
     return [];
   }
   const rows = parseListen(text).filter((r) => r.pid !== selfPid);
-  const cwds = await cwdsOf([...new Set(rows.map((r) => r.pid))]);
+  let cwds: Map<number, string>;
+  try {
+    cwds = await cwdsOf([...new Set(rows.map((r) => r.pid))]);
+  } catch (err) {
+    console.warn(`workspace: process folders unreadable, no listening ports detected: ${(err as Error).message}`);
+    return [];
+  }
   return rows.filter((r) => {
     const cwd = cwds.get(r.pid);
     return cwd !== undefined && inside(root, cwd);

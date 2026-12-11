@@ -23,7 +23,7 @@ describe("scripts", () => {
     expect(readScripts(dir({ "package.json": pkg(scripts), "bun.lock": "" }))).toEqual([
       { name: "dev", run: "bun run dev", hmr: true },
       { name: "start", run: "bun run start", hmr: false },
-      { name: "preview", run: "bun run preview", hmr: true },
+      { name: "preview", run: "bun run preview", hmr: false },
     ]);
     expect(readScripts(dir({ "package.json": pkg({ dev: "x" }), "bun.lockb": "" }))[0]!.run).toBe("bun run dev");
     expect(readScripts(dir({ "package.json": pkg({ dev: "x" }), "pnpm-lock.yaml": "" }))[0]!.run).toBe("pnpm run dev");
@@ -35,6 +35,8 @@ describe("scripts", () => {
   test("hmr for vite and next (also through flags), not for a plain node server", () => {
     const s = readScripts(dir({ "package.json": pkg({ dev: "next dev --turbopack", start: "NODE_ENV=dev vite --port 3000", serve: "node app.js", preview: "serve ." }) }));
     expect(Object.fromEntries(s.map((x) => [x.name, x.hmr]))).toEqual({ dev: true, start: true, serve: false, preview: false });
+    const prod = readScripts(dir({ "package.json": pkg({ dev: "x", start: "next start", preview: "vite preview --port 1" }) }));
+    expect(prod.map((x) => x.hmr)).toEqual([false, false, false]);
   });
 
   test("no package.json, no scripts and a broken one are all empty", () => {

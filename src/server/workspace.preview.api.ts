@@ -51,7 +51,7 @@ export function makePreviewModule(registry: PreviewRegistry = previews, findDete
         else if (body.kind === "port" && typeof body.port === "number" && Number.isInteger(body.port) && body.port >= 1 && body.port <= MAX_PORT) spec = { kind: "port", port: body.port };
         else return fail(HTTP.badRequest, `body must be {"kind":"static"} or {"kind":"port","port":1-${MAX_PORT}}`);
         if (spec.kind === "port" && (spec.port === port || registry.owns(spec.port))) return fail(HTTP.badRequest, "that port is the dashboard or another preview, not a dev server");
-        return Response.json(registry.start(root, spec), { status: 201 });
+        return Response.json(registry.start(root, spec, port), { status: 201 });
       } catch (err) {
         return errorResponse(err, `${req.method} ${PREVIEW_PATH}`);
       }

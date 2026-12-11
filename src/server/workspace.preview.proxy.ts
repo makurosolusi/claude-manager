@@ -7,18 +7,29 @@ import { injectClient } from "./workspace.preview.client.ts";
 /** Where a dev server may listen: IPv4 first, then IPv6 (Vite binds to ::1 on some machines). */
 const HOSTS = ["127.0.0.1", "[::1]"];
 const UPSTREAM_WS_MS = 5000;
+/** Largest request body forwarded to a dev server; above it the answer is 413. */
+export const MAX_PROXY_BODY_BYTES = 50 * 1024 * 1024;
+/** WebSocket close reasons are limited to 123 bytes by the protocol. */
+const MAX_CLOSE_REASON_BYTES = 123;
 const DROP_RESPONSE = ["content-encoding", "content-length", "x-frame-options", "transfer-encoding", "connection"];
 const DROP_REQUEST = ["host", "origin", "referer", "connection", "upgrade", "content-length"];
 /** Requests that mean the dev server hot-reloads on its own. */
 export const HMR_PATH = /^\/(@vite\/|@react-refresh|_next\/|__webpack_hmr|webpack-dev-server|_nuxt\/|__nuxt|@id\/|\.vite\/)/;
 
-export interface PipeData { up: WebSocket; early: (string | ArrayBuffer)[] }
+export interface PipeData { up: WebSocket; early: (string | ArrayBuffer)[]; browser: ServerWebSocket<PipeData> | null; upClosed: CloseEvent | null }
+const sendTo = (ws: ServerWebSocket<PipeData>, m: string | ArrayBuffer) => void (ws.readyState === 1 && ws.send(m));
 export interface Proxy {
   fetch(req: Request, server: Server<PipeData>): Promise<Response | undefined>;
   websocket: { open(ws: ServerWebSocket<PipeData>): void; message(ws: ServerWebSocket<PipeData>, m: string | Buffer): void; close(ws: ServerWebSocket<PipeData>, code: number): void };
 }
 
 const stripFrameAncestors = (csp: string) => csp.split(";").map((d) => d.trim()).filter((d) => d && !/^frame-ancestors\b/i.test(d)).join("; ");
+
+class BodyTooLarge extends Error {}
+
+const closeCode = (c: number) => (c === 1000 || (c >= 3000 && c <= 4999) || [1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011].includes(c) ? c : 1000);
+const closeReason = (r: string) => Buffer.from(r).subarray(0, MAX_CLOSE_REASON_BYTES).toString();
+const charsetOf = (type: string) => /charset=["']?([\w-]+)/i.exec(type)?.[1]?.toLowerCase() ?? "utf-8";
 
 /** `target` is a dev server port; `onHmr` fires when a request shows it hot-reloads itself. */
 export function createProxy(target: number, onHmr: () => void): Proxy {
@@ -27,7 +38,9 @@ export function createProxy(target: number, onHmr: () => void): Proxy {
 
   async function forward(req: Request, path: string): Promise<Response> {
     let last: unknown;
+    if (Number(req.headers.get("content-length") ?? 0) > MAX_PROXY_BODY_BYTES) throw new BodyTooLarge();
     const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.arrayBuffer();
+    if (body && body.byteLength > MAX_PROXY_BODY_BYTES) throw new BodyTooLarge();
     for (let i = 0; i < HOSTS.length; i++) {
       const h = HOSTS[(host + i) % HOSTS.length]!;
       const headers = new Headers(req.headers);
@@ -59,7 +72,10 @@ export function createProxy(target: number, onHmr: () => void): Proxy {
     const loc = headers.get("location");
     if (loc) headers.set("location", loc.replace(/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+/, ""));
     if ((headers.get("content-type") ?? "").toLowerCase().includes("text/html") && req.method !== "HEAD") {
-      return new Response(injectClient(await res.text()), { status: res.status, headers });
+      const type = headers.get("content-type") ?? "";
+      const html = new TextDecoder(charsetOf(type)).decode(await res.arrayBuffer());
+      headers.set("content-type", type.replace(/charset=["']?[\w-]+["']?/i, "charset=utf-8")); // re-encoded as UTF-8 below
+      return new Response(injectClient(html), { status: res.status, headers });
     }
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
   }
@@ -85,6 +101,7 @@ export function createProxy(target: number, onHmr: () => void): Proxy {
         try {
           return await answer(req, path);
         } catch (err) {
+          if (err instanceof BodyTooLarge) return new Response(`Preview: request body is over ${MAX_PROXY_BODY_BYTES} bytes`, { status: 413 });
           return new Response(`Preview: ${(err as Error).message}`, { status: 502, headers: { "content-type": "text/plain; charset=utf-8" } });
         }
       }
@@ -93,20 +110,23 @@ export function createProxy(target: number, onHmr: () => void): Proxy {
       if (!up) return new Response(`Preview: the dev server on port ${target} refused the WebSocket`, { status: 502 });
       const headers = up.protocol ? { "sec-websocket-protocol": up.protocol } : undefined;
       const early: PipeData["early"] = []; // frames the dev server sends before the browser side is open
-      up.onmessage = (e) => early.push(e.data as string | ArrayBuffer);
-      if (server.upgrade(req, { data: { up, early }, headers })) return undefined;
+      const data: PipeData = { up, early, browser: null, upClosed: null };
+      up.onmessage = (e) => (data.browser ? sendTo(data.browser, e.data as string | ArrayBuffer) : early.push(e.data as string | ArrayBuffer));
+      up.onclose = (e) => (data.browser ? data.browser.close(closeCode(e.code), closeReason(e.reason)) : (data.upClosed = e));
+      if (server.upgrade(req, { data, headers })) return undefined;
       up.close();
       return new Response("Preview: WebSocket upgrade failed", { status: 400 });
     },
     websocket: {
       open(ws) {
-        const { up, early } = ws.data;
-        for (const m of early) ws.send(m);
-        up.onmessage = (e) => ws.send(e.data as string | ArrayBuffer);
-        up.onclose = (e) => ws.close(e.code === 1005 || e.code === 1006 ? 1000 : e.code, e.reason);
+        const d = ws.data;
+        d.browser = ws;
+        for (const m of d.early) sendTo(ws, m);
+        d.early.length = 0;
+        if (d.upClosed) ws.close(closeCode(d.upClosed.code), closeReason(d.upClosed.reason));
       },
-      message: (ws, m) => ws.data.up.send(typeof m === "string" ? m : new Uint8Array(m)),
-      close: (ws, code) => ws.data.up.close(code === 1005 || code === 1006 ? 1000 : code),
+      message: (ws, m) => void (ws.data.up.readyState === WebSocket.OPEN && ws.data.up.send(typeof m === "string" ? m : new Uint8Array(m))),
+      close: (ws, code) => ws.data.up.close(closeCode(code)),
     },
   };
 }

@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
+import { LOCAL_HOSTS } from "./write.guard.ts";
 import { allowlists, checkAccess, hostOf } from "./access.guard.ts";
 import { CliError } from "../cli.error.ts";
 import { detect, readScripts, staticEntryOf } from "./workspace.detect.ts";
@@ -39,7 +40,7 @@ export function listening(port: number): Promise<boolean> {
 export function createPreviewRegistry(bind: string = BIND, watch: typeof watchRoot = watchRoot) {
   const entries = new Map<string, Entry>();
 
-  function staticResponse(root: string, pathname: string): Response | Promise<Response> {
+  function staticResponse(root: string, pathname: string, search: string): Response | Promise<Response> {
     let rel: string;
     try {
       rel = decodeURIComponent(pathname).replace(/^\/+/, "");
@@ -60,7 +61,7 @@ export function createPreviewRegistry(bind: string = BIND, watch: typeof watchRo
       if ((err as NodeJS.ErrnoException).code !== "ENOENT" && (err as NodeJS.ErrnoException).code !== "ENOTDIR") return text(500, `Preview: ${(err as Error).message}`);
     }
     if (st?.isDirectory()) {
-      if (!pathname.endsWith("/")) return new Response(null, { status: 308, headers: { location: `${pathname}/` } });
+      if (!pathname.endsWith("/")) return new Response(null, { status: 308, headers: { location: `/${pathname.replace(/^\/+/, "")}/${search}` } });
       file = join(file, "index.html");
       if (rel === "" && !Bun.file(file).size) {
         const entry = staticEntryOf(root); // no index.html at the top: open the one detect found
@@ -92,7 +93,8 @@ export function createPreviewRegistry(bind: string = BIND, watch: typeof watchRo
     return new Response(body.pipeThrough(new TextEncoderStream()), { headers: { "content-type": "text/event-stream", ...noStore } });
   }
 
-  function start(root: string, spec: PreviewSpec): PreviewInfo {
+  /** `dashboardPort` is the dashboard's own port: its page may call the preview, no other website may. */
+  function start(root: string, spec: PreviewSpec, dashboardPort?: number): PreviewInfo {
     const key = `${root}\0${spec.kind === "port" ? spec.port : "static"}`;
     const had = [...entries.values()].find((e) => e.key === key);
     if (had) return { ...had.info };
@@ -108,13 +110,17 @@ export function createPreviewRegistry(bind: string = BIND, watch: typeof watchRo
         const own = allowlists(NO_ACCESS, bind, srv.port ?? 0);
         // The Host check also guards a loopback bind: it is what stops DNS rebinding. No device is ever accepted here.
         if (!own.hosts.includes(hostOf(req))) return text(403, "forbidden host");
+        // CSRF and cross-site WebSocket: a website must not drive the dev server (or its proxied sockets) through this port.
+        const origin = req.headers.get("origin");
+        const okOrigins = [srv.port, dashboardPort].flatMap((p) => (p === undefined ? [] : LOCAL_HOSTS.map((h) => `http://${h}:${p}`)));
+        if ((origin !== null && !okOrigins.includes(origin)) || req.headers.get("sec-fetch-site") === "cross-site") return text(403, "forbidden origin");
         const denied = checkAccess(req, srv.requestIP(req)?.address ?? "", own, () => false);
         if (denied) return denied;
         const { pathname } = new URL(req.url);
         if (pathname === CLIENT_PATH) return new Response(CLIENT_SOURCE, { headers: { "content-type": "text/javascript; charset=utf-8", ...noStore } });
         if (pathname === EVENTS_PATH) return events(entry);
         if (proxy) return proxy.fetch(req, srv);
-        return req.method === "GET" || req.method === "HEAD" ? staticResponse(root, pathname) : text(405, "Preview: method not allowed");
+        return req.method === "GET" || req.method === "HEAD" ? staticResponse(root, pathname, new URL(req.url).search) : text(405, "Preview: method not allowed");
       },
       websocket: proxy?.websocket ?? { open: (ws) => ws.close(), message: () => {} },
     });

@@ -3,6 +3,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { createPreviewRegistry } from "../src/server/workspace.preview.ts";
+import { MAX_PROXY_BODY_BYTES } from "../src/server/workspace.preview.proxy.ts";
 import { CLIENT_PATH, injectClient } from "../src/server/workspace.preview.client.ts";
 import { makePreviewModule } from "../src/server/workspace.preview.api.ts";
 import { BASE, makeProject, PORT, RO, RW, TOKEN, write } from "./claude.fixture.ts";
@@ -113,7 +114,7 @@ describe("dev-server proxy", () => {
     const t = fakeVite();
     const { root } = proj({});
     const info = newReg().start(root, { kind: "port", port: t.port });
-    const res = await fetch(url(info.port, "/page"), { headers: { origin: url(info.port) } });
+    const res = await fetch(url(info.port, "/page"), { headers: { origin: `http://127.0.0.1:${info.port}` } });
     const body = await res.text();
     expect(body).toContain(`<head><script src="${CLIENT_PATH}"></script><title>`);
     expect(res.headers.get("content-encoding")).toBeNull();
@@ -182,6 +183,39 @@ describe("access on the preview listener", () => {
       expect(await withAuth.text()).not.toContain(TOKEN);
       expect((await fetch(url(info.port, "/api/managers"))).status).toBe(404);
     }
+  });
+});
+
+describe("cross-site protection", () => {
+  test("a foreign Origin or cross-site fetch gets 403 on HTTP and WebSocket; same origin and the dashboard pass", async () => {
+    const t = fakeVite();
+    const { root } = proj({ "index.html": "<p>x</p>" });
+    const reg = newReg();
+    const info = reg.start(root, { kind: "port", port: t.port }, 5999);
+    const post = (origin: string | null, extra: Record<string, string> = {}) => fetch(url(info.port, "/api"), { method: "POST", headers: { ...(origin ? { origin } : {}), ...extra } });
+    const before = t.seen.length;
+    expect((await post("http://evil.com")).status).toBe(403);
+    expect((await post(null, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect(t.seen.length).toBe(before); // never reached the dev server
+    expect((await post(`http://127.0.0.1:${info.port}`)).status).toBe(200);
+    expect((await post("http://localhost:5999")).status).toBe(200);
+    expect((await post(null)).status).toBe(200);
+    const evil = new WebSocket(`ws://127.0.0.1:${info.port}/?token=abc`, { headers: { origin: "http://evil.com" } } as unknown as string[]);
+    await expect(new Promise((r, j) => ((evil.onopen = r), (evil.onerror = () => j(new Error("refused")))))).rejects.toBeDefined();
+    const ok = await wsOpen(`ws://127.0.0.1:${info.port}/?token=abc`, ["vite-hmr"]);
+    ok.close();
+  });
+
+  test("a request body over the cap is 413; the static redirect keeps the query and never starts with //", async () => {
+    const t = fakeVite();
+    const { root } = proj({ "sub/index.html": "x" });
+    const reg = newReg();
+    const p = reg.start(root, { kind: "port", port: t.port });
+    const big = await fetch(url(p.port, "/up"), { method: "POST", body: new Uint8Array(MAX_PROXY_BODY_BYTES + 1) });
+    expect(big.status).toBe(413);
+    const s = reg.start(root, { kind: "static" });
+    expect((await fetch(url(s.port, "/sub?a=1"), { redirect: "manual" })).headers.get("location")).toBe("/sub/?a=1");
+    expect((await fetch(url(s.port, "//sub"), { redirect: "manual" })).headers.get("location")?.startsWith("//")).toBe(false);
   });
 });
 
