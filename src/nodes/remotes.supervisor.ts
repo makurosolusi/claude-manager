@@ -2,7 +2,11 @@ import { childKiller, startTicker, type Killable, type SetTimer } from "./nodes.
 import { KILL_GRACE_MS, tunnelArgv } from "./nodes.ssh.ts";
 import { AUTH_RETRY_MS, backoffDelay, defaultSetTimer, lastLine, STABLE_MS, TICK_MS, WAKE_GAP_MS, slurp } from "./nodes.supervisor.stream.ts";
 import type { TunnelState, TunnelView } from "./nodes.view.types.ts";
+import { createLabelSync, type CheckLabel, type RegisterLabel } from "./remotes.label.sync.ts";
+import { killOrphanTunnel, latencyMoved, probeDashboard, type ProbeResult } from "./remotes.probe.ts";
 import type { RemoteRow } from "./remotes.service.ts";
+
+export { isTunnelCommand, killOrphanTunnel, latencyMoved, type ProbeResult } from "./remotes.probe.ts";
 
 /** How long a fresh tunnel may take before its dashboard answers. */
 export const TUNNEL_DEADLINE_MS = 20_000;
@@ -10,13 +14,8 @@ export const TUNNEL_DEADLINE_MS = 20_000;
 export const PROBE_EVERY_MS = 1_000;
 /** Probe interval of a connected tunnel; two misses in a row end it. */
 export const REPROBE_MS = 30_000;
-/** One probe's timeout. */
-export const PROBE_TIMEOUT_MS = 3_000;
 /** An outage this long turns the state to `down` and raises the host notice. */
 export const OUTAGE_NOTICE_MS = 10 * 60_000;
-/** Least latency change (ms, and share of the shown value) that is pushed; smaller moves are probe noise. */
-export const LATENCY_PUSH_MS = 50;
-export const LATENCY_PUSH_RATIO = 0.2;
 /** Longest wait for a killed tunnel ssh to exit (KILL comes at KILL_GRACE_MS) before its replacement binds the same port. */
 export const OLD_EXIT_WAIT_MS = KILL_GRACE_MS + 500;
 /** Host notice code naming the remotes out for OUTAGE_NOTICE_MS or longer. */
@@ -24,8 +23,6 @@ export const DOWN_NOTICE = "remotes.down";
 
 /** The tunnel's ssh child; tests fake it. */
 export interface TunnelChild extends Killable { pid: number; stderr: ReadableStream<Uint8Array> }
-/** Probe answer: the dashboard behind the tunnel replied (with latency) or not. */
-export type ProbeResult = { ok: true; latencyMs: number } | { ok: false; error: string };
 
 export interface RemotesSupervisorDeps {
   rows(): RemoteRow[];
@@ -41,54 +38,18 @@ export interface RemotesSupervisorDeps {
   setTimer?: SetTimer;
   random?: () => number;
   log?: (line: string) => void;
-  /** Registers the remote's <label>.localhost (`nodes label` over ssh) for a row without one; called once per connect. */
-  registerLabel?: (name: string, alias: string) => Promise<{ label: string; ok: boolean; reason: string | null }>;
+  /** Registers the remote's <label>.localhost (`nodes label` over ssh): on every (re)connect, and when the steady probe finds it missing (remotes.label.sync.ts). */
+  registerLabel?: RegisterLabel;
+  /** Asks the dashboard behind the tunnel whether it accepts the stored label; default one OPTIONS request over the tunnel. */
+  checkLabel?: CheckLabel;
 }
 
 interface Entry extends TunnelView {
-  alias: string; attempt: number; gen: number; misses: number; connectedAt: number | null;
+  alias: string; attempt: number; gen: number; misses: number; connectedAt: number | null; stored: string | null; refused: string | null;
   child?: TunnelChild; cancel: (() => void)[];
 }
 
 const defaultSpawn = (argv: string[]): TunnelChild => Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "pipe" }) as unknown as TunnelChild;
-
-/** GET /favicon.ico through the tunnel: served before the dashboard's Host check, so any HTTP answer means it is reachable. */
-export async function probeDashboard(port: number): Promise<ProbeResult> {
-  const t = performance.now();
-  try {
-    await fetch(`http://127.0.0.1:${port}/favicon.ico`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) }).then((r) => r.body?.cancel());
-    return { ok: true, latencyMs: Math.round(performance.now() - t) };
-  } catch (err) {
-    return { ok: false, error: (err as Error).message };
-  }
-}
-
-/** True when a `ps` command line is an ssh (argv[0] basename) forwarding laptop `localPort`. */
-export function isTunnelCommand(command: string, localPort: number): boolean {
-  const argv0 = command.trim().split(/\s+/)[0] ?? "";
-  return argv0.split("/").pop() === "ssh" && command.includes(` -L 127.0.0.1:${localPort}:`);
-}
-
-/** Seams of `killOrphanTunnel`: the process's command line (null = gone), and the signal. */
-export interface OrphanOps { command(pid: number): string | null; kill(pid: number): void }
-const realOrphanOps: OrphanOps = {
-  command: (pid) => { const ps = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)]); return ps.exitCode === 0 ? ps.stdout.toString() : null; },
-  kill: (pid) => process.kill(pid, "SIGTERM"),
-};
-
-/** Kills `pid` only when `ps` shows it is still our tunnel ssh for `localPort` (pids get reused). */
-export function killOrphanTunnel(pid: number, localPort: number, log: (line: string) => void = () => {}, ops: OrphanOps = realOrphanOps): void {
-  const command = ops.command(pid);
-  if (command === null || !isTunnelCommand(command, localPort)) return;
-  try { ops.kill(pid); log(`remote tunnel: killed orphaned ssh ${pid} on port ${localPort}`); } catch (err) { log(`remote tunnel: could not kill orphaned ssh ${pid}: ${(err as Error).message}`); }
-}
-
-/** A latency change shown to the owner: at least LATENCY_PUSH_MS and LATENCY_PUSH_RATIO of the shown value. */
-export function latencyMoved(shown: number | null, fresh: number): boolean {
-  if (shown === null) return true;
-  const delta = Math.abs(fresh - shown);
-  return delta >= LATENCY_PUSH_MS && delta >= shown * LATENCY_PUSH_RATIO;
-}
 
 /** Why the tunnel ssh ended, in the owner's words; auth failures retry on the fixed AUTH_RETRY_MS. */
 function exitReason(code: number, err: string, e: Entry): { reason: string; fixedMs?: number } {
@@ -108,6 +69,7 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
   const log = d.log ?? (() => {});
   const killOrphan = d.killOrphan ?? ((pid, port) => killOrphanTunnel(pid, port, log));
   const killer = childKiller(setTimer, log);
+  const syncLabel = createLabelSync({ registerLabel: d.registerLabel, checkLabel: d.checkLabel, now, log });
   const entries = new Map<string, Entry>();
   let noticed = "";
   let disposed = false;
@@ -170,8 +132,8 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
         clearTimers(e);
         Object.assign(e, { state: "connected", reason: null, nextRetryAt: null, outageSince: null, connectedAt: now() });
         updateNotice();
-        if (e.label == null) register(e, gen);
       }
+      ensureLabel(e, gen, arrived);
       // A steady tunnel re-probes every 30 s: only a real latency move is worth a push.
       if (arrived || latencyMoved(e.latencyMs, r.latencyMs)) { e.latencyMs = r.latencyMs; changed(); }
     }
@@ -179,18 +141,18 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
     schedule(e, gen, REPROBE_MS);
   }
 
-  /**
-   * A remote added before labels (or upgraded since) gets its label on connect: one `nodes label` call, no retry until the next connect.
-   * A refusal (an older release does not know the verb) keeps 127.0.0.1; the reason is only logged as debug.
-   */
-  function register(e: Entry, gen: number): void {
-    if (!d.registerLabel) return;
-    d.registerLabel(e.name, e.alias).then(
+  /** Registers the label on every (re)connect, and again when a steady probe finds the remote lost it (upgraded or reinstalled while the tunnel stayed up). */
+  function ensureLabel(e: Entry, gen: number, arrived: boolean): void {
+    syncLabel({ name: e.name, alias: e.alias, localPort: e.localPort, label: e.label ?? null, stored: e.stored }, arrived).then(
       (r) => {
-        if (disposed || e.gen !== gen) return;
-        if (r.ok) { e.label = r.label; changed(); } else log(`debug: ${e.name}: keeping 127.0.0.1: ${r.reason}`);
+        if (!r || disposed || e.gen !== gen || (e.label ?? null) === r.label) return;
+        // A refused name stays hidden until a registration succeeds, though nodes.db still says accepted (scan reads it every tick).
+        e.refused = r.label === null ? e.stored : null;
+        e.label = r.label;
+        if (r.label !== null) e.stored = r.label;
+        changed();
       },
-      (err: Error) => log(`debug: ${e.name}: keeping 127.0.0.1: ${err.message}`),
+      (err: Error) => log(`${e.name}: label check failed: ${err.message}`),
     );
   }
 
@@ -248,7 +210,7 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
       if (!e) {
         // A pid at first sight was left by an earlier host: its ssh may still hold the port.
         if (r.pid !== null && r.pid !== freed.get(r.localPort)?.pid) { try { killOrphan(r.pid, r.localPort); } catch (err) { log(`${r.name}: orphan check failed: ${(err as Error).message}`); } savePid(r.name, null); }
-        e = { name: r.name, alias: r.alias, localPort: r.localPort, remotePort: r.remotePort, state: "stopped", reason: null, nextRetryAt: null, outageSince: null, latencyMs: null, attempt: 0, gen: 0, misses: 0, connectedAt: null, cancel: [], label: r.localhostNames ? r.label : null };
+        e = { name: r.name, alias: r.alias, localPort: r.localPort, remotePort: r.remotePort, state: "stopped", reason: null, nextRetryAt: null, outageSince: null, latencyMs: null, attempt: 0, gen: 0, misses: 0, connectedAt: null, cancel: [], label: r.localhostNames ? r.label : null, stored: r.label, refused: null };
         entries.set(r.name, e);
         if (!r.tunnelOn) changed();
       }
@@ -256,7 +218,8 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
         if (e.state !== "stopped") { stopEntry(e); Object.assign(e, { state: "stopped", reason: null, nextRetryAt: null, outageSince: null, latencyMs: null, attempt: 0 }); changed(); }
         continue;
       }
-      const label = r.localhostNames ? r.label : null;
+      e.stored = r.label;
+      const label = r.localhostNames && r.label !== e.refused ? r.label : null;
       if ((e.label ?? null) !== label) { e.label = label; changed(); }
       const moved = e.alias !== r.alias || e.localPort !== r.localPort || e.remotePort !== r.remotePort;
       if (moved) Object.assign(e, { alias: r.alias, localPort: r.localPort, remotePort: r.remotePort });
