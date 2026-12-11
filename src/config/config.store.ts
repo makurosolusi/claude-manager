@@ -76,6 +76,8 @@ export interface Config extends Partial<ManagersSettings> {
   logDetail?: LogDetail;
   /** Node settings (src/nodes/nodes.config.ts), kept raw; `nodesSettings` validates. Absent = defaults. */
   nodes?: Partial<NodesSettings>;
+  /** Server of the feedback channel (src/feedback); absent = the default. The device token is sent there, so only the owner sets it. */
+  feedbackUrl?: string;
 }
 
 export type StatusLineMode = "standard" | "minimal" | "off";
@@ -114,6 +116,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(typeof saved.marketAgentPublish === "boolean" ? { marketAgentPublish: saved.marketAgentPublish } : {}),
     ...(isLogDetail(saved.logDetail) ? { logDetail: saved.logDetail } : {}), // a bad hand-edit reads as the default; doctor warns
     ...(saved.nodes !== undefined ? { nodes: saved.nodes } : {}), // raw; `nodesSettings` validates
+    ...(typeof saved.feedbackUrl === "string" && saved.feedbackUrl ? { feedbackUrl: saved.feedbackUrl } : {}),
     ...pickManagers(saved), // raw; `managersSettings` validates
   };
 }

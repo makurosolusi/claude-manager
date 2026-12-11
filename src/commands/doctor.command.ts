@@ -18,6 +18,7 @@ import type { Command } from "./command.types.ts";
 import { checkAuth } from "./doctor.auth.ts";
 import { checkBrain } from "./doctor.brain.ts";
 import { checkHost } from "./doctor.host.ts";
+import { checkFeedback } from "../feedback/feedback.doctor.ts";
 import { pathHint, sshPathCheck } from "./doctor.path.ts";
 import { checkLogDetail, checkPolicy } from "./doctor.policy.ts";
 import { checkQaBrowsers, stopQaBrowsers } from "./doctor.qa.ts";
@@ -136,7 +137,7 @@ export const doctorCommand: Command = {
       ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls(reinstall)), ...pathHint(), ...sshPathCheck()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name), process.env, process.cwd(), reinstall())],
       ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion, fix: true })), ...(await checkHookRuns(manifest.policy)), ...(await checkLogDetail())]],
-      ["Manager host", [...(await checkHost(config, true)), ...checkDocumentsAccess()]],
+      ["Manager host", [...(await checkHost(config, true)), ...checkDocumentsAccess(), ...(await checkFeedback())]],
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
       ["Brain", checkBrain()],
     ];

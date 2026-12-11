@@ -17,6 +17,7 @@ import { appendAudit, auditLine } from "./hook.audit.ts";
 import { readStdin } from "./hook.command.ts";
 import { loadSnapshot } from "./hook.snapshot.blocks.ts";
 import { nodesBlock } from "../nodes/nodes.context.ts";
+import { feedbackBlock } from "../feedback/feedback.context.ts";
 import { eventsBlock, prepareReminders, remindersBlock } from "./hook.reminders.ts";
 
 // Fast path like `hook pre-tool-use`: no config store, no sqlite, never the host socket (PLAN/10 §7.4).
@@ -134,7 +135,7 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  return context("SessionStart", [ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
+  return context("SessionStart", [ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
 }
 
 /** A session the running host owns was opened here too: both write one transcript. Never blocked, only recorded once per start. */

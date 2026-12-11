@@ -1,0 +1,99 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { openOutbox } from "../src/feedback/feedback.db.ts";
+import { feedbackTick } from "../src/feedback/feedback.host.ts";
+import { feedbackTools } from "../src/feedback/feedback.mcp.ts";
+import { flush, sendFeedback } from "../src/feedback/feedback.send.ts";
+import { setupFeedbackEnv, startFakeServer, type Fake } from "./feedback.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+let fake: Fake;
+let restore = () => {};
+const DEVICE = "device-token-value";
+const queued = () => {
+  const db = openOutbox();
+  try {
+    return db.query<{ title: string; body: string; attempts: number }, []>("SELECT title, body, attempts FROM outbox").all();
+  } finally {
+    db.close();
+  }
+};
+const env = (secrets: Record<string, string>) => (restore = setupFeedbackEnv(fake.url, secrets).restore);
+
+beforeEach(() => { fake = startFakeServer(); });
+afterEach(() => { fake.stop(); restore(); });
+
+test("a send goes out at once with the device token, redacted, with a fingerprint", async () => {
+  env({ "cm-feedback-token": DEVICE, "other-secret": "vault-value-123456" });
+  const r = await sendFeedback({ kind: "bug", title: "doctor fails in /Users/zed/proj/a", body: "token vault-value-123456 leaked" });
+  expect(r).toMatchObject({ sent: 1, pending: 0, noToken: false });
+  const post = fake.posts[0]!;
+  expect(post.auth).toBe(`Bearer ${DEVICE}`);
+  expect(post.body).toMatchObject({ kind: "bug", title: "doctor fails in <path>", body: "token *** leaked" });
+  expect(post.body.fingerprint).toMatch(/^[0-9a-f]{32}$/);
+  expect(queued()).toEqual([]);
+});
+
+test("without a device token the item stays queued and the hint names the vault command", async () => {
+  env({});
+  const r = await sendFeedback({ kind: "idea", title: "add dark mode" });
+  expect(r).toMatchObject({ sent: 0, pending: 1, noToken: true });
+  expect(r.hint).toContain("claude-manager secret set cm-feedback-token");
+  expect(fake.posts).toEqual([]);
+  expect(queued().map((q) => q.title)).toEqual(["add dark mode"]);
+});
+
+test("an offline server keeps the item; the next call flushes it, and the host tick respects backoff", async () => {
+  env({ "cm-feedback-token": DEVICE });
+  fake.status = 503;
+  const first = await sendFeedback({ kind: "bug", title: "first" });
+  expect(first).toMatchObject({ sent: 0, pending: 1 });
+  expect(queued()[0]!.attempts).toBe(1);
+  const lines: string[] = [];
+  await feedbackTick((l) => lines.push(l)); // item is in backoff: no new post
+  expect(fake.posts).toHaveLength(1);
+  fake.status = 200;
+  const second = await sendFeedback({ kind: "idea", title: "second" });
+  expect(second).toMatchObject({ sent: 2, pending: 0 });
+  expect(fake.posts.map((p) => p.body.title)).toEqual(["first", "first", "second"]);
+});
+
+test("the host tick retries a due item", async () => {
+  env({ "cm-feedback-token": DEVICE });
+  fake.status = 503;
+  await sendFeedback({ kind: "bug", title: "later" });
+  fake.status = 200;
+  const db = openOutbox();
+  db.run("UPDATE outbox SET nextAt = 0");
+  const lines: string[] = [];
+  await feedbackTick((l) => lines.push(l));
+  expect(await flush(db, { force: true, token: null })).toMatchObject({ pending: 0 });
+  db.close();
+  expect(lines.join("\n")).toContain("sent 1");
+  expect(lines.join("\n")).not.toContain(DEVICE);
+});
+
+test("a server that refuses the content for good drops the item", async () => {
+  env({ "cm-feedback-token": DEVICE });
+  fake.status = 422;
+  expect(await sendFeedback({ kind: "bug", title: "bad" })).toMatchObject({ sent: 0, dropped: 1, pending: 0 });
+});
+
+test("an unknown kind or an empty title is refused before anything is stored", async () => {
+  env({ "cm-feedback-token": DEVICE });
+  await expect(sendFeedback({ kind: "rant", title: "x" })).rejects.toThrow("unknown feedback kind");
+  await expect(sendFeedback({ kind: "bug", title: "   " })).rejects.toThrow("title is required");
+  expect(queued()).toEqual([]);
+});
+
+test("the feedback_send MCP tool queues and reports; a bad kind is a tool error", async () => {
+  env({});
+  const [tool] = feedbackTools({ managerId: "m1", call: async () => ({}), loadConfig: async () => ({}) as never, project: "/w/app" });
+  expect(tool!.name).toBe("feedback_send");
+  const bad = await tool!.handler({ kind: "nope", title: "x" });
+  expect(bad.isError).toBe(true);
+  const ok = await tool!.handler({ kind: "question", title: "how do I resume?", body: "in /Users/zed/p/q" });
+  expect(ok.isError).not.toBe(true);
+  expect(ok.content[0]!.text).toContain("waiting to be sent");
+  expect(queued()[0]!.body).toBe("in <path>");
+});

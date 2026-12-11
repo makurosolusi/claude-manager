@@ -39,6 +39,7 @@ import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
 import { sweepUploads, UPLOAD_SWEEP_MS } from "./chat.attachments.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
 import { startNodes } from "../nodes/nodes.host.ts";
+import { startFeedback } from "../feedback/feedback.host.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
@@ -204,6 +205,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const nodes = startNodes({ notifyCommand: settings.notifyCommand, log,
     notice: (code, message) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code } } }); },
     withdraw: (code) => void dismiss({ code }) });
+  const feedback = startFeedback({ log });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   // `claude agents` is the first answer; the process-table scan (what the dashboard trusts) is the second, so a session nobody holds is
@@ -276,6 +278,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       wake.dispose();
       brain.beginClose();
       nodes.dispose();
+      feedback.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();
