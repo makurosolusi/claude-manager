@@ -61,6 +61,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   { id: "sounds", section: "managers", label: "Sounds", help: "Play a sound when Claude asks for confirmation, a turn ends or all tasks are done.", keywords: ["sound", "audio", "notification", "volume", "afplay"], store: "config", scope: "machine", gate: "write", covers: ["soundConfirm", "soundTurnEnd", "soundAllDone", "soundVolume"], group: "Sounds" },
   cfg("managers", "ownerLanguage", "Owner language", "The language every manager and worker writes to you in, such as id or Indonesian. None follows your messages.", ["language", "locale", "reply", "indonesian"]),
   cfg("managers", "managerApprovals", "Manager answers workers", "Whether a manager may answer its own workers' permission prompts: off, low (low-risk only), all, or sleep-only. Each answer is logged.", ["approve", "approval", "permission", "worker", "sleep"]),
+  cfg("managers", "managerApprovalGraceMin", "Manager answer window", "Minutes a worker's prompt waits for its manager while you sleep before it is denied (1 to 10).", ["grace", "timeout", "sleep"]),
   cfg("managers", "hostMaxManagers", "Managers at once", "How many managers may run at the same time.", ["limit", "concurrency"]),
   cfg("managers", "hostIdleSuspendMin", "Suspend when idle", "Minutes a manager may sit idle before it is suspended.", ["idle"]),
   cfg("managers", "workspaceIdleStopMin", "Pause quiet chats", "Minutes a quiet Workspace chat runs before it pauses; the next message resumes it.", ["workspace", "idle"]),

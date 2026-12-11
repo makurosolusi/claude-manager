@@ -32,6 +32,8 @@ export interface ManagersSettings {
   ownerLanguage: string | null;
   /** Whether a manager may answer its own workers' permission prompts: off, low-risk ones only, all, or all but only while sleep mode covers the project. */
   managerApprovals: ManagerApprovals;
+  /** Minutes a worker's prompt waits for its manager while the owner sleeps before it is denied (`managerApprovals` on). */
+  managerApprovalGraceMin: number;
 }
 
 export const MANAGER_APPROVALS = ["off", "low", "all", "sleep-only"] as const;
@@ -60,6 +62,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   soundVolume: DEFAULT_SOUND_VOLUME,
   ownerLanguage: null,
   managerApprovals: "off",
+  managerApprovalGraceMin: 2,
 };
 
 /** 2-40 letters, spaces or hyphens: a BCP-47 tag or a plain name, never text that could carry instructions. */
@@ -74,6 +77,7 @@ export const MANAGERS_RANGES = {
   approvalTimeoutMin: [0, MINUTES_PER_DAY],
   crashMaxResumes: [0, 10],
   crashWindowMin: [1, 120],
+  managerApprovalGraceMin: [1, 10],
   brainCheckpointMinIntervalMin: [1, MINUTES_PER_DAY],
 } as const;
 export const MAX_ALLOWED_HOSTS = 16; // spec §10.2

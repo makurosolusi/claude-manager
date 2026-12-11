@@ -47,6 +47,7 @@
 | `soundAllDone` | none | Sound played when a main session's turn ends and none of its workers is left running (played instead of `soundTurnEnd`; with none set, `soundTurnEnd` plays at that moment too). |
 | `ownerLanguage` | none | Language every manager and worker uses toward you (`id`, `Indonesian`): 2-40 letters, spaces or hyphens. Injected as one line at session start and into worker briefs. Product artifacts stay English. `config set ownerLanguage id`; none follows your messages. |
 | `managerApprovals` | `off` | Whether a manager may answer its own workers' permission prompts: `off`, `low` (only requests the host reads as low risk), `all`, or `sleep-only` (`all`, while sleep mode covers the project). Applies to one request at a time, never lifts a Block, each answer is logged. Owner only (the dashboard, or `config set` in your own terminal). See [managers.md](managers.md). |
+| `managerApprovalGraceMin` | `2` | Minutes (1 to 10) a worker's prompt waits for its manager while you sleep, with `managerApprovals` on, before it is denied. Owner only. |
 | `soundVolume` | `0.7` | Volume of every sound, 0 to 1. |
 
 ## Finding Claude Code

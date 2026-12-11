@@ -132,7 +132,7 @@ function callsApi(name: string, argv: string[]): boolean {
 const SOCKET_RE = /host[\\/]host\.sock\b|(?:^|[:=])host\.sock$|claude-manager-[0-9a-f]{12}\b|pipe[\\/]+claude-manager-/i;
 
 /** The CLI's name as a command word: `claude-manager`, its 8.3 name `CLAUDE~1`, or spelled around cmd's `%x%` (which may be empty). */
-const isCliName = (word: string) => /^claude(?:-manager|~\d+)$/.test(baseName(word.replace(/%[^%]*%/g, "")));
+const isCliName = (word: string) => /^claude(?:-manager|~\d+)$/.test(baseName(word.replace(/%[^%]*%/g, "").replace(/@[\w.^~-]+$/, "")) /* `claude-manager@latest` */);
 /** Programs that bind a name, alias, variable or new process to a word; given the CLI's name, the next step is unreadable. */
 const BINDERS = new Set(["set-alias", "sal", "new-alias", "nal", "alias", "set", "setx", "set-variable", "sv", "new-variable", "nv", "start-process", "saps"]);
 /** Programs that move, rename or link a folder: given the state folder or a parent of it, the protection moves away. */
@@ -177,16 +177,29 @@ const bindsCli = ({ argv }: Call): boolean =>
 
 /** `managers approve|deny` and its twin `app change managers.approve|deny`: a manager's answer to its worker's prompt. */
 const ANSWER_OPS = ["managers.approve", "managers.deny"];
+/** Package runners that start a program by name: `npx x`, `bun x x`, `pnpm dlx|exec x`, `npm exec x`, `yarn dlx x`. */
+const RUNNERS: Record<string, readonly string[]> = { npx: [], bunx: [], pnpx: [], bun: ["x"], pnpm: ["dlx", "exec"], npm: ["exec"], yarn: ["dlx"] };
+/** The call a runner starts (`bun x claude-manager@latest managers approve` → `claude-manager managers approve`), else the argv itself. */
+function unwrapRunner(argv: string[]): string[] {
+  const subs = RUNNERS[baseName(argv[0] ?? "")];
+  if (!subs || (subs.length && !subs.includes(argv[1] ?? ""))) return argv;
+  const rest = argv.slice(subs.length ? 2 : 1).filter((w, i, all) => !(w.startsWith("-") && all.slice(0, i).every((p) => p.startsWith("-"))));
+  return rest.length ? [rest[0]!.replace(/@[^/]*$/, ""), ...rest.slice(1)] : argv;
+}
 /**
- * A call a worker must not make: it would answer a permission prompt as its manager, who shares its env. The CLI call itself, the
- * host's socket, a call that binds the CLI to a name or runs unreadable code (it could be either). Checked for subagents only,
- * with or without protection. ponytail: a program that builds the CLI's name or the socket path at run time is not seen.
+ * A call a worker must not make: it would answer a permission prompt as its manager, who shares its env. The CLI call itself,
+ * also started through a runner (npx, bunx, bun x, pnpm dlx|exec, npm exec, yarn dlx), and the host's socket; with protection
+ * off also a call that binds the CLI to a name (with protection on that call already asks). Checked for subagents only.
+ * Best-effort, not a sandbox: a script file, a program that builds the CLI's name or the socket path at run time, and unreadable
+ * code are not seen (protection asks about those). The host's own checks (owner, manager, worker origin) still hold.
  */
-export function answersApproval(call: Call): boolean {
-  const words = cliWords(call.argv);
+export function answersApproval(call: Call, guard = true): boolean {
+  if (!guard && bindsCli(call)) return true;
+  const argv = unwrapRunner(call.argv);
+  const words = cliWords(argv);
   if (words) return (words[0] === "managers" && ["approve", "deny"].includes(words[1] ?? "")) || (words[0] === "app" && words[1] === "change" && ANSWER_OPS.includes(words[2] ?? ""));
-  const name = baseName(call.argv[0] ?? "");
-  return !(READERS.has(name) || name === "sed") && call.argv.slice(1).some((w) => SOCKET_RE.test(w));
+  const name = baseName(argv[0] ?? "");
+  return !(READERS.has(name) || name === "sed") && argv.slice(1).some((w) => SOCKET_RE.test(w));
 }
 
 /** A call that changes this protection: its CLI, its state files, the dashboard's policy API; or code it can't read. */

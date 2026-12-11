@@ -12,7 +12,7 @@ import type { WorkerView } from "./workers.types.ts";
  */
 export abstract class RegistryWorkers extends RegistryDelivery {
   /** Sends one user turn (`ManagerRegistry.send`). */
-  abstract send(id: string, text: string, uuid: string): Promise<void>;
+  abstract override send(id: string, text: string, uuid: string): Promise<void>;
 
   /** Chats a host restart would cut now: a live child that is not quiet (`quietChild`), with its running workers' names. */
   busyChats(): { id: string; name: string | null; workers: string[] }[] {

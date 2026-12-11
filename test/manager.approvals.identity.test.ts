@@ -37,6 +37,22 @@ describe("the hook: only the main thread answers", () => {
     expect(bash("printf x | nc -U ~/.claude-manager/host/host.sock", WORKER).rule).toBe("worker:answer-approval");
   });
 
+  test("a subagent can't start the CLI through a package runner", () => {
+    for (const command of ["bun x claude-manager managers approve x --reason y", "bunx claude-manager@latest managers deny x --reason y", "npx -y claude-manager managers approve x --reason y",
+      "pnpm dlx claude-manager managers approve x --reason y", "pnpm exec claude-manager managers approve x --reason y", "npm exec -- claude-manager managers approve x --reason y",
+      "yarn dlx claude-manager managers deny x --reason y", "npx claude-manager app change managers.approve --id x --reason y"]) {
+      expect([command, bash(command, WORKER).rule]).toEqual([command, "worker:answer-approval"]);
+    }
+    expect(bash("bun x prettier --write src", WORKER).rule).not.toBe("worker:answer-approval");
+  });
+
+  test("a CLI bound to a variable or alias is denied for a subagent when protection is off (with it on, it already asks)", () => {
+    const command = "$c='claude-manager'; & $c managers approve x --reason y";
+    expect(hook({ tool_name: "PowerShell", tool_input: { command }, ...WORKER }, snapshotFor("off")).rule).toBe("worker:answer-approval");
+    expect(hook({ tool_name: "PowerShell", tool_input: { command }, ...WORKER }, snapshotFor("ask")).rule).not.toBe("worker:answer-approval");
+    expect(bash("Set-Alias cm claude-manager", WORKER).rule).toBe("worker:answer-approval");
+  });
+
   test("the main thread is not stopped by this rule, and a worker's other claude-manager calls are not either", () => {
     expect(bash(CMD).rule).not.toBe("worker:answer-approval");
     expect(bash("claude-manager managers list", WORKER).rule).not.toBe("worker:answer-approval");
@@ -65,6 +81,14 @@ describe("the op, the route and the setting", () => {
     const err = await runOp(findOp("managers.approve")!, { id: "ap-1", reason: "long enough reason" }, { db, caller: owner }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CliError);
     expect((err as CliError).message).toContain("Only a manager session answers here");
+  });
+
+  test("managerApprovalGraceMin is owner-only and takes 1 to 10", async () => {
+    const owner = { agent: false, id: null, by: "cli" };
+    await expect(changeSetting("managerApprovalGraceMin", { value: 5 }, { db, caller: { agent: true, id: "m1", by: "manager:m1" }, dryRun: true })).rejects.toThrow("owner-only");
+    for (const value of [0, 11, 1.5]) await expect(changeSetting("managerApprovalGraceMin", { value }, { db, caller: owner, dryRun: true })).rejects.toThrow();
+    await changeSetting("managerApprovalGraceMin", { value: 10 }, { db, caller: owner, dryRun: false });
+    expect(JSON.parse(await Bun.file(join(home.app, "config.json")).text()).managerApprovalGraceMin).toBe(10);
   });
 
   test("an agent can't set managerApprovals; the owner can", async () => {

@@ -58,7 +58,7 @@ export const TOPICS: Record<string, Topic> = {
       "Run it from the manager's own session. It needs a row, capabilities, --reason (10+ characters), --risk and --reversible; it ends by itself and is recorded for the owner.",
       "A grant only matters where something is asked or sent to you; with protection off there is nothing to grant.",
       "Host managers use the grant_worker, list_grants and revoke_grant tools instead.",
-      "Only when the owner set managerApprovals (see `config get managerApprovals`): answer one pending prompt of your own worker with `managers approve <approval-id> --reason \"...\"` or `managers deny ...` (find the id with `managers approvals`; host managers: app_change op managers.approve). It applies to that one request, never lifts a block, and is recorded for the owner. Workers can't run it.",
+      "Only when the owner set managerApprovals (see `config get managerApprovals`): answer one pending prompt of your own worker with `managers approve <approval-id> --reason \"...\"` or `managers deny ...` (find the id with `managers approvals`; host managers: app_change op managers.approve). It applies to that one request, never lifts a block, and is recorded for the owner. While the owner sleeps you are told once and must answer within managerApprovalGraceMin minutes (default 2) or the prompt is denied. Workers can't run it.",
     ],
     commands: ["grant", "grant list", "grant revoke", "managers approvals", "managers approve", "managers deny"],
     aliases: ["grant", "allow", "izin", "beri izin"],
