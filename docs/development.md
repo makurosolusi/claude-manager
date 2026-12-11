@@ -42,3 +42,11 @@ When you release several versions in a row:
 - Re-run the workflow for an old tag with `workflow_dispatch`, choosing that tag.
 - Only the highest version gets `--latest`. The workflow sets it only when the tag is the highest semver tag, so old tags never take the mark. To fix it by hand, use `gh release edit <tag> --latest`.
 - To fix notes after the fact, use `gh release edit <tag> --notes-file <file>`.
+
+## Release
+
+`bun scripts/release.ts <version>` runs the whole release, one line per step with its elapsed time. Steps, each with a hard timeout: preconditions (clean tree, `main` not behind `origin/main`, non-empty `## [Unreleased]`, a greater semver, a free tag); `release/<v>` branch with the version bump and CHANGELOG roll; gitleaks on `origin/main..HEAD`; CI gate (`ci.yml` dispatched on the branch, all `check (1..4)` jobs green; a failed job is rerun once only if every failed test is in `KNOWN_FLAKES` in `scripts/release.lib.ts`); fast-forward `main`, push, tag; wait for `release.yml`; verify; delete the branch.
+
+Verify reads the release with `gh api` and compares each asset's `digest` with its line in `SHA256SUMS` (the only file fetched, `curl --max-time 20`). `install.sh` is not in `SHA256SUMS` because `release.yml` checksums only `claude-manager-*` and `install.ps1`. It never downloads binaries.
+
+`--dry-run` runs only the preconditions and prints the plan. `--resume-from <step>` (a number 1-8 or a step name) continues after a fix; a failure prints the exact command. The script never forces a push and never retags.
