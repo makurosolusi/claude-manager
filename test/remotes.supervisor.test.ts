@@ -241,6 +241,23 @@ test("a restart waits for the old ssh to exit, at most OLD_EXIT_WAIT_MS", async 
   expect(kids.length).toBe(2);
 });
 
+test("a rename on the same port waits for the old ssh to exit before the new one binds, and does not treat it as an orphan", async () => {
+  start();
+  await connected();
+  const old = last();
+  rows = [row({ name: "office", pid: old.pid })]; // the rename moved the row and its pid
+  sup.kick();
+  expect(old.signals).toEqual(["SIGTERM"]);
+  expect(orphans).toEqual([]);
+  expect(kids.length).toBe(1);
+  expect(view("office").state).toBe("connecting");
+  old.exit(0);
+  await flush();
+  expect(kids.length).toBe(2);
+  expect(last().argv).toContain("127.0.0.1:5858:127.0.0.1:5757");
+  expect(sup.views().map((v) => v.name)).toEqual(["office"]);
+});
+
 test("wake after a long outage starts fresh: no straight flip to down, no notice", async () => {
   start();
   for (let t = 0; t < OUTAGE_NOTICE_MS - 2 * TICK_MS; t += TICK_MS) await advance(TICK_MS);

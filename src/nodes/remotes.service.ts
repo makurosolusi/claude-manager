@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import { immediate } from "./nodes.db.ts";
-import { addNode, getNode, remoteStatus, STATUS_TIMEOUT_MS, type NodesCtx, type RemoteStatus } from "./nodes.service.ts";
+import { immediate, principalId } from "./nodes.db.ts";
+import { addNode, getNode, remoteStatus, signInWarning, STATUS_TIMEOUT_MS, type NodeRow, type NodesCtx, type RemoteStatus } from "./nodes.service.ts";
+import { assertAlias, assertNodeName } from "./nodes.ssh.ts";
 
 // A remote = a node plus the laptop→remote dashboard tunnel the host keeps for it. Shared by the `remotes` CLI and the dashboard API.
 
@@ -82,11 +83,17 @@ export function insertRemote(db: Database, node: string, remotePort: number, now
   return claimPort(db, node, remotePort, (port) => db.run("INSERT INTO remotes (node, localPort, remotePort, tunnelOn, addedAt) VALUES (?,?,?,1,?)", [node, port, remotePort, now]), bindable);
 }
 
-/** The remote dashboard port from `nodes status --json`; an older claude-manager there does not say it. */
-function dashboardPort(st: RemoteStatus, alias: string): number {
+/** The remote dashboard port from `nodes status --json`; null when an older claude-manager there does not say it. */
+function reportedPort(st: RemoteStatus): number | null {
   const p = st.dashboard?.port;
-  if (!Number.isInteger(p) || p! < 1 || p! > 65535) throw new CliError(`${alias} does not report its dashboard port; upgrade claude-manager on ${alias}`);
-  return p!;
+  return Number.isInteger(p) && p! >= 1 && p! <= 65535 ? p! : null;
+}
+
+/** `reportedPort`, or an error that asks for an upgrade. */
+function dashboardPort(st: RemoteStatus, alias: string): number {
+  const p = reportedPort(st);
+  if (p === null) throw new CliError(`${alias} does not report its dashboard port; upgrade claude-manager on ${alias}`);
+  return p;
 }
 
 /** Options of `addRemote` and `setTunnel`; tests replace the bind check. */
@@ -125,6 +132,63 @@ export async function addRemote(c: NodesCtx, name: string, alias?: string, o: Re
   insertRemote(c.db, name, remotePort, c.now(), o.bindable);
   return { remote: remoteOf(c.db, name), warning: added.warning };
 }
+
+/** Lowest and highest laptop port `editRemote` accepts: no privileged ports. */
+export const EDIT_PORT_MIN = 1024;
+export const EDIT_PORT_MAX = 65535;
+/** What `editRemote` changes; an absent field is kept. */
+export interface RemoteEdit { newName?: string; alias?: string; localPort?: number }
+/** Tables whose rows name a node, with that column: a rename moves all of them at once. */
+const NODE_COLUMNS = [["nodes", "name"], ["remotes", "node"], ["inbox", "node"], ["sends", "node"]] as const;
+
+/** Checks that `alias` reaches node `n` (joined to this laptop, same instance when both are known); gives its dashboard port (null when not reported) and sign-in warning. */
+async function sameNode(c: NodesCtx, n: NodeRow, alias: string): Promise<{ port: number | null; warning: string | null }> {
+  const st = await remoteStatus(c, alias, STATUS_TIMEOUT_MS);
+  const me = principalId(c.db);
+  if (!st.principals?.some((p) => p.id === me)) throw new CliError(`${alias} answers but has not joined this laptop as a node; is it the machine of ${n.name}?`, 1, "conflict");
+  if (n.instanceId && st.instanceId && st.instanceId !== n.instanceId) throw new CliError(`${alias} is another node than ${n.name} (its instance id differs)`, 1, "conflict");
+  return { port: reportedPort(st), warning: signInWarning(st, alias) };
+}
+
+/**
+ * Changes a node's name, ssh alias or tunnel port. The name is this laptop's label only: the node keeps the name it joined with
+ * (its role file, shared by every laptop that follows it), so a rename needs no ssh. A new alias must answer as the same node.
+ * One write transaction re-checks the conflicts and moves the name through nodes, remotes, inbox and sends. Callers kick the host.
+ */
+export async function editRemote(c: NodesCtx, name: string, e: RemoteEdit, o: RemoteOpts = {}): Promise<{ name: string; alias: string; remote: RemoteRow | null; warning: string | null }> {
+  const n = getNode(c.db, name);
+  if (e.newName === undefined && e.alias === undefined && e.localPort === undefined) throw new CliError("nothing to change: give a new name, ssh alias or port");
+  const had = remoteOf(c.db, name);
+  const newName = e.newName === undefined || e.newName === name ? undefined : assertNodeName(e.newName);
+  const alias = e.alias === undefined || e.alias === n.alias ? undefined : assertAlias(e.alias);
+  const port = e.localPort === undefined || e.localPort === had?.localPort ? undefined : e.localPort;
+  if (port !== undefined) {
+    if (!had) throw new CliError(`node ${name} has no tunnel, so no port to change; add one: claude-manager remotes add ${name}`, 1, "not_found");
+    if (!Number.isInteger(port) || port < EDIT_PORT_MIN || port > EDIT_PORT_MAX) throw new CliError(`invalid port ${port}: expected ${EDIT_PORT_MIN}-${EDIT_PORT_MAX}`);
+  }
+  const conflicts = () => {
+    if (newName !== undefined && c.db.query("SELECT 1 FROM nodes WHERE name=?").get(newName)) throw new CliError(`node ${newName} already exists`, 1, "conflict");
+    if (port !== undefined && c.db.query("SELECT 1 FROM remotes WHERE localPort=? AND node<>?").get(port, name)) throw new CliError(`laptop port ${port} is used by another remote`, 1, "conflict");
+  };
+  conflicts();
+  if (port !== undefined && !(o.bindable ?? ((p) => canBind(p)))(port)) throw new CliError(`laptop port ${port} is in use by another program`, 1, "conflict");
+  const checked = alias === undefined ? null : await sameNode(c, n, alias);
+  const remotePort = checked?.port ?? had?.remotePort;
+  const localPort = port ?? had?.localPort;
+  if (had && localPort === remotePort) throw new CliError(`laptop port ${localPort} is the dashboard port of ${name}; a browser on it would count as local there. Pick another port`, 1, "conflict");
+  immediate(c.db, () => {
+    getNode(c.db, name); // removed during the ssh call: not_found
+    conflicts();
+    if (alias !== undefined) c.db.run("UPDATE nodes SET alias=? WHERE name=?", [alias, name]);
+    if (had) c.db.run("UPDATE remotes SET localPort=?, remotePort=? WHERE node=?", [localPort!, remotePort!, name]);
+    if (newName !== undefined) for (const [table, col] of NODE_COLUMNS) c.db.run(`UPDATE ${table} SET ${col}=? WHERE ${col}=?`, [newName, name]);
+  });
+  const now = newName ?? name;
+  return { name: now, alias: alias ?? n.alias, remote: remoteOf(c.db, now), warning: checked?.warning ?? null };
+}
+
+/** The laptop address of a remote's tunnel. */
+export const remoteUrl = (r: Pick<RemoteRow, "localPort">): string => `http://127.0.0.1:${r.localPort}/`;
 
 /** This machine's own dashboard, for `nodes status --json`: the port it listens on (or would) and whether it runs. */
 export async function localDashboard(): Promise<{ port: number; running: boolean }> {

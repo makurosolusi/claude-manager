@@ -28,3 +28,11 @@ test("seenText says never for a node not seen yet and a relative age otherwise",
 test("nodePathOf encodes the node name", () => {
   expect(nodePathOf("a b", "/ack")).toBe("/api/nodes/a%20b/ack");
 });
+
+test("signInView: null is Unknown, never Not signed in", async () => {
+  const { signInView } = await import("../src/web/lib/nodes.client.ts");
+  expect(signInView(null)).toEqual({ text: "Unknown", tone: "neutral" });
+  expect(signInView(undefined).text).toBe("Unknown");
+  expect(signInView(true).text).toBe("Signed in");
+  expect(signInView(false).text).toBe("Not signed in");
+});

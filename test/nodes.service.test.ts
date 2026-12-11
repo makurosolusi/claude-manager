@@ -71,6 +71,10 @@ describe("addNode / removeNode", () => {
     expect(calls[1]!.remote).toContain("laptop");
     expect(db.query("SELECT state, lastSeenAt FROM nodes WHERE name='noc'").get()).toEqual({ state: "ok", lastSeenAt: NOW });
   });
+  test("an unknown sign-in (null, the node could not read its keychain) is no warning", async () => {
+    answer = (r) => (r[1] === "status" ? { stdout: STATUS({ claudeSignedIn: null }) } : {});
+    expect((await addNode(ctx(), "noc", "noc-1")).warning).toBeNull();
+  });
   test("add refuses a duplicate, a bad alias and an unsupported protocol without storing", async () => {
     node("noc");
     await expect(addNode(ctx(), "noc", "x")).rejects.toThrow(/already exists/);
@@ -100,9 +104,11 @@ describe("liveStatus / setAttended", () => {
     const row = db.query("SELECT * FROM nodes WHERE name='a'").get() as never;
     answer = () => ({ stdout: STATUS() });
     expect(await liveStatus({ ssh }, row)).toMatchObject({ online: true, version: "3.1.0", signedIn: true, unattended: true, freeDiskBytes: 5e9, error: null });
+    answer = () => ({ stdout: STATUS({ claudeSignedIn: null }) });
+    expect((await liveStatus({ ssh }, row)).signedIn).toBeNull();
     answer = () => ({ code: 255, stderr: "no route" });
     expect(await liveStatus({ ssh }, row)).toMatchObject({ online: false, version: "3.1.0", freeDiskBytes: null, error: expect.stringContaining("no route") });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
   test("setAttended runs nodes attended on|off and throws on failure", async () => {
     node("a");

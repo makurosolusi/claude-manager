@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commands } from "../src/commands/commands.registry.ts";
 import { runRemotes, type RemotesDeps } from "../src/commands/remotes.command.ts";
-import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { openNodesDb, principalId } from "../src/nodes/nodes.db.ts";
 import type { RunSsh, SshResult } from "../src/nodes/nodes.ssh.ts";
 import type { TunnelView } from "../src/nodes/nodes.view.types.ts";
 
@@ -80,7 +80,7 @@ describe("remotes add", () => {
 describe("owner-only", () => {
   test("an agent caller is refused on every write and nothing is touched", async () => {
     db.run("INSERT INTO nodes (name, alias, addedAt) VALUES ('noc','noc-1',1)");
-    for (const args of [["add", "x", "--ssh", "x-1"], ["rm", "noc"], ["tunnel", "up", "noc"], ["open", "noc"]]) {
+    for (const args of [["add", "x", "--ssh", "x-1"], ["rm", "noc"], ["tunnel", "up", "noc"], ["open", "noc"], ["edit", "noc", "--name", "x"]]) {
       await expect(run(args, { env: AGENT })).rejects.toThrow(/owner-only/);
     }
     expect(sshCalls).toEqual([]);
@@ -150,6 +150,38 @@ describe("list, open, tunnel, rm", () => {
     expect(tunnels()).toEqual([]);
     expect(db.query("SELECT 1 FROM nodes WHERE name='noc'").get()).toBeNull();
     expect(kicks).toBe(1);
+  });
+});
+
+describe("remotes edit", () => {
+  beforeEach(async () => { await run(["add", "noc", "--ssh", "noc-1"]); out = []; err = []; kicks = 0; sshCalls = []; });
+
+  test("renames and moves the port, prints the new address and kicks the host", async () => {
+    expect(await run(["edit", "noc", "--name", "office", "--port", "6100"])).toBe(0);
+    expect(out).toEqual(["remote office: ssh noc-1, http://127.0.0.1:6100/"]);
+    expect(tunnels()).toEqual([{ node: "office", localPort: 6100, remotePort: 5757, tunnelOn: 1 }]);
+    expect(sshCalls).toEqual([]);
+    expect(kicks).toBe(1);
+  });
+
+  test("a new --ssh is checked on the node; with the host stopped it says when the tunnel starts", async () => {
+    status = JSON.stringify({ protocol: 1, principals: [{ id: principalId(db), name: "laptop" }], claudeSignedIn: false, dashboard: { port: 5757, running: true } });
+    hostUp = false;
+    expect(await run(["edit", "noc", "--ssh", "noc-2"])).toBe(0);
+    expect(sshCalls).toEqual([["nodes", "status", "--json"]]);
+    expect(db.query("SELECT alias FROM nodes WHERE name='noc'").get()).toEqual({ alias: "noc-2" });
+    expect(err.join("\n")).toContain("host start");
+    expect(err.join("\n")).toContain("warning: Claude is not signed in on noc-2");
+  });
+
+  test("bad input is refused before any change", async () => {
+    await expect(run(["edit", "noc", "--port", "abc"])).rejects.toThrow(/--port must be a port number/);
+    await expect(run(["edit", "noc", "--port", "80"])).rejects.toThrow(/1024-65535/);
+    await expect(run(["edit", "noc"])).rejects.toThrow(/nothing to change/);
+    await expect(run(["edit"])).rejects.toThrow(/expects <name>/);
+    await expect(run(["edit", "ghost", "--name", "x"])).rejects.toMatchObject({ reason: "not_found" });
+    expect(tunnels().map((t) => t.node)).toEqual(["noc"]);
+    expect(kicks).toBe(0);
   });
 });
 

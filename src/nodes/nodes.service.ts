@@ -30,7 +30,7 @@ export interface NodesCtx { db: Database; ssh: RunSsh; now: () => number; host: 
 /** One row of the nodes table. */
 export interface NodeRow { name: string; alias: string; instanceId: string | null; cursor: number; state: string; lastSeenAt: number | null; nodeVersion: string | null; protocol: number | null; lastError: string | null }
 /** What a node's `nodes status --json` says. */
-export interface RemoteStatus { protocol?: number; nodeVersion?: string; nodeName?: string | null; claudeSignedIn?: boolean; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean } }
+export interface RemoteStatus { protocol?: number; nodeVersion?: string; instanceId?: string | null; nodeName?: string | null; principals?: { id: string }[]; claudeSignedIn?: boolean | null; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean } }
 
 /** The stored node, or a not_found error that names the list command. */
 export function getNode(db: Database, name: string): NodeRow {
@@ -64,6 +64,10 @@ export async function remoteStatus(c: Pick<NodesCtx, "ssh">, alias: string, time
 const cleanVersion = (v: unknown): string | null => (v == null ? null : cleanLine(String(v), VERSION_MAX));
 const isMismatch = (protocol: number | null | undefined): boolean => protocol !== undefined && protocol !== null && !SUPPORTED_PROTOCOLS.includes(protocol);
 
+/** The warning for a node that says Claude is signed out there; null when signed in or not known. */
+export const signInWarning = (st: RemoteStatus, alias: string): string | null =>
+  st.claudeSignedIn === false ? `Claude is not signed in on ${alias}; its managers cannot work until you sign in there.` : null;
+
 /** Registers a node: checks it over ssh (protocol, sign-in), joins it as this laptop, stores it. The warning says what needs the owner's attention. */
 export async function addNode(c: NodesCtx, name: string, alias: string): Promise<{ name: string; alias: string; warning: string | null; status: RemoteStatus }> {
   assertNodeName(name); assertAlias(alias);
@@ -82,7 +86,7 @@ export async function addNode(c: NodesCtx, name: string, alias: string): Promise
     if (/UNIQUE|constraint/i.test((e as Error).message)) throw exists();
     throw new CliError(`could not store node ${name}: ${(e as Error).message}`, 1, "server");
   }
-  return { name, alias, warning: st.claudeSignedIn === false ? `Claude is not signed in on ${alias}; its managers cannot work until you sign in there.` : null, status: st };
+  return { name, alias, warning: signInWarning(st, alias), status: st };
 }
 
 /** Forgets a node: tells it to leave (a failure only warns) and deletes its row, inbox, send log and tunnel. */

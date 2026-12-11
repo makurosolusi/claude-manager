@@ -1,12 +1,11 @@
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline";
 import pkg from "../../package.json" with { type: "json" };
-import { authStatus } from "../claude/claude.auth.ts";
 import type { Command } from "../commands/command.types.ts";
 import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
-import { pingHost } from "../host/host.client.ts";
 import { projectRootOf } from "../host/pins.ts";
+import { nodeClaudeState } from "./nodes.auth.ts";
 import { nodesDir, openNodesDb } from "./nodes.db.ts";
 import { freeDiskBytes } from "./nodes.disk.ts";
 import { follow } from "./nodes.follow.ts";
@@ -92,9 +91,9 @@ async function status(v: Values): Promise<number> {
     const data = {
       protocol: PROTOCOL, nodeVersion: pkg.version, instanceId: meta("instanceId"), role: role?.role ?? null, nodeName: role?.nodeName ?? null,
       principals: role?.principals ?? [], unattended: role ? role.unattended !== false : null, freeDiskBytes: freeDiskBytes(nodesDir()), outbox: { total, undelivered }, followers,
-      hostRunning: (await pingHost({ timeoutMs: 1500 })) !== null, claudeSignedIn: (await authStatus()).state === "signed-in", dashboard: await localDashboard(),
+      ...(await nodeClaudeState()), dashboard: await localDashboard(),
     };
-    out(v, data, `${role ? `Node ${role.nodeName}` : "Not a node"} · protocol ${PROTOCOL} · v${pkg.version}\nOutbox: ${total} reports, ${undelivered} undelivered · host ${data.hostRunning ? "running" : "stopped"} · Claude ${data.claudeSignedIn ? "signed in" : "not signed in"}`);
+    out(v, data, `${role ? `Node ${role.nodeName}` : "Not a node"} · protocol ${PROTOCOL} · v${pkg.version}\nOutbox: ${total} reports, ${undelivered} undelivered · host ${data.hostRunning ? "running" : "stopped"} · Claude ${data.claudeSignedIn === null ? "sign-in unknown" : data.claudeSignedIn ? "signed in" : "not signed in"}`);
   } finally {
     db.close();
   }

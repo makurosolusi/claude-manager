@@ -31,6 +31,12 @@ export function statusOf(s: Pick<NodeSummary, "online" | "mismatch">, live?: Pic
   return now.online ? { text: "Online", tone: "success" } : { text: "Offline", tone: "neutral" };
 }
 
+/** The Claude sign-in as shown: null means the node could not say (not readable over ssh), which is Unknown and never "not signed in". */
+export function signInView(signedIn: boolean | null | undefined): { text: string; tone: ToneKey } {
+  if (signedIn == null) return { text: "Unknown", tone: "neutral" };
+  return signedIn ? { text: "Signed in", tone: "success" } : { text: "Not signed in", tone: "warning" };
+}
+
 /** Free disk as "12.3 GB", or "—" when the node did not say. */
 export const diskText = (bytes: number | null | undefined): string => (bytes == null ? "—" : fmtBytes(bytes));
 

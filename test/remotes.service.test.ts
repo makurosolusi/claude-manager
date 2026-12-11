@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { nodesDir, openNodesDb } from "../src/nodes/nodes.db.ts";
+import { nodesDir, openNodesDb, principalId } from "../src/nodes/nodes.db.ts";
 import { nodeRows, removeNode, type NodesCtx } from "../src/nodes/nodes.service.ts";
 import type { RunSsh, SshResult } from "../src/nodes/nodes.ssh.ts";
-import { addRemote, canBind, insertRemote, pickPort, remoteOf, REMOTE_PORT_COUNT, REMOTE_PORT_FIRST, setTunnel } from "../src/nodes/remotes.service.ts";
+import { addRemote, canBind, editRemote, insertRemote, pickPort, remoteOf, REMOTE_PORT_COUNT, REMOTE_PORT_FIRST, setTunnel } from "../src/nodes/remotes.service.ts";
 import { DEFAULT_DASHBOARD_PORT } from "../src/server/dashboard.api.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -141,5 +141,86 @@ describe("setTunnel and the node rows", () => {
     insertRemote(db, "a", 5757, NOW, free);
     await removeNode(ctx(), "a");
     expect(db.query("SELECT COUNT(*) AS n FROM remotes").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("editRemote", () => {
+  // test-only: a remote "a" on REMOTE_PORT_FIRST to dashboard port 5757, with one report and one send.
+  const seed = () => {
+    node("a");
+    insertRemote(db, "a", 5757, NOW, free);
+    db.run("INSERT INTO inbox (id, node, kind, title, createdAt, receivedAt) VALUES ('r1','a','ask','t',1,1)");
+    db.run("INSERT INTO sends (node, at) VALUES ('a', 1)");
+  };
+  const joined = (over: object = {}) => STATUS({ principals: [{ id: principalId(db), name: "laptop" }], instanceId: "inst-a", ...over });
+  const count = (table: string, col: string, v: string) => (db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE ${col}=?`).get(v) as { n: number }).n;
+
+  test("a new port is stored when it is in range, free and bindable; the current port needs no bind check", async () => {
+    seed();
+    expect((await editRemote(ctx(), "a", { localPort: 6100 }, { bindable: free })).remote).toMatchObject({ localPort: 6100, remotePort: 5757 });
+    expect((await editRemote(ctx(), "a", { localPort: 6100 }, { bindable: () => false })).remote!.localPort).toBe(6100);
+    expect(calls).toEqual([]);
+  });
+
+  test("a port out of range, held by another remote, taken by a program or equal to the dashboard port is refused", async () => {
+    seed();
+    node("b");
+    insertRemote(db, "b", 5757, NOW, free); // REMOTE_PORT_FIRST + 1
+    for (const p of [1023, 65536, 6100.5]) await expect(editRemote(ctx(), "a", { localPort: p }, { bindable: free })).rejects.toThrow(/expected 1024-65535/);
+    await expect(editRemote(ctx(), "a", { localPort: REMOTE_PORT_FIRST + 1 }, { bindable: free })).rejects.toMatchObject({ reason: "conflict", message: expect.stringMatching(/another remote/) });
+    await expect(editRemote(ctx(), "a", { localPort: 6100 }, { bindable: () => false })).rejects.toMatchObject({ reason: "conflict", message: expect.stringMatching(/another program/) });
+    await expect(editRemote(ctx(), "a", { localPort: 5757 }, { bindable: free })).rejects.toThrow(/dashboard port of a/);
+    expect(remoteOf(db, "a")!.localPort).toBe(REMOTE_PORT_FIRST);
+  });
+
+  test("a port on a node without tunnel is not_found", async () => {
+    node("plain");
+    await expect(editRemote(ctx(), "plain", { localPort: 6100 }, { bindable: free })).rejects.toMatchObject({ reason: "not_found" });
+  });
+
+  test("a new alias must answer as the same node joined here; its dashboard port is refreshed", async () => {
+    seed();
+    db.run("UPDATE nodes SET instanceId='inst-a' WHERE name='a'");
+    answer = (r) => (r[1] === "status" ? { stdout: joined({ dashboard: { port: 6000, running: true } }) } : {});
+    const done = await editRemote(ctx(), "a", { alias: "a-new" }, { bindable: free });
+    expect(done).toMatchObject({ name: "a", alias: "a-new", remote: { alias: "a-new", remotePort: 6000, localPort: REMOTE_PORT_FIRST }, warning: null });
+    expect(calls).toEqual([["nodes", "status", "--json"]]);
+    answer = (r) => (r[1] === "status" ? { stdout: joined({ claudeSignedIn: false }) } : {});
+    expect((await editRemote(ctx(), "a", { alias: "a-other" })).warning).toMatch(/not signed in on a-other/);
+    answer = (r) => (r[1] === "status" ? { stdout: joined({ claudeSignedIn: null }) } : {});
+    expect((await editRemote(ctx(), "a", { alias: "a-third" })).warning).toBeNull();
+  });
+
+  test("an alias that is not joined here, another instance, or not an alias changes nothing", async () => {
+    seed();
+    db.run("UPDATE nodes SET instanceId='inst-a' WHERE name='a'");
+    answer = (r) => (r[1] === "status" ? { stdout: STATUS() } : {});
+    await expect(editRemote(ctx(), "a", { alias: "other" })).rejects.toMatchObject({ reason: "conflict", message: expect.stringMatching(/not joined this laptop/) });
+    answer = (r) => (r[1] === "status" ? { stdout: joined({ instanceId: "inst-b" }) } : {});
+    await expect(editRemote(ctx(), "a", { alias: "other" })).rejects.toThrow(/another node than a/);
+    calls = [];
+    await expect(editRemote(ctx(), "a", { alias: "-oProxyCommand=x" })).rejects.toThrow(/invalid ssh alias/);
+    expect(calls).toEqual([]);
+    expect(remoteOf(db, "a")!.alias).toBe("a-ssh");
+  });
+
+  test("a rename moves the node, tunnel, reports and sends in one go, with no ssh", async () => {
+    seed();
+    const done = await editRemote(ctx(), "a", { newName: "office" });
+    expect(done).toMatchObject({ name: "office", alias: "a-ssh", remote: { name: "office", localPort: REMOTE_PORT_FIRST } });
+    for (const [t, c] of [["nodes", "name"], ["remotes", "node"], ["inbox", "node"], ["sends", "node"]] as const) {
+      expect([count(t, c, "a"), count(t, c, "office")]).toEqual([0, 1]);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("a rename onto an existing or invalid name, an empty edit and an unknown node are refused", async () => {
+    seed();
+    node("b");
+    await expect(editRemote(ctx(), "a", { newName: "b" })).rejects.toMatchObject({ reason: "conflict" });
+    await expect(editRemote(ctx(), "a", { newName: "bad name" })).rejects.toThrow(/invalid node name/);
+    await expect(editRemote(ctx(), "a", {})).rejects.toThrow(/nothing to change/);
+    await expect(editRemote(ctx(), "ghost", { newName: "x" })).rejects.toMatchObject({ reason: "not_found" });
+    expect(count("inbox", "node", "a")).toBe(1);
   });
 });

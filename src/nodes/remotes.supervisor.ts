@@ -184,10 +184,13 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
     }, ms));
   }
 
-  /** Restarts the tunnel; a still-running old ssh is killed and awaited first (bounded), or the new one would find its port busy. */
-  function connect(e: Entry): void {
+  /**
+   * Restarts the tunnel; a still-running old ssh is killed and awaited first (bounded), or the new one would find its port busy.
+   * `prev` = the ssh of a dropped row on the same port (a rename), already killed: it is awaited the same way.
+   */
+  function connect(e: Entry, prev?: TunnelChild): void {
     if (disposed) return;
-    const old = e.child;
+    const old = e.child ?? prev;
     stopEntry(e);
     const gen = e.gen;
     Object.assign(e, { state: e.outageSince === null ? "connecting" : outageState(e), nextRetryAt: null, misses: 0 });
@@ -220,12 +223,13 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
 
   function scan(): void {
     const rows = new Map(d.rows().map((r) => [r.name, r]));
-    for (const e of [...entries.values()]) if (!rows.has(e.name)) { stopEntry(e); entries.delete(e.name); changed(); }
+    const freed = new Map<number, TunnelChild>(); // ssh of dropped rows by port: a renamed row keeps the port while it exits
+    for (const e of [...entries.values()]) if (!rows.has(e.name)) { if (e.child) freed.set(e.localPort, e.child); stopEntry(e); entries.delete(e.name); changed(); }
     for (const r of rows.values()) {
       let e = entries.get(r.name);
       if (!e) {
         // A pid at first sight was left by an earlier host: its ssh may still hold the port.
-        if (r.pid !== null) { try { killOrphan(r.pid, r.localPort); } catch (err) { log(`${r.name}: orphan check failed: ${(err as Error).message}`); } savePid(r.name, null); }
+        if (r.pid !== null && r.pid !== freed.get(r.localPort)?.pid) { try { killOrphan(r.pid, r.localPort); } catch (err) { log(`${r.name}: orphan check failed: ${(err as Error).message}`); } savePid(r.name, null); }
         e = { name: r.name, alias: r.alias, localPort: r.localPort, remotePort: r.remotePort, state: "stopped", reason: null, nextRetryAt: null, outageSince: null, latencyMs: null, attempt: 0, gen: 0, misses: 0, connectedAt: null, cancel: [] };
         entries.set(r.name, e);
         if (!r.tunnelOn) changed();
@@ -236,7 +240,7 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
       }
       const moved = e.alias !== r.alias || e.localPort !== r.localPort || e.remotePort !== r.remotePort;
       if (moved) Object.assign(e, { alias: r.alias, localPort: r.localPort, remotePort: r.remotePort });
-      if (e.state === "stopped" || moved) { e.attempt = 0; connect(e); }
+      if (e.state === "stopped" || moved) { e.attempt = 0; connect(e, freed.get(e.localPort)); }
     }
     updateNotice();
   }

@@ -18,6 +18,9 @@ export interface StatusDeps { run?: StatusRun; now?: () => Date; bin?: string; e
 
 export const claudeBin = (): string => resolveClaudeBin().path;
 
+/** True in an SSH session on macOS: the login keychain is locked there, so `claude auth status` cannot see a login made at the Mac's screen. */
+export const sshKeychainLocked = (platform: string = process.platform, ssh: boolean = !!process.env.SSH_CONNECTION): boolean => platform === "darwin" && ssh;
+
 const runChild: StatusRun = async (cmd, env, timeoutMs) => {
   const proc = Bun.spawn(cmd, { env, stdin: "ignore", stdout: "pipe", stderr: "ignore", ...hidden() });
   // Our own flag: Bun's `proc.killed` is also true after a normal exit, which would make every status a timeout.
