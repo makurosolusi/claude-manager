@@ -1,6 +1,7 @@
 import { hidden } from "../machine/process.group.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { type InstallRecord, loadManifest } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
@@ -8,6 +9,7 @@ import { checkHookRuns } from "./doctor.hook.run.ts";
 import { unwrapHook } from "../install/hook.command.form.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import type { HookGroup } from "../install/settings.hooks.ts";
+import { reapplyAll } from "../install/install.service.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { readTcc, tccMessage, tccPendingMessage } from "../service/service.manager.ts";
@@ -18,12 +20,12 @@ import { checkBrain } from "./doctor.brain.ts";
 import { checkHost } from "./doctor.host.ts";
 import { pathHint, sshPathCheck } from "./doctor.path.ts";
 import { checkLogDetail, checkPolicy } from "./doctor.policy.ts";
-import { checkQaBrowsers } from "./doctor.qa.ts";
+import { checkQaBrowsers, stopQaBrowsers } from "./doctor.qa.ts";
 import { resolveClaudeBin } from "../claude/claude.bin.ts";
 import { checkRouting } from "./doctor.routing.ts";
 import { checkSounds } from "./doctor.sounds.ts";
 import { checkSmart } from "./doctor.smart.ts";
-import { type ClaudeVersion, type DoctorCheck, fixRun } from "./doctor.types.ts";
+import { type ClaudeVersion, type DoctorCheck, type Fixer, fixRun, tryFix } from "./doctor.types.ts";
 
 const CLAUDE_VERSION_TIMEOUT_MS = 3000;
 const foundClaude = (): string | null => {
@@ -66,7 +68,12 @@ export function checkLifecycle(rec: InstallRecord, live: string = liveBinPath())
   }];
 }
 
-async function checkInstalls(): Promise<DoctorCheck[]> {
+/** Re-renders every recorded install (what `install` does): the live binary for the hooks, the tier aliases in settings. Never forced, so files the owner edited stay. */
+export const reinstall = (live?: string): Fixer => async () => {
+  await withConfigLock(async () => void (await reapplyAll(await loadConfig(), live)));
+};
+
+export async function checkInstalls(repair?: (live?: string) => Fixer): Promise<DoctorCheck[]> {
   const installs = Object.values((await loadManifest()).installs);
   if (!installs.length) return [{ ok: "warn", label: `not installed yet. ${fixRun("claude-manager install")}` }];
   const checks: DoctorCheck[] = [];
@@ -91,7 +98,9 @@ async function checkInstalls(): Promise<DoctorCheck[]> {
     for (const name of rec.skipped ?? []) {
       checks.push({ ok: "warn", label: `${rec.scope} scope: your own agent ${join(rec.agentsDir, `${name}.md`)} kept; the preset ${name} is not installed and has no policy row, so it runs as unknown. Rename your agent, then ${fixRun("claude-manager install")}` });
     }
-    checks.push(...checkLifecycle(rec));
+    for (const warn of checkLifecycle(rec)) {
+      checks.push(await tryFix(warn, `pointed the lifecycle hooks in ${rec.settingsPath} at the live binary`, repair?.(liveBinPath())));
+    }
   }
   return checks;
 }
@@ -107,7 +116,7 @@ export function checkDocumentsAccess(platform: string = process.platform): Docto
 function checkProvider(): DoctorCheck {
   const other = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"].filter((k) => process.env[k]);
   return other.length
-    ? { ok: "warn", label: `${other.join(", ")} set: tier model IDs must be valid for that provider. ${fixRun("claude-manager tier set <think|work|basic> <model-id>")}` }
+    ? { ok: true, label: `provider: ${other.join(", ")} set (tier model IDs must be valid for it)` } // the owner's choice: info, not a warning
     : { ok: true, label: "provider: Anthropic API" };
 }
 
@@ -116,7 +125,7 @@ const tag = (c: DoctorCheck) => (c.ok === true ? "ok  " : c.ok === "warn" ? "war
 export const doctorCommand: Command = {
   name: "doctor",
   summary: "Check Claude Code, installs, policy, host and settings",
-  usage: "Usage: claude-manager doctor\n\nRuns health checks and exits 1 if any check fails. Every warn or FAIL line ends with the command that fixes it.",
+  usage: "Usage: claude-manager doctor\n\nRuns health checks and exits 1 if any check fails. Fixes what claude-manager owns itself (reported as fixed); every other warn or FAIL line ends with the command that fixes it.",
   async run() {
     const config = await loadConfig();
     const roles = resolveRoles(config);
@@ -124,16 +133,16 @@ export const doctorCommand: Command = {
     const claudeVersion = claudeVersionOnce();
     const sections: [string, DoctorCheck[]][] = [
       ["Claude Code", [await checkClaude(claudeVersion), checkProvider(), await checkAuth()]],
-      ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls()), ...pathHint(), ...sshPathCheck()]],
-      ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name))],
-      ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion })), ...(await checkHookRuns(manifest.policy)), ...(await checkLogDetail())]],
-      ["Manager host", [...(await checkHost(config)), ...checkDocumentsAccess()]],
+      ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls(reinstall)), ...pathHint(), ...sshPathCheck()]],
+      ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name), process.env, process.cwd(), reinstall())],
+      ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion, fix: true })), ...(await checkHookRuns(manifest.policy)), ...(await checkLogDetail())]],
+      ["Manager host", [...(await checkHost(config, true)), ...checkDocumentsAccess()]],
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
       ["Brain", checkBrain()],
     ];
     const sounds = await checkSounds();
     if (sounds.length) sections.push(["Sounds", sounds]);
-    const qa = await checkQaBrowsers();
+    const qa = await checkQaBrowsers(undefined, undefined, (pids) => stopQaBrowsers(pids));
     if (qa.length) sections.push(["Leftover processes", qa]); // a section only when there is something to say
     sections.forEach(([title, checks], i) => {
       console.log(`${i ? "\n" : ""}${title}`);

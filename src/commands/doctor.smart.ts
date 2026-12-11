@@ -42,9 +42,7 @@ export async function checkSmart(config: Partial<Config>, deps: SmartCheckDeps =
     ? { ok: true, label: `claude ${v.version} supports mods (>= ${MOD_MIN_CLAUDE_VERSION})` }
     : { ok: "warn", label: `claude ${v.version ?? "(version unknown)"}: mods need >= ${MOD_MIN_CLAUDE_VERSION}; managers start without the mod. ${fixRun("claude update")}` });
 
-  out.push(settings.planGuard
-    ? { ok: true, label: "plan guard: on" }
-    : { ok: "warn", label: `plan guard: off (plan mode can run on an expensive model); turn it on in the dashboard's Smart settings. ${fixRun("claude-manager dashboard")}` });
+  if (settings.planGuard) out.push({ ok: true, label: "plan guard: on" }); // off is the owner's choice: no warning
 
   if (settings.budget.enabled) {
     out.push({ ok: true, label: `budget: on, today ${(deps.level ?? dbLevel(config, now))()}` });

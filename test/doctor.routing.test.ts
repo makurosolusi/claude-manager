@@ -31,11 +31,9 @@ test("clean environment reports no overrides", async () => {
   expect(checks).toEqual([{ ok: true, label: "model routing: no overrides detected" }]);
 });
 
-test("warns on forced subagent model and on a gateway", async () => {
+test("a forced subagent model and a gateway are the owner's own setup: no warning", async () => {
   const env = { ...ALL_ENV, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1", ANTHROPIC_BASE_URL: "https://gw.example" };
-  const labels = (await checkRouting([], ["coder"], env, ctx.home)).map((c) => c.label);
-  expect(labels.some((l) => l.includes("SUBAGENT_MODEL_FORCE"))).toBe(true);
-  expect(labels.some((l) => l.includes("ANTHROPIC_BASE_URL"))).toBe(true);
+  expect(await checkRouting([], ["coder"], env, ctx.home)).toEqual([{ ok: true, label: "model routing: no overrides detected" }]);
 });
 
 test("warns when a foreign project agent shadows a role, not when it is ours", async () => {
@@ -57,10 +55,9 @@ test("shadow check carries its role; global checks do not", async () => {
   const dir = join(ctx.home, ".claude", "agents");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "coder.md"), "---\nname: coder\n---\n");
-  const env = { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1", ANTHROPIC_BASE_URL: "https://gw.example" };
-  const checks = await checkRouting([record()], ["coder"], env, ctx.home);
+  const checks = await checkRouting([record()], ["coder"], {}, ctx.home);
   expect(checks.find((c) => c.label.includes("shadows"))?.role).toBe("coder");
   const globals = checks.filter((c) => !c.label.includes("shadows"));
-  expect(globals.length).toBeGreaterThanOrEqual(3);
+  expect(globals.length).toBeGreaterThanOrEqual(1);
   expect(globals.every((c) => c.role === undefined)).toBe(true);
 });

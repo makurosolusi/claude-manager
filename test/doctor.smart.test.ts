@@ -36,9 +36,9 @@ describe("doctor smart section", () => {
     expect(claude).toStartWith(`warn: ${want}`);
   });
 
-  test("plan guard off and budget off are stated", async () => {
+  test("plan guard off is the owner's choice (no line, no warning); budget off is stated", async () => {
     const l = await labels({ planGuard: false, budget: { enabled: false } });
-    expect(l.find((x) => x.startsWith("warn: plan guard: off (plan mode can run on an expensive model)"))).toEndWith('Fix: run "claude-manager dashboard"');
+    expect(l.some((x) => x.includes("plan guard"))).toBe(false);
     expect(l).toContain("ok: budget: off (no spend limits enforced; a notice appears past the daily guide)");
   });
 

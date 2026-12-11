@@ -1,5 +1,5 @@
 import { hidden } from "../machine/process.group.ts";
-import { existsSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { type Config, configPath } from "../config/config.store.ts";
@@ -16,7 +16,7 @@ import { sha256 } from "../storage/json.file.ts";
 import { DEV_POLICY_ENV, devHookAllowed, HOOK_MATCHER } from "../policy/policy.hook.ts";
 import { checkManaged, load, type Settings } from "./doctor.policy.settings.ts";
 import { checkSleep } from "./doctor.sleep.ts";
-import { type ClaudeVersion, type DoctorCheck, fixRun } from "./doctor.types.ts";
+import { type ClaudeVersion, type DoctorCheck, fixRun, tryFix } from "./doctor.types.ts";
 
 type Hook = { command?: string; args?: string[] };
 
@@ -85,7 +85,7 @@ async function checkSnapshot(rec: PolicyRecord, config: Config, skipped: string[
  * Project scope writes absolute paths to `<repo>/.claude/settings.local.json`; it must stay out of git.
  * `git check-ignore -q`: 0 = ignored, 1 = not ignored, other = can't tell (not a repo, git broken).
  */
-async function checkLocalIgnored(settingsPath: string): Promise<DoctorCheck[]> {
+export async function checkLocalIgnored(settingsPath: string, fix: boolean): Promise<DoctorCheck[]> {
   if (basename(settingsPath) !== LOCAL_SETTINGS) return [];
   const repo = dirname(dirname(settingsPath));
   let code: number;
@@ -99,7 +99,14 @@ async function checkLocalIgnored(settingsPath: string): Promise<DoctorCheck[]> {
   if (code === 0) return [{ ok: true, label: `${settingsPath} is gitignored` }];
   if (code === 1) {
     const ignore = join(repo, ".gitignore");
-    return [{ ok: "warn", label: `${settingsPath} is not gitignored: it holds this machine's hook path. ${fixRun(`echo .claude/${LOCAL_SETTINGS} >> ${ignore}`)}` }];
+    const entry = `.claude/${LOCAL_SETTINGS}`;
+    const warn: DoctorCheck = { ok: "warn", label: `${settingsPath} is not gitignored: it holds this machine's hook path. ${fixRun(`echo ${entry} >> ${ignore}`)}` };
+    // The one line the old fix command appended; a missing final newline is added first so the entry stands alone.
+    const append = () => {
+      const old = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
+      appendFileSync(ignore, `${old && !old.endsWith("\n") ? "\n" : ""}${entry}\n`);
+    };
+    return [await tryFix(warn, `added ${entry} to ${ignore}`, fix ? append : undefined)];
   }
   return [{ ok: true, label: `git check-ignore could not decide (exit ${code}): skipped the gitignore check for ${settingsPath}` }];
 }
@@ -125,7 +132,7 @@ export async function checkLogDetail(path = configPath()): Promise<DoctorCheck[]
 export async function checkPolicy(
   config: Config,
   manifest: Pick<Manifest, "installs" | "policy">,
-  opts: { cwd?: string; managed?: string[]; now?: Date; claudeVersion?: ClaudeVersion } = {},
+  opts: { cwd?: string; managed?: string[]; now?: Date; claudeVersion?: ClaudeVersion; fix?: boolean } = {},
 ): Promise<DoctorCheck[]> {
   const rec = manifest.policy;
   if (!rec) return [{ ok: true, label: "protection is not set up" }];
@@ -136,7 +143,7 @@ export async function checkPolicy(
   out.push(...(await liveVersionCheck()));
   const snap = await checkSnapshot(rec, config, skippedPresets(manifest));
   out.push(snap);
-  out.push(...(await checkLocalIgnored(rec.settingsPath)));
+  out.push(...(await checkLocalIgnored(rec.settingsPath, opts.fix === true)));
   out.push(...(await checkManaged(opts.managed ?? managedSettingsPaths())));
   out.push(...(await checkSleep(config, { ...opts, rec })));
   return out;

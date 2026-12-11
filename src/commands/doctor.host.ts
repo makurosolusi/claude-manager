@@ -3,12 +3,12 @@ import { managersSettings } from "../config/config.managers.ts";
 import type { Config } from "../config/config.store.ts";
 import { pingHost } from "../host/host.client.ts";
 import { hostDir, hostSockPath } from "../host/host.paths.ts";
-import { loadState, readPid } from "../host/host.state.ts";
+import { loadState, readPid, removePidIf } from "../host/host.state.ts";
 import { vaultSize } from "../host/vault.ts";
 import { isLoopbackBind } from "../server/access.guard.ts";
 import { listDevices } from "../server/devices.store.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
-import { type DoctorCheck, fixRun } from "./doctor.types.ts";
+import { type DoctorCheck, fixRun, tryFix } from "./doctor.types.ts";
 
 const MIB = 1024 * 1024;
 const MODE_MASK = 0o777;
@@ -38,9 +38,9 @@ const CORRUPT_STATE = "host state is corrupt: the host renames it to state.json.
  * Doctor section for the manager host: running or not, private modes, stale pid, vault size, the policy guard
  * and the phone hint. With no managers it is the host line plus any failures. Never throws: a failure is a FAIL line.
  */
-export async function checkHost(config: Config): Promise<DoctorCheck[]> {
+export async function checkHost(config: Config, fix = false): Promise<DoctorCheck[]> {
   try {
-    return await hostChecks(config);
+    return await hostChecks(config, fix);
   } catch (err) {
     return [{ ok: false, label: `host check failed: ${(err as Error).message}. ${fixRun("CLAUDE_MANAGER_DEBUG=1 claude-manager doctor")}` }];
   }
@@ -56,7 +56,7 @@ function stateManagers(out: DoctorCheck[]): number {
   }
 }
 
-async function hostChecks(config: Config): Promise<DoctorCheck[]> {
+async function hostChecks(config: Config, fix: boolean): Promise<DoctorCheck[]> {
   const live = await pingHost({ timeoutMs: 1000 });
   const out: DoctorCheck[] = [
     live
@@ -66,7 +66,8 @@ async function hostChecks(config: Config): Promise<DoctorCheck[]> {
   ];
   const pid = readPid();
   if (!live && pid !== null && !pidAlive(pid)) {
-    out.push({ ok: "warn", label: `stale host.pid (pid ${pid} is gone); starting the host cleans it up. ${fixRun("claude-manager host start")}` });
+    const warn: DoctorCheck = { ok: "warn", label: `stale host.pid (pid ${pid} is gone); starting the host cleans it up. ${fixRun("claude-manager host start")}` };
+    out.push(await tryFix(warn, `removed stale host.pid (pid ${pid} is gone)`, fix ? () => removePidIf(pid) : undefined));
   }
   const managers = stateManagers(out);
   if (managers === 0) return out;
