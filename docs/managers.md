@@ -17,6 +17,8 @@ Or open the **Managers** page in the dashboard, start a manager (one is pinned p
 
 A manager can also run in a plain Claude Code terminal. Start it with plain `claude` in a project that has a default division (`claude-manager divisions default <division>` writes `"agent": "<division>-manager"`, or `manager` for Default, to the project's `.claude/settings.local.json`). Avoid `claude --agent manager`: the `--agent` flag pins the agent, so the session can't switch division. To switch, ask the manager or run `claude-manager switch <division>`, then type `/restart` in the session; the conversation is kept and the new roster applies. A session started with `--agent` needs `/exit`, then `claude --continue`.
 
+Managers on other machines report to this one: see [Nodes](nodes.md).
+
 ## The manager page
 
 Open a manager from the Managers page to chat with it. The header shows:

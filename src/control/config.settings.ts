@@ -1,4 +1,5 @@
 import { MANAGERS_DEFAULTS, MANAGERS_RANGES, type ManagersSettings, managersSettings } from "../config/config.managers.ts";
+import { NODE_SETTINGS } from "../nodes/nodes.config.ts";
 import { checkClaudeBin } from "../claude/claude.bin.ts";
 import { BUDGET_USD_RANGE, smartDefaults, smartSettings } from "../config/config.smart.ts";
 import { agentMayPublish, archivesEmpty, type Config, DEFAULT_TIER_MODELS, logDetailOf, type Tier, TIERS } from "../config/config.store.ts";
@@ -80,6 +81,7 @@ export const SETTINGS: readonly Setting[] = [
   { key: "marketAgentPublish", type: "bool", default: true, summary: "Let the manager publish to a market with your saved token (on by default; turning it back on after off needs you, not an agent)", applies: "now", get: agentMayPublish },
   { key: "claudePath", type: "text", nullable: true, default: null, summary: "Full path of the Claude Code program to run (none = find it automatically)", applies: "now", get: (c) => c.claudePath ?? null, check: checkClaudeBin, ownerOnly: "the dashboard's Claude page" },
   ...managers,
+  ...NODE_SETTINGS,
 ];
 
 /** Keys of config.json set by other commands, so `config list` can say where. */

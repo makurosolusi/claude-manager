@@ -11,6 +11,7 @@ import { DEFAULT_TIER_MODELS, type Tier } from "./config.tiers.ts";
 import { pickRoleOverrides, type RoleOverrides } from "./config.roles.ts";
 import { type DivisionsConfig, pickDivisions } from "./config.divisions.ts";
 import type { MarketEntry } from "../market/market.types.ts";
+import type { NodesSettings } from "../nodes/nodes.config.ts";
 
 export { DEFAULT_TIER_MODELS, isTier, TIER_ALIAS, TIER_ENV, TIERS, type Tier } from "./config.tiers.ts";
 
@@ -75,6 +76,8 @@ export interface Config extends Partial<ManagersSettings> {
   marketAgentPublish?: boolean;
   /** How much the policy audit records per call (src/policy/audit.detail.ts); absent = "full". */
   logDetail?: LogDetail;
+  /** Node settings (src/nodes/nodes.config.ts), kept raw; `nodesSettings` validates. Absent = defaults. */
+  nodes?: Partial<NodesSettings>;
 }
 
 export type StatusLineMode = "standard" | "minimal" | "off";
@@ -113,6 +116,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(typeof saved.claudePath === "string" && isAbsolute(saved.claudePath) ? { claudePath: saved.claudePath } : {}),
     ...(typeof saved.marketAgentPublish === "boolean" ? { marketAgentPublish: saved.marketAgentPublish } : {}),
     ...(isLogDetail(saved.logDetail) ? { logDetail: saved.logDetail } : {}), // a bad hand-edit reads as the default; doctor warns
+    ...(saved.nodes !== undefined ? { nodes: saved.nodes } : {}), // raw; `nodesSettings` validates
     ...pickManagers(saved), // raw; `managersSettings` validates
   };
 }

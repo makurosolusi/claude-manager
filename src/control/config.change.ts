@@ -51,8 +51,11 @@ export function parseSetting(s: Setting, raw: unknown): unknown {
 
 /** `config.json` with a plain key set, or removed when it is the default again. */
 const withKey = (key: string, value: unknown, drop: boolean) => (c: Config): Config => {
-  const { [key]: _old, ...rest } = c as unknown as Record<string, unknown>;
-  const next = (drop ? rest : { ...rest, [key]: value }) as unknown as Config;
+  // A dotted key (nodes.*) lives nested in config.json, like smart.*.
+  const next = key.includes(".") ? withSmart(c, key, drop ? null : value) : ((): Config => {
+    const { [key]: _old, ...rest } = c as unknown as Record<string, unknown>;
+    return (drop ? rest : { ...rest, [key]: value }) as unknown as Config;
+  })();
   // The resolver's own rules (counts, origin form): a value it would not take is refused, not stored.
   const problem = managersSettings(next).warnings.find((w) => w.startsWith(`${key}:`));
   if (problem) throw new CliError(`${problem}\nTry: claude-manager config get ${key}`, EXIT_USAGE);
