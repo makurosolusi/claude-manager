@@ -5,7 +5,9 @@ import { home } from "../app.paths.ts";
 /**
  * `ssh host cmd` runs the login shell non-interactively with a short PATH, so ~/.local/bin is missing. zsh reads
  * ~/.zshenv for every invocation; bash reads ~/.bashrc for non-interactive shells only when SSH_CLIENT/SSH2_CLIENT is
- * set (the SSH_SOURCE_BASHRC build option: Debian, Ubuntu and macOS /bin/bash have it). One marked block per file.
+ * set (the SSH_SOURCE_BASHRC build option: Debian and Ubuntu have it; macOS /bin/bash does NOT, whatever its manpage
+ * says, verified on a real node). So on macOS the block always goes to ~/.zshenv, active once the login shell is zsh.
+ * One marked block per file.
  */
 export const SSH_BLOCK_START = "# >>> claude-manager PATH >>>";
 export const SSH_BLOCK_END = "# <<< claude-manager PATH <<<";
@@ -36,7 +38,7 @@ function blockFor(dir: string): string {
 /** Runs the shell the way sshd does (clean env, SSH_CLIENT set): stdout, or null when it is missing, timed out or failed. */
 function probe(shell: SshShell, script: string): string | null {
   const bin = Bun.which(shell);
-  if (!bin) return null;
+  if (!bin || (shell === "bash" && process.platform === "darwin")) return null; // sshd's bash never reads ~/.bashrc there; a local probe would lie
   const r = Bun.spawnSync([bin, "-c", script], { env: { HOME: home(), PATH: SSHD_PATH, SSH_CLIENT: "0.0.0.0 0 0" }, stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: PROBE_TIMEOUT_MS });
   return r.success ? r.stdout.toString() : null;
 }
@@ -73,8 +75,9 @@ const lineOf = (file: string, how: string, err: unknown): string => `Warning: co
  * Never throws: a read-only or protected dotfile is a warning, install has already done its real work.
  */
 export function addSshPath(dir: string, opts: { shell?: string; platform?: string } = {}): string | null {
-  const sh = sshShell(opts.shell, opts.platform);
-  if (!sh) return null;
+  const login = sshShell(opts.shell, opts.platform);
+  if (!login) return null;
+  const sh: SshShell = (opts.platform ?? process.platform) === "darwin" ? "zsh" : login;
   const file = fileOf(sh);
   try {
     const text = existsSync(file) ? readFileSync(file, "utf8") : "";

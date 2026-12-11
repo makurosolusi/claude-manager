@@ -11,9 +11,12 @@ export function pathHint(cli: string = agentCli(), linked: boolean = isOurLink()
 }
 
 /** "PATH for SSH commands": does `ssh host claude-manager` resolve under the login shell's non-interactive startup? Skipped when not linked or the shell is not zsh/bash. */
-export function sshPathCheck(linked: boolean = isOurLink(), shell: string | undefined = process.env.SHELL): DoctorCheck[] {
-  const sh = sshShell(shell);
+export function sshPathCheck(linked: boolean = isOurLink(), shell: string | undefined = process.env.SHELL, platform: string = process.platform): DoctorCheck[] {
+  const sh = sshShell(shell, platform);
   if (!linked || !sh) return [];
+  if (sh === "bash" && platform === "darwin") {
+    return [{ ok: "warn", label: "PATH for SSH commands: macOS bash ignores ~/.bashrc for SSH commands, so `ssh <this mac> claude-manager ...` needs `bash -lc` or a zsh login shell. claude-manager's own node calls already handle this. Fix: switch the login shell to zsh (chsh -s /bin/zsh), which makes the ~/.zshenv block work" }];
+  }
   const found = sshFindsCli(sh);
   const label = `PATH for SSH commands: `;
   if (found === "found") return [{ ok: true, label: `${label}${sh} finds claude-manager` }];

@@ -22,11 +22,17 @@ export function assertNodeName(name: string): string {
 /** POSIX single-quote: safe for any bytes, including quotes, `$()` and newlines. */
 export const shQuote = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;
 
+/**
+ * Prefix for every remote call: a non-interactive ssh shell may have a PATH without ~/.local/bin (macOS bash never reads
+ * ~/.bashrc). Plain `NAME=value cmd` works in every POSIX shell; $HOME stays unquoted so the remote shell expands it.
+ */
+export const REMOTE_PATH = 'PATH="${CLAUDE_MANAGER_INSTALL_DIR:-$HOME/.local/bin}:$HOME/.local/bin:$PATH"';
+
 /** Full local argv for one remote `claude-manager` call; `remote` is the argv after `claude-manager`. */
 export function sshArgv(alias: string, remote: string[]): string[] {
   assertAlias(alias);
   const guarded = OWNER_REMOTE.has(remote[1] ?? "") && remote[0] === "nodes" ? [] : ["env", "CLAUDECODE=1"];
-  const cmd = [...guarded, "claude-manager", ...remote].map(shQuote).join(" ");
+  const cmd = `${REMOTE_PATH} ${[...guarded, "claude-manager", ...remote].map(shQuote).join(" ")}`;
   return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", alias, cmd];
 }
 
