@@ -1,0 +1,26 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createApp } from "../src/app.ts";
+import { loadConfig } from "../src/config.ts";
+import { openDb } from "../src/db.ts";
+
+// test-only tokens
+export const ADMIN = "admin-token-0123456789";
+export const DEV_A = "device-a-token-0123456789";
+export const DEV_B = "device-b-token-0123456789";
+
+export function makeServer(extraEnv: Record<string, string> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "fb-test-"));
+  const cfg = loadConfig({ FEEDBACK_ADMIN_TOKEN: ADMIN, FEEDBACK_DEVICE_TOKENS: `phone:${DEV_A},laptop:${DEV_B}`, FEEDBACK_DATA_DIR: dir, PORT: "0", ...extraEnv });
+  const db = openDb(dir);
+  const logs: string[] = [];
+  const app = createApp(cfg, db, (l) => logs.push(l));
+  const call = (method: string, path: string, opts: { token?: string; body?: unknown; raw?: string } = {}) =>
+    app.handle(new Request(`http://localhost${path}`, {
+      method,
+      headers: { ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}), "content-type": "application/json" },
+      body: opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
+    }));
+  return { app, db, dir, logs, call, close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); } };
+}

@@ -38,6 +38,11 @@ jobs:
       - run: bun test
       - run: bun run typecheck
 
+      # The feedback server is its own project (own package.json); the root suite only scans test/.
+      - name: Feedback server tests
+        working-directory: feedback-server
+        run: bun install --frozen-lockfile && bun test && bun run typecheck
+
       # gitleaks v8.30.1 (GitHub release of 21 Mar 2026), sha256 from the release's gitleaks_8.30.1_checksums.txt.
       - name: Secret scan (pushed range)
         env:

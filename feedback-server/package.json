@@ -1,0 +1,21 @@
+{
+  "name": "claude-manager-feedback-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/index.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "build:android": "bun build --compile --target=bun-linux-arm64-android src/index.ts --outfile dist/app",
+    "build:linux-arm64": "bun build --compile --target=bun-linux-arm64 src/index.ts --outfile dist/app-linux-arm64",
+    "build:local": "bun build --compile src/index.ts --outfile dist/app-local"
+  },
+  "dependencies": {
+    "elysia": "^1.4.32"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}
