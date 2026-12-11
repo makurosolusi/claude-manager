@@ -62,13 +62,15 @@ The Remotes page (System, Remotes; `#/nodes` still opens it) is the owner's view
 - **List:** online or offline (the stream is up and was heard from within two minutes), claude-manager version, protocol mismatch, Claude sign-in, free disk and last seen. Version, sign-in and disk come from one `nodes status` call per node when the page opens; no polling.
 - **Reports:** unacked reports of a node, blockers and asks first, as plain text. Ack one report or all of that node's.
 - **Dashboard tunnel:** each node with a tunnel shows its state (connected, reconnecting with the reason and "retry at hh:mm:ss", down after 10 minutes out, stopped), latency, the local port, Start/Stop and "Open dashboard" (opens `http://127.0.0.1:<port>/` in a new tab). A node without a tunnel has "Add tunnel". The page receives state as pushes over one stream (`GET /api/remotes/events`), so there is no polling; it reconnects only when the stream ends. A dashboard opened through a tunnel is not the local one: Claude sign-in, Nodes and restart are unavailable there.
-- **Buttons:** Attended / Unattended (runs `nodes attended on|off` there) and Remove (same as `nodes rm`).
+- **Buttons:** Edit, Attended / Unattended (runs `nodes attended on|off` there) and Remove (same as `nodes rm`).
+- **Edit:** changes the name, the ssh address and the local tunnel port (`PATCH /api/remotes/:name` with `{name?, alias?, localPort?}`). Each remote keeps its own stable local port (5858, 5859, ...).
+- **Help and sign-in:** info icons explain Attended/Unattended, Mode, Protocol and the local port. Claude sign-in shows "Unknown" when the node could not say; it is not read over ssh reliably, so check on the machine.
 
-API: `GET /api/nodes`, `GET /api/nodes/:name/status`, `GET /api/nodes/:name/reports?limit=`, `POST /api/nodes`, `DELETE /api/nodes/:name`, `POST /api/nodes/:name/attended`, `POST /api/nodes/:name/ack`, `GET /api/remotes/events`, `POST /api/remotes`, `POST /api/remotes/:name/tunnel`. `nodes status --json` now also reports `freeDiskBytes`.
+API: `GET /api/nodes`, `GET /api/nodes/:name/status`, `GET /api/nodes/:name/reports?limit=`, `POST /api/nodes`, `DELETE /api/nodes/:name`, `POST /api/nodes/:name/attended`, `POST /api/nodes/:name/ack`, `GET /api/remotes/events`, `POST /api/remotes`, `PATCH /api/remotes/:name`, `POST /api/remotes/:name/tunnel`. `nodes status --json` now also reports `freeDiskBytes`.
 
 ## Remotes CLI and upgrade notes
 
-- `claude-manager remotes add <name> [--ssh <addr>]`, `remotes list`, `remotes rm <name>`, `remotes open <name>`, `remotes tunnel up|down <name>` do the same as the Remotes page.
+- `claude-manager remotes add <name> [--ssh <addr>]`, `remotes list`, `remotes edit <name> [--name <new>] [--ssh <addr>] [--port <n>]`, `remotes rm <name>`, `remotes open <name>`, `remotes tunnel up|down <name>` do the same as the Remotes page.
 - Tunnels need the new release on both machines; a remote on an older release is refused with a hint to upgrade it.
 - `nodes.db` moves to schema v3 (adds the `remotes` table). An older claude-manager refuses it. Rollback: drop the `remotes` table and set `PRAGMA user_version = 2`.
 

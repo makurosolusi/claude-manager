@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { openDb } from "../src/db/db.schema.ts";
 import { serveHost } from "../src/host/host.socket.ts";
-import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { openNodesDb, principalId } from "../src/nodes/nodes.db.ts";
 import type { SshResult } from "../src/nodes/nodes.ssh.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
@@ -87,6 +87,55 @@ describe("POST /api/remotes/:name/tunnel", () => {
     expect((await call(req("POST", "/api/remotes/ghost/tunnel", { on: true }))).status).toBe(404);
     expect((await call(req("POST", "/api/remotes/plain/tunnel", { on: "yes" }))).status).toBe(400);
     expect((await call(req("POST", "/api/remotes/%zz/tunnel", { on: true }))).status).toBe(400);
+  });
+});
+
+describe("PATCH /api/remotes/:name", () => {
+  const nodeCount = (name: string) => { const d = openNodesDb(); try { return d.query("SELECT 1 FROM nodes WHERE name=?").all(name).length; } finally { d.close(); } };
+
+  test("renames and moves the port in one call, answers the new view and kicks a running host", async () => {
+    startHost();
+    await call(req("POST", "/api/remotes", { name: "noc", alias: "noc-1" }));
+    kicks = 0; sshCalls = [];
+    const r = await call(req("PATCH", "/api/remotes/noc", { name: "office", localPort: 6100 }));
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ name: "office", alias: "noc-1", remote: { name: "office", localPort: 6100, remotePort: 5757, tunnelOn: true }, warning: null, hostRunning: true });
+    expect(tunnels()).toEqual([{ node: "office", localPort: 6100, remotePort: 5757, tunnelOn: 1 }]);
+    expect([nodeCount("noc"), nodeCount("office")]).toEqual([0, 1]);
+    expect(sshCalls).toEqual([]);
+    expect(kicks).toBe(1);
+  });
+
+  test("a new alias is checked with one status call there", async () => {
+    await call(req("POST", "/api/remotes", { name: "noc", alias: "noc-1" }));
+    const d = openNodesDb(); const me = principalId(d); d.close();
+    status = JSON.stringify({ protocol: 1, principals: [{ id: me, name: "laptop" }], dashboard: { port: 5757, running: true } });
+    sshCalls = [];
+    expect((await call(req("PATCH", "/api/remotes/noc", { alias: "noc-2" }))).body).toMatchObject({ name: "noc", alias: "noc-2", warning: null, hostRunning: false });
+    expect(sshCalls).toEqual([["nodes", "status", "--json"]]);
+  });
+
+  test("bad body 400, unknown node 404, taken name or port 409", async () => {
+    await call(req("POST", "/api/remotes", { name: "noc", alias: "noc-1" }));
+    await call(req("POST", "/api/remotes", { name: "lab", alias: "lab-1" }));
+    const labPort = tunnels().find((t) => t.node === "lab")!.localPort;
+    for (const body of [{ localPort: "6100" }, { localPort: 6100.5 }, { name: 5 }, { alias: false }, {}, { localPort: 80 }, { name: "bad name" }]) {
+      expect((await call(req("PATCH", "/api/remotes/noc", body))).status).toBe(400);
+    }
+    expect((await call(req("PATCH", "/api/remotes/ghost", { name: "x" }))).status).toBe(404);
+    expect((await call(req("PATCH", "/api/remotes/noc", { name: "lab" }))).status).toBe(409);
+    expect((await call(req("PATCH", "/api/remotes/noc", { localPort: labPort }))).status).toBe(409);
+    expect((await call(req("PATCH", "/api/remotes/%zz", { name: "x" }))).status).toBe(400);
+    expect(tunnels().map((t) => t.node)).toEqual(["lab", "noc"]);
+  });
+
+  test("an agent caller is refused: 403 and nothing changes", async () => {
+    startHost();
+    await call(req("POST", "/api/remotes", { name: "noc", alias: "noc-1" }));
+    kicks = 0;
+    expect((await call(agent("PATCH", "/api/remotes/noc", { name: "office", localPort: 6100 }))).status).toBe(403);
+    expect(tunnels().map((t) => t.node)).toEqual(["noc"]);
+    expect(kicks).toBe(0);
   });
 });
 

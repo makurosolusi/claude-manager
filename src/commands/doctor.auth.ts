@@ -1,4 +1,4 @@
-import { authStatus, type StatusDeps } from "../claude/claude.auth.ts";
+import { authStatus, sshKeychainLocked, type StatusDeps } from "../claude/claude.auth.ts";
 import { type DoctorCheck, fixRun } from "./doctor.types.ts";
 
 const SSH_NOTE = "This shell is an SSH session on macOS, where the login keychain is locked, so a login made at the Mac's screen is not visible here.";
@@ -9,7 +9,7 @@ export interface AuthCheckDeps extends StatusDeps { platform?: string; ssh?: boo
 /** Whether Claude Code can sign in for this user, asked the way the host asks for a spawn (saved connection applied). Never prints a credential. */
 export async function checkAuth(deps: AuthCheckDeps = {}): Promise<DoctorCheck> {
   const a = await authStatus(deps);
-  const ssh = (deps.platform ?? process.platform) === "darwin" && (deps.ssh ?? !!process.env.SSH_CONNECTION);
+  const ssh = sshKeychainLocked(deps.platform, deps.ssh);
   switch (a.state) {
     case "connection": return { ok: true, label: "sign-in: custom API from the Claude page" };
     case "signed-in": return { ok: true, label: `sign-in: account login${a.method ? ` (${a.method})` : ""}` };

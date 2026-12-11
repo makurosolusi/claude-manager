@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { TunnelView } from "../../nodes/nodes.view.types.ts";
 import { getSession, loadSession, sendJson } from "./api.write.ts";
 import type { ToneKey } from "./color.tokens.ts";
+import type { RemoteEditPatch } from "./remotes.edit.ts";
 
 export type { TunnelView };
 export const REMOTES_PATH = "/api/remotes";
@@ -14,6 +15,8 @@ const write = <T>(path: string, body: unknown) => sendJson<T>("POST", path, body
 
 /** Adds a node together with its dashboard tunnel (`alias` empty: the server uses the name). */
 export const addRemote = (name: string, alias?: string) => write<{ remote: unknown; warning: string | null }>(REMOTES_PATH, { name, ...(alias ? { alias } : {}) });
+/** Changes a node's name, ssh address and/or local tunnel port; the server answers 400/404/409 with a message. */
+export const editRemote = (name: string, patch: RemoteEditPatch) => sendJson<{ remote: unknown; warning: string | null }>("PATCH", `${REMOTES_PATH}/${encodeURIComponent(name)}`, patch, "*");
 /** Starts or stops the managed tunnel of a node; a node without one gets it. */
 export const setTunnel = (name: string, on: boolean) => write<{ name: string; tunnelOn: boolean }>(`${REMOTES_PATH}/${encodeURIComponent(name)}/tunnel`, { on });
 

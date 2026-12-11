@@ -3,6 +3,7 @@ import type { Overlay } from "../policy/policy.overlays.ts";
 import type { Capability, PolicyRequest } from "../policy/policy.types.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
+import type { HostAuthStatus } from "../claude/claude.auth.ts";
 import type { ClaudeUpdateResult } from "./claude.update.ts";
 import type { Warning } from "./health.ts";
 import type { WaitingOn } from "./waiting.on.ts";
@@ -196,6 +197,8 @@ export interface HostVerbs extends ChangesVerbs, RemotesVerbs {
   "health.dismiss": { args: { code: string }; result: { dismissed: boolean } };
   /** Runs `claude update` on the binary the host spawns, re-reads its version and pushes fresh health to every manager. 409 while one runs. */
   "claude.update": { args: Record<string, never>; result: ClaudeUpdateResult };
+  /** Claude Code's sign-in state as the host sees it (cached 30 s); `locked` = the host's own session cannot read the macOS keychain. */
+  "claude.auth": { args: Record<string, never>; result: HostAuthStatus };
   /** The manager's background workers (Agent/Task calls), newest last. 404 unknown manager. */
   "workers.list": { args: ById; result: { workers: WorkerView[] } };
   /**
@@ -261,14 +264,14 @@ export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
-  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "workers.list", "workers.control", "shutdown",
+  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.auth", "workers.list", "workers.control", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
-  "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
+  "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth",
   "workers.list", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
 ]);
 

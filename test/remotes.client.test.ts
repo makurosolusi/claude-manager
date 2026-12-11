@@ -58,3 +58,12 @@ test("a stopped host does not reset the reconnect wait, a running one does; the 
   expect(tunnelBadge({ state: "connected" }, false)).toEqual({ text: "Host stopped", tone: "neutral" });
   expect(tunnelBadge({ state: "connected" }, true).text).toBe("Connected");
 });
+
+test("editRemote PATCHes /api/remotes/:name with the token and the changed fields", async () => {
+  const { editRemote } = await import("../src/web/lib/remotes.client.ts");
+  await editRemote("a b", { alias: "h2", localPort: 5900 });
+  const call = seen.find((s) => s.method === "PATCH");
+  expect(call?.url).toBe("/api/remotes/a%20b");
+  expect(call?.token).toBe("tok-1");
+  expect(JSON.parse(call?.body ?? "{}")).toEqual({ alias: "h2", localPort: 5900 });
+});

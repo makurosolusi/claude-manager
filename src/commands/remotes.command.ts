@@ -7,16 +7,18 @@ import { hostCall, HostDownError } from "../host/host.client.ts";
 import { openNodesDb } from "../nodes/nodes.db.ts";
 import { removeNode, type NodesCtx } from "../nodes/nodes.service.ts";
 import { runSsh as realRunSsh, type RunSsh } from "../nodes/nodes.ssh.ts";
-import { addRemote, canBind, remoteRows, setTunnel, type CanBind, type RemoteRow } from "../nodes/remotes.service.ts";
+import { addRemote, canBind, remoteRows, remoteUrl as url, setTunnel, type CanBind } from "../nodes/remotes.service.ts";
 import type { TunnelView } from "../nodes/nodes.view.types.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { browse } from "./open.command.ts";
+import { EDIT_USAGE, runEdit } from "./remotes.edit.ts";
 
 const USAGE = `Usage: claude-manager remotes <subcommand>
 
   remotes add <name> [--ssh <addr>]   Add a remote: a new node needs --ssh; a node you already have gets a dashboard tunnel (owner only)
   remotes list [--json]                Every remote with its tunnel state
+${EDIT_USAGE}
   remotes rm <name>                    Remove the remote and its node (owner only)
   remotes open <name> [--print]        Open the remote's dashboard in your browser through its tunnel (owner only)
   remotes tunnel up|down <name>        Turn a remote's dashboard tunnel on or off (owner only)
@@ -39,7 +41,6 @@ interface Ctx extends NodesCtx { bindable: CanBind; env: NodeJS.ProcessEnv; out:
 
 const usage = (verb: string, problem: string) => usageError(`remotes ${verb}`, problem, USAGE);
 const ownerOnly = (c: Ctx, verb: string) => { if (callerOf(c.env).agent) throw new CliError(`remotes ${verb} is owner-only: run it yourself in a terminal`, 1, "conflict"); };
-const url = (r: Pick<RemoteRow, "localPort">) => `http://127.0.0.1:${r.localPort}/`;
 
 /** One host call that answers null while the host is down; any other failure keeps its cause. */
 async function hostOrNull<T>(verb: "remotes.kick" | "remotes.state", pick: (r: unknown) => T): Promise<T | null> {
@@ -130,6 +131,7 @@ export async function runRemotes(args: string[], deps: RemotesDeps = {}): Promis
     switch (verb) {
       case "add": return await add(c, rest);
       case "list": return await list(c, rest);
+      case "edit": return await runEdit(c, rest, { ownerOnly: () => ownerOnly(c, "edit"), usage: (p) => usage("edit", p), afterChange: () => afterChange(c) });
       case "rm": return await rm(c, rest);
       case "open": return open(c, rest);
       case "tunnel": return await tunnel(c, rest);

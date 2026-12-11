@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
+import { FieldHint } from "@/components/field.hint.tsx";
+import { REMOTE_HELP } from "@/lib/remotes.help.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import type { NodeSummary } from "@/lib/nodes.client.ts";
@@ -46,6 +48,7 @@ export function RemoteTunnel({ node, tunnel, hostRunning = true, onChanged }: { 
         <Badge variant="outline" className={TONE_CLASSES[badge.tone].badge}>{badge.text}</Badge>
         {full?.state === "connected" && full.latencyMs != null && <span className="text-xs tabular-nums text-muted-foreground">{full.latencyMs} ms</span>}
         <span className="font-mono text-xs text-muted-foreground">127.0.0.1:{localPort}</span>
+        <FieldHint text={REMOTE_HELP.localPort} label="the local port" />
         <span className="ml-auto flex flex-wrap gap-2">
           {full?.state === "connected" && <a href={dashboardUrl(localPort)} target="_blank" rel="noopener noreferrer" className={`${buttonVariants({ size: "sm", variant: "outline" })} max-sm:min-h-11`}>Open dashboard</a>}
           <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void change(!running)}>{running ? "Stop" : "Start"}</Button>

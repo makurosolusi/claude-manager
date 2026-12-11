@@ -2,6 +2,7 @@ import { useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NodeAddForm } from "@/components/node.add.form.tsx";
+import { RemoteEditDialog } from "@/components/remote.edit.dialog.tsx";
 import { NodeCard } from "@/components/node.card.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -17,14 +18,16 @@ export const NO_NODES = "No nodes yet. Add a machine you can reach over SSH and 
 export function RemotesPage({ dataVersion }: { dataVersion: number }) {
   const { tunnels, hostRunning } = useRemotesStream();
   const [version, setVersion] = useState(0);
-  const { data, error, loading } = useNodeRead(fetchNodes, dataVersion + version);
+  const { data, error, loading, loadedTick } = useNodeRead(fetchNodes, dataVersion + version);
   const [removing, setRemoving] = useState<NodeSummary | null>(null);
+  const [editing, setEditing] = useState<NodeSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const refresh = () => setVersion((n) => n + 1);
   const [liveTick, setLiveTick] = useState(0);
   const pressRefresh = () => { setLiveTick((n) => n + 1); refresh(); };
-  const tick = dataVersion + version;
+  // Cards follow the tick their list was loaded for: after a rename the old card must not ask for its reports under the old name while the new list is still loading.
+  const tick = loadedTick ?? dataVersion + version;
 
   const confirmRemove = async () => {
     if (!removing) return;
@@ -52,9 +55,10 @@ export function RemotesPage({ dataVersion }: { dataVersion: number }) {
         {error && !data ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load remotes", error.message)}</p>
           : !data ? <p className="text-sm text-muted-foreground">Loading…</p>
           : data.nodes.length === 0 ? <p className="text-sm text-muted-foreground">{NO_NODES}</p>
-          : <ul className="flex flex-col gap-3">{data.nodes.map((n) => <NodeCard key={n.name} node={n} tunnel={tunnels.get(n.name)} hostRunning={hostRunning} tick={tick} liveTick={liveTick} onChanged={refresh} onRemove={setRemoving} />)}</ul>}
+          : <ul className="flex flex-col gap-3">{data.nodes.map((n) => <NodeCard key={n.name} node={n} tunnel={tunnels.get(n.name)} hostRunning={hostRunning} tick={tick} liveTick={liveTick} onChanged={refresh} onRemove={setRemoving} onEdit={setEditing} />)}</ul>}
         {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       </Panel>
+      <RemoteEditDialog node={editing} onClose={() => setEditing(null)} onSaved={(w) => { setEditing(null); setProblem(w); refresh(); }} />
       <ConfirmDialog open={removing !== null} title="Remove this node?" destructive busy={busy} confirmLabel="Remove"
         body={<>{removing?.name} leaves the list and its unacknowledged reports are dropped. The remote machine is told to stop reporting if it can be reached.</>}
         onConfirm={() => void confirmRemove()} onCancel={() => setRemoving(null)} />

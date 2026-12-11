@@ -80,3 +80,8 @@ test("runSsh kills the call and throws when output passes the cap; a throwing sp
   const boom: Spawn = () => { throw new Error("ENOENT"); };
   await expect(runSsh("n", ["nodes", "status"], { timeoutMs: 5000 }, boom)).rejects.toThrow(/could not start ssh for n/);
 });
+
+test("the route word events is no node name", () => {
+  expect(() => assertNodeName("events")).toThrow(/reserved/);
+  expect(assertNodeName("events2")).toBe("events2");
+});
