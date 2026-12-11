@@ -29,8 +29,11 @@ export function useStickToEnd(count = 0) {
   });
   useEffect(() => () => watched.current?.ro.disconnect(), []);
   useEffect(() => {
-    setUnseen((n) => unseenAfter(n, seen.current, count, stick.current));
+    // Read the refs now: React may run the updater after the next line has moved them.
+    const before = seen.current;
+    const atEnd = stick.current;
     seen.current = count;
+    setUnseen((n) => unseenAfter(n, before, count, atEnd));
   }, [count]);
   const onScroll = useCallback(() => {
     const el = ref.current;
