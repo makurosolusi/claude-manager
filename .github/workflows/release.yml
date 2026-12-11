@@ -105,10 +105,12 @@ jobs:
   # See docs/native.md.
   native-app:
     needs: release
+    # Paused 2026-12-11 by owner order: Mac desktop app on hold; delete this line to resume.
+    if: ${{ false }}
+    # if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'makurosolusi/claude-manager'
     # Self-hosted runner on the owner's Mac — never use the cm-native label in any workflow reachable from pull requests.
     # Self-hosted Mac, tag pushes of this repository only: GitHub-hosted arm64 runners were cancelled for capacity.
     # Never add pull_request, issue_comment or workflow_run triggers to this workflow: a fork could run code on that Mac.
-    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'makurosolusi/claude-manager'
     runs-on: [self-hosted, macOS, ARM64, cm-native]
     timeout-minutes: 30
     steps:
