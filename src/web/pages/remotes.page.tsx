@@ -18,7 +18,7 @@ export const NO_NODES = "No nodes yet. Add a machine you can reach over SSH and 
 export function RemotesPage({ dataVersion }: { dataVersion: number }) {
   const { tunnels, hostRunning } = useRemotesStream();
   const [version, setVersion] = useState(0);
-  const { data, error, loading } = useNodeRead(fetchNodes, dataVersion + version);
+  const { data, error, loading, loadedTick } = useNodeRead(fetchNodes, dataVersion + version);
   const [removing, setRemoving] = useState<NodeSummary | null>(null);
   const [editing, setEditing] = useState<NodeSummary | null>(null);
   const [busy, setBusy] = useState(false);
@@ -26,7 +26,8 @@ export function RemotesPage({ dataVersion }: { dataVersion: number }) {
   const refresh = () => setVersion((n) => n + 1);
   const [liveTick, setLiveTick] = useState(0);
   const pressRefresh = () => { setLiveTick((n) => n + 1); refresh(); };
-  const tick = dataVersion + version;
+  // Cards follow the tick their list was loaded for: after a rename the old card must not ask for its reports under the old name while the new list is still loading.
+  const tick = loadedTick ?? dataVersion + version;
 
   const confirmRemove = async () => {
     if (!removing) return;

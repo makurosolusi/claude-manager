@@ -44,13 +44,13 @@ export const diskText = (bytes: number | null | undefined): string => (bytes == 
 export const seenText = (ms: number | null, now: number): string => (ms == null ? "never" : fmtRelative(new Date(ms).toISOString(), now));
 
 /** Loads with the page token (these routes are token-guarded; useApi sends none) on mount and whenever `tick` changes; keeps the old data while it reloads. No timers. */
-export function useNodeRead<T>(load: () => Promise<T>, tick: number): { data?: T; error?: Error; loading: boolean } {
-  const [state, setState] = useState<{ data?: T; error?: Error; loading: boolean }>({ loading: true });
+export function useNodeRead<T>(load: () => Promise<T>, tick: number): { data?: T; error?: Error; loading: boolean; /** The tick `data` was loaded for: children keyed by that data should follow it, not the newer `tick` still in flight. */ loadedTick?: number } {
+  const [state, setState] = useState<{ data?: T; error?: Error; loading: boolean; loadedTick?: number }>({ loading: true });
   useEffect(() => {
     let alive = true;
     setState((s) => ({ ...s, loading: true }));
     load().then(
-      (data) => alive && setState({ data, loading: false }),
+      (data) => alive && setState({ data, loading: false, loadedTick: tick }),
       (e: unknown) => alive && setState((s) => ({ ...s, error: e instanceof Error ? e : new Error(String(e)), loading: false })),
     );
     return () => { alive = false; };

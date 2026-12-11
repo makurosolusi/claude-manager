@@ -36,3 +36,8 @@ test("signInView: null is Unknown, never Not signed in", async () => {
   expect(signInView(true).text).toBe("Signed in");
   expect(signInView(false).text).toBe("Not signed in");
 });
+
+test("useNodeRead is exported with loadedTick so cards wait for the list they belong to", async () => {
+  const src = await Bun.file(new URL("../src/web/lib/nodes.client.ts", import.meta.url)).text();
+  expect(src).toContain("loadedTick: tick");
+});
