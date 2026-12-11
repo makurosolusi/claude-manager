@@ -1,0 +1,113 @@
+import type { Database } from "bun:sqlite";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CliError } from "../src/cli.error.ts";
+import { changeSetting } from "../src/control/config.change.ts";
+import { checkValues, runOp } from "../src/control/control.run.ts";
+import { findOp } from "../src/control/ops.catalog.ts";
+import { openDb } from "../src/db/db.schema.ts";
+import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
+import type { HookInput, PolicySnapshot } from "../src/policy/policy.types.ts";
+import { MIN, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
+import { snapshotFor } from "./policy.eval.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+// The identity layers around `managers approve|deny`: the hook refuses a subagent, the route refuses a call with no manager
+// session, the setting is the owner's, and a prompt raised while asleep waits for the manager only when the owner allowed it.
+
+const home = useTempHome();
+const CMD = "claude-manager managers approve ap-1 --reason 'a reason that is long enough'";
+const hook = (over: HookInput, snap: PolicySnapshot = snapshotFor("off")) => decide({ cwd: home.home, ...over }, snap, nodePolicyFs, {}, new Date());
+const bash = (command: string, who: HookInput = {}) => hook({ tool_name: "Bash", tool_input: { command }, ...who });
+const WORKER = { agent_id: "ag1", agent_type: "coder" };
+
+describe("the hook: only the main thread answers", () => {
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`a subagent's approve or deny is denied with protection ${protect}`, () => {
+      for (const command of [CMD, CMD.replace("approve", "deny"), `bun src/cli.ts managers approve x --reason y`, `sudo env X=1 claude-manager managers deny x --reason y`,
+        "claude-manager app change managers.approve --id x --reason y", "echo hi && claude-manager managers approve x --reason y"]) {
+        expect(hook({ tool_name: "Bash", tool_input: { command }, ...WORKER }, snapshotFor(protect))).toMatchObject({ decision: "deny", rule: "worker:answer-approval" });
+      }
+      expect(hook({ tool_name: "mcp__cm__app_change", tool_input: { op: "managers.approve", input: { id: "x" } }, ...WORKER }, snapshotFor(protect)).rule).toBe("worker:answer-approval");
+    });
+  }
+
+  test("a subagent can't go round through the host socket", () => {
+    expect(bash("printf x | nc -U ~/.claude-manager/host/host.sock", WORKER).rule).toBe("worker:answer-approval");
+  });
+
+  test("the main thread is not stopped by this rule, and a worker's other claude-manager calls are not either", () => {
+    expect(bash(CMD).rule).not.toBe("worker:answer-approval");
+    expect(bash("claude-manager managers list", WORKER).rule).not.toBe("worker:answer-approval");
+    expect(bash("claude-manager managers approvals", WORKER).rule).not.toBe("worker:answer-approval");
+    expect(hook({ tool_name: "mcp__cm__app_change", tool_input: { op: "managers.approve" } }).rule).not.toBe("worker:answer-approval");
+  });
+});
+
+describe("the op, the route and the setting", () => {
+  let db: Database;
+  beforeEach(() => { db = openDb(); });
+  afterEach(() => db.close());
+
+  test("--reason is required, and the id", () => {
+    for (const id of ["managers.approve", "managers.deny"]) {
+      const op = findOp(id)!;
+      expect(() => checkValues(op, { id: "ap-1" })).toThrow(/reason is required/);
+      expect(() => checkValues(op, { reason: "why" })).toThrow(/<id> is required/);
+      expect(checkValues(op, { id: "ap-1", reason: "why" })).toEqual({ id: "ap-1", reason: "why" });
+    }
+    expect(() => checkValues(findOp("managers.approve")!, { id: "a", reason: "r", risk: "extreme" })).toThrow(/one of/);
+  });
+
+  test("the owner's terminal (no manager session) is refused by the route, not sent to the host as an owner answer", async () => {
+    const owner = { agent: false, id: null, by: "cli" };
+    const err = await runOp(findOp("managers.approve")!, { id: "ap-1", reason: "long enough reason" }, { db, caller: owner }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).message).toContain("Only a manager session answers here");
+  });
+
+  test("an agent can't set managerApprovals; the owner can", async () => {
+    const agent = { agent: true, id: "m1", by: "manager:m1" };
+    await expect(changeSetting("managerApprovals", { value: "all" }, { db, caller: agent, dryRun: true })).rejects.toThrow("owner-only");
+    await expect(changeSetting("managerApprovals", { value: "bogus" }, { db, caller: { agent: false, id: null, by: "cli" }, dryRun: true })).rejects.toThrow();
+    await changeSetting("managerApprovals", { value: "low" }, { db, caller: { agent: false, id: null, by: "cli" }, dryRun: false });
+    expect(JSON.parse(await Bun.file(join(home.app, "config.json")).text()).managerApprovals).toBe("low");
+  });
+});
+
+describe("a worker's prompt while the owner sleeps", () => {
+  afterEach(async () => { await Promise.all(regs.splice(0).map((r) => r.stopAll())); });
+  const run = async (managerApprovals?: string) => {
+    mkdirSync(home.app, { recursive: true });
+    writeFileSync(join(home.app, "config.json"), JSON.stringify(managerApprovals ? { managerApprovals } : {}));
+    const cwd = projectIn(home.home, "proj");
+    const fixture = join(home.home, "worker-prompt.jsonl");
+    writeFileSync(fixture, [
+      { __cue: "wait_user" },
+      { type: "assistant", parent_tool_use_id: null, message: { id: "msg_a", content: [{ type: "tool_use", id: "toolu_a", name: "Agent", input: { subagent_type: "coder", run_in_background: true, description: "d", prompt: "p" } }] } },
+      { type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_a", content: "async_launched agentId: ag1", is_error: false }] } },
+      { type: "control_request", request_id: "p1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" }, agent_id: "ag1", tool_use_id: "toolu_b" } },
+      { __cue: "wait_control_response", request_id: "p1", expect: "deny" },
+      { type: "result", subtype: "success", is_error: false, user_message_uuid: "{{USER_UUID}}" },
+    ].map((l) => JSON.stringify(l)).join("\n"));
+    const sleep = { since: new Date(T0).toISOString(), until: new Date(T0 + 8 * 60 * MIN).toISOString(), projectDir: cwd, maxContinues: 5 };
+    const s = setup({ fixture, snapshot: snapshotFor("ask", {}, { sleep }) });
+    await s.reg.start({ cwd, prompt: "go" });
+    return s;
+  };
+
+  test("off: denied at once, as before", async () => {
+    const s = await run();
+    await s.turnEnd();
+    expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "away", by: "away" });
+  });
+
+  test("managerApprovals on: filed and left for the manager", async () => {
+    const s = await run("sleep-only");
+    const a = await s.approval();
+    expect(a).toMatchObject({ status: "pending", agentId: "ag1" });
+    s.approvals.answer(a.id, "loopback", "deny", { message: "no" });
+    await s.turnEnd();
+  });
+});

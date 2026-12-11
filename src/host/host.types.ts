@@ -154,6 +154,11 @@ export interface HostVerbs extends ChangesVerbs {
     args: { approvalId: string; decision: "allow" | "deny"; message?: string; answers?: Record<string, string>; response?: string; by: string; always?: boolean };
     result: Approval;
   };
+  /** A manager allows or denies one of its own workers' approvals, once (setting `managerApprovals`); `managerId` is the caller's own. 409 for every refusal. */
+  "approval.manager": {
+    args: { managerId: string; approvalId: string; decision: "allow" | "deny"; reason: string; risk?: "low" | "medium" | "high" };
+    result: Approval;
+  };
   /** 400 with the tool error (also "no policy is active": the owner has to set one up). */
   "policy.request": {
     args: { managerId: string | null; changes: unknown; reason: string; blocked?: { worker?: string; tool?: string } };
@@ -253,7 +258,7 @@ export type HostArgs<V extends HostVerb> = HostVerbs[V]["args"];
 export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
-  "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
+  "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "workers.list", "workers.control", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",

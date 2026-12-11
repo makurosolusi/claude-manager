@@ -139,12 +139,17 @@ const BINDERS = new Set(["set-alias", "sal", "new-alias", "nal", "alias", "set",
 const MOVERS = new Set(["mv", "move", "move-item", "mi", "ren", "rename", "rename-item", "rni", "mklink", "new-item", "ni", "ln", "junction"]);
 
 /** A `claude-manager` (or `bun src/cli.ts`) call that changes the protection; everything else the CLI does is free. */
-function changesByCli(argv: string[], worker: boolean): boolean {
-  // `bun src/cli.ts`, `bun run dist/cli.js`, `node …/cli.js`, `bun run claude-manager`: the script is the CLI.
+/** The words after the CLI's name (`bun src/cli.ts`, `bun run dist/cli.js`, `node …/cli.js` and `bun run claude-manager` too: the script is the CLI), or null when the call is not the CLI. */
+function cliWords(argv: string[]): string[] | null {
   const runtime = ["bun", "node"].includes(baseName(argv[0] ?? ""));
   const script = runtime ? argv.findIndex((w, i) => i > 0 && (/(?:^|[\\/])cli\.(?:ts|js|mjs)$/i.test(w) || (argv[1] === "run" && i === 2 && isCliName(w)))) : -1;
-  if (script < 0 && !isCliName(argv[0] ?? "")) return false;
-  const [cmd, ...args] = argv.slice(script < 0 ? 1 : script + 1);
+  return script < 0 && !isCliName(argv[0] ?? "") ? null : argv.slice(script < 0 ? 1 : script + 1);
+}
+
+function changesByCli(argv: string[], worker: boolean): boolean {
+  const words = cliWords(argv);
+  if (!words) return false;
+  const [cmd, ...args] = words;
   if (args.some((w) => HELP.includes(w))) return false;
   if (cmd === "protect") return plainArgs(args).length > 0;
   if (cmd === "policy") return !!args[0] && !FREE_POLICY.includes(args[0]);
@@ -166,6 +171,24 @@ function holdsState(word: string, cwd: string | undefined, home = process.env.HO
   return !rel.startsWith("..") && !isAbsolute(rel);
 }
 
+/** `Set-Alias cm claude-manager`, `set x=claude-manager`, `$c='claude-manager'`: the call that follows can't be read. */
+const bindsCli = ({ argv }: Call): boolean =>
+  (BINDERS.has(baseName(argv[0] ?? "")) || /^\$[\w:]+=/.test(argv[0] ?? "")) && argv.some((w) => isCliName(w.replace(/^\$?[\w:]+=/, "")));
+
+/** `managers approve|deny` and its twin `app change managers.approve|deny`: a manager's answer to its worker's prompt. */
+const ANSWER_OPS = ["managers.approve", "managers.deny"];
+/**
+ * A call a worker must not make: it would answer a permission prompt as its manager, who shares its env. The CLI call itself, the
+ * host's socket, a call that binds the CLI to a name or runs unreadable code (it could be either). Checked for subagents only,
+ * with or without protection. ponytail: a program that builds the CLI's name or the socket path at run time is not seen.
+ */
+export function answersApproval(call: Call): boolean {
+  const words = cliWords(call.argv);
+  if (words) return (words[0] === "managers" && ["approve", "deny"].includes(words[1] ?? "")) || (words[0] === "app" && words[1] === "change" && ANSWER_OPS.includes(words[2] ?? ""));
+  const name = baseName(call.argv[0] ?? "");
+  return !(READERS.has(name) || name === "sed") && call.argv.slice(1).some((w) => SOCKET_RE.test(w));
+}
+
 /** A call that changes this protection: its CLI, its state files, the dashboard's policy API; or code it can't read. */
 export function changesProtection(call: Call, worker: boolean, cwd: string | undefined): boolean {
   const { argv, outs } = call;
@@ -174,8 +197,7 @@ export function changesProtection(call: Call, worker: boolean, cwd: string | und
   if (changesByCli(argv, worker)) return true;
   if (outs.some((p) => isProtectionFile(p, cwd))) return true;
   if (callsApi(name, argv)) return true;
-  // `Set-Alias cm claude-manager`, `set x=claude-manager`, `$c='claude-manager'`: the call that follows can't be read.
-  if ((BINDERS.has(name) || /^\$[\w:]+=/.test(argv[0] ?? "")) && argv.some((w) => isCliName(w.replace(/^\$?[\w:]+=/, "")))) return true;
+  if (bindsCli(call)) return true;
   if (MOVERS.has(name) && argv.slice(1).some((w) => holdsState(w, cwd))) return true;
   if (name === "cp") return isProtectionFile(argv.at(-1)!, cwd);
   const reads = READERS.has(name) || (name === "sed" && !argv.some((w) => w.startsWith("-i")));

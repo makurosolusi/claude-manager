@@ -1,3 +1,5 @@
+import { managersSettings } from "../config/config.managers.ts";
+import { loadConfigSync } from "../config/config.store.ts";
 import { awayDecision, toCliResult, type ApprovalKind } from "./approvals.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import type { ChatProcess } from "./chat.process.ts";
@@ -22,7 +24,9 @@ export function bridgePermission(o: {
     managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
     ...(req.agentId ? { agentId: req.agentId } : {}), suggestions: req.suggestions,
   }, now);
-  const away = awayDecision(a, d.loadSnapshot(), rec.cwd, now, o.log);
+  // A worker's prompt while asleep waits for its manager when the owner let managers answer (`managerApprovals`); else it is denied at once.
+  const managerMayAnswer = !!a.agentId && a.kind === "tool" && managersSettings(loadConfigSync()).settings.managerApprovals !== "off";
+  const away = managerMayAnswer ? null : awayDecision(a, d.loadSnapshot(), rec.cwd, now, o.log);
   if (away) d.approvals.resolve(a.id, away, now);
   else {
     d.onEvent({ type: "approval", managerId: rec.id, approval: a });

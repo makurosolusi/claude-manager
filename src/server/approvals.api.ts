@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { hostCall } from "../host/host.client.ts";
-import { requestInfo } from "./access.guard.ts";
+import { callerOfRequest, requestInfo } from "./access.guard.ts";
 import { deviceOf } from "./devices.store.ts";
 import { hostErrorResponse, isObject, str } from "./managers.service.ts";
 import { privateApproval } from "./privacy.state.ts";
@@ -13,13 +13,15 @@ import { checkWrite, type WriteSession } from "./write.guard.ts";
 const BASE = "/api/approvals";
 const HISTORY = `${BASE}/history`;
 const ID = /^\/api\/approvals\/([A-Za-z0-9_-]{1,64})$/;
+const MANAGER_ID = /^\/api\/approvals\/([A-Za-z0-9_-]{1,64})\/manager$/;
+const MANAGER_KEYS = ["decision", "reason", "risk"];
 const DECISIONS = ["allow", "deny"] as const;
 const ANSWER_KEYS = ["decision", "always", "message", "answers", "response", "payload"];
 
 const trim = (p: string) => p.replace(/\/+$/, "") || "/";
 
 export const isApprovalsPath = (p: string) => trim(p) === BASE || trim(p).startsWith(`${BASE}/`);
-export const isApprovalsWriteRoute = (method: string, p: string) => method === "POST" && trim(p) !== HISTORY && ID.test(trim(p));
+export const isApprovalsWriteRoute = (method: string, p: string) => method === "POST" && trim(p) !== HISTORY && (ID.test(trim(p)) || MANAGER_ID.test(trim(p)));
 
 /** GET /api/approvals (pending) and /api/approvals/history. */
 export async function routeApprovalsRead(_db: Database, url: URL): Promise<Response> {
@@ -57,10 +59,31 @@ const answeredBy = (req: Request) => (requestInfo(req).loopback ? "loopback" : (
 export async function routeApprovalsWrite(req: Request, _db: Database, pathname: string, session: WriteSession, port: number): Promise<Response> {
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: isApprovalsWriteRoute(req.method, pathname) });
   if (!checked.ok) return checked.res;
+  const asManager = MANAGER_ID.exec(trim(pathname));
+  if (asManager) return answerAsManager(req, asManager[1]!, checked.body, pathname);
   const approvalId = ID.exec(trim(pathname))![1]!;
   try {
     const args = { approvalId, ...answerArgs(checked.body), by: answeredBy(req) };
     return Response.json(privateApproval(await hostCall({ verb: "approval.answer", args })));
+  } catch (err) {
+    return hostErrorResponse(err, `POST ${trim(pathname)}`);
+  }
+}
+
+/**
+ * POST /api/approvals/:id/manager → host `approval.manager`. Not the owner's route: it takes the manager id from the caller
+ * (the env of the CLI or MCP session, never the body) and refuses a request with no manager session, so the owner's click path
+ * cannot be used to answer as a manager or the other way round. The host checks the rest.
+ */
+async function answerAsManager(req: Request, approvalId: string, body: unknown, pathname: string): Promise<Response> {
+  const caller = callerOfRequest(req);
+  try {
+    if (!caller?.agent || !caller.id) throw new CliError("Only a manager session answers here (CLAUDE_MANAGER_HOST_SESSION unset); the owner answers with POST /api/approvals/:id", 1, "conflict");
+    if (!isObject(body)) throw new CliError("body must be a JSON object");
+    const unknown = Object.keys(body).find((k) => !MANAGER_KEYS.includes(k));
+    if (unknown) throw new CliError(`unknown field "${unknown}"`);
+    const args = { managerId: caller.id, approvalId, decision: body.decision as "allow" | "deny", reason: String(body.reason ?? ""), ...(body.risk === undefined ? {} : { risk: body.risk as "low" }) };
+    return Response.json(privateApproval(await hostCall({ verb: "approval.manager", args })));
   } catch (err) {
     return hostErrorResponse(err, `POST ${trim(pathname)}`);
   }

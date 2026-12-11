@@ -16,8 +16,11 @@ import type { HostGrants } from "./host.grants.ts";
 import { detectOrder } from "../policy/policy.orders.detect.ts";
 import { recordHostOrder } from "./host.orders.ts";
 import { hostLog } from "./host.state.ts";
+import type { PolicySnapshot } from "../policy/policy.types.ts";
 import type { Config } from "../config/config.store.ts";
 import { resolveStartAgent } from "./manager.spawn.ts";
+import { managerAnswer } from "./approvals.manager.ts";
+import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { switchNote, switchTarget } from "./manager.switch.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
@@ -75,6 +78,8 @@ export interface DispatchDeps extends ContinueDeps {
   stopping?: () => boolean;
   /** Config for `start { division }` (resolves to the division's manager agent); without it a division is refused. */
   loadConfig?: () => Config | Promise<Config>;
+  /** The policy snapshot `approval.manager` checks against; defaults to the one on disk. */
+  loadSnapshot?: () => PolicySnapshot | null;
   /** Host log for owner-order write failures; defaults to `hostLog`. */
   log?: (m: string) => void;
 }
@@ -230,7 +235,13 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const cwd = await continueCwd(sessionId, mode, optStr(a, "cwd"), d);
       return reg.adopt({ sessionId, mode, cwd, ...(optStr(a, "agent") ? { agent: optStr(a, "agent")! } : {}), ...(a.workspace === true ? { workspace: true } : {}) });
     },
+    "approval.manager": (args) => managerAnswer(args, {
+      approvals: d.approvals, loadConfig: d.loadConfig ?? (() => { throw new CliError("no config loaded", 1, "server"); }), loadSnapshot: d.loadSnapshot ?? loadSnapshot,
+      cwdOf: (id) => reg.list().find((m) => m.id === id)?.cwd, ...(d.log ? { log: d.log } : {}),
+    }),
     "approval.answer": (args) => {
+      // `manager:<id>` is what `approval.manager` writes after its own checks; this verb has none, so it never takes that name.
+      if (typeof args.by === "string" && args.by.startsWith("manager:")) throw new CliError('by "manager:..." is set by approval.manager only');
       if (args.decision !== "allow" && args.decision !== "deny") throw new CliError('decision must be "allow" or "deny"');
       const a = args as Record<string, unknown>;
       const answers = isRecord(a.answers) ? (a.answers as Record<string, string>) : undefined;

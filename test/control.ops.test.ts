@@ -197,7 +197,8 @@ describe("attribution", () => {
 describe("consent stays with the owner", () => {
   test("no operation answers an approval or a permission request, or pairs a device", () => {
     const writes = OPS.filter((o) => o.method !== "GET").map((o) => o.path);
-    expect(writes.filter((p) => /^\/api\/(approvals|policy(?!\/presets))|\/devices\/pair/.test(p))).toEqual([]); // skip permissions: presets.api.test.ts
+    // the one exception: a manager's answer to its own worker's prompt (managers approve|deny), owner-gated by managerApprovals; manager.approvals*.test.ts
+    expect(writes.filter((p) => /^\/api\/(approvals|policy(?!\/presets))|\/devices\/pair/.test(p) && p !== "/api/approvals/:id/manager")).toEqual([]); // skip permissions: presets.api.test.ts
     expect(readRequests()).toEqual([]);
   });
   test("what managers may grant is theirs to change", async () => {

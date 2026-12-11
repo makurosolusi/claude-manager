@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- A manager can answer its own workers' permission prompts: `claude-manager managers approve|deny <approval-id> --reason "..."`, when you turn on the new `managerApprovals` setting (`off` by default; `low`, `all` or `sleep-only`; only you can change it). It answers one request at a time, never overrides a Block, only works from the manager's own session (a worker can't), and every answer is recorded in the decision log.
+
 ## [3.20.1] - 2026-12-11
 
 ### Fixed
