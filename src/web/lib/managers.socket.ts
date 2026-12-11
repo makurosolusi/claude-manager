@@ -29,7 +29,11 @@ export interface SocketOptions {
 }
 
 /** Frame types plus `connection` (`{ up }`); `revoked` also fires when the socket closes with 4403. */
-export type SocketEvent = ServerFrame["type"] | "connection" | "terror";
+export type SocketEvent = ServerFrame["type"] | "connection" | "terror" | ShellEvent;
+/** Workspace shell and file-watch frames (PLAN/plan.workspace-phase4.md, API). */
+export type ShellEvent = "sh.snapshot" | "sh.data" | "sh.exit" | "sh.hint" | "sh.list" | "sherror" | "fs";
+/** shin/shresize: sent only while connected, never queued, like `TermSend`. */
+export type ShellSend = { type: "shin"; id: string; data: string } | { type: "shresize"; id: string; cols: number; rows: number };
 /** tin/tresize/tkey: sent only while connected, never queued (stale keystrokes must not land after a reconnect). */
 export type TermSend = Exclude<TermFrame, { type: "tsub" | "tunsub" }>;
 type Listener = (frame: any) => void;
@@ -52,6 +56,10 @@ export class ManagersSocket {
   private readonly ids = new Set<string>();
   /** Watched terminals and the size each was last asked for. */
   private readonly terms = new Map<string, { cols: number; rows: number }>();
+  /** Watched shells and the size each was last resized to (null: never). */
+  private readonly shells = new Map<string, { cols: number; rows: number } | null>();
+  /** Project roots whose file events are wanted. */
+  private readonly roots = new Set<string>();
   private readonly listeners = new Map<string, Set<Listener>>();
   private readonly o: Required<SocketOptions>;
 
@@ -99,6 +107,32 @@ export class ManagersSocket {
   termSend(frame: TermSend): boolean {
     if (frame.type === "tresize" && this.terms.has(frame.id)) this.terms.set(frame.id, { cols: frame.cols, rows: frame.rows });
     return this.sendFrame(frame);
+  }
+
+  /** Watches a shell; sent again after every reconnect, and again now when `fresh` (a new view needs the snapshot). */
+  shSubscribe(id: string, fresh = false): void {
+    const had = this.shells.has(id);
+    if (!had) this.shells.set(id, null);
+    if (!had || fresh) this.sendFrame({ type: "shsub", id });
+  }
+
+  shUnsubscribe(id: string): void {
+    if (this.shells.delete(id)) this.sendFrame({ type: "shunsub", id });
+  }
+
+  /** Input or a resize for a shell; false when the socket is down and the frame was dropped. */
+  shSend(frame: ShellSend): boolean {
+    if (frame.type === "shresize" && this.shells.has(frame.id)) this.shells.set(frame.id, { cols: frame.cols, rows: frame.rows });
+    return this.sendFrame(frame);
+  }
+
+  /** Wants `fs` events for a project root; sent again after every reconnect. */
+  fsSubscribe(root: string): void {
+    if (!this.roots.has(root)) { this.roots.add(root); this.sendFrame({ type: "fsub", root }); }
+  }
+
+  fsUnsubscribe(root: string): void {
+    if (this.roots.delete(root)) this.sendFrame({ type: "funsub", root });
   }
 
   /** Stops for good: no reconnect. */
@@ -150,6 +184,11 @@ export class ManagersSocket {
       this.tokenRetried = false;
       for (const id of this.ids) this.sendFrame({ type: "sub", id });
       for (const [id, size] of this.terms) this.sendFrame({ type: "tsub", id, ...size });
+      for (const [id, size] of this.shells) {
+        this.sendFrame({ type: "shsub", id });
+        if (size) this.sendFrame({ type: "shresize", id, ...size });
+      }
+      for (const root of this.roots) this.sendFrame({ type: "fsub", root });
       this.emit("connection", { up: true });
     }
     if (frame.type === "revoked") this.revokedSeen = true; // the 4403 close that follows must not emit it again

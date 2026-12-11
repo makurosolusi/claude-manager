@@ -3,6 +3,10 @@ import { TIER_ORDER } from "@/lib/model.tier.ts";
 // Settings hub (PLAN/plan.settings.md): its sections and every entry in them. Type, range and default of a config.json key
 // come from GET /api/config; this file only says where a setting lives on the page and how to find it.
 
+/** Phone pairing UI (Paired devices, Pair a phone). On hold by owner order on 2026-12-11: phone development is not stable.
+ *  The code and the /api/devices routes stay; flip this to bring the menu back. */
+export const PHONE_UI_ENABLED = false;
+
 export const SECTIONS = [
   { id: "general", label: "General", description: "Appearance, privacy, stored data and updates." },
   { id: "claude-code", label: "Claude Code", description: "The Claude Code program, its settings and its library." },
@@ -10,7 +14,7 @@ export const SECTIONS = [
   { id: "budget", label: "Budget", description: "Spend limits, routing and the models behind each tier." },
   { id: "managers", label: "Managers", description: "How managers run, recover and notify you." },
   { id: "market", label: "Market", description: "The markets you trust for agents." },
-  { id: "access", label: "Access", description: "Paired devices and who may reach the dashboard." },
+  { id: "access", label: "Access", description: "Who may reach the dashboard." },
   { id: "service", label: "Service", description: "Keep the dashboard and managers running in the background." },
 ] as const;
 
@@ -93,6 +97,7 @@ export function searchSettings(q: string, rows: readonly { key: string; summary:
   if (!words.length) return [];
   const summary = new Map(rows.map((r) => [r.key, r.summary]));
   return ENTRIES.filter((e) => {
+    if (e.store === "devices" && !PHONE_UI_ENABLED) return false;
     const keys = keysOf(e);
     const hay = [e.label, e.help, sectionOf(e.section).label, ...(e.keywords ?? []), ...keys, ...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));

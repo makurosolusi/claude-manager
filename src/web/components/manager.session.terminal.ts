@@ -26,7 +26,7 @@ function tokenColor(name: string, alpha = 1): string | undefined {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-const themeFromTokens = (): ITheme => ({
+export const themeFromTokens = (): ITheme => ({
   background: tokenColor("--background"),
   foreground: tokenColor("--foreground"),
   cursor: tokenColor("--foreground"),

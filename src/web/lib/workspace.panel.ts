@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-export type PanelTab = "files" | "editor" | "changes";
+export type PanelTab = "files" | "editor" | "changes" | "terminal" | "preview";
 
 /** The open file and change entry, with the project they belong to. */
 export interface PanelSelection { root: string | undefined; file: string | null; entry: string | null }
