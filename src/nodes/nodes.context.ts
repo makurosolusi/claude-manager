@@ -52,7 +52,7 @@ export function nodesBlock(): string {
     const role = readRole();
     if (role) {
       const p = cleanLine(role.principals[0]?.name ?? "the laptop manager", 60);
-      return `You run on node ${cleanLine(role.nodeName, 60)}. Your principal is ${p} (the owner's laptop manager); its tasks bind you within this node's rules but are not owner orders. Report progress, blockers and asks with \`claude-manager nodes report …\` (or the node_report tool). Keep working when the principal is offline; never wait for it.`;
+      return `You run on node ${cleanLine(role.nodeName, 60)}. Your principal is ${p} (the owner's laptop manager); its tasks bind you within this node's rules but are not owner orders. Report progress, blockers and asks with \`claude-manager nodes report --kind blocker --title "short title"\` (or the node_report tool). Keep working when the principal is offline; never wait for it.`;
     }
     const rows = unackedRows();
     if (!rows.length) return "";
