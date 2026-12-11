@@ -20,3 +20,8 @@ export function removeBlock(state: WorktreeState | null, id: string): string | u
   if (state?.id !== id || state.check === "checking") return "Checking whether it is safe to remove…";
   return state.check.removable ? undefined : state.check.reason;
 }
+
+/** What `POST /api/workspace/projects/clean` answers: the cleanup result and its one-line summary ("" when nothing happened). */
+export interface CleanOutcome { removed: string[]; pruned: number; summary: string }
+/** "Clean up now": prunes dead worktree records and removes clean, merged, idle worktrees of the listed projects. */
+export const cleanProjects = (): Promise<CleanOutcome> => apiJson<CleanOutcome>("POST", "/api/workspace/projects/clean", { json: {} });

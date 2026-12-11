@@ -9,6 +9,8 @@ import { realpathSync } from "node:fs";
 import { jsonErrors } from "../control/control.cli.ts";
 import { addOpenedFolder } from "../claude/projects.opened.ts";
 import { rootProblem } from "../server/workspace.path.ts";
+import { cleanKnownProjects } from "../projects/projects.clean.run.ts";
+import { cleanSummary } from "../projects/projects.clean.ts";
 import { hiddenBuild } from "../projects/projects.hidden.ts";
 import { resolve } from "node:path";
 import type { Command } from "./command.types.ts";
@@ -51,13 +53,16 @@ async function add(raw: string | undefined, extra: number, json: boolean): Promi
   return 0;
 }
 
-const USAGE = `Usage: claude-manager projects <list|hide|unhide|add> [options]
+const USAGE = `Usage: claude-manager projects <list|hide|unhide|add|clean> [options]
 
   projects list              Projects with recorded usage, hidden ones left out
   projects list --hidden     The hidden list (what the dashboard Projects page hides)
   projects hide <path...>    Hide a project and everything under it
   projects unhide <path...>  Show it again (a path under a hidden parent stays hidden)
   projects add <dir> [--json]   Add a folder to the Workspace (not "/", not your home folder)
+  projects clean [--dry-run]    Prune dead worktree records and remove worktrees that are clean, merged and idle for
+                                over 3 days (plain git, never forced; the merged branch goes too). Dirty or unmerged
+                                ones are never touched. Only repos of your project list.
 
 Paths may be absolute, relative to the current directory, or start with ~.
 Hiding only changes what the dashboard lists; no usage data is deleted.
@@ -70,9 +75,14 @@ export const projectsCommand: Command = {
   summary: "Hide or unhide projects in the dashboard",
   usage: USAGE,
   async run(args) {
-    const { values, positionals } = parseArgs({ args, options: { hidden: { type: "boolean", default: false }, json: { type: "boolean", default: false } }, allowPositionals: true });
+    const { values, positionals } = parseArgs({ args, options: { hidden: { type: "boolean", default: false }, "dry-run": { type: "boolean", default: false }, json: { type: "boolean", default: false } }, allowPositionals: true });
     const [sub, ...paths] = positionals;
     if (sub === "add") return jsonErrors(values.json, (t) => console.log(t), () => add(paths[0], paths.length - 1, values.json));
+    if (sub === "clean") {
+      const r = await cleanKnownProjects({ dryRun: values["dry-run"] });
+      console.log(values.json ? JSON.stringify(r, null, 2) : [cleanSummary(r) || "Nothing to clean.", ...r.removed.map((w) => `  ${w}`)].join("\n"));
+      return 0;
+    }
     if (sub === "list") {
       const { hiddenProjects = [] } = await loadConfig();
       if (values.hidden) printHidden(hiddenProjects);

@@ -6,7 +6,7 @@ import { startFields, type AgentKey } from "./workspace.model.ts";
 const enc = encodeURIComponent;
 
 /** A project folder the Workspace may chat in (`GET /api/workspace/roots`). */
-export interface WorkspaceRoot { id: string; name: string; path_display: string; /** A manager runs (or is pinned) in this folder. */ manager?: boolean; /** Set when the owner opened this folder with Open Folder; the page selects it. */ openedAt?: string }
+export interface WorkspaceRoot { id: string; name: string; path_display: string; /** A manager runs (or is pinned) in this folder. */ manager?: boolean; /** Set when the owner opened this folder with Open Folder; the page selects it. */ openedAt?: string; /** What the folder is; temp and missing ones go to "Temporary & removed". Absent = repo. */ kind?: "repo" | "worktree" | "temp" | "missing" }
 
 /** Permission modes the mode chip offers: every Claude Code `--permission-mode`. */
 export type { PermissionMode };

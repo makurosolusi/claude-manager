@@ -2,6 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { gitRoot } from "../claude/claude.paths.ts";
 import { hidden } from "../machine/process.group.ts";
+import { worktreeMerged } from "../projects/projects.merged.ts";
 
 // Git chip of a sidebar row: branch, a dirty flag and whether the folder is a linked worktree (then `repo` is the main
 // checkout, so the page can fold it under that project). Branch and repo come from files; only `dirty` spawns git, once
@@ -12,7 +13,8 @@ export const CHIP_TTL_MS = 30_000;
 export const STATUS_TIMEOUT_MS = 2_000;
 const SHORT_SHA = 7;
 
-export interface GitChip { branch: string | null; dirty: boolean; /** The main checkout (not a linked worktree). */ main: boolean; /** Path of the main checkout when this is a linked worktree. */ repo: string | null }
+export interface GitChip { branch: string | null; dirty: boolean; /** The main checkout (not a linked worktree). */ main: boolean; /** Path of the main checkout when this is a linked worktree. */ repo: string | null;
+  /** Linked worktrees only: its work is already in the repo's default branch (or its branch is gone); null for a main checkout. */ merged?: boolean | null }
 
 const readText = (p: string): string | null => { try { return readFileSync(p, "utf8"); } catch { return null; } }; // absent = not a git folder, which is a valid answer
 const isDir = (p: string): boolean => { try { return statSync(p).isDirectory(); } catch { return false; } }; // same: no .git dir
@@ -26,7 +28,7 @@ export const branchOfHead = (head: string | null): string | null => {
 };
 
 /** Branch and worktree facts from the files under `.git`, no process. Null when the folder is in no repo. */
-export function readGit(cwd: string): Omit<GitChip, "dirty"> | null {
+export function readGit(cwd: string): Omit<GitChip, "dirty" | "merged"> | null {
   const top = gitRoot(cwd);
   const dotGit = join(top, ".git");
   if (isDir(dotGit)) return { branch: branchOfHead(readText(join(dotGit, "HEAD"))), main: true, repo: null };
@@ -76,7 +78,8 @@ async function limited<T>(fn: () => Promise<T>): Promise<T> {
 async function readChip(p: string, now: number): Promise<GitChip | null> {
   const facts = readGit(p);
   const dirty = facts ? await limited(() => isDirty(p)).catch((err: unknown) => { console.warn(`workspace: git status in a project failed: ${(err as Error).message}`); return false; }) : false;
-  const chip = facts && { ...facts, dirty };
+  const merged = facts && !facts.main && facts.repo ? await limited(() => worktreeMerged(p, facts.repo!)).catch((err: unknown) => { console.warn(`workspace: merge check of a worktree failed: ${(err as Error).message}`); return null; }) : null;
+  const chip = facts && { ...facts, dirty, merged };
   cache.set(p, { at: now, chip });
   return chip;
 }

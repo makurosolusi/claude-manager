@@ -22,6 +22,10 @@ export const SECRET_RULE =
 export const FEEDBACK_RULE =
   "Report bugs/ideas: `claude-manager feedback --kind bug --title short-title`. No client code, secrets or project names.";
 
+/** Every leftover worktree is a project in the owner's sidebar and a folder on disk; roles are told to avoid them and to remove their own. */
+export const WORKTREE_RULE =
+  "Avoid git worktrees unless parallel edits truly need them; remove a worktree right after merging.";
+
 /** Working rules and the report format shared by every preset worker. */
 /** Evidence wording of `WORKER_RULES` and its variant for roles that can't run commands (see `roles.render.ts`). */
 export const EVIDENCE_LINE = '- Evidence: each command you ran and its result, or "not run: <why>"';
@@ -40,6 +44,7 @@ export const WORKER_RULES = `## Working rules
 - Remove temporary files you created.
 - ${SECRET_RULE}
 - ${FEEDBACK_RULE}
+- ${WORKTREE_RULE}
 - ${SCRIPT_RULE}
 - ${RM_RULE}
 

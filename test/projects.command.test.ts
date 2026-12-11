@@ -101,3 +101,23 @@ describe("CLI and API write the same config.json", () => {
     expect(config()).toBe(viaCli);
   });
 });
+
+describe("projects clean", () => {
+  test("--dry-run on an empty project list says there is nothing to clean", async () => {
+    expect(await run("clean", "--dry-run")).toEqual(["Nothing to clean."]);
+  });
+
+  test("a young worktree of an opened repo is left alone, dry run or not", async () => {
+    const repo = join(ctx.home, "proj");
+    const wt = join(ctx.home, "proj-wt");
+    mkdirSync(repo);
+    const git = (...a: string[]) => expect(Bun.spawnSync(["git", "-C", repo, ...a], { env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).exitCode).toBe(0);
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "init");
+    git("worktree", "add", "-q", wt, "-b", "feat");
+    await run("add", repo);
+    expect(await run("clean", "--dry-run")).toEqual(["Nothing to clean."]);
+    expect(await run("clean")).toEqual(["Nothing to clean."]);
+    expect(existsSync(wt)).toBe(true);
+  });
+});

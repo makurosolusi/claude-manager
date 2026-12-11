@@ -81,6 +81,12 @@ export const knownProjects = (db: Database): ClaudeProject[] => {
   return knownCwds(db).filter((k) => !removed.has(k.cwd)).map(toProject).map((p) => ({ ...p, cwd: privatePath(p.cwd), path_display: privatePath(p.path_display), root: p.root && privatePath(p.root) }));
 };
 
+/** Real folders of the project list (not masked, minus those removed from the Workspace), for jobs that act on them such as the worktree cleanup. */
+export const knownFolders = (db: Database): string[] => {
+  const removed = new Set(loadSidebar().doc.removed);
+  return knownCwds(db).map((k) => k.cwd).filter((cwd) => !removed.has(cwd));
+};
+
 /** `?project=`: null when absent; the matching project (git root computed only for it); else 404. */
 export function projectParam(db: Database, url: URL): ClaudeProject | null {
   const cwd = url.searchParams.get("project");

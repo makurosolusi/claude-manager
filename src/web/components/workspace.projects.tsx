@@ -19,7 +19,7 @@ import { plural } from "@/lib/format.ts";
 import { addGroup, deleteGroup, hideRows, markSeen, newGroupId, nextColor, removeProjects, restoreGroup, restoreProjects, setAlias, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import { buildSidebar, isWorking, nextNeedsYou, type ChatLine, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
-import { checkWorktree, isLinkedWorktree, removeWorktree, type WorktreeState } from "@/lib/workspace.worktree.ts";
+import { checkWorktree, cleanProjects, isLinkedWorktree, removeWorktree, type WorktreeState } from "@/lib/workspace.worktree.ts";
 import { placeOf, SIDEBAR_ATTR, sidebarKey } from "@/lib/workspace.sidebar.keys.ts";
 import { useProjectFacts, useSidebarDoc, useSidebarPrefs } from "@/lib/workspace.sidebar.use.ts";
 import { useWide } from "@/lib/workspace.use.ts";
@@ -33,6 +33,8 @@ import type { OutsideSession } from "../../managers/outside.sessions.ts";
 // and filters in this browser. Markers come from the live chats list and the managers socket, never a per-project poll.
 
 const UNDO_MS = 8000;
+/** Key in the folded list that means "Temporary & removed" is open (the group is folded unless it is listed). */
+const TEMP_OPEN = "~temp:open";
 export const FIND_ID = "workspace-find-project";
 
 interface Props {
@@ -66,6 +68,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const [ask, setAsk] = useState<SidebarGroup | null>(null);
   const [undo, setUndo] = useState<{ text: string; edit?: Edit } | null>(null);
   const [worktree, setWorktree] = useState<WorktreeState | null>(null);
+  const [cleaning, setCleaning] = useState(false);
   const [removing, setRemoving] = useState<ProjectNode | null>(null);
   const [renamingProject, setRenamingProject] = useState<ProjectNode | null>(null);
   const [forgetting, setForgetting] = useState<ProjectNode | null>(null);
@@ -154,6 +157,13 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     setUndo({ text: `Removed “${node.root.name}” from the Workspace. Its folder is untouched.`, edit: restoreProjects([id]) });
   };
 
+  // "Clean up now": the outcome is one line in the status area below the tree, no popup.
+  const cleanNow = () => {
+    setCleaning(true);
+    cleanProjects().then((r) => setUndo({ text: r.summary ? `${r.summary}.` : "Nothing to clean up." }), (e: unknown) => setUndo({ text: `Could not clean up: ${whyFailed(e)}` })).finally(() => setCleaning(false));
+  };
+  const toggleTemp = () => setPrefs((p) => ({ ...p, folded: p.folded.includes(TEMP_OPEN) ? p.folded.filter((k) => k !== TEMP_OPEN) : [...p.folded, TEMP_OPEN] })); // folded by default: "open" is what is stored
+
   const remember = () => { lastFocus.current = document.activeElement as HTMLElement | null; };
 
   if (collapsed) {
@@ -184,15 +194,16 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           </label>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}>
-          {model.groups.length > 0 && (
+          {(model.groups.length > 0 || model.temp.length > 0) && (
             <ProjectsTree model={model} selected={root?.id} chatId={chatId} now={now} editable={editable}
               folded={folded} onFold={(key, on) => setPrefs((p) => ({ ...p, folded: on ? p.folded.filter((k) => k !== key) : [...new Set([...p.folded, key])] }))}
               renaming={renaming} setRenaming={setRenaming} apply={apply}
               onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), teams }} />
+              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), teams }}
+              temp={{ open: prefs.folded.includes(TEMP_OPEN), onToggle: toggleTemp, cleaning, onClean: editable ? cleanNow : undefined }} />
           )}
-          {model.groups.length === 0 && (
+          {model.groups.length === 0 && model.temp.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : q.trim() ? `No project matches “${q.trim()}”.` : "No project matches the filters."}</p>
           )}
           {(error || undo) && (

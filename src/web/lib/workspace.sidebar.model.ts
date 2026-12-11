@@ -17,6 +17,8 @@ export const NO_FILTERS: Filters = { status: [], group: null, idleDays: null };
 /** Sub-rows shown under a project before "+N". */
 export const CHAT_LINES = 2;
 const DAY_MS = 86_400_000;
+/** Temp and missing projects idle longer than this drop out of the sidebar (nothing on disk is touched). */
+export const TEMP_IDLE_DAYS = 7;
 
 /** What a row (or group header, or strip icon) signals. */
 export interface Markers { working: boolean; needs: boolean; unread: boolean }
@@ -35,10 +37,16 @@ export interface ProjectNode {
   hiddenWorktrees: string[];
   /** The hidden worktrees themselves: their chats still count in this row's markers, the group and the bell. */
   hiddenNodes: ProjectNode[];
+  /** What the folder is (`GET /api/workspace/roots`); temp and missing ones live in the "Temporary & removed" group. */
+  kind: NonNullable<WorkspaceRoot["kind"]>;
 }
 export interface GroupNode { group: SidebarGroup | null; projects: ProjectNode[]; markers: Markers; count: number }
 export interface AttentionItem { chat: string; root: string; project: string; title: string; kind: "needs" | "done"; at: string | null }
-export interface SidebarModel { groups: GroupNode[]; flat: ProjectNode[]; attention: AttentionItem[]; total: number }
+export interface SidebarModel {
+  groups: GroupNode[]; flat: ProjectNode[]; attention: AttentionItem[]; total: number;
+  /** Temp and missing projects still worth listing (recent, or with a chat running), newest first; empty while searching. */
+  temp: ProjectNode[];
+}
 
 export interface ModelInput {
   roots: readonly WorkspaceRoot[]; doc: SidebarDoc; managers: readonly ManagerRow[]; titleOf: (m: ManagerRow) => string;
@@ -89,7 +97,7 @@ function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], terms: read
   const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);
   return {
     root: r, group: i.doc.member[r.id] ?? null, pinned: i.doc.pins.includes(r.id), markers, chats: lines, at,
-    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length + terms.length > 0 || !!r.manager, worktrees: [], hiddenWorktrees: [], hiddenNodes: [],
+    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length + terms.length > 0 || !!r.manager, worktrees: [], hiddenWorktrees: [], hiddenNodes: [], kind: r.kind ?? "repo",
   };
 }
 
@@ -143,6 +151,11 @@ export function buildSidebar(i: ModelInput): SidebarModel {
     if (i.doc.hidden.includes(n.root.id)) { main.hiddenWorktrees.push(n.root.id); main.hiddenNodes.push(n); } else main.worktrees.push(n);
     nodes.delete(n.root.id);
   }
+  // Temp and missing folders leave the tree for their own group; those idle past TEMP_IDLE_DAYS (and not live or pinned) drop out.
+  const aside = [...nodes.values()].filter((n) => n.root.kind === "temp" || n.root.kind === "missing");
+  for (const n of aside) nodes.delete(n.root.id);
+  const stale = (n: ProjectNode) => !n.live && !n.pinned && !familyOf(n).some((x) => x.markers.working || x.markers.needs) && (n.at ? i.now - Date.parse(n.at) > TEMP_IDLE_DAYS * DAY_MS : n.root.kind === "missing");
+  const temp = aside.filter((n) => !stale(n)).sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
   const sort = sorter(i);
   for (const n of nodes.values()) n.worktrees.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
   const shown = [...nodes.values()].filter((n) => keep(n, i));
@@ -157,12 +170,12 @@ export function buildSidebar(i: ModelInput): SidebarModel {
     // While searching or filtering, empty groups step aside; otherwise an empty group still shows (a drop target).
     .filter((g) => g.count > 0 || (g.group !== null && !i.query && !i.filters.status.length));
   const flat = groups.flatMap((g) => g.projects);
-  return { groups, flat, attention: attentionOf(i, nodes), total: i.roots.length };
+  return { groups, flat, attention: attentionOf([...nodes.values(), ...temp]), total: i.roots.length, temp: i.query ? [] : temp };
 }
 
 /** The bell: chats waiting for the owner, then chats that finished while away, newest first. Derived, so an item leaves when its state resolves. */
-function attentionOf(i: ModelInput, nodes: Map<string, ProjectNode>): AttentionItem[] {
-  const all = [...nodes.values()].flatMap(familyOf);
+function attentionOf(nodes: readonly ProjectNode[]): AttentionItem[] {
+  const all = nodes.flatMap(familyOf);
   const items = all.flatMap((n) => n.chats.filter((c) => c.status === "needs_you" || c.unread).map((c): AttentionItem => ({
     chat: c.id, root: n.root.id, project: n.root.name, title: c.title, kind: c.status === "needs_you" ? "needs" : "done", at: c.at,
   })));
