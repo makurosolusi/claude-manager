@@ -1,0 +1,31 @@
+import { ArrowDown } from "lucide-react";
+import type { ReactNode } from "react";
+import { cn } from "@/lib/cn.ts";
+import type { useStickToEnd } from "@/lib/stick.bottom.use.ts";
+
+/** The floating "Jump to latest" arrow, with how many messages arrived while the reader was scrolled up. */
+export function JumpToLatest({ onJump, unseen }: { onJump: () => void; unseen: number }) {
+  return (
+    <button
+      type="button"
+      aria-label={unseen > 0 ? `Jump to latest (${unseen} new)` : "Jump to latest"}
+      title="Jump to latest (End)"
+      onClick={onJump}
+      className="absolute right-4 bottom-3 inline-flex h-9 items-center gap-1.5 rounded-full border bg-background px-3 text-sm shadow-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11"
+    >
+      <ArrowDown aria-hidden className="size-4" />
+      {unseen > 0 && <span className="text-xs font-medium tabular-nums">{unseen > 99 ? "99+" : unseen}</span>}
+    </button>
+  );
+}
+
+/** A transcript scroll box that stays pinned to its end and offers Jump to latest while the reader is higher up. */
+export function ScrollPane({ scroll, className, children }: { scroll: ReturnType<typeof useStickToEnd>; className?: string; children: ReactNode }) {
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={scroll.ref} tabIndex={-1} onScroll={scroll.onScroll} onScrollEnd={scroll.onScrollEnd} onWheel={scroll.onUserScroll} onTouchStart={scroll.onUserScroll}className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-hidden", className)}>{children}</div>
+      <span role="status" aria-live="polite" className="sr-only">{!scroll.atBottom && scroll.unseen > 0 ? `${scroll.unseen} new ${scroll.unseen === 1 ? "message" : "messages"}` : ""}</span>
+      {!scroll.atBottom && <JumpToLatest onJump={scroll.jump} unseen={scroll.unseen} />}
+    </div>
+  );
+}

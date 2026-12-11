@@ -20,7 +20,7 @@ import { TimelinePanel } from "@/components/manager.timeline.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { SessionSmart } from "@/lib/smart.client.ts";
 
-export { CHAT_COLUMN, useStickToEnd } from "@/components/manager.session.chat.tsx";
+export { CHAT_COLUMN } from "@/components/manager.session.chat.tsx";
 /**
  * Full screen below 1024px (dvh, so the phone keyboard and browser bars are accounted for). Above, a panel sized so shell header (3rem),
  * main padding (3rem) and footer (~3.5rem) still fit: the page itself never scrolls, so the session header can't slide under the shell's.

@@ -4,7 +4,8 @@ import type { WorkerView } from "../../host/workers.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { TranscriptPage } from "../../managers/transcript.read.ts";
 import type { Earlier } from "@/components/manager.session.actions.tsx";
-import { useStickToEnd } from "@/components/manager.session.chat.tsx";
+import { ScrollPane } from "@/components/scroll.pane.tsx";
+import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
 import { emptyView } from "@/components/manager.session.model.tsx";
 import { ChatThread } from "@/components/workspace.chat.tsx";
 import { WorkerPanel } from "@/components/workspace.worker.panel.tsx";
@@ -80,12 +81,12 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {panelWorker && <WorkerPanel managerId={sessionId} worker={panelWorker} workers={workers} groups={[]} hidePaths={hidePaths} readOnly terminal onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} relayVia={CLAUDE_SPEAKER.nickname} />}
-      <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+      <ScrollPane scroll={scroll} className="overscroll-contain">
         <div className={`${COLUMN} py-6`}>
           <ChatThread view={{ ...emptyView(), workerViews: workers }} earlier={earlier} onLoadEarlier={loadEarlier} hasTranscript pending={[]} onDismissPending={() => {}} running={running}
             crew={{ speaker: CLAUDE_SPEAKER, workers, groups: [], hidePaths, onOpenWorker: setOpenWorker, logFor: () => ({ managerId: sessionId, terminal: true }) }} />
         </div>
-      </div>
+      </ScrollPane>
       <div className="pb-[env(safe-area-inset-bottom)]">
         <div className={`${COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <ActivityStrip speaker={CLAUDE_SPEAKER} live={workingNow(workers).length > 0} mood={activity.mood} label={activity.label} bots={activity.bots} onOpenWorker={setOpenWorker} />
