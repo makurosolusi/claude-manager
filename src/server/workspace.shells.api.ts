@@ -89,15 +89,12 @@ export function createShellFrames(o: ShellFramesOptions) {
   const of = (ws: TermWs) => subs.get(ws) ?? (subs.set(ws, { shells: new Map(), roots: new Map(), real: new Map() }), subs.get(ws)!);
   const refuse = (ws: TermWs, id: string, status: number, error: string) => o.send(ws, { type: "sherror", id, error, status });
 
-  // sh.list is the full list of a root; it goes to sockets that fsub'd the root (named by their project id) or hold a shell of it.
+  // sh.list is the full list of a root, named by the project id the socket fsub'd; sockets without that fsub get nothing, so no real path leaves.
   const offList = registry.onList((root, items) => {
     for (const ws of o.sockets) {
       const mine = subs.get(ws);
-      if (!mine || !ws.data.hello) continue;
-      const id = [...mine.real].find(([, real]) => real === root)?.[0];
-      if (id === undefined && ![...mine.shells.keys()].some((sid) => registry.has(sid) && items.some((i) => i.id === sid))) continue;
-      const name = id ?? root;
-      o.send(ws, { type: "sh.list", root: name, items: items.map((i) => ({ ...i, root: name })) });
+      const id = mine && ws.data.hello ? [...mine.real].find(([, real]) => real === root)?.[0] : undefined;
+      if (id !== undefined) o.send(ws, { type: "sh.list", root: id, items: items.map((i) => ({ ...i, root: id })) });
     }
   });
 
@@ -114,7 +111,10 @@ export function createShellFrames(o: ShellFramesOptions) {
     const mine = of(ws);
     switch (frame.type) {
       case "shsub": {
-        if (mine.shells.has(id)) return;
+        const root = registry.rootOf(id);
+        if (root === undefined) return refuse(ws, id, HTTP.notFound, `shell ${id}: not found`);
+        if (![...mine.real.values()].includes(root)) return refuse(ws, id, HTTP.forbidden, `shell ${id}: subscribe to its project first (fsub)`);
+        mine.shells.get(id)?.(); // a repeat shsub resends a fresh snapshot
         const off = registry.subscribe(id, (ev: ShellEvent) => o.send(ws, ev));
         if (!off) return refuse(ws, id, HTTP.notFound, `shell ${id}: not found`);
         return void mine.shells.set(id, off);

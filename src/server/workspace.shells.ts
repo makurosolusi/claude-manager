@@ -113,6 +113,7 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     subscribe,
     close,
     has: (id: string) => shells.has(id),
+    rootOf: (id: string) => shells.get(id)?.info.root,
     write: (id: string, data: Uint8Array) => shells.get(id)?.pty.write(data) ?? false,
     resize(id: string, cols: number, rows: number) {
       shells.get(id)?.pty.resize(cols, rows);

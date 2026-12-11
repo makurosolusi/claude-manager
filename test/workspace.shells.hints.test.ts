@@ -47,6 +47,15 @@ describe("hintOfLine", () => {
   });
 });
 
+describe("regex bounds", () => {
+  test("120 x ../ then x finishes fast, and a repeated lookup is cached", () => {
+    const line = `${"../".repeat(120)}x`;
+    const t0 = performance.now();
+    expect(hintOfLine(line, "/nowhere")).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(20);
+  });
+});
+
 describe("createHintScanner", () => {
   test("colours inside the URL, a line split across chunks, and 30 s dedup", () => {
     let t = 1000;

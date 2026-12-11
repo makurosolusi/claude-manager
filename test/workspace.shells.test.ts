@@ -110,17 +110,21 @@ describe("frames", () => {
     const sent: ServerFrame[] = [];
     const reg = createShellRegistry();
     const ws = { data: { by, hello: true } } as unknown as TermWs;
-    const frames = createShellFrames({ send: (_w, f) => void sent.push(f), readOnly, sockets: [ws], registry: reg, resolveRoot: () => "/" });
+    const frames = createShellFrames({ send: (_w, f) => void sent.push(f), readOnly, sockets: [ws], registry: reg, resolveRoot: () => realpathSync(ctx.home) });
     return { sent, reg, ws, frames };
   }
 
   test("shsub gets the snapshot, shin and shresize reach the shell, unsub stops the data", async () => {
-    const { cwd } = makeProject(ctx.home);
     const { sent, reg, ws, frames } = setup("loopback");
-    const { id } = reg.start(realpathSync(cwd));
-    sent.length = 0; // the sh.list of the start
+    const { id } = reg.start(realpathSync(ctx.home));
+    frames.handle(ws, { type: "shsub", id });
+    expect(sent.at(-1)).toMatchObject({ type: "sherror", status: 403 }); // no fsub of its project yet
+    frames.handle(ws, { type: "fsub", root: "p" });
+    sent.length = 0;
     frames.handle(ws, { type: "shsub", id });
     expect(sent[0]).toMatchObject({ type: "sh.snapshot", id });
+    frames.handle(ws, { type: "shsub", id }); // a repeat resends a fresh snapshot, without doubling the data
+    expect(sent[1]).toMatchObject({ type: "sh.snapshot", id });
     frames.handle(ws, { type: "shresize", id, cols: 90, rows: 20 });
     frames.handle(ws, { type: "shin", id, data: b64("stty size\n") });
     await until(() => sent.some((f) => f.type === "sh.data" && Buffer.from(f.data, "base64").toString().includes("20 90")), "stty size");
@@ -149,11 +153,12 @@ describe("frames", () => {
 
   test("sh.list (the full list, root named as the client's fsub id) reaches fsub'd sockets only", () => {
     const { sent, reg, ws, frames } = setup("loopback");
-    reg.start("/", { command: "true" });
+    const home = realpathSync(ctx.home);
+    reg.start(home, { command: "true" });
     expect(sent).toEqual([]); // not subscribed yet
     frames.handle(ws, { type: "fsub", root: "proj-id" });
     expect(sent).toEqual([]);
-    reg.start("/", { command: "true" });
+    reg.start(home, { command: "true" });
     expect(sent[0]).toMatchObject({ type: "sh.list", root: "proj-id", items: [{ root: "proj-id" }, { root: "proj-id" }] });
     void reg.stopAll();
   });

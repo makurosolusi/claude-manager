@@ -17,13 +17,27 @@ const MAX_PENDING = 4096; // a line longer than this is not a log line worth rea
 const MAX_SEEN = 200;
 
 const URL_RE = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})(?:\/[^\s"'<>)\]]*)?/i;
-const FILE_RE = /((?:[\w.@+-]+\/|\/[\w.@+-]+\/|\.\.?\/)*[\w.@+-]+\.(?:tsx?|jsx?|mjs|cjs|mts|cts|py|rs|go|vue|svelte|css|scss|json|html|rb|php)):(\d+)(?::(\d+))?/;
+const FILE_RE = /((?:\/?[\w.@+-]+\/)*[\w.@+-]+\.(?:tsx?|jsx?|mjs|cjs|mts|cts|py|rs|go|vue|svelte|css|scss|json|html|rb|php)):(\d+)(?::(\d+))?/;
 const TEST_FAIL_RE = /^\s*(?:\(fail\)|FAIL\b|✗|✕|×)|\b[1-9]\d* (?:failed|fail)\b/;
 const MAX_PORT = 65535;
 const SGR_RE = /\x1b\[[0-9;]*m/g; // stripAnsi turns other CSI into a space; colours must vanish so Vite's bold port stays in its URL
 
-/** `file` as a path relative to `root` when it is an existing regular file inside it, else null. */
+const STAT_TTL_MS = 5000;
+const MAX_STATS = 500;
+const stats = new Map<string, { at: number; rel: string | null }>();
+
+/** `file` as a path relative to `root` when it is an existing regular file inside it, else null; answers are cached for 5 s so a noisy log does not stat per line. */
 function projectFile(root: string, file: string): string | null {
+  const key = `${root}\0${file}`;
+  const hit = stats.get(key);
+  if (hit && Date.now() - hit.at < STAT_TTL_MS) return hit.rel;
+  const rel = lookup(root, file);
+  if (stats.size >= MAX_STATS) stats.delete(stats.keys().next().value!);
+  stats.set(key, { at: Date.now(), rel });
+  return rel;
+}
+
+function lookup(root: string, file: string): string | null {
   try {
     const rel = isAbsolute(file) ? relative(root, file) : file.replace(/^\.\//, "");
     if (!rel || rel.startsWith("..")) return null;
