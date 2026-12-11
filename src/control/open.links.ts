@@ -19,6 +19,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/": { page: "home", what: "Tell a manager what to do, what needs you, what happened", command: "managers list" },
   "/logs": { what: "Logs: what happened, what managers decided, what you answered", command: "decisions list", tabs: ["notices", "decisions", "answers", "reminders"] },
   "/reminders": { what: "Reminders: add, edit, snooze, finish, delete, and every change", command: "remind list" },
+  "/nodes": { what: "Nodes: other machines that run managers, online status, reports to read and ack, attended or unattended, add and remove", command: "nodes list" },
   "/jobs": { what: "Jobs: agents on a schedule or in a loop, caps, run history, pause and resume", command: "jobs list" },
   "/jobs/:id": { page: "job", what: "One job: when it runs, what it spent, every run", command: "jobs show", needs: "job id" },
   "/memory": { what: "Every project with notes, and the global ones", command: "brain list" },

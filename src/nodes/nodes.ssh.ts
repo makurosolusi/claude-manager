@@ -4,8 +4,8 @@ const ALIAS_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,62}$/;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 /** Milliseconds between TERM and KILL when a call times out. */
 export const KILL_GRACE_MS = 2000;
-/** Remote verbs that run without the CLAUDECODE guard (started by the owner-only add/rm). */
-const OWNER_REMOTE = new Set(["join", "leave"]);
+/** Remote verbs that run without the CLAUDECODE guard: the owner-only ones, started by the owner-checked add/rm/attended (CLI or dashboard). */
+const OWNER_REMOTE = new Set(["join", "leave", "attended"]);
 
 /** Refuses an ssh alias that could be read as an ssh option or contain shell/ssh syntax. */
 export function assertAlias(alias: string): string {

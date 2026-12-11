@@ -15,6 +15,7 @@ import { allowlists, type Access } from "../server/access.guard.ts";
 import { cancelLogin } from "../claude/claude.auth.login.ts";
 import { gatedFetch, serveDashboard, startupLines } from "../server/dashboard.serve.ts";
 import { MANAGERS_WS_PATH } from "../server/managers.api.ts";
+import { NODES_IDLE_S, NODES_PATH } from "../server/nodes.api.ts";
 import { UNDO_PATH } from "../server/workspace.changes.api.ts";
 import { rootById } from "../server/workspace.api.ts";
 import { stopAll as stopPreviews } from "../server/workspace.preview.ts";
@@ -46,6 +47,7 @@ function serve(db: Database, port: number, meta: MetaProvider, session: WriteSes
     const path = new URL(req.url).pathname;
     if (path === MANAGERS_WS_PATH) return hub.upgrade(req, server);
     if (path === UNDO_PATH) server.timeout(req, UNDO_IDLE_S); // Bun closes a quiet connection after 10 s; an Undo on a big tree outlasts that
+    if (path.startsWith(NODES_PATH)) server.timeout(req, NODES_IDLE_S); // an add runs two ssh calls (up to 75 s)
     return handleRequest(req, db, port, meta, session) ?? new Response("Not Found", { status: 404 });
   };
   return serveDashboard({ hostname: session.access.bind, port, routes: { "/": index }, fetch: gatedFetch(inner, session.access), websocket: hub.websocket });
