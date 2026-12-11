@@ -27,8 +27,9 @@ describe("dnsLabel", () => {
   test("the name and IP addresses keep the port", () => {
     expect(nameUrl("Noc 1", 5859)).toBe("http://noc-1.localhost:5859/");
     expect(ipUrl(5859)).toBe("http://127.0.0.1:5859/");
-    expect(remoteUrl({ name: "noc-1", localPort: 5859, localhostNames: true })).toBe("http://noc-1.localhost:5859/");
-    expect(remoteUrl({ name: "noc-1", localPort: 5859, localhostNames: false })).toBe("http://127.0.0.1:5859/");
+    expect(remoteUrl({ label: "noc-1-2", localPort: 5859, localhostNames: true })).toBe("http://noc-1-2.localhost:5859/");
+    expect(remoteUrl({ label: "noc-1", localPort: 5859, localhostNames: false })).toBe("http://127.0.0.1:5859/");
+    expect(remoteUrl({ label: null, localPort: 5859, localhostNames: true })).toBe("http://127.0.0.1:5859/");
     expect(remoteIpUrl({ localPort: 5859 })).toBe("http://127.0.0.1:5859/");
   });
 });
@@ -37,30 +38,38 @@ describe("openUrl (remotes open)", () => {
   const NAME = "http://noc-1.localhost:5859/";
   const IP = "http://127.0.0.1:5859/";
   const no = async () => false;
-  const R = { name: "noc-1", localPort: 5859, localhostNames: true };
+  const R = { name: "Noc 1", label: "noc-1", localPort: 5859, localhostNames: true };
   const notFound = () => null;
 
-  test("the name when the OS resolves it, without asking for the browser", async () => {
-    let asked = false;
-    expect(await openUrl(R, { resolves: async (h) => h === "noc-1.localhost", defaultBrowser: async () => { asked = true; return "com.apple.safari"; }, platform: "darwin" })).toEqual({ url: NAME, note: null });
-    expect(asked).toBe(false);
+  test("the name when the OS resolves it, without looking at the bundle", async () => {
+    expect(await openUrl(R, { resolves: async (h) => h === "noc-1.localhost", defaultBrowser: async () => "com.apple.safari", findApp: () => { throw new Error("no bundle expected"); }, platform: "darwin" })).toEqual({ url: NAME, note: null });
+    expect(await openUrl(R, { resolves: async () => true, platform: "linux" })).toEqual({ url: NAME, note: null });
+  });
+
+  test("a slow OS lookup counts as not resolved after 1 s", async () => {
+    const t = performance.now();
+    const r = await openUrl(R, { resolves: () => new Promise(() => {}), platform: "linux" });
+    expect(r.url).toBe(IP);
+    expect(performance.now() - t).toBeLessThan(2_000);
   });
 
   test("on macOS the name for Chromium and Firefox family browsers", async () => {
     for (const id of ["com.google.chrome", "com.google.chrome.canary", "org.mozilla.firefox", "com.brave.browser", "com.microsoft.edgemac", "company.thebrowser.browser"]) {
-      expect((await openUrl(R, { resolves: no, defaultBrowser: async () => id, findApp: () => { throw new Error("fast path expected"); }, platform: "darwin" })).url).toBe(NAME);
+      expect((await openUrl(R, { defaultBrowser: async () => id, resolves: async () => { throw new Error("known ids skip the lookup"); }, findApp: () => { throw new Error("fast path expected"); }, platform: "darwin" })).url).toBe(NAME);
     }
   });
 
   test("127.0.0.1 with a reason for Safari or an unknown browser", async () => {
-    const r = await openUrl(R, { resolves: no, defaultBrowser: async () => "com.apple.safari", findApp: notFound, platform: "darwin" });
+    const r = await openUrl(R, { resolves: no, defaultBrowser: async () => "com.apple.safari", findApp: () => { throw new Error("Safari needs no bundle check"); }, platform: "darwin" });
     expect(r.url).toBe(IP);
     expect(r.note).toMatch(/noc-1\.localhost.*com\.apple\.safari.*Safari before macOS 26/);
+    expect((await openUrl(R, { resolves: no, defaultBrowser: async () => "com.example.web", findApp: notFound, platform: "darwin" })).url).toBe(IP);
   });
 
   test("127.0.0.1 with an update hint when the remote does not accept the name, before any lookup", async () => {
     const r = await openUrl({ ...R, localhostNames: false }, { resolves: async () => { throw new Error("no lookup expected"); } });
-    expect(r).toEqual({ url: IP, note: "opening 127.0.0.1: update claude-manager on noc-1 to use noc-1.localhost" });
+    expect((await openUrl({ ...R, label: null }, {})).url).toBe(IP);
+    expect(r).toEqual({ url: IP, note: "opening 127.0.0.1: update claude-manager on Noc 1 to use noc-1.localhost" });
   });
 
   test("an unknown id is judged by its bundle: Chromium gets the name, WebKit gets 127.0.0.1", async () => {
@@ -72,6 +81,10 @@ describe("openUrl (remotes open)", () => {
   test("127.0.0.1 with the cause when the default browser cannot be read", async () => {
     const r = await openUrl(R, { resolves: no, defaultBrowser: async () => { throw new Error("cannot read the default browser (plutil exit 1)"); }, platform: "darwin" });
     expect(r).toEqual({ url: IP, note: "opening 127.0.0.1: cannot read the default browser (plutil exit 1)" });
+    const spot = await openUrl(R, { resolves: no, defaultBrowser: async () => "com.example.web", findApp: () => { throw new Error("cannot list /Applications: EACCES"); }, platform: "darwin" });
+    expect(spot).toEqual({ url: IP, note: "opening 127.0.0.1: cannot list /Applications: EACCES" });
+    const dns = await openUrl(R, { resolves: async () => { throw new Error("cannot look up noc-1.localhost: EAI_AGAIN"); }, platform: "linux" });
+    expect(dns).toEqual({ url: IP, note: "opening 127.0.0.1: cannot look up noc-1.localhost: EAI_AGAIN" });
   });
 
   test("127.0.0.1 elsewhere when the OS does not resolve the name", async () => {
@@ -140,19 +153,19 @@ describe.if(process.platform === "darwin")("macDefaultBrowser", () => {
 describe("tunnelAddress (web)", () => {
   test("the name while the probe is pending or passed, or the tunnel is not connected", () => {
     for (const [connected, probe] of [[true, "pending"], [true, "ok"], [false, "failed"]] as const) {
-      expect(tunnelAddress("noc-1", 5859, true, connected, probe)).toEqual({ url: "http://noc-1.localhost:5859/", host: "noc-1.localhost:5859", note: null });
+      expect(tunnelAddress("noc-1", "noc-1", 5859, connected, probe)).toEqual({ url: "http://noc-1.localhost:5859/", host: "noc-1.localhost:5859", note: null });
     }
   });
 
   test("127.0.0.1 with an update note when the remote does not accept the name, whatever the probe", () => {
-    expect(tunnelAddress("noc-1", 5859, false, false, "pending")).toEqual({
+    expect(tunnelAddress("noc-1", null, 5859, false, "pending")).toEqual({
       url: "http://127.0.0.1:5859/", host: "127.0.0.1:5859", note: "Update claude-manager on noc-1 to use noc-1.localhost. Using 127.0.0.1.",
     });
   });
 
   test("127.0.0.1 with a note when the probe failed on a connected tunnel", () => {
-    expect(tunnelAddress("Noc 1", 5859, true, true, "failed")).toEqual({
-      url: "http://127.0.0.1:5859/", host: "127.0.0.1:5859", note: "This browser can't open noc-1.localhost (Safari before macOS 26). Using 127.0.0.1.",
+    expect(tunnelAddress("Noc 1", "noc-1-2", 5859, true, "failed")).toEqual({
+      url: "http://127.0.0.1:5859/", host: "127.0.0.1:5859", note: "Couldn't open noc-1-2.localhost from this browser; using 127.0.0.1.",
     });
   });
 });

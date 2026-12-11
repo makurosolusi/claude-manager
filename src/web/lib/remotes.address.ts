@@ -7,7 +7,7 @@ import { dnsLabel, ipUrl, nameUrl } from "../../nodes/remotes.label.ts";
 // user agent, and falls back to 127.0.0.1 when the probe fails while the tunnel is up.
 
 /** How long the one probe may take before it counts as failed. */
-export const NAME_PROBE_TIMEOUT_MS = 3_000;
+export const NAME_PROBE_TIMEOUT_MS = 5_000;
 /** The probe's image: served by every dashboard version, and a cross-origin <img> needs no CORS. */
 const PROBE_PATH = "favicon.ico";
 
@@ -15,15 +15,15 @@ const PROBE_PATH = "favicon.ico";
 export type NameProbe = "pending" | "ok" | "failed";
 
 /**
- * The address to show and open for a tunnel, plus the note to show when it fell back to 127.0.0.1: the remote did not say it accepts
- * <label>.localhost (an older release refuses that Host), or the probe failed while the tunnel is connected.
+ * The address to show and open for a tunnel, plus the note to show when it fell back to 127.0.0.1: `label` is null until the remote
+ * accepted its label (an older release refuses that Host), or the probe failed while the tunnel is connected (Safari before macOS 26,
+ * or just too slow: the note does not guess which).
  */
-export function tunnelAddress(name: string, port: number, names: boolean, connected: boolean, probe: NameProbe): { url: string; host: string; note: string | null } {
-  const label = dnsLabel(name);
+export function tunnelAddress(name: string, label: string | null, port: number, connected: boolean, probe: NameProbe): { url: string; host: string; note: string | null } {
   const ip = (note: string) => ({ url: ipUrl(port), host: `127.0.0.1:${port}`, note });
-  if (!names) return ip(`Update claude-manager on ${name} to use ${label}.localhost. Using 127.0.0.1.`);
-  if (connected && probe === "failed") return ip(`This browser can't open ${label}.localhost (Safari before macOS 26). Using 127.0.0.1.`);
-  return { url: nameUrl(name, port), host: `${label}.localhost:${port}`, note: null };
+  if (label === null) return ip(`Update claude-manager on ${name} to use ${dnsLabel(name)}.localhost. Using 127.0.0.1.`);
+  if (connected && probe === "failed") return ip(`Couldn't open ${label}.localhost from this browser; using 127.0.0.1.`);
+  return { url: nameUrl(label, port), host: `${label}.localhost:${port}`, note: null };
 }
 
 /** Loads `url` as an image once; resolves true on load, false on error or after `timeoutMs`. */
@@ -39,14 +39,14 @@ export function probeImage(url: string, timeoutMs = NAME_PROBE_TIMEOUT_MS): Prom
 }
 
 /** Probes a tunnel's name once per page load; again only when the tunnel (re)connects or its port changes. */
-export function useNameProbe(name: string, port: number, connected: boolean): NameProbe {
+export function useNameProbe(label: string | null, port: number, connected: boolean): NameProbe {
   const [probe, setProbe] = useState<NameProbe>("pending");
   useEffect(() => {
-    if (!connected) return;
+    if (!connected || label === null) return;
     let live = true;
     setProbe("pending");
-    void probeImage(`${nameUrl(name, port)}${PROBE_PATH}`).then((ok) => { if (live) setProbe(ok ? "ok" : "failed"); });
+    void probeImage(`${nameUrl(label, port)}${PROBE_PATH}`).then((ok) => { if (live) setProbe(ok ? "ok" : "failed"); });
     return () => { live = false; };
-  }, [name, port, connected]);
+  }, [label, port, connected]);
   return probe;
 }

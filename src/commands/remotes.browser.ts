@@ -16,6 +16,10 @@ const NAME_BROWSERS = [
 /** Where macOS keeps the per-scheme default apps (LSHandlers). */
 const LS_PLIST = join("Library", "Preferences", "com.apple.LaunchServices", "com.apple.launchservices.secure.plist");
 const SPAWN_TIMEOUT_MS = 3_000;
+/** Budget for finding the default browser's app (Spotlight plus the folder scan). */
+const FIND_APP_BUDGET_MS = 3_000;
+/** How long `remotes open` waits for the OS to resolve <label>.localhost. */
+const LOOKUP_TIMEOUT_MS = 1_000;
 /** Safari's bundle id: what macOS uses when no http handler is set. */
 const SAFARI = "com.apple.safari";
 /** Folders searched for an app when Spotlight does not answer. */
@@ -49,28 +53,35 @@ export function bundleEngine(app: string, fs: BundleFs = realFs): "chromium" | "
   return "other";
 }
 
-const run = (argv: string[]) => {
-  const r = Bun.spawnSync(argv, { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: SPAWN_TIMEOUT_MS });
+const run = (argv: string[], timeout: number) => {
+  const r = Bun.spawnSync(argv, { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout });
   return r.exitCode === 0 ? r.stdout.toString().trim() : null;
 };
 
-/** The app with `bundleId`: Spotlight first, then a scan of the Applications folders; null when not found. */
+/** The app with `bundleId`: Spotlight first, then a scan of the Applications folders, all within FIND_APP_BUDGET_MS; null when not found in time. */
 export function findAppPath(bundleId: string): string | null {
   if (!/^[a-z0-9.-]+$/i.test(bundleId)) return null; // only plain ids go into the Spotlight query
-  const hit = run(["mdfind", `kMDItemCFBundleIdentifier ==[c] '${bundleId}'`])?.split("\n").find((l) => l.endsWith(".app"));
+  const deadline = performance.now() + FIND_APP_BUDGET_MS;
+  const left = () => Math.max(0, Math.round(deadline - performance.now()));
+  const hit = run(["mdfind", `kMDItemCFBundleIdentifier ==[c] '${bundleId}'`], left())?.split("\n").find((l) => l.endsWith(".app"));
   if (hit) return hit;
   for (const dir of APP_DIRS) {
     for (const name of realFs.list(dir).filter((n) => n.endsWith(".app"))) {
+      if (left() === 0) return null;
       const app = join(dir, name);
-      if (run(["plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-", join(app, "Contents", "Info.plist")])?.toLowerCase() === bundleId.toLowerCase()) return app;
+      if (run(["plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-", join(app, "Contents", "Info.plist")], left())?.toLowerCase() === bundleId.toLowerCase()) return app;
     }
   }
   return null;
 }
 
-/** True when the browser with `bundleId` resolves *.localhost itself: a known id, else a Chromium or Firefox bundle. */
+/** A bundle id known to resolve *.localhost itself (fast path, no disk access). */
+const knownNameBrowser = (bundleId: string) => NAME_BROWSERS.some((b) => bundleId.startsWith(b));
+
+/** True when the browser with `bundleId` resolves *.localhost itself: a known id, never Safari, else a Chromium or Firefox bundle. */
 export function browserResolvesNames(bundleId: string, p: Pick<BrowserProbe, "findApp" | "fs"> = {}): boolean {
-  if (NAME_BROWSERS.some((b) => bundleId.startsWith(b))) return true;
+  if (knownNameBrowser(bundleId)) return true;
+  if (bundleId === SAFARI) return false;
   const app = (p.findApp ?? findAppPath)(bundleId);
   return app !== null && bundleEngine(app, p.fs) !== "other";
 }
@@ -98,19 +109,36 @@ export async function macDefaultBrowser(home = homedir()): Promise<string> {
   return (handlers.find((h) => h.LSHandlerURLScheme === "http")?.LSHandlerRoleAll ?? SAFARI).toLowerCase();
 }
 
-/** The address `remotes open` should use for a tunnel, and why when it is the 127.0.0.1 fallback. */
-export async function openUrl(r: { name: string; localPort: number; localhostNames: boolean }, p: BrowserProbe = {}): Promise<{ url: string; note: string | null }> {
-  const host = `${dnsLabel(r.name)}.localhost`;
-  const ip = (why: string) => ({ url: ipUrl(r.localPort), note: `opening 127.0.0.1: ${why}` });
-  if (!r.localhostNames) return ip(`update claude-manager on ${r.name} to use ${host}`);
-  if (await (p.resolves ?? osResolvesLoopback)(host)) return { url: nameUrl(r.name, r.localPort), note: null };
-  if ((p.platform ?? process.platform) !== "darwin") return ip(`this system does not resolve ${host}`);
-  let id: string;
+/** True when the OS resolves `host` to loopback within LOOKUP_TIMEOUT_MS; a slow resolver counts as no. */
+async function resolvesSoon(host: string, resolves: (host: string) => Promise<boolean>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), LOOKUP_TIMEOUT_MS); });
   try {
-    id = await (p.defaultBrowser ?? macDefaultBrowser)();
+    return await Promise.race([resolves(host), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The address `remotes open` should use for a tunnel, and why when it is the 127.0.0.1 fallback. Order: the remote must have accepted
+ * its label; on macOS a known Chromium/Firefox id answers at once; then the OS lookup (1 s); then the default browser's bundle.
+ * Any failure on the way (preferences, Spotlight, lookup) opens 127.0.0.1 with the cause.
+ */
+export async function openUrl(r: { name: string; localPort: number; localhostNames: boolean; label: string | null }, p: BrowserProbe = {}): Promise<{ url: string; note: string | null }> {
+  const ip = (why: string) => ({ url: ipUrl(r.localPort), note: `opening 127.0.0.1: ${why}` });
+  if (!r.localhostNames || !r.label) return ip(`update claude-manager on ${r.name} to use ${r.label ?? dnsLabel(r.name)}.localhost`);
+  const host = `${r.label}.localhost`;
+  const byName = { url: nameUrl(r.label, r.localPort), note: null };
+  const mac = (p.platform ?? process.platform) === "darwin";
+  try {
+    const id = mac ? await (p.defaultBrowser ?? macDefaultBrowser)() : null;
+    if (id !== null && knownNameBrowser(id)) return byName;
+    if (await resolvesSoon(host, p.resolves ?? osResolvesLoopback)) return byName;
+    if (id === null) return ip(`this system does not resolve ${host}`);
+    if (id !== SAFARI && browserResolvesNames(id, p)) return byName;
+    return ip(`this Mac does not resolve ${host} and the default browser (${id}) relies on it (Safari before macOS 26)`);
   } catch (err) {
     return ip((err as Error).message);
   }
-  if (browserResolvesNames(id, p)) return { url: nameUrl(r.name, r.localPort), note: null };
-  return ip(`this Mac does not resolve ${host} and the default browser (${id}) relies on it (Safari before macOS 26)`);
 }

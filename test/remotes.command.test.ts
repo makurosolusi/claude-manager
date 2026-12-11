@@ -182,7 +182,7 @@ describe("remotes edit", () => {
     expect(await run(["edit", "noc", "--name", "office", "--port", "6100"])).toBe(0);
     expect(out).toEqual(["remote office: ssh noc-1, http://office.localhost:6100/"]);
     expect(tunnels()).toEqual([{ node: "office", localPort: 6100, remotePort: 5757, tunnelOn: 1 }]);
-    expect(sshCalls).toEqual([]);
+    expect(sshCalls).toEqual([["nodes", "label", "office"]]); // only to register the new name's label
     expect(kicks).toBe(1);
   });
 

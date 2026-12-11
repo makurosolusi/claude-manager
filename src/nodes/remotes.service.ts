@@ -4,6 +4,7 @@ import { immediate, principalId } from "./nodes.db.ts";
 import { addNode, getNode, remoteStatus, signInWarning, STATUS_TIMEOUT_MS, type NodeRow, type NodesCtx, type RemoteStatus } from "./nodes.service.ts";
 import { assertAlias, assertNodeName } from "./nodes.ssh.ts";
 import { ipUrl, nameUrl } from "./remotes.label.ts";
+import { registerLabel } from "./remotes.register.ts";
 
 // A remote = a node plus the laptop→remote dashboard tunnel the host keeps for it. Shared by the `remotes` CLI and the dashboard API.
 
@@ -12,8 +13,8 @@ export const REMOTE_PORT_FIRST = 5858;
 /** How many laptop ports tunnels may use, from REMOTE_PORT_FIRST. */
 export const REMOTE_PORT_COUNT = 100;
 
-/** One stored tunnel joined with its node's ssh alias; `localhostNames`: the remote accepts http://<name>.localhost:<port>/. */
-export interface RemoteRow { name: string; alias: string; localPort: number; remotePort: number; tunnelOn: boolean; pid: number | null; localhostNames: boolean }
+/** One stored tunnel joined with its node's ssh alias; `label` is its <label>.localhost name (unique here), `localhostNames` whether the remote accepted it. */
+export interface RemoteRow { name: string; alias: string; localPort: number; remotePort: number; tunnelOn: boolean; pid: number | null; localhostNames: boolean; label: string | null }
 /** Whether a laptop port can be bound on 127.0.0.1 now; tests replace it. */
 export type CanBind = (port: number) => boolean;
 
@@ -38,7 +39,7 @@ export function canBind(port: number, listen: Listen = bunListen): boolean {
 /** Every tunnel with its node's alias, by name. */
 export function remoteRows(db: Database): RemoteRow[] {
   return db.query<Omit<RemoteRow, "tunnelOn" | "localhostNames"> & { tunnelOn: number; localhostNames: number }, []>(
-    "SELECT r.node AS name, n.alias, r.localPort, r.remotePort, r.tunnelOn, r.pid, r.localhostNames FROM remotes r JOIN nodes n ON n.name=r.node WHERE n.alias IS NOT NULL ORDER BY r.node",
+    "SELECT r.node AS name, n.alias, r.localPort, r.remotePort, r.tunnelOn, r.pid, r.localhostNames, r.label FROM remotes r JOIN nodes n ON n.name=r.node WHERE n.alias IS NOT NULL ORDER BY r.node",
   ).all().map((r) => ({ ...r, tunnelOn: r.tunnelOn === 1, localhostNames: r.localhostNames === 1 }));
 }
 
@@ -92,7 +93,6 @@ function reportedPort(st: RemoteStatus): number | null {
 
 /** Whether the remote's dashboard says it accepts a <name>.localhost Host (older releases do not say, and refuse it). */
 const reportsNames = (st: RemoteStatus): boolean => st.dashboard?.localhostNames === true;
-const storeNames = (db: Database, name: string, on: boolean) => db.run("UPDATE remotes SET localhostNames=? WHERE node=?", [on ? 1 : 0, name]);
 
 /** `reportedPort`, or an error that asks for an upgrade. */
 function dashboardPort(st: RemoteStatus, alias: string): number {
@@ -118,7 +118,7 @@ export async function setTunnel(c: NodesCtx, name: string, on: boolean, o: Remot
   if (!had) insertRemote(c.db, name, remotePort, c.now(), o.bindable);
   else if (had.localPort === remotePort) claimPort(c.db, name, remotePort, (port) => c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=?, localPort=? WHERE node=?", [remotePort, port, name]), o.bindable ?? ((p) => canBind(p)));
   else c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=? WHERE node=?", [remotePort, name]);
-  storeNames(c.db, name, reportsNames(st));
+  await registerLabel(c, name, n.alias, reportsNames(st));
   return remoteOf(c.db, name)!;
 }
 
@@ -137,7 +137,7 @@ export async function addRemote(c: NodesCtx, name: string, alias?: string, o: Re
     return { remote: null, warning: [added.warning, `node added without a tunnel: ${(e as Error).message}`].filter(Boolean).join(" ") };
   }
   insertRemote(c.db, name, remotePort, c.now(), o.bindable);
-  storeNames(c.db, name, reportsNames(added.status));
+  await registerLabel(c, name, alias, reportsNames(added.status));
   return { remote: remoteOf(c.db, name), warning: added.warning };
 }
 
@@ -160,7 +160,7 @@ async function sameNode(c: NodesCtx, n: NodeRow, alias: string): Promise<{ port:
 
 /**
  * Changes a node's name, ssh alias or tunnel port. The name is this laptop's label only: the node keeps the name it joined with
- * (its role file, shared by every laptop that follows it), so a rename needs no ssh. A new alias must answer as the same node.
+ * (its role file, shared by every laptop that follows it), so a rename needs ssh only to register the new <label>.localhost on a remote that accepted the old one. A new alias must answer as the same node.
  * One write transaction re-checks the conflicts and moves the name through nodes, remotes, inbox and sends. Callers kick the host.
  */
 export async function editRemote(c: NodesCtx, name: string, e: RemoteEdit, o: RemoteOpts = {}): Promise<{ name: string; alias: string; remote: RemoteRow | null; warning: string | null }> {
@@ -193,7 +193,6 @@ export async function editRemote(c: NodesCtx, name: string, e: RemoteEdit, o: Re
     if (cur && localPort === remotePort) throw new CliError(`laptop port ${localPort} is the dashboard port of ${name}; a browser on it would count as local there. Pick another port`, 1, "conflict");
     if (alias !== undefined) c.db.run("UPDATE nodes SET alias=? WHERE name=?", [alias, name]);
     if (cur) c.db.run("UPDATE remotes SET localPort=?, remotePort=? WHERE node=?", [localPort!, remotePort!, name]);
-    if (cur && checked) storeNames(c.db, name, checked.names);
     if (newName !== undefined) for (const [table, col] of NODE_COLUMNS) c.db.run(`UPDATE ${table} SET ${col}=? WHERE ${col}=?`, [newName, name]);
   };
   try {
@@ -205,11 +204,14 @@ export async function editRemote(c: NodesCtx, name: string, e: RemoteEdit, o: Re
     throw new CliError(`could not store the edit of ${name}: ${m}`, 1, "server");
   }
   const now = newName ?? name;
+  // A new address or name re-registers the label (a rename gets the new name's label). Without a fresh status, only a remote that
+  // accepted its old label is asked; an older one just keeps 127.0.0.1.
+  if ((checked || newName !== undefined) && remoteOf(c.db, now)) await registerLabel(c, now, alias ?? n.alias, checked?.names ?? had?.localhostNames === true, newName !== undefined);
   return { name: now, alias: alias ?? n.alias, remote: remoteOf(c.db, now), warning: checked?.warning ?? null };
 }
 
-/** The laptop address of a remote's tunnel: http://<label>.localhost:<port>/ when the remote accepts that name, else http://127.0.0.1:<port>/. */
-export const remoteUrl = (r: Pick<RemoteRow, "name" | "localPort" | "localhostNames">): string => (r.localhostNames ? nameUrl(r.name, r.localPort) : ipUrl(r.localPort));
+/** The laptop address of a remote's tunnel: http://<label>.localhost:<port>/ when the remote accepted its label, else http://127.0.0.1:<port>/. */
+export const remoteUrl = (r: Pick<RemoteRow, "localPort" | "localhostNames" | "label">): string => (r.localhostNames && r.label ? nameUrl(r.label, r.localPort) : ipUrl(r.localPort));
 /** The same tunnel by IP (http://127.0.0.1:<port>/), for browsers that cannot resolve *.localhost. */
 export const remoteIpUrl = (r: Pick<RemoteRow, "localPort">): string => ipUrl(r.localPort);
 

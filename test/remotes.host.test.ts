@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
+import type { TunnelView } from "../src/nodes/nodes.view.types.ts";
 import { nodesDir, openNodesDb } from "../src/nodes/nodes.db.ts";
 import { PUSH_COALESCE_MS, startRemotes } from "../src/nodes/remotes.host.ts";
 import type { TunnelChild } from "../src/nodes/remotes.supervisor.ts";
@@ -75,4 +76,35 @@ test("dispose stops the supervisor and kills its tunnels", () => {
   host.dispose();
   expect(kids[0]!.signals).toEqual(["SIGTERM", "SIGKILL"]);
   expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [] });
+});
+
+test("a remote without a label registers it over ssh on connect, stores it and pushes it; a refusal keeps 127.0.0.1", async () => {
+  const sshCalls: string[][] = [];
+  let code = 0;
+  const logs: string[] = [];
+  db = openNodesDb();
+  host = startRemotes({
+    log: (l) => void logs.push(l), notice: () => {}, withdraw: () => {}, openDb: () => db,
+    ssh: async (_alias, remote) => { sshCalls.push(remote); return { code, stdout: "", stderr: code ? "unknown nodes subcommand \"label\"" : "", timedOut: false, authFailed: false }; },
+    // test-only: probes answer at once; the 30 s re-probe and the deadline never fire here
+    supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: true, latencyMs: 1 }), setTimer: (fn, ms) => { const t = ms <= 1_000 ? setTimeout(fn, 0) : undefined; return () => clearTimeout(t); } },
+  });
+  addRemote("old", 5858);
+  code = 1;
+  host.handlers["remotes.kick"]!({}, ctx());
+  host.handlers["remotes.subscribe"]!({}, ctx());
+  await sleep(PUSH_COALESCE_MS + 50);
+  expect(sshCalls).toEqual([["nodes", "label", "old"]]);
+  expect(db.query("SELECT label, localhostNames FROM remotes WHERE node='old'").get()).toEqual({ label: "old", localhostNames: 0 });
+  expect(logs).toContainEqual(expect.stringMatching(/^debug: old: keeping 127\.0\.0\.1: nodes label on old-ssh failed \(exit 1\)/));
+  expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [expect.objectContaining({ name: "old", state: "connected", label: null })] });
+
+  code = 0;
+  addRemote("new", 5859);
+  host.handlers["remotes.kick"]!({}, ctx());
+  await sleep(PUSH_COALESCE_MS + 50);
+  expect(sshCalls).toEqual([["nodes", "label", "old"], ["nodes", "label", "new"]]); // the connected "old" is not asked again
+  expect(db.query("SELECT label, localhostNames FROM remotes WHERE node='new'").get()).toEqual({ label: "new", localhostNames: 1 });
+  const last = pushed.at(-1) as { remotes: TunnelView[] };
+  expect(last.remotes.find((v) => v.name === "new")).toMatchObject({ state: "connected", label: "new" });
 });

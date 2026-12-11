@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS sends (node TEXT NOT NULL, at INTEGER NOT NULL);
 -- rewrite; localPort is UNIQUE so two adds racing for the same free port cannot both keep it. pid = the last ssh child, for orphan cleanup.
 CREATE TABLE IF NOT EXISTS remotes (
   node TEXT PRIMARY KEY, localPort INTEGER NOT NULL UNIQUE, remotePort INTEGER NOT NULL,
-  tunnelOn INTEGER NOT NULL DEFAULT 1, pid INTEGER, addedAt INTEGER NOT NULL, localhostNames INTEGER NOT NULL DEFAULT 0
+  tunnelOn INTEGER NOT NULL DEFAULT 1, pid INTEGER, addedAt INTEGER NOT NULL, localhostNames INTEGER NOT NULL DEFAULT 0, label TEXT
 );
 `;
 
@@ -62,7 +62,7 @@ export function openNodesDb(path = join(nodesDir(), "nodes.db")): Database {
     const v = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
     if (v === 1) migrateInboxKey(db);
     db.run(SCHEMA);
-    addLocalhostNames(db);
+    addRemoteNameColumns(db);
     db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('instanceId', ?)", [Bun.randomUUIDv7()]);
     db.run(`PRAGMA user_version = ${NODES_SCHEMA_VERSION}`);
   });
@@ -75,12 +75,15 @@ export function immediate<T>(db: Database, fn: () => T): T {
 }
 
 /**
- * remotes.localhostNames came after v3's remotes table (same unreleased schema, no version bump): whether the remote's dashboard said it
- * accepts a <name>.localhost Host. Added with DEFAULT 0 to a table that lacks it, so an older remote keeps the 127.0.0.1 address.
+ * remotes.localhostNames and remotes.label came after v3's remotes table (same unreleased schema, no version bump). label = the remote's
+ * <label>.localhost name, unique on this laptop and kept across restarts; localhostNames = the remote accepted that label (`nodes label`).
+ * Added to a table that lacks them with 0/NULL, so an existing remote keeps the 127.0.0.1 address until its next tunnel up.
  */
-function addLocalhostNames(db: Database): void {
+function addRemoteNameColumns(db: Database): void {
   const cols = db.query<{ name: string }, []>("PRAGMA table_info(remotes)").all();
   if (!cols.some((c) => c.name === "localhostNames")) db.run("ALTER TABLE remotes ADD COLUMN localhostNames INTEGER NOT NULL DEFAULT 0");
+  if (!cols.some((c) => c.name === "label")) db.run("ALTER TABLE remotes ADD COLUMN label TEXT");
+  db.run("CREATE UNIQUE INDEX IF NOT EXISTS remotes_label ON remotes (label)");
 }
 
 /** v1 keyed the laptop inbox by id alone, so one node could pre-claim another's ids; v2 keys it by (node, id). */

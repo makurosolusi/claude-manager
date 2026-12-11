@@ -1,5 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { rmSync, writeFileSync } from "node:fs";
+import { addHostLabel, hostLabels, hostLabelsFile, MAX_HOST_LABELS } from "../src/nodes/remotes.names.ts";
 import { allowlists, checkAccess, markActor } from "../src/server/access.guard.ts";
 import { isLocal } from "../src/server/claude.auth.api.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
@@ -85,20 +87,40 @@ describe("Origin check on writes through a tunnel", () => {
   });
 });
 
-describe("<name>.localhost through a tunnel", () => {
-  const ACCEPTED = ["noc-1.localhost:5859", "NOC-1.LocalHost:5859", "a.b-c.localhost:5859", "x.localhost", "localhost:5859", `${"a".repeat(63)}.localhost:1`];
+describe("<label>.localhost through a tunnel", () => {
+  beforeAll(() => { for (const l of ["noc-1", "x", "a".repeat(63)]) addHostLabel(l); });
+  afterAll(() => rmSync(hostLabelsFile(), { force: true }));
+  const ACCEPTED = ["noc-1.localhost:5859", "NOC-1.LocalHost:5859", "x.localhost", "localhost:5859", "LOCALHOST:1", `${"a".repeat(63)}.localhost:1`];
   const REFUSED = [
-    "localhost.evil.com:5859", "evil.com.localhost.:5859", "evil.localhost.:5859", "a..localhost:5859", ".localhost:5859", "-a.localhost:5859", "a-.localhost:5859",
-    "user@noc.localhost:5859", "[::1]:5859", "[noc.localhost]:5859", "nöc.localhost:5859", "noc_1.localhost:5859", `${"a".repeat(64)}.localhost:5859`,
-    "noc.localhost:123456", "noc.localhost:", "noc.localhostx:5859", "127.0.0.2:5859", `${"a.".repeat(130)}localhost:5859`,
+    "other.localhost:5859", "evil.localhost:5859", "a.noc-1.localhost:5859", "noc-1.x.localhost:5859", // not registered, or extra labels
+    "localhost.evil.com:5859", "noc-1.localhost.:5859", "evil.com.localhost.:5859", "a..localhost:5859", ".localhost:5859", "-noc-1.localhost:5859",
+    "user@noc-1.localhost:5859", "[::1]:5859", "[noc-1.localhost]:5859", "nöc-1.localhost:5859", "noc_1.localhost:5859", `${"a".repeat(64)}.localhost:5859`,
+    "noc-1.localhost:123456", "noc-1.localhost:", "noc-1.localhostx:5859", "127.0.0.2:5859",
   ];
 
-  test("accepts one or more DNS labels before .localhost, any case, any port", () => {
+  test("accepts localhost, 127.0.0.1 and registered labels, any case, any port", () => {
     for (const h of ACCEPTED) expect([h, isTunnelRequest(gated(h))]).toEqual([h, true]);
   });
 
-  test("refuses look-alikes, trailing dots, empty or bad labels, userinfo, brackets and non-ASCII", () => {
+  test("refuses unregistered labels, look-alikes, trailing dots, bad labels, userinfo, brackets and non-ASCII", () => {
     for (const h of REFUSED) expect([h, isTunnelRequest(new Request("http://x/", { headers: { host: h } }), "127.0.0.1")]).toEqual([h, false]);
+  });
+
+  test("a label registered by another process is seen after its write, without a restart", () => {
+    const fresh = () => isTunnelRequest(new Request("http://x/", { headers: { host: "late.localhost:5859" } }), "127.0.0.1");
+    expect(fresh()).toBe(false);
+    const labels = [...hostLabels(), "late"];
+    writeFileSync(hostLabelsFile(), JSON.stringify({ labels, pad: "x" })); // another process: different size, so a different cache key
+    expect(fresh()).toBe(true);
+  });
+
+  test("keeps the newest labels only and refuses an invalid one", () => {
+    for (let i = 0; i < MAX_HOST_LABELS + 3; i++) addHostLabel(`r${i}`);
+    expect(hostLabels().size).toBe(MAX_HOST_LABELS);
+    expect(hostLabels().has("r0")).toBe(false);
+    expect(hostLabels().has(`r${MAX_HOST_LABELS + 2}`)).toBe(true);
+    for (const bad of ["Noc", "-a", "a.b", "", "a".repeat(64)]) expect(() => addHostLabel(bad)).toThrow(/invalid label/);
+    for (const l of ["noc-1", "x", "a".repeat(63)]) addHostLabel(l);
   });
 
   test("same conditions as localhost: loopback peer, no proxy header, Origin equal to Host", async () => {

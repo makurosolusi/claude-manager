@@ -99,7 +99,7 @@ describe("addRemote", () => {
     answer = (r) => (r[1] === "status" ? { stdout: STATUS({ dashboard: { port: 6000, running: true } }) } : {});
     const r = await addRemote(ctx(), "box", "box-ssh", { bindable: free });
     expect(calls.map((c) => c[1])).toEqual(["status", "join"]);
-    expect(r).toEqual({ remote: { name: "box", alias: "box-ssh", localPort: REMOTE_PORT_FIRST, remotePort: 6000, tunnelOn: true, pid: null, localhostNames: false }, warning: null });
+    expect(r).toEqual({ remote: { name: "box", alias: "box-ssh", localPort: REMOTE_PORT_FIRST, remotePort: 6000, tunnelOn: true, pid: null, localhostNames: false, label: "box" }, warning: null });
   });
 
   test("a new node on an old claude-manager stays added without tunnel, and the warning says upgrade", async () => {
@@ -126,7 +126,7 @@ describe("setTunnel and the node rows", () => {
     answer = (r) => (r[1] === "status" ? { stdout: STATUS({ dashboard: { port: 7000, running: true } }) } : {});
     const on = await setTunnel(ctx(), "a", true, { bindable: () => false });
     expect(on).toMatchObject({ localPort: REMOTE_PORT_FIRST, remotePort: 7000, tunnelOn: true });
-    expect(nodeRows(db, NOW).find((n) => n.name === "a")!.remote).toEqual({ localPort: REMOTE_PORT_FIRST, remotePort: 7000, tunnelOn: true, localhostNames: false });
+    expect(nodeRows(db, NOW).find((n) => n.name === "a")!.remote).toEqual({ localPort: REMOTE_PORT_FIRST, remotePort: 7000, tunnelOn: true, localhostNames: false, label: "a" });
   });
 
   test("stores whether the remote accepts <name>.localhost from each status answer", async () => {
@@ -138,6 +138,28 @@ describe("setTunnel and the node rows", () => {
     expect((await setTunnel(ctx(), "a", true, { bindable: free })).localhostNames).toBe(false);
     answer = (r) => (r[1] === "status" ? { stdout: STATUS({ dashboard: { port: 6000, running: true, localhostNames: true } }) } : {});
     expect((await addRemote(ctx(), "box", "box-ssh", { bindable: free })).remote!.localhostNames).toBe(true);
+  });
+
+  test("the name is used only after `nodes label` succeeded on the remote", async () => {
+    node("a");
+    const NEW = STATUS({ dashboard: { port: 5757, running: true, localhostNames: true } });
+    answer = (r) => (r[1] === "status" ? { stdout: NEW } : r[1] === "label" ? { code: 1, stderr: "unknown nodes subcommand" } : {});
+    const r = await setTunnel(ctx(), "a", true, { bindable: free });
+    expect(r).toMatchObject({ localhostNames: false, label: "a" });
+    expect(calls).toContainEqual(["nodes", "label", "a"]);
+    answer = (r2) => (r2[1] === "status" ? { stdout: STATUS() } : {});
+    calls = [];
+    await setTunnel(ctx(), "a", true, { bindable: free });
+    expect(calls).toEqual([["nodes", "status", "--json"]]); // a remote without the verb is not asked
+  });
+
+  test("labels are unique among this laptop's remotes and kept once given", async () => {
+    answer = (r) => (r[1] === "status" ? { stdout: STATUS({ dashboard: { port: 5757, running: true, localhostNames: true } }) } : {});
+    for (const n of ["noc_1", "noc.1", "NOC-1"]) await addRemote(ctx(), n, "noc-ssh", { bindable: free });
+    expect(["noc_1", "noc.1", "NOC-1"].map((n) => remoteOf(db, n)!.label)).toEqual(["noc-1", "noc-1-2", "noc-1-3"]);
+    expect(calls).toContainEqual(["nodes", "label", "noc-1-3"]);
+    await setTunnel(ctx(), "noc.1", true, { bindable: free });
+    expect(remoteOf(db, "noc.1")!.label).toBe("noc-1-2");
   });
 
   test("off on a node without tunnel is not_found; old claude-manager on is refused", async () => {
@@ -205,6 +227,16 @@ describe("editRemote", () => {
     expect((await editRemote(ctx(), "a", { alias: "a-third" })).warning).toBeNull();
   });
 
+  test("a rename registers the new name's label on the remote", async () => {
+    seed();
+    answer = (r) => (r[1] === "status" ? { stdout: STATUS({ dashboard: { port: 5757, running: true, localhostNames: true } }) } : {});
+    await setTunnel(ctx(), "a", true, { bindable: free });
+    calls = [];
+    const done = await editRemote(ctx(), "a", { newName: "Office" });
+    expect(done.remote).toMatchObject({ name: "Office", label: "office", localhostNames: true });
+    expect(calls).toEqual([["nodes", "label", "office"]]);
+  });
+
   test("an alias that is not joined here, another instance, or not an alias changes nothing", async () => {
     seed();
     db.run("UPDATE nodes SET instanceId='inst-a' WHERE name='a'");
@@ -218,7 +250,7 @@ describe("editRemote", () => {
     expect(remoteOf(db, "a")!.alias).toBe("a-ssh");
   });
 
-  test("a rename moves the node, tunnel, reports and sends in one go, with no ssh", async () => {
+  test("a rename moves the node, tunnel, reports and sends in one go, with no ssh for a remote without names", async () => {
     seed();
     const done = await editRemote(ctx(), "a", { newName: "office" });
     expect(done).toMatchObject({ name: "office", alias: "a-ssh", remote: { name: "office", localPort: REMOTE_PORT_FIRST } });
@@ -226,6 +258,7 @@ describe("editRemote", () => {
       expect([count(t, c, "a"), count(t, c, "office")]).toEqual([0, 1]);
     }
     expect(calls).toEqual([]);
+    expect(remoteOf(db, "office")!.label).toBe("office");
   });
 
   test("a port or tunnel that changed during the checks is caught under the write lock", async () => {

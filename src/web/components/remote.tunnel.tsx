@@ -16,8 +16,9 @@ export function RemoteTunnel({ node, tunnel, hostRunning = true, onChanged }: { 
   const remote = node.remote;
   const connected = tunnel?.state === "connected";
   const localPort = tunnel?.localPort ?? remote?.localPort ?? 0;
-  const names = remote?.localhostNames === true;
-  const address = tunnelAddress(node.name, localPort, names, connected, useNameProbe(node.name, localPort, connected && names));
+  // The stream says when the host registered a label on connect; before its first push the stored row decides.
+  const label = tunnel?.label !== undefined ? tunnel.label : remote?.localhostNames ? remote.label : null;
+  const address = tunnelAddress(node.name, label, localPort, connected, useNameProbe(label, localPort, connected));
   const change = async (on: boolean) => {
     setBusy(true);
     setProblem(null);

@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { addHostLabel } from "../src/nodes/remotes.names.ts";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { Server, ServerWebSocket } from "bun";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -221,6 +222,8 @@ describe("managers WebSocket", () => {
     expect((await up({ host: T, origin: "http://localhost:9999" })).status).toBe(403);
     expect((await up({ host: T, origin: "http://evil.example" })).status).toBe(403);
     const N = "noc-1.localhost:5859"; // test-only: a remote's readable name
+    addHostLabel("noc-1"); // the laptop registers it with `nodes label`
+    expect((await up({ host: "other.localhost:5859", origin: "http://other.localhost:5859" })).status).toBe(403); // an unregistered label
     expect((await up({ host: N, origin: `http://${N}` })).status).not.toBe(403);
     expect((await up({ host: N, origin: `http://${T}` })).status).toBe(403);
     expect((await up({ host: "localhost.evil.example:5859", origin: "http://localhost.evil.example:5859" })).status).toBe(403);

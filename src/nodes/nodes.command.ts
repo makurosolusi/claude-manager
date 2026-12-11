@@ -13,6 +13,7 @@ import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
 import { appendReport, listedAck, readSince } from "./nodes.outbox.ts";
 import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
+import { LABEL_USAGE, runLabel } from "./nodes.label.command.ts";
 import { localDashboard } from "./remotes.service.ts";
 
 const NODE_USAGE = `Usage: claude-manager nodes <subcommand>
@@ -24,10 +25,9 @@ On a node:
   nodes join --name <name> --principal <id> --principal-name <name>   (owner only)
   nodes leave --principal <id>                                        (owner only)
   nodes attended on|off                                               (owner only)
-      A node is unattended by default: nobody answers prompts here, so managers decide or queue them. "attended on" says a person sits at this machine.
-`;
+      A node is unattended by default: nobody answers prompts here, so managers decide or queue them. "attended on" says a person sits at this machine.\n${LABEL_USAGE}\n`;
 const USAGE = `${NODE_USAGE}\nOn the laptop:\n${LAPTOP_USAGE}`;
-const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave", "attended"]);
+const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave", "attended", "label"]);
 const LAPTOP_VERBS = new Set(["add", "list", "rm", "pull", "digest", "ack", "send"]);
 
 const OPTIONS = {
@@ -137,6 +137,7 @@ async function run(args: string[]): Promise<number> {
     case "status": return status(values);
     case "join": return join(values);
     case "attended": return attended(positionals);
+    case "label": return ownerOnly("label"), runLabel(positionals, values.json);
     default: return leave(values);
   }
 }

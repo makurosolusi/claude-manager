@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { TunnelView } from "../src/nodes/nodes.view.types.ts";
 import type { RemoteRow } from "../src/nodes/remotes.service.ts";
 import {
-  DOWN_NOTICE, isTunnelCommand, killOrphanTunnel, latencyMoved, OLD_EXIT_WAIT_MS, OUTAGE_NOTICE_MS, PROBE_EVERY_MS, REPROBE_MS, startRemotesSupervisor, TUNNEL_DEADLINE_MS, type ProbeResult, type TunnelChild,
+  DOWN_NOTICE, isTunnelCommand, killOrphanTunnel, latencyMoved, OLD_EXIT_WAIT_MS, OUTAGE_NOTICE_MS, PROBE_EVERY_MS, REPROBE_MS, startRemotesSupervisor, TUNNEL_DEADLINE_MS, type ProbeResult, type RemotesSupervisorDeps, type TunnelChild,
 } from "../src/nodes/remotes.supervisor.ts";
 import { AUTH_RETRY_MS, TICK_MS, WAKE_GAP_MS } from "../src/nodes/nodes.supervisor.stream.ts";
 
@@ -27,9 +27,9 @@ const flush = () => new Promise<void>((r) => setTimeout(r, 5));
 let latency = 12;
 let clock: number, timers: { at: number; fn: () => void; dead: boolean }[], kids: Fake[], rows: RemoteRow[], probeOk: boolean;
 let pids: [string, number | null][], notices: string[], withdrawn: string[], changes: TunnelView[][], orphans: [number, number][], sup: ReturnType<typeof startRemotesSupervisor>;
-const row = (over: Partial<RemoteRow> = {}): RemoteRow => ({ name: "r1", alias: "a1", localPort: 5858, remotePort: 5757, tunnelOn: true, pid: null, localhostNames: false, ...over });
+const row = (over: Partial<RemoteRow> = {}): RemoteRow => ({ name: "r1", alias: "a1", localPort: 5858, remotePort: 5757, tunnelOn: true, pid: null, localhostNames: false, label: null, ...over });
 
-function start(probe?: () => Promise<ProbeResult>) {
+function start(probe?: () => Promise<ProbeResult>, extra: Partial<RemotesSupervisorDeps> = {}) {
   sup = startRemotesSupervisor({
     rows: () => rows, savePid: (n, p) => void pids.push([n, p]), onChange: (v) => void changes.push(v),
     notice: (code, m) => void notices.push(`${code}: ${m}`), withdraw: (code) => void withdrawn.push(code),
@@ -38,6 +38,7 @@ function start(probe?: () => Promise<ProbeResult>) {
     killOrphan: (pid, port) => void orphans.push([pid, port]),
     now: () => clock, random: () => 0.5, log: () => {},
     setTimer: (fn, ms) => { const t = { at: clock + ms, fn, dead: false }; timers.push(t); return () => { t.dead = true; }; },
+    ...extra,
   });
 }
 beforeEach(() => {
@@ -288,4 +289,42 @@ test("orphan check: only an ssh whose argv forwards our port is killed", () => {
   killOrphanTunnel(8, 5858, () => {}, ops(null));
   killOrphanTunnel(9, 5858, () => {}, ops("ssh -N -L 127.0.0.1:5858:127.0.0.1:5757 box"));
   expect(killed).toEqual([9]);
+});
+
+test("a row without a registered label gets `nodes label` once per connect; success pushes the label, failure keeps 127.0.0.1", async () => {
+  const calls: string[] = [];
+  let ok = false;
+  const logs: string[] = [];
+  start(undefined, {
+    log: (l) => void logs.push(l),
+    registerLabel: async (name, alias) => {
+      calls.push(`${name}@${alias}`);
+      if (ok) rows = [row({ localhostNames: true, label: "r1" })]; // the real one stores it in nodes.db, which the next scan reads
+      return ok ? { label: "r1", ok: true, reason: null } : { label: "r1", ok: false, reason: "nodes label on a1 failed (exit 1): unknown nodes subcommand" };
+    },
+  });
+  await connected();
+  await advance(REPROBE_MS * 2); // re-probes of the same connection do not ask again
+  expect(calls).toEqual(["r1@a1"]);
+  expect(view().label).toBeNull();
+  expect(logs).toContainEqual(expect.stringMatching(/^debug: r1: keeping 127\.0\.0\.1: nodes label on a1 failed/));
+  probeOk = false;
+  await advance(REPROBE_MS * 2); // two misses end the tunnel; it reconnects
+  expect(view().state).toBe("reconnecting");
+  ok = true;
+  probeOk = true;
+  await advance(60_000); // the backoff, then a fresh connect
+  expect(view().state).toBe("connected");
+  expect(calls).toEqual(["r1@a1", "r1@a1"]);
+  expect(view().label).toBe("r1");
+  expect(changes.at(-1)!.find((v) => v.name === "r1")!.label).toBe("r1");
+});
+
+test("a row whose label the remote already accepted is not asked again, and shows its label", async () => {
+  rows = [row({ localhostNames: true, label: "noc" })];
+  let asked = 0;
+  start(undefined, { registerLabel: async () => { asked++; return { label: "x", ok: true, reason: null }; } });
+  await connected();
+  expect(asked).toBe(0);
+  expect(view().label).toBe("noc");
 });
