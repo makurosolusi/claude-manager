@@ -53,8 +53,8 @@ describe("remove, undo, restore", () => {
     expect(removeProjectBlock(idle)).toBeNull();
   });
 
-  const menu = (node: ReturnType<typeof build>["flat"][number], doc = emptySidebar()) => renderToStaticMarkup(createElement(SidebarMenus, {
-    menu: { kind: "project", at: { x: 1, y: 1 }, node }, doc, model: build({ doc }), editable: true, setMenu: noop, apply: noop, onReorder: noop, worktree: null, onRemoveWorktree: noop,
+  const menu = (node: ReturnType<typeof build>["flat"][number], doc = emptySidebar(), managers: ManagerRow[] = []) => renderToStaticMarkup(createElement(SidebarMenus, {
+    menu: { kind: "project", at: { x: 1, y: 1 }, node }, doc, model: build({ doc, managers }), /* the menu reads the row from this model, by id */ editable: true, setMenu: noop, apply: noop, onReorder: noop, worktree: null, onRemoveWorktree: noop,
     onArchiveChat: noop, onDeleteChat: noop, onHidden: noop, onRenameProject: noop, onRemoveProject: noop, onNewChat: noop, onNewGroup: noop, onRename: noop, onDelete: noop, onClosed: noop,
   }));
 
@@ -66,8 +66,9 @@ describe("remove, undo, restore", () => {
     expect(html).not.toMatch(/disabled=""/);
     expect(html).not.toMatch(/delete (the )?folder/i);
     expect(menu(idle, setAlias("/p/api", "Billing")(emptySidebar()))).toContain("Reset name");
-    const busy = build({ managers: [mgr("c1", "/p/api", "working")] }).flat[0]!;
-    expect(menu(busy)).toMatch(/disabled=""[^>]*>.*Remove from Workspace….*running/);
+    const running = [mgr("c1", "/p/api", "working")];
+    const busy = build({ managers: running }).flat[0]!;
+    expect(menu(busy, emptySidebar(), running)).toMatch(/disabled=""[^>]*>.*Remove from Workspace….*running/);
   });
 });
 

@@ -115,6 +115,11 @@ function sorter(i: ModelInput): (a: ProjectNode, b: ProjectNode) => number {
 /** A project with its worktrees, hidden ones included (hiding a row never hides its chats' state). */
 const familyOf = (n: ProjectNode): ProjectNode[] => [n, ...n.worktrees, ...n.hiddenNodes];
 
+/**
+ * The row for a project id in this model (a worktree too), else undefined. The model is rebuilt on every render, so a menu
+ * opened from an earlier render must look its row up by id: the object it was opened with is no longer in the model.
+ */
+export const nodeById = (m: SidebarModel, id: string): ProjectNode | undefined => [...m.flat, ...m.temp].flatMap(familyOf).find((n) => n.root.id === id);
 /** The chat sub-rows to list: the first CHAT_LINES, or all of them once "+N more" was opened (the list is already newest first). */
 export const visibleChats = (chats: readonly ChatLine[], all: boolean): readonly ChatLine[] => (all ? chats : chats.slice(0, CHAT_LINES));
 
