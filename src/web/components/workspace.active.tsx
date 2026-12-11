@@ -182,8 +182,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
-            onSend={(t, images) => { setStopped(false); out.send(t, images); }}
-            onSendNow={(t, images) => { setStopped(false); out.send(t, images, true); }}
+            onSend={(t, images) => { setStopped(false); scroll.follow(); out.send(t, images); }}
+            onSendNow={(t, images) => { setStopped(false); scroll.follow(); out.send(t, images, true); }}
             working={working}
             onStop={() => { setStopped(true); act.actions.interrupt(); }}
             onNewChat={() => { location.hash = workspaceHref(root?.id); }}

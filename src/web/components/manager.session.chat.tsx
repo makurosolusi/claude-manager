@@ -48,7 +48,7 @@ export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: 
             {terminal ? null : p.readOnly ? (
               <p className="py-1 text-sm text-muted-foreground">Read-only dashboard. Continue this manager from the terminal: <code className="font-mono">{RUN_HINT}</code></p>
             ) : (
-              <Composer onSend={a.send} sending={sending} fill={fill} />
+              <Composer onSend={(...args) => { scroll.follow(); return a.send(...args); }} sending={sending} fill={fill} />
             )}
           </div>
         </div>

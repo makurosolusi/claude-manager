@@ -19,6 +19,11 @@ export function nextStick(m: Metrics, jumping: boolean): { atBottom: boolean; ju
   return { atBottom: true, jumping: !isAtBottom(m, REACHED_PX) };
 }
 
+/** A smooth jump just ended (scrollend): true when it stopped short of the end (content grew meanwhile) and must be finished by hand. */
+export function jumpStoppedShort(m: Metrics, jumping: boolean): boolean {
+  return jumping && !isAtBottom(m, REACHED_PX);
+}
+
 /** Messages appended while the reader is away from the bottom; reaching the bottom (or a shorter list) starts again from zero. */
 export function unseenAfter(prev: number, before: number, now: number, atBottom: boolean): number {
   if (atBottom || now < before) return 0;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isJumpKey, nextStick, unseenAfter } from "@/lib/stick.bottom.ts";
+import { isJumpKey, jumpStoppedShort, nextStick, unseenAfter } from "@/lib/stick.bottom.ts";
 
 /** Keeps a scroll box pinned to its end while the reader is at the end (also as streamed content grows) and leaves it alone once they
  *  scroll up. `count` is the number of messages shown, so the Jump to latest button can say how many arrived while scrolled up. */
@@ -28,9 +28,16 @@ export function useStickToEnd(count = 0) {
   }, []);
   /** The browser finished its smooth scroll: whatever happened, the jump is over. */
   const onScrollEnd = useCallback(() => {
+    const el = ref.current;
+    // The target was measured when the jump began; streamed content may have grown since, so finish at the true end.
+    if (el && jumpStoppedShort(el, jumping.current)) el.scrollTop = el.scrollHeight;
     jumping.current = false;
     onScroll();
   }, [onScroll]);
+  /** The reader took the wheel or a finger: a running jump is theirs to override. */
+  const onUserScroll = useCallback(() => {
+    jumping.current = false;
+  }, []);
   // Every render: new events, cards and pending sends all re-render; a no-op while the reader is scrolled up. Content that grows
   // or shrinks without a render of this component (streamed text) is caught by the observer on the box's content.
   useEffect(() => {
@@ -64,6 +71,15 @@ export function useStickToEnd(count = 0) {
     setAtBottom(true);
     setUnseen(0);
   }, []);
+  /** The owner just sent a message: show it at once (streamed output never does this, only their own send). */
+  const follow = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    stick.current = true;
+    el.scrollTop = el.scrollHeight;
+    setAtBottom(true);
+    setUnseen(0);
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = ref.current;
@@ -75,5 +91,5 @@ export function useStickToEnd(count = 0) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [jump]);
-  return { ref, onScroll, onScrollEnd, atBottom, unseen, jump };
+  return { ref, onScroll, onScrollEnd, onUserScroll, atBottom, unseen, jump, follow };
 }

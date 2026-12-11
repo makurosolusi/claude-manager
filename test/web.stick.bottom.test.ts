@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JumpToLatest } from "../src/web/components/scroll.pane.tsx";
-import { AT_BOTTOM_PX, isAtBottom, isJumpKey, nextStick, unseenAfter } from "../src/web/lib/stick.bottom.ts";
+import { AT_BOTTOM_PX, isAtBottom, isJumpKey, jumpStoppedShort, nextStick, unseenAfter } from "../src/web/lib/stick.bottom.ts";
 
 const key = (k: string, over: Partial<Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing", boolean>> = {}) =>
   ({ key: k, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...over });
@@ -71,6 +71,11 @@ describe("nextStick", () => {
     expect(nextStick(at(100), true)).toEqual({ atBottom: true, jumping: true });
     expect(nextStick(at(3590), true)).toEqual({ atBottom: true, jumping: true });
     expect(nextStick(at(3599), true)).toEqual({ atBottom: true, jumping: false });
+  });
+  test("a jump that ended 810px short must be finished; one that arrived, or no jump, must not", () => {
+    expect(jumpStoppedShort(at(2790), true)).toBe(true);
+    expect(jumpStoppedShort(at(3599), true)).toBe(false);
+    expect(jumpStoppedShort(at(2790), false)).toBe(false);
   });
   test("a shrink that brings the end into view reads as at the bottom again", () => {
     expect(nextStick({ scrollHeight: 4000, scrollTop: 3000, clientHeight: 400 }, false).atBottom).toBe(false);
