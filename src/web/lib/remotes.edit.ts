@@ -1,4 +1,4 @@
-export const PORT_MIN = 1;
+export const PORT_MIN = 1024;
 export const PORT_MAX = 65535;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 

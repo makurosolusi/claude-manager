@@ -214,6 +214,16 @@ describe("editRemote", () => {
     expect(calls).toEqual([]);
   });
 
+  test("a port or tunnel that changed during the checks is caught under the write lock", async () => {
+    seed();
+    node("rival");
+    const grab = () => { db.run("INSERT INTO remotes (node, localPort, remotePort, addedAt) VALUES ('rival', 6100, 1, 1)"); return true; };
+    await expect(editRemote(ctx(), "a", { localPort: 6100 }, { bindable: grab })).rejects.toMatchObject({ reason: "conflict" });
+    const drop = () => { db.run("DELETE FROM remotes WHERE node='a'"); return true; };
+    await expect(editRemote(ctx(), "a", { localPort: 6200 }, { bindable: drop })).rejects.toMatchObject({ reason: "not_found" });
+    await expect(editRemote(ctx(), "a", { newName: "events" })).rejects.toThrow(/reserved/);
+  });
+
   test("a rename onto an existing or invalid name, an empty edit and an unknown node are refused", async () => {
     seed();
     node("b");

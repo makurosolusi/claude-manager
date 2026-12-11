@@ -2,6 +2,8 @@ import { CliError } from "../cli.error.ts";
 
 const ALIAS_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,62}$/;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+/** Words /api/remotes/<word> uses itself, so no node may be named so. */
+const RESERVED_NAMES = new Set(["events"]);
 /** Milliseconds between TERM and KILL when a call times out. */
 export const KILL_GRACE_MS = 2000;
 /** Remote verbs that run without the CLAUDECODE guard: the owner-only ones, started by the owner-checked add/rm/attended (CLI or dashboard). */
@@ -16,6 +18,7 @@ export function assertAlias(alias: string): string {
 /** Refuses a node name that is not a plain identifier. */
 export function assertNodeName(name: string): string {
   if (!NAME_RE.test(name)) throw new CliError(`invalid node name ${JSON.stringify(name)}: use letters, digits and . _ - (max 63)`);
+  if (RESERVED_NAMES.has(name)) throw new CliError(`node name ${JSON.stringify(name)} is reserved (a dashboard route word); pick another name`);
   return name;
 }
 

@@ -5,10 +5,11 @@ import { REMOTE_HELP } from "../src/web/lib/remotes.help.ts";
 const before = { name: "a", alias: "host-a", localPort: 5858 as number | null };
 const form = (over: Partial<{ name: string; alias: string; localPort: string }> = {}) => ({ name: "a", alias: "host-a", localPort: "5858", ...over });
 
-test("portProblem accepts 1..65535 and rejects the rest", () => {
+test("portProblem accepts 1024..65535 and rejects the rest", () => {
   expect(portProblem("5858")).toBeNull();
   expect(portProblem(" 65535 ")).toBeNull();
-  for (const bad of ["", "0", "65536", "58.5", "-1", "abc", "5e3"]) expect(portProblem(bad)).not.toBeNull();
+  expect(portProblem("1024")).toBeNull();
+  for (const bad of ["", "0", "1023", "65536", "58.5", "-1", "abc", "5e3"]) expect(portProblem(bad)).not.toBeNull();
 });
 
 test("editProblem checks name, address and (with a tunnel) port", () => {

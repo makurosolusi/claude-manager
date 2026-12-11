@@ -3,7 +3,7 @@ import type { Overlay } from "../policy/policy.overlays.ts";
 import type { Capability, PolicyRequest } from "../policy/policy.types.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
-import type { AuthStatus } from "../claude/claude.auth.ts";
+import type { HostAuthStatus } from "../claude/claude.auth.ts";
 import type { ClaudeUpdateResult } from "./claude.update.ts";
 import type { Warning } from "./health.ts";
 import type { WaitingOn } from "./waiting.on.ts";
@@ -197,8 +197,8 @@ export interface HostVerbs extends ChangesVerbs, RemotesVerbs {
   "health.dismiss": { args: { code: string }; result: { dismissed: boolean } };
   /** Runs `claude update` on the binary the host spawns, re-reads its version and pushes fresh health to every manager. 409 while one runs. */
   "claude.update": { args: Record<string, never>; result: ClaudeUpdateResult };
-  /** Claude Code's sign-in state as the host (the user's login session, keychain readable) sees it; cached 30 s. */
-  "claude.auth": { args: Record<string, never>; result: AuthStatus };
+  /** Claude Code's sign-in state as the host sees it (cached 30 s); `locked` = the host's own session cannot read the macOS keychain. */
+  "claude.auth": { args: Record<string, never>; result: HostAuthStatus };
   /** The manager's background workers (Agent/Task calls), newest last. 404 unknown manager. */
   "workers.list": { args: ById; result: { workers: WorkerView[] } };
   /**

@@ -12,6 +12,8 @@ export const STATUS_TIMEOUT_MS = 10_000;
 const EXIT_SIGNED_OUT = 1;
 
 export interface AuthStatus { state: AuthState; method: string | null; checkedAt: string }
+/** The host's answer: the status plus whether the host's own session has the keychain locked (a host started from ssh). */
+export interface HostAuthStatus extends AuthStatus { locked: boolean }
 /** Runs `cmd` and gives its exit code and stdout; rejects with the spawn error (`code: "ENOENT"` when missing) or on timeout. */
 export type StatusRun = (cmd: string[], env: Record<string, string | undefined>, timeoutMs: number) => Promise<{ code: number; stdout: string }>;
 export interface StatusDeps { run?: StatusRun; now?: () => Date; bin?: string; env?: Record<string, string | undefined> }
@@ -70,3 +72,6 @@ export async function authStatus(d: StatusDeps = {}): Promise<AuthStatus> {
     return done((err as { code?: string }).code === "ENOENT" ? "missing" : "unknown");
   }
 }
+
+/** The `claude.auth` host verb: the status as the host sees it, and whether its session has the keychain locked. */
+export const hostAuthStatus = async (): Promise<HostAuthStatus> => ({ ...(await authStatus()), locked: sshKeychainLocked() });

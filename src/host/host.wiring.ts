@@ -16,7 +16,7 @@ import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
 import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { healthContext, type HostFacts } from "./health.context.ts";
-import { authStatus } from "../claude/claude.auth.ts";
+import { hostAuthStatus } from "../claude/claude.auth.ts";
 import type { ClaudeRun } from "./claude.update.ts";
 import { HostClaudeVersion } from "./claude.version.host.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
@@ -275,7 +275,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     stopping: () => shuttingDown, log,
   });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => authStatus() },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus() },
     managers: () => reg.list(),
     health: () => hostWarnings,
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,

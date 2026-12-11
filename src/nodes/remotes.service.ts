@@ -162,8 +162,9 @@ export async function editRemote(c: NodesCtx, name: string, e: RemoteEdit, o: Re
   const newName = e.newName === undefined || e.newName === name ? undefined : assertNodeName(e.newName);
   const alias = e.alias === undefined || e.alias === n.alias ? undefined : assertAlias(e.alias);
   const port = e.localPort === undefined || e.localPort === had?.localPort ? undefined : e.localPort;
+  const noTunnel = () => new CliError(`node ${name} has no tunnel, so no port to change; add one: claude-manager remotes add ${name}`, 1, "not_found");
   if (port !== undefined) {
-    if (!had) throw new CliError(`node ${name} has no tunnel, so no port to change; add one: claude-manager remotes add ${name}`, 1, "not_found");
+    if (!had) throw noTunnel();
     if (!Number.isInteger(port) || port < EDIT_PORT_MIN || port > EDIT_PORT_MAX) throw new CliError(`invalid port ${port}: expected ${EDIT_PORT_MIN}-${EDIT_PORT_MAX}`);
   }
   const conflicts = () => {
@@ -173,16 +174,27 @@ export async function editRemote(c: NodesCtx, name: string, e: RemoteEdit, o: Re
   conflicts();
   if (port !== undefined && !(o.bindable ?? ((p) => canBind(p)))(port)) throw new CliError(`laptop port ${port} is in use by another program`, 1, "conflict");
   const checked = alias === undefined ? null : await sameNode(c, n, alias);
-  const remotePort = checked?.port ?? had?.remotePort;
-  const localPort = port ?? had?.localPort;
-  if (had && localPort === remotePort) throw new CliError(`laptop port ${localPort} is the dashboard port of ${name}; a browser on it would count as local there. Pick another port`, 1, "conflict");
-  immediate(c.db, () => {
-    getNode(c.db, name); // removed during the ssh call: not_found
+  // Everything is checked again under the write lock: the ssh call gave other writers time to add, move or drop rows.
+  const write = () => {
+    getNode(c.db, name);
     conflicts();
+    const cur = remoteOf(c.db, name);
+    if (port !== undefined && !cur) throw noTunnel();
+    const localPort = port ?? cur?.localPort;
+    const remotePort = checked?.port ?? cur?.remotePort;
+    if (cur && localPort === remotePort) throw new CliError(`laptop port ${localPort} is the dashboard port of ${name}; a browser on it would count as local there. Pick another port`, 1, "conflict");
     if (alias !== undefined) c.db.run("UPDATE nodes SET alias=? WHERE name=?", [alias, name]);
-    if (had) c.db.run("UPDATE remotes SET localPort=?, remotePort=? WHERE node=?", [localPort!, remotePort!, name]);
+    if (cur) c.db.run("UPDATE remotes SET localPort=?, remotePort=? WHERE node=?", [localPort!, remotePort!, name]);
     if (newName !== undefined) for (const [table, col] of NODE_COLUMNS) c.db.run(`UPDATE ${table} SET ${col}=? WHERE ${col}=?`, [newName, name]);
-  });
+  };
+  try {
+    immediate(c.db, write);
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    const m = (err as Error).message;
+    if (/UNIQUE/i.test(m)) throw new CliError(`could not edit ${name}: its new name or port was taken meanwhile (${m})`, 1, "conflict");
+    throw new CliError(`could not store the edit of ${name}: ${m}`, 1, "server");
+  }
   const now = newName ?? name;
   return { name: now, alias: alias ?? n.alias, remote: remoteOf(c.db, now), warning: checked?.warning ?? null };
 }

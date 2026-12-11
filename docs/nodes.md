@@ -70,7 +70,7 @@ API: `GET /api/nodes`, `GET /api/nodes/:name/status`, `GET /api/nodes/:name/repo
 
 ## Remotes CLI and upgrade notes
 
-- `claude-manager remotes add <name> [--ssh <addr>]`, `remotes list`, `remotes rm <name>`, `remotes open <name>`, `remotes tunnel up|down <name>` do the same as the Remotes page.
+- `claude-manager remotes add <name> [--ssh <addr>]`, `remotes list`, `remotes edit <name> [--name <new>] [--ssh <addr>] [--port <n>]`, `remotes rm <name>`, `remotes open <name>`, `remotes tunnel up|down <name>` do the same as the Remotes page.
 - Tunnels need the new release on both machines; a remote on an older release is refused with a hint to upgrade it.
 - `nodes.db` moves to schema v3 (adds the `remotes` table). An older claude-manager refuses it. Rollback: drop the `remotes` table and set `PRAGMA user_version = 2`.
 
