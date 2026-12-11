@@ -87,7 +87,7 @@ test("a remote without a label registers it over ssh on connect, stores it and p
     log: (l) => void logs.push(l), notice: () => {}, withdraw: () => {}, openDb: () => db,
     ssh: async (_alias, remote) => { sshCalls.push(remote); return { code, stdout: "", stderr: code ? "unknown nodes subcommand \"label\"" : "", timedOut: false, authFailed: false }; },
     // test-only: probes answer at once; the 30 s re-probe and the deadline never fire here
-    supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: true, latencyMs: 1 }), setTimer: (fn, ms) => { const t = ms <= 1_000 ? setTimeout(fn, 0) : undefined; return () => clearTimeout(t); } },
+    supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: true, latencyMs: 1 }), checkLabel: async () => false, setTimer: (fn, ms) => { const t = ms <= 1_000 ? setTimeout(fn, 0) : undefined; return () => clearTimeout(t); } },
   });
   addRemote("old", 5858);
   code = 1;
@@ -96,7 +96,7 @@ test("a remote without a label registers it over ssh on connect, stores it and p
   await sleep(PUSH_COALESCE_MS + 50);
   expect(sshCalls).toEqual([["nodes", "label", "old"]]);
   expect(db.query("SELECT label, localhostNames FROM remotes WHERE node='old'").get()).toEqual({ label: "old", localhostNames: 0 });
-  expect(logs).toContainEqual(expect.stringMatching(/^debug: old: keeping 127\.0\.0\.1: nodes label on old-ssh failed \(exit 1\)/));
+  expect(logs).toContainEqual(expect.stringMatching(/^debug: old: nodes label failed: nodes label on old-ssh failed \(exit 1\)/));
   expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [expect.objectContaining({ name: "old", state: "connected", label: null })] });
 
   code = 0;
