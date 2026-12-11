@@ -25,7 +25,7 @@ import type { Tier } from "@/lib/model.tier.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import type { ConfigView } from "@/lib/settings.client.ts";
-import { ENTRIES, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
+import { ENTRIES, PHONE_UI_ENABLED, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
 import { TIER_LIVE_NOTE, tierSavedText } from "@/lib/tier.write.ts";
 import { BudgetPage } from "@/pages/budget.page.tsx";
 import { StatusLineCard } from "@/components/claude.statusline.tsx";
@@ -164,9 +164,11 @@ function Access({ config, write }: SectionProps) {
   return (
     <>
       <Header id="access" />
-      <SettingGroup>
-        <SettingBlock entry={entry("devices")} stack><div className="flex flex-col gap-3"><DevicesBody canWrite={write} loopback={loopback} /></div></SettingBlock>
-      </SettingGroup>
+      {PHONE_UI_ENABLED && (
+        <SettingGroup>
+          <SettingBlock entry={entry("devices")} stack><div className="flex flex-col gap-3"><DevicesBody canWrite={write} loopback={loopback} /></div></SettingBlock>
+        </SettingGroup>
+      )}
       <SettingGroup title="Dashboard">
         <ConfigRows entries={entriesOf("access")} config={config} write={write} />
       </SettingGroup>

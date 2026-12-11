@@ -6,7 +6,7 @@ test("a bind that is not loopback, or an allowed host or origin that is added, n
   expect(exposureWarning("dashboardHost", { value: "::" }, "127.0.0.1")).toContain("every network interface");
   expect(exposureWarning("dashboardHost", { value: "192.168.1.5" }, "127.0.0.1")).toContain("192.168.1.5");
   expect(exposureWarning("allowedHosts", { value: ["a.example", "b.example"] }, ["a.example"])).toContain("b.example");
-  expect(exposureWarning("terminalInput", { value: "paired" }, "loopback")).toContain("Paired devices");
+  expect(exposureWarning("terminalInput", { value: "paired" }, "loopback")).toContain("Other devices");
   expect(exposureWarning("terminalInput", { value: "loopback" }, "paired")).toBeNull();
   expect(exposureWarning("allowedOrigins", { value: ["https://x"] }, [])).toContain("https://x");
 });

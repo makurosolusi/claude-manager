@@ -29,23 +29,24 @@ const query = (root: string, extra: Record<string, string | number | undefined> 
   return q.toString();
 };
 
-async function once(method: string, url: string, init: { body?: string; headers?: Record<string, string> }): Promise<Response> {
+async function once(method: string, url: string, init: { body?: string; headers?: Record<string, string>; keepalive?: boolean }): Promise<Response> {
   const token = (getSession() ?? (await loadSession())).token;
   try {
-    return await fetch(url, { method, cache: "no-store", headers: { ...(token ? { "X-CM-Token": token } : {}), ...init.headers }, body: init.body });
+    return await fetch(url, { method, cache: "no-store", headers: { ...(token ? { "X-CM-Token": token } : {}), ...init.headers }, body: init.body, keepalive: init.keepalive });
   } catch (cause) {
     throw new FilesError(method, url, 0, "The dashboard did not answer", "network", { cause: String(cause) });
   }
 }
 
 /** One call with the token on every method (GETs need it here); a 403 about the token refetches the session and retries once. */
-async function send(method: string, url: string, init: { json?: unknown; headers?: Record<string, string> } = {}): Promise<Response> {
+async function send(method: string, url: string, init: { json?: unknown; headers?: Record<string, string>; keepalive?: boolean } = {}): Promise<Response> {
   const body = init.json === undefined ? undefined : JSON.stringify(init.json);
   const headers = { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...init.headers };
-  let res = await once(method, url, { body, headers });
+  const keepalive = init.keepalive;
+  let res = await once(method, url, { body, headers, keepalive });
   if (res.status === 403 && /token/i.test(await res.clone().text().catch(() => ""))) {
     await loadSession();
-    res = await once(method, url, { body, headers });
+    res = await once(method, url, { body, headers, keepalive });
   }
   if (res.ok) return res;
   const err = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -66,8 +67,9 @@ export const getJsonWithToken = <T>(path: string, query: Query = {}): Promise<T>
 export const listDir = (root: string, dir: string, cursor?: string) => apiJson<TreePage>("GET", `${BASE}/files/tree?${query(root, { dir, cursor })}`);
 export const readText = (root: string, path: string) => apiJson<TextFile>("GET", `${BASE}/files/text?${query(root, { path })}`);
 /** `etag` is the version you opened, or `"*"` to overwrite whatever is there. A 409 `changed-since` carries the current etag in `body.etag`. */
-export const saveText = (root: string, path: string, text: string, etag: string) =>
-  apiJson<SaveResult>("PUT", `${BASE}/files/text?${query(root, { path })}`, { json: { text }, headers: { "If-Match": etag } });
+/** `edit.editId` joins an autosave burst into one Changes entry; `edit.keepalive` lets the request outlive a closing page (the browser caps it at 64 KiB). */
+export const saveText = (root: string, path: string, text: string, etag: string, edit: { editId?: string; keepalive?: boolean } = {}) =>
+  apiJson<SaveResult>("PUT", `${BASE}/files/text?${query(root, { path })}`, { json: { text }, headers: { "If-Match": etag, ...(edit.editId ? { "X-CM-Autosave": edit.editId } : {}) }, keepalive: edit.keepalive });
 export const fileOp = (root: string, op: FileOp) => apiJson<{ path: string; tracked: boolean }>("POST", `${BASE}/files/ops?${query(root)}`, { json: op });
 export const fetchRaw = async (root: string, path: string): Promise<Blob> => (await send("GET", `${BASE}/files/raw?${query(root, { path })}`)).blob();
 

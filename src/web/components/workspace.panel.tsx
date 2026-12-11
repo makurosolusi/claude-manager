@@ -6,18 +6,22 @@ import { EditorPane, NoFileOpen } from "@/components/workspace.editor.tsx";
 import { IconButton, PanelToast } from "@/components/workspace.panel.ui.tsx";
 import { EditorTabs, fileTabId } from "@/components/workspace.tabs.tsx";
 import { FileTree } from "@/components/workspace.tree.tsx";
+import { ShellTab } from "@/components/workspace.shell.tsx";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { baseName } from "@/lib/workspace.files.ts";
 import { isUnder, renamedPath, withoutTabs, withTab, type PanelController, type PanelTab } from "@/lib/workspace.panel.ts";
 import { pathProblem, type Mention } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
+import { useManagersSocket } from "@/lib/use.managers.ts";
+import { useShells } from "@/lib/workspace.shells.ts";
 
 /** DOM ids shared with the header toggle in the frame. */
 export const PANEL_ID = "workspace-panel";
 export const PANEL_TOGGLE_ID = "workspace-panel-toggle";
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
-const TABS: { id: PanelTab; label: string }[] = [{ id: "files", label: "Files" }, { id: "editor", label: "Editor" }, { id: "changes", label: "Changes" }];
+const TABS: { id: PanelTab; label: string }[] = [{ id: "files", label: "Files" }, { id: "editor", label: "Editor" }, { id: "changes", label: "Changes" }, { id: "terminal", label: "Terminal" }];
+// "preview" is a PanelTab but not listed here: it stays hidden until the preview pane exists (phase 2).
 /** Above this the Changes badge reads "99+". */
 const BADGE_MAX = 99;
 
@@ -36,6 +40,9 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
   const dirty = Object.values(dirtyMap).some(Boolean);
   const guard = useDirtyGuard(dirty);
   const { open, setOpen, tab, setTab, file, setFile } = ctl;
+  const socket = useManagersSocket();
+  const shells = useShells(socket, rootId, built, open && tab === "terminal");
+  const unseenShell = Object.keys(shells.state.activity).length > 0;
   const onToast = useCallback((t: string) => setToast(t), []);
   const hideToast = useCallback(() => setToast(null), []);
   const setDirtyFor = useCallback((p: string, d: boolean) => setDirtyMap((m) => (!!m[p] === d ? m : { ...m, [p]: d })), []);
@@ -102,6 +109,7 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
               {t.label}
               {t.id === "editor" && files.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{files.length}</span>}
               {t.id === "editor" && dirty && <><span aria-hidden className="size-1.5 rounded-full bg-tone-warning-fg" /><span className="sr-only">(unsaved changes)</span></>}
+              {t.id === "terminal" && unseenShell && <><span aria-hidden data-marker="activity" className="size-1.5 rounded-full bg-primary" /><span className="sr-only">(new output)</span></>}
               {t.id === "changes" && count > 0 && <span className="rounded-full bg-primary/15 px-1.5 text-[11px] leading-4 font-medium text-foreground tabular-nums">{count > BADGE_MAX ? `${BADGE_MAX}+` : count}<span className="sr-only"> entries</span></span>}
             </button>
           ))}
@@ -122,6 +130,7 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
               ))}
             </>
           )}
+          {t.id === "terminal" && <ShellTab socket={socket} shells={shells} />}
           {t.id === "changes" && <ChangesTab root={rootId} state={changes} focusEntry={ctl.entry} onToast={onToast} />}
         </div>
       ))}

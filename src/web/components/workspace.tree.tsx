@@ -2,6 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type Keybo
 import { AtSign, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FilePlus, FolderPlus, ListCollapse, Pencil, RefreshCw, Search, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
+import { BadgeChip } from "@/components/workspace.tabs.tsx";
+import { useBadges, useClaudeFeed } from "@/lib/workspace.badges.ts";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { UploadList, useTreeOps, useUploads } from "@/components/workspace.tree.ops.tsx";
 import { SelectionBar, useTreeSelection } from "@/components/workspace.tree.select.tsx";
@@ -28,23 +30,29 @@ interface Props {
   onToast: (text: string) => void;
 }
 
-/** Folder names to mute: the fixed list plus the plain names in the project's `.gitignore`, when it has one. */
-function useIgnored(root: string): ReadonlySet<string> {
+/** Folder names to mute: the fixed list plus the plain names in the project's `.gitignore`. `present` is whether the root listing
+ *  has one (no request, so no 404 in the console, when it does not; a file past the first page is not read). */
+function useIgnored(root: string, present: boolean): ReadonlySet<string> {
   const [names, setNames] = useState<ReadonlySet<string>>(DEFAULT_IGNORED);
   useEffect(() => {
     let alive = true;
-    // No .gitignore (404) or an unreadable one leaves the fixed list; the tree works the same either way.
+    setNames(DEFAULT_IGNORED);
+    if (!present) return;
+    // An unreadable file leaves the fixed list; the tree works the same either way.
     readText(root, ".gitignore").then((f) => alive && setNames(new Set([...DEFAULT_IGNORED, ...parseIgnore(f.text)])), () => alive && setNames(DEFAULT_IGNORED));
     return () => { alive = false; };
-  }, [root]);
+  }, [root, present]);
   return names;
 }
 
 /** The Files tab: icon toolbar and filter, a lazy tree (arrows, Enter, F2, Delete, Shift+F10 menu), row kebab and right-click menu, drag-and-drop upload,
  *  VS Code-style multi-select (⌘/Ctrl/Shift-click, Space, Shift+arrows, ⌘A, Esc; long-press on touch) and dragging rows into the chat. */
 export function FileTree({ root, current, onOpenFile, onMention, onMentionItems, onRenamed, onDeleted, onToast }: Props) {
-  const ignored = useIgnored(root);
-  const tree = useTreeState(root, ignored);
+  const badgeOf = useBadges(root);
+  useClaudeFeed(root);
+  const tree = useTreeState(root);
+  const ignored = useIgnored(root, tree.dirs[""]?.items.some((i) => i.name === ".gitignore" && i.kind === "file") ?? false);
+  const treeRows = useMemo(() => flatten(tree.dirs, tree.open, ignored), [tree.dirs, tree.open, ignored]);
   const uid = useId();
   const [focus, setFocus] = useState<string | null>(null);
   const [dropDir, setDropDir] = useState<string | null>(null);
@@ -55,7 +63,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   const uploads = useUploads(root, (d, name) => { tree.load(d); onToast(`Uploaded ${name}`); });
 
   // While filtering, every folder loaded so far is searched, open or not.
-  const rows = useMemo(() => (query.trim() ? filterRows(flatten(tree.dirs, new Set(Object.keys(tree.dirs)), ignored), query) : tree.rows), [query, tree.dirs, tree.rows, ignored]);
+  const rows = useMemo(() => (query.trim() ? filterRows(flatten(tree.dirs, new Set(Object.keys(tree.dirs)), ignored), query) : treeRows), [query, tree.dirs, treeRows, ignored]);
   const active = rows.find((r) => keyOf(r) === focus) ?? rows[0];
   const activeItem = active?.type === "item" ? active.item : undefined;
   const sel = useTreeSelection(rows);
@@ -192,6 +200,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
                 {item.kind === "dir" ? <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${r.expanded ? "rotate-90" : ""}`} /> : <span aria-hidden className="size-3.5 shrink-0" />}
                 <FileIcon name={item.name} kind={item.kind} open={r.expanded} muted={r.ignored} />
                 <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                {item.kind === "file" && <BadgeChip badge={badgeOf(item.path)} />}
                 {usable && (
                   <button type="button" tabIndex={-1} aria-label={`Actions for ${item.name}`} aria-haspopup="menu"
                     onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openMenu(item, b.right - 208, b.bottom + 2); }}

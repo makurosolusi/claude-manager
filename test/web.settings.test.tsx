@@ -107,4 +107,10 @@ describe("nav, about and page", () => {
     // Budget is left out: BudgetPage opens the managers socket from `location` while rendering, which a server render lacks.
     for (const s of SECTIONS.filter((x) => x.id !== "budget")) expect(renderToStaticMarkup(<SettingsPage {...ctx} section={s.id} />)).toContain(`href="#/settings/${s.id}" aria-current="page"`);
   });
+  test("Access hides the phone pairing block while it is on hold", () => {
+    const html = renderToStaticMarkup(<SettingsPage {...ctx} section="access" />);
+    expect(html).not.toContain('id="setting-devices"');
+    expect(html).not.toContain("Pair a phone");
+    expect(html).toContain(">Dashboard</h2>");
+  });
 });

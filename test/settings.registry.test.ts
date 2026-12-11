@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SETTINGS } from "../src/control/config.settings.ts";
-import { ENTRIES, isSettingsSection, keysOf, searchSettings, SECTIONS } from "../src/web/lib/settings.registry.ts";
+import { ENTRIES, isSettingsSection, PHONE_UI_ENABLED, visibleValues, keysOf, searchSettings, SECTIONS } from "../src/web/lib/settings.registry.ts";
 
 describe("settings registry", () => {
   test("every server setting has a home exactly once, and every home names a real setting", () => {
@@ -41,5 +41,20 @@ describe("settings registry", () => {
     expect(ids("zebra")).toEqual([]);
     expect(ids("zebra", [{ key: "dashboardHost", summary: "Zebra window" }])).toEqual(["dashboardHost"]);
     expect(ids("dashboard port")).toEqual(["dashboardPort"]);
+  });
+
+  test("phone pairing is on hold: the flag is off and search no longer finds Paired devices", () => {
+    expect(PHONE_UI_ENABLED).toBe(false);
+    expect(ENTRIES.some((e) => e.id === "devices")).toBe(true); // kept, so turning the flag on needs no other change
+    expect(searchSettings("phone").map((e) => e.id)).not.toContain("devices");
+    expect(searchSettings("paired devices").map((e) => e.id)).not.toContain("devices");
+  });
+
+  test("while pairing is on hold, searching pair or phone finds nothing and Terminal input does not offer paired", () => {
+    expect(searchSettings("pair")).toEqual([]);
+    expect(searchSettings("phone")).toEqual([]);
+    expect(visibleValues("terminalInput", ["loopback", "paired"], "loopback")).toEqual(["loopback"]);
+    expect(visibleValues("terminalInput", ["loopback", "paired"], "paired")).toEqual(["loopback", "paired"]); // the saved value stays visible
+    expect(visibleValues("other", ["a", "paired"], "a")).toEqual(["a", "paired"]);
   });
 });

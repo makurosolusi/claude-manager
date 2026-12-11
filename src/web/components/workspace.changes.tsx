@@ -107,7 +107,7 @@ function EntryCard({ e, focused, undo, onView }: { e: ChangeEntry; focused: bool
     <section id={`change-${e.id}`} aria-label={`${KIND_LABEL[e.kind]}, ${fmtRelative(e.at, Date.now())}`} className={`overflow-hidden rounded-[10px] border bg-card ${focused ? "ring-2 ring-ring" : ""}`}>
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 pr-1.5 pl-3">
         <h3 className="flex min-w-0 flex-1 flex-col text-[13px] font-medium">
-          <span className="truncate">{e.label ?? KIND_LABEL[e.kind]}</span>
+          <span className="truncate">{open && e.kind === "manual" ? "Your edits (saving…)" : (e.label ?? KIND_LABEL[e.kind])}</span>
           <span className="text-xs font-normal text-muted-foreground">{fmtRelative(e.at, Date.now())}{stats && <> · {stats}</>}</span>
         </h3>
         {!open && !untracked && e.files.length > 0 && (
@@ -116,7 +116,7 @@ function EntryCard({ e, focused, undo, onView }: { e: ChangeEntry; focused: bool
           </Button>
         )}
       </header>
-      {open && <p className="flex items-center gap-2 px-3 pb-2 text-xs text-muted-foreground"><LoaderCircle aria-hidden className="size-3.5 animate-spin" />Claude is still working on this. You can undo it when it finishes.</p>}
+      {open && <p className="flex items-center gap-2 px-3 pb-2 text-xs text-muted-foreground"><LoaderCircle aria-hidden className="size-3.5 animate-spin" />{e.kind === "manual" ? "Your edits are still being saved. You can undo them in a moment." : "Claude is still working on this. You can undo it when it finishes."}</p>}
       {untracked && <p className="px-3 pb-2 text-xs text-muted-foreground">{UNTRACKED_REPLY_NOTE}, so it can't be undone.</p>}
       {!open && !untracked && (e.files.length === 0 ? <p className="px-3 pb-2 text-xs text-muted-foreground">No files changed.</p> : (
         <ul aria-label="Changed files" className="border-t">

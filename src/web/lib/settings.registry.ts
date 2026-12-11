@@ -3,6 +3,14 @@ import { TIER_ORDER } from "@/lib/model.tier.ts";
 // Settings hub (PLAN/plan.settings.md): its sections and every entry in them. Type, range and default of a config.json key
 // come from GET /api/config; this file only says where a setting lives on the page and how to find it.
 
+/** Phone pairing UI (Paired devices, Pair a phone). On hold by owner order on 2026-12-11: phone development is not stable.
+ *  The code and the /api/devices routes stay; flip this to bring the menu back. */
+export const PHONE_UI_ENABLED = false;
+
+/** The choices to offer for a config key: the `paired` terminal-input choice is left out while phone pairing is on hold, unless it is the saved value. */
+export const visibleValues = (key: string, values: readonly string[], current: unknown): readonly string[] =>
+  !PHONE_UI_ENABLED && key === "terminalInput" ? values.filter((v) => v !== "paired" || v === current) : values;
+
 export const SECTIONS = [
   { id: "general", label: "General", description: "Appearance, privacy, stored data and updates." },
   { id: "claude-code", label: "Claude Code", description: "The Claude Code program, its settings and its library." },
@@ -10,7 +18,7 @@ export const SECTIONS = [
   { id: "budget", label: "Budget", description: "Spend limits, routing and the models behind each tier." },
   { id: "managers", label: "Managers", description: "How managers run, recover and notify you." },
   { id: "market", label: "Market", description: "The markets you trust for agents." },
-  { id: "access", label: "Access", description: "Paired devices and who may reach the dashboard." },
+  { id: "access", label: "Access", description: "Who may reach the dashboard." },
   { id: "service", label: "Service", description: "Keep the dashboard and managers running in the background." },
 ] as const;
 
@@ -70,12 +78,12 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("market", "marketAgentPublish", "Let the manager publish with my token", "The manager can publish and update your bots and divisions under your account, and every publish is logged. On by default.", ["publish", "manager", "market", "token"]),
   { id: "markets", section: "market", label: "Markets", help: "Trusted markets and the key pinned for each.", keywords: ["agents", "signature", "key"], store: "markets", scope: "machine", gate: "write" },
 
-  { id: "devices", section: "access", label: "Paired devices", help: "Phones and computers that may use this dashboard.", keywords: ["phone", "pair", "revoke"], store: "devices", scope: "machine", gate: "write" },
-  cfg("access", "dashboardHost", "Dashboard address", "Address the dashboard binds; 0.0.0.0 reaches every interface and phones must pair.", ["host", "bind", "network"]),
+  { id: "devices", section: "access", label: "Paired devices", help: "Phones and computers that may use this dashboard.", keywords: PHONE_UI_ENABLED ? ["phone", "pair", "revoke"] : [], store: "devices", scope: "machine", gate: "write" },
+  cfg("access", "dashboardHost", "Dashboard address", `Address the dashboard binds; 0.0.0.0 reaches every interface${PHONE_UI_ENABLED ? " and phones must pair" : ""}.`, ["host", "bind", "network"]),
   cfg("access", "dashboardPort", "Dashboard port", "Port of the dashboard.", ["port"]),
   cfg("access", "allowedHosts", "Allowed host names", "Extra Host names the dashboard answers to, such as a proxy's name.", ["proxy", "host"]),
   cfg("access", "allowedOrigins", "Allowed origins", "Extra origins that may write.", ["cors", "origin"]),
-  cfg("access", "terminalInput", "Terminal input", "Who may type into a terminal manager: this computer only, or paired devices too.", ["terminal", "typing"]),
+  cfg("access", "terminalInput", "Terminal input", PHONE_UI_ENABLED ? "Who may type into a terminal manager: this computer only, or paired devices too." : "Who may type into a terminal manager: this computer only, or other machines too.", ["terminal", "typing"]),
 
   { id: "service", section: "service", label: "Background service", help: "Start claude-manager at login and keep it running.", keywords: ["launchd", "login", "restart", "daemon"], store: "service", scope: "machine", gate: "write" },
 ];
@@ -93,6 +101,7 @@ export function searchSettings(q: string, rows: readonly { key: string; summary:
   if (!words.length) return [];
   const summary = new Map(rows.map((r) => [r.key, r.summary]));
   return ENTRIES.filter((e) => {
+    if (e.store === "devices" && !PHONE_UI_ENABLED) return false;
     const keys = keysOf(e);
     const hay = [e.label, e.help, sectionOf(e.section).label, ...(e.keywords ?? []), ...keys, ...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
