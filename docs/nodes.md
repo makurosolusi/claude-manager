@@ -43,6 +43,8 @@ While the host runs, it keeps one `nodes outbox --follow` ssh stream per node, s
 
 Limits: an envelope with more than 100 items is refused as a bad line, and each node keeps at most 2000 unacked reports; past that, newer ones are dropped with one alert until you ack.
 
+**No PATH setup needed on the node.** Every remote call sets `PATH="${CLAUDE_MANAGER_INSTALL_DIR:-$HOME/.local/bin}:$HOME/.local/bin:$PATH"` itself, so it works even where ssh commands get a short PATH (macOS with a bash login shell). Only a binary outside `~/.local/bin` needs `CLAUDE_MANAGER_INSTALL_DIR` set in the node's non-interactive environment.
+
 **stdout must be clean.** The stream reads JSON lines from the remote shell, so anything the shell prints first (a banner, `echo` or `motd` in `.bashrc` or `.zshrc`) breaks it. Guard such output with an interactive check (`[[ $- == *i* ]] || return` at the top of the rc file) so non-interactive ssh stays quiet.
 
 ## Commands
