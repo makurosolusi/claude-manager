@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { NodeReportsList } from "@/components/node.reports.tsx";
+import { RemoteTunnel } from "@/components/remote.tunnel.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import type { TunnelView } from "@/lib/remotes.client.ts";
 import { diskText, fetchNodeStatus, seenText, setAttended, statusOf, type NodeLive, type NodeSummary } from "@/lib/nodes.client.ts";
 
 /** One node: state, version, sign-in, disk, last seen, the Attended toggle, Remove and its reports. Live status is fetched on mount and again on Refresh and after this node's own attended toggle (acks and adds never re-ask over ssh); no timers. */
-export function NodeCard({ node, tick, liveTick, onChanged, onRemove }: { node: NodeSummary; tick: number; /** Bumped by Refresh only: the one reason, besides this card's own toggle, to ask the node over ssh again. */ liveTick: number; onChanged: () => void; onRemove: (n: NodeSummary) => void }) {
+export function NodeCard({ node, tunnel, tick, liveTick, onChanged, onRemove }: { node: NodeSummary; /** Live tunnel state from the stream; undefined until it has said something. */ tunnel?: TunnelView; tick: number; /** Bumped by Refresh only: the one reason, besides this card's own toggle, to ask the node over ssh again. */ liveTick: number; onChanged: () => void; onRemove: (n: NodeSummary) => void }) {
   const [live, setLive] = useState<NodeLive | null>(null);
   const [busy, setBusy] = useState(false);
   const [toggled, setToggled] = useState(0);
@@ -58,6 +60,7 @@ export function NodeCard({ node, tick, liveTick, onChanged, onRemove }: { node: 
         <Fact label="Last seen" value={seenText(node.lastSeenAt, Date.now())} />
         <Fact label="Mode" value={attended === null ? "—" : attended ? "attended" : "unattended"} />
       </dl>
+      <RemoteTunnel node={node} tunnel={tunnel} onChanged={onChanged} />
       {error && <p className="break-words text-sm text-muted-foreground">{error}</p>}
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       {node.unacked > 0 && (

@@ -24,6 +24,7 @@ import { projectsCommand } from "./projects.command.ts";
 import { protectCommand } from "./protect.command.ts";
 import { jobsCommand } from "./job.command.ts";
 import { nodesCommand } from "../nodes/nodes.command.ts";
+import { remotesCommand } from "./remotes.command.ts";
 import { feedbackCommand } from "../feedback/feedback.command.ts";
 import { remindCommand } from "./remind.command.ts";
 import { divisionsCommand } from "./divisions.command.ts";
@@ -48,7 +49,7 @@ import { workersCommand } from "./workers.command.ts";
 export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, hireCommand, fireCommand, exportCommand, marketCommand, divisionsCommand, tierCommand, statuslineCommand, soundsCommand] },
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand, secretCommand] },
-  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, remindCommand, jobsCommand, nodesCommand]},
+  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, remindCommand, jobsCommand, nodesCommand, remotesCommand]},
   { title: "Feedback", commands: [feedbackCommand] },
   { title: "Analytics", commands: [dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, housekeepCommand, setupCommand] },

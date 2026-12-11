@@ -24,7 +24,7 @@ test("creates schema under <home>/nodes with 0600 file and 0700 dir", () => {
   expect(nodesDir()).toBe(join(home, "nodes"));
   const db = openNodesDb();
   const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
-  for (const t of ["outbox", "followers", "meta", "nodes", "inbox", "sends"]) expect(tables).toContain(t);
+  for (const t of ["outbox", "followers", "meta", "nodes", "inbox", "sends", "remotes"]) expect(tables).toContain(t);
   expect(db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE name='inbox_node_acked'").get()).not.toBeNull();
   expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(NODES_SCHEMA_VERSION);
   expect(statSync(join(home, "nodes", "nodes.db")).mode & 0o777).toBe(0o600);
@@ -55,7 +55,7 @@ test("outbox rowids never reuse after delete", () => {
 test("refuses a newer user_version", () => {
   openNodesDb().close();
   const raw = new Database(join(home, "nodes", "nodes.db"));
-  raw.run("PRAGMA user_version = 3");
+  raw.run(`PRAGMA user_version = ${NODES_SCHEMA_VERSION + 1}`);
   raw.close();
   expect(() => openNodesDb()).toThrow(CliError);
 });
@@ -77,4 +77,25 @@ test("a v1 inbox keyed by id alone migrates to (node, id) and keeps its rows", (
   expect(db.query("SELECT COUNT(*) AS n FROM inbox").get()).toEqual({ n: 2 });
   openNodesDb().close(); // reopening is a no-op
   db.close();
+});
+
+test("a v2 nodes.db gains the remotes table on open and keeps its nodes", () => {
+  const path = join(nodesDir(), "nodes.db");
+  openNodesDb().close();
+  const raw = new Database(path);
+  raw.run("DROP TABLE remotes");
+  raw.run("INSERT INTO nodes (name, alias, addedAt) VALUES ('a', 'a1', 1)");
+  raw.run("PRAGMA user_version = 2");
+  raw.close();
+  const db = openNodesDb();
+  expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(3);
+  db.run("INSERT INTO remotes (node, localPort, remotePort, addedAt) VALUES ('a', 5858, 5757, 1)");
+  expect(db.query("SELECT node, tunnelOn, pid FROM remotes").get()).toEqual({ node: "a", tunnelOn: 1, pid: null });
+  expect(() => db.run("INSERT INTO remotes (node, localPort, remotePort, addedAt) VALUES ('b', 5858, 5757, 1)")).toThrow(/UNIQUE/);
+  expect(db.query("SELECT COUNT(*) AS n FROM nodes").get()).toEqual({ n: 1 });
+  db.close();
+  openNodesDb().close(); // reopening keeps the remotes rows (IF NOT EXISTS)
+  const again = new Database(path);
+  expect(again.query("SELECT COUNT(*) AS n FROM remotes").get()).toEqual({ n: 1 });
+  again.close();
 });

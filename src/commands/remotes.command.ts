@@ -1,0 +1,148 @@
+import type { Database } from "bun:sqlite";
+import { hostname as osHostname } from "node:os";
+import { parseArgs } from "node:util";
+import { CliError } from "../cli.error.ts";
+import { callerOf } from "../control/control.caller.ts";
+import { hostCall, HostDownError } from "../host/host.client.ts";
+import { openNodesDb } from "../nodes/nodes.db.ts";
+import { removeNode, type NodesCtx } from "../nodes/nodes.service.ts";
+import { runSsh as realRunSsh, type RunSsh } from "../nodes/nodes.ssh.ts";
+import { addRemote, canBind, remoteRows, setTunnel, type CanBind, type RemoteRow } from "../nodes/remotes.service.ts";
+import type { TunnelView } from "../nodes/nodes.view.types.ts";
+import type { Command } from "./command.types.ts";
+import { usageError } from "./command.usage.ts";
+import { browse } from "./open.command.ts";
+
+const USAGE = `Usage: claude-manager remotes <subcommand>
+
+  remotes add <name> [--ssh <alias>]   Add a remote: a new node needs --ssh; a node you already have gets a dashboard tunnel (owner only)
+  remotes list [--json]                Every remote with its tunnel state
+  remotes rm <name>                    Remove the remote and its node (owner only)
+  remotes open <name> [--print]        Open the remote's dashboard in your browser through its tunnel (owner only)
+  remotes tunnel up|down <name>        Turn a remote's dashboard tunnel on or off (owner only)
+
+A remote is a node plus an ssh tunnel that claude-manager keeps from this computer's 127.0.0.1:<port> to the remote's dashboard.
+The tunnel runs inside the host (claude-manager host start); with the host stopped, "list" shows the saved settings only.`;
+
+/** Seams for tests: the nodes db, ssh, the host, the browser and output. */
+export interface RemotesDeps {
+  db?: Database; runSsh?: RunSsh; env?: NodeJS.ProcessEnv; now?: () => number; hostname?: () => string; platform?: string;
+  out?: (line: string) => void; err?: (line: string) => void; browse?: (url: string) => void;
+  /** Whether a laptop port can be bound now (tunnel port choice). */
+  bindable?: CanBind;
+  /** Asks the host to rescan tunnels (true) or null when the host is not running. */
+  kick?: () => Promise<boolean>;
+  /** Live tunnel states from the host; null when it is not running. */
+  state?: () => Promise<TunnelView[] | null>;
+}
+interface Ctx extends NodesCtx { bindable: CanBind; env: NodeJS.ProcessEnv; out: (l: string) => void; err: (l: string) => void; open: (url: string) => void; kick: () => Promise<boolean>; state: () => Promise<TunnelView[] | null> }
+
+const usage = (verb: string, problem: string) => usageError(`remotes ${verb}`, problem, USAGE);
+const ownerOnly = (c: Ctx, verb: string) => { if (callerOf(c.env).agent) throw new CliError(`remotes ${verb} is owner-only: run it yourself in a terminal`, 1, "conflict"); };
+const url = (r: Pick<RemoteRow, "localPort">) => `http://127.0.0.1:${r.localPort}/`;
+
+/** One host call that answers null while the host is down; any other failure keeps its cause. */
+async function hostOrNull<T>(verb: "remotes.kick" | "remotes.state", pick: (r: unknown) => T): Promise<T | null> {
+  try {
+    return pick(await hostCall({ verb, args: {} }));
+  } catch (err) {
+    if (err instanceof HostDownError) return null;
+    throw new CliError(`${verb}: ${(err as Error).message}`, 1, "server");
+  }
+}
+
+const hostKick = async () => (await hostOrNull("remotes.kick", () => true)) === true;
+const hostState = () => hostOrNull("remotes.state", (r) => (r as { remotes: TunnelView[] }).remotes);
+
+/** Tells the owner when the tunnel will only start with the host. */
+async function afterChange(c: Ctx): Promise<void> {
+  if (!(await c.kick())) c.err("note: the host is not running, so the tunnel starts when it does: claude-manager host start");
+}
+
+async function add(c: Ctx, args: string[]): Promise<number> {
+  ownerOnly(c, "add");
+  const { values, positionals } = parseArgs({ args, options: { ssh: { type: "string" } }, allowPositionals: true, strict: true });
+  if (positionals.length !== 1) throw usage("add", "expects <name> [--ssh <alias>]");
+  const done = await addRemote(c, positionals[0]!, values.ssh, { bindable: c.bindable });
+  if (done.warning) c.err(`warning: ${done.warning}`);
+  if (!done.remote) return 1;
+  c.out(`remote ${done.remote.name} added: ${url(done.remote)} -> ${done.remote.alias} dashboard port ${done.remote.remotePort}. Open it with: claude-manager remotes open ${done.remote.name}`);
+  await afterChange(c);
+  return 0;
+}
+
+async function list(c: Ctx, args: string[]): Promise<number> {
+  const { values } = parseArgs({ args, options: { json: { type: "boolean" } }, strict: true });
+  const live = await c.state();
+  const rows = remoteRows(c.db).map((r) => {
+    const t = live?.find((v) => v.name === r.name);
+    return { name: r.name, alias: r.alias, localPort: r.localPort, remotePort: r.remotePort, tunnelOn: r.tunnelOn, state: t?.state ?? (live ? "stopped" : null), reason: t?.reason ?? null, latencyMs: t?.latencyMs ?? null };
+  });
+  if (values.json) c.out(JSON.stringify({ hostRunning: live !== null, remotes: rows }));
+  else if (!rows.length) c.out("No remotes. Add one: claude-manager remotes add <name> --ssh <alias>");
+  else for (const r of rows) c.out(`${r.name}  ${r.alias}  ${url(r)}  tunnel ${r.tunnelOn ? "on" : "off"}  ${r.state ?? "host stopped"}${r.latencyMs === null ? "" : `  ${r.latencyMs} ms`}${r.reason ? `  [${r.reason}]` : ""}`);
+  return 0;
+}
+
+async function rm(c: Ctx, args: string[]): Promise<number> {
+  ownerOnly(c, "rm");
+  if (args.length !== 1) throw usage("rm", "expects <name>");
+  const done = await removeNode(c, args[0]!);
+  if (done.warning) c.err(`warning: ${done.warning}`);
+  await c.kick();
+  c.out(`remote ${done.removed} removed`);
+  return 0;
+}
+
+function open(c: Ctx, args: string[]): number {
+  ownerOnly(c, "open");
+  const { values, positionals } = parseArgs({ args, options: { print: { type: "boolean" } }, allowPositionals: true, strict: true });
+  if (positionals.length !== 1) throw usage("open", "expects <name>");
+  const r = remoteRows(c.db).find((x) => x.name === positionals[0]);
+  if (!r) throw new CliError(`remote ${positionals[0]} not found; list them with: claude-manager remotes list`, 1, "not_found");
+  if (!r.tunnelOn) throw new CliError(`the tunnel of ${r.name} is off; turn it on: claude-manager remotes tunnel up ${r.name}`, 1, "conflict");
+  if (!values.print) c.open(url(r));
+  c.out(url(r));
+  return 0;
+}
+
+async function tunnel(c: Ctx, args: string[]): Promise<number> {
+  ownerOnly(c, "tunnel");
+  const [dir, name, ...extra] = args;
+  if ((dir !== "up" && dir !== "down") || !name || extra.length) throw usage("tunnel", "expects up|down <name>");
+  const r = await setTunnel(c, name, dir === "up", { bindable: c.bindable });
+  c.out(`tunnel of ${r.name} ${r.tunnelOn ? `on: ${url(r)}` : "off"}`);
+  await afterChange(c);
+  return 0;
+}
+
+/** Runs one `remotes` verb; returns the exit code. */
+export async function runRemotes(args: string[], deps: RemotesDeps = {}): Promise<number> {
+  const [verb, ...rest] = args;
+  const out = deps.out ?? ((l: string) => console.log(l));
+  if (!verb || verb === "help" || verb === "--help") return out(USAGE), 0;
+  if ((deps.platform ?? process.platform) === "win32") throw new CliError("remotes: not supported on Windows yet");
+  const c: Ctx = {
+    db: deps.db ?? openNodesDb(), ssh: deps.runSsh ?? ((a, r, o) => realRunSsh(a, r, o)), env: deps.env ?? process.env, now: deps.now ?? Date.now,
+    host: (deps.hostname ?? osHostname)(), bindable: deps.bindable ?? canBind, out, err: deps.err ?? ((l) => console.error(l)), open: deps.browse ?? browse, kick: deps.kick ?? hostKick, state: deps.state ?? hostState,
+  };
+  try {
+    switch (verb) {
+      case "add": return await add(c, rest);
+      case "list": return await list(c, rest);
+      case "rm": return await rm(c, rest);
+      case "open": return open(c, rest);
+      case "tunnel": return await tunnel(c, rest);
+      default: throw new CliError(`unknown remotes subcommand "${verb}"\n${USAGE}`, 2);
+    }
+  } finally {
+    if (!deps.db) c.db.close();
+  }
+}
+
+export const remotesCommand: Command = {
+  name: "remotes",
+  summary: "Open the dashboard of another machine through a tunnel claude-manager keeps up",
+  usage: USAGE,
+  run: (args) => runRemotes(args),
+};

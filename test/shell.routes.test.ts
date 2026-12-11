@@ -27,7 +27,7 @@ const ROUTES: [string, string | undefined][] = [
   ["/settings", "/settings"], ["/settings/protection", "/settings"], ["/settings/claude-code", "/settings"], ["/reminders", "/reminders"], ["/jobs", "/jobs"], ["/jobs/j3", "/jobs"],
   ["/managers", "/managers"], ["/managers/needs-you", "/managers"],
   ["/managers/brain/proj", "/managers"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
-  ["/machine", "/machine"], ["/nodes", "/nodes"], ["/nope", undefined],
+  ["/machine", "/machine"], ["/remotes", "/remotes"], ["/nodes", "/remotes"], ["/nope", undefined],
 ];
 
 test("every route highlights exactly its nav item; Settings lights up on each of its sections", () => {
@@ -42,7 +42,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
   for (const [path, nav] of ROUTES) expect([path, page(`#${path}?range=7d`) === "NotFoundPage"]).toEqual([path, nav === undefined]);
   expect([page(""), page("#/"), page("#/analytics"), page("#/memory/proj"), page("#/memory/_global"), page("#/managers/brain/proj"), page("#/roles")])
     .toEqual(["HomePage", "HomePage", "AnalyticsPage", "MemoryPage", "MemoryPage", "BrainPage", "RolesPage"]);
-  expect(page("#/nodes")).toBe("NodesPage");
+  expect([page("#/nodes"), page("#/remotes")]).toEqual(["RemotesPage", "RemotesPage"]);
 });
 
 test("nav groups put Home first, then Team and Activity, Analytics, System; Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {
@@ -51,7 +51,7 @@ test("nav groups put Home first, then Team and Activity, Analytics, System; Mana
     ["Team", ["Managers", "Agents", "Divisions", "Market"]],
     ["Activity", ["Logs", "Reminders", "Jobs", "Memory"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
-    ["System", ["Machine", "Nodes"]],
+    ["System", ["Machine", "Remotes"]],
   ]);
   expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Logs", "notices"], ["Reminders", "reminders"]]);
 });
@@ -59,6 +59,7 @@ test("nav groups put Home first, then Team and Activity, Analytics, System; Mana
 test("Bot faces is not in the sidebar but its route, title and palette entry still work", () => {
   expect(NAV_GROUPS.flatMap((g) => g.items).some((i) => i.path === "/faces")).toBe(false);
   expect(activeNav("/faces")).toBeUndefined();
+  expect(crumbs("/nodes")).toEqual([{ label: "Remotes" }]);
   expect(crumbs("/faces")).toEqual([{ label: "Bot faces" }]);
   const el = renderPage(parseHash("#/faces"), { since: "", range: "30d" as const, dataVersion: 0 }) as { type: { name: string } };
   expect(el.type.name).toBe("FacesPage");

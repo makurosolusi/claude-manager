@@ -42,7 +42,7 @@ const isWrite = (method: string, path: string): boolean => {
 };
 
 /** Refuses a request that is not the owner's own page on this computer, or that comes from an agent. */
-function refuseNodes(req: Request, port: number): Response | null {
+export function refuseNodes(req: Request, port: number): Response | null {
   if (!isLocal(req, new URL(req.url), port)) return Response.json({ error: "Manage nodes on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
   if (callerOfRequest(req)?.agent) return fail(FORBIDDEN, "An agent may not add, remove or change nodes: ask the owner to use the Nodes page");
   return null;

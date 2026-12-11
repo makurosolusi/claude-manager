@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { sshArgv, KILL_GRACE_MS } from "./nodes.ssh.ts";
+import { sshArgv } from "./nodes.ssh.ts";
+import { childKiller, startTicker, type SetTimer } from "./nodes.child.ts";
 import { ingest, type IngestResult } from "./nodes.inbox.ts";
 import { principalId } from "./nodes.db.ts";
 import { cleanLine } from "./nodes.text.ts";
@@ -10,6 +11,7 @@ import {
 } from "./nodes.supervisor.stream.ts";
 
 export * from "./nodes.supervisor.stream.ts";
+export type { SetTimer } from "./nodes.child.ts";
 
 /** Stream state of one node as the supervisor sees it. */
 export type StreamState = "connecting" | "streaming" | "backoff" | "incompatible";
@@ -23,8 +25,6 @@ export interface StreamChild {
   exited: Promise<number>;
   kill(sig?: NodeJS.Signals): void;
 }
-/** Timer seam: schedules `fn` once and returns its canceller. */
-export type SetTimer = (fn: () => void, ms: number) => () => void;
 export interface SupervisorDeps {
   db: Database;
   nodes(): { name: string; alias: string }[];
@@ -51,11 +51,8 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
   const random = d.random ?? Math.random;
   const log = d.log ?? (() => {});
   const entries = new Map<string, Entry>();
-  /** Pending KILLs (TERM already sent); each cancels its own timer. */
-  const killTimers = new Set<() => void>();
+  const killer = childKiller(setTimer, log);
   let disposed = false;
-  let lastTick = now();
-  let stopTick: () => void = () => {};
 
   const principal = principalId(d.db);
 
@@ -73,14 +70,7 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
   function killChild(e: Entry): void {
     const c = e.child;
     e.child = undefined;
-    if (!c) return;
-    try { c.kill("SIGTERM"); } catch (err) { log(`${e.name}: TERM failed: ${(err as Error).message}`); }
-    let cancel = () => {};
-    const hardKill = () => { cancel(); killTimers.delete(hardKill); try { c.kill("SIGKILL"); } catch (err) { log(`${e.name}: KILL failed: ${(err as Error).message}`); } };
-    cancel = setTimer(hardKill, KILL_GRACE_MS);
-    killTimers.add(hardKill);
-    const done = () => { cancel(); killTimers.delete(hardKill); };
-    void c.exited.then(done, done);
+    if (c) killer.kill(c, e.name);
   }
 
   /** Ends the current attempt (if `gen` is still current) and schedules the next connect. */
@@ -218,30 +208,19 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     }
   }
 
-  function tick(): void {
-    if (disposed) return;
-    try { tickBody(); } catch (err) { log(`supervisor tick failed: ${(err as Error).message}`); } finally { stopTick = setTimer(tick, TICK_MS); }
-  }
-
-  function tickBody(): void {
-    const t = now();
-    const slept = t - lastTick > WAKE_GAP_MS;
-    lastTick = t;
-    if (slept) {
-      log("wake detected: reconnecting all streams");
-      for (const e of entries.values()) {
-        if (e.state === "incompatible") continue;
-        e.attempt = 0;
-        e.streamingAt = null;
-        clearTimers(e);
-        killChild(e);
-        connect(e);
-      }
+  function wake(): void {
+    log("wake detected: reconnecting all streams");
+    for (const e of entries.values()) {
+      if (e.state === "incompatible") continue;
+      e.attempt = 0;
+      e.streamingAt = null;
+      clearTimers(e);
+      killChild(e);
+      connect(e);
     }
-    scan();
   }
 
-  tick();
+  const stopTick = startTicker({ now, setTimer, log, label: "supervisor", intervalMs: TICK_MS, wakeGapMs: WAKE_GAP_MS, onWake: wake, onTick: scan });
 
   return {
     states: () => [...entries.values()].map((e) => ({ name: e.name, state: e.state, error: e.error, attempt: e.attempt })),
@@ -251,7 +230,7 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
       for (const e of entries.values()) { e.gen++; clearTimers(e); killChild(e); }
       entries.clear();
       // No grace on dispose: a pending KILL timer would die with the host and leave the ssh child behind.
-      for (const hardKill of [...killTimers]) hardKill();
+      killer.flush();
     },
   };
 }

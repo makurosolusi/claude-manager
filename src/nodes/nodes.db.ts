@@ -5,7 +5,7 @@ import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 
 /** Latest `user_version` of nodes.db. */
-export const NODES_SCHEMA_VERSION = 2;
+export const NODES_SCHEMA_VERSION = 3;
 
 /** Directory holding node state (nodes.db, role file). */
 export const nodesDir = () => join(appDir(), "nodes");
@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS inbox (
 );
 CREATE INDEX IF NOT EXISTS inbox_node_acked ON inbox (node, ackedAt);
 CREATE TABLE IF NOT EXISTS sends (node TEXT NOT NULL, at INTEGER NOT NULL);
+-- v3: the host keeps a laptop→remote dashboard tunnel per remote. A side table (not nodes columns) so v2 rows need no
+-- rewrite; localPort is UNIQUE so two adds racing for the same free port cannot both keep it. pid = the last ssh child, for orphan cleanup.
+CREATE TABLE IF NOT EXISTS remotes (
+  node TEXT PRIMARY KEY, localPort INTEGER NOT NULL UNIQUE, remotePort INTEGER NOT NULL,
+  tunnelOn INTEGER NOT NULL DEFAULT 1, pid INTEGER, addedAt INTEGER NOT NULL
+);
 `;
 
 /** Opens nodes.db (owner-only, WAL), creates the schema and the instanceId on first open; refuses a newer schema. */

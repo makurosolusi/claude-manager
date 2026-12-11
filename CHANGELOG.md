@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Remotes page with a managed dashboard tunnel.** The Nodes page is now System, Remotes (`#/nodes` still works). Each remote can keep an ssh tunnel to its dashboard: the page shows connected, reconnecting (with the reason and a retry time), down or stopped, the latency and local port, Start/Stop, "Add tunnel" for a node without one, and "Open dashboard" to browse it at `http://127.0.0.1:<port>/`. Adding a remote has a "Keep a dashboard tunnel" box, on by default. State is pushed live, with no polling. A dashboard reached through a tunnel is not the local one, so Claude sign-in, Nodes management and restart are not available there. See docs/nodes.md.
 - **Nodes page in the dashboard.** System, Nodes lists your nodes (online or offline, version, protocol mismatch, Claude sign-in, free disk, last seen), adds one from a name and an SSH alias, shows each node's unacked reports with blockers and asks first (ack one or all), switches a node between attended and unattended, and removes it. It works on the computer that runs claude-manager only, never for an agent. `nodes status` also reports free disk. See docs/nodes.md.
 
 ## [3.21.0] - 2026-12-11

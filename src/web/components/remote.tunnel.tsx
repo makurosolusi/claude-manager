@@ -1,0 +1,60 @@
+import { useState } from "react";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { couldnt } from "@/lib/error.copy.ts";
+import type { NodeSummary } from "@/lib/nodes.client.ts";
+import { dashboardUrl, retryAtText, setTunnel, tunnelBadge, type TunnelView } from "@/lib/remotes.client.ts";
+
+/** A node's managed dashboard tunnel: state, latency, local port, Start/Stop, "Add tunnel" when it has none, and the link to its dashboard. State comes from the stream; no timers. */
+export function RemoteTunnel({ node, tunnel, onChanged }: { node: NodeSummary; tunnel: TunnelView | undefined; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const remote = node.remote;
+  const change = async (on: boolean) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await setTunnel(node.name, on);
+      onChanged();
+    } catch (e) {
+      setProblem(couldnt(on ? "start the tunnel" : "stop the tunnel", e instanceof Error ? e.message : String(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!remote) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted-foreground">No dashboard tunnel.</span>
+        <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void change(true)}>Add tunnel</Button>
+        {problem && <p role="alert" className="w-full text-sm text-tone-danger-fg">{problem}</p>}
+      </div>
+    );
+  }
+  const full = tunnel;
+  // Before the stream has said anything, the stored row decides the badge.
+  const state = full?.state ?? (remote.tunnelOn ? "connecting" : "stopped");
+  const badge = tunnelBadge({ state });
+  const localPort = full?.localPort ?? remote.localPort;
+  const running = state !== "stopped";
+  return (
+    <div className="flex flex-col gap-1 border-t pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[13px] font-medium text-muted-foreground">Dashboard tunnel</span>
+        <Badge variant="outline" className={TONE_CLASSES[badge.tone].badge}>{badge.text}</Badge>
+        {full?.state === "connected" && full.latencyMs != null && <span className="text-xs tabular-nums text-muted-foreground">{full.latencyMs} ms</span>}
+        <span className="font-mono text-xs text-muted-foreground">127.0.0.1:{localPort}</span>
+        <span className="ml-auto flex flex-wrap gap-2">
+          {full?.state === "connected" && <a href={dashboardUrl(localPort)} target="_blank" rel="noopener noreferrer" className={`${buttonVariants({ size: "sm", variant: "outline" })} max-sm:min-h-11`}>Open dashboard</a>}
+          <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void change(!running)}>{running ? "Stop" : "Start"}</Button>
+        </span>
+      </div>
+      {full && (full.state === "reconnecting" || full.state === "down") && (
+        <p className="break-words text-sm text-muted-foreground">{full.reason ?? "The tunnel is not up."}{full.nextRetryAt != null ? ` (${retryAtText(full.nextRetryAt)})` : ""}</p>
+      )}
+      {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
+    </div>
+  );
+}

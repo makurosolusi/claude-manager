@@ -14,6 +14,7 @@ import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
 import { appendReport, listedAck, readSince } from "./nodes.outbox.ts";
 import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
+import { localDashboard } from "./remotes.service.ts";
 
 const NODE_USAGE = `Usage: claude-manager nodes <subcommand>
 
@@ -91,7 +92,7 @@ async function status(v: Values): Promise<number> {
     const data = {
       protocol: PROTOCOL, nodeVersion: pkg.version, instanceId: meta("instanceId"), role: role?.role ?? null, nodeName: role?.nodeName ?? null,
       principals: role?.principals ?? [], unattended: role ? role.unattended !== false : null, freeDiskBytes: freeDiskBytes(nodesDir()), outbox: { total, undelivered }, followers,
-      hostRunning: (await pingHost({ timeoutMs: 1500 })) !== null, claudeSignedIn: (await authStatus()).state === "signed-in",
+      hostRunning: (await pingHost({ timeoutMs: 1500 })) !== null, claudeSignedIn: (await authStatus()).state === "signed-in", dashboard: await localDashboard(),
     };
     out(v, data, `${role ? `Node ${role.nodeName}` : "Not a node"} · protocol ${PROTOCOL} · v${pkg.version}\nOutbox: ${total} reports, ${undelivered} undelivered · host ${data.hostRunning ? "running" : "stopped"} · Claude ${data.claudeSignedIn ? "signed in" : "not signed in"}`);
   } finally {
