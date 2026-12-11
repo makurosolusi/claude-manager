@@ -112,14 +112,20 @@ function sleepEnd(input: { until?: string; for?: string }, now: Date): string {
  * Starts a sleep window for `projectDir` (absolute; the git-root check is the apply layer's). `until` is HH:MM, ISO or
  * empty (default hours). `scope` (default "managers") = who it covers. Only for "all", a project-scope policy moves to
  * user scope for the night (denyInsteadOfPrompting is a user setting) and comes back on wake; "managers" writes nothing
- * machine-wide (the host passes it per spawn). 409 without an enabled policy or while asleep, 400 on bad input.
+ * machine-wide (the host passes it per spawn). 409 without an enabled policy, 400 on bad input. While asleep, `until`/`for` extend or change the end (409 without either).
  */
 export function setSleep(
   config: Config, input: { until?: string; for?: string; maxContinues?: number; projectDir: string; scope?: SleepScope }, now: Date,
 ): Config {
   const stored = config.policy;
   if (!stored?.enabled) return conflict(NOT_INSTALLED);
-  if (stored.sleep) conflict(`sleep mode is already on until ${clockOf(stored.sleep.until)}. Run "claude-manager sleep off" first`);
+  if (stored.sleep) {
+    // A renewal: only the end (and the budget, when given) changes; since keeps today's continue counts, the project and scope stay.
+    if (!input.until?.trim() && !input.for?.trim()) conflict(`sleep mode is already on until ${clockOf(stored.sleep.until)}. Pass --until, --for or --until off to change the end, or run "claude-manager sleep off"`);
+    const sleep = { ...stored.sleep, until: sleepEnd(input, now), ...(input.maxContinues === undefined ? {} : { maxContinues: input.maxContinues }) };
+    assertSleep(sleep, now);
+    return withPolicy(config, { ...stored, sleep });
+  }
   const { projectDir: scopeDir, ...policy } = stored;
   const scope = input.scope ?? SLEEP_DEFAULT_SCOPE;
   const restore = scope === "all" && stored.scope === "project" ? { scope: { projectDir: scopeDir! } } : undefined;

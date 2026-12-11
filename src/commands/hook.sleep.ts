@@ -4,9 +4,10 @@ import { nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
 import { isUnattended } from "../nodes/nodes.role.ts";
 import { readModState } from "../mod/mod.state.ts";
 import { SLEEP_UNATTENDED_DENY } from "../policy/policy.sleep.constants.ts";
-import { asleepAt, clockOf, countToday, localDay, sleepContext, sleepCovers, sleepRoots, stopDecision } from "../policy/policy.sleep.ts";
+import { asleepAt, clockOf, countToday, hasMarker, localDay, sleepContext, sleepCovers, sleepRoots, stopDecision } from "../policy/policy.sleep.ts";
 import { appendReport, readState, SLEEP_SESSION_RE, writeState } from "../policy/sleep.store.ts";
 import type { HookInput, PolicySnapshot } from "../policy/policy.types.ts";
+import { notifyIdle, openBrainTasks } from "./hook.sleep.idle.ts";
 import { appendAudit, type AuditLine, readStdin, safe } from "./hook.command.ts";
 
 // Light imports only (no config store, no sqlite): this runs on every Stop, prompt and session start while asleep.
@@ -23,7 +24,7 @@ const CONTEXT_MAX_CHARS = 10_000;
 const ASK_USER_TOOL = "AskUserQuestion";
 
 type Stage = "stdin" | "parse" | "snapshot" | "run";
-interface Outcome { out: string; decision: string; rule: string }
+interface Outcome { out: string; decision: string; rule: string; idle?: { projectDir: string } }
 
 function auditLine(input: SleepHookInput, o: Pick<Outcome, "decision" | "rule">): AuditLine {
   return {
@@ -56,7 +57,7 @@ function context(input: SleepHookInput, snap: PolicySnapshot, now: Date, event: 
   return { out: JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } }), decision: "context", rule: "sleep:context" };
 }
 
-function stop(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome | null {
+async function stop(input: SleepHookInput, snap: PolicySnapshot, now: Date): Promise<Outcome | null> {
   const sleep = snap.sleep;
   if (!sleep || (input.agent_id !== undefined && input.agent_id !== null)) return null; // main session only
   if (!covered(snap) || !asleepAt(snap, now, roots(input))) return null;
@@ -70,15 +71,16 @@ function stop(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome |
   const d = stopDecision({
     asleep: true, sessionOk: true, until: sleep.until, maxContinues: sleep.maxContinues, count: state.count, lastHash: state.lastHash,
     message, stopHookActive: input.stop_hook_active === true, permissionMode: input.permission_mode, budgetPaused: budgetPaused(sessionId),
+    openTasks: hasMarker(message) ? await openBrainTasks(sleep.projectDir) : undefined,
   });
   if (d.decision === "allow" && d.rule === "sleep:budget") process.stderr.write("claude-manager hook sleep: budget paused, not continuing\n");
-  if (d.decision === "allow") return { out: "", decision: "allow", rule: d.rule };
+  if (d.decision === "allow") return { out: "", decision: "allow", rule: d.rule, idle: { projectDir: sleep.projectDir } };
   writeState(sleep.since, sessionId, { count: d.nextCount, lastHash: d.hash, day });
   return { out: JSON.stringify({ decision: "block", reason: d.reason }), decision: "block", rule: "sleep:continue" };
 }
 
 /** Pure dispatch on `hook_event_name`; null = nothing to say. */
-function handle(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome | null {
+async function handle(input: SleepHookInput, snap: PolicySnapshot, now: Date): Promise<Outcome | null> {
   const event = input.hook_event_name;
   if (event === "PreToolUse") return askUser(input, snap, now);
   if (event === "SessionStart" || event === "UserPromptSubmit") return context(input, snap, now, event);
@@ -104,10 +106,11 @@ export async function runSleepHook(): Promise<number> {
     stage = "snapshot";
     const snap = parseSnapshot(readFileSync(policySnapshotPath(), "utf8"));
     stage = "run";
-    const o = handle(input, snap, new Date());
+    const o = await handle(input, snap, new Date());
     if (o) {
       out = o.out;
       if (o.decision !== "context") audit = auditLine(input, o); // context text is never audited
+      if (o.idle) await notifyIdle(o.idle.projectDir, o.rule);
     }
   } catch (err) {
     out = "";

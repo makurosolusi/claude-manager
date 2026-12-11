@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isAbsolute, relative, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { absDir } from "./policy.eval.paths.ts";
+import { openTasksReason, uncoveredTasks, type OpenTask } from "./sleep.tasks.ts";
 import type { Capability, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot, SleepConfig, SleepScope } from "./policy.types.ts";
 
 import { HOUR_MS, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MIN_MINUTES, SLEEP_NO_END, SLEEP_NO_END_TEXT } from "./policy.sleep.constants.ts";
@@ -184,19 +185,29 @@ export interface StopInput {
   permissionMode: unknown;
   /** The host paused this manager for today's budget (mod state `dropPrompts`): a continuation would spend past it. */
   budgetPaused?: boolean;
+  /** Open brain tasks of the project (the caller reads them; only looked at when the report has the marker). */
+  openTasks?: readonly OpenTask[];
 }
 export type StopDecision =
-  | { decision: "allow"; rule: "sleep:off" | "sleep:done" | "sleep:plan" | "sleep:idle" | "sleep:cap" | "sleep:budget" }
+  | { decision: "allow"; rule: "sleep:off" | "sleep:done" | "sleep:done-open" | "sleep:plan" | "sleep:idle" | "sleep:cap" | "sleep:budget" }
   | { decision: "block"; reason: string; nextCount: number; hash: string };
 
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
-const hasMarker = (message: string) => message.split(/\r?\n/).some((l) => l.trim() === SLEEP_DONE_MARKER);
+export const hasMarker = (message: string) => message.split(/\r?\n/).some((l) => l.trim() === SLEEP_DONE_MARKER);
 
 /** Stop hook while asleep: block (continue) until a budget pause, the report marker, plan mode, an idle repeat, or the cap. Pure. */
 export function stopDecision(i: StopInput): StopDecision {
   if (!i.asleep || !i.sessionOk) return { decision: "allow", rule: "sleep:off" };
   if (i.budgetPaused) return { decision: "allow", rule: "sleep:budget" };
-  if (hasMarker(i.message)) return { decision: "allow", rule: "sleep:done" };
+  if (hasMarker(i.message)) {
+    const open = uncoveredTasks(i.message, i.openTasks ?? []);
+    if (open.length === 0) return { decision: "allow", rule: "sleep:done" };
+    // Sent back once per open set: the same set again means no progress, so the stop is accepted (and the owner told).
+    const hash = hashOf(`open:${open.map((t) => t.id).join(",")}`);
+    if (hash === i.lastHash) return { decision: "allow", rule: "sleep:done-open" };
+    if (i.count >= i.maxContinues) return { decision: "allow", rule: "sleep:cap" };
+    return { decision: "block", nextCount: i.count + 1, hash, reason: openTasksReason(open) };
+  }
   if (i.permissionMode === PLAN_MODE) return { decision: "allow", rule: "sleep:plan" };
   const hash = hashOf(i.message);
   if (i.stopHookActive && hash === i.lastHash) return { decision: "allow", rule: "sleep:idle" };

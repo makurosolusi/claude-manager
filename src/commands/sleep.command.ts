@@ -20,6 +20,7 @@ const USAGE = `Usage: claude-manager sleep <subcommand>
                                        No end: --until off (or never) sleeps until sleep off; --for and --until have no upper cap.
                                        Without either it sleeps 8 h. --max-continues counts per manager session and local day.
                                        Owner only: a manager session cannot turn sleep on, off or longer.
+                                       Already asleep: --until/--for/--until off change the end (counts and project stay).
                                        Owner sleep mode: the manager decides and keeps working. With
                                        protection on, what would ask you is denied and queued.
                                        Covers the managers the host starts; --all covers every Claude Code
@@ -57,6 +58,7 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
   const devHook = v["dev-hook"] as boolean;
   // Preview with the same input (400/409 before any prompt); sleepOn re-checks enforcement when it writes.
   const config = await loadConfig();
+  const extending = !!config.policy?.sleep;
   const next = setSleep(config, input, now);
   const sleep = next.policy!.sleep!;
   const plan = await previewPolicy(next, { devHook });
@@ -64,7 +66,7 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
   console.log(sleep.until === SLEEP_NO_END
     ? "asleep until you wake it (no end; sleep off wakes it)"
     : `asleep until ${clockOf(sleep.until)} (${((Date.parse(sleep.until) - now.getTime()) / HOUR_MS).toFixed(1)} h from now)`);
-  console.log(`project: ${projectDir}`);
+  console.log(`project: ${sleep.projectDir}`);
   const guard = next.policy!.protect !== "off";
   console.log(guard
     ? "the manager decides; what would ask you (push/release, recursive delete, secret files) is denied and queued, never run"
@@ -83,7 +85,7 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
     console.log(`  ${sign} ${c.list ?? "key"}: ${typeof c.value === "string" ? c.value : JSON.stringify(c.value)}`);
   }
   await sleepOn(input, { expectedEtag: plan.etag, devHook, now, caller });
-  console.log(`\nSleep mode on until ${clockOf(sleep.until)}. Wake up with: claude-manager sleep off`);
+  console.log(`\n${extending ? "Sleep extended" : "Sleep mode on"} until ${clockOf(sleep.until)}. Wake up with: claude-manager sleep off`);
   return 0;
 }
 

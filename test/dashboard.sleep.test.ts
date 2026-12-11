@@ -129,7 +129,8 @@ describe("PUT /api/policy/sleep", () => {
 
   test("409 preconditions: already asleep, policy disabled; protection off is allowed; messages come from the service", async () => {
     expect((await put()).status).toBe(200);
-    const again = await put();
+    expect((await put()).status).toBe(200); // an end time while asleep extends it
+    const again = await put({ confirm: true });
     expect(again.status).toBe(409);
     expect(await error(again)).toContain("sleep mode is already on until");
     await send("DELETE");

@@ -7,7 +7,7 @@ export const NOTIFY_TIMEOUT_MS = 5_000;
 export const NOTIFY_TITLE_MAX = 80;
 const FIELD_MAX = 120;
 
-export type NotifyKind = "approval" | "policy_request" | "crash" | "crash_loop" | "turn_end" | "reminder" | "job" | "market" | "node" | "test";
+export type NotifyKind = "approval" | "policy_request" | "crash" | "crash_loop" | "turn_end" | "reminder" | "job" | "market" | "node" | "sleep_idle" | "test";
 export interface NotifyEvent {
   kind: NotifyKind;
   managerId: string;
@@ -24,7 +24,7 @@ export const NO_OS_NOTIFY_ENV = "CLAUDE_MANAGER_NO_OS_NOTIFY";
  * Kinds the OS default notifier shows. `turn_end` is left out: whether the owner is away at the end of a whole run (not at
  * every continue) is not known cheaply, and a notification per turn is noise. An explicit `notifyCommand` still gets every kind.
  */
-export const OS_NOTIFY_KINDS: readonly NotifyKind[] = ["approval", "policy_request", "crash", "crash_loop", "job", "node", "reminder", "test"];
+export const OS_NOTIFY_KINDS: readonly NotifyKind[] = ["approval", "policy_request", "crash", "crash_loop", "job", "node", "sleep_idle", "reminder", "test"];
 const OS_TITLE = "claude-manager";
 /** AppleScript that takes the text from argv, so event text is never parsed as script. */
 const MAC_SCRIPT = `on run argv\ndisplay notification (item 1 of argv) with title "${OS_TITLE}"\nend run`;

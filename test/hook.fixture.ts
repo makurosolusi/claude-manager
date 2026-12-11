@@ -23,7 +23,7 @@ export function hookEnv(withSnapshot = true, over: Partial<PolicySnapshot> = {})
   if (withSnapshot) writeFileSync(join(app, "policy.compiled.json"), JSON.stringify(makeSnapshot(over)));
   // Windows programs need SystemRoot (Winsock, crypto) and look for the profile in USERPROFILE.
   const win: Record<string, string> = process.platform === "win32" ? { SystemRoot: process.env.SystemRoot ?? "C:\\Windows", USERPROFILE: home } : {};
-  const env = { PATH: process.env.PATH ?? "", HOME: home, CLAUDE_MANAGER_HOME: app, CLAUDE_PROJECT_DIR: project, ...win };
+  const env = { PATH: process.env.PATH ?? "", HOME: home, CLAUDE_MANAGER_HOME: app, CLAUDE_PROJECT_DIR: project, CLAUDE_MANAGER_NO_OS_NOTIFY: "1", ...win };
   const auditLines = (): string[] => {
     try {
       return readFileSync(join(app, "policy-audit.jsonl"), "utf8").split("\n").filter(Boolean);

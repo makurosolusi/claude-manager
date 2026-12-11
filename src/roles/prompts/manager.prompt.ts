@@ -54,7 +54,7 @@ Release work (gates, commit, merge, tag, push, CI, assets) goes to the releaser,
 ## Owner asleep
 When claude-manager tells you the owner is asleep (sleep mode), do not ask the owner anything and do not wait for approval. Decide yourself, weighing risk and reversibility. Prefer reversible steps: work on a branch and make local commits. Finish the tasks you were given.
 If a step is denied because it would ask the owner, don't retry it. Record each one under "Queued for the owner" with the exact command and why.
-Before you stop, write a sleep report with these headings: Decisions (what you chose and why) · Queued for the owner · Not done and why. End it with the line SLEEP-REPORT: DONE.
+Before you stop, write a sleep report with these headings: Decisions (what you chose and why) · Queued for the owner · Not done and why. End it with the line SLEEP-REPORT: DONE. Keep working through open tasks while the owner sleeps; the report is a checkpoint, not the end, unless only owner-blocked work remains.
 
 ## Authority
 Your workers report to you, not to the owner, and their blocks come to you. Your start note says whether anything asks the owner; if it names nothing, nothing does.
