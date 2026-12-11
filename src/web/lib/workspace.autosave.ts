@@ -29,6 +29,13 @@ export function saveReducer(s: SaveState, a: SaveAction): SaveState {
   }
 }
 
+/** A failed save in the owner's words; a 404 means the file was deleted on disk, so the next save must recreate it (`If-Match: *`). */
+export function describeSaveFailure(e: unknown): { deleted: boolean; message: string } {
+  if (e instanceof FilesError && e.status === 404) return { deleted: true, message: DELETED_NOTE };
+  return { deleted: false, message: whyFailed(e) };
+}
+export const DELETED_NOTE = "file was deleted, saving recreates it";
+
 export const AUTOSAVE_MS = 800;
 /** The server closes an autosave burst after this much quiet (src/server/workspace.autosave.marks.ts AFTER_MS), so a new edit id starts then. */
 const BURST_MS = 15_000;
@@ -43,6 +50,7 @@ interface Args { root: string; path: string; handle: RefObject<EditorHandle | nu
 export function useAutosave({ root, path, handle, host, initial, ready, active }: Args) {
   const [state, setState] = useState<SaveState>("saved");
   const [error, setError] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
   const [disk, setDisk] = useState<Disk | null>(null);
   const [untracked, setUntracked] = useState(false);
   const st = useRef<SaveState>("saved");
@@ -68,8 +76,9 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
     edit.current.at = now;
     send({ type: "saveStart" });
     setError(null);
+    setDeleted(false);
     try {
-      const r = await saveText(root, path, text, match, { editId: edit.current.id, keepalive: keepalive && encoder.encode(text).length <= KEEPALIVE_MAX });
+      const r = await saveText(root, path, text, match, { editId: edit.current.id, keepalive: keepalive && encoder.encode(JSON.stringify({ text })).length <= KEEPALIVE_MAX });
       etag.current = r.etag;
       saved.current = text;
       setUntracked(!r.tracked);
@@ -80,7 +89,10 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
         // Best effort: the disk text feeds Compare and Use disk version; without it only Keep mine works.
         readText(root, path).then((d) => setDiskBoth({ text: d.text, etag: d.etag }), () => setDiskBoth(null));
       } else {
-        setError(e instanceof FilesError && e.status === 404 ? "This file was deleted. Save again to create it." : whyFailed(e));
+        const why = describeSaveFailure(e);
+        if (why.deleted) etag.current = "*";
+        setDeleted(why.deleted);
+        setError(why.message);
         send({ type: "failed" });
       }
     }
@@ -151,5 +163,5 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
     };
   }, [host, flush, root, path]);
 
-  return { state, error, disk, untracked, onEdit, saveNow: () => flush(), takeDisk, keepMine };
+  return { state, error, deleted, disk, untracked, onEdit, saveNow: () => flush(), takeDisk, keepMine };
 }

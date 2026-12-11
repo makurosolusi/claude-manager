@@ -20,10 +20,17 @@ const claude = new Map<string, string>();
 const cleared = new Set<string>();
 const listeners = new Set<() => void>();
 const bump = () => { version++; for (const l of listeners) l(); };
-const enter = (r: string) => { if (r !== root) { root = r; saves.clear(); claude.clear(); cleared.clear(); } };
+/** Makes `r` the project the store holds (dropping the previous project's badges). Only the panel's own hooks call it, never an editor's cleanup. */
+export function enterRoot(r: string): void {
+  if (r === root) return;
+  root = r;
+  saves.clear(); claude.clear(); cleared.clear();
+  bump();
+}
 
+/** Ignored when `r` is not the held project, so a closing editor of the old project cannot reset the store. */
 export function publishSave(r: string, path: string, state: SaveState): void {
-  enter(r);
+  if (r !== root) return;
   if (saves.get(path) === state || (state === "saved" && !saves.has(path))) return;
   if (state === "saved") saves.delete(path); else saves.set(path, state);
   bump();
@@ -31,7 +38,7 @@ export function publishSave(r: string, path: string, state: SaveState): void {
 
 /** The owner opened `path`: its "Claude" badge goes away until Claude changes it again. */
 export function clearClaude(r: string, path: string): void {
-  enter(r);
+  if (r !== root) return;
   const key = claude.get(path);
   if (key === undefined) return;
   cleared.add(`${key}\0${path}`);
@@ -41,7 +48,7 @@ export function clearClaude(r: string, path: string): void {
 
 /** Marks the files of the newest turn or worker entry; entries the owner already opened files from stay clear. */
 export function setClaudeFrom(r: string, entries: readonly ChangeEntry[]): void {
-  enter(r);
+  if (r !== root) return;
   const latest = groupByReply(entries.filter((e) => e.kind === "turn" || e.kind === "worker"))[0];
   const next = new Map<string, string>();
   for (const e of latest?.entries ?? []) for (const f of e.files) if (!cleared.has(`${latest!.key}\0${f.path}`)) next.set(f.path, latest!.key);
@@ -58,9 +65,10 @@ export function badgeOf(path: string): Badge | null {
   return ORDER.find((b) => have.has(b)) ?? null;
 }
 
-/** Re-renders when any badge changes; returns the lookup. `r` (when given) makes a project switch drop the old project's badges. */
+/** Re-renders when any badge changes; returns the lookup. `r` (when given) makes a project switch drop the old project's badges, from an effect. */
 export function useBadges(r?: string): (path: string) => Badge | null {
-  if (r !== undefined) enter(r);
+  // Not during render: a render may be thrown away, and a project switch must not be reset from the old project's cleanup.
+  useEffect(() => { if (r !== undefined) enterRoot(r); }, [r]);
   useSyncExternalStore((cb) => { listeners.add(cb); return () => void listeners.delete(cb); }, () => version);
   return badgeOf;
 }

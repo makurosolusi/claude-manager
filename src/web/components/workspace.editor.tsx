@@ -7,7 +7,7 @@ import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { ConflictBanner } from "@/components/workspace.editor.conflict.tsx";
 import { UNTRACKED_SAVE_NOTE } from "@/lib/workspace.changes.ts";
-import { useAutosave, type SaveState } from "@/lib/workspace.autosave.ts";
+import { DELETED_NOTE, useAutosave, type SaveState } from "@/lib/workspace.autosave.ts";
 import { baseName, downloadFile, fetchRaw, FilesError, IMAGE_EXT, readText, whyFailed } from "@/lib/workspace.files.ts";
 import { loadMonaco } from "@/lib/workspace.monaco.load.ts";
 import type { EditorHandle } from "@/components/workspace.monaco.ts";
@@ -123,7 +123,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active }: Tex
           </div>
         )}
         {actions}
-        <span role="status" aria-label={`Save state: ${PILL[save]}`} data-save={save} className={`ml-1 text-xs ${save === "conflict" || save === "error" ? "font-medium text-tone-warning-fg" : "text-muted-foreground"}`}>{PILL[save]}</span>
+        <span role="status" aria-label={`Save state: ${auto.deleted ? DELETED_NOTE : PILL[save]}`} data-save={save} className={`ml-1 text-xs ${save === "conflict" || save === "error" ? "font-medium text-tone-warning-fg" : "text-muted-foreground"}`}>{auto.deleted ? DELETED_NOTE : PILL[save]}</span>
         <Tooltip side="bottom" content={<>Save now <kbd className="ml-1 text-muted-foreground">{SAVE_HINT}</kbd></>}>
           <Button size="xs" variant={save === "unsaved" || save === "error" ? "default" : "ghost"} disabled={(save !== "unsaved" && save !== "error") || state !== "ready"} onClick={auto.saveNow} className="h-7 max-sm:min-h-11 disabled:opacity-60">
             {save === "saving" ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}Save

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ChangeEntry } from "../src/host/shadow.types.ts";
-import { saveReducer, type SaveAction, type SaveState } from "../src/web/lib/workspace.autosave.ts";
-import { badgeOf, clearClaude, publishSave, setClaudeFrom } from "../src/web/lib/workspace.badges.ts";
+import { DELETED_NOTE, describeSaveFailure, saveReducer, type SaveAction, type SaveState } from "../src/web/lib/workspace.autosave.ts";
+import { badgeOf, clearClaude, enterRoot, publishSave, setClaudeFrom } from "../src/web/lib/workspace.badges.ts";
+import { FilesError } from "../src/web/lib/workspace.files.ts";
 import { watchFs, type FsFrame } from "../src/web/lib/workspace.fs.ts";
 
 const run = (start: SaveState, ...a: SaveAction[]) => a.reduce(saveReducer, start);
@@ -65,6 +66,7 @@ const entry = (id: string, kind: ChangeEntry["kind"], at: string, ...files: stri
 
 describe("badges", () => {
   test("save state shows by urgency and clears when saved", () => {
+    enterRoot("rb");
     publishSave("rb", "a.ts", "unsaved");
     expect(badgeOf("a.ts")).toBe("unsaved");
     publishSave("rb", "a.ts", "conflict");
@@ -73,6 +75,7 @@ describe("badges", () => {
     expect(badgeOf("a.ts")).toBeNull();
   });
   test("Claude marks the newest turn or worker entry, not manual saves, and clears on open", () => {
+    enterRoot("rc");
     setClaudeFrom("rc", [entry("m", "manual", "3", "me.ts"), entry("t2", "turn", "2", "new.ts"), entry("t1", "turn", "1", "old.ts")]);
     expect(badgeOf("new.ts")).toBe("claude");
     expect(badgeOf("old.ts")).toBeNull();
@@ -81,5 +84,21 @@ describe("badges", () => {
     expect(badgeOf("new.ts")).toBeNull();
     setClaudeFrom("rc", [entry("t2", "turn", "2", "new.ts")]);
     expect(badgeOf("new.ts")).toBeNull();
+  });
+});
+
+describe("deleted file and stale roots", () => {
+  test("a 404 on save says the file was deleted, and a retry from error is allowed", () => {
+    const why = describeSaveFailure(new FilesError("PUT", "/x", 404, "not found"));
+    expect(why).toEqual({ deleted: true, message: DELETED_NOTE });
+    expect(describeSaveFailure(new FilesError("PUT", "/x", 500, "boom")).deleted).toBe(false);
+    expect(run("unsaved", { type: "saveStart" }, { type: "failed" }, { type: "saveStart" })).toBe("saving");
+  });
+  test("a closing editor of the old project cannot reset the store", () => {
+    enterRoot("new");
+    publishSave("new", "n.ts", "unsaved");
+    publishSave("old", "o.ts", "saved");
+    clearClaude("old", "o.ts");
+    expect(badgeOf("n.ts")).toBe("unsaved");
   });
 });

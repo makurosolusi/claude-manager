@@ -44,4 +44,24 @@ describe("autosave marks", () => {
     await sleep(40);
     expect(marks.map((x) => x.phase)).toEqual(["before", "after", "before", "after"]);
   });
+
+  test("an edit id with unsafe characters or over 64 characters is ignored", async () => {
+    const { marks, m } = setup(1000);
+    await m.run("/p", "x", "../etc/passwd", () => 1);
+    await m.run("/p", "x", "a".repeat(65), () => 1);
+    await sleep(10);
+    expect(marks.map((x) => x.phase).sort()).toEqual(["after", "after", "before", "before"]);
+    await m.run("/p", "x", "a".repeat(64), () => 1);
+    expect(marks.filter((x) => x.phase === "before")).toHaveLength(3);
+  });
+
+  test("flush closes every open burst once and stops the timers", async () => {
+    const { marks, m } = setup(1000);
+    await m.run("/p", "x", "e1", () => 1);
+    await m.run("/q", "x", "e2", () => 1);
+    await m.flush();
+    expect(marks.filter((x) => x.phase === "after")).toHaveLength(2);
+    await m.flush();
+    expect(marks.filter((x) => x.phase === "after")).toHaveLength(2);
+  });
 });

@@ -69,9 +69,14 @@ async function write(req: Request, db: Database, pathname: string, session: Writ
   }
 }
 
+const flushers = new Set<() => Promise<void>>();
+/** Closes the open autosave marks of every files module (called when the dashboard stops). */
+export const flushAutosaveMarks = (): Promise<void> => Promise.all([...flushers].map((f) => f())).then(() => undefined);
+
 /** The module, with the host caller (used for the Undo marks) injectable for tests. */
 export function makeFilesModule(call: HostCaller, afterMs?: number): ApiModule {
   const autosave = createAutosaveMarks(call, afterMs);
+  flushers.add(autosave.flush);
   return {
     matches: (p) => ROUTE.test(clean(p)),
     isWrite: (method, p) => (method === "PUT" && kindOf(p) === "text") || (method === "POST" && kindOf(p) === "ops"),

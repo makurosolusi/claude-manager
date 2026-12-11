@@ -1,3 +1,4 @@
+import { flushAutosaveMarks } from "../server/workspace.files.api.ts";
 import type { Database } from "bun:sqlite";
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
@@ -116,7 +117,7 @@ Options:
         cancelLogin(); // the detached `claude auth login` child would outlive the dashboard
         server.stop(true);
         db.close();
-        resolve();
+        void flushAutosaveMarks().finally(resolve);
       }),
     );
     return 0;
