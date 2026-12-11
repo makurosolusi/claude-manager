@@ -7,6 +7,10 @@ import { TIER_ORDER } from "@/lib/model.tier.ts";
  *  The code and the /api/devices routes stay; flip this to bring the menu back. */
 export const PHONE_UI_ENABLED = false;
 
+/** The choices to offer for a config key: the `paired` terminal-input choice is left out while phone pairing is on hold, unless it is the saved value. */
+export const visibleValues = (key: string, values: readonly string[], current: unknown): readonly string[] =>
+  !PHONE_UI_ENABLED && key === "terminalInput" ? values.filter((v) => v !== "paired" || v === current) : values;
+
 export const SECTIONS = [
   { id: "general", label: "General", description: "Appearance, privacy, stored data and updates." },
   { id: "claude-code", label: "Claude Code", description: "The Claude Code program, its settings and its library." },
@@ -74,12 +78,12 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("market", "marketAgentPublish", "Let the manager publish with my token", "The manager can publish and update your bots and divisions under your account, and every publish is logged. On by default.", ["publish", "manager", "market", "token"]),
   { id: "markets", section: "market", label: "Markets", help: "Trusted markets and the key pinned for each.", keywords: ["agents", "signature", "key"], store: "markets", scope: "machine", gate: "write" },
 
-  { id: "devices", section: "access", label: "Paired devices", help: "Phones and computers that may use this dashboard.", keywords: ["phone", "pair", "revoke"], store: "devices", scope: "machine", gate: "write" },
+  { id: "devices", section: "access", label: "Paired devices", help: "Phones and computers that may use this dashboard.", keywords: PHONE_UI_ENABLED ? ["phone", "pair", "revoke"] : [], store: "devices", scope: "machine", gate: "write" },
   cfg("access", "dashboardHost", "Dashboard address", `Address the dashboard binds; 0.0.0.0 reaches every interface${PHONE_UI_ENABLED ? " and phones must pair" : ""}.`, ["host", "bind", "network"]),
   cfg("access", "dashboardPort", "Dashboard port", "Port of the dashboard.", ["port"]),
   cfg("access", "allowedHosts", "Allowed host names", "Extra Host names the dashboard answers to, such as a proxy's name.", ["proxy", "host"]),
   cfg("access", "allowedOrigins", "Allowed origins", "Extra origins that may write.", ["cors", "origin"]),
-  cfg("access", "terminalInput", "Terminal input", PHONE_UI_ENABLED ? "Who may type into a terminal manager: this computer only, or paired devices too." : "Who may type into a terminal manager: this computer only, or other devices too.", ["terminal", "typing"]),
+  cfg("access", "terminalInput", "Terminal input", PHONE_UI_ENABLED ? "Who may type into a terminal manager: this computer only, or paired devices too." : "Who may type into a terminal manager: this computer only, or other machines too.", ["terminal", "typing"]),
 
   { id: "service", section: "service", label: "Background service", help: "Start claude-manager at login and keep it running.", keywords: ["launchd", "login", "restart", "daemon"], store: "service", scope: "machine", gate: "write" },
 ];

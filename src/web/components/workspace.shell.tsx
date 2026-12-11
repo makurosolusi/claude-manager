@@ -17,6 +17,8 @@ function ShellView({ socket, shell, shown }: { socket: ManagersSocket; shell: Sh
   const term = useRef<Terminal | null>(null);
   const fit = useRef<() => void>(() => {});
   const { id } = shell;
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
   const exited = shell.state === "exited";
 
   useEffect(() => {
@@ -54,6 +56,7 @@ function ShellView({ socket, shell, shown }: { socket: ManagersSocket; shell: Sh
         () => { clearTimeout(timer); ro.disconnect(); mo.disconnect(); input.forEach((d) => d.dispose()); },
       );
       socket.shSubscribe(id, true); // listeners first, so the snapshot is not missed
+      if (shownNow.current) t.focus(); // a shell just made with "+ New" finishes loading after the tab was shown
     });
     return () => { alive = false; offs.forEach((off) => off()); term.current?.dispose(); term.current = null; fit.current = () => {}; };
   }, [socket, id]);

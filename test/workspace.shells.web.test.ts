@@ -86,6 +86,24 @@ describe("shell markers", () => {
     expect(shellStatus(shell("c"), false)).toBe("running");
   });
 
+  test("a background tab gets the dot from output and keeps it until it is selected", () => {
+    const s = run(two, { type: "visible", on: true }, { type: "data", id: "b" }, { type: "data", id: "a" });
+    expect(s.activity).toEqual({ b: true });
+    expect(run(s, { type: "visible", on: false }, { type: "visible", on: true }).activity).toEqual({ b: true }); // showing the tab clears only the active shell
+    expect(run(s, { type: "select", id: "b" }).activity).toEqual({});
+  });
+
+  test("an exited shell stays listed as exited with its signal, and a list reload keeps the marker only for shells still listed", () => {
+    const s = run(two, { type: "exit", id: "a", code: null, signal: "SIGHUP" });
+    expect(shellStatus(s.items[0]!, false)).toBe("exited by SIGHUP");
+    expect(s.items.map((i) => i.state)).toEqual(["exited", "running"]);
+    expect(run(s, { type: "list", items: [s.items[1]!] }).activity).toEqual({});
+  });
+
+  test("an unknown action leaves the state as it is", () => {
+    expect(reduceShells(two, { type: "sh.exit", id: "a" } as unknown as ShellsAction)).toBe(two);
+  });
+
   test("a port hint adds one badge per port; other hints add none", () => {
     const hint = (port: number): ShellsAction => ({ type: "hint", id: "a", hint: { kind: "port", port, url: `http://localhost:${port}` } });
     const s = run(two, hint(5173), hint(5173), hint(3000), { type: "hint", id: "a", hint: { kind: "test-fail", text: "x" } });

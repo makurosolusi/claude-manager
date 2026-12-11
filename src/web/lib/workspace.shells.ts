@@ -45,6 +45,7 @@ export function reduceShells(s: ShellsState, a: ShellsAction): ShellsState {
       const h = a.hint;
       return h.kind !== "port" ? s : patch(s, a.id, (i) => (i.ports.includes(h.port) ? i : { ...i, ports: [...i.ports, h.port] }));
     }
+    default: return s; // an unknown action must never blank the page
   }
 }
 
@@ -74,7 +75,7 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
     void reload();
     const offs = [
       socket.on("sh.data", (f: { id: string }) => dispatch({ type: "data", id: f.id })),
-      socket.on("sh.exit", (f: { id: string; code: number | null; signal: string | null }) => dispatch({ type: "exit", ...f })),
+      socket.on("sh.exit", (f: { id: string; code: number | null; signal: string | null }) => dispatch({ type: "exit", id: f.id, code: f.code, signal: f.signal })),
       socket.on("sh.hint", (f: { id: string; hint: ShellHint }) => dispatch({ type: "hint", id: f.id, hint: f.hint })),
       socket.on("sh.list", (f: { root: string; items: ShellInfo[] }) => f.root === root && dispatch({ type: "list", items: f.items })),
       socket.on("connection", (f: { up: boolean }) => f.up && void reload()),
