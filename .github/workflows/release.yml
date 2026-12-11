@@ -25,6 +25,10 @@ env:
 jobs:
   release:
     if: ${{ !inputs.smoke_only }}
+    # A job-level block replaces the workflow's: keep contents: write (release upload), add checks: read (CI lookup).
+    permissions:
+      contents: write
+      checks: read
     # Bun cross-compiles every target from Linux, so one runner builds them all.
     runs-on: ubuntu-latest
     steps:
@@ -48,7 +52,24 @@ jobs:
       # zsh: the SSH PATH tests run a clean-env zsh; ubuntu runners ship without it.
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends zsh
       - run: bun install --frozen-lockfile
-      - run: bun test
+      # The tag is pushed only after CI is green on this tree: if ci.yml's check (1..4) all passed for this exact commit,
+      # skip the full suite. Any doubt (a missing, failed or pending shard, or an API error) runs it as the fallback.
+      - name: Tests already green in CI for this commit?
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.conclusion == "success" and (.name | test("^check \\([1-4]\\)$"))) | .name] | unique | length' 2>/dev/null || echo 0)"
+          if [ "$passed" = 4 ]; then
+            echo "tests already green in CI for $sha"
+            echo "green=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "CI check shards green for $sha: $passed of 4; running the full suite"
+          fi
+      - if: steps.ci.outputs.green != 'true'
+        run: bun test
       - run: bun run typecheck
       # gitleaks v8.30.1 (GitHub release of 21 Mar 2026), sha256 from the release's gitleaks_8.30.1_checksums.txt.
       - name: Secret scan (full history)
