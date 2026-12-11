@@ -2,6 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type Keybo
 import { AtSign, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FilePlus, FolderPlus, ListCollapse, Pencil, RefreshCw, Search, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
+import { BadgeChip } from "@/components/workspace.tabs.tsx";
+import { useBadges, useClaudeFeed } from "@/lib/workspace.badges.ts";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { UploadList, useTreeOps, useUploads } from "@/components/workspace.tree.ops.tsx";
 import { SelectionBar, useTreeSelection } from "@/components/workspace.tree.select.tsx";
@@ -44,6 +46,8 @@ function useIgnored(root: string): ReadonlySet<string> {
  *  VS Code-style multi-select (⌘/Ctrl/Shift-click, Space, Shift+arrows, ⌘A, Esc; long-press on touch) and dragging rows into the chat. */
 export function FileTree({ root, current, onOpenFile, onMention, onMentionItems, onRenamed, onDeleted, onToast }: Props) {
   const ignored = useIgnored(root);
+  const badgeOf = useBadges(root);
+  useClaudeFeed(root);
   const tree = useTreeState(root, ignored);
   const uid = useId();
   const [focus, setFocus] = useState<string | null>(null);
@@ -192,6 +196,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
                 {item.kind === "dir" ? <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${r.expanded ? "rotate-90" : ""}`} /> : <span aria-hidden className="size-3.5 shrink-0" />}
                 <FileIcon name={item.name} kind={item.kind} open={r.expanded} muted={r.ignored} />
                 <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                {item.kind === "file" && <BadgeChip badge={badgeOf(item.path)} />}
                 {usable && (
                   <button type="button" tabIndex={-1} aria-label={`Actions for ${item.name}`} aria-haspopup="menu"
                     onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openMenu(item, b.right - 208, b.bottom + 2); }}

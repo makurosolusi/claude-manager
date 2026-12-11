@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from "react";
 import { X } from "lucide-react";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
+import { BADGE_LABEL, useBadges, type Badge } from "@/lib/workspace.badges.ts";
 import { baseName } from "@/lib/workspace.files.ts";
 import { canDragMentions, setMentionDrag } from "@/lib/workspace.mention.ts";
 
@@ -19,8 +20,17 @@ interface Props {
   onClose: (path: string) => void;
 }
 
+const TONE: Record<Badge, string> = { conflict: "bg-tone-danger-bg text-tone-danger-fg", error: "bg-tone-danger-bg text-tone-danger-fg", saving: "bg-muted text-muted-foreground", unsaved: "bg-tone-warning-bg text-tone-warning-fg", claude: "bg-tone-info-bg text-tone-info-fg" };
+
+/** A small labelled chip (text plus colour) for a file's save state or "Claude" change; shared by the tabs and the file tree. */
+export function BadgeChip({ badge }: { badge: Badge | null }) {
+  if (!badge) return null;
+  return <span data-badge={badge} className={`flex-none rounded px-1 text-[10px] leading-4 font-medium ${TONE[badge]}`}>{BADGE_LABEL[badge]}</span>;
+}
+
 /** Open-file tabs above the editor: icon, name, a dot while unsaved (the close × on hover); arrows move, Delete closes, middle-click closes. */
 export function EditorTabs({ idBase, files, active, dirty, onSelect, onClose }: Props) {
+  const badgeOf = useBadges();
   if (files.length === 0) return null;
   const draggable = canDragMentions();
   const onKey = (e: KeyboardEvent) => {
@@ -49,6 +59,7 @@ export function EditorTabs({ idBase, files, active, dirty, onSelect, onClose }: 
             >
               <FileIcon name={name} />
               <span className="truncate">{name}</span>
+              <BadgeChip badge={badgeOf(p)} />
               {dirty[p] && <span className="sr-only">(unsaved changes)</span>}
             </button>
             <button type="button" tabIndex={-1} aria-label={`Close ${name}`} title={`Close ${name}`} onClick={() => onClose(p)}

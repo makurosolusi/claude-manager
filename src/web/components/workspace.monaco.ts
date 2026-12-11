@@ -80,6 +80,9 @@ export interface EditorHandle {
   setValue(v: string): void;
   onChange(cb: (v: string) => void): void;
   onSave(cb: () => void): void;
+  /** Swaps the whole text as one edit that Undo can step back over (setValue would clear the undo stack). */
+  replaceKeepingUndo(text: string): void;
+  revealLine(line: number): void;
   focus(): void;
   /** Re-measures the host element now (after it was hidden) and scrolls back to the first column when the text fits. */
   relayout(): void;
@@ -103,6 +106,14 @@ export function mountEditor(el: HTMLElement, opts: { value: string; path: string
     setValue: (v) => editor.setValue(v),
     onChange: (cb) => { change = cb; },
     onSave: (cb) => { save = cb; },
+    replaceKeepingUndo(text) {
+      if (text === model.getValue()) return;
+      const cursor = editor.getSelections();
+      model.pushStackElement();
+      model.pushEditOperations(cursor, [{ range: model.getFullModelRange(), text }], () => cursor);
+      model.pushStackElement();
+    },
+    revealLine: (line) => editor.revealLineInCenter(line),
     focus: () => editor.focus(),
     relayout() {
       editor.layout();

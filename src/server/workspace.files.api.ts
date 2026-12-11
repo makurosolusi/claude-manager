@@ -3,6 +3,7 @@ import type { ApiModule } from "./api.routes.ts";
 import { applyOp, listDir, rawFile, readText, writeText, type FileOp } from "./workspace.files.ts";
 import { defaultCaller, errorResponse, fail, withMarks, type HostCaller } from "./workspace.http.ts";
 import { rootParam } from "./workspace.api.ts";
+import { createAutosaveMarks } from "./workspace.autosave.marks.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 
 // /api/workspace/files/{tree,text,raw,ops} (PLAN/workspace.phase2 routes 1-5). GETs need the token (checkRead), writes the full
@@ -41,7 +42,7 @@ function parseOp(body: unknown): FileOp {
   }
 }
 
-async function write(req: Request, db: Database, pathname: string, session: WriteSession, port: number, call: HostCaller): Promise<Response> {
+async function write(req: Request, db: Database, pathname: string, session: WriteSession, port: number, call: HostCaller, autosave: ReturnType<typeof createAutosaveMarks>): Promise<Response> {
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: true, maxBytes: MAX_BODY_BYTES });
   if (!checked.ok) return checked.res;
   const url = new URL(req.url);
@@ -52,7 +53,7 @@ async function write(req: Request, db: Database, pathname: string, session: Writ
       const match = req.headers.get("if-match")?.replace(/^W\//, "").replace(/^"|"$/g, "");
       if (!match) return fail(HTTP.badRequest, "If-Match: send the etag you read, or * to overwrite");
       const text = isObject(checked.body) ? checked.body.text : undefined;
-      const { value, tracked } = await withMarks(call, root, `Edit ${path}`, () => writeText(root, path, text, match));
+      const { value, tracked } = await autosave.run(root, `Edit ${path}`, req.headers.get("x-cm-autosave"), () => writeText(root, path, text, match));
       return Response.json({ ...value, tracked }, { headers: { ETag: `"${value.etag}"` } });
     }
     let op: FileOp;
@@ -69,7 +70,8 @@ async function write(req: Request, db: Database, pathname: string, session: Writ
 }
 
 /** The module, with the host caller (used for the Undo marks) injectable for tests. */
-export function makeFilesModule(call: HostCaller): ApiModule {
+export function makeFilesModule(call: HostCaller, afterMs?: number): ApiModule {
+  const autosave = createAutosaveMarks(call, afterMs);
   return {
     matches: (p) => ROUTE.test(clean(p)),
     isWrite: (method, p) => (method === "PUT" && kindOf(p) === "text") || (method === "POST" && kindOf(p) === "ops"),
@@ -94,7 +96,7 @@ export function makeFilesModule(call: HostCaller): ApiModule {
         return errorResponse(err, `GET ${url.pathname}`);
       }
     },
-    write: (req, db, p, session, port) => write(req, db, p, session, port, call),
+    write: (req, db, p, session, port) => write(req, db, p, session, port, call, autosave),
   };
 }
 

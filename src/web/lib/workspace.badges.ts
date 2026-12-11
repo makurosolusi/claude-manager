@@ -1,0 +1,82 @@
+import { useEffect, useSyncExternalStore } from "react";
+import type { ChangeEntry } from "../../host/shadow.types.ts";
+import type { SaveState } from "./workspace.autosave.ts";
+import { groupByReply, listChanges, upsertEntry } from "./workspace.changes.ts";
+import { useManagersSocket } from "./use.managers.ts";
+
+// File badges shared by the tree, the tabs and the editor: save state per open file, and "Claude" for the files of the latest
+// reply or worker entry (cleared when the file is opened). A small store because the three readers have no common parent
+// that could carry it; it holds one project at a time (the panel shows one), and a different root resets it.
+
+export type Badge = Exclude<SaveState, "saved"> | "claude";
+/** Short label for a badge (the file row shows it as text next to a colour, never colour alone). */
+export const BADGE_LABEL: Record<Badge, string> = { conflict: "Conflict", error: "Not saved", saving: "Saving", unsaved: "Unsaved", claude: "Claude" };
+const ORDER: Badge[] = ["conflict", "error", "saving", "unsaved", "claude"];
+
+let root = "";
+let version = 0;
+const saves = new Map<string, SaveState>();
+const claude = new Map<string, string>();
+const cleared = new Set<string>();
+const listeners = new Set<() => void>();
+const bump = () => { version++; for (const l of listeners) l(); };
+const enter = (r: string) => { if (r !== root) { root = r; saves.clear(); claude.clear(); cleared.clear(); } };
+
+export function publishSave(r: string, path: string, state: SaveState): void {
+  enter(r);
+  if (saves.get(path) === state || (state === "saved" && !saves.has(path))) return;
+  if (state === "saved") saves.delete(path); else saves.set(path, state);
+  bump();
+}
+
+/** The owner opened `path`: its "Claude" badge goes away until Claude changes it again. */
+export function clearClaude(r: string, path: string): void {
+  enter(r);
+  const key = claude.get(path);
+  if (key === undefined) return;
+  cleared.add(`${key}\0${path}`);
+  claude.delete(path);
+  bump();
+}
+
+/** Marks the files of the newest turn or worker entry; entries the owner already opened files from stay clear. */
+export function setClaudeFrom(r: string, entries: readonly ChangeEntry[]): void {
+  enter(r);
+  const latest = groupByReply(entries.filter((e) => e.kind === "turn" || e.kind === "worker"))[0];
+  const next = new Map<string, string>();
+  for (const e of latest?.entries ?? []) for (const f of e.files) if (!cleared.has(`${latest!.key}\0${f.path}`)) next.set(f.path, latest!.key);
+  if (next.size === claude.size && [...next].every(([p, k]) => claude.get(p) === k)) return;
+  claude.clear();
+  for (const [p, k] of next) claude.set(p, k);
+  bump();
+}
+
+/** The badge of one path, the most urgent first (a conflict hides "Claude"). */
+export function badgeOf(path: string): Badge | null {
+  const s = saves.get(path);
+  const have = new Set<Badge>([...(s && s !== "saved" ? [s] : []), ...(claude.has(path) ? ["claude" as const] : [])]);
+  return ORDER.find((b) => have.has(b)) ?? null;
+}
+
+/** Re-renders when any badge changes; returns the lookup. `r` (when given) makes a project switch drop the old project's badges. */
+export function useBadges(r?: string): (path: string) => Badge | null {
+  if (r !== undefined) enter(r);
+  useSyncExternalStore((cb) => { listeners.add(cb); return () => void listeners.delete(cb); }, () => version);
+  return badgeOf;
+}
+
+/** Keeps the "Claude" marks of `r` in step with its Changes list (first page, then `changes` events). Mount it once per panel. */
+export function useClaudeFeed(r: string): void {
+  const socket = useManagersSocket();
+  useEffect(() => {
+    let alive = true;
+    let entries: ChangeEntry[] = [];
+    const apply = () => { if (alive) setClaudeFrom(r, entries); };
+    listChanges(r).then((l) => { if (l.available) { entries = l.entries; apply(); } }, () => { /* no history (host off): no marks, the editor works the same */ });
+    const off = socket.on("ev", (f: { ev?: { type?: string; entry?: ChangeEntry } }) => {
+      const e = f.ev?.type === "changes" ? f.ev.entry : undefined;
+      if (e) { entries = upsertEntry(entries, e); apply(); }
+    });
+    return () => { alive = false; off(); };
+  }, [socket, r]);
+}

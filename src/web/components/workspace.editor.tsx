@@ -5,8 +5,10 @@ import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
+import { ConflictBanner } from "@/components/workspace.editor.conflict.tsx";
 import { UNTRACKED_SAVE_NOTE } from "@/lib/workspace.changes.ts";
-import { baseName, downloadFile, fetchRaw, FilesError, IMAGE_EXT, readText, saveText, whyFailed } from "@/lib/workspace.files.ts";
+import { useAutosave, type SaveState } from "@/lib/workspace.autosave.ts";
+import { baseName, downloadFile, fetchRaw, FilesError, IMAGE_EXT, readText, whyFailed } from "@/lib/workspace.files.ts";
 import { loadMonaco } from "@/lib/workspace.monaco.load.ts";
 import type { EditorHandle } from "@/components/workspace.monaco.ts";
 
@@ -16,7 +18,7 @@ type Loaded =
   | { kind: "message"; icon: "unknown" | "warn"; title: string; body: string };
 
 /** Loads one project file the way the editor shows it: text, an image preview, or a reason it cannot be opened here. */
-function useFile(root: string, path: string, tick: number): Loaded | undefined {
+function useFile(root: string, path: string): Loaded | undefined {
   const [file, setFile] = useState<Loaded>();
   useEffect(() => {
     let alive = true;
@@ -34,7 +36,7 @@ function useFile(root: string, path: string, tick: number): Loaded | undefined {
       else show({ kind: "message", icon: "warn", title: "This file could not be opened", body: whyFailed(e) });
     });
     return () => { alive = false; if (url) URL.revokeObjectURL(url); };
-  }, [root, path, tick]);
+  }, [root, path]);
   return file;
 }
 
@@ -71,48 +73,26 @@ function Banner({ tone, children, actions }: { tone: "warning" | "danger" | "inf
   );
 }
 
-interface TextProps { root: string; path: string; initial: { text: string; etag: string }; onDirty: (dirty: boolean) => void; onReload: () => void; onSaved: () => void; actions: ReactNode; note: string | null; active: boolean }
+interface TextProps { root: string; path: string; initial: { text: string; etag: string }; onDirty: (dirty: boolean) => void; actions: ReactNode; note: string | null; active: boolean }
 
-/** Monaco on one text file: Save (emphasised only with unsaved edits) and Cmd/Ctrl+S, Markdown Edit / Preview, and the "changed since you opened it" Reload / Overwrite choice. */
-function TextEditor({ root, path, initial, onDirty, onReload, onSaved, actions, note, active }: TextProps) {
+const PILL: Record<SaveState, string> = { saved: "Saved", unsaved: "Unsaved", saving: "Saving…", conflict: "Conflict", error: "Not saved" };
+
+/** Monaco on one text file: autosave with a visible state, Save now (and Cmd/Ctrl+S), Markdown Edit / Preview, and the Compare / Use disk version / Keep mine choice when the file changes on disk under your edits. */
+function TextEditor({ root, path, initial, onDirty, actions, note, active }: TextProps) {
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<EditorHandle | null>(null);
-  const etag = useRef(initial.etag);
-  const saved = useRef(initial.text);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [conflict, setConflict] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [untracked, setUntracked] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState<string | null>(null);
   const md = MARKDOWN.test(path);
-
-  const save = async (match: string) => {
-    const h = handle.current;
-    if (!h || saving) return;
-    const text = h.getValue();
-    setSaving(true);
-    setError(null);
-    try {
-      const r = await saveText(root, path, text, match);
-      etag.current = r.etag;
-      saved.current = text;
-      setDirty(h.getValue() !== text);
-      setConflict(false);
-      setUntracked(!r.tracked);
-      onSaved();
-    } catch (e) {
-      if (e instanceof FilesError && e.status === 409 && e.code === "changed-since") setConflict(true);
-      else setError(e instanceof FilesError && e.status === 404 ? "This file was deleted. Overwrite to create it again." : whyFailed(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-  const saveNow = useRef<() => Promise<void>>(async () => {});
-  saveNow.current = () => save(etag.current);
+  const auto = useAutosave({ root, path, handle, host, initial, ready: state === "ready", active });
+  const { state: save, error } = auto;
+  const dirty = save !== "saved";
+  const saveNow = useRef(auto.saveNow);
+  saveNow.current = auto.saveNow;
+  const onEdit = useRef(auto.onEdit);
+  onEdit.current = auto.onEdit;
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   // A hidden tab lays Monaco out at ~0 px wide; automaticLayout only catches up a frame after the tab shows again, and a click or
@@ -125,8 +105,8 @@ function TextEditor({ root, path, initial, onDirty, onReload, onSaved, actions, 
     loadMonaco().then((m) => {
       if (!alive || !host.current) return;
       mounted = m.mountEditor(host.current, { value: initial.text, path, ariaLabel: `Editing ${path}`, wordWrap: WRAPS.test(path) });
-      mounted.onChange((v) => setDirty(v !== saved.current));
-      mounted.onSave(() => void saveNow.current());
+      mounted.onChange((v) => onEdit.current(v));
+      mounted.onSave(() => saveNow.current());
       handle.current = mounted;
       setState("ready");
     }, (e: unknown) => { if (alive) { setLoadError(whyFailed(e)); setState("failed"); } });
@@ -143,22 +123,16 @@ function TextEditor({ root, path, initial, onDirty, onReload, onSaved, actions, 
           </div>
         )}
         {actions}
-        <Tooltip side="bottom" content={<>Save <kbd className="ml-1 text-muted-foreground">{SAVE_HINT}</kbd></>}>
-          <Button size="xs" variant={dirty ? "default" : "ghost"} disabled={!dirty || saving || state !== "ready"} onClick={() => void save(etag.current)} className="ml-1 h-7 max-sm:min-h-11 disabled:opacity-60">
-            {saving ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{saving ? "Saving…" : dirty ? "Save" : "Saved"}
+        <span role="status" aria-label={`Save state: ${PILL[save]}`} data-save={save} className={`ml-1 text-xs ${save === "conflict" || save === "error" ? "font-medium text-tone-warning-fg" : "text-muted-foreground"}`}>{PILL[save]}</span>
+        <Tooltip side="bottom" content={<>Save now <kbd className="ml-1 text-muted-foreground">{SAVE_HINT}</kbd></>}>
+          <Button size="xs" variant={save === "unsaved" || save === "error" ? "default" : "ghost"} disabled={(save !== "unsaved" && save !== "error") || state !== "ready"} onClick={auto.saveNow} className="h-7 max-sm:min-h-11 disabled:opacity-60">
+            {save === "saving" ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}Save
           </Button>
         </Tooltip>
       </Bar>
-      {conflict && (
-        <Banner tone="warning" actions={<>
-          <Button size="sm" variant="outline" onClick={onReload}>Reload</Button>
-          <Button size="sm" variant="outline" onClick={() => void save("*")}>Overwrite</Button>
-        </>}>
-          <strong className="font-medium">This file changed since you opened it.</strong> Reload shows the new version and drops your edits. Overwrite saves yours over it.
-        </Banner>
-      )}
+      {save === "conflict" && <ConflictBanner path={path} mine={() => handle.current?.getValue() ?? ""} disk={auto.disk} onUseDisk={auto.takeDisk} onKeepMine={auto.keepMine} />}
       {(error ?? note) && <Banner tone="danger">{error ?? note}</Banner>}
-      {untracked && !error && <Banner tone="info">Saved. {UNTRACKED_SAVE_NOTE}</Banner>}
+      {auto.untracked && !error && <Banner tone="info">Saved. {UNTRACKED_SAVE_NOTE}</Banner>}
       {state === "loading" && <Skeleton label="Loading editor…" rows={10} />}
       {state === "failed" && (
         <div role="alert" className="flex flex-col items-start gap-2 p-4 text-sm">
@@ -172,12 +146,11 @@ function TextEditor({ root, path, initial, onDirty, onReload, onSaved, actions, 
   );
 }
 
-/** One open file in the Editor tab: an image preview, a "download instead" card, or the text editor; `reload` re-reads the file. */
+/** One open file in the Editor tab: an image preview, a "download instead" card, or the text editor. */
 /** `active`: this file's tab is the one on screen (its editor re-measures when it becomes so). */
-export function EditorPane({ root, path, active, onDirty, onMention, onToast }: { root: string; path: string; active: boolean; onDirty: (dirty: boolean) => void; onMention: (path: string) => void; onToast: (text: string) => void }) {
-  const [tick, setTick] = useState(0);
+export function EditorPane({ root, path, active, onDirty, onMention }: { root: string; path: string; active: boolean; onDirty: (dirty: boolean) => void; onMention: (path: string) => void; onToast?: (text: string) => void }) {
   const [note, setNote] = useState<string | null>(null);
-  const file = useFile(root, path, tick);
+  const file = useFile(root, path);
   if (!file) return <><Bar path={path}>{null}</Bar><Skeleton label={`Opening ${baseName(path)}…`} rows={10} /></>;
   const download = () => void downloadFile(root, path).then(() => setNote(null), (e: unknown) => setNote(whyFailed(e)));
   const actions = (
@@ -187,7 +160,7 @@ export function EditorPane({ root, path, active, onDirty, onMention, onToast }: 
     </>
   );
   if (file.kind === "text") {
-    return <TextEditor key={`${path}:${tick}`} root={root} path={path} initial={file} onDirty={onDirty} onReload={() => setTick((n) => n + 1)} onSaved={() => onToast(`Saved ${baseName(path)}`)} actions={actions} note={note} active={active} />;
+    return <TextEditor key={path} root={root} path={path} initial={file} onDirty={onDirty} actions={actions} note={note} active={active} />;
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
