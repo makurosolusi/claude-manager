@@ -25,7 +25,8 @@ test("an api_error system event carries its status and nested type into the chat
 
 test("an accepted message waits visibly behind a running turn", () => {
   expect(pendingLabel(false, true)).toBe("Sending…");
-  expect(pendingLabel(true, true)).toBe("Queued: sends after the current reply");
+  expect(pendingLabel(true, true)).toBe("Sent — Claude will see it at its next step");
+  expect(pendingLabel(true, true, "Max")).toBe("Sent — Max will see it at its next step");
   expect(pendingLabel(true, false)).toBe("Sending…");
 });
 

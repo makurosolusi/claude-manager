@@ -1,4 +1,3 @@
-import { recordHostOrder } from "./host.orders.ts";
 import { basename } from "node:path";
 import { MANAGERS_DEFAULTS, managersSettings, type ManagersSettings } from "../config/config.managers.ts";
 import { smartSettings } from "../config/config.smart.ts";
@@ -198,7 +197,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   };
   const reg = (registry = new ManagerRegistry({
     permissionMode, claudeBin,approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
-    firstTurn: (rec, text) => brain.firstTurn(rec, text), beforeTurn: (rec, uuid) => tracker.beforeTurn(rec, uuid), recordOrder: (rec, text, by) => recordHostOrder(rec.sessionId ?? rec.id, text, by, log), addDirs: (rec) => brain.addDirs(rec),
+    firstTurn: (rec, text) => brain.firstTurn(rec, text), beforeTurn: (rec, uuid) => tracker.beforeTurn(rec, uuid), addDirs: (rec) => brain.addDirs(rec),
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));

@@ -14,7 +14,7 @@ import { privateApproval, privateRecord } from "./privacy.state.ts";
 // The /api/managers/:id[/sub] handlers (PLAN/10 §12), split out of managers.api.ts for its line limit.
 
 const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z-]+))?$/;
-const ACTIONS = ["messages", "queue", "interrupt", "stop", "pin", "recover", "rename", "permission-mode"] as const;
+const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename", "permission-mode"] as const;
 const READ_SUBS = ["transcript", "messages"];
 const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain"];
 export const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, notFound: 404 } as const;
@@ -105,10 +105,6 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
     const imageIds = body.attachments === undefined ? [] : stagedImageIds(body.attachments);
     if (body.now !== undefined && typeof body.now !== "boolean") throw new CliError("now: expected true or false");
     return Response.json(await hostSend(managerId, str(body, "text"), uuid, by, imageIds, body.now === true), { status: HTTP.accepted });
-  }
-  if (sub === "queue") {
-    if (body.op !== "edit" && body.op !== "cancel") throw new CliError("op: use edit or cancel");
-    return Response.json(await call({ verb: "queue", args: { managerId, uuid: str(body, "uuid"), op: body.op, ...(body.op === "edit" ? { text: str(body, "text") } : {}) } }));
   }
   if (sub === "permission-mode") {
     if (typeof body.mode !== "string" || !(PERMISSION_MODES as readonly string[]).includes(body.mode)) throw new CliError(`mode: use one of ${PERMISSION_MODES.join(", ")}`);

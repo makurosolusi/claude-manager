@@ -194,7 +194,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         <li key={p.key}>
           <UserBubble><MentionText text={p.text} known={crew.known} /></UserBubble>
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
-            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running)}
+            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, crew.speaker.nickname)}
           </p>
         </li>
       ))}

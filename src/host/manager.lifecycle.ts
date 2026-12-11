@@ -296,12 +296,8 @@ export abstract class RegistryCore {
       this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "notice", text: fallback } });
       this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "mode", permissionMode: "default" } });
     }
-    if (e.type === "turn_end") this.onTurnEnd(rec);
     this.refresh(rec, live);
   }
-
-  /** Runs after a chat turn ended (`turnOpen` is already false). */
-  protected onTurnEnd(_rec: ManagerRecord): void {}
 
   private onExit(rec: ManagerRecord, live: Live, exit: Exit, open: ToolUse[]): void {
     if (this.live.get(rec.id) === live) this.live.delete(rec.id);

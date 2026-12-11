@@ -45,8 +45,6 @@ export interface RegistryDeps {
   firstTurn?: (rec: ManagerRecord, text: string) => string;
   /** Awaited under the writer lock before a chat turn is written to the child (Undo history snapshot); must not throw. */
   beforeTurn?: (rec: ManagerRecord, uuid: string) => Promise<void>;
-  /** Records an owner message as an order just before a held one is delivered (`recordHostOrder`). */
-  recordOrder?: (rec: ManagerRecord, text: string, by: string) => void;
   /** Extra `--add-dir` entries for a child (the project brain dir). */
   addDirs?: (rec: ManagerRecord) => string[];
   /** Spawns a terminal-mode child; defaults to `PtyProcess.spawn`. */

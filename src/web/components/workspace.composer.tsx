@@ -62,7 +62,7 @@ function useDropFiles(onFiles: (files: File[]) => void): boolean {
 interface Props {
   /** Sends the text (files already named in it) with the staged image ids. */
   onSend: (text: string, images: { id: string }[]) => void;
-  /** A turn is running: Send queues the message, Stop and "Send now" appear, and Esc stops. */
+  /** A turn is running: Send goes to the manager at once, Stop and "Send now" appear, and Esc stops. */
   working: boolean;
   onStop: () => void;
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
@@ -230,7 +230,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewCha
           {chips}
           <div className="ml-auto flex items-center gap-1">
             {working && canSend && onSendNow && (
-              <Tooltip side="top" content="Stop this turn, then send (Ctrl/Cmd+Enter)">
+              <Tooltip side="top" content="Stop this turn first, then send (Ctrl/Cmd+Enter)">
                 <button type="button" onClick={() => submit(true)} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11">Send now</button>
               </Tooltip>
             )}
@@ -249,7 +249,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewCha
         </div>
       </div>
       {!(attach.notice || mentions.notice || tooLong || blockedReason || attach.failed) && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)]:block">
-        <kbd className="font-sans">Enter</kbd> to {working ? "queue" : "send"} · {working && <><kbd className="font-sans">Ctrl Enter</kbd> sends now · </>}<kbd className="font-sans">Shift Enter</kbd> for a new line
+        <kbd className="font-sans">Enter</kbd> to send · {working && <><kbd className="font-sans">Ctrl Enter</kbd> sends now · </>}<kbd className="font-sans">Shift Enter</kbd> for a new line
       </p>}
       {(attach.notice || mentions.notice || tooLong || blockedReason || attach.failed) && (
         <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{tooLong ? `Message is too long (max ${MESSAGE_MAX.toLocaleString()} characters).` : attach.notice ?? mentions.notice ?? blockedReason ?? FAILED_UPLOAD_NOTICE}</p>

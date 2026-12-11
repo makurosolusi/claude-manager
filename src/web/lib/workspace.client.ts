@@ -27,19 +27,12 @@ export async function listHistory(root: string, before?: string): Promise<{ item
   return call("GET", `/api/workspace/history?${q}`);
 }
 
-/**
- * Sends a chat message with optional image attachments (their staged ids from the upload route; the messages route takes bare id strings)
- * under `uuid` (fresh by default). While a turn runs the host holds it (`queued`); `now` stops that turn first and sends this message next.
- */
-export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[], o: { uuid?: string; now?: boolean } = {}): Promise<{ uuid: string; queued: boolean }> {
-  const uuid = o.uuid ?? crypto.randomUUID();
-  const r = await call<{ queued?: boolean }>("POST", `/api/managers/${enc(id)}/messages`, { text, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}), ...(o.now ? { now: true } : {}) });
-  return { uuid, queued: r?.queued === true };
+/** Sends a chat message with optional image attachments (their staged ids from the upload route; the messages route takes bare id strings) under a fresh uuid; resolves with the uuid. `now`: the host interrupts the running turn first. */
+export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[], now = false): Promise<{ uuid: string }> {
+  const uuid = crypto.randomUUID();
+  await call("POST", `/api/managers/${enc(id)}/messages`, { text, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}), ...(now ? { now } : {}) });
+  return { uuid };
 }
-
-/** Edits (`text`) or cancels (`null`) a message the host still holds; 409 once the manager has read it. */
-export const changeQueued = (id: string, uuid: string, text: string | null) =>
-  call("POST", `/api/managers/${enc(id)}/queue`, text === null ? { op: "cancel", uuid } : { op: "edit", uuid, text });
 
 /** Answer of the permission-mode route: `live` = the running Claude took it, `next-start` = kept for the next start. */
 export interface ModeResult { manager?: ManagerRecord; applied?: "live" | "next-start"; reason?: string }

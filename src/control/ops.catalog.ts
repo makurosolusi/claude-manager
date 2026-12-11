@@ -88,7 +88,6 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/workspace/chats/archive-stale", reason: "dashboard only: the owner's Clean up of old chats; the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/projects/clean", reason: "dashboard button; the same cleanup is the CLI command `claude-manager projects clean`, and the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/worktree", reason: "dashboard only: the owner removes a clean, merged git worktree from the sidebar; the route refuses agent callers" },
-  { method: "POST", path: "/api/managers/:id/queue", reason: "dashboard only: the owner edits or cancels a message the Workspace chat still holds while the manager works; the CLI sends and the manager reads, nothing to edit" },
   { method: "POST", path: "/api/managers/:id/permission-mode", reason: "dashboard only in v1: the Workspace chat's mode chip; an agent session sets its own mode with Shift+Tab or --permission-mode" },
   { method: "POST", path: "/api/devices/pair-code", reason: "pairing: the code is a credential, shown only by `claude-manager devices pair`" },
   { method: "POST", path: "/api/managers/host/claude-update", reason: "dashboard only, this computer only: it installs software for the owner; from Terminal the owner runs `claude update`" },

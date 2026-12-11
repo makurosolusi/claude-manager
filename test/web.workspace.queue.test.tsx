@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { QueuedMessages } from "../src/web/components/workspace.queued.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
-import { changeQueued, sendWorkspaceMessage } from "../src/web/lib/workspace.client.ts";
+import { sendWorkspaceMessage } from "../src/web/lib/workspace.client.ts";
 
 // test-only fixtures
 const noop = () => {};
@@ -21,7 +20,6 @@ describe("composer while the manager works", () => {
     expect(sendDisabled(html)).toBe(false);
     expect(html).toContain('aria-label="Stop"');
     expect(html).toContain("Send now");
-    expect(html).toContain("to queue");
   });
 
   test("Send now is offered only while working and only when a handler exists", () => {
@@ -34,53 +32,25 @@ describe("composer while the manager works", () => {
   });
 });
 
-describe("queued messages", () => {
-  const items = [{ uuid: "u1", text: "check the logs", by: "loopback", at: "2026-12-11T10:00:00Z" }];
-  const html = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(QueuedMessages, { managerId: "m1", items, name: "Max", readOnly: false, ...over } as never));
-
-  test("each shows its text, the label with the manager's name, and Edit and Cancel", () => {
-    const out = html();
-    expect(out).toContain("check the logs");
-    expect(out).toContain("Queued — Max will read it as soon as it can");
-    expect(out).toContain("Edit");
-    expect(out).toContain("Cancel");
-  });
-
-  test("a read-only dashboard shows them without Edit or Cancel; none shows nothing", () => {
-    expect(html({ readOnly: true })).not.toContain("Cancel");
-    expect(html({ items: [] })).toBe("");
-  });
-});
-
-describe("queue client calls", () => {
-  async function posts<T>(run: () => Promise<T>, reply: unknown): Promise<{ out: T; sent: { url: string; body: Record<string, unknown> }[] }> {
+describe("sending while the manager works", () => {
+  async function post(run: () => Promise<unknown>): Promise<Record<string, unknown>> {
     const real = globalThis.fetch;
-    const sent: { url: string; body: Record<string, unknown> }[] = [];
+    let body: Record<string, unknown> = {};
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
       if (url === "/api/session") return Response.json({ token: "t" });
-      sent.push({ url, body: JSON.parse(String(init?.body)) });
-      return Response.json(reply);
+      body = JSON.parse(String(init?.body));
+      return Response.json({ accepted: true });
     }) as never;
     try {
-      return { out: await run(), sent };
+      await run();
+      return body;
     } finally {
       globalThis.fetch = real;
     }
   }
 
-  test("a held message reports queued under the uuid the caller chose; now is sent only when set", async () => {
-    const { out, sent } = await posts(() => sendWorkspaceMessage("m1", "hi", undefined, { uuid: "fixed", now: true }), { accepted: true, queued: true });
-    expect(out).toEqual({ uuid: "fixed", queued: true });
-    expect(sent[0]!.body).toEqual({ text: "hi", uuid: "fixed", now: true });
-    const plain = await posts(() => sendWorkspaceMessage("m1", "hi"), { accepted: true });
-    expect(plain.out.queued).toBe(false);
-    expect(plain.sent[0]!.body).not.toHaveProperty("now");
-  });
-
-  test("edit posts the new text, cancel posts only the uuid", async () => {
-    const edit = await posts(() => changeQueued("m1", "u1", "better"), { queue: [] });
-    expect([edit.sent[0]!.url, edit.sent[0]!.body]).toEqual(["/api/managers/m1/queue", { op: "edit", uuid: "u1", text: "better" }]);
-    const cancel = await posts(() => changeQueued("m1", "u1", null), { queue: [] });
-    expect(cancel.sent[0]!.body).toEqual({ op: "cancel", uuid: "u1" });
+  test("Send now asks the host to interrupt first; a plain send does not", async () => {
+    expect(await post(() => sendWorkspaceMessage("m1", "hi", undefined, true))).toMatchObject({ text: "hi", now: true });
+    expect(await post(() => sendWorkspaceMessage("m1", "hi"))).not.toHaveProperty("now");
   });
 });

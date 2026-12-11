@@ -168,17 +168,13 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const { manager } = reg.status(id); // 404 before any order is written for an unknown id
       // Written before the turn is delivered, so the manager's first tool call already sees it. Keyed by the live Claude session
       // (after /clear it is `sessionId`): the policy hook looks orders up by the session id it is given.
-      if (!reg.holdsTurn(id)) recordHostOrder(manager.sessionId ?? id, text, by, d.log ?? hostLog); // a held message is recorded when it is delivered
+      recordHostOrder(manager.sessionId ?? id, text, by, d.log ?? hostLog);
       const a = args as Record<string, unknown>;
       const imageIds = a.imageIds === undefined ? undefined : Array.isArray(a.imageIds) && a.imageIds.every((x) => typeof x === "string") ? (a.imageIds as string[]) : bad("imageIds must be an array of strings");
-      const now = a.now === undefined ? false : a.now === true || bad("now must be true or false");
-      return (await reg.sendOwner(id, text, uuid, by, imageIds, now)) === "queued" ? { accepted: true, queued: true } : { accepted: true };
-    },
-    queue: async (args) => {
-      const [id, uuid] = [str(args, "managerId"), str(args, "uuid")];
-      const a = args as Record<string, unknown>;
-      if (a.op !== "edit" && a.op !== "cancel") bad("op must be edit or cancel");
-      return { queue: reg.changeQueued(id, uuid, a.op === "edit" ? str(a, "text") : null) };
+      if (a.now !== undefined && typeof a.now !== "boolean") bad("now must be true or false");
+      if (a.now) await reg.interrupt(id);
+      await reg.send(id, text, uuid, "owner", imageIds);
+      return { accepted: true };
     },
     interrupt: async (args) => (await reg.interrupt(str(args, "managerId")), { accepted: true }),
     stop: (args) => reg.stop(str(args, "managerId")),
