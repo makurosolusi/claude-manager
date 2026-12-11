@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { freeDiskBytes } from "../src/nodes/nodes.command.ts";
+import { freeDiskBytes } from "../src/nodes/nodes.disk.ts";
 
 test("freeDiskBytes is available blocks times block size", () => {
   expect(freeDiskBytes("/x", () => ({ bavail: 250, bsize: 4096 }))).toBe(1_024_000);

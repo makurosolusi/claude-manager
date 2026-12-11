@@ -1,5 +1,4 @@
 import { parseArgs } from "node:util";
-import { statfsSync, type StatsFs } from "node:fs";
 import { createInterface } from "node:readline";
 import pkg from "../../package.json" with { type: "json" };
 import { authStatus } from "../claude/claude.auth.ts";
@@ -9,6 +8,7 @@ import { callerOf } from "../control/control.caller.ts";
 import { pingHost } from "../host/host.client.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { nodesDir, openNodesDb } from "./nodes.db.ts";
+import { freeDiskBytes } from "./nodes.disk.ts";
 import { follow } from "./nodes.follow.ts";
 import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
 import { appendReport, listedAck, readSince } from "./nodes.outbox.ts";
@@ -40,20 +40,8 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositi
 
 const out = (v: Values, data: unknown, text: string) => console.log(v.json ? JSON.stringify(data) : text);
 const need = (v: string | undefined, flag: string): string => v ?? (() => { throw new CliError(`--${flag} is required\n${NODE_USAGE}`); })();
-const ownerOnly = (what: string) => {
-  if (callerOf().agent) throw new CliError(`nodes ${what} is owner-only: run it in your own terminal, not from a manager session`, 1, "conflict");
-};
-/** Bytes a normal user can still write on the disk holding `dir` (bavail * bsize); null when the disk cannot be read. */
-export function freeDiskBytes(dir: string, statfs: (path: string) => Pick<StatsFs, "bavail" | "bsize"> = statfsSync): number | null {
-  try {
-    const s = statfs(dir);
-    const free = Number(s.bavail) * Number(s.bsize);
-    return Number.isFinite(free) ? free : null;
-  } catch {
-    return null; // a missing dir or an unsupported filesystem just means "unknown"; the page shows no disk figure
-  }
-}
-const roleOrFail =() => readRole() ?? (() => { throw new CliError("this machine is not a node (no role record); run `nodes join` first", 1, "conflict"); })();
+const ownerOnly = (what: string) => { if (callerOf().agent) throw new CliError(`nodes ${what} is owner-only: run it in your own terminal, not from a manager session`, 1, "conflict"); };
+const roleOrFail = () => readRole() ?? (() => { throw new CliError("this machine is not a node (no role record); run `nodes join` first", 1, "conflict"); })();
 
 function report(v: Values): number {
   roleOrFail();

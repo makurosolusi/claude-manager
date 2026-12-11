@@ -56,6 +56,20 @@ describe("reads", () => {
     expect((await call(req("GET", "/api/nodes/-bad/reports", undefined, T))).status).toBe(400);
     expect((await call(req("GET", "/api/nodes/noc/reports?limit=501", undefined, T))).status).toBe(400);
   });
+  test("a malformed percent-escape in the name is 400, not 500", async () => {
+    expect((await call(req("GET", "/api/nodes/%E0%A4%A/status", undefined, T))).status).toBe(400);
+    expect((await call(req("DELETE", "/api/nodes/%zz"))).status).toBe(400);
+  });
+  test("an agent caller may read status and reports, and a read never writes", async () => {
+    seed(["noc"]);
+    for (const path of ["/api/nodes", "/api/nodes/noc/status", "/api/nodes/noc/reports"]) {
+      const r = req("GET", path, undefined, T);
+      markActor(r, "manager:abc");
+      expect((await call(r)).status).toBe(200);
+    }
+    expect(sshCalls.map((c) => c[1])).toEqual(["status"]);
+    expect(unackedOf("noc")).toBe(2);
+  });
   test("a read without the token or through a proxy is 403", async () => {
     expect((await call(req("GET", "/api/nodes"))).status).toBe(403);
     expect((await call(req("GET", "/api/nodes", undefined, { ...T, "x-forwarded-for": "10.0.0.2" }))).status).toBe(403);
@@ -74,6 +88,8 @@ describe("writes", () => {
     expect((await call(req("POST", "/api/nodes", { name: "x", alias: "-oFoo" }))).status).toBe(400);
     seed(["noc"]);
     expect((await call(req("POST", "/api/nodes", { name: "noc", alias: "n" }))).status).toBe(409);
+    answer = (r) => { if (r[1] === "join") seed(["race"]); return r[1] === "status" ? { stdout: STATUS } : {}; };
+    expect((await call(req("POST", "/api/nodes", { name: "race", alias: "r-1" }))).status).toBe(409);
   });
   test("attended, ack ids, ack all (scoped to that node), delete", async () => {
     seed(["n1", "n2"]);

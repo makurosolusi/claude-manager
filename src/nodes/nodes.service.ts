@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import type { NodeLive, NodeSummary, ReportView } from "../server/nodes.types.ts";
+import type { NodeLive, NodeSummary, ReportView } from "./nodes.view.types.ts";
 import { principalId } from "./nodes.db.ts";
 import { ack } from "./nodes.inbox.ts";
 import { assertAlias, assertNodeName, type RunSsh, type SshResult } from "./nodes.ssh.ts";
@@ -67,13 +67,21 @@ const isMismatch = (protocol: number | null | undefined): boolean => protocol !=
 /** Registers a node: checks it over ssh (protocol, sign-in), joins it as this laptop, stores it. The warning says what needs the owner's attention. */
 export async function addNode(c: NodesCtx, name: string, alias: string): Promise<{ name: string; alias: string; warning: string | null }> {
   assertNodeName(name); assertAlias(alias);
-  if (c.db.query("SELECT 1 FROM nodes WHERE name=?").get(name)) throw new CliError(`node ${name} already exists; remove it first: claude-manager nodes rm ${name}`, 1, "conflict");
+  const exists = () => new CliError(`node ${name} already exists; remove it first: claude-manager nodes rm ${name}`, 1, "conflict");
+  if (c.db.query("SELECT 1 FROM nodes WHERE name=?").get(name)) throw exists();
   const st = await remoteStatus(c, alias, STATUS_TIMEOUT_MS);
   if (st.protocol === undefined || !SUPPORTED_PROTOCOLS.includes(st.protocol)) throw new CliError(`node ${alias} speaks protocol ${st.protocol ?? "unknown"}; supported: ${SUPPORTED_PROTOCOLS.join(", ")}. Upgrade claude-manager there.`);
   const joined = await c.ssh(alias, ["nodes", "join", "--name", name, "--principal", principalId(c.db), "--principal-name", c.host], { timeoutMs: ACTION_TIMEOUT_MS });
   if (joined.code !== 0) throw sshFail(`nodes join on ${alias}`, joined);
+  // Two ssh calls ran since the first check: a second add of the same name may have finished meanwhile.
+  if (c.db.query("SELECT 1 FROM nodes WHERE name=?").get(name)) throw exists();
   const at = c.now();
-  c.db.run("INSERT INTO nodes (name, alias, addedAt, nodeVersion, protocol, state, lastSeenAt) VALUES (?,?,?,?,?, 'ok', ?)", [name, alias, at, cleanVersion(st.nodeVersion), st.protocol, at]);
+  try {
+    c.db.run("INSERT INTO nodes (name, alias, addedAt, nodeVersion, protocol, state, lastSeenAt) VALUES (?,?,?,?,?, 'ok', ?)", [name, alias, at, cleanVersion(st.nodeVersion), st.protocol, at]);
+  } catch (e) {
+    if (/UNIQUE|constraint/i.test((e as Error).message)) throw exists();
+    throw new CliError(`could not store node ${name}: ${(e as Error).message}`, 1, "server");
+  }
   return { name, alias, warning: st.claudeSignedIn === false ? `Claude is not signed in on ${alias}; its managers cannot work until you sign in there.` : null };
 }
 

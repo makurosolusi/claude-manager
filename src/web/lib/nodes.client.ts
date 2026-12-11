@@ -1,4 +1,4 @@
-import type { NodeLive, NodeSummary, ReportView } from "../../server/nodes.types.ts";
+import type { NodeLive, NodeSummary, ReportView } from "../../nodes/nodes.view.types.ts";
 import { sendJson } from "./api.write.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtRelative } from "./format.ts";

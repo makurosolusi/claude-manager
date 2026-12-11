@@ -79,6 +79,11 @@ describe("addNode / removeNode", () => {
     await expect(addNode(ctx(), "new", "new-1")).rejects.toThrow(/protocol 9/);
     expect(calls.some((c) => c.remote[1] === "join")).toBe(false);
   });
+  test("add loses a race: the same name stored during the ssh calls is a conflict, not an overwrite", async () => {
+    answer = (r) => { if (r[1] === "join") node("noc"); return r[1] === "status" ? { stdout: STATUS() } : {}; };
+    await expect(addNode(ctx(), "noc", "noc-1")).rejects.toMatchObject({ reason: "conflict" });
+    expect(db.query("SELECT alias FROM nodes WHERE name='noc'").get()).toEqual({ alias: "noc-ssh" });
+  });
   test("remove deletes rows even when the node cannot be told to leave, and says so", async () => {
     node("a"); report("a", "1", "ask", 1);
     answer = () => ({ code: 255, stderr: "boom", authFailed: false });

@@ -21,6 +21,8 @@ export function NodesPage({ dataVersion }: { dataVersion: number }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const refresh = () => setVersion((n) => n + 1);
+  const [liveTick, setLiveTick] = useState(0);
+  const pressRefresh = () => { setLiveTick((n) => n + 1); refresh(); };
   const tick = dataVersion + version;
 
   const confirmRemove = async () => {
@@ -43,13 +45,13 @@ export function NodesPage({ dataVersion }: { dataVersion: number }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader icon={NAV_ICON.nodes} title="Nodes" description="Remote machines that report to this one. Their reports are text they wrote, shown as data."
-        actions={<Button variant="outline" className="max-sm:min-h-11" disabled={loading} onClick={refresh}><RotateCcw aria-hidden />Refresh</Button>} />
+        actions={<Button variant="outline" className="max-sm:min-h-11" disabled={loading} onClick={pressRefresh}><RotateCcw aria-hidden />Refresh</Button>} />
       <Panel title="Add a node"><NodeAddForm onAdded={refresh} /></Panel>
       <Panel title="Nodes" count={data?.nodes.length}>
         {error && !data ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load nodes", error.message)}</p>
           : !data ? <p className="text-sm text-muted-foreground">Loading…</p>
           : data.nodes.length === 0 ? <p className="text-sm text-muted-foreground">{NO_NODES}</p>
-          : <ul className="flex flex-col gap-3">{data.nodes.map((n) => <NodeCard key={n.name} node={n} tick={tick} onChanged={refresh} onRemove={setRemoving} />)}</ul>}
+          : <ul className="flex flex-col gap-3">{data.nodes.map((n) => <NodeCard key={n.name} node={n} tick={tick} liveTick={liveTick} onChanged={refresh} onRemove={setRemoving} />)}</ul>}
         {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       </Panel>
       <ConfirmDialog open={removing !== null} title="Remove this node?" destructive busy={busy} confirmLabel="Remove"

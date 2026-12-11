@@ -102,6 +102,7 @@ function decode(raw: string | undefined): string | undefined | Response {
   try {
     return assertNodeName(decodeURIComponent(raw));
   } catch (err) {
+    if (err instanceof URIError) return fail(BAD, "malformed node name in the path");
     return errorResponse(err, "node name");
   }
 }
