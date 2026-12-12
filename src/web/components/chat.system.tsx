@@ -22,6 +22,7 @@ export interface SysCtx {
 /** A body over this many characters or lines starts folded behind Show more. */
 const FOLD_CHARS = 600;
 const FOLD_LINES = 10;
+const TITLE_LINE_MAX = 80;
 const BADGES: Record<SysKind, { label: string; tone: ToneKey }> = {
   order: { label: "Order", tone: "info" }, addendum: { label: "Addendum", tone: "info" }, report: { label: "Report", tone: "success" },
   peer: { label: "Message", tone: "neutral" }, notice: { label: "Notice", tone: "neutral" }, approval: { label: "Approval request", tone: "warning" }, compacted: { label: "Compacted", tone: "neutral" },
@@ -50,8 +51,10 @@ function SenderName({ msg }: { msg: SysMessage }) {
 function CardBody({ msg }: { msg: SysMessage }) {
   const [open, setOpen] = useState(false);
   const lines = msg.body.split("\n");
+  const first = lines.find((l) => l.trim())?.trim() ?? "";
   const rest = lines.slice(lines.findIndex((l) => l.trim()) + 1).join("\n").trim();
-  const split = msg.kind !== "notice" && rest !== "";
+  // The first line stands out as a title only when it is short, plain text; anything else renders whole.
+  const split = msg.kind !== "notice" && rest !== "" && first.length <= TITLE_LINE_MAX && first === msg.title;
   const long = msg.body.length > FOLD_CHARS || lines.length > FOLD_LINES;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-sm">

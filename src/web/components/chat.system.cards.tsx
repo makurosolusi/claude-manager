@@ -21,7 +21,7 @@ const deadlineText = (d: string): string => (d.startsWith("within") ? `${DENY_FI
 export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: ApprovalCtx; at: string | null }) {
   const ap = msg.approval!;
   const mode = useWriteMode();
-  const readOnly = ctx?.readOnly ?? mode === false;
+  const readOnly = ctx?.readOnly ?? mode !== true; // unknown (null) counts as read-only
   const names = ctx?.deviceNames ?? {};
   const live = ctx?.approvals?.find((a) => a.id === ap.id);
   const [done, setDone] = useState<{ text: string; at?: string } | null>(null);

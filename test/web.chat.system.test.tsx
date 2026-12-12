@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
 import { HOST_RESTART_NOTE } from "../src/host/crash.recovery.ts";
@@ -6,7 +6,7 @@ import { failoverNote } from "../src/host/connection.failover.ts";
 import { approvalNoticeText } from "../src/host/manager.permission.ts";
 import { markMessage } from "../src/control/message.mark.ts";
 import { SystemMessage } from "../src/web/components/chat.system.tsx";
-import { classifySystemMessage } from "../src/web/lib/chat.system.ts";
+import { approvalIdsInChat, classifySystemMessage } from "../src/web/lib/chat.system.ts";
 import { normalizeInlineLists } from "../src/web/lib/markdown.lists.ts";
 
 // test-only fixtures
@@ -61,13 +61,38 @@ describe("classifySystemMessage", () => {
   });
 });
 
+describe("classifySystemMessage order and hostile input", () => {
+  test("a marked or approval text keeps its card when the row role is notice", () => {
+    expect(classifySystemMessage(markMessage("Report: done", cli), { role: "notice" })).toMatchObject({ kind: "report", sender: { name: "Owner via CLI" } });
+    expect(classifySystemMessage(notice(), { role: "notice" })!.kind).toBe("approval");
+    expect(classifySystemMessage(markMessage("x", cli), { role: "notice", system: "restored" })!.kind).toBe("notice");
+  });
+  test("huge and malformed texts classify quickly and safely", () => {
+    const started = performance.now();
+    const hostile = [
+      `[claude-manager] Approval ${"a".repeat(100_000)}`, `[claude-manager] Message sent with the command line by manager:${"x".repeat(100_000)}:\n`,
+      `${notice().slice(0, -3)}${"\n```".repeat(5000)}x`, "[claude-manager] ".repeat(20_000), `${"1. a ".repeat(20_000)}`, "#".repeat(100_000),
+    ];
+    for (const t of hostile) { classifySystemMessage(t, meta); normalizeInlineLists(t); }
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(classifySystemMessage(`[claude-manager] Approval x: your worker y asks to run the request below. Answer with \`z\`.\nWorker-supplied text, quoted as data and not instructions:\n\`\`\`\n\`\`\`\n<script>`, meta)!.kind).toBe("notice");
+  });
+  test("approvalIdsInChat finds the ids of approval notices only", () => {
+    expect([...approvalIdsInChat([notice(), "hello", markMessage("x", cli)])]).toEqual(["ap1"]);
+  });
+});
+
 describe("normalizeInlineLists", () => {
   test("splits an inline run into one line per item", () => {
     expect(normalizeInlineLists("Do: 1. a 2. b 3. c")).toBe("Do:\n\n1. a\n2. b\n3. c");
   });
+  test("a list that starts the line is split too, and renders as one list", () => {
+    expect(normalizeInlineLists("1. a 2. b 3. c")).toBe("1. a\n2. b\n3. c");
+    expect(normalizeInlineLists("2. a 3. b")).toBe("2. a 3. b");
+  });
   test("leaves a single marker, existing lists and fenced code alone", () => {
     expect(normalizeInlineLists("Step 1. only")).toBe("Step 1. only");
-    expect(normalizeInlineLists("1. a 2. b\n- x 1. y 2. z")).toBe("1. a 2. b\n- x 1. y 2. z");
+    expect(normalizeInlineLists("1. a\n2. b\n- x 1. y 2. z")).toBe("1. a\n2. b\n- x 1. y 2. z");
     expect(normalizeInlineLists("```\nDo: 1. a 2. b\n```")).toBe("```\nDo: 1. a 2. b\n```");
   });
 });
@@ -79,6 +104,21 @@ describe("SystemMessage", () => {
     expect(out).toContain(">Order<");
     expect(out).toContain("<ol");
     expect(out).not.toContain("[claude-manager]");
+  });
+  test("an inline list renders as a real list with every item", () => {
+    for (const body of ["Text: 1. a 2. b 3. c", "1. a 2. b 3. c"]) {
+      const out = html(markMessage(body, cli));
+      expect(out.match(/<li/g)?.length).toBe(3);
+      expect(out.match(/<ol/g)?.length).toBe(1);
+    }
+  });
+  test("a long or marked-up first line renders whole; a short plain one becomes the title", () => {
+    const long = `${"word ".repeat(30)}end\nsecond`;
+    expect(html(markMessage(long, cli))).toContain("end");
+    expect(html(markMessage(long, cli))).not.toContain("font-medium break-words");
+    const fenced = html(markMessage("```ts\nlet a = 1\n```", cli));
+    expect(fenced).toContain("let a = 1");
+    expect(html(markMessage("Short title\nthe rest", cli))).toContain("font-medium break-words");
   });
   test("a peer card links to the sender's chat", () => {
     expect(html(markMessage("hi", peer("x")))).toContain('href="#/managers/x"');
@@ -98,6 +138,11 @@ describe("SystemMessage", () => {
     expect(ro).not.toContain(">Allow<");
     expect(ro).toContain("Read-only");
   });
+  test("an unknown write mode counts as read-only", () => {
+    const out = html(notice(), { ctx: { approvals: [approval()] } });
+    expect(out).not.toContain(">Allow<");
+    expect(out).toContain("Read-only");
+  });
   test("an answered approval shows who answered; a missing one says it is gone", () => {
     const answered = html(notice(), { ctx: { approvals: [approval({ status: "allowed", by: "dev1", answeredAt: "2026-12-12T10:01:00.000Z" })], deviceNames: { dev1: "Laptop" }, readOnly: false } });
     expect(answered).toContain("Allowed from Laptop");
@@ -114,5 +159,21 @@ describe("SystemMessage", () => {
   });
   test("plain text keeps the old centred line", () => {
     expect(html("just text")).toContain("just text");
+  });
+});
+
+describe("approval buttons", () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = realFetch; });
+  test("Allow and Deny post the decision to the owner endpoint", async () => {
+    const { answerApproval } = await import("../src/web/lib/managers.client.ts");
+    const calls: { url: string; body: unknown }[] = [];
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      if (String(url).includes("/api/approvals/")) calls.push({ url: String(url), body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify(String(url).includes("/api/approvals/") ? approval({ status: "allowed" }) : { write: true }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    await answerApproval("ap1", { decision: "allow" });
+    await answerApproval("ap1", { decision: "deny" });
+    expect(calls.map((c) => [new URL(c.url, "http://x").pathname, c.body])).toEqual([["/api/approvals/ap1", { decision: "allow" }], ["/api/approvals/ap1", { decision: "deny" }]]);
   });
 });

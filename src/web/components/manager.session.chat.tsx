@@ -7,6 +7,7 @@ import { crashMaxOf, systemRows } from "@/components/manager.session.model.tsx";
 import type { SessionViewProps } from "@/components/manager.session.view.tsx";
 import { ManagerTerminalView } from "@/components/manager.terminal.view.tsx";
 import { ScrollPane } from "@/components/scroll.pane.tsx";
+import { approvalIdsInChat } from "@/lib/chat.system.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
 
@@ -20,7 +21,9 @@ export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: 
   const { manager: m, view, actions: a } = p;
   const scroll = useStickToEnd(view.chat.messages.length);
   const sending = p.pending.some((x) => !x.error && !(x.uuid && view.chat.messages.some((msg) => msg.id === x.uuid)));
-  const cards = { approvals: p.approvals, requests: p.requests, deviceNames: p.deviceNames, readOnly: p.readOnly };
+  // An approval with its own card in the chat is answered there; the pinned and answered copies would only repeat it.
+  const inChat = approvalIdsInChat(view.chat.messages.map((x) => x.text));
+  const cards = { approvals: p.approvals.filter((x) => !inChat.has(x.id)), requests: p.requests, deviceNames: p.deviceNames, readOnly: p.readOnly };
   const after: ReactNode = (
     <>
       {systemRows(m, crashMaxOf(m), view.chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={r.text} />)}

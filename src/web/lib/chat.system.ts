@@ -49,7 +49,7 @@ function fromMark(text: string, meta: SysMeta, by: string): SysMessage {
 export function classifySystemMessage(text: string, meta: SysMeta): SysMessage | null {
   const time = meta.at ?? null;
   if (meta.system === "compact") return { kind: "compacted", sender: SYSTEM, title: "Context compacted", body: text, time };
-  if (meta.system || meta.role === "notice") return { kind: "notice", sender: SYSTEM, title: titleOf(text), body: text, time };
+  if (meta.system) return { kind: "notice", sender: SYSTEM, title: titleOf(text), body: text, time };
   const ap = APPROVAL_RE.exec(text);
   if (ap) {
     const q = QUOTED_RE.exec(ap[4]!);
@@ -60,7 +60,18 @@ export function classifySystemMessage(text: string, meta: SysMeta): SysMessage |
   }
   const mark = MARK_RE.exec(text);
   if (mark) return fromMark(text, meta, mark[1]!);
+  if (meta.role === "notice") return { kind: "notice", sender: SYSTEM, title: titleOf(text), body: text, time };
   const host = HOST_RE.exec(text);
   if (host) return { kind: "notice", sender: SYSTEM, title: noteTitle(host[1]!) ?? "claude-manager", body: host[1]!, time };
   return null;
+}
+
+/** The ids of the approvals that have an approval card among these message texts (so the pinned duplicate can be left out). */
+export function approvalIdsInChat(texts: Iterable<string>): Set<string> {
+  const ids = new Set<string>();
+  for (const t of texts) {
+    const m = t.startsWith("[claude-manager] Approval ") ? APPROVAL_RE.exec(t) : null;
+    if (m) ids.add(m[1]!);
+  }
+  return ids;
 }

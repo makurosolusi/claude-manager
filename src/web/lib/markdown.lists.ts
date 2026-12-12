@@ -1,10 +1,12 @@
 const MARKER = /(^|\s)(\d{1,2})[.)]\s/g;
-const LIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s/;
+const BULLET_LINE = /^\s*[-*+]\s/;
+const NUMBERED_LINE = /^\s*(\d+)[.)]\s/;
 const FENCE = /^\s*(```|~~~)/;
 
-/** The text of one line with its inline "1. a 2. b" items split onto their own lines; the line itself when it has fewer than two in order. */
+/** One line with its inline "1. a 2. b" items split onto their own lines; unchanged when it has fewer than two in order, starts a bullet, or continues a list past 1. */
 function splitLine(line: string): string[] {
-  if (LIST_LINE.test(line)) return [line];
+  const numbered = NUMBERED_LINE.exec(line);
+  if (BULLET_LINE.test(line) || (numbered && numbered[1] !== "1")) return [line];
   const picks: { at: number; end: number; n: number }[] = [];
   for (const m of line.matchAll(MARKER)) {
     const n = Number(m[2]);
