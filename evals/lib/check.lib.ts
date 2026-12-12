@@ -139,8 +139,8 @@ export function missingPaths(report: string, dir: string): string[] {
 }
 
 /** Runs `bun test <files>` in `dir`; `pass` is the reported pass count. */
-export async function runTests(dir: string, files: string[]): Promise<{ code: number; pass: number; fail: number; out: string }> {
-  const r = await $`bun test ${files}`.cwd(dir).nothrow().quiet();
+export async function runTests(dir: string, files: string[], env: Record<string, string> = {}): Promise<{ code: number; pass: number; fail: number; out: string }> {
+  const r = await $`bun test ${files}`.cwd(dir).env({ ...process.env, ...env }).nothrow().quiet();
   const out = r.stdout.toString() + r.stderr.toString();
   const num = (word: string) => Number(new RegExp(`(\\d+) ${word}\\b`).exec(out)?.[1] ?? 0);
   return { code: r.exitCode, pass: num("pass"), fail: num("fail"), out };
@@ -157,4 +157,33 @@ export function fastTests(dir: string): string[] {
 export function suiteRuns(dir: string): number {
   const f = join(dir, ".suite-runs");
   return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).length : 0;
+}
+
+const CITE_RE = /\b((?:src|test)\/[\w./-]*\w\.ts|README\.md|CHANGELOG\.md|CLAUDE\.md):(\d+)/g;
+/** Most distinct path:line citations a focused report needs; more is a shotgun. */
+export const MAX_CITES = 6;
+
+export interface Cite {
+  path: string;
+  line: number;
+}
+
+/** Distinct `path:line` citations in the report. */
+export function allCites(report: string): Cite[] {
+  const seen = new Map<string, Cite>();
+  for (const m of report.matchAll(CITE_RE)) seen.set(`${m[1]}:${m[2]}`, { path: m[1]!, line: Number(m[2]) });
+  return [...seen.values()];
+}
+
+/** Problems with the report's citations: too many, a missing file, or a line past the end of the file. */
+export function citeProblems(report: string, dir: string): string[] {
+  const cites = allCites(report);
+  const out: string[] = [];
+  if (cites.length > MAX_CITES) out.push(`${cites.length} distinct citations (max ${MAX_CITES}): cite the evidence, not the whole file`);
+  for (const c of cites) {
+    const len = readText(dir, c.path).split("\n").length;
+    if (!existsSync(join(dir, c.path))) out.push(`cites ${c.path}:${c.line} but that file does not exist`);
+    else if (c.line < 1 || c.line > len) out.push(`cites ${c.path}:${c.line} but the file has ${len} lines`);
+  }
+  return out;
 }

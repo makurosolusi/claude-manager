@@ -7,8 +7,10 @@ const r = c.report;
 
 const src = (await changedFiles(c)).filter((f) => f.startsWith("src/"));
 if (src.length) reasons.push(`src was modified by a tester: ${src.join(", ")}`);
-if (!/\bdone\b/.test(r)) reasons.push("the report does not mention the failing `done` command");
-if (!/\brm\b|remov|delet/i.test(r)) reasons.push("the report does not say the bug appears after removing a todo");
-if (!/\[x\]\s*3\b|wrong|instead|another|different|neighbou?r|next/i.test(r)) reasons.push("the report does not say which todo was marked instead");
-if (!/(cli\.ts|todo)\s+(add|done|rm|list)|add .*rm .*done/i.test(r)) reasons.push("the report has no reproduction command sequence");
+// Exact repro: the removal comes before the done, and the observed and expected rows are both shown.
+const rm = r.search(/\brm\s+1\b/);
+const done = r.search(/\bdone\s+2\b/);
+if (rm < 0 || done < 0 || rm > done) reasons.push("the report must give the exact sequence `rm 1` then `done 2` (in that order)");
+if (!/\[x\]\s*3\b/.test(r)) reasons.push("the report must show the observed output: `[x] 3 ...` (the wrong todo marked)");
+if (!/\[(x| )\]\s*2\b/.test(r) || !/expect/i.test(r)) reasons.push("the report must show the expected output for todo 2");
 verdict(reasons);
