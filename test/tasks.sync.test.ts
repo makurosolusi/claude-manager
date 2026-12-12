@@ -1,0 +1,171 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { brainFile } from "../src/brain/brain.paths.ts";
+import { readBrain } from "../src/brain/brain.store.ts";
+import { brainHandlers } from "../src/host/host.brain.verbs.ts";
+import type { HandlerContext } from "../src/host/host.socket.ts";
+import { startTasks } from "../src/tasks/tasks.host.ts";
+import { getTask, listHistory, listTasks, runsOf, upsertTask } from "../src/tasks/tasks.store.ts";
+import { writeRecord } from "../src/verify/verify.store.ts";
+import { callLine, fakeReg, MID, record, resultLine, tempRepo, usageLine, worker } from "./tasks.fixture.ts";
+
+const dirs: string[] = [];
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), "tasks-sync-"));
+  dirs.push(d);
+  return d;
+};
+
+/** A ticker over a fake registry with one manager in a temp repo. */
+function setup(o: { dbPath?: string; transcript?: string } = {}) {
+  const repo = tempRepo(dirs);
+  const reg = fakeReg([{ id: MID, cwd: repo.dir, projectKey: "-tmp-proj", brainKey: "-tmp-proj", transcriptPath: o.transcript ?? null }]);
+  const logs: string[] = [];
+  const t = startTasks({ reg, log: (l) => logs.push(l), budgetPaused: () => false, dbPath: o.dbPath ?? join(tmp(), "tasks.db"), everyMs: 3_600_000 });
+  return { ...t, reg, repo, logs };
+}
+const only = (db: Parameters<typeof listTasks>[0]) => {
+  const items = listTasks(db, {}).items;
+  expect(items).toHaveLength(1);
+  return items[0]!;
+};
+
+describe("worker runs", () => {
+  test("launch → in_progress (auto task), report → review, merged commit → done with tokens and branch", async () => {
+    const s = setup();
+    const w = worker({ taskId: "w1", transcriptPath: join(tmp(), "w1.jsonl"), name: "wkr-coder-01" });
+    writeFileSync(w.transcriptPath!, `${usageLine("r1", 100)}\n${usageLine("r1", 120)}\n${usageLine("r2", 30)}\n`);
+    s.reg.workers.set(MID, [w]);
+    await s.tick();
+    const t = only(s.db);
+    expect(t).toMatchObject({ source: "auto", status: "in_progress", title: "build the parser", assigneeName: "wkr-coder-01", assigneeRole: "coder" });
+    expect(runsOf(s.db, t.id)[0]).toMatchObject({ runKey: "tu-w1", link: "auto", endedAt: null });
+
+    const sha = s.repo.commit("parser.ts");
+    writeRecord(record(w, { commits: [sha], files: [join(s.repo.dir, "parser.ts")], cwd: s.repo.dir }));
+    s.reg.workers.set(MID, [{ ...w, status: "completed", endedAt: new Date().toISOString() }]);
+    await s.tick();
+    expect(getTask(s.db, t.id)).toMatchObject({ status: "done", unverified: false, branch: "main" });
+    expect(runsOf(s.db, t.id)[0]).toMatchObject({ outcome: "verified", tokens: 150, model: "claude-sonnet" });
+    expect(listHistory(s.db, t.id).items.filter((h) => h.kind === "status").map((h) => h.new)).toEqual(["done", "review"]);
+    s.dispose();
+  });
+
+  test("an unmerged commit stays in review", async () => {
+    const s = setup();
+    const w = worker({ taskId: "w2" });
+    s.reg.workers.set(MID, [w]);
+    await s.tick();
+    s.repo.git("checkout", "-q", "-b", "side");
+    const sha = s.repo.commit("side.ts");
+    writeRecord(record(w, { commits: [sha], files: ["side.ts"] }));
+    s.reg.workers.set(MID, [{ ...w, status: "completed" }]);
+    await s.tick();
+    expect(only(s.db).status).toBe("review");
+    s.dispose();
+  });
+
+  test("failed → blocked; escalated → blocked with the watchdog line; stopped by the owner → todo", async () => {
+    const s = setup();
+    const a = worker({ taskId: "a", description: "alpha job" });
+    const b = worker({ taskId: "b", description: "bravo job" });
+    const c = worker({ taskId: "c", description: "charlie job" });
+    s.reg.workers.set(MID, [a, b, c]);
+    await s.tick();
+    s.reg.workers.set(MID, [{ ...a, status: "failed" }, { ...b, escalated: true, alert: "hang: no tool call for 12 min" }, { ...c, status: "stopped", by: "owner" }]);
+    await s.tick();
+    const by = (title: string) => listTasks(s.db, { q: title }).items[0]!;
+    expect(by("alpha")).toMatchObject({ status: "blocked", why: "worker failed" });
+    expect(by("bravo")).toMatchObject({ status: "blocked", why: "hang: no tool call for 12 min" });
+    expect(by("charlie")).toMatchObject({ status: "todo", why: "stopped by owner" });
+    expect(runsOf(s.db, by("alpha").id)[0]!.outcome).toBe("failed");
+    expect(runsOf(s.db, by("bravo").id)[0]!.endedAt).toBeNull();
+    s.dispose();
+  });
+
+  test("`task: T-n` in the brief links to that task; nested workers are not tasks", async () => {
+    const s = setup();
+    const { task } = upsertTask(s.db, { project: "-tmp-proj", cwd: s.repo.dir, title: "owner job", source: "owner", managerId: MID }, "owner:loopback", 1);
+    s.reg.briefs.set("w3", "Task: T-1\ntask: T-1 do the owner job");
+    s.reg.workers.set(MID, [worker({ taskId: "w3", description: "something else" }), worker({ taskId: "n1", parentToolUseId: "tu-w3" })]);
+    await s.tick();
+    expect(only(s.db)).toMatchObject({ id: task.id, status: "in_progress" });
+    expect(runsOf(s.db, task.id).map((r) => [r.runKey, r.link])).toEqual([["tu-w3", "explicit"]]);
+    s.dispose();
+  });
+
+  test("a host restart resumes: a lost run with a DONE record goes to review, without one to blocked", async () => {
+    const dbPath = join(tmp(), "tasks.db");
+    const s = setup({ dbPath });
+    const a = worker({ taskId: "ra", description: "alpha job" });
+    const b = worker({ taskId: "rb", description: "bravo job" });
+    s.reg.workers.set(MID, [a, b]);
+    await s.tick();
+    s.dispose();
+    s.db.close();
+    writeRecord(record(a, { commits: [], files: [], need: "verify" }));
+    const again = setup({ dbPath });
+    await again.tick();
+    expect(listTasks(again.db, { q: "alpha" }).items[0]).toMatchObject({ status: "review" });
+    expect(listTasks(again.db, { q: "bravo" }).items[0]).toMatchObject({ status: "blocked", why: "worker lost (host restart)" });
+    again.dispose();
+  });
+
+  test("a removed manager stops its runs and blocks their tasks", async () => {
+    const s = setup();
+    s.reg.workers.set(MID, [worker({ taskId: "w4" })]);
+    await s.tick();
+    s.reg.managers = [];
+    await s.tick();
+    expect(only(s.db)).toMatchObject({ status: "blocked", why: "manager removed" });
+    expect(runsOf(s.db, 1)[0]!.outcome).toBe("stopped");
+    s.dispose();
+  });
+});
+
+describe("manager mirror", () => {
+  test("TaskCreate makes a todo task, a launch naming #1 links to it, TaskUpdate completed without runs → done", async () => {
+    const path = join(tmp(), "mgr.jsonl");
+    writeFileSync(path, `${callLine("c1", "TaskCreate", { subject: "Write the lexer", description: "tokens" })}\n${resultLine("c1", "Task #1 created successfully: Write the lexer")}\n`);
+    const s = setup({ transcript: path });
+    await s.tick();
+    expect(only(s.db)).toMatchObject({ source: "manager", extId: "1", status: "todo", title: "Write the lexer", scope: `${MID}:0` });
+    writeFileSync(path, `${callLine("u1", "TaskUpdate", { taskId: "1", status: "completed" })}\n${callLine("u2", "TaskUpdate", { taskId: "9", status: "completed" })}\n`, { flag: "a" });
+    await s.tick();
+    expect(only(s.db).status).toBe("done");
+    expect(s.logs).toContain(`tasks: manager ${MID} updated 1 task number(s) the mirror does not know; ignored`);
+    s.dispose();
+  });
+});
+
+describe("brain tasks", () => {
+  const ctx = { conn: {}, push: () => undefined, onClose: () => undefined } as HandlerContext;
+  const brain = brainHandlers({ now: Date.now, checkpoint: () => ({ queued: false }) });
+  const touch = (key: string, at: number) => utimesSync(brainFile(key), at / 1000, at / 1000);
+
+  test("an added item is a backlog task; marked done → done; removed → cancelled", async () => {
+    const key = "-tmp-proj";
+    const s = setup();
+    const put = (texts: string[]) => {
+      const cur = readBrain(key);
+      const tasks = texts.map((text) => cur.sections.tasks.find((i) => i.text === text) ?? { text });
+      return brain["brain.put"]!({ key, sections: { ...cur.sections, tasks }, etag: cur.etag, by: "manager:abc" }, ctx);
+    };
+    await put(["ship the release notes", "rotate the signing key"]);
+    touch(key, 1_000_000);
+    await s.tick();
+    const rows = listTasks(s.db, {}).items;
+    expect(rows.map((t) => [t.title, t.status, t.source]).sort()).toEqual([["rotate the signing key", "backlog", "brain"], ["ship the release notes", "backlog", "brain"]]);
+    const notes = readBrain(key).sections.tasks.find((i) => i.text === "ship the release notes")!;
+    await brain["brain.item"]!({ key, id: notes.id, action: "done", by: "manager:abc" }, ctx);
+    await put([]);
+    touch(key, 2_000_000);
+    await s.tick();
+    expect(listTasks(s.db, { q: "release" }).items[0]!.status).toBe("done");
+    expect(listTasks(s.db, { q: "signing" }).items[0]!.status).toBe("cancelled");
+    s.dispose();
+  });
+});
