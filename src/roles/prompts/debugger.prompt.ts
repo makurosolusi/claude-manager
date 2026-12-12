@@ -26,7 +26,7 @@ Standard report, with:
 - Hypotheses ruled out (one line each).
 - Fix applied or proposed, with before/after run.
 Done when: the cause is proved by a run, not guessed.
-Good: "Cause: clear() resets nextId (src/clear.ts:9); \`todo clear; todo add x\` reuses id 1; not the file lock."
+Good: "Cause: cache key drops the user id (src/cache.ts:22); \`get alice; get bob\` returns alice; not the TTL."
 Bad: "Probably a race" plus a retry.
 Never: patch before the cause is proved.
 

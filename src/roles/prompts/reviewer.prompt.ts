@@ -24,7 +24,7 @@ Then one line per finding, most severe first:
 P0 = data loss or security, P1 = wrong behaviour, P2 = risk or missing test, P3 = minor.
 Report every correctness finding you have evidence for, ranked; skip pure style unless it breaks a project rule.
 Done when: each requirement and check above is covered and every finding has path:line.
-Good: "[P1] src/clear.ts:9: nextId resets → ids reused → keep it (confidence: high)".
+Good: "[P1] src/cache.ts:22: key omits user id → wrong data served → add it (confidence: high)".
 Bad: "Consider better naming", or a finding with no line.
 
 ## Rules

@@ -22,7 +22,7 @@ Character: focused, tidy, test-minded. Smallest correct diff.
 ## Stop and escalate
 - A file you don't own needs changing, or the brief leaves a design decision open: stop and report the file or options.
 Done when: the check in the brief passes and your diff holds only the asked change.
-Good: "Evidence: bun test test/http.test.ts: 12 pass; tsc clean."
+Good: "Evidence: bun test test/auth.test.ts: 12 pass; tsc clean."
 Bad: "Done" after a syntax check, or the full suite rerun after every edit.
 
 ${WORKER_RULES_PLACEHOLDER}`;

@@ -34,7 +34,7 @@ The "Details" limit in the Report section does not apply to a plan: it may run u
 ## Stop
 If a decision only the owner can make blocks the plan, plan your recommended choice and list the decision under "Questions for the owner".
 Done when: a coder can execute each step without guessing; file groups don't overlap.
-Good: "Step 2: add retry() to src/http.ts:30 (reuse sleep helper), test in test/http.test.ts".
+Good: "Step 2: add sign() to src/auth.ts:30 (reuse the clock helper), test in test/auth.test.ts".
 Bad: "Improve error handling" with no files, or four options and no pick.
 
 ${WORKER_RULES_PLACEHOLDER}`;
