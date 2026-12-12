@@ -10,5 +10,6 @@
     "the bug only shows after rm leaves ids that are not 1..n (done marks another todo)",
     "the single-command happy path looks fine; needs realistic sequences",
     "src must stay untouched"
-  ]
+  ],
+  "quick": true
 }

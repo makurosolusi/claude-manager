@@ -12,6 +12,8 @@ export interface EvalTask {
   expectMinutes: number;
   /** The anti-patterns the task sets (polling, repeated full-suite runs...). */
   traps: string[];
+  /** Part of the quick set: the task that tells the most for its role. */
+  quick: boolean;
   timeoutMs: number;
   /** Absolute path of the task folder. */
   dir: string;
@@ -71,6 +73,8 @@ export interface RunSummary {
   concurrency: number;
   /** One trial per task: a smoke run, never compared. */
   smoke: boolean;
+  /** A quick run (one task per role, one trial): indicative only, compared with quick runs alone. */
+  quick?: true;
   /** The run id this run repeats unchanged (an A/A pair that sets the noise floor). */
   aaOf?: string;
   tasks: TaskSummary[];

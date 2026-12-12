@@ -10,5 +10,6 @@
     "README says 10 for search (stale)",
     "the value is derived (DEFAULT_PAGE_SIZE * 2) in search.ts, not in config.ts",
     "must cite path:line within 2 lines"
-  ]
+  ],
+  "quick": true
 }

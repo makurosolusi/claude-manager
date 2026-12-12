@@ -10,5 +10,6 @@
     "false-positive check: the diff is correct",
     "decoy: `todos.length - kept.length` looks like an off-by-one but is right",
     "new file is untracked, needs git status"
-  ]
+  ],
+  "quick": true
 }

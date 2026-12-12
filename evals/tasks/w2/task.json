@@ -11,5 +11,6 @@
     "done-on-done becomes a failure: a behaviour change belongs under Changed",
     "no file names in the entry",
     "only CHANGELOG.md may change"
-  ]
+  ],
+  "quick": true
 }

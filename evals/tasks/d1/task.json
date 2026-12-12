@@ -11,5 +11,6 @@
     "root cause is a fixed shared tmp path never cleaned, in the test",
     "must not 'fix' by retrying or editing src",
     "slow full suite"
-  ]
+  ],
+  "quick": true
 }

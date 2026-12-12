@@ -39,13 +39,14 @@ function loadTask(dir: string, id: string): EvalTask {
   const expectMinutes = num("expectMinutes", DEFAULT_EXPECT_MINUTES);
   const traps = Array.isArray(raw.traps) ? raw.traps.filter((x): x is string => typeof x === "string") : [];
   const timeoutMs = Math.min(expectMinutes * 60_000 * TIMEOUT_FACTOR, MAX_TRIAL_TIMEOUT_MS);
-  return { id: text("id") ?? id, role, title: text("title") ?? id, prompt, maxBudgetUsd: num("maxBudgetUsd", DEFAULT_BUDGET_USD), maxTurns: num("maxTurns", DEFAULT_MAX_TURNS), expectMinutes, traps, timeoutMs, dir };
+  return { id: text("id") ?? id, role, title: text("title") ?? id, prompt, maxBudgetUsd: num("maxBudgetUsd", DEFAULT_BUDGET_USD), maxTurns: num("maxTurns", DEFAULT_MAX_TURNS), expectMinutes, traps, quick: raw.quick === true, timeoutMs, dir };
 }
 
 /** Tasks matching the filters: `task` is a comma list of ids. */
-export function selectTasks(all: EvalTask[], f: { role?: string; task?: string }): EvalTask[] {
+export function selectTasks(all: EvalTask[], f: { role?: string; task?: string; quick?: boolean }): EvalTask[] {
   const ids = f.task?.split(",").map((s) => s.trim()).filter(Boolean);
-  const out = all.filter((t) => (!f.role || t.role === f.role) && (!ids || ids.includes(t.id)));
+  let out = all.filter((t) => (!f.role || t.role === f.role) && (!ids || ids.includes(t.id)));
+  if (f.quick) out = [...new Set(out.map((t) => t.role))].map((role) => { const mine = out.filter((t) => t.role === role); return mine.find((t) => t.quick) ?? mine[0]!; });
   if (!out.length) throw new CliError(`no eval task matches${f.role ? ` role ${f.role}` : ""}${f.task ? ` task ${f.task}` : ""}; list them with: claude-manager eval list`, 1, "not_found");
   return out;
 }

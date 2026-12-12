@@ -6,6 +6,7 @@ import { spawnEnv } from "../claude/connections.spawn.ts";
 import { parseStream, summarizeRows } from "./eval.metrics.ts";
 import { prepareTrial } from "./eval.sandbox.ts";
 import { appendTrial, newRunId, startRun, writeReport, writeSummary } from "./eval.store.ts";
+import { etaSeconds } from "./eval.estimate.ts";
 import { loadTasks, selectTasks } from "./eval.tasks.ts";
 import { MIN_COMPARE_TRIALS, type EvalTask, type RunSummary, type TrialRow } from "./eval.types.ts";
 
@@ -22,11 +23,15 @@ export interface EvalRunOptions {
   label: string;
   model: string;
   aaOf?: string;
+  /** One task per role (`--quick`). */
+  quick?: boolean;
   /** Test seams: the claude binary, the process runner and the child env. */
   claudeBin?: string;
   run?: OneshotRun;
   env?: Record<string, string | undefined>;
   onTrial?: (row: TrialRow) => void;
+  /** After each finished trial: trials done, trials in all, ETA in seconds. */
+  onProgress?: (p: { done: number; total: number; etaS: number; task: string; trial: number }) => void;
   /** Aborted (Ctrl-C): running claudes are killed, no new trial starts. */
   signal?: AbortSignal;
 }
@@ -119,6 +124,7 @@ export async function runEval(o: EvalRunOptions): Promise<RunSummary> {
       rows.push(row);
       appendTrial(row);
       o.onTrial?.(row);
+      o.onProgress?.({ done: rows.length, total: jobs.length, etaS: etaSeconds(rows.map((x) => x.wallMs), jobs.length - rows.length, o.concurrency), task: row.task, trial: row.trial });
     }
   };
   await Promise.all(Array.from({ length: Math.min(Math.max(1, o.concurrency), jobs.length) }, worker));
@@ -126,7 +132,7 @@ export async function runEval(o: EvalRunOptions): Promise<RunSummary> {
   rows.sort((a, b) => order.get(a.task)! - order.get(b.task)! || a.trial - b.trial);
   const summary: RunSummary = {
     runId, label: o.label, at: new Date().toISOString(), cli: ver.stdout.trim().split("\n")[0] || "unknown", model: o.model, trials: o.trials,
-    concurrency: o.concurrency, smoke: o.trials < MIN_COMPARE_TRIALS, ...(o.aaOf ? { aaOf: o.aaOf } : {}), tasks: summarizeRows(rows),
+    concurrency: o.concurrency, smoke: o.trials < MIN_COMPARE_TRIALS, ...(o.quick ? { quick: true as const } : {}), ...(o.aaOf ? { aaOf: o.aaOf } : {}), tasks: summarizeRows(rows),
   };
   writeSummary(summary);
   return summary;

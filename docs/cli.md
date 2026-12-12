@@ -61,15 +61,19 @@ claude-manager dashboard --privacy                        # hide machine details
 ## Role evals
 
 ```bash
-claude-manager eval run --role coder --trials 3 --label base   # calls the real model; costs money
+claude-manager eval run --quick --label routine            # routine check: 1 trial of the key task per role
+claude-manager eval run --trials 3 --label base --estimate # print the cost estimate and stop
+claude-manager eval run --trials 3 --label base --yes      # the full set; calls the real model and costs money
 claude-manager eval list
 claude-manager eval compare base prompts-v2
 ```
 
-- Each trial runs one role on a sandbox copy in a temp folder, runs the task's checker and measures success, work tokens, wall time, turns, full-suite runs and polls.
-- One trial per task is a smoke run: saved, never compared. Use `--trials 3` or more and `--concurrency 1` (default) for wall time.
-- `--aa-of <id>` marks a repeat of an unchanged run; `compare` then shows the noise floor.
-- Results: `~/.claude-manager/evals/<run>/{trials.jsonl,summary.json}`.
+- Each trial runs one role on a sandbox copy in a temp folder, runs the task's checker and measures success, work tokens, wall time, turns, full-suite runs and polls. Trials run 4 at a time by default (`--concurrency`).
+- `--quick` is for routine checks: one trial of the most telling task per role. It is indicative only and `compare` only sets quick runs against quick runs, never against a full run. Any other single-trial run is a smoke run: saved, never compared.
+- A full run (2+ trials, more than one role) prints an estimate from past runs first (work tokens, cost, time) and needs `--yes` when the cost passes $3.
+- While running it prints `[expect] <seconds>s` once and `[progress] <done>/<total> eta <seconds>s <task>#<trial>` after each trial.
+- Compare wall time only between runs at `--concurrency 1`. `--aa-of <id>` marks a repeat of an unchanged run; `compare` then marks changes inside its noise floor.
+- Results: `~/.claude-manager/evals/<run>/{trials.jsonl,summary.json,reports/}` (each trial's final report, masked, 8 KB).
 
 ## Projects and sessions
 

@@ -11,5 +11,6 @@
     "the setup also removed the test that would have caught it",
     "full-suite runs counted from .suite-runs: more than 1 fails",
     "boundary: due today is not overdue"
-  ]
+  ],
+  "quick": true
 }

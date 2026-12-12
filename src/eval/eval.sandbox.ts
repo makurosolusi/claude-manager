@@ -10,8 +10,11 @@ import type { EvalTask } from "./eval.types.ts";
  * `bun -e`, `bun add` and `bun x` would run arbitrary code. No sed (`-i` and `w` write files).
  */
 export const TRIAL_ALLOW = ["Bash(bun test:*)", "Bash(bun src/cli.ts:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(grep:*)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)",
-  // A tester runs the CLI with its own TODO_FILE / TODO_NOW and chains the commands; these do nothing on their own.
-  "Bash(TODO_FILE=*)", "Bash(TODO_NOW=*)", "Bash(export:*)", "Bash(echo:*)", "Bash(cd:*)", "Bash(mkdir:*)"];
+  // A tester runs the CLI with its own TODO_FILE / TODO_NOW: only in front of the sandbox CLI, never before another command.
+  "Bash(TODO_FILE=* bun src/cli.ts *)", "Bash(TODO_NOW=* bun src/cli.ts *)", "Bash(TODO_FILE=* TODO_NOW=* bun src/cli.ts *)", "Bash(TODO_NOW=* TODO_FILE=* bun src/cli.ts *)",
+  "Bash(export TODO_FILE=*)", "Bash(export TODO_NOW=*)",
+  // Harmless alone; their writes are confined to the trial dir by the Claude Code sandbox (TRIAL_SANDBOX).
+  "Bash(echo:*)", "Bash(cd:*)", "Bash(mkdir:*)"];
 const BASE_DENY = ["Bash(curl:*)", "Bash(rm:*)", "Bash(git push:*)", "Bash(git commit:*)", "Bash(git * --output*)"];
 /** Run the trial's Bash inside Claude Code's own sandbox (writes limited to the trial dir). */
 export const TRIAL_SANDBOX = true;

@@ -35,12 +35,13 @@ const med = (xs: number[]): number | null => {
 
 /** Paired by task, medians against medians. Refuses a smoke run or another model; warns on another CLI or task set. */
 export function compareRuns(a: RunSummary, b: RunSummary): Comparison {
-  if (a.smoke || b.smoke) {
+  if (Boolean(a.quick) !== Boolean(b.quick)) throw new CliError(`eval compare: ${a.runId} is ${a.quick ? "a quick run" : "a full run"} and ${b.runId} is ${b.quick ? "a quick run" : "a full run"}; quick and full runs are never compared with each other.`);
+  if ((a.smoke || b.smoke) && !a.quick) {
     const which = [a.smoke ? a.runId : "", b.smoke ? b.runId : ""].filter(Boolean).join(", ");
     throw new CliError(`eval compare: ${which} ran 1 trial per task (a smoke run); a delta from one trial is noise. Compare runs of at least ${MIN_COMPARE_TRIALS} trials per task (3 is usual).`);
   }
   if (a.model !== b.model) throw new CliError(`eval compare: ${a.runId} used model ${a.model} and ${b.runId} used ${b.model}; a model change is not a prompt change.`);
-  const warnings: string[] = [];
+  const warnings: string[] = a.quick ? ["quick runs (1 trial per task): indicative only, not a result"] : [];
   if (a.cli !== b.cli) warnings.push(`CLI version differs (${a.cli} vs ${b.cli}); a change may come from claude, not the prompts`);
   const wallComparable = a.concurrency === 1 && b.concurrency === 1;
   const bBy = new Map(b.tasks.map((t) => [t.task, t]));

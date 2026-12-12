@@ -160,6 +160,13 @@ test("task loading reports a missing folder and selection by role", () => {
 test("the allow-list has no open bun, sed or git output; the deny list hides the task folder", () => {
   expect(TRIAL_ALLOW).not.toContain("Bash(bun:*)");
   expect(TRIAL_ALLOW.join(" ")).not.toContain("sed");
+  // A variable prefix is only allowed in front of the sandbox CLI; a bare TODO_FILE=* rule would allow any command after it.
+  expect(TRIAL_ALLOW.filter((r) => /^Bash\(\w+=/.test(r)).every((r) => r.includes(" bun src/cli.ts "))).toBe(true);
+  expect(TRIAL_ALLOW).toEqual([
+    "Bash(bun test:*)", "Bash(bun src/cli.ts:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(grep:*)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)",
+    "Bash(TODO_FILE=* bun src/cli.ts *)", "Bash(TODO_NOW=* bun src/cli.ts *)", "Bash(TODO_FILE=* TODO_NOW=* bun src/cli.ts *)", "Bash(TODO_NOW=* TODO_FILE=* bun src/cli.ts *)",
+    "Bash(export TODO_FILE=*)", "Bash(export TODO_NOW=*)", "Bash(echo:*)", "Bash(cd:*)", "Bash(mkdir:*)",
+  ]);
   const deny = trialDeny("/x/evals");
   expect(deny).toContain("Read(/x/evals/tasks/**)");
   expect(deny).toContain("Bash(*/x/evals/tasks*)");
