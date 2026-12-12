@@ -2,8 +2,9 @@ import { CliError } from "../cli.error.ts";
 import { savedLine } from "./brain.fit.ts";
 import { addTo, archiveGlobal, findIn, mutateGlobal, piecesOf, readGlobal, readUsage, touchNotes, undoAdd, withMemoryLock } from "./brain.global.store.ts";
 import { applyOps, archivedIn } from "./brain.ops.ts";
+import { buildRefs } from "./brain.refs.ts";
 import { normalizeText } from "./brain.score.ts";
-import { readBrain, readHistory, writeBrain } from "./brain.store.ts";
+import { readBrain, readHistory, readMeta, writeBrain } from "./brain.store.ts";
 import { BRAIN_SECTIONS, type ApplyOpsResult, type BrainItem, type BrainItemSrc, type BrainOp, type BrainSectionId, type BrainView } from "./brain.types.ts";
 import type { MemoryItem, MemoryScope, MemorySource, UsageMap } from "./brain.memory.types.ts";
 
@@ -27,6 +28,7 @@ const BY: Record<BrainItemSrc, (i: BrainItem) => MemorySource["by"]> = {
 export const toNote = (key: string, section: BrainSectionId, i: BrainItem, usage: UsageMap): MemoryItem => ({
   id: i.id, text: i.text, scope: "project", pinned: !!i.pinned, createdAt: i.at, source: { project: key, by: BY[i.src](i) },
   uses: usage[i.id]?.uses ?? 0, ...(usage[i.id]?.lastUsedAt ? { lastUsedAt: usage[i.id]!.lastUsedAt } : {}), section,
+  ...(i.ver ? { ver: true as const } : {}), ...(i.refs?.length ? { refs: i.refs } : {}),
 });
 
 export const projectNotes = (view: BrainView, usage: UsageMap): MemoryItem[] =>
@@ -97,6 +99,11 @@ export interface AddInput {
   why?: string;
   pinned?: boolean;
   now?: Date;
+  /** Project only: the project dir (for file refs), `role:`/`model:` writer tag, `--ref` files or `commit:<sha>`, and the id of the resolved record that checks the note. */
+  cwd?: string;
+  by?: string;
+  refs?: string[];
+  rid?: string;
   /** Global only: the etag the caller read; a stale one is a 412, checked under the lock. */
   etag?: string;
 }
@@ -132,7 +139,11 @@ async function place(raw: AddInput): Promise<AddResult & { undo: () => Promise<u
     const same = { ...result(pieces[0]!.dup ?? ({} as MemoryItem), true, [], () => false), undo: async () => undefined };
     if (!text) return same;
     const section = inp.section ?? DEFAULT_SECTION;
-    const res = writeProject(key, [{ op: "add", section, text, ...(inp.pinned ? { pinned: true } : {}) }], inp.actor, now);
+    const cwd = inp.cwd ?? readMeta(key).cwd;
+    const refs = cwd ? buildRefs(cwd, text, inp.refs ?? []) : [];
+    const checked = inp.actor === "owner" || !!inp.rid;
+    const add: BrainOp = { op: "add", section, text, ...(inp.pinned ? { pinned: true } : {}), ...(inp.by ? { by: inp.by } : {}), ...(refs.length ? { refs } : {}), ...(checked ? { ver: true, ...(inp.rid ? { rid: inp.rid } : {}) } : {}) };
+    const res = writeProject(key, [add], inp.actor, now);
     const fresh = (id: string) => Number(id.slice(1)) > view.seq;
     const item = [...res.rolled, ...res.view.sections[section]].filter((i) => fresh(i.id)).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))[0]!;
     return { ...result(toNote(key, section, item, {}), false, res.rolled, fresh), undo: () => withMemoryLock(() => writeProject(key, res.inverse, "owner", new Date().toISOString())) };

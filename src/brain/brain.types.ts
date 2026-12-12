@@ -19,6 +19,12 @@ export const BRAIN_TITLES: Record<BrainSectionId, string> = {
 /** Who wrote an item: the owner, the summarizer model, or a manager's BRAIN-UPDATE block. */
 export type BrainItemSrc = "owner" | "model" | "update";
 
+/** What a note rests on: a file path (`h` = git blob hash prefix when the note was written) or `commit:<sha>` (`h` empty). */
+export interface BrainRef {
+  p: string;
+  h: string;
+}
+
 /** One bullet. `at` is an ISO time; `session` is the writer's session id (first 8 chars), when known. */
 export interface BrainItem {
   id: string;
@@ -27,6 +33,11 @@ export interface BrainItem {
   at: string;
   session?: string;
   pinned?: boolean;
+  /** Role or model that wrote it (`role:coder`), beyond the session. */
+  by?: string;
+  /** Checked: written by the owner or from a resolved record. A note without it is injected as unverified. */
+  ver?: boolean;
+  refs?: BrainRef[];
 }
 
 /** A note rolled out of `section`. */
@@ -46,7 +57,7 @@ export interface Brain {
  * `why` on a decision `add` is appended as ": why <why>". `section` on id ops is optional and only checked when given.
  */
 export type BrainOp =
-  | { op: "add"; section: BrainSectionId; text: string; why?: string; /** Owner only. */ pinned?: boolean; /** Summarizer: suggest it for every project. */ global?: boolean }
+  | { op: "add"; section: BrainSectionId; text: string; why?: string; /** Owner only. */ pinned?: boolean; /** Summarizer: suggest it for every project. */ global?: boolean; by?: string; refs?: BrainRef[]; /** Honored for the owner, or with a resolved record id in `rid`. */ ver?: boolean; rid?: string }
   | { op: "update"; id: string; text: string; section?: BrainSectionId }
   | { op: "remove"; id: string; section?: BrainSectionId }
   | { op: "done"; id: string; section?: BrainSectionId }

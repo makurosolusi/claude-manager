@@ -10,6 +10,9 @@ const AGE_WEIGHT = 1;
 const AGE_HALF_DAYS = 90;
 /** ponytail: an unpinned note untouched this long goes to the archive even when the budget has room. */
 export const ARCHIVE_AFTER_DAYS = 120;
+/** A note whose ref changed ranks this much lower; relevance to the current task adds up to REL_WEIGHT. */
+export const STALE_PENALTY = 3;
+export const REL_WEIGHT = 4;
 /** Pinned notes may overrun a layer's budget by this many chars; beyond it they go to the archive line (global injects at most ~2000). */
 export const PINNED_OVERFLOW_MAX = 1000;
 /** ponytail: Jaccard overlap of word sets at or above this counts as the same note. */
@@ -24,28 +27,32 @@ const decay = (d: number, half: number) => (d === Infinity ? 0 : Math.pow(0.5, d
 /** Higher is more relevant; pinned is Infinity. Uses count, recency of last use (or creation) and age all add. */
 export function scoreOf(i: MemoryItem, now: number): number {
   if (i.pinned) return Infinity;
-  return USE_WEIGHT * Math.log2(1 + i.uses) + RECENT_WEIGHT * decay(days(i.lastUsedAt ?? i.createdAt, now), RECENT_HALF_DAYS) + AGE_WEIGHT * decay(days(i.createdAt, now), AGE_HALF_DAYS);
+  const base = USE_WEIGHT * Math.log2(1 + i.uses) + RECENT_WEIGHT * decay(days(i.lastUsedAt ?? i.createdAt, now), RECENT_HALF_DAYS) + AGE_WEIGHT * decay(days(i.createdAt, now), AGE_HALF_DAYS);
+  return base + REL_WEIGHT * (i.rel ?? 0) - (i.stale ? STALE_PENALTY : 0);
 }
 
 export const isStale = (i: MemoryItem, now: number) => !i.pinned && days(i.lastUsedAt ?? i.createdAt, now) > ARCHIVE_AFTER_DAYS;
 
 export const normalizeText = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const words = (t: string) => new Set(normalizeText(t).split(" ").filter(Boolean));
+export const words = (t: string) => new Set(normalizeText(t).split(" ").filter(Boolean));
 
 /** Words that change what a note says: two texts that differ in one are two notes. */
 const HARD_WORD = /\d|^(?:no|not|never|don|without|jangan|tidak|bukan)$/;
-const hardWords = (t: string) => normalizeText(t).split(" ").filter((w) => HARD_WORD.test(w)).join(" ");
+export const hardWords = (t: string) => normalizeText(t).split(" ").filter((w) => HARD_WORD.test(w)).join(" ");
+
+/** Overlap of two word sets, 0-1. */
+export function jaccard(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  if (!a.size || !b.size) return 0;
+  let both = 0;
+  for (const w of a) if (b.has(w)) both++;
+  return both / (a.size + b.size - both);
+}
 
 /** Same text after normalizing, or word sets overlapping at least DUP_OVERLAP with the same numbers and negations. */
 export function nearDuplicate(a: string, b: string): boolean {
   if (normalizeText(a) === normalizeText(b)) return true;
   if (hardWords(a) !== hardWords(b)) return false;
-  const wa = words(a);
-  const wb = words(b);
-  if (!wa.size || !wb.size) return false;
-  let both = 0;
-  for (const w of wa) if (wb.has(w)) both++;
-  return both / (wa.size + wb.size - both) >= DUP_OVERLAP;
+  return jaccard(words(a), words(b)) >= DUP_OVERLAP;
 }
 
 /** Numeric id order (`g2` < `g10`), the stable tie-break and output order. */

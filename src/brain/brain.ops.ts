@@ -27,7 +27,16 @@ const badMeta = (i: BrainItem): string | null =>
   : !SRCS.includes(i.src) ? "bad src"
   : typeof i.at !== "string" || /\s/.test(i.at) ? "bad at"
   : i.session !== undefined && !/^[A-Za-z0-9_-]{1,8}$/.test(i.session) ? "bad session"
+  : i.by !== undefined && !BY_RE.test(i.by) ? "bad by"
+  : badRefs(i.refs) ? "bad refs"
   : null;
+/** Role/model tags and ref paths must survive the one-line comment: no spaces, `@` or comment markers. */
+export const BY_RE = /^[A-Za-z0-9:_.-]{1,40}$/;
+export const REF_PATH_RE = /^[^\s<>@]{1,200}$/;
+export const REF_HASH_RE = /^[0-9a-f]{0,12}$/;
+export const RID_OK = /^r-[0-9a-z]{8}$/;
+export const MAX_REFS = 5;
+const badRefs = (refs: BrainItem["refs"]) => refs !== undefined && (!Array.isArray(refs) || refs.length > MAX_REFS || refs.some((r) => !r || !REF_PATH_RE.test(r.p) || !REF_HASH_RE.test(r.h)));
 const safeSession = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 8);
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 const isSection = (s: unknown): s is BrainSectionId => BRAIN_SECTIONS.includes(s as BrainSectionId);
@@ -87,7 +96,10 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
     const fit = fitNote(op.why ? `${op.text}: why ${op.why}` : op.text, b.sections[op.section].filter((i) => !run.named.has(i.id)));
     if ("reason" in fit) return fit.reason;
     const texts = fit.pieces.filter((p) => !p.dup).map((p) => p.text);
-    return addPieces(b, op.section, texts, { ...stamp, ...(op.pinned ? { pinned: true } : {}) }, run);
+    if (badRefs(op.refs) || (op.by !== undefined && !BY_RE.test(op.by))) return "bad by or refs";
+    const ver = op.ver && (owner || RID_OK.test(op.rid ?? ""));
+    const extra = { ...(op.by ? { by: op.by } : {}), ...(ver ? { ver: true } : {}), ...(op.refs?.length ? { refs: op.refs.map((r) => ({ ...r })) } : {}) };
+    return addPieces(b, op.section, texts, { ...stamp, ...extra, ...(op.pinned ? { pinned: true } : {}) }, run);
   }
   if (op.op === "restore") {
     if (!owner) return "restore is owner-only";
@@ -123,6 +135,7 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
     if (fit.pieces.length === 1 && fit.pieces[0]!.dup && !hit.item.pinned) return [roll(b, hit.section, hit.index, run)]; // says what another note says
     const [first, ...more] = fit.pieces.map((p) => p.text);
     delete hit.item.session;
+    if (!owner) delete hit.item.ver; // new text, not the checked one
     Object.assign(hit.item, { text: first, ...stamp });
     run.fresh.add(op.id);
     return [...addPieces(b, hit.section, more, stamp, run), before];

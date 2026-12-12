@@ -1,0 +1,85 @@
+// The current task as a word set (branch, changed files, open tasks, checkpoint) and what it says about each note.
+// Bounded and fail-open: a session start never waits on this for more than the git timeout.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { CheckpointFile } from "../verify/verify.types.ts";
+import { listTasks } from "../tasks/tasks.store.ts";
+import { appDir } from "../app.paths.ts";
+import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
+import type { MemoryItem } from "./brain.memory.types.ts";
+import { brainDir } from "./brain.paths.ts";
+import { staleIds } from "./brain.refs.ts";
+import { jaccard, normalizeText, words } from "./brain.score.ts";
+
+const GIT_TIMEOUT_MS = 1000;
+const MAX_PATHS = 50;
+const MAX_TASKS = 20;
+const MIN_WORD = 3;
+
+/** Which project a set of notes belongs to; without it notes are tagged but neither ranked by task nor checked for stale refs. */
+export interface NoteScope {
+  key: string;
+  cwd: string;
+}
+
+const wordsOfAll = (texts: readonly string[]) => new Set(texts.flatMap((t) => normalizeText(t).split(" ")).filter((w) => w.length >= MIN_WORD));
+const warn = (what: string, err: unknown) => process.stderr.write(`claude-manager brain: ${what} skipped (${err instanceof Error ? err.message : String(err)})\n`);
+
+/** Branch name and changed paths from one `git status`. */
+function gitContext(cwd: string): string[] {
+  const r = Bun.spawnSync(["git", "status", "--porcelain=v1", "-b"], { cwd, stdout: "pipe", stderr: "ignore", timeout: GIT_TIMEOUT_MS });
+  if (r.exitCode !== 0) return [];
+  const [head, ...files] = r.stdout.toString().split("\n");
+  return [(head ?? "").replace(/^##\s*/, "").split("...")[0]!, ...files.slice(0, MAX_PATHS).map((l) => l.slice(3).split(" -> ").pop()!)];
+}
+
+/** Titles of this project's open tasks, read-only from tasks.db. */
+function openTaskTitles(key: string): string[] {
+  const path = join(appDir(), "tasks", "tasks.db"); // tasks.db.ts holds this path but imports sqlite statically
+  if (!existsSync(path)) return [];
+  // Loaded only when there is a tasks.db: the SessionStart hook must not carry sqlite in its static imports.
+  const { Database } = process.getBuiltinModule("bun:sqlite") as typeof import("bun:sqlite");
+  const db = new Database(path, { readonly: true });
+  try {
+    return listTasks(db, { project: key, status: [...OPEN_STATUSES], limit: MAX_TASKS }).items.map((t) => t.title);
+  } finally {
+    db.close();
+  }
+}
+
+function checkpointLines(key: string): string[] {
+  const path = join(brainDir(key), "_checkpoint.json");
+  if (!existsSync(path)) return [];
+  const c = JSON.parse(readFileSync(path, "utf8")) as Partial<CheckpointFile>;
+  return [...(c.openTasks ?? []), ...(c.refs ?? [])].filter((x): x is string => typeof x === "string");
+}
+
+/** Words of the current task: branch, git status paths, the project's open tasks and the checkpoint's tasks and refs. */
+export function taskWords(s: NoteScope): Set<string> {
+  const lines: string[] = [];
+  for (const [what, read] of [["git context", () => gitContext(s.cwd)], ["open tasks", () => openTaskTitles(s.key)], ["checkpoint", () => checkpointLines(s.key)]] as const) {
+    try {
+      lines.push(...read());
+    } catch (err) {
+      warn(what, err);
+    }
+  }
+  return wordsOfAll(lines);
+}
+
+/** `notes` with `stale` (a ref changed) and `rel` (overlap of note words and refs with the task, 0-1) set; unchanged without a scope. */
+export function annotate(notes: MemoryItem[], s: NoteScope | null): MemoryItem[] {
+  if (!s || !notes.length) return notes;
+  try {
+    const task = taskWords(s);
+    const stale = staleIds(s.cwd, s.key, notes);
+    return notes.map((n) => {
+      const own = new Set([...words(n.text), ...wordsOfAll((n.refs ?? []).map((r) => r.p))]);
+      const rel = jaccard(own, task);
+      return { ...n, ...(rel ? { rel } : {}), ...(stale.has(n.id) ? { stale: true as const } : {}) };
+    });
+  } catch (err) {
+    warn("note relevance", err);
+    return notes;
+  }
+}

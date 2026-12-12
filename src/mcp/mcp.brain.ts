@@ -1,5 +1,6 @@
 import { addNote, editNote, listNotes, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
 import type { MemoryScope } from "../brain/brain.memory.types.ts";
+import { splitRefArgs } from "../brain/brain.refs.ts";
 import { toSectionId } from "../brain/brain.update.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "./mcp.server.ts";
@@ -54,13 +55,16 @@ export function brainTools(d: BrainToolDeps): McpTool[] {
     {
       name: "brain_add",
       description: "Add a note. scope global = a rule for every project (only owner-approved, project-neutral rules); project = this project. A near-duplicate is merged, not added twice.",
-      inputSchema: { type: "object", properties: { text: { type: "string" }, scope: { enum: ["global", "project"] }, section: { type: "string" } }, required: ["text", "scope"] },
+      inputSchema: { type: "object", properties: { text: { type: "string" }, scope: { enum: ["global", "project"] }, section: { type: "string" }, refs: { type: "array", items: { type: "string" }, maxItems: 3, description: "Up to 3: files or commit:<sha> the note rests on (it is flagged stale when they change), or role:<x> / model:<x> naming who wrote it. Paths in the text are picked up too." } }, required: ["text", "scope"] },
       handler: (args) => {
         const scope = scopeArg(args.scope);
         if (!scope) return Promise.resolve(toolError('scope must be "global" or "project".'));
         const section = args.section === undefined ? undefined : toSectionId(args.section);
         if (section === null) return Promise.resolve(toolError(`unknown section ${JSON.stringify(args.section)}.`));
-        return guarded("brain_add", () => addNote({ scope, text: String(args.text ?? ""), actor, key: key(), ...(section ? { section } : {}) }));
+        return guarded("brain_add", () => {
+          const { by, refs } = splitRefArgs(Array.isArray(args.refs) ? args.refs.map(String) : []);
+          return addNote({ scope, text: String(args.text ?? ""), actor, key: key(), cwd: d.project ?? process.cwd(), refs, ...(by ? { by } : {}), ...(section ? { section } : {}) });
+        });
       },
     },
     byId("brain_edit", (id, scope, args) => editNote(scope, id, String(args.text ?? ""), actor, key()), { text: { type: "string" } }),
