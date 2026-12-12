@@ -1,0 +1,85 @@
+// Reads and writes of the Tasks tab (/api/tasks), and the hook that keeps the page fresh.
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Task, TaskAnalytics, TaskDetail, TaskDigest, TaskListItem, TaskPage, TaskPriority } from "../../tasks/tasks.types.ts";
+import { TASKS_PAGE_DEFAULT, TASKS_TICK_MS } from "../../tasks/tasks.types.ts";
+import { sendJson } from "./api.write.ts";
+import { withQuery } from "./api.client.ts";
+import { fetchNodes, fetchNodeStatus } from "./nodes.client.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
+import { BOARD_LIMIT, filterKey, queryOf, type RemoteSource, type TaskFilters } from "./tasks.view.ts";
+import { apiJson, whyFailed } from "./workspace.files.ts";
+
+export const TASKS_PATH = "/api/tasks";
+export { whyFailed };
+
+export const fetchTasks = (q: Record<string, string | number | undefined>) => apiJson<TaskPage>("GET", withQuery(TASKS_PATH, q));
+export const fetchTask = (id: number, historyBefore?: number) => apiJson<TaskDetail>("GET", withQuery(`${TASKS_PATH}/${id}`, { historyBefore }));
+export const fetchAnalytics = (since: number, project?: string) => apiJson<TaskAnalytics>("GET", withQuery(`${TASKS_PATH}/analytics`, { since, project }));
+
+/** The stores have no etag, so If-Match is the wildcard the header check needs (as in jobs.client). */
+const write = <T>(path: string, body: unknown) => sendJson<T>("POST", path, body, "*");
+
+/** What the create form sends: `cwd` is the open project, `managerId` the manager that gets the note. */
+export interface NewTaskInput { title: string; body: string; priority: TaskPriority; cwd: string; parentId?: number; managerId?: string }
+export const createTask = (input: NewTaskInput) => write<{ task: Task }>(TASKS_PATH, input);
+export const setPriority = (id: number, priority: TaskPriority) => write<{ task: Task }>(`${TASKS_PATH}/${id}/priority`, { priority });
+export const addComment = (id: number, text: string) => write<{ ok: true }>(`${TASKS_PATH}/${id}/comments`, { text });
+
+export interface TasksState {
+  items: TaskListItem[];
+  counts: TaskPage["counts"] | undefined;
+  /** Cursor of the next page; null at the end. */
+  next: string | null;
+  remotes: RemoteSource[];
+  loading: boolean;
+  error: string | null;
+  reload: () => void;
+  loadMore: () => void;
+}
+
+/** One digest per machine from the node list plus each node's status; a node that cannot answer is skipped (its row would say "—"). */
+async function loadRemotes(): Promise<RemoteSource[]> {
+  const { nodes } = await fetchNodes();
+  const lives = await Promise.all(nodes.map((n) => fetchNodeStatus(n.name).catch(() => null)));
+  return nodes.map((n, i) => ({
+    name: n.name, alias: n.alias, label: n.remote?.label ?? null, port: n.remote?.localPort ?? null, tunnelOn: !!n.remote?.tunnelOn,
+    digest: (lives[i] as { tasks?: TaskDigest | null } | null)?.tasks,
+  }));
+}
+
+/** Tasks for the filters, refreshed every 10 s while the tab is visible and on demand; list mode pages with `loadMore`. */
+export function useTasks(f: TaskFilters, project: string | undefined): TasksState {
+  const limit = f.mode === "board" ? BOARD_LIMIT : TASKS_PAGE_DEFAULT;
+  const key = filterKey(f, project) + limit;
+  const [state, setState] = useState<Pick<TasksState, "items" | "counts" | "next" | "remotes" | "loading" | "error">>({ items: [], counts: undefined, next: null, remotes: [], loading: true, error: null });
+  const [tick, setTick] = useState(0);
+  const fRef = useRef(f);
+  fRef.current = f;
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const cur = fRef.current;
+        const [page, remotes] = await Promise.all([fetchTasks(queryOf(cur, project, limit)), cur.allMachines ? loadRemotes().catch(() => []) : Promise.resolve([])]);
+        // A first page replaces the rows; rows loaded by "Load more" are kept only until the next refresh.
+        if (alive) { setState({ items: page.items, counts: page.counts, next: page.next, remotes, loading: false, error: null }); }
+      } catch (e) {
+        if (alive) setState((s) => ({ ...s, loading: false, error: whyFailed(e) }));
+      }
+    };
+    setState((s) => ({ ...s, loading: true }));
+    void load();
+    const stop = startVisiblePoll(load, TASKS_TICK_MS);
+    const onFocus = () => void load();
+    window.addEventListener("focus", onFocus);
+    return () => { alive = false; stop(); window.removeEventListener("focus", onFocus); };
+  }, [key, tick, project, limit]);
+  const loadMore = useCallback(() => {
+    if (!state.next) return;
+    fetchTasks(queryOf(fRef.current, project, limit, state.next)).then(
+      (p) => setState((s) => ({ ...s, items: [...s.items, ...p.items.filter((i) => !s.items.some((o) => o.id === i.id))], next: p.next, counts: p.counts })),
+      (e: unknown) => setState((s) => ({ ...s, error: whyFailed(e) })),
+    );
+  }, [state.next, project, limit]);
+  return { ...state, reload: () => setTick((t) => t + 1), loadMore };
+}

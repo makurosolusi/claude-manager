@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, BrushCleaning, ChevronDown, ChevronRight, House, Search, SquarePen } from "lucide-react";
+import { Archive, BrushCleaning, ChevronDown, ChevronRight, House, ListChecks, Search, SquarePen } from "lucide-react";
 import { ArchivedList } from "@/components/workspace.archived.tsx";
 import { CleanupDialog } from "@/components/workspace.cleanup.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -106,6 +106,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   const [failure, setFailure] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [archived, setArchived] = useState(false);
+  const tasksOpen = typeof location !== "undefined" && new URLSearchParams(location.hash.split("?")[1] ?? "").get("view") === "tasks";
   useEffect(() => setArchived(false), [root?.id]); // another project opens on its chats, never on the previous project's archive
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -220,6 +221,9 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
         <button type="button" aria-pressed={archived} onClick={() => { setArchived((a) => !a); clearPicks(); }} className={cn(ROW, "text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground")}>
           <Archive aria-hidden className="size-4 flex-none" />{archived ? "Back to chats" : "Archived"}
         </button>
+        <a href={workspaceHref(root?.id, undefined, { view: "tasks" })} aria-current={tasksOpen ? "page" : undefined} onClick={onNavigate} className={cn(ROW, "text-xs aria-[current=page]:bg-accent aria-[current=page]:text-foreground", tasksOpen ? "" : "text-muted-foreground")}>
+          <ListChecks aria-hidden className="size-4 flex-none" />Tasks
+        </a>
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
         <a href="#/" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 flex-none" />Back to dashboard</a>
       </div>

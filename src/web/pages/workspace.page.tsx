@@ -7,6 +7,7 @@ import { WorkspaceFrame } from "@/components/workspace.frame.tsx";
 import { NewChat } from "@/components/workspace.new.tsx";
 import { NewProjectDialog, OpenFolderDialog, type FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
+import { TasksView } from "@/components/tasks.view.tsx";
 import { WorkspaceRail } from "@/components/workspace.rail.tsx";
 import { TerminalChat } from "@/components/workspace.terminal.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
@@ -36,7 +37,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const chat = params.get("chat") ?? undefined;
   // Where to land: the link's project, else the last used, else the first. A bare `#/workspace` also reopens that project's last chat.
   const root = pickRoot(roots, rootId, readLastRoot());
-  const bare = !rootId && !chat;
+  const tasksTab = params.get("view") === "tasks";
+  const bare = !rootId && !chat && !tasksTab;
   const recents = useRecents(root?.id);
   const lastChat = bare && root ? readLastChat(root.id) : undefined;
   const restoring = !!lastChat && !recents.loaded;
@@ -125,6 +127,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
   else if (!roots || restoring) body = <ConnectingSkeleton />;
+  else if (tasksTab) body = <TasksView params={params} root={root} recents={recents} readOnly={readOnly} />;
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
@@ -147,7 +150,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     <WorkspaceFrame
       open={open}
       setOpen={setOpen}
-      title={live ? chatTitle(live, recents.titles) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat"}
+      title={tasksTab ? "Tasks" : live ? chatTitle(live, recents.titles) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat"}
       project={root?.name}
       onRename={writable ? renameChat : undefined}
       onDelete={writable ? deleteChat : undefined}
