@@ -2,7 +2,7 @@ import { CliError } from "../cli.error.ts";
 import { savedLine } from "./brain.fit.ts";
 import { addTo, archiveGlobal, findIn, mutateGlobal, piecesOf, readGlobal, readUsage, touchNotes, undoAdd, withMemoryLock } from "./brain.global.store.ts";
 import { applyOps, archivedIn } from "./brain.ops.ts";
-import { readRecord } from "../verify/verify.store.ts";
+import { findRecord } from "../verify/verify.store.ts";
 import { buildRefs } from "./brain.refs.ts";
 import { normalizeText } from "./brain.score.ts";
 import { readBrain, readHistory, readMeta, writeBrain } from "./brain.store.ts";
@@ -109,8 +109,8 @@ export interface AddInput {
   etag?: string;
 }
 
-/** True when verify record `rid` of project `key` exists and has been resolved. */
-const resolvedRecord = (key: string, rid: string) => !!readRecord(key, rid)?.resolved;
+/** True when verify record `rid` exists under any manager session (records are keyed by session, not by project) and has been resolved. */
+const resolvedRecord = (rid: string) => !!findRecord(rid)?.resolved;
 
 const ownerOnly = (what: string) => new CliError(`only the owner can ${what}`);
 /** A manager may change only global notes it wrote itself; the owner may change any. */
@@ -145,7 +145,7 @@ async function place(raw: AddInput): Promise<AddResult & { undo: () => Promise<u
     const section = inp.section ?? DEFAULT_SECTION;
     const cwd = inp.cwd ?? readMeta(key).cwd;
     const refs = cwd ? buildRefs(cwd, text, inp.refs ?? []) : [];
-    const rid = inp.rid && resolvedRecord(key, inp.rid) ? inp.rid : undefined; // an unknown or unresolved record checks nothing
+    const rid = inp.rid && resolvedRecord(inp.rid) ? inp.rid : undefined; // an unknown or unresolved record checks nothing
     const checked = inp.actor === "owner" || !!rid;
     const add: BrainOp = { op: "add", section, text, ...(inp.pinned ? { pinned: true } : {}), ...(inp.by ? { by: inp.by } : {}), ...(refs.length ? { refs } : {}), ...(checked ? { ver: true, ...(rid ? { rid } : {}) } : {}) };
     const res = writeProject(key, [add], inp.actor, now);

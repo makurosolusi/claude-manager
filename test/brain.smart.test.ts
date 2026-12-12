@@ -155,7 +155,7 @@ describe("guards", () => {
 
   test("ver:y from a record id needs a record that exists and is resolved", async () => {
     const cwd = project();
-    const rec = (rid: string, resolved?: ReportRecord["resolved"]) => writeRecord({ v: 1, rid, key: KEY, ...(resolved ? { resolved } : {}) } as unknown as ReportRecord);
+    const rec = (rid: string, resolved?: ReportRecord["resolved"]) => writeRecord({ v: 1, rid, key: "731dc1fb-0922-4035-b3c2-9260ed6af2e1", ...(resolved ? { resolved } : {}) } as unknown as ReportRecord);
     rec("r-aaaaaaa1");
     rec("r-aaaaaaa2", { how: "diff", at: T0, ref: "x" });
     const add = (text: string, rid: string) => addNote({ scope: "project", text, actor: mgr, key: KEY, cwd, rid }).then((r) => r.item.ver);
