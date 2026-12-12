@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Card } from "../src/board/board.types.ts";
+import { BOARD_CLOSE_TIMEOUT_MS, type Card } from "../src/board/board.types.ts";
 import { CliError } from "../src/cli.error.ts";
 import { hostSockPath } from "../src/host/host.paths.ts";
 import { serveHost } from "../src/host/host.socket.ts";
@@ -39,8 +39,8 @@ describe("hook verify-stop: board.close", () => {
     server = serveHost({ path: hostSockPath(process.platform, join(short, "host")), log: () => {}, handlers: { "board.close": (a) => (calls.push(a), reply()) } });
     return server.ready;
   }
-  const hook = async (event: string, stdin: object, home: string) => {
-    const proc = Bun.spawn([...CLI, "hook", event], { env: { ...e.env, CLAUDE_MANAGER_HOME: home, CLAUDE_MANAGER_HOST_SESSION: HOST }, stdin: new Blob([JSON.stringify(stdin)]), stdout: "pipe", stderr: "pipe" });
+  const hook = async (event: string, stdin: object, home: string, session: string | undefined = HOST) => {
+    const proc = Bun.spawn([...CLI, "hook", event], { env: { ...e.env, CLAUDE_MANAGER_HOME: home, ...(session ? { CLAUDE_MANAGER_HOST_SESSION: session } : {}) }, stdin: new Blob([JSON.stringify(stdin)]), stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
     return { stdout, stderr, code };
   };
@@ -86,6 +86,24 @@ describe("hook verify-stop: board.close", () => {
     expect(r).toMatchObject({ stdout: "", code: 0 });
     expect(r.stderr).toContain("closing card for h1 failed");
     expect(r.stderr.trim().split("\n")).toHaveLength(1);
+  });
+
+  test("a host that answers too late: fails open within the close budget, with one stderr line", async () => {
+    await setup(() => new Promise<never>(() => {}) as never); // never answers
+    const started = Date.now();
+    const r = await stop("Done.");
+    expect(Date.now() - started).toBeLessThan(BOARD_CLOSE_TIMEOUT_MS + 2500); // the budget plus process start-up
+    expect(r).toMatchObject({ stdout: "", code: 0 });
+    expect(r.stderr).toContain("closing card for h1 failed");
+    expect(r.stderr.trim().split("\n")).toHaveLength(1);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a session that is not a manager never closes a card", async () => {
+    await setup();
+    const r = await hook("verify-stop", { session_id: SESSION, cwd: e.project, hook_event_name: "Stop", last_assistant_message: "Done.", background_tasks: [] }, short, "");
+    expect(r).toMatchObject({ stdout: "", stderr: "", code: 0 });
+    expect(calls).toEqual([]);
   });
 
   test("a worker's Stop (agent_id set) never closes a card", async () => {

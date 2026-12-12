@@ -1,3 +1,4 @@
+import { isPrivacy, privateBoard } from "./privacy.state.ts";
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
@@ -88,7 +89,7 @@ function readNode(db: Database | null, name: string, sub: string | undefined, ur
   const row = getNode(db, name);
   if (sub === "status") {
     db.close(); // the ssh call can take 15 s; nothing else is read from the db
-    return liveStatus({ ssh: nodesApiDeps.runSsh }, row).then((live) => Response.json(live));
+    return liveStatus({ ssh: nodesApiDeps.runSsh }, row).then((live) => Response.json(isPrivacy() && live.managers ? { ...live, managers: live.managers.map((m) => (m.board ? { ...m, board: privateBoard(m.board) } : m)) } : live));
   }
   if (sub !== "reports") return fail(NOT_FOUND, "not found");
   const limit = limitOf(url);

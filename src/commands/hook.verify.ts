@@ -119,11 +119,14 @@ function postAgent(input: Input, env: Env, main: string | undefined): string {
  * The closing card (Work board): the host builds and saves it from its own state. Fail-open within BOARD_CLOSE_TIMEOUT_MS: a stopped
  * host or an unknown manager (a terminal install the host does not own) is silent, any other failure is one stderr line.
  */
+const DID_NOT_ANSWER = /did not answer/;
+
 async function closeBoard(key: string, input: Input): Promise<void> {
   try {
     await hostCall({ verb: "board.close", args: { managerId: key, backgroundTasks: input.background_tasks } }, { timeoutMs: BOARD_CLOSE_TIMEOUT_MS });
   } catch (err) {
-    if (err instanceof HostDownError || (err instanceof HostCallError && err.status === 404)) return;
+    // A stopped host is normal; a host that did not answer in time is not, and says so (HostDownError, "did not answer").
+    if ((err instanceof HostDownError && !DID_NOT_ANSWER.test(err.message)) || (err instanceof HostCallError && err.status === 404)) return;
     process.stderr.write(`claude-manager hook verify-stop: closing card for ${key} failed: ${(err as Error).message.slice(0, 300)}\n`);
   }
 }

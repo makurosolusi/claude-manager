@@ -13,7 +13,7 @@ import type { ReportRecord } from "../verify/verify.types.ts";
 import { buildBoard, boardSummary, buildCard } from "./board.build.ts";
 import { readCard, saveCard } from "./board.card.ts";
 import { cachedGitDebt, gitDebt } from "./board.git.ts";
-import { CARD_NEXT_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type BoardTask, type Card, type NowRow } from "./board.types.ts";
+import { BOARD_LINE_MAX, CARD_NEXT_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type BoardTask, type Card, type NowRow } from "./board.types.ts";
 
 // The Work board inside the host (workboard spec §2): gathers a manager's tasks, workers, shells, verify records, approvals and git
 // debt into a BoardInput, serves the `board` and `board.close` verbs, and gives `list` a memoised one-line summary.
@@ -44,7 +44,7 @@ export interface BoardDeps {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown): string => (typeof v === "string" ? v : "");
+const text = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, BOARD_LINE_MAX) : "");
 
 /** Shell rows from the Stop hook's `background_tasks` (a terminal manager's shells): every entry that is not an Agent task. */
 export function shellsFromHook(tasks: unknown, now: number): NowRow[] {
@@ -65,6 +65,7 @@ function recordFacts(records: ReportRecord[], linked: Set<string>, since: number
 export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: string): BoardSummary | undefined } {
   const now = d.now ?? Date.now;
   const memo = new Map<string, { at: number; value: BoardSummary | undefined }>();
+  const warming = new Set<string>(); // cwds whose git debt is being read for `list`
   const recOf = (id: unknown): ManagerRecord => {
     const rec = typeof id === "string" ? d.reg.list().find((m) => m.id === id) : undefined;
     if (!rec) throw new CliError(`no manager ${typeof id === "string" ? id.slice(0, 40) : String(id).slice(0, 20)}`, 1, "not_found");
@@ -106,6 +107,16 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     };
   }
 
+  /** Reads a cold cwd's git debt in the background (never awaited, one read per cwd at a time); the summary is rebuilt once it lands. */
+  function warm(cwd: string, id: string): void {
+    if (warming.has(cwd)) return;
+    warming.add(cwd);
+    void gitDebt(cwd, d.log).finally(() => {
+      warming.delete(cwd);
+      memo.delete(id);
+    });
+  }
+
   const board = async (rec: ManagerRecord, extraShells: NowRow[] = []): Promise<{ input: BoardInput; board: Board }> => {
     const input = gather(rec, await gitDebt(rec.cwd, d.log), extraShells, true);
     return { input, board: buildBoard(input) };
@@ -131,7 +142,9 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
       try {
         const rec = d.reg.list().find((m) => m.id === id);
         if (rec) {
-          const input = gather(rec, cachedGitDebt(rec.cwd), [], false);
+          const git = cachedGitDebt(rec.cwd);
+          if (!git) warm(rec.cwd, id);
+          const input = gather(rec, git, [], false);
           value = boardSummary(buildBoard(input), input.stalled);
         }
       } catch (err) {

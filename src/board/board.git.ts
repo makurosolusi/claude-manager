@@ -8,11 +8,16 @@ const TODO_ADDED = /^\+(?!\+\+).*\b(?:TODO|FIXME)\b/;
 const CHANGELOG_FILE = "CHANGELOG.md";
 const UNRELEASED_HEADING = /^##\s*\[unreleased\]/i;
 
+/** A failed read is remembered this long only (a repo that was busy or offline a moment ago should not read as clean for a minute). */
+export const GIT_FAIL_CACHE_MS = 10_000;
 const cache = new Map<string, { at: number; value: BoardGit | null }>();
+const fresh = (hit: { at: number; value: BoardGit | null }): boolean => Date.now() - hit.at < (hit.value ? GIT_CACHE_MS : GIT_FAIL_CACHE_MS);
 
 interface GitRun {
   code: number;
   out: string;
+  /** Output was cut at the byte cap (the process was killed, so `code` is not 0). */
+  truncated: boolean;
 }
 
 /** Run `git args` in `cwd`; throws on spawn failure or timeout, returns the exit code otherwise. Output is cut at `cap` bytes. */
@@ -25,6 +30,7 @@ async function git(cwd: string, args: string[], timeoutMs: number, cap = DIFF_MA
   }, timeoutMs);
   const chunks: Uint8Array[] = [];
   let size = 0;
+  let truncated = false;
   try {
     const reader = proc.stdout.getReader();
     for (;;) {
@@ -33,13 +39,14 @@ async function git(cwd: string, args: string[], timeoutMs: number, cap = DIFF_MA
       chunks.push(value);
       size += value.length;
       if (size > cap) {
+        truncated = true;
         proc.kill();
         break;
       }
     }
     const code = await proc.exited;
     if (timedOut) throw new Error(`git ${args[0]} timed out after ${timeoutMs}ms`);
-    return { code, out: Buffer.concat(chunks).toString("utf8") };
+    return { code, out: Buffer.concat(chunks).toString("utf8"), truncated };
   } finally {
     clearTimeout(timer);
   }
@@ -63,7 +70,7 @@ async function changelogUnreleased(cwd: string): Promise<number> {
   return n;
 }
 
-async function read(cwd: string, timeoutMs: number): Promise<BoardGit> {
+async function read(cwd: string, timeoutMs: number, log: (line: string) => void): Promise<BoardGit> {
   const inside = await git(cwd, ["rev-parse", "--is-inside-work-tree"], timeoutMs);
   if (inside.code !== 0) throw new Error("not a git work tree");
   const upstream = await git(cwd, ["rev-parse", "--abbrev-ref", "@{u}"], timeoutMs);
@@ -80,16 +87,18 @@ async function read(cwd: string, timeoutMs: number): Promise<BoardGit> {
     unreleased = since.code === 0 ? Number(since.out.trim()) || 0 : 0;
   } else unreleased = await changelogUnreleased(cwd);
   const diff = await git(cwd, ["diff", "-U0", noUpstream ? "HEAD" : "@{u}"], timeoutMs);
-  return { unpushed, noUpstream, unreleased, todo: diff.code === 0 ? countTodos(diff.out) : 0 };
+  // A diff over the cap is counted up to the cut (the kill makes its exit code non-zero), and said once.
+  if (diff.truncated) log(`board.git: diff of ${cwd} is over ${DIFF_MAX_BYTES} bytes; TODO count covers the part read`);
+  return { unpushed, noUpstream, unreleased, todo: diff.code === 0 || diff.truncated ? countTodos(diff.out) : 0 };
 }
 
 /** Git debt of `cwd`, cached 60 s; null (after one `log` line) when git fails, times out or `cwd` is not a repo. */
 export async function gitDebt(cwd: string, log: (line: string) => void, timeoutMs = GIT_CMD_TIMEOUT_MS): Promise<BoardGit | null> {
   const hit = cache.get(cwd);
-  if (hit && Date.now() - hit.at < GIT_CACHE_MS) return hit.value;
+  if (hit && fresh(hit)) return hit.value;
   let value: BoardGit | null = null;
   try {
-    value = await read(cwd, timeoutMs);
+    value = await read(cwd, timeoutMs, log);
   } catch (e) {
     log(`board.git: no git debt for ${cwd}: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -100,7 +109,7 @@ export async function gitDebt(cwd: string, log: (line: string) => void, timeoutM
 /** The cached git debt of `cwd` (sync); null when cold, expired or the last read failed. */
 export function cachedGitDebt(cwd: string): BoardGit | null {
   const hit = cache.get(cwd);
-  return hit && Date.now() - hit.at < GIT_CACHE_MS ? hit.value : null;
+  return hit && fresh(hit) ? hit.value : null;
 }
 
 /** Forget every cached entry (tests). */
