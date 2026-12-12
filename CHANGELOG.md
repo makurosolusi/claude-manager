@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Approval requests are action cards**: the worker, the command in a code block, the reason, Allow and Deny inline, and afterwards who answered and when.
 - **"Context compacted" is a slim divider** of its own, with the summary one click away.
 - **Tool calls are grouped** into one compact block ("Ran 4 commands, used brain_add, 12s"), collapsed by default: one line per call (the command, or what it read, searched or edited), a status icon, the duration, running calls live and failed calls always visible; expand for input, output and diffs.
+- **The browser tab shows what your agents do.** The favicon animates (a bobbing logo with a spinning ring) while agents work, and shows an amber dot (approval or question) or a red dot (error) with a count when you are needed. The title says it too: `(3) working · claude-manager` or `! Needs you · claude-manager`. It follows the live state the sidebar already uses, stops when nothing runs, and stays still with reduced motion.
 
 ### Changed
 - Chat events now carry their time, and consecutive tool-only messages fold into one run of calls, so five calls read as one block instead of five spaced rows.

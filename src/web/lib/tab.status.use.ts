@@ -1,0 +1,48 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { needsYou } from "./managers.inbox.ts";
+import { useManagerRows } from "./managers.list.store.ts";
+import { applyTabStatus, domTabEnv, LOGO_URL, restoreTab, type TabEnv } from "./tab.status.apply.ts";
+import { tabState, tabStatus } from "./tab.status.ts";
+import { useInbox } from "./use.managers.ts";
+
+const REDUCED_QUERY = "(prefers-reduced-motion: reduce)";
+
+/** Follows the OS reduced-motion setting, including changes while the page is open. */
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() => window.matchMedia(REDUCED_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(REDUCED_QUERY);
+    const on = () => setReduced(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return reduced;
+}
+
+/** Mount once at the app root: keeps the tab title and favicon in step with the live agent state, and restores both on unmount. */
+export function useTabStatus(): void {
+  const inbox = useInbox();
+  const rows = useManagerRows();
+  const next = useMemo(() => {
+    const list = rows ?? [];
+    return tabStatus(tabState(needsYou(inbox.approvals, inbox.requests, list), list, Date.now()));
+  }, [inbox, rows]);
+  // Keyed on primitives: a poll that changes nothing must not restart the animation.
+  const status = useMemo(() => next, [next.mode, next.count, next.severity]); // eslint-disable-line react-hooks/exhaustive-deps -- value-keyed on purpose
+  const reduced = useReducedMotion();
+  const [logoReady, setLogoReady] = useState(false);
+  const env = useRef<TabEnv | null>(null);
+
+  useEffect(() => {
+    const img = new Image();
+    img.onload = () => setLogoReady(true);
+    img.src = LOGO_URL;
+    // The base title is read here, when the app mounts, not at module load.
+    const e = domTabEnv(document.title, () => (img.complete && img.naturalWidth > 0 ? img : null));
+    env.current = e;
+    return () => { env.current = null; restoreTab(e); };
+  }, []);
+
+  useEffect(() => (env.current ? applyTabStatus(status, reduced, env.current) : undefined), [status, reduced, logoReady]);
+}
