@@ -13,6 +13,7 @@ import type { ChangesVerbs } from "./host.verbs.types.ts";
 import type { RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import type { TasksVerbs } from "../tasks/tasks.verbs.types.ts";
+import type { Board, Card } from "../board/board.types.ts";
 
 export type { TurnError } from "./connection.types.ts";
 
@@ -144,6 +145,10 @@ export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs, 
   "claude.update": { args: Record<string, never>; result: ClaudeUpdateResult };
   /** Claude Code's sign-in state as the host sees it (cached 30 s); `locked` = the host's own session cannot read the macOS keychain. */
   "claude.auth": { args: Record<string, never>; result: HostAuthStatus };
+  /** The Work board of one manager (now, tasks as steps, debt, last card). 404 unknown manager. `list` rows carry its one-line summary as `board`. */
+  board: { args: ById; result: Board };
+  /** The Stop hook asks for the closing card: built, saved as card.json and returned. `backgroundTasks` = the hook's `background_tasks` (a terminal manager's shells). 404 unknown manager. */
+  "board.close": { args: ById & { backgroundTasks?: unknown }; result: { card: Card } };
   /** The manager's background workers (Agent/Task calls), newest last. 404 unknown manager. */
   "workers.list": { args: ById; result: { workers: WorkerView[] } };
   /**
@@ -209,7 +214,7 @@ export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
-  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.auth", "workers.list", "workers.control", "shutdown",
+  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.auth", "workers.list", "workers.control", "board", "board.close", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state", "tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest",
@@ -217,7 +222,7 @@ export const HOST_VERBS = [
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "connections.usedBy", "connections.hostEnv",
-  "workers.list", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
+  "workers.list", "board", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
   "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest",
 ]);
 

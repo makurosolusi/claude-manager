@@ -1,5 +1,6 @@
 import type { Warning } from "../host/health.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
+import type { BoardSummary } from "../board/board.types.ts";
 import type { OutsideSession } from "../managers/outside.sessions.ts";
 import type { ShellInfo } from "./workspace.shells.ts";
 import type { ShellHint } from "./workspace.shells.hints.ts";
@@ -16,6 +17,8 @@ export type ManagerRow = ManagerRecord & {
   workers?: number;
   /** Name of the division this manager runs for (its agent is `<id>-manager`); absent for Default and a plain agent. */
   division?: string;
+  /** One-line Work board summary (host `list`); absent when the host could not build it. */
+  board?: BoardSummary;
   /** Its session runs in another process (the owner resumed it in a terminal) while the host holds no child: that process's live state. */
   outside?: Pick<OutsideSession, "status" | "lastTs" | "workers">;
 };

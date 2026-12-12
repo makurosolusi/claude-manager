@@ -7,6 +7,8 @@ import type { LiveWorkers } from "./workers.control.ts";
 import type { WorkerView } from "./workers.types.ts";
 import { expectedMs } from "../supervise/watchdog.expect.ts";
 import { watchOf } from "../supervise/watchdog.tick.ts";
+import type { Approval } from "./approvals.ts";
+import type { ShellRow } from "./workers.shells.ts";
 
 const MIN_MS = 60_000;
 
@@ -62,6 +64,23 @@ export abstract class RegistryWorkers extends RegistryDelivery {
         ...(watch?.alert ? { alert: watch.alert, escalated: !!watch.escalated } : {}), ...(watch?.waitsOn ? { waitsOn: watch.waitsOn } : {}),
       };
     });
+  }
+
+  /** The manager's pending approvals (questions included), oldest first. */
+  approvalsOf(id: string): Approval[] {
+    return this.pendingFor(id);
+  }
+
+  /**
+   * What the manager does now for the Work board: whether a turn runs, its last open tool (else "thinking") and, in chat mode,
+   * its running background shells (a terminal manager's come from the Stop hook).
+   */
+  workNow(id: string): { working: boolean; last: string; shells: ShellRow[] } {
+    const live = this.live.get(id);
+    const working = live ? live.turnOpen : this.terms.get(id)?.working === true;
+    const last = live?.child.openToolCalls().at(-1)?.name ?? "thinking";
+    const shells = (live?.workers ?? this.lastWorkers.get(id))?.shells.list(this.now().getTime(), workerBusyMaxMs(this.d.settings)) ?? [];
+    return { working, last, shells };
   }
 
   /** The manager is between turns (its chat turn or terminal work is not running), so a note goes out now. */

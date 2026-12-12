@@ -39,6 +39,7 @@ import { isSessionsPath, isSessionsWriteRoute, routeSessionsRead, routeSessionsW
 import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from "./tiers.api.ts";
 import { jobsModule } from "./jobs.api.ts";
 import { tasksModule } from "./tasks.api.ts";
+import { boardModule } from "./board.api.ts";
 import { remindersModule } from "./reminders.api.ts";
 import { selfWorkModule } from "./selfwork.api.ts";
 import { serviceModule } from "./service.api.ts";
@@ -138,6 +139,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart)
   selfWorkModule, // before the managers module: exact path /api/managers/self-work
   terminalModule, // before the managers module: /api/managers/:id/terminal{,/workers/:agentId/log}
+  boardModule, // before the managers module: exact path /api/managers/:id/board
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers
   globalBrainModule, // before the brain module, whose /api/brain/ prefix would swallow /api/brain/_global
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint

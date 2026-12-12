@@ -1,6 +1,8 @@
 import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { appendAlert, drainAlerts } from "../alerts/alerts.queue.ts";
+import { BOARD_CLOSE_TIMEOUT_MS } from "../board/board.types.ts";
+import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import { readOwned } from "../host/host.owned.ts";
 import { beatKey, hasBeat, validBeatId } from "../policy/heartbeat.ts";
 import type { HookInput } from "../policy/policy.types.ts";
@@ -113,21 +115,38 @@ function postAgent(input: Input, env: Env, main: string | undefined): string {
   return text ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } }) : "";
 }
 
-/** Stop (manager only): the gate. Cheap exits first: a worker, no records for this manager. */
+/**
+ * The closing card (Work board): the host builds and saves it from its own state. Fail-open within BOARD_CLOSE_TIMEOUT_MS: a stopped
+ * host or an unknown manager (a terminal install the host does not own) is silent, any other failure is one stderr line.
+ */
+async function closeBoard(key: string, input: Input): Promise<void> {
+  try {
+    await hostCall({ verb: "board.close", args: { managerId: key, backgroundTasks: input.background_tasks } }, { timeoutMs: BOARD_CLOSE_TIMEOUT_MS });
+  } catch (err) {
+    if (err instanceof HostDownError || (err instanceof HostCallError && err.status === 404)) return;
+    process.stderr.write(`claude-manager hook verify-stop: closing card for ${key} failed: ${(err as Error).message.slice(0, 300)}\n`);
+  }
+}
+
+/** Stop (manager only): the gate, then the closing card when the gate did not block. Cheap exits first: a worker. A missing verify dir skips only the gate. */
 async function stop(input: Input, env: Env, main: string | undefined): Promise<string> {
   if (input.agent_id !== undefined && input.agent_id !== null) return "";
   const key = beatKey(input, env);
-  if (!key || !existsSync(verifyDir(key)) || !isManager(input, env, main)) return "";
-  const transcript = str(input.transcript_path) || null;
-  const inFlight = `${JSON.stringify(input.background_tasks ?? [])}\n${runningBriefs(key, transcript, str(input.session_id))}`;
-  const g = stopGate(key, { transcript, reply: str(input.last_assistant_message), inFlight });
-  if (g.notify.length) {
-    const { runNotify } = await import("../host/notify.ts");
-    const title = `${basename(str(input.cwd)) || "manager"}: unverified worker report ${g.notify.map((r) => r.rid).join(", ")}`;
-    const res = await runNotify(null, { kind: "verify", managerId: key, title });
-    if (!res.ok) process.stderr.write(`claude-manager hook verify-stop: notify ${key} failed: ${res.error}\n`);
+  if (!key || !isManager(input, env, main)) return "";
+  if (existsSync(verifyDir(key))) {
+    const transcript = str(input.transcript_path) || null;
+    const inFlight = `${JSON.stringify(input.background_tasks ?? [])}\n${runningBriefs(key, transcript, str(input.session_id))}`;
+    const g = stopGate(key, { transcript, reply: str(input.last_assistant_message), inFlight });
+    if (g.notify.length) {
+      const { runNotify } = await import("../host/notify.ts");
+      const title = `${basename(str(input.cwd)) || "manager"}: unverified worker report ${g.notify.map((r) => r.rid).join(", ")}`;
+      const res = await runNotify(null, { kind: "verify", managerId: key, title });
+      if (!res.ok) process.stderr.write(`claude-manager hook verify-stop: notify ${key} failed: ${res.error}\n`);
+    }
+    if (g.block) return JSON.stringify({ decision: "block", reason: g.block });
   }
-  return g.block ? JSON.stringify({ decision: "block", reason: g.block }) : "";
+  await closeBoard(key, input);
+  return "";
 }
 
 const HANDLERS = { "verify-subagent": subagentStop, "verify-post": postAgent, "verify-stop": stop } as const;
