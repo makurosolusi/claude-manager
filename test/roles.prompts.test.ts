@@ -121,6 +121,23 @@ describe("prompt size", () => {
     expect(words(WORKER_RULES)).toBeLessThan(520); // was 500; the worktree rule adds 17 words
   });
 
+  test("each rendered prompt is no longer than on main 46251f35 (the manager: at the start of R2-A, 64 chars above main)", () => {
+    const caps: Record<string, number> = { manager: 14399, architect: 5513, researcher: 4497, coder: 5564, reviewer: 5632, writer: 4529, steward: 4622, releaser: 4872, tester: 5634, debugger: 5482 };
+    for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
+  });
+
+  test("every worker gets the PLAN/EXPECT rule and the incident anti-patterns once, plus a Done-when line and a good and a bad report example", () => {
+    for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {
+      const text = renderRole(r, PRESET_ROLES);
+      expect([r.name, text.match(/PLAN: <step 1>; <step 2>; <step 3>/g)]).toEqual([r.name, expect.arrayContaining([expect.any(String)])]);
+      expect(text.match(/EXPECT: <N> min, <N>k tokens/g)).toHaveLength(1);
+      expect(text).toContain("Never poll or sleep-loop");
+      expect(text).toContain("never repeatedly");
+      expect(text).toContain("No big downloads");
+      for (const needle of ["Done when:", "Good:", "Bad:"]) expect([r.name, needle, text.includes(needle)]).toEqual([r.name, needle, true]);
+    }
+  });
+
   test("all descriptions together stay under 2,000 words", () => {
     expect(PRESET_ROLES.reduce((n, r) => n + words(r.description), 0)).toBeLessThan(2000);
   });
