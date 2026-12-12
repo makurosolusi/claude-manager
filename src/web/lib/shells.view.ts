@@ -27,8 +27,9 @@ export function chipText(info: ShellInfo | undefined, now: number): string | nul
 /** Amber when late, red when very late; the host decides the state. */
 export const chipTone = (state: ShellState | undefined): ToneKey | null => (state === "late" ? "warning" : state === "very-late" ? "danger" : null);
 
-/** The shell a board row stands for. NowRow carries no task id, only the command text, so only an identical command matches (never a prefix). */
-export const shellOfRow = (shells: readonly ShellInfo[], last: string): ShellInfo | undefined => shells.find((s) => s.cmd === last);
+/** The shell a board row stands for: by its task id; a row from an older host has none, and then only an identical command matches (never a prefix). */
+export const shellOfRow = (shells: readonly ShellInfo[], last: string, taskId?: string): ShellInfo | undefined =>
+  taskId ? shells.find((s) => s.taskId === taskId) : shells.find((s) => s.cmd === last);
 
 /** Fired on `window` before a jump: the tool group that holds the call opens itself, since a collapsed group has no row in the page. */
 export const REVEAL_TOOL_EVENT = "cm-reveal-tool";

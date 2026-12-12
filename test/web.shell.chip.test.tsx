@@ -114,6 +114,9 @@ test("a board shell row matches its shell by the exact command only, never a pre
   expect(shellOfRow(list, `${CMD.slice(0, 20)}…`)).toBeUndefined();
   expect(shellOfRow(list, "bun")).toBeUndefined();
   expect(shellOfRow(list, "other")).toBeUndefined();
+  const twice = [shell({ taskId: "r1" }), shell({ taskId: "r2" })]; // the same command run twice
+  expect(shellOfRow(twice, CMD, "r2")?.taskId).toBe("r2");
+  expect(shellOfRow(twice, CMD, "gone")).toBeUndefined();
   const row: NowRow = { kind: "shell", who: "shell", task: "", last: CMD, stalled: false };
   const open = renderToStaticMarkup(<NowItem row={row} onOpen={() => {}} />);
   expect(open).toContain("<button");

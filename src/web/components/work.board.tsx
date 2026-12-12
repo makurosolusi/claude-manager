@@ -96,7 +96,7 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
         {!board && !error && loading && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
         {board && (
           <>
-            <Section title="Now" count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => { const sh = r.kind === "shell" && onOpenShell ? shellOfRow(shells, r.last) : undefined; return <NowItem key={i} row={r} onOpen={sh && (() => onOpenShell!(sh.taskId))} />; })}</ul> : <p className="text-sm text-muted-foreground">Nothing is running.</p>}</Section>
+            <Section title="Now" count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => { const sh = r.kind === "shell" && onOpenShell ? shellOfRow(shells, r.last, r.taskId) : undefined; return <NowItem key={i} row={r} onOpen={sh && (() => onOpenShell!(sh.taskId))} />; })}</ul> : <p className="text-sm text-muted-foreground">Nothing is running.</p>}</Section>
             <Section title="Tasks" count={board.steps.length}>{board.steps.length ? <ul className="flex flex-col">{board.steps.map((s) => <StepItem key={s.id} step={s} />)}</ul> : <p className="text-sm text-muted-foreground">No tasks yet.</p>}</Section>
             <Section title="Debt" count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-1.5">{board.debt.map((d, i) => <DebtItem key={i} debt={d} />)}</ul> : <p className="text-sm text-muted-foreground">No debt.</p>}</Section>
             <Section title="Last card">{board.card ? <WorkCard card={board.card} /> : <p className="text-sm text-muted-foreground">No closing card yet.</p>}</Section>
