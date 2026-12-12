@@ -68,3 +68,53 @@ export const GIT_CMD_TIMEOUT_MS = 2_000;
 export const BOARD_CLOSE_TIMEOUT_MS = 1_500;
 export const CARD_NEXT_MAX = 3;
 export const OVERVIEW_REFRESH_MS = 60_000;
+
+/** One task of a manager as the board reads it (host-gathered rows of the tasks store). */
+export interface BoardTask {
+  id: number;
+  title: string;
+  status: "backlog" | "todo" | "in_progress" | "review" | "done" | "blocked" | "cancelled";
+  priority: 0 | 1 | 2 | 3;
+  assigneeName?: string | null;
+  assigneeRole?: string | null;
+  why?: string | null;
+  doneAt?: number | null;
+  unverified?: boolean;
+}
+
+/** Git debt of one working directory; `unpushed` null = no upstream. */
+export interface BoardGit {
+  unpushed: number | null;
+  noUpstream: boolean;
+  unreleased: number;
+  todo: number;
+}
+
+/** Everything buildBoard needs, gathered by the host. Pure data. */
+export interface BoardInput {
+  managerId: string;
+  now: number;
+  working: boolean;
+  /** The manager's last open tool, else "thinking". */
+  managerLast: string;
+  /** This manager's tasks (open, plus done since prevCard). */
+  tasks: BoardTask[];
+  /** Open task runs, for NowRow.task = "T-n title". */
+  runs: { taskId: number; workerKey: string }[];
+  /** Already shaped by the host; buildBoard fills `task` from `runs` when empty. */
+  workers: NowRow[];
+  shells: NowRow[];
+  /** Open verify records and tasks with unverified=1. */
+  unverified: { rid: string; text: string }[];
+  /** Pending approvals, "waits on you: <tool>". */
+  questions: string[];
+  skipped: number;
+  /** null = git failed or not a repo: no git debt. */
+  git: BoardGit | null;
+  /** DONE reports since prevCard that no run links to. */
+  doneRecords: string[];
+  /** The brain backlog, the fallback for Next. */
+  brainNext: string[];
+  stalled: boolean;
+  prevCard: Card | null;
+}

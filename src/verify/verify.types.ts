@@ -10,7 +10,7 @@ export interface Evidence {
   cmd: string;
   exit: number | null;
   seq: number;
-  tests?: { runner: "bun" | "jest" | "vitest" | "pytest" | "go"; pass: number; fail: number };
+  tests?: { runner: "bun" | "jest" | "vitest" | "pytest" | "go"; pass: number; fail: number; skip?: number };
 }
 
 /** What a report claims. The `command` kind is cut (critic item 23). */

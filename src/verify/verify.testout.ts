@@ -8,11 +8,15 @@ type Counts = NonNullable<Evidence["tests"]>;
 const num = (s: string | undefined) => (s === undefined ? 0 : Number(s));
 const last = <T>(list: T[]): T | undefined => list[list.length - 1];
 
+/** `{ skip }` only when something was skipped, so runs without skips keep their old shape. */
+const skipOf = (n: string | undefined): { skip?: number } => (num(n) > 0 ? { skip: num(n) } : {});
+
 /** Counts from one summary line such as "Tests: 1 failed, 2 skipped, 5 passed, 8 total"; null without a "passed" or "failed" count. */
-function lineCounts(line: string): { pass: number; fail: number } | null {
+function lineCounts(line: string): Pick<Counts, "pass" | "fail" | "skip"> | null {
   const pass = /(\d+) passed/.exec(line)?.[1];
   const fail = /(\d+) failed/.exec(line)?.[1];
-  return pass === undefined && fail === undefined ? null : { pass: num(pass), fail: num(fail) };
+  if (pass === undefined && fail === undefined) return null;
+  return { pass: num(pass), fail: num(fail), ...skipOf(/(\d+) skipped/.exec(line)?.[1]) };
 }
 
 /** The last summary line of a runner (a log of several runs ends with the latest). */
@@ -23,8 +27,8 @@ const lastLine = (text: string, re: RegExp): string | undefined => last(text.spl
  * monorepo script); the first runner in this order that matches wins, using its last summary.
  */
 export function parseTestOutput(text: string): Counts | null {
-  const bun = last([...text.matchAll(/(\d+) pass\s*\n\s*(\d+) fail/g)]);
-  if (bun) return { runner: "bun", pass: num(bun[1]), fail: num(bun[2]) };
+  const bun = last([...text.matchAll(/(\d+) pass\s*\n(?:\s*(\d+) skip\s*\n)?(?:\s*\d+ todo\s*\n)?\s*(\d+) fail/g)]);
+  if (bun) return { runner: "bun", pass: num(bun[1]), fail: num(bun[3]), ...skipOf(bun[2]) };
   for (const [runner, re] of [["jest", /^\s*Tests:\s/], ["vitest", /^\s*Tests\s{2,}\S/], ["pytest", /^=+ .*\b(passed|failed)\b.* =+\s*$/]] as const) {
     const line = lastLine(text, re);
     const c = line && lineCounts(line);

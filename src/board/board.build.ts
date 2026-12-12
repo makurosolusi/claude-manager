@@ -1,0 +1,88 @@
+import { BOARD_LINE_MAX, CARD_NEXT_MAX, type Board, type BoardInput, type BoardSummary, type BoardTask, type Card, type Debt, type NowRow, type Step, type StepState } from "./board.types.ts";
+
+// Pure board builder: BoardInput (gathered by the host) in, Board, Card and BoardSummary out. No node or host imports.
+
+const STATE_OF: Record<BoardTask["status"], StepState | null> = { done: "done", in_progress: "doing", review: "doing", todo: "next", backlog: "next", blocked: "blocked", cancelled: null };
+// Doing first, then blocked, next, and finished work last.
+const RANK: Record<BoardTask["status"], number> = { in_progress: 0, review: 1, blocked: 2, todo: 3, backlog: 4, done: 5, cancelled: 6 };
+const REPLY_ONLY = "Reply only";
+
+/** One line: whitespace collapsed (no newline), cut to BOARD_LINE_MAX. */
+function clip(text: string): string {
+  const s = text.replace(/\s+/g, " ").trim();
+  return s.length <= BOARD_LINE_MAX ? s : `${s.slice(0, BOARD_LINE_MAX - 1)}…`;
+}
+
+const label = (t: BoardTask): string => `T-${t.id} ${t.title}`;
+const byOrder = (a: BoardTask, b: BoardTask): number => RANK[a.status] - RANK[b.status] || a.priority - b.priority || a.id - b.id;
+const prevAt = (i: BoardInput): number => (i.prevCard ? Date.parse(i.prevCard.at) || 0 : 0);
+/** Done since the previous card (everything done when there is none). */
+const doneSince = (t: BoardTask, i: BoardInput): boolean => t.status === "done" && (!i.prevCard || (t.doneAt ?? 0) > prevAt(i));
+
+function stepsOf(i: BoardInput): Step[] {
+  return i.tasks
+    .filter((t) => (t.status !== "done" && t.status !== "cancelled") || doneSince(t, i))
+    .sort(byOrder)
+    .map((t) => {
+      const owner = t.assigneeName ?? t.assigneeRole;
+      return { id: `T-${t.id}`, text: t.title, state: STATE_OF[t.status] as StepState, ...(owner ? { owner } : {}), ...(t.why ? { why: t.why } : {}) };
+    });
+}
+
+function nowOf(i: BoardInput): NowRow[] {
+  const title = new Map(i.tasks.map((t) => [t.id, label(t)]));
+  const taskOf = new Map(i.runs.map((r) => [r.workerKey, title.get(r.taskId) ?? `T-${r.taskId}`]));
+  const fill = (r: NowRow): NowRow => (r.task ? r : { ...r, task: taskOf.get(r.who) ?? "" });
+  const rows = [...i.workers, ...i.shells].map(fill);
+  const stalled = i.stalled || rows.some((r) => r.stalled);
+  return i.working ? [{ kind: "manager", who: "manager", task: "", last: i.managerLast || "thinking", stalled }, ...rows] : rows;
+}
+
+function debtOf(i: BoardInput): Debt[] {
+  const out: Debt[] = [];
+  for (const u of i.unverified) out.push({ kind: "unverified", text: clip(`unverified: ${u.text}`), ref: u.rid });
+  for (const q of i.questions) out.push({ kind: "question", text: clip(q) });
+  const g = i.git;
+  if (g?.noUpstream) out.push({ kind: "unpushed", text: "no upstream: commits are not pushed anywhere" });
+  else if (g && g.unpushed) out.push({ kind: "unpushed", text: `${g.unpushed} unpushed commit${g.unpushed === 1 ? "" : "s"}` });
+  if (g && g.unreleased > 0) out.push({ kind: "unreleased", text: `${g.unreleased} unreleased change${g.unreleased === 1 ? "" : "s"}` });
+  if (g && g.todo > 0) out.push({ kind: "todo", text: `${g.todo} TODO/FIXME added` });
+  if (i.skipped > 0) out.push({ kind: "skipped", text: `${i.skipped} skipped test${i.skipped === 1 ? "" : "s"}` });
+  return out;
+}
+
+/** The board of one manager: Now rows, task steps, debt and the last closing card. */
+export function buildBoard(i: BoardInput): Board {
+  return { managerId: i.managerId, at: new Date(i.now).toISOString(), now: nowOf(i), steps: stepsOf(i), debt: debtOf(i), card: i.prevCard };
+}
+
+/** The closing card for board `b`: any debt → done-debt; else running work or unfinished steps → open; else done. */
+export function buildCard(i: BoardInput, b: Board): Card {
+  const done = [...i.tasks.filter((t) => doneSince(t, i)).sort(byOrder).map(label), ...i.doneRecords];
+  const running = b.now.some((r) => r.kind !== "manager");
+  const unfinished = b.steps.some((s) => s.state !== "done");
+  const state: Card["state"] = b.debt.length > 0 ? "done-debt" : running || unfinished ? "open" : "done";
+  const todo = i.tasks.filter((t) => t.status === "todo").sort(byOrder).map(label);
+  const next = (todo.length > 0 ? todo : i.brainNext).slice(0, CARD_NEXT_MAX);
+  return { at: b.at, state, done: done.length > 0 ? done : [REPLY_ONLY], debt: b.debt, next };
+}
+
+const minutes = (r: NowRow): string => (r.elapsedMin === undefined ? "" : r.expectedMin === undefined ? `${r.elapsedMin}m` : `${r.elapsedMin}/${r.expectedMin}m`);
+
+/** The sidebar line: `coder: running "bun test" 12/45m · 3/8 · 2 debt`, `Waiting on you: Bash` or `Done · 1 debt`. */
+export function boardSummary(b: Board, stalled: boolean): BoardSummary {
+  const done = b.steps.filter((s) => s.state === "done").length;
+  const total = b.steps.length;
+  const active = b.steps.find((s) => s.state === "doing") ?? b.steps.find((s) => s.state === "next");
+  const question = b.debt.find((d) => d.kind === "question");
+  const row = b.now.find((r) => r.kind !== "manager") ?? b.now[0];
+  const debt = b.debt.length > 0 ? `${b.debt.length} debt` : "";
+  const progress = total > 0 ? `${done}/${total}` : "";
+  let parts: string[];
+  if (question) parts = [`Waiting on you: ${question.text.replace(/^waits on you:\s*/i, "")}`];
+  else if (row) parts = [[`${row.who}: running "${row.last || row.task}"`, minutes(row)].filter(Boolean).join(" "), progress, debt];
+  else if (b.card) parts = [b.card.state === "open" ? "Still open" : "Done", progress && b.card.state === "open" ? progress : "", debt];
+  else parts = ["Idle", progress, debt];
+  const line = clip(parts.filter(Boolean).join(" · "));
+  return { line, step: active ? `${active.id} ${active.text}` : null, done, total, stalled: stalled || b.now.some((r) => r.stalled), debt: b.debt.length, card: b.card?.state ?? null };
+}
