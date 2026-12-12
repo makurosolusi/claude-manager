@@ -19,12 +19,15 @@ export const SUMMARY_MAX = 300;
 export const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 200;
 const WORKER_MAX = 64;
+export const PROVENANCE_MAX = 64;
 
 export interface RiskCheck { reversible: boolean; outsideProject: boolean; touchesSecrets: boolean; risk: Risk; note?: string }
 export interface DecisionGrant { caps: string[]; ttlMin?: number; overlayId: string }
 export interface DecisionRecord {
   id: string; at: string; project: string; managerId?: string; sessionId?: string; worker: string; summary?: string;
   decision: Decision; reason: string; riskCheck: RiskCheck; grant?: DecisionGrant;
+  /** Provenance of the claim the decision rests on: who established it (`me`, `worker:coder/sonnet`, `unverified`) and the report id (`r-…`) it came from. */
+  by?: string; ver?: string;
 }
 export type DecisionInput = Omit<DecisionRecord, "id" | "at">;
 
@@ -61,6 +64,9 @@ export function validateDecision(v: unknown): DecisionInput {
   const rc = a.riskCheck as RiskCheck;
   const note = typeof rc.note === "string" && rc.note.trim() ? clean(rc.note, SUMMARY_MAX) : undefined;
   const g = isRecord(a.grant) ? a.grant : undefined;
+  const prov = (v: unknown) => (typeof v === "string" && v.trim() ? clean(v, PROVENANCE_MAX) : undefined);
+  const by = prov(a.by);
+  const ver = prov(a.ver);
   return {
     project: String(a.project).trim(),
     ...(typeof a.managerId === "string" && a.managerId ? { managerId: a.managerId } : {}),
@@ -69,6 +75,8 @@ export function validateDecision(v: unknown): DecisionInput {
     ...(typeof a.summary === "string" && a.summary.trim() ? { summary: clean(a.summary, SUMMARY_MAX) } : {}),
     decision: a.decision as Decision,
     reason: clean(String(a.reason), REASON_MAX),
+    ...(by ? { by } : {}),
+    ...(ver ? { ver } : {}),
     riskCheck: { reversible: rc.reversible, outsideProject: rc.outsideProject, touchesSecrets: rc.touchesSecrets, risk: rc.risk, ...(note ? { note } : {}) },
     ...(g ? { grant: { caps: Array.isArray(g.caps) ? g.caps.map(String) : [], ...(typeof g.ttlMin === "number" ? { ttlMin: g.ttlMin } : {}), overlayId: String(g.overlayId ?? "") } } : {}),
   };

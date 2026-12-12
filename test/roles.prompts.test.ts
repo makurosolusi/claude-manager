@@ -94,6 +94,23 @@ describe("review fixes", () => {
   });
 });
 
+describe("final gate and report shape", () => {
+  test("the manager is the final gate: verify lines, unverified token, provenance, watch lines, time cap and the report shape in the brief", () => {
+    const text = role("manager").prompt;
+    for (const needle of ["You are the final gate", "[verify r-…]", "[unverified r-…]", "High risk", "verified by me, worker <type>/<model>, or unverified", "`by` and `ver`", "[watch …]", "within 5 min", "time cap: <N min>", "Report: STATUS, Claims, Evidence, ≤2500 chars"]) {
+      expect([needle, text.includes(needle)]).toEqual([needle, true]);
+    }
+  });
+
+  test("every worker is told the report shape: Claims line, the cap and that claims are checked against its transcript", () => {
+    for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {
+      const text = renderRole(r, PRESET_ROLES);
+      expect([r.name, text.includes("- Claims: each thing you call done, passing or fixed")]).toEqual([r.name, true]);
+      expect(text).toContain("Max 2500 characters. Claims are checked against your transcript");
+    }
+  });
+});
+
 describe("prompt size", () => {
   test("each rendered worker is 300-900 words, the manager prompt at most 1,675", () => {
     for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {

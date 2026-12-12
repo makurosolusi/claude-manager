@@ -1,4 +1,4 @@
-import { appendDecision, DECISIONS, RISKS, REASON_MAX, REASON_MIN, SUMMARY_MAX } from "../policy/decisions.log.ts";
+import { appendDecision, DECISIONS, PROVENANCE_MAX, RISKS, REASON_MAX, REASON_MIN, SUMMARY_MAX } from "../policy/decisions.log.ts";
 import { recordGrant } from "../policy/policy.grant.ts";
 import { toolError, toolOk, type McpTool } from "./mcp.server.ts";
 import type { ToolDeps } from "./mcp.tools.ts";
@@ -49,13 +49,15 @@ export function decisionTool(d: ToolDeps): McpTool {
         reason: { type: "string", minLength: REASON_MIN, maxLength: REASON_MAX },
         riskCheck: RISK_CHECK_SCHEMA,
         summary: SUMMARY_SCHEMA,
+        by: { type: "string", maxLength: PROVENANCE_MAX, description: "who established the claim: me, worker:<type>/<model> or unverified" },
+        ver: { type: "string", maxLength: PROVENANCE_MAX, description: "the report id (r-…) the decision rests on" },
       },
       required: ["worker", "decision", "reason", "riskCheck"],
     },
     async handler(args) {
       if (args.decision === "granted") return toolError("use grant_worker to grant; it records the grant itself.");
       try {
-        const rec = appendDecision({ ...base(d, args), worker: args.worker, decision: args.decision });
+        const rec = appendDecision({ ...base(d, args), worker: args.worker, decision: args.decision, by: args.by, ver: args.ver });
         return toolOk(`Recorded: ${rec.decision} for ${rec.worker} (${rec.id}).`);
       } catch (err) {
         return toolError(`record_decision failed: ${msg(err)}. Nothing was recorded.`);

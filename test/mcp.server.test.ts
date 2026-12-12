@@ -191,6 +191,13 @@ describe("record_decision", () => {
     expect(called).toBe(0);
     expect(readDecisions().items).toMatchObject([{ decision: "declined", managerId: "m1", project: "/work/acme", riskCheck: RISK, summary: "rm -rf ../shared" }]);
   });
+  test("stores by and ver and lists them in the schema", async () => {
+    const t = tools(async () => ({}));
+    await callTool(t, "record_decision", { ...ARGS, by: "me", ver: "r-1a2b3c4d" });
+    expect(readDecisions().items).toMatchObject([{ by: "me", ver: "r-1a2b3c4d" }]);
+    const props = (t.find((x) => x.name === "record_decision")!.inputSchema as { properties: Record<string, unknown> }).properties;
+    expect(Object.keys(props)).toEqual(expect.arrayContaining(["by", "ver"]));
+  });
   test("rejects granted, a short reason and a missing riskCheck", async () => {
     const t = tools(async () => ({}));
     expect(textOf(await callTool(t, "record_decision", { ...ARGS, decision: "granted" }))).toContain("use grant_worker");

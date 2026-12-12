@@ -31,6 +31,17 @@ describe("decision log", () => {
     expect(oldest!.summary).not.toContain("sk-ant-api03");
   });
 
+  test("keeps provenance (by, ver), masked and capped; a record without it has neither key", () => {
+    appendDecision(ok({ by: "worker:coder/sonnet", ver: "r-1a2b3c4d" }));
+    appendDecision(ok({ by: "x".repeat(200), ver: "   " }));
+    appendDecision(ok());
+    const [none, long, full] = readDecisions().items;
+    expect(full).toMatchObject({ by: "worker:coder/sonnet", ver: "r-1a2b3c4d" });
+    expect(long!.by).toHaveLength(64);
+    expect("ver" in long!).toBe(false);
+    expect("by" in none! || "ver" in none!).toBe(false);
+  });
+
   test("pages newest first with a byte cursor, across chunk boundaries, and filters", () => {
     for (let i = 0; i < 230; i++) appendDecision(ok({ worker: `w${i}`, project: i % 2 ? "/work/b" : "/work/a", reason: `reason number ${i} ${"r".repeat(400)}` }), new Date(Date.UTC(2026, 0, 1, 0, i)));
     appendFileSync(decisionsPath(), "{torn line\n");

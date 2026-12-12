@@ -52,6 +52,26 @@ export const TOPICS: Record<string, Topic> = {
     commands: ["workers status", "workers", "workers stop"],
     aliases: ["quiet", "stuck", "hang", "macet", "workers", "worker", "pekerja"],
   },
+  verify: {
+    summary: "Check a worker's report before you trust it",
+    text: [
+      "Every worker report arrives with one `[verify r-…]` line: the system compared its claims (tests, build, typecheck, lint, fixed, commit) with the worker's own transcript. verified = the command ran and passed; untraced = no trace of it; contradicted = the transcript says otherwise.",
+      "`needs` or `unchecked` is yours to clear before you tell the owner it is done: read the diff, run the check yourself, or get another model's review (put its r-… id in the brief). Otherwise write `[unverified r-…]`. High risk work (auth, secrets, data, migrations, release) always needs one of these.",
+      "Details stay on disk: `verify show <rid>` prints one record, `verify list` the recent ones. Tag each claim in your report to the owner: verified by me, worker <type>/<model>, or unverified.",
+    ],
+    commands: ["verify show", "verify list", "decisions add"],
+    aliases: ["verified", "unverified", "claims", "verifikasi"],
+  },
+  supervision: {
+    summary: "Hung, polling or overdue workers",
+    text: [
+      "The host watches every worker without using tokens: no progress, the same command repeated, sleep-and-check loops, waits on a dead agent, a command far past its time, tokens spent with no result. You get one `[watch …]` line with a suggested action.",
+      "Act within 5 minutes: interrupt it, resend a sharper brief, or hand it to the debugger. Clear polling loops are drained by the host first; if nothing happens the owner is told. Every brief needs a `time cap:`.",
+      "Network bytes are not measured: a slow download shows as a long command.",
+    ],
+    commands: ["workers status", "workers stop"],
+    aliases: ["watchdog", "watch", "pengawasan", "overdue"],
+  },
   grants: {
     summary: "Give this session's workers a capability for a while",
     text: [
