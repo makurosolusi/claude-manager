@@ -10,7 +10,7 @@ import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useTasks } from "@/lib/tasks.client.ts";
-import { distinct, filtersOf, paramsOf, remoteRows, STATUS_LABEL, type TaskFilters } from "@/lib/tasks.view.ts";
+import { distinct, filtersOf, paramsOf, remoteRows, showingNote, STATUS_LABEL, type TaskFilters } from "@/lib/tasks.view.ts";
 import { chatTitle, type Recents } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { parseTaskRef, taskRef, TASK_STATUSES, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
@@ -84,6 +84,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
       {t.error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the tasks: {t.error} <button type="button" onClick={t.reload} className="underline">Retry</button></p>}
       {t.loading && t.items.length === 0 && <div role="status" aria-label="Loading tasks" className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}
       {empty && <EmptyState size="compact" icon={List} title="No tasks here" line={f.q || f.statuses.length || f.manager || f.agent ? "No task matches these filters." : "The manager's tasks and the ones you create show up here."} />}
+      {f.mode === "board" && showingNote(t.items.length, t.counts, f.statuses) && <p className="text-xs text-muted-foreground">{showingNote(t.items.length, t.counts, f.statuses)}</p>}
       {t.items.length > 0 && (f.mode === "board" ? <TasksBoard items={t.items} counts={t.counts} href={taskHref} now={now} /> : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} />)}
       <RemoteTasks rows={remote} now={now} />
       <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={t.reload} now={now} />

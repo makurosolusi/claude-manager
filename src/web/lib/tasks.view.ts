@@ -1,6 +1,6 @@
 // Pure helpers of the Workspace Tasks tab: URL <-> filters, columns, tones, the remote merge and formatting. No React, no fetch.
 import { nameUrl } from "../../nodes/remotes.label.ts";
-import { PRIORITY_LABELS, REVIEW_STALE_MS, TASK_STATUSES, taskRef, type Task, type TaskDigest, type TaskPriority, type TaskStatus } from "../../tasks/tasks.types.ts";
+import { PRIORITY_LABELS, REVIEW_STALE_MS, TASK_STATUSES, taskRef, type Task, type TaskCounts, type TaskDigest, type TaskListItem, type TaskPriority, type TaskStatus } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtTokens } from "./format.ts";
 
@@ -27,6 +27,22 @@ export const BOARD_COLUMNS: readonly TaskStatus[] = ["backlog", "todo", "in_prog
 export const DONE_SHOWN = 50;
 /** The board reads one big page: the columns need the whole picture, the list pages with Load more. */
 export const BOARD_LIMIT = 200;
+
+/**
+ * A poll's fresh first page merged into the rows on screen: page 1 is replaced, the rows "Load more" added past it are kept
+ * (a row now on page 1 is not repeated). The rows stay until the filters change.
+ */
+export function mergeFirstPage(prev: readonly TaskListItem[], first: readonly TaskListItem[], limit: number): TaskListItem[] {
+  const ids = new Set(first.map((t) => t.id));
+  return [...first, ...prev.slice(limit).filter((t) => !ids.has(t.id))];
+}
+
+/** "Showing 200 of 340" when the board holds fewer tasks than the filters match (the counts ignore the status filter); else null. */
+export function showingNote(shown: number, counts: TaskCounts | undefined, statuses: readonly TaskStatus[]): string | null {
+  if (!counts) return null;
+  const total = (statuses.length ? statuses : TASK_STATUSES).reduce((n, s) => n + counts[s], 0);
+  return total > shown ? `Showing ${shown} of ${total} tasks. Narrow the filters or use the list to see the rest.` : null;
+}
 export const PRIORITY_TONE: Readonly<Record<TaskPriority, ToneKey>> = { 0: "danger", 1: "warning", 2: "neutral", 3: "neutral" };
 
 export const DEFAULT_FILTERS: TaskFilters = { mode: "board", thisProject: true, allMachines: false, manager: "", agent: "", statuses: [], q: "" };

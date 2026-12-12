@@ -6,7 +6,7 @@ import { sendJson } from "./api.write.ts";
 import { withQuery } from "./api.client.ts";
 import { fetchNodes, fetchNodeStatus } from "./nodes.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
-import { BOARD_LIMIT, filterKey, queryOf, type RemoteSource, type TaskFilters } from "./tasks.view.ts";
+import { BOARD_LIMIT, filterKey, mergeFirstPage, queryOf, type RemoteSource, type TaskFilters } from "./tasks.view.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 
 export const TASKS_PATH = "/api/tasks";
@@ -54,6 +54,7 @@ export function useTasks(f: TaskFilters, project: string | undefined): TasksStat
   const [state, setState] = useState<Pick<TasksState, "items" | "counts" | "next" | "remotes" | "loading" | "error">>({ items: [], counts: undefined, next: null, remotes: [], loading: true, error: null });
   const [tick, setTick] = useState(0);
   const fRef = useRef(f);
+  const shownKey = useRef(key);
   fRef.current = f;
   useEffect(() => {
     let alive = true;
@@ -61,13 +62,18 @@ export function useTasks(f: TaskFilters, project: string | undefined): TasksStat
       try {
         const cur = fRef.current;
         const [page, remotes] = await Promise.all([fetchTasks(queryOf(cur, project, limit)), cur.allMachines ? loadRemotes().catch(() => []) : Promise.resolve([])]);
-        // A first page replaces the rows; rows loaded by "Load more" are kept only until the next refresh.
-        if (alive) { setState({ items: page.items, counts: page.counts, next: page.next, remotes, loading: false, error: null }); }
+        // A poll refreshes page 1 only: rows "Load more" added stay, and so does the cursor past them.
+        if (alive) setState((s) => {
+          const more = s.items.length > limit;
+          return { items: mergeFirstPage(s.items, page.items, limit), counts: page.counts, next: more ? s.next : page.next, remotes, loading: false, error: null };
+        });
       } catch (e) {
         if (alive) setState((s) => ({ ...s, loading: false, error: whyFailed(e) }));
       }
     };
-    setState((s) => ({ ...s, loading: true }));
+    const fresh = shownKey.current !== key; // new filters: the old rows are not theirs; a reload keeps them
+    shownKey.current = key;
+    setState((s) => (fresh ? { ...s, items: [], next: null, loading: true } : { ...s, loading: true }));
     void load();
     const stop = startVisiblePoll(load, TASKS_TICK_MS);
     const onFocus = () => void load();

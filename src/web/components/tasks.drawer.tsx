@@ -66,7 +66,7 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
             {t.why && <p className="text-tone-danger-fg">{t.why}</p>}
             {t.body && <p className="break-words whitespace-pre-wrap">{t.body}</p>}
             <section aria-label="Cost" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {([["Time", minVsEst(minutes, t.estMin)], ["Tokens", tokensText(runTokens)], ["Runs", String(d.runs.length)], ["Bounces", String(d.history.filter((h) => h.why === BOUNCE_WHY).length)]] as const).map(([k, v]) => (
+              {([["Time", minVsEst(minutes, t.estMin)], ["Tokens", tokensText(runTokens)], ["Runs", String(d.runs.length)], ["Bounces", String(d.bounces)]] as const).map(([k, v]) => (
                 <div key={k} className="rounded-md border p-2"><div className="text-xs text-muted-foreground">{k}</div><div className="font-medium">{v}</div></div>
               ))}
             </section>

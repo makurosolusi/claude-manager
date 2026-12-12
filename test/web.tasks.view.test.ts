@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_FILTERS, fmtMin, filtersOf, mergeNotDetected, minVsEst, paramsOf, queryOf, remoteHref, remoteRows, type RemoteSource } from "../src/web/lib/tasks.view.ts";
+import { DEFAULT_FILTERS, fmtMin, filtersOf, mergeFirstPage, mergeNotDetected, minVsEst, paramsOf, queryOf, remoteHref, remoteRows, showingNote, type RemoteSource } from "../src/web/lib/tasks.view.ts";
 import { REVIEW_STALE_MS } from "../src/tasks/tasks.types.ts";
 import type { TaskDigest } from "../src/tasks/tasks.types.ts";
 
@@ -50,4 +50,18 @@ test("remote rows are tagged with their machine, filtered, newest first and link
 test("a remote row has no link without a live named tunnel", () => {
   expect(remoteHref(null, 5858, true, 1)).toBeNull();
   expect(remoteHref("office", 5858, false, 1)).toBeNull();
+});
+
+const row = (id: number) => ({ id, title: `t${id}` }) as unknown as import("../src/tasks/tasks.types.ts").TaskListItem;
+test("a poll refreshes page 1 only: rows Load more added stay, a row that moved onto page 1 is not repeated", () => {
+  const shown = [1, 2, 3, 4, 5].map(row); // page 1 = 1-2 (limit 2), Load more added 3-5
+  expect(mergeFirstPage(shown, [9, 3].map(row), 2).map((t) => t.id)).toEqual([9, 3, 4, 5]);
+  expect(mergeFirstPage([1, 2].map(row), [7, 1].map(row), 2).map((t) => t.id)).toEqual([7, 1]);
+});
+
+test("the board says how many it shows when the filters match more than the 200 it reads", () => {
+  const counts = { backlog: 10, todo: 150, in_progress: 20, review: 30, done: 120, blocked: 5, cancelled: 5 };
+  expect(showingNote(200, counts, [])).toBe("Showing 200 of 340 tasks. Narrow the filters or use the list to see the rest.");
+  expect(showingNote(160, counts, ["todo", "backlog"])).toBeNull();
+  expect(showingNote(200, undefined, [])).toBeNull();
 });
