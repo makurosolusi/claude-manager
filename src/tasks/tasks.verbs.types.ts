@@ -20,7 +20,7 @@ export interface TasksListArgs {
 export interface TasksVerbs {
   "tasks.list": { args: TasksListArgs; result: TaskPage };
   "tasks.get": { args: { id: number; historyBefore?: number }; result: TaskDetail };
-  "tasks.create": { args: { cwd: string; managerId: string; title: string; body?: string; priority?: TaskPriority; parentId?: number; by: string }; result: { task: Task } };
+  "tasks.create": { args: { cwd: string; /** Absent: the task stays unassigned in todo and no manager is told. */ managerId?: string; title: string; body?: string; priority?: TaskPriority; parentId?: number; by: string }; result: { task: Task } };
   "tasks.priority": { args: { id: number; priority: TaskPriority; by: string }; result: { task: Task } };
   "tasks.comment": { args: { id: number; text: string; by: string }; result: { history: TaskHistory } };
   /** `since` in epoch ms. */

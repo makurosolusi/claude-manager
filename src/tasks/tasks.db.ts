@@ -5,7 +5,7 @@ import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 
 /** Latest `user_version` of tasks.db. */
-export const TASKS_SCHEMA_VERSION = 1;
+export const TASKS_SCHEMA_VERSION = 2;
 
 /** Directory holding tasks.db. */
 export const tasksDir = () => join(appDir(), "tasks");
@@ -59,6 +59,11 @@ const MIGRATIONS: Migration[] = [
   CREATE TABLE IF NOT EXISTS task_cursors (manager_id TEXT PRIMARY KEY, transcript TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
     offset INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL DEFAULT 0, created_n INTEGER NOT NULL DEFAULT 0, pending TEXT NOT NULL DEFAULT '{}');
   CREATE TABLE IF NOT EXISTS task_brain (project TEXT PRIMARY KEY, mtime_ms INTEGER NOT NULL);
+  `,
+  `
+  -- v2: an ended run keeps its worker transcript until its token sum is done, so a host restart does not lose the pending sums.
+  ALTER TABLE task_runs ADD COLUMN transcript TEXT;
+  CREATE INDEX IF NOT EXISTS task_runs_tokens ON task_runs(ended_at) WHERE tokens IS NULL AND transcript IS NOT NULL;
   `,
 ];
 

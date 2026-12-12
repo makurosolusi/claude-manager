@@ -75,15 +75,15 @@ export function ownerHandlers(d: OwnerDeps) {
   const create = (a: Args<"tasks.create">): Result<"tasks.create"> => {
     const by = byOf(a.by);
     if (typeof a.cwd !== "string" || !a.cwd.startsWith("/")) throw new CliError("cwd must be an absolute path");
-    if (typeof a.managerId !== "string" || !hasManager(a.managerId)) throw new CliError(`no manager ${String(a.managerId).slice(0, 60)}`, 1, "not_found");
+    if (a.managerId !== undefined && (typeof a.managerId !== "string" || !hasManager(a.managerId))) throw new CliError(`no manager ${String(a.managerId).slice(0, 60)}`, 1, "not_found");
     const title = cleanText(a.title, "title", TASK_TITLE_MAX, true);
     const body = a.body === undefined || a.body === "" ? "" : cleanText(a.body, "body", TASK_BODY_MAX);
     const priority = a.priority === undefined ? undefined : priorityOf(a.priority);
     const parentId = a.parentId === undefined ? null : taskOf(d.db, a.parentId).id;
     const project = projectKeyOf(a.cwd);
-    const { task } = upsertTask(d.db, { project, cwd: a.cwd, managerId: a.managerId, scope: project, title, body, source: "owner", status: "todo", parentId,
+    const { task } = upsertTask(d.db, { project, cwd: a.cwd, managerId: a.managerId ?? null, scope: project, title, body, source: "owner", status: "todo", parentId,
       ...(priority === undefined ? {} : { priority }) }, by, d.now());
-    deliver(a.managerId, task, createNote(task), true);
+    if (a.managerId) deliver(a.managerId, task, createNote(task), true);
     return { task };
   };
 

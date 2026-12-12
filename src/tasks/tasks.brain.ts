@@ -13,6 +13,8 @@ import { OPEN_STATUSES, TASK_TITLE_MAX, isOpen } from "./tasks.types.ts";
 
 /** History lines read to tell a `done` item from a removed one. */
 const BRAIN_HISTORY_SCAN = 200;
+/** Who the ticker writes to a brain as: a non-owner actor whose history session reads "tasks". */
+export const TASKS_BRAIN_BY = "manager:tasks";
 /** `brain.item` never reads its connection context; the ticker has none. */
 const NO_CTX: HandlerContext = { conn: {}, push: () => undefined, onClose: () => undefined };
 
@@ -26,11 +28,14 @@ function mtimeOf(key: string): number | null {
   }
 }
 
-/** Marks brain item `id` done through the `brain.item` verb's own write, by "tasks"; a no-op when the item is gone already. */
+/**
+ * Marks brain item `id` done through the `brain.item` verb's own write; a no-op when the item is gone already. The writer is the
+ * non-owner actor `manager:tasks` (history source "brain-update", session "tasks"), never the owner.
+ */
 export function brainItemDone(key: string, id: string): void {
   if (!readBrain(key).sections.tasks.some((i) => i.id === id)) return;
   const item = brainHandlers({ now: Date.now, checkpoint: () => ({ queued: false, reason: "not from tasks" }) })["brain.item"]!;
-  item({ key, id, action: "done", by: "tasks" }, NO_CTX);
+  item({ key, id, action: "done", by: TASKS_BRAIN_BY }, NO_CTX);
 }
 
 /** Folds the brain of project `key` (cwd = a manager's) when brain.md changed since the last fold. */

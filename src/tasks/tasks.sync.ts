@@ -21,9 +21,6 @@ export interface TasksHost {
   send(id: string, text: string, uuid: string): Promise<void>;
 }
 
-/** A finished run whose token sum is still to do (one per tick, §18.8). */
-export interface TokenJob { managerId: string; runKey: string; path: string }
-
 export interface SyncCtx {
   db: Database;
   host: TasksHost;
@@ -37,7 +34,6 @@ export interface SyncCtx {
   /** Workers that started before this and have already ended are history, not launches. */
   since: number;
   reviewChecked: Map<number, number>;
-  tokens: TokenJob[];
 }
 
 /** A Review task is checked for completion at most this often. */
@@ -142,10 +138,10 @@ export const mirrored = (db: Database, scope: string, extId: string): Task | nul
   return r ? getTask(db, r.id) : null;
 };
 
-/** Ends a run with its outcome, queues its token sum and records the branch its worker was on. */
+/** Ends a run with its outcome, queues its token sum (the transcript column, kept across restarts) and records the worker's branch. */
 async function finish(s: SyncCtx, run: TaskRun, outcome: RunOutcome, endedAt: number, w: WorkerView | null, rec: ReportRecord | null): Promise<void> {
   if (!endRun(s.db, run.managerId, run.runKey, { outcome, endedAt, tokens: null })) return;
-  if (w?.transcriptPath) s.tokens.push({ managerId: run.managerId, runKey: run.runKey, path: w.transcriptPath });
+  if (w?.transcriptPath) s.db.run("UPDATE task_runs SET transcript = ? WHERE manager_id = ? AND run_key = ?", [w.transcriptPath, run.managerId, run.runKey]);
   const branch = rec ? await s.git.branch(rec.cwd) : null;
   if (branch) updateFields(s.db, run.taskId, { branch }, "host", s.now());
 }

@@ -217,7 +217,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw });
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = startFeedback({ log });
-  const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false });
+  const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   // `claude agents` is the first answer; the process-table scan (what the dashboard trusts) is the second, so a session nobody holds is

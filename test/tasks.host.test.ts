@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ function setup(paused = false) {
   const t = startTasks({ reg, log: () => undefined, budgetPaused: () => paused, dbPath: join(d, "tasks.db"), now: () => 1000, everyMs: 3_600_000 });
   t.dispose();
   const call = <V extends keyof TasksVerbs>(v: V, a: TasksVerbs[V]["args"]) => (t.handlers[v] as (x: unknown, c: unknown) => TasksVerbs[V]["result"])(a, {});
-  return { ...t, reg, call };
+  return { ...t, db: t.db!, reg, call };
 }
 /** The HTTP status a verb call fails with. */
 const status = (fn: () => unknown): number => {
@@ -57,6 +58,7 @@ describe("tasks.create", () => {
   test("400 on bad args and over the limits, 404 on an unknown manager or parent", () => {
     const s = setup();
     const base = { cwd: "/tmp/proj", managerId: MID, title: "ok", by };
+    expect(status(() => s.call("tasks.create", { ...base, managerId: "" }))).toBe(404);
     expect(status(() => s.call("tasks.create", { ...base, title: "x".repeat(201) }))).toBe(400);
     expect(status(() => s.call("tasks.create", { ...base, title: "x".repeat(200) }))).toBe(200);
     expect(status(() => s.call("tasks.create", { ...base, title: "\x01\x02" }))).toBe(400);
@@ -66,6 +68,46 @@ describe("tasks.create", () => {
     expect(status(() => s.call("tasks.create", { ...base, cwd: "rel" }))).toBe(400);
     expect(status(() => s.call("tasks.create", { ...base, managerId: "nobody" }))).toBe(404);
     expect(status(() => s.call("tasks.create", { ...base, parentId: 99 }))).toBe(404);
+  });
+});
+
+describe("tasks.create without a manager", () => {
+  test("the task stays unassigned in todo and nobody is told", async () => {
+    const s = setup();
+    const { task } = s.call("tasks.create", { cwd: "/tmp/proj", title: "someday", by });
+    expect(task).toMatchObject({ status: "todo", managerId: null });
+    await flush();
+    expect([...s.reg.sent, ...s.reg.notes]).toEqual([]);
+  });
+});
+
+describe("tasks.db that cannot be opened", () => {
+  test("the host still starts: one log line, one owner notice, every verb is 503 tasks unavailable", async () => {
+    const d = mkdtempSync(join(tmpdir(), "tasks-host-"));
+    dirs.push(d);
+    const raw = new Database(join(d, "tasks.db"));
+    raw.run("PRAGMA user_version = 99");
+    raw.close();
+    const logs: string[] = [];
+    const notices: string[] = [];
+    const t = startTasks({ reg: fakeReg([]), log: (l) => logs.push(l), notify: (n) => notices.push(n), budgetPaused: () => false, dbPath: join(d, "tasks.db") });
+    expect(t.db).toBeNull();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain("tasks: the task system is off, the host runs without it (tasks unavailable: tasks.db schema v99");
+    expect(notices).toHaveLength(1);
+    for (const v of ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest"] as const) {
+      let err: unknown;
+      try {
+        (t.handlers[v] as (a: unknown, c: unknown) => unknown)({}, {});
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(CliError);
+      expect((err as CliError).exitCode).toBe(503);
+      expect((err as CliError).message).toStartWith("tasks unavailable: ");
+    }
+    await t.tick();
+    t.dispose();
   });
 });
 

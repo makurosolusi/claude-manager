@@ -3,11 +3,12 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brainFile } from "../src/brain/brain.paths.ts";
-import { readBrain } from "../src/brain/brain.store.ts";
+import { readBrain, readHistory } from "../src/brain/brain.store.ts";
 import { brainHandlers } from "../src/host/host.brain.verbs.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { getTask, listHistory, listTasks, runsOf, upsertTask } from "../src/tasks/tasks.store.ts";
+import type { Database } from "bun:sqlite";
 import { writeRecord } from "../src/verify/verify.store.ts";
 import { callLine, fakeReg, MID, record, resultLine, tempRepo, usageLine, worker } from "./tasks.fixture.ts";
 
@@ -25,7 +26,7 @@ function setup(o: { dbPath?: string; transcript?: string } = {}) {
   const reg = fakeReg([{ id: MID, cwd: repo.dir, projectKey: "-tmp-proj", brainKey: "-tmp-proj", transcriptPath: o.transcript ?? null }]);
   const logs: string[] = [];
   const t = startTasks({ reg, log: (l) => logs.push(l), budgetPaused: () => false, dbPath: o.dbPath ?? join(tmp(), "tasks.db"), everyMs: 3_600_000 });
-  return { ...t, reg, repo, logs };
+  return { ...t, db: t.db!, reg, repo, logs };
 }
 const only = (db: Parameters<typeof listTasks>[0]) => {
   const items = listTasks(db, {}).items;
@@ -114,6 +115,26 @@ describe("worker runs", () => {
     again.dispose();
   });
 
+  test("pending token sums run one per tick and survive a host restart", async () => {
+    const dbPath = join(tmp(), "tasks.db");
+    const s = setup({ dbPath });
+    const ws = ["ta", "tb"].map((id) => worker({ taskId: id, description: `${id} job`, transcriptPath: join(tmp(), `${id}.jsonl`) }));
+    ws.forEach((w, i) => writeFileSync(w.transcriptPath!, `${usageLine(`r${i}`, 10 * (i + 1))}\n`));
+    s.reg.workers.set(MID, ws);
+    await s.tick();
+    s.reg.workers.set(MID, ws.map((w) => ({ ...w, status: "completed" as const })));
+    await s.tick();
+    const tokens = (db: Database) => db.query<{ tokens: number | null }, []>("SELECT tokens FROM task_runs ORDER BY run_key").all().map((r) => r.tokens);
+    expect(tokens(s.db).filter((t) => t !== null)).toHaveLength(1);
+    s.dispose();
+    s.db.close();
+    const again = setup({ dbPath });
+    again.reg.workers.set(MID, ws.map((w) => ({ ...w, status: "completed" as const })));
+    await again.tick();
+    expect(tokens(again.db)).toEqual([10, 20]);
+    again.dispose();
+  });
+
   test("a removed manager stops its runs and blocks their tasks", async () => {
     const s = setup();
     s.reg.workers.set(MID, [worker({ taskId: "w4" })]);
@@ -166,6 +187,26 @@ describe("brain tasks", () => {
     await s.tick();
     expect(listTasks(s.db, { q: "release" }).items[0]!.status).toBe("done");
     expect(listTasks(s.db, { q: "signing" }).items[0]!.status).toBe("cancelled");
+    s.dispose();
+  });
+
+  test("a brain task done through worker events marks the brain item done as tasks, never as the owner", async () => {
+    const key = "-tmp-proj";
+    const s = setup();
+    const cur = readBrain(key);
+    await brain["brain.put"]!({ key, sections: { ...cur.sections, tasks: [{ text: "migrate the billing tables" }] }, etag: cur.etag, by: "manager:abc" }, ctx);
+    await s.tick();
+    const t = only(s.db);
+    const w = worker({ taskId: "bw", description: "billing" });
+    s.reg.briefs.set("bw", `task: T-${t.id}`);
+    s.reg.workers.set(MID, [w]);
+    await s.tick();
+    writeRecord(record(w, {}));
+    s.reg.workers.set(MID, [{ ...w, status: "completed" }]);
+    await s.tick();
+    expect(getTask(s.db, t.id)!.status).toBe("done");
+    expect(readBrain(key).sections.tasks).toEqual([]);
+    expect(readHistory(key, 1)[0]).toMatchObject({ source: "brain-update", session: "tasks", ops: [{ op: "done", id: t.extId }] });
     s.dispose();
   });
 });

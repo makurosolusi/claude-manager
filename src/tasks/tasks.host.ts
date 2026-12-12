@@ -29,6 +29,8 @@ export interface TasksDeps {
   reg: TasksHost;
   log: (line: string) => void;
   budgetPaused: (managerId: string) => boolean;
+  /** Tells the owner once that the task system could not start (the host runs on without it). */
+  notify?: (title: string) => void;
   /** Test seams: the DB path, the clock and the interval. */
   dbPath?: string;
   now?: () => number;
@@ -104,10 +106,13 @@ export async function tasksTick(s: SyncCtx): Promise<void> {
   await step("review check", () => syncReview(s));
   const brains = new Map(managers.map((m) => [m.brainKey, m.cwd]));
   for (const [key, cwd] of brains) await step(`brain ${key}`, () => syncBrain(s, key, cwd));
-  const job = s.tokens.shift();
-  if (job) await step(`token sum of run ${job.runKey}`, async () => {
-    s.db.run("UPDATE task_runs SET tokens = ? WHERE manager_id = ? AND run_key = ?", [await sumTokens(job.path), job.managerId, job.runKey]);
-  });
+  const job = s.db.query<{ managerId: string; runKey: string; path: string }, []>(`SELECT manager_id AS managerId, run_key AS runKey, transcript AS path
+    FROM task_runs WHERE tokens IS NULL AND transcript IS NOT NULL AND ended_at IS NOT NULL ORDER BY ended_at LIMIT 1`).get();
+  if (!job) return;
+  let tokens: number | null = null;
+  await step(`token sum of run ${job.runKey}`, async () => void (tokens = await sumTokens(job.path)));
+  // Done either way: a failed or over-cap sum is not retried every tick (tokens stay null).
+  s.db.run("UPDATE task_runs SET tokens = ?, transcript = NULL WHERE manager_id = ? AND run_key = ?", [tokens, job.managerId, job.runKey]);
 }
 
 const listArgs = (a: TasksListArgs): TasksListArgs => {
@@ -117,9 +122,25 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
   return a;
 };
 
-/** Starts the ticker (re-entry guarded) and returns the `tasks.*` handlers, `dispose` (stops the ticker) and the DB. */
-export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database; tick(): Promise<void> } {
-  const db = openTasksDb(d.dbPath);
+const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest"] as const satisfies readonly (keyof TasksVerbs)[];
+/** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
+const UNAVAILABLE = 503;
+
+/**
+ * Starts the ticker (re-entry guarded) and returns the `tasks.*` handlers, `dispose` (stops the ticker) and the DB (null when it
+ * could not be opened or migrated: the host still starts, one log line and one owner notice say why, and every verb is 503).
+ */
+export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database | null; tick(): Promise<void> } {
+  let db: Database;
+  try {
+    db = openTasksDb(d.dbPath);
+  } catch (err) {
+    const why = `tasks unavailable: ${(err as Error).message}`;
+    d.log(`tasks: the task system is off, the host runs without it (${why})`);
+    d.notify?.(`Tasks are off: ${(err as Error).message}`);
+    const down = () => { throw new CliError(why, UNAVAILABLE, "server"); };
+    return { handlers: Object.fromEntries(TASK_VERBS.map((v) => [v, down])) as HostHandlers, dispose: () => undefined, db: null, tick: async () => undefined };
+  }
   const now = d.now ?? Date.now;
   const logged = new Set<string>();
   const log = (line: string) => {
@@ -128,7 +149,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     logged.add(line);
     d.log(line);
   };
-  const s: SyncCtx = { db, host: d.reg, git: gitCheck(log), log, now, record: readRecord, brainDone: brainItemDone, since: now() - TASKS_TICK_MS, reviewChecked: new Map(), tokens: [] };
+  const s: SyncCtx = { db, host: d.reg, git: gitCheck(log), log, now, record: readRecord, brainDone: brainItemDone, since: now() - TASKS_TICK_MS, reviewChecked: new Map() };
   let running: Promise<void> | null = null;
   const tick = () => (running ??= tasksTick(s).finally(() => { running = null; }));
   const timer = setInterval(() => void tick(), d.everyMs ?? TASKS_TICK_MS);
