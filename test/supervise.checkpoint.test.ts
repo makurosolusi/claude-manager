@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { handleLifecycle } from "../src/commands/hook.lifecycle.ts";
 import { capsuleCheckpoint, preCompactText } from "../src/commands/hook.compact.ts";
@@ -42,16 +42,6 @@ describe("checkpoint at 70%", () => {
     noteContext(input(), {});
     const cp = readCheckpoint(projectKeyOf(cwd()))!;
     expect(cp).toMatchObject({ v: 1, session: SID, by: "deterministic", contextPct: 72, openTasks: ["wire the budget monitor"], refs: ["/p/src/a.ts"] });
-  });
-
-  test("open tasks come from the task store when it has this manager's tasks", () => {
-    const db = openTasksDb(join(ctx.app, "tasks", "tasks.db"));
-    upsertTask(db, { project: "p", cwd: cwd(), title: "store task one", source: "manager", managerId: SID, extId: "1" }, "t", Date.now());
-    upsertTask(db, { project: "p", cwd: cwd(), title: "other manager", source: "manager", managerId: "someone-else", extId: "2" }, "t", Date.now());
-    db.close();
-    session(75);
-    noteContext(input(), {});
-    expect(readCheckpoint(projectKeyOf(cwd()))!.openTasks).toEqual(["store task one"]);
   });
 
   test("a failing write never costs the context marker", () => {
@@ -155,5 +145,41 @@ describe("SessionStart(compact) capsule", () => {
     noteContext(input(), {});
     expect(capsuleCheckpoint(input(), {})?.session).toBe(SID);
     expect(capsuleCheckpoint({ ...input(), session_id: "other-session" }, {})).toBeNull();
+  });
+});
+
+describe("open tasks snapshot", () => {
+  test("the host writes it on change (0600) and hooks read it by manager and project", async () => {
+    const { writeOpenSnapshot, openTitles, openSnapshotPath, OPEN_PER_KEY } = await import("../src/tasks/tasks.open.ts");
+    const { statSync } = await import("node:fs");
+    const db = openTasksDb(join(ctx.app, "tasks", "tasks.db"));
+    upsertTask(db, { project: "projA", cwd: cwd(), title: "snap one", source: "manager", managerId: SID, extId: "1" }, "t", Date.now());
+    upsertTask(db, { project: "projA", cwd: cwd(), title: "done one", source: "manager", managerId: SID, extId: "2", status: "done" }, "t", Date.now());
+    for (let i = 0; i < OPEN_PER_KEY + 5; i++) upsertTask(db, { project: "projB", cwd: cwd(), title: `b${i}`, source: "manager", managerId: "m2", extId: `x${i}` }, "t", Date.now());
+    const text = writeOpenSnapshot(db, null);
+    expect(statSync(openSnapshotPath()).mode & 0o777).toBe(0o600);
+    expect(writeOpenSnapshot(db, text)).toBe(text); // unchanged: not rewritten
+    db.close();
+    expect(openTitles("managers", SID)).toEqual(["snap one"]);
+    expect(openTitles("projects", "projA")).toEqual(["snap one"]);
+    expect(openTitles("projects", "projB")).toHaveLength(OPEN_PER_KEY);
+    expect(openTitles("managers", "nobody")).toEqual([]);
+  });
+
+  test("the checkpoint's open tasks come from the snapshot, with no tasks.db opened", async () => {
+    const { writeOpenSnapshot } = await import("../src/tasks/tasks.open.ts");
+    const db = openTasksDb(join(ctx.app, "tasks", "tasks.db"));
+    upsertTask(db, { project: "p", cwd: cwd(), title: "from snapshot", source: "manager", managerId: SID, extId: "1" }, "t", Date.now());
+    writeOpenSnapshot(db, null);
+    db.close();
+    rmSync(join(ctx.app, "tasks", "tasks.db"));
+    session(75);
+    noteContext(input(), {});
+    expect(readCheckpoint(projectKeyOf(cwd()))!.openTasks).toEqual(["from snapshot"]);
+  });
+
+  test("the hook bundle has no bun:sqlite", async () => {
+    const res = await Bun.build({ entrypoints: [join(import.meta.dir, "../src/commands/hook.command.ts")], target: "bun" });
+    expect(await res.outputs[0]!.text()).not.toContain("bun:sqlite");
   });
 });

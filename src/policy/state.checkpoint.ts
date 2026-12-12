@@ -1,9 +1,7 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import { brainDir, ensureBrainDir } from "../brain/brain.paths.ts";
-import { listTasks } from "../tasks/tasks.store.ts";
-import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
+import { openTitles } from "../tasks/tasks.open.ts";
 import { appDir } from "../app.paths.ts";
 import { listRecords } from "../verify/verify.store.ts";
 import { CHECKPOINT_LIST_MAX, type CheckpointFile } from "../verify/verify.types.ts";
@@ -38,19 +36,6 @@ export interface CheckpointSource {
 }
 
 const cut = (s: string, n = LINE_MAX) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-
-/** The manager's open tasks from tasks.db (read-only); [] when the store is missing or unreadable (the caller falls back). */
-export function storeTasks(managerId: string, path = join(appDir(), "tasks", "tasks.db")): string[] {
-  if (!existsSync(path)) return [];
-  // Loaded here, not at the top: sqlite stays off the hook's start path and is paid only when a task store exists.
-  const { Database } = createRequire(import.meta.url)("bun:sqlite") as typeof import("bun:sqlite");
-  const db = new Database(path, { readonly: true });
-  try {
-    return listTasks(db, { managerId, status: [...OPEN_STATUSES], limit: CHECKPOINT_LIST_MAX }).items.map((t) => cut(t.title));
-  } finally {
-    db.close();
-  }
-}
 
 /** The last `TAIL_BYTES` of a file; the first, partial line fails the JSON parse and is skipped by the callers. */
 function tail(path: string): string {
@@ -147,12 +132,7 @@ export function buildCheckpoint(s: CheckpointSource): CheckpointFile {
   } catch (err) {
     process.stderr.write(`claude-manager hook: transcript tail skipped (${(err as Error).message})\n`);
   }
-  let openTasks: string[] = [];
-  try {
-    openTasks = storeTasks(s.managerId);
-  } catch (err) {
-    process.stderr.write(`claude-manager hook: task store skipped (${(err as Error).message})\n`);
-  }
+  const openTasks = openTitles("managers", s.managerId, CHECKPOINT_LIST_MAX).map((t) => cut(t));
   return {
     v: 1, session: s.session, at: new Date(s.now).toISOString(), contextPct: s.contextPct, by: s.by,
     openTasks: (openTasks.length ? openTasks : fromTail.tasks).slice(0, CHECKPOINT_LIST_MAX),

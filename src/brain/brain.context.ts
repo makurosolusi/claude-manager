@@ -3,9 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CheckpointFile } from "../verify/verify.types.ts";
-import { listTasks } from "../tasks/tasks.store.ts";
-import { appDir } from "../app.paths.ts";
-import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
+import { openTitles } from "../tasks/tasks.open.ts";
 import type { MemoryItem } from "./brain.memory.types.ts";
 import { brainDir } from "./brain.paths.ts";
 import { staleIds } from "./brain.refs.ts";
@@ -33,19 +31,8 @@ function gitContext(cwd: string): string[] {
   return [(head ?? "").replace(/^##\s*/, "").split("...")[0]!, ...files.slice(0, MAX_PATHS).map((l) => l.slice(3).split(" -> ").pop()!)];
 }
 
-/** Titles of this project's open tasks, read-only from tasks.db. */
-function openTaskTitles(key: string): string[] {
-  const path = join(appDir(), "tasks", "tasks.db"); // tasks.db.ts holds this path but imports sqlite statically
-  if (!existsSync(path)) return [];
-  // Loaded only when there is a tasks.db: the SessionStart hook must not carry sqlite in its static imports.
-  const { Database } = process.getBuiltinModule("bun:sqlite") as typeof import("bun:sqlite");
-  const db = new Database(path, { readonly: true });
-  try {
-    return listTasks(db, { project: key, status: [...OPEN_STATUSES], limit: MAX_TASKS }).items.map((t) => t.title);
-  } finally {
-    db.close();
-  }
-}
+/** Titles of this project's open tasks, from the host's snapshot (hooks never open tasks.db). */
+const openTaskTitles = (key: string): string[] => openTitles("projects", key, MAX_TASKS);
 
 function checkpointLines(key: string): string[] {
   const path = join(brainDir(key), "_checkpoint.json");
