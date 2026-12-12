@@ -1,7 +1,6 @@
 import { CircleAlert, CircleCheck, CircleStop } from "lucide-react";
-import { ShellChip } from "@/components/shell.chip.tsx";
+import { CHIP_CLICKABLE, ShellChip } from "@/components/shell.chip.tsx";
 import { Elapsed, Face } from "@/components/workspace.team.tsx";
-import { FOCUS } from "@/components/workspace.header.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import type { Speaker } from "@/lib/workspace.persona.ts";
 import type { ShellRun } from "@/lib/workspace.background.ts";
@@ -83,9 +82,9 @@ export function ActivityStrip({ speaker, live, mood, label, bots, shells = [], s
               {bots.map((b) => (
                 <li key={b.taskId} className="shrink-0">
                   {onOpenWorker ? (
-                    <button type="button" onClick={() => onOpenWorker(b.taskId)} aria-label={`${who(b)}. Open its live view`} title={tip(b)} className={`${CHIP} hover:bg-accent ${FOCUS}`}><BotChip bot={b} /></button>
+                    <button type="button" onClick={() => onOpenWorker(b.taskId)} aria-label={`${who(b)}. Open its live view`} title={tip(b)} className={`${CHIP} ${CHIP_CLICKABLE}`}><BotChip bot={b} /></button>
                   ) : b.toolUseId ? (
-                    <button type="button" onClick={() => jumpToDelegation(b.toolUseId!)} aria-label={`${who(b)}. Show its card`} title={tip(b)} className={`${CHIP} hover:bg-accent ${FOCUS}`}><BotChip bot={b} /></button>
+                    <button type="button" onClick={() => jumpToDelegation(b.toolUseId!)} aria-label={`${who(b)}. Show its card`} title={tip(b)} className={`${CHIP} ${CHIP_CLICKABLE}`}><BotChip bot={b} /></button>
                   ) : (
                     // No card to jump to: plain text, not a dead button.
                     <span role="img" aria-label={who(b)} title={tip(b)} className={CHIP}><BotChip bot={b} /></span>

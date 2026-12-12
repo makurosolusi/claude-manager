@@ -27,14 +27,22 @@ export function chipText(info: ShellInfo | undefined, now: number): string | nul
 /** Amber when late, red when very late; the host decides the state. */
 export const chipTone = (state: ShellState | undefined): ToneKey | null => (state === "late" ? "warning" : state === "very-late" ? "danger" : null);
 
-/** The shell a board row stands for: the board names it by its command text only (maybe cut with an ellipsis). */
-export const shellOfRow = (shells: readonly ShellInfo[], last: string): ShellInfo | undefined =>
-  shells.find((s) => s.cmd === last) ?? shells.find((s) => s.cmd.startsWith(last.replace(/…$/, "")));
+/** The shell a board row stands for. NowRow carries no task id, only the command text, so only an identical command matches (never a prefix). */
+export const shellOfRow = (shells: readonly ShellInfo[], last: string): ShellInfo | undefined => shells.find((s) => s.cmd === last);
+
+/** Fired on `window` before a jump: the tool group that holds the call opens itself, since a collapsed group has no row in the page. */
+export const REVEAL_TOOL_EVENT = "cm-reveal-tool";
+/** True when a group of calls holds the call `toolUseId`. */
+export const groupHolds = (tools: readonly { id: string }[], toolUseId: string): boolean => tools.some((t) => t.id === toolUseId);
 
 const HIGHLIGHT_MS = 2000;
-/** Scrolls to the tool row of a call and flashes a ring on it; false when the row is not on the page. */
-export function jumpToTool(toolUseId: string): boolean {
-  const row = document.getElementById(toolAnchor(toolUseId));
+const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
+/** Opens the group holding the call, scrolls to its tool row and flashes a ring on it; false when the row is not on the page. */
+export async function jumpToTool(toolUseId: string): Promise<boolean> {
+  window.dispatchEvent(new CustomEvent(REVEAL_TOOL_EVENT, { detail: toolUseId }));
+  let row = document.getElementById(toolAnchor(toolUseId));
+  // React applies the group's open state a frame or two later.
+  for (let tries = 0; !row && tries < 2; tries++) { await nextFrame(); row = document.getElementById(toolAnchor(toolUseId)); }
   if (!row) return false;
   row.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   row.classList.add("ring-2", "ring-ring");

@@ -93,7 +93,7 @@ export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Pr
             <Row label="Folder"><code className="text-xs break-all">{info.cwd}</code></Row>
             <Row label="Started by">{info.startedBy === "manager" ? "The manager" : "A worker"}{info.why ? ` · ${info.why}` : ""}</Row>
             {info.task && <Row label="Task"><a href={taskHref(info.task.ref)} className="inline-flex min-h-8 items-center text-primary underline-offset-2 hover:underline max-sm:min-h-11"><span className="mr-1 font-mono text-xs">{info.task.ref}</span>{info.task.title}</a></Row>}
-            {info.toolUseId && <Button variant="outline" size="sm" onClick={() => { onClose(); setTimeout(() => jumpToTool(info.toolUseId!), 50); }} className="self-start max-sm:min-h-11">Show the call in the chat</Button>}
+            {info.toolUseId && <Button variant="outline" size="sm" onClick={() => { onClose(); setTimeout(() => void jumpToTool(info.toolUseId!), 50); }} className="self-start max-sm:min-h-11">Show the call in the chat</Button>}
             <Row label="Started"><time dateTime={new Date(info.startedAt).toISOString()}>{fmtTime(new Date(info.startedAt).toISOString())}</time></Row>
             {expected && <Row label="Expected">{expected}</Row>}
             <ShellProgressBar info={info} />

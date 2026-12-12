@@ -15,8 +15,8 @@ export interface ShellTail { text: string; size: number }
 const base = (managerId: string) => `/api/managers/${encodeURIComponent(managerId)}/shells`;
 export const fetchShells = (managerId: string) => apiJson<ShellInfo[]>("GET", base(managerId));
 export const fetchShellTail = (managerId: string, taskId: string) => apiJson<ShellTail>("GET", `${base(managerId)}/${encodeURIComponent(taskId)}/tail`);
-/** Owner only: the API refuses agents. If-Match is the wildcard the header check needs, as for the other stores. */
-export const stopShell = (managerId: string, taskId: string) => sendJson<unknown>("POST", `${base(managerId)}/${encodeURIComponent(taskId)}/stop`, undefined, "*");
+/** Owner only: the API refuses agents. The body is `{}` because the write guard answers 415 to a request without a JSON content-type; If-Match is the wildcard the header check needs. */
+export const stopShell = (managerId: string, taskId: string) => sendJson<unknown>("POST", `${base(managerId)}/${encodeURIComponent(taskId)}/stop`, {}, "*");
 
 /**
  * Reads once now, then every `ms` while the tab is visible, until the returned stop is called. A failed read goes to `onError`
@@ -45,8 +45,9 @@ export function useShells(managerId: string, active: boolean): ShellInfo[] {
 /** The output tail of one shell, polled every 2 s while `open` (the drawer is up and the shell still runs); nothing is polled otherwise. */
 export function useShellTail(managerId: string, taskId: string | null, open: boolean): { tail: ShellTail | null; error: string | null } {
   const [state, setState] = useState<{ tail: ShellTail | null; error: string | null }>({ tail: null, error: null });
+  // Another shell starts from nothing; the same shell that ended keeps its last tail on screen.
+  useEffect(() => { setState({ tail: null, error: null }); }, [managerId, taskId]);
   useEffect(() => {
-    setState({ tail: null, error: null });
     if (!open || !taskId) return;
     return startPolling(() => fetchShellTail(managerId, taskId), (tail) => setState({ tail, error: null }), (e) => setState((s) => ({ ...s, error: e instanceof Error ? e.message : String(e) })), SHELL_TAIL_MS);
   }, [managerId, taskId, open]);

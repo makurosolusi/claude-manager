@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ShellChip } from "../src/web/components/shell.chip.tsx";
 import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { NowItem } from "../src/web/components/work.board.tsx";
-import { chipText, chipTone, shellOfRow } from "../src/web/lib/shells.view.ts";
+import { chipText, chipTone, groupHolds, jumpToTool, REVEAL_TOOL_EVENT, shellOfRow, toolAnchor } from "../src/web/lib/shells.view.ts";
 import type { ShellInfo } from "../src/host/shells.types.ts";
 import type { NowRow } from "../src/board/board.types.ts";
 
@@ -77,10 +77,42 @@ test("the strip lists each shell chip as a button when it can open them", () => 
   expect(strip()).not.toContain("Open details");
 });
 
-test("a board shell row matches its shell by command (also a cut one) and opens it", () => {
+test("the accessible name keeps at most 300 characters of a long command", () => {
+  const html = renderToStaticMarkup(<ShellChip shell={run} info={shell({ cmd: `bun ${"x".repeat(3000)}` })} onOpen={() => {}} />);
+  const label = html.match(/aria-label="([^"]*)"/)?.[1] ?? "";
+  expect(label.length).toBeLessThan(340);
+  expect(label).toContain("…");
+});
+
+test("jumping to a call first asks its collapsed group to open, then scrolls to the row and highlights it", async () => {
+  const g = globalThis as Record<string, unknown>;
+  const saved = { window: g.window, document: g.document, matchMedia: g.matchMedia, raf: g.requestAnimationFrame };
+  const classes = new Set<string>();
+  const scrolled: string[] = [];
+  let rowInPage = false;
+  const win = new EventTarget();
+  // The group that holds the call opens on the event, which is what puts the row in the page.
+  win.addEventListener(REVEAL_TOOL_EVENT, (e) => { if (groupHolds([{ id: "tu9" }], (e as CustomEvent<string>).detail)) rowInPage = true; });
+  const row = { scrollIntoView: () => scrolled.push("tu9"), classList: { add: (...c: string[]) => c.forEach((x) => classes.add(x)), remove: () => {} } };
+  Object.assign(g, {
+    window: win, matchMedia: () => ({ matches: true }), requestAnimationFrame: (f: () => void) => setTimeout(f, 0),
+    document: { getElementById: (id: string) => (rowInPage && id === toolAnchor("tu9") ? row : null) },
+  });
+  try {
+    expect(await jumpToTool("tu9")).toBe(true);
+    expect(scrolled).toEqual(["tu9"]);
+    expect(classes.has("ring-2")).toBe(true);
+    expect(await jumpToTool("other")).toBe(false);
+  } finally {
+    Object.assign(g, { window: saved.window, document: saved.document, matchMedia: saved.matchMedia, requestAnimationFrame: saved.raf });
+  }
+});
+
+test("a board shell row matches its shell by the exact command only, never a prefix, and opens it", () => {
   const list = [shell(), shell({ taskId: "b2", cmd: "bun test" })];
   expect(shellOfRow(list, CMD)?.taskId).toBe("b1");
-  expect(shellOfRow(list, `${CMD.slice(0, 20)}…`)?.taskId).toBe("b1");
+  expect(shellOfRow(list, `${CMD.slice(0, 20)}…`)).toBeUndefined();
+  expect(shellOfRow(list, "bun")).toBeUndefined();
   expect(shellOfRow(list, "other")).toBeUndefined();
   const row: NowRow = { kind: "shell", who: "shell", task: "", last: CMD, stalled: false };
   const open = renderToStaticMarkup(<NowItem row={row} onOpen={() => {}} />);
