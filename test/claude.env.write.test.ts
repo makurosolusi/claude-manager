@@ -100,13 +100,13 @@ describe("PATCH /api/claude/settings/env", () => {
 
   test("*_BASE_URL and *_PROXY need confirm (400 with the warning); removing one doesn't", async () => {
     const path = put(userPath(), {});
-    for (const name of ["ANTHROPIC_BASE_URL", "HTTPS_PROXY", "https_proxy"]) {
+    for (const name of ["OTHER_BASE_URL", "HTTPS_PROXY", "https_proxy"]) {
       const res = await patch({ scope: "user", name, value: "http://127.0.0.1:9" }, etag(path));
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: string }).error).toContain(REDIRECT_WARNING);
     }
-    expect((await patch({ scope: "user", name: "ANTHROPIC_BASE_URL", value: "http://127.0.0.1:9", confirm: true }, etag(path))).status).toBe(200);
-    expect((await patch({ scope: "user", name: "ANTHROPIC_BASE_URL", value: null }, etag(path))).status).toBe(200);
+    expect((await patch({ scope: "user", name: "OTHER_BASE_URL", value: "http://127.0.0.1:9", confirm: true }, etag(path))).status).toBe(200);
+    expect((await patch({ scope: "user", name: "OTHER_BASE_URL", value: null }, etag(path))).status).toBe(200);
   });
 
   test("CA, SSL, *_ENDPOINT, telemetry and package-registry names need confirm; NO_PROXY and PAGER are plain", async () => {

@@ -12,6 +12,7 @@ import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
 import type { ChangesVerbs } from "./host.verbs.types.ts";
 import type { RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
+import type { ConnErrorClass, ConnStamp, ConnSwitchEvent, ConnUsedBy } from "../claude/connections.types.ts";
 
 export type { BudgetLevel, BudgetState } from "./host.smart.types.ts";
 
@@ -24,7 +25,9 @@ export type ManagerStatus = "starting" | "working" | "needs_you" | "waiting" | "
 export type ExitReason =
   | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript"
   /** Interrupted by the budget guard: spend reached the runaway ratio (PLAN/15). */
-  | "budget";
+  | "budget"
+  /** Stopped to move to another Claude connection after a real failure; never counted as a crash. */
+  | "connection";
 
 /** One manager session the host owns (PLAN/10 §4.2). */
 export interface ManagerRecord {
@@ -71,7 +74,15 @@ export interface ManagerRecord {
   unattended?: boolean;
   /** Derived by the `list` and `status` verbs, never persisted: what a "waiting" manager waits on; null = unknown. */
   waitingOn?: WaitingOn | null;
+  /** The Claude connection the current (or last) child was spawned with. */
+  conn?: ConnStamp;
+  /** The last turn ended without an error (unset until a turn ended); with `lastError`, what the status shows. */
+  lastTurnOk?: boolean;
+  lastError?: TurnError;
 }
+
+/** Why a manager's last turn failed. `retrying`: the host is switching connection and runs the turn again by itself. */
+export interface TurnError { class: ConnErrorClass; message: string; at: string; retrying?: boolean }
 
 /** Longest owner-given manager name (`rename`). */
 export const MANAGER_NAME_MAX = 60;
@@ -238,6 +249,14 @@ export interface HostVerbs extends ChangesVerbs, RemotesVerbs {
   permissionMode: { args: ById & { mode: PermissionMode; by: string; /** Required for bypassPermissions. */ confirm?: boolean }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
   /** Sets (null clears) the manager's display name; trimmed, 1-60 chars. 400 bad name, 404. */
   rename: { args: ById & { name: string | null; by: string }; result: ManagerRecord };
+  /** Restarts the child on the same session once quiet, so it picks the connection again ("Restart when idle", "Restart with <next>"). */
+  "connection.restart": { args: ById; result: { outcome: "restarted" | "pending" | "none" } };
+  /** Which managers and workers use each listed connection, and the one the next spawn would use (`host`), by entry id. */
+  "connections.usedBy": { args: Empty; result: { usedBy: Record<string, ConnUsedBy> } };
+  /** The saved list or the current pick changed (owner save, pick, restore): quiet sessions on another connection restart now, busy ones after their turn. */
+  "connections.apply": { args: Empty; result: { restarted: number; pending: number } };
+  /** The owner's pick (`ownerPick`: sticky current + history line), then the hot swap and a notification. 404 unknown, 409 rejected. */
+  "connections.use": { args: { id: string }; result: { event: ConnSwitchEvent; restarted: number; pending: number } };
   /** A manager adds overlays (one per cap) on a worker row for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off. */
   "grants.set": { args: ById & { agentType: string; caps: Capability[]; ttlMin?: number; reason?: string }; result: { overlays: Overlay[] } };
   /** Active overlays: one manager's own with `managerId`, else every source. */
@@ -265,13 +284,13 @@ export const HOST_VERBS = [
   "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.auth", "workers.list", "workers.control", "shutdown",
-  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
+  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
-  "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth",
+  "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "connections.usedBy",
   "workers.list", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
 ]);
 

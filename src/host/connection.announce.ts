@@ -1,0 +1,62 @@
+import { appendHistory } from "../claude/connections.history.ts";
+import type { ConnRef, ConnSwitchEvent } from "../claude/connections.types.ts";
+import { openNodesDb } from "../nodes/nodes.db.ts";
+import { appendReport } from "../nodes/nodes.outbox.ts";
+import { readRole } from "../nodes/nodes.role.ts";
+
+// Every failover is visible (owner addendum): one history line, a notification and, on a node, a report to its
+// principal. Names and masked fingerprints only, never a token value. The history file itself is src/claude/connections.history.ts.
+
+const ref = (r: ConnRef | null) => (r ? `${r.name} ${r.fp ?? ""}`.trim() : "none");
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const workerCount = (w: ConnSwitchEvent["workers"]) => (typeof w === "number" ? w : w.length);
+
+/** The one-line text of a notification or report title. */
+export function announceTitle(ev: ConnSwitchEvent): string {
+  const moved = `${plural(ev.managers.length, "manager")}, ${plural(workerCount(ev.workers), "worker")}`;
+  switch (ev.kind) {
+    case "dead": return `Claude connection ${ref(ev.from)} rejected (${ev.cause}); ${ev.to ? `switched to ${ref(ev.to)}` : "no other connection"} · ${moved}`;
+    case "all-exhausted": return `Every Claude connection is exhausted (last: ${ref(ev.from)}, ${ev.cause}); chats wait · ${moved}`;
+    case "back-to-primary": return `Claude connection back to ${ref(ev.to)} (from ${ref(ev.from)})`;
+    case "owner-pick": return `Claude connection set to ${ref(ev.to)} by the owner (from ${ref(ev.from)})`;
+    default: return `Claude connection switched ${ref(ev.from)} → ${ref(ev.to)} (${ev.cause}) · ${moved}`;
+  }
+}
+
+/** On a node only: files the event as a report for its principal (alert when chats stop, progress otherwise). False off a node. */
+export function reportOnNode(ev: ConnSwitchEvent): boolean {
+  if (!readRole()) return false;
+  const db = openNodesDb();
+  try {
+    const managers = ev.managers.length ? `managers: ${ev.managers.join(", ")}` : "managers: none";
+    const body = `${ev.at} on ${ev.host}\nfrom: ${ref(ev.from)}\nto: ${ref(ev.to)}\ncause: ${ev.cause}\n${managers}\nworkers: ${workerCount(ev.workers)}`;
+    appendReport(db, { kind: ev.kind === "dead" || ev.kind === "all-exhausted" ? "alert" : "progress", title: announceTitle(ev), body });
+    return true;
+  } finally {
+    db.close();
+  }
+}
+
+export interface AnnounceDeps {
+  /** Runs the notify command (kind "connection") with this title. */
+  notify: (title: string) => void;
+  log: (line: string) => void;
+  /** Defaults to `appendHistory` and `reportOnNode` (tests replace them). */
+  history?: (ev: ConnSwitchEvent) => void;
+  report?: (ev: ConnSwitchEvent) => boolean;
+}
+
+/** History line, notification and node report for one event; each step's failure is logged and the others still run. */
+export function announce(ev: ConnSwitchEvent, d: AnnounceDeps): void {
+  const step = (what: string, fn: () => unknown) => {
+    try {
+      fn();
+    } catch (err) {
+      d.log(`connection ${ev.kind}: ${what} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  step("writing the history line", () => (d.history ?? appendHistory)(ev));
+  step("notifying", () => d.notify(announceTitle(ev)));
+  step("reporting to the principal", () => (d.report ?? reportOnNode)(ev));
+  d.log(announceTitle(ev));
+}

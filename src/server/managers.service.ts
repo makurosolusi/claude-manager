@@ -61,6 +61,7 @@ const HEALTH_LINKS: Record<string, HealthLink> = {
   "settings.managed": { href: "#/settings/protection" },
   "claude.update": { cli: "claude update" },
   "budget.page": { href: "#/settings/budget" },
+  "connections.page": { href: "#/settings/claude-code" },
 };
 
 /** Adds `link` to warnings whose primary action is not a host verb. */
@@ -80,6 +81,10 @@ export async function updateClaudeCode(): Promise<ClaudeUpdateResult> {
   const { other, ...rest } = r;
   return { ...rest, binary: null, ...(other ? { other: { binary: other.binary.split("/").pop()!, version: other.version } } : {}) };
 }
+
+/** Health action "Restart when idle" / "Restart with <next>" → host verb `connection.restart`: the child picks the connection again once quiet. */
+export const restartConnection = (managerId: string) =>
+  hostCallAs<{ outcome: "restarted" | "pending" | "none" }>({ verb: "connection.restart", args: { managerId } });
 
 /** POST /api/managers/host/dismiss `{ code }` → host verb `health.dismiss`. */
 export const dismissHostWarning = (body: Record<string, unknown>) => hostCall<{ dismissed: boolean }>({ verb: "health.dismiss", args: { code: str(body, "code") } });

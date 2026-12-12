@@ -1,137 +1,106 @@
-import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { appDir, assertTestWriteSafe } from "../app.paths.ts";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { sha256 } from "../storage/json.file.ts";
-import { userSettingsPath } from "./claude.paths.ts";
-import { parseBaseUrl, parseToken, tokenReuseProblem } from "./connection.parse.ts";
+import { backupConnectionText } from "./connection.backup.ts";
+import { writeSecretFile } from "./connection.file.ts";
+import type { ConnEntry, ConnKind, ConnList, ConnListSource } from "./connections.types.ts";
 
-// How Claude Code children started by claude-manager reach the API. Kept in a claude-manager file (never Claude's settings,
-// so a plain `claude` in the owner's terminal is untouched). The token lives only here, mode 0600; no view carries it.
-
-export type ConnectionMode = "account" | "custom";
-export interface StoredConnection { mode: ConnectionMode; baseUrl?: string; token?: string }
-/** What the API returns: the token itself never, only whether it is set and its last characters. */
-export interface ConnectionView { mode: ConnectionMode; configured: boolean; baseUrl: string | null; tokenSet: boolean; tokenLast4: string | null; etag: string;
-  /** ANTHROPIC_API_KEY is set in the host's environment: in Claude account mode Claude Code uses it instead of the login. */
-  envApiKey: boolean;
-  /** Connection variables the user's settings.json defines under `env`; Claude Code may apply them over this setting. */
-  settingsEnv: string[] }
-export interface ConnectionInput { mode: unknown; baseUrl?: unknown; token?: unknown }
-
-/** A token shorter than this shows no tail: four characters would give away too much of it. */
-const MIN_TAIL_TOKEN_CHARS = 12;
-const TAIL_CHARS = 4;
-const FILE_MODE = 0o600;
-const DIR_MODE = 0o700;
-const STALE_TMP_MS = 60_000;
+// The owner's connection list, `<appDir>/claude-connection.json`: the one source of truth the Claude page reads and
+// writes and every spawn reads. Tokens live only here (0600); no view carries one. A version 1 file (one connection)
+// reads as a list in memory and is written as version 2 only at the owner's next save, after a backup of its text.
 
 export const connectionPath = (): string => join(appDir(), "claude-connection.json");
+/** Ids a migrated v1 file gets; fixed, so reading it twice gives the same list. */
+export const MIGRATED_TOKEN_ID = "default";
+export const MIGRATED_LOGIN_ID = "login";
 
-/** The file changed since the caller read it (the API answers 412). Own class: config.apply would pull the config store into every spawn path. */
+/** The file changed since the caller read it (the API answers 412). */
 export class StaleConnectionError extends Error {
   constructor() {
-    super("connection changed outside this page; reload");
+    super("connection list changed outside this page; reload");
     this.name = "StaleConnectionError";
   }
 }
 
-const bad = (message: string) => new CliError(message);
+/** The list as read: the file text (undefined when absent), the list, and the etag the next write must send. */
+export interface LoadedList { text: string | undefined; list: ConnList; etag: string }
 
-/** The raw file text (undefined when absent) and its parse; a malformed file is a 409 that names the file, never its content. */
-function load(): { text: string | undefined; conn: StoredConnection | null } {
+const conflict = (message: string) => new CliError(message, 1, "conflict");
+const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The empty list a machine starts with (children then inherit the environment as before). */
+export const emptyList = (): ConnList => ({ version: 2, mode: "auto", setAt: "", source: "ui", entries: [] });
+
+/** A stored entry, checked; `where` names the file in the error, never a value. */
+function entryOf(v: unknown, where: string): ConnEntry {
+  if (!isObj(v) || !str(v.id) || !str(v.name) || (v.kind !== "token" && v.kind !== "login")) throw conflict(`${where}: each entry needs id, name and kind "token" or "login"`);
+  const kind = v.kind as ConnKind;
+  if (kind === "token" && (!str(v.baseUrl) || !str(v.token))) throw conflict(`${where}: entry ${String(v.id)} needs baseUrl and token`);
+  return {
+    id: v.id as string, name: v.name as string, kind, ...(kind === "token" ? { baseUrl: v.baseUrl as string, token: v.token as string } : {}),
+    ...(str(v.expiresOn) ? { expiresOn: v.expiresOn as string } : {}), tokenSetAt: str(v.tokenSetAt) ?? "",
+  };
+}
+
+/**
+ * Parses list file text of either version. Version 1 `{mode:"custom",baseUrl,token}` becomes one token entry "Default",
+ * `{mode:"account"}` one login entry; `setAt` is `fallbackAt` (the file's mtime) and the source "migrated". 409 when malformed.
+ */
+export function parseListText(text: string, where: string, fallbackAt: string): ConnList {
+  let o: unknown;
+  try {
+    o = JSON.parse(text);
+  } catch {
+    throw conflict(`${where} is not valid JSON; restore a backup in Settings › Claude › Connections`);
+  }
+  if (!isObj(o)) throw conflict(`${where}: expected a JSON object`);
+  if (o.version === undefined && (o.mode === "account" || o.mode === "custom")) {
+    const base = { version: 2 as const, mode: "auto" as const, setAt: fallbackAt, source: "migrated" as const };
+    if (o.mode === "account") return { ...base, entries: [{ id: MIGRATED_LOGIN_ID, name: "Claude login", kind: "login", tokenSetAt: fallbackAt }] };
+    if (!str(o.baseUrl) || !str(o.token)) throw conflict(`${where}: custom API needs baseUrl and token`);
+    return { ...base, entries: [{ id: MIGRATED_TOKEN_ID, name: "Default", kind: "token", baseUrl: o.baseUrl as string, token: o.token as string, tokenSetAt: fallbackAt }] };
+  }
+  if (o.version !== 2) throw conflict(`${where}: unsupported version`);
+  if (o.mode !== "auto" && o.mode !== "manual") throw conflict(`${where}: mode must be "auto" or "manual"`);
+  if (!Array.isArray(o.entries)) throw conflict(`${where}: entries must be a list`);
+  const entries = o.entries.map((e) => entryOf(e, where));
+  if (new Set(entries.map((e) => e.id)).size !== entries.length) throw conflict(`${where}: entry ids must be unique`);
+  const source: ConnListSource = o.source === "restore" || o.source === "migrated" ? o.source : "ui";
+  const preferred = str(o.preferred) && entries.some((e) => e.id === o.preferred) ? (o.preferred as string) : undefined;
+  return { version: 2, mode: o.mode, ...(preferred ? { preferred } : {}), setAt: str(o.setAt) ?? fallbackAt, source, entries };
+}
+
+/** Reads the list file; an absent file is the empty list with etag "none". Never writes (a v1 file stays v1 on disk). */
+export function loadList(): LoadedList {
   const path = connectionPath();
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { text: undefined, conn: null };
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { text: undefined, list: emptyList(), etag: "none" };
     throw new CliError(`cannot read ${path}: ${(err as Error).message}`, 1, "conflict");
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new CliError(`${path} is not valid JSON; fix or delete it`, 1, "conflict");
-  }
-  const o = parsed as Partial<StoredConnection> | null;
-  if (!o || (o.mode !== "account" && o.mode !== "custom")) throw new CliError(`${path}: mode must be "account" or "custom"`, 1, "conflict");
-  const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
-  return { text, conn: { mode: o.mode, baseUrl: str(o.baseUrl), token: str(o.token) } };
+  return { text, list: parseListText(text, path, statSync(path).mtime.toISOString()), etag: sha256(text) };
 }
 
-/** The stored connection, or null when never configured (children then inherit the environment as before). */
-export const readConnection = (): StoredConnection | null => load().conn;
-
-const WATCHED_ENV = ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_CUSTOM_HEADERS"];
-
-/** Names among WATCHED_ENV that the user settings file defines under `env`; names only, never values. */
-function settingsEnvNames(): string[] {
-  let env: unknown;
-  try {
-    env = (JSON.parse(readFileSync(userSettingsPath(), "utf8")) as { env?: unknown }).env;
-  } catch {
-    return []; // missing or broken file: Claude Code reports a broken settings file itself; nothing to warn about here
-  }
-  return typeof env === "object" && env !== null ? WATCHED_ENV.filter((k) => k in env) : [];
-}
-
-export function viewOf(conn: StoredConnection | null, text: string | undefined): ConnectionView {
-  const token = conn?.token;
-  return {
-    mode: conn?.mode ?? "account", configured: conn !== null, baseUrl: conn?.baseUrl ?? null, tokenSet: Boolean(token),
-    tokenLast4: token && token.length >= MIN_TAIL_TOKEN_CHARS ? token.slice(-TAIL_CHARS) : null, etag: text === undefined ? "none" : sha256(text),
-    envApiKey: Boolean(process.env.ANTHROPIC_API_KEY), settingsEnv: settingsEnvNames(),
-  };
-}
-
-export function connectionView(): ConnectionView {
-  const { text, conn } = load();
-  return viewOf(conn, text);
-}
-
-/** Removes leftover `<file>.*.tmp` from a crashed write (older than a minute, so a write in flight is safe). */
-function sweepStaleTmp(path: string): void {
-  const dir = dirname(path);
-  const prefix = `${basename(path)}.`;
-  for (const name of readdirSync(dir)) {
-    const f = join(dir, name);
-    if (name.startsWith(prefix) && name.endsWith(".tmp") && Date.now() - statSync(f).mtimeMs > STALE_TMP_MS) rmSync(f, { force: true });
-  }
-}
-
-function writeAtomic(path: string, data: string): void {
-  assertTestWriteSafe(path);
-  mkdirSync(dirname(path), { recursive: true, mode: DIR_MODE });
-  sweepStaleTmp(path);
-  const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    writeFileSync(tmp, data, { mode: FILE_MODE });
-    chmodSync(tmp, FILE_MODE); // the umask can only narrow the create mode; this makes 0600 certain
-    renameSync(tmp, path);
-  } catch (err) {
-    rmSync(tmp, { force: true });
-    throw new Error(`write ${path}: ${(err as Error).message}`, { cause: err });
-  }
-}
+/** The saved list (migrated in memory when the file is still version 1). */
+export const readList = (): ConnList => loadList().list;
 
 /**
- * Saves the mode and, for "custom", the URL and token. `token` undefined keeps the saved one, null removes it.
- * `etag` is the one the caller read; a changed file is a 412. Switching to "account" keeps the URL and token for later.
+ * Writes `next` when `etag` still matches the file (else StaleConnectionError), after saving the current text (of any
+ * version) as a backup. Returns the new etag.
  */
-export function saveConnection(input: ConnectionInput, etag: string): ConnectionView {
-  const { text, conn } = load();
-  if (viewOf(conn, text).etag !== etag) throw new StaleConnectionError();
-  if (input.mode !== "account" && input.mode !== "custom") throw bad('mode: expected "account" or "custom"');
-  const baseUrl = input.baseUrl === undefined ? conn?.baseUrl : parseBaseUrl(input.baseUrl);
-  const token = input.token === undefined ? conn?.token : input.token === null ? undefined : parseToken(input.token);
-  if (input.token === undefined && conn?.token) {
-    const problem = tokenReuseProblem(baseUrl, conn.baseUrl);
-    if (problem) throw bad(problem);
-  }
-  if (input.mode === "custom" && (!baseUrl || !token)) throw bad("custom API needs both a base URL and a token");
-  const next: StoredConnection = { mode: input.mode, ...(baseUrl ? { baseUrl } : {}), ...(token ? { token } : {}) };
+export function writeList(next: ConnList, etag: string): string {
+  const cur = loadList();
+  if (cur.etag !== etag) throw new StaleConnectionError();
+  if (cur.text !== undefined) backupConnectionText(cur.text);
   const out = `${JSON.stringify(next, null, 2)}\n`;
-  writeAtomic(connectionPath(), out);
-  return viewOf(next, out);
+  writeSecretFile(connectionPath(), out);
+  return sha256(out);
 }
+
+export { connectionView, readConnection, saveConnection } from "./connection.compat.ts";
+export type { ConnectionInput, ConnectionMode, ConnectionView, StoredConnection } from "./connection.compat.ts";

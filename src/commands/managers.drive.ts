@@ -77,11 +77,15 @@ async function get<T>(api: Api, path: string, what: string, allow404 = false): P
 }
 
 const idPath = (id: string) => `/api/managers/${encodeURIComponent(id)}`;
-async function statusOf(api: Api, id: string): Promise<string> {
-  const body = await get<{ manager?: { status?: string } }>(api, idPath(id), `managers status ${id}`);
+/** A turn failure as the host records it on the manager (`ManagerRecord.lastError`). */
+interface TurnFailure { class: string; message: string; at: string; retrying?: boolean }
+
+async function statusOf(api: Api, id: string): Promise<{ status: string; failed: TurnFailure | null }> {
+  const body = await get<{ manager?: { status?: string; lastTurnOk?: boolean; lastError?: TurnFailure } }>(api, idPath(id), `managers status ${id}`);
   const status = body?.manager?.status;
   if (!status) throw new CliError(`managers status ${id}: the host did not report a status; is it running? Start it with: claude-manager host start`, 1, "conflict");
-  return status;
+  const m = body!.manager!;
+  return { status, failed: m.lastTurnOk === false && m.lastError ? m.lastError : null };
 }
 
 /** The newest transcript page (oldest first); none when the manager has no transcript yet. */
@@ -124,7 +128,11 @@ async function settle(api: Api, id: string, o: { verb: string; timeoutMs: number
   let started = !sendMode;
   let endedAt: number | null = null;
   for (;;) {
-    const status = await statusOf(api, id);
+    const { status, failed } = await statusOf(api, id);
+    // The turn sent here failed and the host is not running it again (a switch in progress sets `retrying`): say so now.
+    if (sendMode && failed && !failed.retrying && Date.parse(failed.at) >= t0) {
+      throw new CliError(`managers ${o.verb} ${id}: the turn failed (${failed.class}): ${failed.message}`, 1, "conflict");
+    }
     const fresh = sendMode ? after((await page(api, id)).items, o.baseline!) : [];
     if (!END.has(status) || fresh.some((m) => m.role === "assistant")) started = true;
     const elapsed = Date.now() - t0;

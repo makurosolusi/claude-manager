@@ -14,7 +14,12 @@ import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { rebaseDue } from "../jobs/job.store.ts";
 import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
 import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
-import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
+import { connectionHealth, health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
+import { ConnectionFailover } from "./connection.failover.ts";
+import { fileConnections, type ConnectionsPort } from "./connections.port.ts";
+import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
+import { announce } from "./connection.announce.ts";
+import { ownerPick } from "../claude/connections.use.ts";
 import { healthContext, type HostFacts } from "./health.context.ts";
 import { hostAuthStatus } from "../claude/claude.auth.ts";
 import type { ClaudeRun } from "./claude.update.ts";
@@ -83,6 +88,8 @@ export interface ManagerHostOptions {
   writeModState?: (s: ModState) => void;
   /** test-only: replaces SHUTDOWN_STOP_TIMEOUT_MS. */
   shutdownTimeoutMs?: number;
+  /** test-only: replaces the owner's connection list files. */
+  connections?: ConnectionsPort;
 }
 
 /** The smart-settings warnings last logged by `modBase`; the same set is not logged again on every write. */
@@ -150,6 +157,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     }
   };
   let budget: HostBudget | undefined;
+  let failover: ConnectionFailover | undefined;
+  // Every spawn picks from the owner's connection list; a real failure switches the chat to the next entry.
+  const connections = o.connections ?? fileConnections();
   const projects = new Projects({ log });
   const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
   const onEvent = (e: HostEvent) => {
@@ -157,6 +167,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     tracker.onEvent(e);
     brain.onEvent(e);
     budget?.onEvent(e);
+    failover?.onEvent(e);
     if (e.type === "approval") notify("approval", e.managerId);
     if (e.type === "ev" && (e.ev as UiEvent).type === "turn_end") {
       vaultCopy(e.managerId);
@@ -167,7 +178,14 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const claude = new HostClaudeVersion({ facts, claudeBin, read: o.claudeVersion, run: o.claudeRun, refreshMs: o.claudeVersionRefreshMs, log,
     onChange: () => registry?.list().forEach((m) => pushHealth(m)) });
   claude.start();
-  const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec)];
+  const connHealth = (rec: ManagerRecord): Warning[] => {
+    try {
+      return connectionHealth(rec, connectionFacts(connections, rec, new Date()));
+    } catch (err) {
+      return (log(`manager ${rec.id}: connection health unknown: ${msg(err)}`), []);
+    }
+  };
+  const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec), ...connHealth(rec)];
   const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
 
   const restore = (id: string) => {
@@ -203,6 +221,13 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
+  reg.useConnections(connections);
+  const connNotify = (title: string) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`));
+  failover = new ConnectionFailover({
+    registry: reg, port: connections, log,
+    notify: connNotify,
+  });
+  const conn = failover;
   /** One dismissable host notice per code; `withdraw` drops it again. */
   const notice = (code: string, message: string) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
   const withdraw = (code: string) => void dismiss({ code });
@@ -249,8 +274,10 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     setInterval(() => sweepUploads(log), UPLOAD_SWEEP_MS),
     setInterval(() => void stall().catch((err: unknown) => log(`stall tick failed: ${msg(err)}`)), STALL_INTERVAL_MS),
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
-    setInterval(() => void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired))
-      .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`)), REMINDER_INTERVAL_MS),
+    setInterval(() => {
+      conn.expiryTick(); // once a day per entry, from 3 days before its expiry date
+      void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired)).catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`));
+    }, REMINDER_INTERVAL_MS),
     setInterval(() => void jobTick({
       registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
       sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
@@ -275,7 +302,16 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     stopping: () => shuttingDown, log,
   });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus() },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus(),
+      "connection.restart": async ({ managerId }: { managerId: string }) => ({ outcome: await reg.restartWhenIdle(managerId) }),
+      "connections.apply": () => reg.applyConnections(),
+      "connections.use": async ({ id }: { id: string }) => {
+        const event = ownerPick(id); // sticky current + its history line (one writer: this host)
+        const moved = await reg.applyConnections();
+        announce(event, { notify: connNotify, log, history: () => undefined });
+        return { event, ...moved };
+      },
+      "connections.usedBy": () => ({ usedBy: connectionsUsedBy(connections, reg.list(), (id) => conn.runningWorkers(id), new Date()) }) },
     managers: () => reg.list(),
     health: () => hostWarnings,
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
@@ -285,6 +321,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       for (const t of timers) clearInterval(t);
       claude.dispose();
       resumer.dispose();
+      conn.dispose();
       wake.dispose();
       brain.beginClose();
       nodes.dispose();

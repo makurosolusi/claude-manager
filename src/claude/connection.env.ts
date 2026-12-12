@@ -1,31 +1,38 @@
 import { CliError } from "../cli.error.ts";
 import { readConnection, type StoredConnection } from "./connection.store.ts";
+import type { ConnEntry } from "./connections.types.ts";
 
 /** Variables that redirect or re-sign requests; both modes drop them. */
 export const ROUTING_ENV_NAMES = ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"] as const;
-/** Also dropped for a custom endpoint, so the owner's real key is never sent to it. */
+/** Also dropped for a token entry, so the owner's real key is never sent to a proxy. */
 export const CUSTOM_ONLY_DROP = "ANTHROPIC_API_KEY";
 
 type Env = Record<string, string | undefined>;
 
 /**
- * The child env for a saved connection. Never configured (null) = unchanged. "account" drops the routing variables
- * (base URL, auth token, custom headers, Bedrock, Vertex) so the child uses the Claude login; ANTHROPIC_API_KEY is
- * kept, as the owner may rely on it (the page says so when it is set). "custom" drops them and ANTHROPIC_API_KEY too,
- * then sets the proxy URL and token. Pure; the input is not modified.
+ * The child env for one list entry. Routing variables (base URL, auth token, custom headers, Bedrock, Vertex) are dropped
+ * so only a registered connection is ever used; a login entry keeps ANTHROPIC_API_KEY (the owner may rely on it, the page
+ * says so), a token entry drops it too and sets its proxy URL and token. Pure; the input is not modified.
  */
-export function connectionEnv(env: Env, conn: StoredConnection | null): Env {
-  if (!conn) return env;
+export function entryEnv(env: Env, e: ConnEntry): Env {
   const out: Env = { ...env };
   for (const k of ROUTING_ENV_NAMES) delete out[k];
-  if (conn.mode === "custom") delete out[CUSTOM_ONLY_DROP];
-  if (conn.mode === "custom") {
-    if (!conn.baseUrl || !conn.token) throw new CliError("claude-connection.json: custom API needs baseUrl and token; fix it on the Claude page", 1, "conflict");
-    out.ANTHROPIC_BASE_URL = conn.baseUrl;
-    out.ANTHROPIC_AUTH_TOKEN = conn.token;
-  }
+  if (e.kind === "login") return out;
+  delete out[CUSTOM_ONLY_DROP];
+  if (!e.baseUrl || !e.token) throw new CliError(`claude-connection.json: connection "${e.name}" needs a base URL and a token; fix it in Settings › Claude › Connections`, 1, "conflict");
+  out.ANTHROPIC_BASE_URL = e.baseUrl;
+  out.ANTHROPIC_AUTH_TOKEN = e.token;
   return out;
 }
 
-/** `connectionEnv` with the saved file, read at every spawn so a change applies to the next child. */
+/** Compatibility (v1 shape; host spawns move to entryEnv): null = unchanged env, "account" = login, "custom" = token. */
+export function connectionEnv(env: Env, conn: StoredConnection | null): Env {
+  if (!conn) return env;
+  const e: ConnEntry = conn.mode === "custom"
+    ? { id: "v1", name: "Default", kind: "token", ...(conn.baseUrl ? { baseUrl: conn.baseUrl } : {}), ...(conn.token ? { token: conn.token } : {}), tokenSetAt: "" }
+    : { id: "v1", name: "Claude login", kind: "login", tokenSetAt: "" };
+  return entryEnv(env, e);
+}
+
+/** Compatibility: `connectionEnv` with the entry the next spawn would pick, read at every spawn. */
 export const withConnection = (env: Env): Env => connectionEnv(env, readConnection());

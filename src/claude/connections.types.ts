@@ -1,0 +1,194 @@
+// Shared shapes for the owner's Claude connection list (several tokens with failover). Pure types only: the host, the
+// server, the CLI and the web page all import this file, so no runtime imports here. No view ever carries a token value.
+
+/** "token" = a proxy or API token sent as ANTHROPIC_AUTH_TOKEN to `baseUrl`; "login" = the Claude account login. */
+export type ConnKind = "token" | "login";
+/** Auto: the first healthy entry from the top. Manual: `preferred` first, then the rest in order (failover still applies). */
+export type ConnMode = "auto" | "manual";
+/** Who wrote the list file last. */
+export type ConnListSource = "ui" | "restore" | "migrated";
+
+/** One saved connection in `<appDir>/claude-connection.json` (v2). `token` only for kind "token"; never leaves the server. */
+export interface ConnEntry {
+  id: string;
+  name: string;
+  kind: ConnKind;
+  baseUrl?: string;
+  token?: string;
+  /** Optional owner-entered expiry, "YYYY-MM-DD"; only warns (from EXPIRY_WARN_DAYS before), never marks the entry dead. */
+  expiresOn?: string;
+  /** ISO time the token (or the entry) was last set. */
+  tokenSetAt: string;
+}
+
+/** The whole list file, version 2. Order of `entries` is the failover order. */
+export interface ConnList {
+  version: 2;
+  mode: ConnMode;
+  preferred?: string;
+  setAt: string;
+  source: ConnListSource;
+  entries: ConnEntry[];
+}
+
+/** Version 1 file (single connection), read only for migration. */
+export interface ConnListV1 { mode: "account" | "custom"; baseUrl?: string; token?: string }
+
+/**
+ * Masked token identity "…abcd·1a2b3c4d": the last 4 characters (only when the token has at least 12) plus the first
+ * 8 hex digits of its sha256; "·1a2b3c4d" alone for a short token. Computed on the server only.
+ */
+export type Fingerprint = string;
+
+export type ConnStatus = "ok" | "exhausted" | "dead";
+/** rejected = 401/403 or authentication/permission error; billing = billing_error; rate_limit = 429 / usage limit. */
+export type ConnReason = "rejected" | "billing" | "rate_limit";
+
+/** Health of one entry, as last marked by the host from a real error. Applies only while `fp` equals the current token's. */
+export interface ConnHealth {
+  fp: Fingerprint;
+  status: ConnStatus;
+  /** ISO time an "exhausted" entry may be tried again. */
+  until?: string;
+  reason?: ConnReason;
+  /** Consecutive rate-limit marks without a reset time; picks the backoff step. */
+  strikes: number;
+  at: string;
+}
+
+/** The class of a real call's failure; never remote text. */
+export type ConnErrorClass = "auth" | "billing" | "rate_limit" | "server" | "network" | "timeout" | "not_found" | "unknown";
+
+/** The latest real call results on one token (by fingerprint); a new token starts a fresh record. */
+export interface ConnResult {
+  fp: Fingerprint;
+  lastOk?: string;
+  lastError?: { class: ConnErrorClass; at: string };
+  /** When this token was first rejected (401/403): shown as "expired at". */
+  first401At?: string;
+}
+
+/**
+ * `<appDir>/claude-connection.state.json`; written by the host only. `current` is the sticky connection: new spawns use it
+ * while it is usable, so a session never flaps back to the top entry on its own.
+ */
+export interface ConnStateFile { version: 1; current?: string; entries: Record<string, ConnHealth>; results?: Record<string, ConnResult> }
+
+/** The health an entry has now: stored health whose fp matches the token and whose `until` has not passed, else ok. */
+export interface ConnHealthNow { status: ConnStatus; until: string | null; reason: ConnReason | null }
+
+/** A real failure the host saw on a child using an entry. */
+export type ConnFailure =
+  | { kind: "rejected" | "billing" }
+  | { kind: "rate_limit"; resetsAt?: string; retryDelayMs?: number };
+
+/** Where a running child's connection came from; settings:<scope> = a settings.json env override (failover cannot work). */
+export type ConnSource = "list" | "env" | "settings:user" | "settings:project" | "settings:local" | "login";
+
+/** What a manager record stores about the connection it was spawned with (ManagerRecord.conn). */
+export interface ConnStamp { id: string | null; name: string | null; fp: Fingerprint | null; source: ConnSource; at: string }
+
+/** Result of picking an entry for a spawn. `failedOver` = the preferred (manual) or top entry was skipped as unhealthy. */
+export interface ConnPick {
+  entry: ConnEntry | null;
+  failedOver: boolean;
+  /** No usable entry: the earliest `until` among exhausted entries (ISO), or null when all are dead. */
+  waitUntil: string | null;
+  /** Every entry is exhausted or dead. */
+  allUnusable: boolean;
+}
+
+/** An entry whose expiry date is near or past. */
+export interface ExpiryWarning { id: string; name: string; expiresOn: string; daysLeft: number }
+
+/** Which sessions use an entry; filled by the host (the server alone answers with an empty one). */
+export interface ConnUsedBy {
+  /** The host's next spawn would use this entry. */
+  host: boolean;
+  managers: { id: string; name: string }[];
+  workers: { id: string; name: string; managerId: string }[];
+}
+
+/** One entry as the API and CLI show it. Never a token value. */
+export interface ConnEntryView {
+  id: string;
+  name: string;
+  kind: ConnKind;
+  baseUrl: string | null;
+  fingerprint: Fingerprint | null;
+  tokenSetAt: string;
+  expiresOn: string | null;
+  /** Whole days until `expiresOn` (negative once past); null without a date. */
+  expiresInDays: number | null;
+  health: ConnHealthNow;
+  /** Honest status: true only when the latest real call on this token succeeded; null = no call recorded yet. */
+  connected: boolean | null;
+  lastOk: string | null;
+  lastError: { class: ConnErrorClass; at: string } | null;
+  /** First 401/403 on this token, if any. */
+  expiredAt: string | null;
+  usedBy: ConnUsedBy;
+  /** Proxy quota polling is not done (owner order): always "unknown". */
+  quota: "unknown";
+}
+
+/** A Claude settings file that sets a connection variable under `env`; names only, never values. */
+export interface SettingsEnvFinding { scope: "user" | "project" | "local"; path: string; names: string[] }
+
+/** GET /api/claude/connections. */
+export interface ConnectionsView {
+  mode: ConnMode;
+  preferred: string | null;
+  /** null while the file has never been saved (empty list, or a v1 file not yet migrated on disk). */
+  setAt: string | null;
+  source: ConnListSource | null;
+  entries: ConnEntryView[];
+  /** False when the host could not be asked who uses what (host down): every `usedBy` is then empty, not "nobody". */
+  usedByKnown: boolean;
+  /** The id the next spawn would use, or null (no entries, or none usable). */
+  active: string | null;
+  allUnusable: boolean;
+  expiry: ExpiryWarning[];
+  /** The If-Match value for PUT/restore/test. */
+  etag: string;
+  /** ANTHROPIC_API_KEY is set in the host's environment. */
+  envApiKey: boolean;
+  /** Settings env overrides found (user, and project/local for `cwd` when given). */
+  settingsEnv: SettingsEnvFinding[];
+}
+
+/** One entry in PUT: `id` keeps an existing entry; `token` undefined = keep the saved token, a string = replace it. */
+export interface ConnEntryInput { id?: unknown; name?: unknown; kind?: unknown; baseUrl?: unknown; token?: unknown; expiresOn?: unknown }
+/** PUT /api/claude/connections body: the whole list in order. */
+export interface ConnectionsInput { mode?: unknown; preferred?: unknown; entries?: unknown }
+
+/** One backup in GET /api/claude/connections/backups. */
+export interface ConnBackupView { id: string; at: string; names: string[]; fingerprints: (Fingerprint | null)[] }
+
+/** POST /api/claude/connections/test answer (and `connection test`). */
+export interface ConnTestResult { ok: boolean; message: string; fp: Fingerprint | null; latencyMs: number; errorClass: ConnErrorClass | null }
+
+/** Why a failover event happened: the HTTP class of the real error, an expiry date, or the owner's pick. */
+export type ConnSwitchCause = "401" | "403" | "billing" | "429" | "5xx" | "timeout" | "expiry" | "owner";
+/** What a failover history line records. */
+export type ConnSwitchKind = "switch" | "dead" | "all-exhausted" | "back-to-primary" | "owner-pick";
+/** One side of a switch: name and masked fingerprint, never a value. */
+export interface ConnRef { id: string; name: string; fp: Fingerprint | null }
+
+/** One line of `<appDir>/claude-connection.history.jsonl` (host-only writer, last HISTORY_MAX_LINES lines kept). */
+export interface ConnSwitchEvent {
+  at: string;
+  /** The machine's name (node name or hostname). */
+  host: string;
+  from: ConnRef | null;
+  to: ConnRef | null;
+  cause: ConnSwitchCause;
+  /** Manager session ids that moved. */
+  managers: string[];
+  /** Workers that moved with their managers: their ids, or a count when ids are not known. */
+  workers: number | string[];
+  kind: ConnSwitchKind;
+}
+
+/** GET /api/claude/connections/history?limit= answer, newest first. */
+export interface ConnHistoryView { events: ConnSwitchEvent[] }

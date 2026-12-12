@@ -1,112 +1,78 @@
-import { Eye, EyeOff } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { ConnectionView } from "../../claude/connection.store.ts";
-import type { TestResult } from "../../claude/connection.check.ts";
-import { Choice } from "@/components/choice.tsx";
+import { useEffect, useState, type DragEvent } from "react";
+import type { ConnEntryInput, ConnEntryView, ConnectionsView } from "../../claude/connections.types.ts";
+import { BackupsDialog } from "@/components/claude.connections.backups.tsx";
+import { ConnectionFormDialog, type FormResult } from "@/components/claude.connections.form.tsx";
+import { ConnectionHistory } from "@/components/claude.connections.history.tsx";
+import { ConnectionRow, type RowDrag } from "@/components/claude.connections.row.tsx";
+import { MoveToConnections } from "@/components/claude.env.tsx";
 import { Async, TAP } from "@/components/claude.ui.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { FieldHint } from "@/components/field.hint.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { Input } from "@/components/ui/input.tsx";
-import { useApi } from "@/lib/api.client.ts";
-import { sendJson } from "@/lib/api.write.ts";
+import type { ApiState } from "@/lib/api.client.ts";
 import { claudeError } from "@/lib/claude.api.ts";
-import { API_KEY_NOTE, APPLIES_NEW, blocker, draftOf, hostChanged, isDirty, NOTE, payload, savedText, TOKEN_NOTE, urlProblem, type Draft } from "@/lib/claude.connection.ts";
+import {
+  APPLIES_NEW, bodyOf, CONN_NOTE, HELP, importEnv, inputsOf, loadConnections, nudge, reorder, restoreBackup, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
+} from "@/lib/claude.connection.ts";
 
-const PATH = "/api/claude/connection";
 type Notice = { tone: "success" | "danger"; text: string; reload?: boolean };
+type Edit = { entry: ConnEntryView | null } | null;
+const EDGE_MID = 0.5;
 
-/** The form for one loaded view. Controlled by `draft`; saving and testing are the parent's. */
-export function ConnectionForm({ view, draft, readOnly, busy, testing, test, onChange, onRemoveToken, onTest }: {
-  view: ConnectionView; draft: Draft; readOnly: boolean; busy: boolean; testing: boolean; test: TestResult | null;
-  onChange: (d: Draft) => void; onRemoveToken: () => void; onTest: () => void;
-}) {
-  const [show, setShow] = useState(false);
-  const [replace, setReplace] = useState(false);
-  const custom = draft.mode === "custom";
-  const off = readOnly || busy;
-  const problem = urlProblem(draft.baseUrl);
-  const changed = hostChanged(view, draft);
-  const hasSaved = view.tokenSet && !replace && !changed;
-  const canTest = custom && !off && !testing && !blocker(view, draft);
+/** Banners above the list: every connection unusable, and settings env values that override the list. */
+export function ConnectionBanners({ view, canWrite, busy, onMove }: { view: ConnectionsView; canWrite: boolean; busy: boolean; onMove: (scope: "user" | "project" | "local") => void }) {
   return (
-    <div className="flex flex-col gap-3">
-      <fieldset className="grid gap-2 sm:grid-cols-2">
-        <legend className="sr-only">Connection</legend>
-        <Choice name="connection" checked={!custom} disabled={off} onChange={() => onChange({ ...draft, mode: "account" })} title="Claude account" text="Sign in with your Claude login. Proxy variables (base URL, auth token, headers, Bedrock, Vertex) are ignored." />
-        <Choice name="connection" checked={custom} disabled={off} onChange={() => onChange({ ...draft, mode: "custom" })} title="Custom API" text="Use your own Anthropic-compatible endpoint with an auth token." />
-      </fieldset>
-      {custom && (
-        <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium">Base URL</span>
-            <Input
-              type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://proxy.example.com" value={draft.baseUrl} disabled={off}
-              aria-invalid={problem ? true : undefined} aria-describedby={problem ? "conn-url-problem" : undefined}
-              onChange={(e) => onChange({ ...draft, baseUrl: e.target.value })} className="h-11 font-mono sm:h-9"
-            />
-            {problem && <span id="conn-url-problem" className="text-xs text-tone-danger-fg">{problem}</span>}
-          </label>
-          <div className="flex flex-col gap-1 text-sm">
-            <span className="font-medium">Auth token</span>
-            {changed && <span role="note" className="text-xs text-tone-warning-fg">The base URL points at a new host. Enter the token again.</span>}
-            {hasSaved ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-muted-foreground">{savedText(view)}</span>
-                {!off && <Button size="xs" variant="outline" className={TAP} onClick={() => setReplace(true)}>Replace</Button>}
-                {!off && <Button size="xs" variant="outline" className={TAP} onClick={onRemoveToken}>Remove</Button>}
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5">
-                <Input
-                  aria-label="Auth token" type={show ? "text" : "password"} autoComplete="new-password" spellCheck={false} value={draft.token} disabled={off}
-                  onChange={(e) => onChange({ ...draft, token: e.target.value })} className="h-11 max-w-md font-mono sm:h-9"
-                />
-                <Button type="button" size="xs" variant="outline" aria-label={show ? "Hide token" : "Show token"} aria-pressed={show} className={`${TAP} max-sm:w-11`} onClick={() => setShow((s) => !s)}>
-                  {show ? <EyeOff aria-hidden className="size-4" /> : <Eye aria-hidden className="size-4" />}
-                </Button>
-                {view.tokenSet && !changed && <Button size="xs" variant="ghost" className={TAP} onClick={() => { setReplace(false); onChange({ ...draft, token: "" }); }}>Cancel</Button>}
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" disabled={!canTest} className={TAP} onClick={onTest}>{testing ? "Testing…" : "Test connection"}</Button>
-            {test && <span role={test.ok ? "status" : "alert"} className={test.ok ? "text-sm text-tone-success-fg" : "text-sm text-tone-danger-fg"}>{test.message}</span>}
-          </div>
-        </div>
-      )}
-      {custom && <p className="text-xs text-muted-foreground">{TOKEN_NOTE}</p>}
-      {!custom && view.envApiKey && <p role="note" className="text-xs text-tone-warning-fg">{API_KEY_NOTE}</p>}
-      {view.settingsEnv.length > 0 && (
-        <p role="note" className="text-xs text-tone-warning-fg">
-          Your Claude settings define {view.settingsEnv.join(", ")} under env. Claude Code may apply those over this setting; remove them under Environment below if chats do not use it.
+    <>
+      {view.allUnusable && view.entries.length > 0 && (
+        <p role="alert" className="rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
+          Every connection is exhausted or rejected. Chats wait for the earliest reset. Replace a rejected token below to continue now.
         </p>
       )}
-      <p className="text-xs text-muted-foreground">{NOTE}</p>
-    </div>
+      {view.settingsEnv.map((f) => (
+        <p key={f.scope} role="note" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg">
+          <span>Your {f.scope} Claude settings set {f.names.join(", ")} under env. That overrides this list, so failover cannot work for chats that read it.</span>
+          {canWrite && <MoveToConnections scope={f.scope} busy={busy} onMove={onMove} />}
+        </p>
+      ))}
+      {view.envApiKey && <p role="note" className="text-xs text-tone-warning-fg">ANTHROPIC_API_KEY is set in the environment of claude-manager, so Claude Code may use it instead of this list.</p>}
+    </>
   );
 }
 
-/** Connection card of the Claude page: how Claude Code processes started by claude-manager sign in. */
-export function ConnectionCard({ readOnly }: { readOnly: boolean }) {
+/** The state of the card: loads the view (page token, no polling), runs each write and refetches. */
+function useConnections(cwd: string | undefined) {
   const [tick, setTick] = useState(0);
-  const state = useApi<ConnectionView>(PATH, {}, tick);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [state, setState] = useState<ApiState<ConnectionsView>>({ data: undefined, error: undefined, loading: true, stale: false });
+  useEffect(() => {
+    let live = true;
+    loadConnections(cwd).then(
+      (data) => live && setState({ data, error: undefined, loading: false, stale: false }),
+      (e: unknown) => live && setState((s) => ({ data: s.data, error: e instanceof Error ? e : new Error(String(e)), loading: false, stale: false })),
+    );
+    return () => { live = false; };
+  }, [cwd, tick]);
+  return { state, reload: () => setTick((t) => t + 1) };
+}
+
+/** Connections card of the Claude page: the ordered list of tokens Claude Code uses for chats started here, with failover. */
+export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: string }) {
+  const { state, reload } = useConnections(cwd);
   const [busy, setBusy] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [test, setTest] = useState<TestResult | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [askRemove, setAskRemove] = useState(false);
+  const [edit, setEdit] = useState<Edit>(null);
+  const [remove, setRemove] = useState<ConnEntryView | null>(null);
+  const [backups, setBackups] = useState(false);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<RowDrag["over"]>(null);
+  const [tests, setTests] = useState<Record<string, { ok: boolean; text: string }>>({});
   const view = state.data;
-  useEffect(() => { if (view) setDraft((d) => d ?? draftOf(view)); }, [view]);
-  const reload = () => setTick((t) => t + 1);
-  const change = (d: Draft) => { setDraft(d); setTest(null); };
-  const save = async (body: Record<string, unknown>, text: string) => {
+
+  const run = async (text: string, fn: () => Promise<unknown>) => {
     setBusy(true);
     try {
-      const saved = await sendJson<ConnectionView>("PUT", PATH, body, view!.etag);
-      setDraft(draftOf(saved));
+      await fn();
       setNotice({ tone: "success", text });
       reload();
     } catch (err) {
@@ -115,52 +81,116 @@ export function ConnectionCard({ readOnly }: { readOnly: boolean }) {
       setBusy(false);
     }
   };
-  const runTest = async () => {
-    setTesting(true);
-    setTest(null);
-    try {
-      setTest(await sendJson<TestResult>("POST", `${PATH}/test`, { baseUrl: draft!.baseUrl, ...(draft!.token ? { token: draft!.token } : {}) }, view!.etag));
-    } catch (err) {
-      setTest({ ok: false, message: claudeError(err).text });
-    } finally {
-      setTesting(false);
-    }
+  const put = (v: ConnectionsView, text: string, change: Parameters<typeof bodyOf>[1], inputs?: ConnEntryInput[]) =>
+    run(text, () => saveConnections(inputs ? { ...bodyOf(v, change), entries: inputs } : bodyOf(v, change), v.etag));
+  const order = (v: ConnectionsView, id: string, by: -1 | 1) => {
+    const cur = inputsOf(v);
+    const next = nudge(cur, id, by);
+    if (next !== cur) void put(v, "Order saved. " + APPLIES_NEW, { entries: next });
   };
-  const dirty = view && draft ? isDirty(view, draft) : false;
-  const why = view && draft ? blocker(view, draft) : null;
+
+  const drag = (v: ConnectionsView): RowDrag => ({
+    dragging, over,
+    onStart: (e, id) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); setDragging(id); },
+    onOver: (e: DragEvent, id) => {
+      if (!dragging) return;
+      e.preventDefault();
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setOver({ id, edge: e.clientY < r.top + r.height * EDGE_MID ? "before" : "after" });
+    },
+    onDrop: (e, id) => {
+      e.preventDefault();
+      const from = dragging;
+      const edge = over?.id === id ? over.edge : "before";
+      setDragging(null); setOver(null);
+      if (!from) return;
+      const cur = inputsOf(v);
+      const next = reorder(cur, from, id, edge);
+      if (next !== cur) void put(v, "Order saved. " + APPLIES_NEW, { entries: next });
+    },
+    onEnd: () => { setDragging(null); setOver(null); },
+  });
+
+  const save = (v: ConnectionsView, r: FormResult) => {
+    const cur = inputsOf(v);
+    const entries = r.id ? cur.map((e) => (e.id === r.id ? r : e)) : [...cur, r];
+    setEdit(null);
+    void put(v, r.id ? `Saved ${r.name}. ${APPLIES_NEW}` : `Added ${r.name}. ${APPLIES_NEW}`, {}, entries);
+  };
+  const test = (v: ConnectionsView, e: ConnEntryView) => void (async () => {
+    setBusy(true);
+    try {
+      const r = await testConnection(e.id, v.etag);
+      setTests((t) => ({ ...t, [e.id]: { ok: r.ok, text: testText(r) } }));
+    } catch (err) {
+      setTests((t) => ({ ...t, [e.id]: { ok: false, text: claudeError(err).text } }));
+    } finally {
+      setBusy(false);
+    }
+  })();
+
+  const canWrite = !readOnly;
   return (
     <Card>
-      <CardHeader><CardTitle>Connection</CardTitle></CardHeader>
+      <CardHeader><CardTitle>Connections</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-3">
         {notice && (
           <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>
             <span className="flex flex-wrap items-center gap-2">
               {notice.text}
-              {notice.reload && <Button size="xs" variant="outline" className={TAP} onClick={() => { setNotice(null); setDraft(null); reload(); }}>Reload</Button>}
+              {notice.reload && <Button size="xs" variant="outline" className={TAP} onClick={() => { setNotice(null); reload(); }}>Reload</Button>}
             </span>
           </NoticeBar>
         )}
-        <Async state={state} what="the connection" reload={reload}>
-          {(v) => draft && (
+        <Async state={state} what="the connections" reload={reload}>
+          {(v) => (
             <>
-              <ConnectionForm
-                view={v} draft={draft} readOnly={readOnly} busy={busy} testing={testing} test={test} onChange={change}
-                onRemoveToken={() => setAskRemove(true)} onTest={() => void runTest()}
-              />
-              {dirty && !readOnly && (
-                <div role="group" aria-label="Unsaved changes" className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
-                  <span className="mr-auto">{why ?? "Unsaved changes"}</span>
-                  <Button size="sm" variant="outline" disabled={busy} className={TAP} onClick={() => { setDraft(draftOf(v)); setTest(null); }}>Discard</Button>
-                  <Button size="sm" disabled={busy || why !== null} className={TAP} onClick={() => void save(payload(draft), `Saved. ${APPLIES_NEW}`)}>Save</Button>
-                </div>
+              <ConnectionBanners view={v} canWrite={canWrite} busy={busy} onMove={(scope) => void run("Moved to Connections.", () => importEnv(scope, cwd, v.etag))} />
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-medium">Mode</span>
+                <FieldHint label="Auto and Manual" text={HELP.mode} />
+                <span role="radiogroup" aria-label="Mode" className="flex gap-1">
+                  {(["auto", "manual"] as const).map((m) => (
+                    <Button key={m} size="xs" role="radio" aria-checked={v.mode === m} variant={v.mode === m ? "default" : "outline"} disabled={busy || !canWrite} className={TAP}
+                      onClick={() => v.mode !== m && void put(v, `Mode: ${m}. ${APPLIES_NEW}`, { mode: m, preferred: m === "manual" ? v.preferred ?? v.active : null })}>
+                      {m === "auto" ? "Auto" : "Manual"}
+                    </Button>
+                  ))}
+                </span>
+                <span className="ml-auto flex gap-2">
+                  <Button size="xs" variant="outline" className={TAP} onClick={() => setBackups(true)}>Backups</Button>
+                  {canWrite && <Button size="xs" disabled={busy} className={TAP} onClick={() => setEdit({ entry: null })}>Add connection</Button>}
+                </span>
+              </div>
+              {v.entries.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No connections yet. Chats use your Claude login. Add a proxy token or API key to use it instead.</p>
+              ) : (
+                <ul aria-label="Connections, in failover order" className="divide-y rounded-md border" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null); }}>
+                  {v.entries.map((e, i) => (
+                    <ConnectionRow
+                      key={e.id} e={e} usedByKnown={v.usedByKnown} index={i} count={v.entries.length} active={v.active === e.id} manual={v.mode === "manual"} preferred={v.preferred === e.id} canWrite={canWrite} busy={busy}
+                      drag={drag(v)} testNote={tests[e.id] ?? null}
+                      onMove={(by) => order(v, e.id, by)}
+                      onPrefer={() => void put(v, `${e.name} is preferred. ${APPLIES_NEW}`, { preferred: e.id })}
+                      onEdit={() => setEdit({ entry: e })} onRemove={() => setRemove(e)} onTest={() => test(v, e)} onSwitch={() => void run(`Switched to ${e.name}.`, () => switchNow(e.id, v.etag))}
+                    />
+                  ))}
+                </ul>
               )}
+              <ConnectionHistory version={`${v.etag}`} />
+              <ConnectionFormDialog open={edit !== null} entry={edit?.entry ?? null} busy={busy} onCancel={() => setEdit(null)} onSave={(r) => save(v, r)} />
               <ConfirmDialog
-                open={askRemove} title="Remove the saved token?" body="New chats go back to your Claude account. Chats already running keep what they started with." confirmLabel="Remove token" destructive busy={busy}
-                onCancel={() => setAskRemove(false)} onConfirm={() => { setAskRemove(false); void save({ mode: "account", token: null }, "Token removed. New chats use your Claude account."); }}
+                open={remove !== null} title={`Remove ${remove?.name ?? "this connection"}?`} destructive busy={busy} confirmLabel="Remove"
+                body="Its token is deleted from the list (a backup of the list is kept). Chats using it move to the next healthy connection."
+                onCancel={() => setRemove(null)}
+                onConfirm={() => { const r = remove; setRemove(null); if (r) void put(v, `Removed ${r.name}.`, { preferred: v.preferred === r.id ? null : v.preferred }, inputsOf(v).filter((x) => x.id !== r.id)); }}
               />
+              <BackupsDialog open={backups} busy={busy} onClose={() => setBackups(false)} onRestore={(id) => { setBackups(false); void run("Backup restored.", () => restoreBackup(id, v.etag)); }} />
             </>
           )}
         </Async>
+        <p className="text-xs text-muted-foreground">{CONN_NOTE}</p>
+        <p className="text-xs text-muted-foreground">{TERMS_NOTE}</p>
       </CardContent>
     </Card>
   );

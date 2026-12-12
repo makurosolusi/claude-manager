@@ -12,9 +12,10 @@ const ctx = useTempHome();
 const MID = "4b0cf840-1111-4222-8333-444455556666";
 let host: { stop(): void } | null = null;
 let status = "waiting";
+let turn: { lastTurnOk?: boolean; lastError?: { class: string; message: string; at: string; retrying?: boolean } } = {};
 let sent: string[] = [];
 let onSend: () => void = () => {};
-beforeEach(() => { status = "waiting"; sent = []; onSend = () => {}; });
+beforeEach(() => { status = "waiting"; turn = {}; sent = []; onSend = () => {}; });
 afterEach(() => { host?.stop(); host = null; });
 
 const file = () => join(ctx.claude, "projects", "p", `${MID}.jsonl`);
@@ -29,7 +30,7 @@ const tool = [{ type: "tool_use", id: "tu1", name: "Bash", input: { command: "ls
 
 function startHost() {
   const handlers = {
-    status: () => ({ manager: { id: MID, sessionId: MID, status }, events: [], openCalls: [], approvals: [], health: [] }),
+    status: () => ({ manager: { id: MID, sessionId: MID, status, ...turn }, events: [], openCalls: [], approvals: [], health: [] }),
     send: (a: { text: string }) => { sent.push(a.text); onSend(); return { id: MID }; },
   } as unknown as HostHandlers;
   host = serveHost({ handlers, log: () => {} });
@@ -117,6 +118,33 @@ describe("managers message --wait", () => {
     const r = await cli(["message", MID, "--text", "x", "--wait", "--timeout", "1s"]);
     expect(r.code).toBe(1);
     expect(r.text).toContain("approval is pending");
+  });
+
+  test("a turn that failed (auth) fails at once with the class and message, not after --timeout", async () => {
+    startHost();
+    onSend = () => {
+      status = "working";
+      setTimeout(() => { turn = { lastTurnOk: false, lastError: { class: "auth", message: "Claude connection A rejected the request (401)", at: new Date().toISOString() } }; status = "waiting"; }, 30);
+    };
+    const t0 = Date.now();
+    const r = await cli(["message", MID, "--text", "x", "--wait", "--timeout", "30s"]);
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("the turn failed (auth): Claude connection A rejected the request (401)");
+    expect(Date.now() - t0).toBeLessThan(5000);
+  });
+
+  test("a failure the host is retrying on another connection is waited out, and an older failure is ignored", async () => {
+    startHost();
+    turn = { lastTurnOk: false, lastError: { class: "auth", message: "old", at: "2020-01-01T00:00:00.000Z" } };
+    onSend = () => {
+      status = "working";
+      setTimeout(() => { turn = { lastTurnOk: false, lastError: { class: "auth", message: "switching to B", at: new Date().toISOString(), retrying: true } }; status = "suspended"; }, 30);
+      setTimeout(() => { status = "working"; }, 80);
+      setTimeout(() => { turn = { lastTurnOk: true }; line("assistant", text("done on B")); status = "waiting"; }, 130);
+    };
+    const r = await cli(["message", MID, "--text", "x", "--wait", "--timeout", "10s"]);
+    expect(r.code).toBe(0);
+    expect(r.text).toBe("done on B");
   });
 
   test("a bad, missing or flag-like --timeout is a usage error", async () => {

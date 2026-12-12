@@ -1,17 +1,154 @@
-import { parseBaseUrl, tokenReuseProblem } from "../../claude/connection.parse.ts";
-import type { ConnectionMode, ConnectionView } from "../../claude/connection.store.ts";
+import type {
+  ConnBackupView, ConnHistoryView, ConnRef, ConnSwitchEvent, ConnSwitchKind, ConnectionsInput, ConnectionsView, ConnEntryInput, ConnEntryView, ConnMode, ConnTestResult,
+} from "../../claude/connections.types.ts";
+import { parseBaseUrl } from "../../claude/connection.parse.ts";
+import { ApiRequestError, withQuery } from "./api.client.ts";
+import { getSession, loadSession, sendJson } from "./api.write.ts";
 
-// Pure draft logic of the Connection card (kept out of the component so it is testable without a DOM).
+// Client and pure view logic of the Connections card. No token value ever passes through here except the one the owner
+// types into a write-only field; the server answers fingerprints only.
 
-export interface Draft { mode: ConnectionMode; baseUrl: string; token: string }
-export const NOTE = "Only for chats started from claude-manager. Claude in your terminal is unchanged.";
-export const TOKEN_NOTE = "Tools Claude runs for you (such as shell commands) can read this token from their environment.";
-export const API_KEY_NOTE = "ANTHROPIC_API_KEY is set in the environment, so Claude Code uses it instead of your Claude login.";
-export const APPLIES_NEW = "Applies to new chats. Chats already running keep the connection they started with.";
+export const CONN_PATH = "/api/claude/connections";
+export const CONN_NOTE = "Only for chats started from claude-manager. Claude in your terminal is unchanged.";
+export const TERMS_NOTE = "Meant for your own proxy tokens and API keys. Rotating several Claude subscription accounts to get around usage limits may break Anthropic's terms.";
+export const APPLIES_NEW = "Applies to new chats and restarts. Chats already running move over only if their connection fails.";
+export const HELP = {
+  mode: "Auto uses the first healthy connection from the top. Manual prefers the one you pick; if it fails, claude-manager still switches to the next healthy one and tells you.",
+  state: "Health comes from real errors. Rejected (401/403) stays red until you replace the token. Exhausted (usage limit or 429) clears at its reset time. Proxy down or 5xx is just retried. Active is the connection in use: it stays until it fails or you pick another, so chats do not flip back and forth.",
+  fingerprint: "The last 4 characters and a short hash of the token, so you can tell tokens apart. The token itself is never shown.",
+} as const;
+/** Days before an expiry date from which the card warns (the server notifies from the same point). */
+export const EXPIRY_WARN_DAYS = 3;
 
-export const draftOf = (v: ConnectionView): Draft => ({ mode: v.mode, baseUrl: v.baseUrl ?? "", token: "" });
+/** GET with the page token like the other guarded reads. */
+async function read<T>(path: string, query: Record<string, string | undefined> = {}): Promise<T> {
+  const url = withQuery(path, query);
+  const token = (getSession() ?? (await loadSession())).token;
+  let res: Response;
+  try {
+    res = await fetch(url, { cache: "no-store", headers: token ? { "X-CM-Token": token } : {} });
+  } catch (err) {
+    throw new Error(`GET ${path} failed: network error (${(err as Error).message})`, { cause: err });
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new ApiRequestError(path, res.status, body?.error ?? res.statusText);
+  }
+  return (await res.json()) as T;
+}
 
-/** Why the draft's URL is not usable, or null (also null while empty: the field is only required for Custom API). */
+export const loadConnections = (cwd?: string) => read<ConnectionsView>(CONN_PATH, { cwd });
+export const loadBackups = () => read<ConnBackupView[]>(`${CONN_PATH}/backups`);
+export const saveConnections = (body: ConnectionsInput, etag: string) => sendJson<ConnectionsView>("PUT", CONN_PATH, body, etag);
+export const testConnection = (id: string, etag: string) => sendJson<ConnTestResult>("POST", `${CONN_PATH}/test`, { id }, etag);
+/** Owner pick: the entry becomes the sticky current one. */
+export const switchNow = (id: string, etag: string) => sendJson<ConnectionsView>("POST", `${CONN_PATH}/use`, { id }, etag);
+export const restoreBackup = (id: string, etag: string) => sendJson<ConnectionsView>("POST", `${CONN_PATH}/restore`, { id }, etag);
+export const importEnv = (scope: "user" | "project" | "local", cwd: string | undefined, etag: string) =>
+  sendJson<ConnectionsView>("POST", `${CONN_PATH}/import-env`, { scope, ...(cwd ? { cwd } : {}) }, etag);
+
+/** The list as the PUT body: ids and fields, no token (undefined = the server keeps each saved token). */
+export const inputsOf = (v: ConnectionsView): ConnEntryInput[] =>
+  v.entries.map((e) => ({ id: e.id, name: e.name, kind: e.kind, ...(e.baseUrl ? { baseUrl: e.baseUrl } : {}), ...(e.expiresOn ? { expiresOn: e.expiresOn } : {}) }));
+
+/** A PUT body from the current view with `entries` (default: unchanged) and optional mode/preferred changes. */
+export function bodyOf(v: ConnectionsView, change: { entries?: ConnEntryInput[]; mode?: ConnMode; preferred?: string | null } = {}): ConnectionsInput {
+  const mode = change.mode ?? v.mode;
+  const preferred = change.preferred !== undefined ? change.preferred : v.preferred;
+  return { mode, ...(mode === "manual" && preferred ? { preferred } : {}), entries: change.entries ?? inputsOf(v) };
+}
+
+/** Moves `id` before/after `targetId`; returns the same array when nothing moves. */
+export function reorder<T extends { id?: unknown }>(list: T[], id: string, targetId: string, edge: "before" | "after"): T[] {
+  if (id === targetId) return list;
+  const item = list.find((e) => e.id === id);
+  if (!item) return list;
+  const rest = list.filter((e) => e !== item);
+  const at = rest.findIndex((e) => e.id === targetId);
+  if (at < 0) return list;
+  const next = [...rest.slice(0, edge === "before" ? at : at + 1), item, ...rest.slice(edge === "before" ? at : at + 1)];
+  return next.every((e, i) => e === list[i]) ? list : next;
+}
+
+/** One step up (-1) or down (+1) for the keyboard and touch buttons. */
+export function nudge<T extends { id?: unknown }>(list: T[], id: string, by: -1 | 1): T[] {
+  const i = list.findIndex((e) => e.id === id);
+  const j = i + by;
+  if (i < 0 || j < 0 || j >= list.length) return list;
+  return reorder(list, id, String(list[j]!.id), by < 0 ? "before" : "after");
+}
+
+/** Local clock time "HH:MM" of an ISO instant. */
+export const clock = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** The host part of a base URL ("proxy.example.com"); a bad URL is shown as saved. */
+export function hostOf(baseUrl: string | null): string {
+  if (!baseUrl) return "Claude login";
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return baseUrl;
+  }
+}
+
+export type StateTone = "success" | "warning" | "danger" | "neutral" | "info";
+
+/** "Works: fingerprint, 120 ms" or "Failed (401): message" for a Test answer; fields the server leaves out are skipped. */
+export function testText(r: ConnTestResult): string {
+  const bits = [r.fp, `${r.latencyMs} ms`].filter(Boolean).join(", ");
+  return r.ok ? `${r.message}${bits ? ` (${bits})` : ""}` : `${r.errorClass ? `${r.errorClass}: ` : ""}${r.message}${bits ? ` (${bits})` : ""}`;
+}
+/** The one state chip of an entry: Rejected (dead), Exhausted until HH:MM, Active (next spawn uses it) or OK. */
+export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone; text: string } {
+  const h = e.health;
+    if (h.status === "dead" && e.expiredAt) return { tone: "danger", text: `Expired at ${clock(e.expiredAt)}` };
+  if (h.status === "dead") return { tone: "danger", text: h.reason === "billing" ? "Rejected (billing)" : "Expired or rejected" };
+  if (h.status === "exhausted") return { tone: "warning", text: h.until ? `Exhausted until ${clock(h.until)}` : "Exhausted" };
+  if (active && e.connected === false) return { tone: "danger", text: `Failing: ${e.lastError?.class ?? "error"}` };
+  if (active && e.connected === true) return { tone: "success", text: "Connected" };
+  return active ? { tone: "info", text: "Active, no call yet" } : { tone: "neutral", text: "OK" };
+}
+
+/** "Expires 2026-12-20 (in 3 days)" with a warning flag from EXPIRY_WARN_DAYS before; null without a date. */
+export function expiryText(e: ConnEntryView): { text: string; warn: boolean } | null {
+  if (!e.expiresOn) return null;
+  const d = e.expiresInDays;
+  if (d === null) return { text: `Expires ${e.expiresOn}`, warn: false };
+  if (d < 0) return { text: `Expired ${e.expiresOn}`, warn: true };
+  if (d === 0) return { text: `Expires today (${e.expiresOn})`, warn: true };
+  return { text: `Expires ${e.expiresOn} (in ${d} ${d === 1 ? "day" : "days"})`, warn: d <= EXPIRY_WARN_DAYS };
+}
+
+/** "Next chats on this host, manager Max, worker Dev (of Max)" or "Not used right now". */
+export function usedByText(e: ConnEntryView, known = true): string {
+  if (!known) return "unknown (host stopped)";
+  const u = e.usedBy;
+  const parts = [
+    ...(u.host ? ["new chats on this host"] : []),
+    ...u.managers.map((m) => `manager ${m.name}`),
+    ...u.workers.map((w) => `worker ${w.name}`),
+  ];
+  return parts.length ? parts.join(", ") : "Not used right now";
+}
+
+export const HISTORY_LIMIT = 50;
+export const loadHistory = (limit = HISTORY_LIMIT) => read<ConnHistoryView>(`${CONN_PATH}/history`, { limit: String(limit) }).then((r) => r.events);
+
+const KIND_TEXT: Record<ConnSwitchKind, string> = {
+  switch: "Switched", dead: "Token rejected", "all-exhausted": "All exhausted", "back-to-primary": "Back to primary", "owner-pick": "You picked",
+};
+const side = (s: ConnRef | null): string => (s ? `${s.name}${s.fp ? ` ${s.fp}` : ""}` : "none");
+
+/** "Switched: A …abcd·1a2b3c4d → B …wxyz·5e6f7a8b" for one history line. */
+export const switchText = (ev: ConnSwitchEvent): string => `${KIND_TEXT[ev.kind]}: ${side(ev.from)} → ${side(ev.to)}`;
+/** "2 managers, 3 workers moved", or "" when none moved. */
+export function movedText(ev: ConnSwitchEvent): string {
+  const w = Array.isArray(ev.workers) ? ev.workers.length : ev.workers;
+  const parts = [ev.managers.length ? `${ev.managers.length} ${ev.managers.length === 1 ? "manager" : "managers"}` : "", w ? `${w} ${w === 1 ? "worker" : "workers"}` : ""].filter(Boolean);
+  return parts.length ? `${parts.join(", ")} moved` : "";
+}
+
+/** Why a base URL is not usable, or null (also null while empty: the form checks required separately). */
 export function urlProblem(url: string): string | null {
   if (!url.trim()) return null;
   try {
@@ -21,26 +158,3 @@ export function urlProblem(url: string): string | null {
     return (err as Error).message.replace(/^baseUrl: /, "");
   }
 }
-
-/** True when the draft differs from what is saved. */
-export const isDirty = (v: ConnectionView, d: Draft): boolean =>
-  d.mode !== v.mode || (d.mode === "custom" && (d.token !== "" || (d.baseUrl.trim() !== (v.baseUrl ?? "") && (d.baseUrl.trim() !== "" || v.baseUrl !== null))));
-
-/** What blocks Save, or null. Custom API needs a valid URL and a token (typed now or already saved). */
-export function blocker(v: ConnectionView, d: Draft): string | null {
-  if (d.mode !== "custom") return urlProblem(d.baseUrl);
-  if (!d.baseUrl.trim()) return "Enter the base URL";
-  return urlProblem(d.baseUrl) ?? (d.token || (v.tokenSet && !hostChanged(v, d)) ? null : hostChanged(v, d) && v.tokenSet ? "Enter the token again for the new host" : "Enter the auth token");
-}
-
-/** True when a saved token exists but the draft URL points at another host: the token must be typed again. */
-export const hostChanged = (v: ConnectionView, d: Draft): boolean => v.tokenSet && tokenReuseProblem(d.baseUrl.trim() || undefined, v.baseUrl ?? undefined) !== null;
-
-/** The PUT body: a URL only when it is set, a token only when one was typed (omitted = keep the saved one). */
-export function payload(d: Draft): Record<string, unknown> {
-  if (d.mode === "account") return { mode: "account" };
-  return { mode: d.mode, ...(d.baseUrl.trim() ? { baseUrl: d.baseUrl.trim() } : {}), ...(d.token ? { token: d.token } : {}) };
-}
-
-/** "Saved · ends in abcd", or just "Saved" when the token is too short to show a tail. */
-export const savedText = (v: ConnectionView): string => (v.tokenLast4 ? `Saved · ends in ${v.tokenLast4}` : "Saved");

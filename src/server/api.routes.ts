@@ -105,7 +105,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   grantsModule, // /api/authority (no overlap with the prefixes below)
   claudeSettingsModule, // /api/claude/{projects,settings,hooks}; the four /api/claude modules match exact paths, no overlap
   claudeAuthModule, // exact paths /api/claude/auth{,/login,/login/cancel}
-  claudeConnectionModule, // exact paths /api/claude/connection{,/test}
+  claudeConnectionModule, // exact paths /api/claude/connections{,/test,/backups,/restore,/import-env,/history}
   claudeBinModule, // exact path /api/claude/binary
   claudeExtModule,
   claudePluginsModule,

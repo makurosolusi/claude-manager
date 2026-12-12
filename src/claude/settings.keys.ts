@@ -53,6 +53,14 @@ const ENV_DENIED = new Set([
 const ENV_DENIED_PREFIXES = ["LD_", "DYLD_", "CLAUDE_MANAGER_", "GIT_", "NPM_CONFIG_"];
 const ENV_KIND: EditableKind = { type: "env" };
 
+/** Connection variables: settings env would override the connection list inside every child, so new values are refused. */
+export const CONNECTION_ENV_NAMES: readonly string[] = ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"];
+/** Refusal for setting one of CONNECTION_ENV_NAMES in a settings file (any scope); removing stays allowed. */
+export const CONNECTION_ENV_MESSAGE = "is managed in Settings › Claude › Connections (with failover); a value here would override it in every chat. Add the token there, or use Move to Connections for one already set";
+
+/** True for a connection variable that may not be set in settings env (compared upper-cased). */
+export const connectionEnvBlocked = (name: string): boolean => CONNECTION_ENV_NAMES.includes(name.toUpperCase());
+
 /** True for an env name on the denylist (PLAN/18 §9 "Env values"). */
 export function envNameDenied(name: string): boolean {
   const up = name.toUpperCase();

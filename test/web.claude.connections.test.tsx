@@ -1,0 +1,166 @@
+import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ConnEntryView, ConnectionsView, ConnSwitchEvent } from "../src/claude/connections.types.ts";
+import { ConnectionBanners } from "../src/web/components/claude.connection.tsx";
+import { ConnectionRow, type RowDrag } from "../src/web/components/claude.connections.row.tsx";
+import { ConnectionFormDialog } from "../src/web/components/claude.connections.form.tsx";
+import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, movedText, nudge, reorder, stateChip, switchText, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
+
+// test-only fixtures; the token below must never appear in any output
+const SECRET = "sk-test-SECRET-token-value-1234567890";
+const entry = (o: Partial<ConnEntryView> = {}): ConnEntryView => ({
+  id: "a", name: "Proxy A", kind: "token", baseUrl: "https://proxy.example.test/v1", fingerprint: "…7890·1a2b3c4d", tokenSetAt: "2026-12-01T00:00:00Z",
+  expiresOn: null, expiresInDays: null, connected: null, lastOk: null, lastError: null, expiredAt: null, health: { status: "ok", until: null, reason: null }, usedBy: { host: false, managers: [], workers: [] }, quota: "unknown", ...o,
+});
+const view = (entries: ConnEntryView[], o: Partial<ConnectionsView> = {}): ConnectionsView => ({
+  mode: "auto", preferred: null, setAt: null, source: null, entries, usedByKnown: true, active: entries[0]?.id ?? null, allUnusable: false, expiry: [], etag: "e1", envApiKey: false, settingsEnv: [], ...o,
+});
+const noop = () => {};
+const drag: RowDrag = { dragging: null, over: null, onStart: noop, onOver: noop, onDrop: noop, onEnd: noop };
+const row = (e: ConnEntryView, o: { canWrite?: boolean; manual?: boolean; preferred?: boolean; index?: number; count?: number; active?: boolean; known?: boolean } = {}) =>
+  renderToStaticMarkup(createElement(ConnectionRow, {
+    e, usedByKnown: o.known ?? true, index: o.index ?? 0, count: o.count ?? 2, active: o.active ?? false, manual: o.manual ?? false, preferred: o.preferred ?? false, canWrite: o.canWrite ?? true, busy: false,
+    drag, testNote: null, onMove: noop, onPrefer: noop, onEdit: noop, onRemove: noop, onTest: noop, onSwitch: noop,
+  }));
+
+describe("connection row", () => {
+  test("shows name, host, fingerprint, state, used by and quota unknown; never a token", () => {
+    const out = row(entry({ usedBy: { host: true, managers: [{ id: "m1", name: "Max" }], workers: [{ id: "w1", name: "Dev", managerId: "m1" }] } }), { active: true });
+    expect(out).toContain("Proxy A");
+    expect(out).toContain("proxy.example.test");
+    expect(out).toContain("…7890·1a2b3c4d");
+    expect(out).toContain("Active");
+    expect(out).toContain("Used by: new chats on this host, manager Max, worker Dev");
+    expect(out).toContain("Quota: unknown");
+    expect(out).not.toContain(SECRET);
+  });
+
+  test("Used by is unknown, not empty, while the host is stopped", () => {
+    expect(row(entry(), { known: false })).toContain("Used by: unknown (host stopped)");
+    expect(row(entry())).toContain("Used by: Not used right now");
+  });
+
+  test("states: exhausted until HH:MM, expired-rejected with the fix hint, OK", () => {
+    const until = "2026-12-12T18:30:00Z";
+    expect(stateChip(entry({ health: { status: "exhausted", until, reason: "rate_limit" } }), false)).toEqual({ tone: "warning", text: `Exhausted until ${clock(until)}` });
+    expect(clock(until)).toMatch(/\d{1,2}:\d{2}/);
+    const dead = row(entry({ health: { status: "dead", until: null, reason: "rejected" } }));
+    expect(dead).toContain("Expired or rejected");
+    expect(dead).toContain("Replace it here");
+    expect(stateChip(entry(), false)).toEqual({ tone: "neutral", text: "OK" });
+  });
+
+  test("expiry warns from 3 days before and after, not earlier", () => {
+    expect(expiryText(entry())).toBeNull();
+    expect(expiryText(entry({ expiresOn: "2026-12-30", expiresInDays: 18 }))).toMatchObject({ warn: false });
+    expect(expiryText(entry({ expiresOn: "2026-12-15", expiresInDays: 3 }))).toMatchObject({ warn: true, text: "Expires 2026-12-15 (in 3 days)" });
+    expect(expiryText(entry({ expiresOn: "2026-12-10", expiresInDays: -2 }))).toMatchObject({ warn: true });
+    expect(row(entry({ expiresOn: "2026-12-14", expiresInDays: 2 }))).toContain("text-tone-warning-fg");
+  });
+
+  test("actions follow the mode and the viewer: Prefer only in manual, nothing when read-only, Up/Down ends disabled", () => {
+    expect(row(entry())).not.toContain(">Prefer<");
+    expect(row(entry(), { manual: true })).toContain(">Prefer<");
+    expect(row(entry(), { manual: true, preferred: true })).toContain("Preferred");
+    const ro = row(entry(), { canWrite: false });
+    expect(ro).not.toContain("Replace token");
+    expect(ro).not.toContain("Remove");
+    expect(ro).not.toContain('draggable="true"');
+    expect(row(entry())).toContain('draggable="true"');
+    expect(row(entry(), { index: 0 })).toMatch(/<button[^>]*disabled[^>]*aria-label="Move Proxy A up"|aria-label="Move Proxy A up"[^>]*disabled/);
+    expect(row(entry())).toContain("Replace token");
+  });
+});
+
+describe("honest state chips and test text", () => {
+  test("Connected only after a real success; failing names the class; no call yet is not green", () => {
+    expect(stateChip(entry({ connected: true, lastOk: "2026-12-12T10:00:00Z" }), true)).toEqual({ tone: "success", text: "Connected" });
+    expect(stateChip(entry({ connected: false, lastError: { class: "auth", at: "2026-12-12T10:00:00Z" } }), true)).toEqual({ tone: "danger", text: "Failing: auth" });
+    expect(stateChip(entry(), true)).toEqual({ tone: "info", text: "Active, no call yet" });
+    expect(stateChip(entry({ connected: true }), false)).toEqual({ tone: "neutral", text: "OK" });
+  });
+  test("a rejected token shows when it expired", () => {
+    const at = "2026-12-12T09:15:00Z";
+    expect(stateChip(entry({ health: { status: "dead", until: null, reason: "rejected" }, expiredAt: at }), false)).toEqual({ tone: "danger", text: `Expired at ${clock(at)}` });
+  });
+  test("Test result shows fingerprint, latency and error class", () => {
+    expect(testText({ ok: true, message: "Works", fp: "…7890·1a2b3c4d", latencyMs: 120, errorClass: null })).toBe("Works (…7890·1a2b3c4d, 120 ms)");
+    expect(testText({ ok: false, message: "Rejected", fp: null, latencyMs: 80, errorClass: "auth" })).toBe("auth: Rejected (80 ms)");
+  });
+});
+
+describe("reorder", () => {
+  const list = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  test("drag before and after a target; unchanged returns the same array", () => {
+    expect(reorder(list, "c", "a", "before").map((e) => e.id)).toEqual(["c", "a", "b"]);
+    expect(reorder(list, "a", "c", "after").map((e) => e.id)).toEqual(["b", "c", "a"]);
+    expect(reorder(list, "a", "b", "before")).toBe(list);
+    expect(reorder(list, "a", "a", "after")).toBe(list);
+    expect(reorder(list, "zz", "a", "before")).toBe(list);
+  });
+  test("Up/Down buttons step one place and stop at the ends", () => {
+    expect(nudge(list, "b", -1).map((e) => e.id)).toEqual(["b", "a", "c"]);
+    expect(nudge(list, "b", 1).map((e) => e.id)).toEqual(["a", "c", "b"]);
+    expect(nudge(list, "a", -1)).toBe(list);
+    expect(nudge(list, "c", 1)).toBe(list);
+  });
+});
+
+describe("saving", () => {
+  test("the PUT body carries ids and fields but never a token, so saved tokens are kept", () => {
+    const v = view([entry({ expiresOn: "2026-12-30" }), entry({ id: "b", name: "B", kind: "login", baseUrl: null, fingerprint: null })], { mode: "manual", preferred: "b" });
+    const body = bodyOf(v);
+    expect(body).toEqual({
+      mode: "manual", preferred: "b",
+      entries: [{ id: "a", name: "Proxy A", kind: "token", baseUrl: "https://proxy.example.test/v1", expiresOn: "2026-12-30" }, { id: "b", name: "B", kind: "login" }],
+    });
+    expect(JSON.stringify(body)).not.toContain("token\":");
+    expect(inputsOf(v)).toHaveLength(2);
+    expect(bodyOf(view([entry()]), { mode: "auto", preferred: "a" })).not.toHaveProperty("preferred");
+  });
+
+  test("helpers: host, used-by default, URL problems", () => {
+    expect(hostOf("https://p.example.test:8443/x")).toBe("p.example.test:8443");
+    expect(hostOf(null)).toBe("Claude login");
+    expect(usedByText(entry())).toBe("Not used right now");
+    expect(urlProblem("http://proxy.example.test")).toContain("https");
+    expect(urlProblem("")).toBeNull();
+    expect(urlProblem("http://localhost:8080")).toBeNull();
+  });
+});
+
+describe("form dialog and banners", () => {
+  const form = (e: ConnEntryView | null) => renderToStaticMarkup(createElement(ConnectionFormDialog, { open: true, entry: e, busy: false, onCancel: noop, onSave: noop }));
+  test("the token field is a password input and never prefilled, also when editing", () => {
+    const out = form(entry());
+    expect(out).toContain('type="password"');
+    expect(out).toContain("leave empty to keep");
+    expect(out).toMatch(/type="password"[^>]*value=""/);
+    expect(form(null)).toContain("Add a connection");
+  });
+
+  test("banner for all exhausted and for a settings env override with Move to Connections", () => {
+    const v = view([entry()], { allUnusable: true, active: null, settingsEnv: [{ scope: "user", path: "/h/.claude/settings.json", names: ["ANTHROPIC_AUTH_TOKEN"] }] });
+    const out = renderToStaticMarkup(createElement(ConnectionBanners, { view: v, canWrite: true, busy: false, onMove: noop }));
+    expect(out).toContain("Every connection is exhausted or rejected");
+    expect(out).toContain("ANTHROPIC_AUTH_TOKEN");
+    expect(out).toContain("Move to Connections");
+    expect(out).not.toContain("/h/.claude");
+    const quiet = renderToStaticMarkup(createElement(ConnectionBanners, { view: view([entry()]), canWrite: false, busy: false, onMove: noop }));
+    expect(quiet).toBe("");
+  });
+});
+
+describe("failover history text", () => {
+  const ev = (o: Partial<ConnSwitchEvent> = {}): ConnSwitchEvent => ({
+    at: "2026-12-12T10:00:00Z", host: "mac", from: { id: "a", name: "A", fp: "…7890·1a2b3c4d" }, to: { id: "b", name: "B", fp: "…wxyz·5e6f7a8b" }, cause: "429", managers: ["m1", "m2"], workers: 3, kind: "switch", ...o,
+  });
+  test("from → to by name and fingerprint, and who moved", () => {
+    expect(switchText(ev())).toBe("Switched: A …7890·1a2b3c4d → B …wxyz·5e6f7a8b");
+    expect(movedText(ev())).toBe("2 managers, 3 workers moved");
+    expect(movedText(ev({ managers: [], workers: ["w1"] }))).toBe("1 worker moved");
+    expect(movedText(ev({ managers: [], workers: 0 }))).toBe("");
+    expect(switchText(ev({ kind: "all-exhausted", to: null }))).toBe("All exhausted: A …7890·1a2b3c4d → none");
+  });
+});

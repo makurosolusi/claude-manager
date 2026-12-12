@@ -59,8 +59,8 @@ const STATIC_CALL_RE = /^\[[\w.]+\]::\w+$/;
 /** Same, after a first word that is a pattern or a program, unless `-e`/`-f` gave it. */
 const PATTERN_PROGRAMS = new Set(["grep", "egrep", "fgrep", "rg", "sed", "awk", "jq", "yq"]);
 
-/** The files a call reads or writes, as it names them. */
-function fileOperands({ argv: [head = "", ...args], ins, outs }: Call): string[] {
+/** The files a call reads or writes, as it names them (redirects included). */
+export function fileOperands({ argv: [head = "", ...args], ins, outs }: Call): string[] {
   const name = baseName(head);
   const words = plainArgs(args.map(paramValue));
   let files: string[] = [];

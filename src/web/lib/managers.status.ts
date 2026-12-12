@@ -17,7 +17,7 @@ export interface RowStatus {
   reason?: string;
 }
 
-type Source = Pick<ManagerRecord, "status" | "exit" | "lastEventAt" | "createdAt"> & { resumeAt?: string; waitingOn?: WaitingOn | null; cwdMissing?: true; /** Another process (a terminal) holds its session. */ outside?: unknown };
+type Source = Pick<ManagerRecord, "status" | "exit" | "lastEventAt" | "createdAt"> & Partial<Pick<ManagerRecord, "lastTurnOk" | "lastError" | "conn">> & { resumeAt?: string; waitingOn?: WaitingOn | null; cwdMissing?: true; /** Another process (a terminal) holds its session. */ outside?: unknown };
 
 const MS_PER_MIN = 60_000;
 const minutesSince = (iso: string | null | undefined, now: number): number | null => {
@@ -61,10 +61,21 @@ function exited(m: Source, now: number): RowStatus {
 /** Workers a manager waits for (a paused one does not work). */
 export const runningOf = (list: readonly { status: string }[] | null | undefined): number => (list ?? []).filter((w) => w.status === "running" || w.status === "stopping").length;
 
+/** "10:42" local clock of an ISO time. */
+const clockOf = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** The line for a failed last turn: class, message and time. Never carries a token. */
+export const errorLine = (e: NonNullable<ManagerRecord["lastError"]>): string => `${e.class === "auth" ? "Sign-in failed" : `Error (${e.class})`}: ${e.message} at ${clockOf(e.at)}`;
+
+/** "Proxy A …7890·1a2b3c4d" for the connection a manager runs on, or null (no stamp, or it runs on the login). */
+export const connLabel = (c: ManagerRecord["conn"]): string | null => (c?.name ? `${c.name}${c.fp ? ` ${c.fp}` : ""}` : null);
+
 /** Label, tone and reason of one manager row; a missing folder wins over every other state. `workers` = how many run for it. */
 export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
   if (m.cwdMissing) return row("folder-missing", "Folder missing", "danger", "Its folder no longer exists. Forget it.");
   if (m.outside) return row("working", "Running in a terminal", "info", "Reply in that terminal");
+  if (m.lastError?.retrying) return row("working", "Switching connection…", "info", "The connection failed; the host is moving to the next one and will run the turn again.");
+  if (m.lastError && m.lastTurnOk === false && m.status === "waiting") return row("stuck", m.lastError.class === "auth" ? "Sign-in failed" : "Turn failed", "danger", errorLine(m.lastError));
   switch (m.status) {
     case "starting": return row("starting", "Starting", "info");
     case "working": return row("working", "Working", "info");
