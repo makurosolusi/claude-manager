@@ -141,6 +141,14 @@ describe("hook verify-subagent / verify-post / verify-stop (CLI)", () => {
     expect(existsSync(join(e.app, "heartbeat", "new1", "_alerts.jsonl"))).toBe(true);
   });
 
+  test("regression r-a27a4dc5: an agent with no worker transcript (the compaction summarizer) is neither blocked nor recorded", async () => {
+    e = hookEnv();
+    writeTranscript(parent(), [{ text: "launching" }], "claude-opus-5-5");
+    const r = await run("verify-subagent", stopInput("a27a4dc5301e62afe", "<summary>compacted context</summary>", { agent_type: "manager" }));
+    expect(r).toMatchObject({ stdout: "", code: 0 });
+    expect(existsSync(join(e.app, "verify"))).toBe(false);
+  });
+
   test("a manager with no records, a worker's Stop and bad input all pass silently; bad input is one stderr line", async () => {
     e = hookEnv();
     expect(await run("verify-stop", { session_id: SESSION, last_assistant_message: "done" })).toMatchObject({ stdout: "", code: 0 });
