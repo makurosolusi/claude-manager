@@ -1,4 +1,4 @@
-import { INJECT_MIN_SCORE, INJECT_TOP, type Lesson, type LessonsFile } from "./lessons.types.ts";
+import { INJECT_MIN_SCORE, INJECT_TOP, type Lesson, LESSON_MIN_HITS, type LessonsFile } from "./lessons.types.ts";
 
 // Hook side: picks the few lessons worth a spawn's context. Pure (no node, sqlite or registry imports): the hook loads it.
 
@@ -23,11 +23,11 @@ export function relevance(text: string, brief: string): number {
 /** log2 of hits (one hit alone earns nothing) + relevance to the brief + a bonus for the owner's own lessons. */
 export const scoreOf = (l: Lesson, brief: string): number => Math.log2(Math.max(1, l.hits)) + RELEVANCE_WEIGHT * relevance(l.text, brief) + (l.kind === "owner" ? OWNER_BONUS : 0);
 
-/** The lessons for `role` (or every role) that score at least INJECT_MIN_SCORE against `brief`, best first, at most INJECT_TOP. */
+/** The lessons for `role` (or every role) that score at least INJECT_MIN_SCORE against `brief`, best first, at most INJECT_TOP. A learned lesson needs LESSON_MIN_HITS and a word in common with the brief; the owner's own does not. */
 export function pickLessons(file: LessonsFile | null, role: string, brief: string): Lesson[] {
   if (!file || !Array.isArray(file.items)) return [];
   return file.items
-    .filter((l) => (l.role === role || l.role === "*") && typeof l.text === "string")
+    .filter((l) => (l.role === role || l.role === "*") && typeof l.text === "string" && (l.kind === "owner" || (l.hits >= LESSON_MIN_HITS && relevance(l.text, brief) > 0)))
     .map((l) => ({ l, s: scoreOf(l, brief) }))
     .filter((x) => x.s >= INJECT_MIN_SCORE)
     .sort((a, b) => b.s - a.s || b.l.lastAt.localeCompare(a.l.lastAt))

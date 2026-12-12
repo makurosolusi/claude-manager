@@ -38,7 +38,9 @@ import { hostWatchDeps, watchdogTicker } from "../supervise/watchdog.tick.ts";
 import { WATCH_INTERVAL_MS } from "../supervise/watchdog.rules.ts";
 import { notifyDueReminders, runNotify, type NotifyKind } from "./notify.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
+import { lessonsTick } from "../lessons/lessons.learn.ts";
 import { cleanProjectsTick } from "../projects/projects.clean.run.ts";
+import { refreshPacks } from "../pack/pack.build.ts";
 import { sweepUploads, UPLOAD_SWEEP_MS } from "./chat.attachments.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
 import { startNodes } from "../nodes/nodes.host.ts";
@@ -53,7 +55,6 @@ import { copyIncremental, restore as vaultRestore } from "./vault.ts";
 /** Worktree cleanup of the project list: a minute after start, then daily. */
 const PROJECTS_CLEAN_BOOT_DELAY_MS = 60_000;
 const PROJECTS_CLEAN_INTERVAL_MS = 24 * 60 * 60_000;
-
 // `host serve` wiring: the registry, subscribers, brain, crash resumer, timers and verbs behind the daemon's socket.
 
 /** Idle-reap check and vault copy of running managers (PLAN/10 §5.4, §7.2). */
@@ -246,8 +247,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
     setInterval(() => void cleanProjectsTick(log), PROJECTS_CLEAN_INTERVAL_MS),
     setInterval(() => sweepUploads(log), UPLOAD_SWEEP_MS),
-    setInterval(() => void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`)), WATCH_INTERVAL_MS),
-    setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
+    setInterval(() => (lessonsTick(log), void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`))), WATCH_INTERVAL_MS),
+    setInterval(() => (refreshPacks(log), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
     setInterval(() => (conn.expiryTick(), void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
     setInterval(() => void jobTick({

@@ -74,6 +74,9 @@ export interface TrackLine {
   key?: string;
   brief?: string;
   files?: string[];
+  /** The project (lower-cased key of the report's cwd) and, on a `claims` or `check` line, the claim kinds that were wrong: what lessons learn from. */
+  project?: string;
+  claim?: string[];
 }
 
 /** One line queued for a manager (`heartbeat/<key>/_alerts.jsonl`). */

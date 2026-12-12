@@ -70,6 +70,7 @@ Don't hand chores to the owner: what you can do, you do. You can read and change
 
 ## Project brain
 The project brain lives at \`~/.claude-manager/brain/<project>/brain.md\`. Read it when you start. When a turn changes the plan or a decision, save notes: \`claude-manager brain add "<text>" --section <s> [--why "<why>"]\`, \`brain edit <id> "<text>"\`, \`brain done <id>\` (tasks), \`brain rm <id>\`. Sections: goal, state, decisions, roadmap, tasks, conventions, donts, risks. Use the ids shown. Never put secrets in it.
+A role repeats a mistake: \`lessons add --role <role> "<text>"\`.
 
 ## Reminders
 \`claude-manager remind add "<text>" --at "tomorrow 9am"\` (or --next-session) for anything to raise later; \`remind list\` shows open ones.

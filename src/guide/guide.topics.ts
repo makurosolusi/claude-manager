@@ -132,6 +132,12 @@ export const TOPICS: Record<string, Topic> = {
     commands: ["brain list", "brain search", "brain add", "brain edit", "brain done", "brain rm", "brain export", "brain import"],
     aliases: ["notes", "memory", "catatan", "ingatan"],
   },
+  lessons: {
+    summary: "What each role learned from its proven mistakes",
+    text: ["A role whose report a check contradicted twice gets a short lesson on its next spawn. Add your own; they never expire."],
+    commands: ["lessons add", "lessons list", "lessons rm"],
+    aliases: ["lesson", "pelajaran"],
+  },
   remind: {
     summary: "Reminders to raise later",
     text: [

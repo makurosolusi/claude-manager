@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
+import { projectKeyOf } from "../host/pins.ts";
 import { modelFamily } from "./verify.risk.ts";
 import { readRecord, verifyDir } from "./verify.store.ts";
 import { type ReportRecord, RID_RE, SPOT_RATE, type TrackLine } from "./verify.types.ts";
@@ -89,8 +90,16 @@ export function spotRate(level: TrackLevel, model: string): number {
 /** The level as shown in the label (none for a record from before P2-D): `track 82%/14`, or `track new` while there are too few samples. */
 export const levelText = (t: { acc: number | null; n: number } | undefined): string[] => (!t ? [] : [t.acc !== null ? `track ${Math.round(t.acc * 100)}%/${t.n}` : "track new"]);
 
+/** Claim kinds a `wrong` claims/check line is about: the contradicted ones (claims) or every claimed one (a failing manager check). */
+const wrongClaims = (r: ReportRecord, outcome: TrackLine["outcome"], source: TrackLine["source"]): string[] | undefined => {
+  if (outcome !== "wrong" || (source !== "claims" && source !== "check")) return undefined;
+  const kinds = [...new Set(r.checks.filter((c) => source === "check" || c.verdict === "contradicted").map((c) => c.claim.kind))];
+  return kinds.length ? kinds : undefined;
+};
+
 const lineOf = (r: ReportRecord, outcome: TrackLine["outcome"], source: TrackLine["source"], at: string): TrackLine => ({
   at, role: r.role, model: r.model, rid: r.rid, briefHash: r.briefHash, outcome, source, key: r.key, brief: r.brief, files: r.files.slice(0, TRACK_FILES_MAX),
+  project: r.cwd ? projectKeyOf(r.cwd).toLowerCase() : undefined, claim: wrongClaims(r, outcome, source),
 });
 
 /** Notes one outcome of a report; true when it was new. */

@@ -1,7 +1,8 @@
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
-import { type Lesson, type LessonsFile, LESSON_TTL_MS, LESSONS_PER_ROLE } from "./lessons.types.ts";
+import { maskText } from "../claude/secret.mask.ts";
+import { type Lesson, type LessonsFile, LESSON_TEXT_MAX, LESSON_TTL_MS, LESSONS_PER_ROLE } from "./lessons.types.ts";
 
 // The lessons file: written by the host and the CLI (atomic, 0600), read by the hook with a bounded read.
 
@@ -55,4 +56,26 @@ export function prune(items: Lesson[], now: number): Lesson[] {
     perRole.set(l.role, n);
     return n <= LESSONS_PER_ROLE;
   });
+}
+
+/** Adds the owner's lesson (pinned, never expires, masked, cut to LESSON_TEXT_MAX) for a role (or `*`); returns it. A same text for the same role is not added twice. */
+export function addOwnerLesson(projectKey: string, role: string, text: string, now = new Date()): Lesson {
+  const file = readLessons(projectKey) ?? emptyLessons();
+  const clean = maskText(text.replace(/\s+/g, " ").trim()).text.slice(0, LESSON_TEXT_MAX);
+  const dedupe = `${role}|owner|${clean.toLowerCase()}`;
+  const have = file.items.find((l) => l.dedupe === dedupe);
+  if (have) return have;
+  const at = now.toISOString();
+  const lesson: Lesson = { id: `l-${now.getTime().toString(36)}${Math.random().toString(36).slice(2, 6)}`, role, kind: "owner", text: clean, dedupe, hits: 1, firstAt: at, lastAt: at, src: [{ type: "owner", ref: "owner" }], injected: 0, pinned: true };
+  file.items.push(lesson);
+  writeLessons(projectKey, { ...file, items: prune(file.items, now.getTime()) });
+  return lesson;
+}
+
+/** Removes the lesson with this id; false when there is none. */
+export function removeLesson(projectKey: string, id: string): boolean {
+  const file = readLessons(projectKey);
+  if (!file?.items.some((l) => l.id === id)) return false;
+  writeLessons(projectKey, { ...file, items: file.items.filter((l) => l.id !== id) });
+  return true;
 }
