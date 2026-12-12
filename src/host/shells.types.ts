@@ -12,6 +12,8 @@ export interface ShellProgress {
 
 export interface ShellInfo {
   taskId: string;
+  /** The Bash call's tool_use id (links the drawer to the tool row). */
+  toolUseId?: string;
   /** Full command, masked, at most 4000 characters. */
   cmd: string;
   cwd: string;
