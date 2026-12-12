@@ -6,75 +6,19 @@ import type { Approval } from "./approvals.ts";
 import type { HostAuthStatus } from "../claude/claude.auth.ts";
 import type { ClaudeUpdateResult } from "./claude.update.ts";
 import type { Warning } from "./health.ts";
-import type { WaitingOn } from "./waiting.on.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
 import type { ChangesVerbs } from "./host.verbs.types.ts";
 import type { RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
+import type { ConnectionVerbs } from "./connection.types.ts";
+
+export type { TurnError } from "./connection.types.ts";
 
 export type { BudgetLevel, BudgetState } from "./host.smart.types.ts";
 
-/** Manager lifecycle status (PLAN/10 §4.2). */
-export type ManagerStatus = "starting" | "working" | "needs_you" | "waiting" | "suspended" | "stuck" | "exited";
-/**
- * Why a manager's process ended (PLAN/10 §4.2). `missing-transcript` = a resume found no conversation (the UI offers
- * Restore from the vault).
- */
-export type ExitReason =
-  | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript"
-  /** Interrupted by the budget guard: spend reached the runaway ratio (PLAN/15). */
-  | "budget";
-
-/** One manager session the host owns (PLAN/10 §4.2). */
-export interface ManagerRecord {
-  /** Claude session UUID (also the URL id). A fork gets its own, passed as `--session-id` next to `--fork-session`. */
-  id: string;
-  cwd: string;
-  /** §7.4 key of the git root. */
-  projectKey: string;
-  /** Key of the project brain (`projectKeyOf(cwd)`, same as `projectKey`); the `brain.*` verbs take it. */
-  brainKey: string;
-  /** Main agent, default "manager". */
-  agent: string;
-  mode: "chat" | "terminal";
-  pinned: boolean;
-  /** Last status; kept in state.json so a restart knows who was `working`. */
-  status: ManagerStatus;
-  /** Found once after init. */
-  transcriptPath: string | null;
-  createdAt: string;
-  lastEventAt: string | null;
-  pid: number | null;
-  exit: { code: number | null; signal: string | null; at: string; reason: ExitReason; detail?: string; /** Set when the child could not start because Claude is not signed in. */ problem?: "signed-out" } | null;
-  /** ISO times of crashes, pruned to the crash window; each earlier one was followed by a resume (automatic or the owner's). */
-  restarts: string[];
-  /** When the pending automatic crash resume fires (§7.3), for the UI countdown; unset when none is pending. */
-  resumeAt?: string;
-  /** Session a `continue { mode: "fork" }` branched from. */
-  forkedFrom?: string;
-  /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */
-  note?: string;
-  /** `note` as it was when it held only the owner's own held turns; anything appended since makes the two differ. */
-  ownerNote?: string;
-  /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
-  model?: string;
-  /** A Workspace chat: the idle reaper pauses it after `workspaceIdleStopMin` instead of `hostIdleSuspendMin`. */
-  workspace?: true;
-  /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */
-  name?: string;
-  /** Owner-picked permission mode (`permissionMode` verb); wins over the policy preset at the next spawn. */
-  permissionMode?: PermissionMode;
-  /** The live Claude session when `/clear` replaced it (the record `id` stays); resume and transcript lookup use it. */
-  sessionId?: string;
-  /** A job run's own session: its child carries CLAUDE_MANAGER_UNATTENDED=1 (no push/deploy asks) and it is never pinned. */
-  unattended?: boolean;
-  /** Derived by the `list` and `status` verbs, never persisted: what a "waiting" manager waits on; null = unknown. */
-  waitingOn?: WaitingOn | null;
-}
-
-/** Longest owner-given manager name (`rename`). */
-export const MANAGER_NAME_MAX = 60;
+export { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./manager.record.ts";
+import type { ManagerRecord, ManagerStatus } from "./manager.record.ts";
 
 /** `host/state.json` (PLAN/10 §4.2). */
 export interface HostState {
@@ -117,7 +61,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends ChangesVerbs, RemotesVerbs {
+export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -265,13 +209,13 @@ export const HOST_VERBS = [
   "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.auth", "workers.list", "workers.control", "shutdown",
-  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
+  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
-  "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth",
+  "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "connections.usedBy", "connections.hostEnv",
   "workers.list", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
 ]);
 

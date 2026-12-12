@@ -70,7 +70,7 @@ export function renderSkill(commands: readonly Command[], absolute: string): str
     ...Object.entries(TOPICS).map(([name, t]) => `- ${name}: ${t.summary}`),
     "", "# Commands", "",
     "`claude-manager guide <command>` shows the syntax. These are all the commands there are:",
-    ...commands.map((c) => `- ${c.name}: ${c.summary}`), "",
+    ...commands.map((c) => `- ${c.name}: ${c.summary}`),
   ].join("\n");
 }
 

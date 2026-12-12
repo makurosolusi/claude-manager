@@ -1,3 +1,4 @@
+import type { ConnHealthNow } from "../claude/connections.types.ts";
 import type { ManagerRecord } from "./host.types.ts";
 
 export type Severity = "info" | "warn" | "error";
@@ -97,4 +98,51 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   }
   if (ctx.managedBlocking.length) add("managed-blocking", "warn", `Managed settings override: ${ctx.managedBlocking.join(", ")}.`, act("Review managed settings", "settings.managed", { keys: ctx.managedBlocking }));
   return out;
+}
+
+/** What `connectionHealth` needs about a manager's stamped connection, gathered by the host (connection.failover.ts). */
+export interface ConnectionFacts {
+  /** Health of the stamped entry now; null when the stamp names no listed entry. */
+  entry: ConnHealthNow | null;
+  /** The stamped entry was removed or its token replaced since the child started. */
+  stale: boolean;
+  /** Name of the entry the next spawn would use; null when none is usable. */
+  next: string | null;
+  /** No entry usable: when the earliest one frees up (ISO). */
+  waitUntil: string | null;
+  /** Credential names in the host's own env that no listed entry carries (chats ignore them now). */
+  hostEnvIgnored: string[];
+}
+
+/** Restart verb of the connection warnings (`connection.restart`): once the child is quiet, on the same session. */
+export const CONNECTION_RESTART_VERB = "connection.restart";
+/** Not a host verb: the dashboard links it to Settings › Claude › Connections. */
+export const CONNECTIONS_PAGE_VERB = "connections.page";
+/** Moves the host env's token into the list (`connections.importHostEnv`), the owner's one click. */
+export const IMPORT_HOST_ENV_VERB = "connections.importHostEnv";
+
+/** Connection warnings for one manager: a settings override, a failed terminal connection, a wait for a reset, a stale stamp. */
+export function connectionHealth(rec: ManagerRecord, f: ConnectionFacts): Warning[] {
+  const conn = rec.conn;
+  const running = rec.pid !== null;
+  const hostEnv: Warning[] = f.hostEnvIgnored.length ? [{ code: "connection-host-env-ignored", severity: "info", message: `The host's environment sets ${f.hostEnvIgnored.join(", ")}; chats no longer use it. Move it to Connections to keep using it.`, primaryAction: act("Move to Connections", IMPORT_HOST_ENV_VERB, {}) }] : [];
+  if (!conn) return hostEnv;
+  if (conn.source.startsWith("settings:")) {
+    const scope = conn.source.slice("settings:".length);
+    return [{ code: "connection-settings-override", severity: "error", message: `A Claude settings file (${scope}) sets the connection for this project, so failover cannot work. Move it to Connections.`, primaryAction: act("Open Connections", CONNECTIONS_PAGE_VERB, {}) }];
+  }
+  if (running && rec.mode === "terminal" && f.entry && f.entry.status !== "ok" && f.next) {
+    const state = f.entry.status === "dead" ? "rejected" : "exhausted";
+    return [{ code: "connection-failed-terminal", severity: "warn", message: `Connection ${conn.name ?? "?"} is ${state}; a terminal session does not switch by itself.`, primaryAction: act(`Restart with ${f.next}`, CONNECTION_RESTART_VERB, {}) }];
+  }
+  if (!running && rec.exit?.reason === "connection" && f.waitUntil) {
+    return [{ code: "connection-waiting", severity: "warn", message: `Every Claude connection is exhausted; this chat resumes at ${f.waitUntil}.`, primaryAction: resume("Resume now") }];
+  }
+  if (!running && rec.exit?.reason === "connection" && !f.next) {
+    return [{ code: "connection-none-usable", severity: "error", message: "Every Claude connection was rejected; this chat waits until you replace a token (it resumes by itself then).", primaryAction: act("Open Connections", CONNECTIONS_PAGE_VERB, {}) }];
+  }
+  if (running && f.stale) {
+    return [{ code: "connection-stale", severity: "info", message: `The connection list changed; this session still uses ${conn.name ?? "its old connection"}.`, primaryAction: act("Restart when idle", CONNECTION_RESTART_VERB, {}) }];
+  }
+  return hostEnv;
 }

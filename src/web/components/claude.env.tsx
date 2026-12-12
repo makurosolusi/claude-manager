@@ -6,6 +6,8 @@ import { SaveTo } from "@/components/claude.settings.control.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { claudeError } from "@/lib/claude.api.ts";
+import { importEnv, loadConnections } from "@/lib/claude.connection.ts";
 
 // Write-only env values (PLAN/18 §9, §10): a value is typed into a password input that is never prefilled, and the
 // server never sends one back.
@@ -88,5 +90,48 @@ export function EnvAdd({ hasProject, busy, onSave }: { hasProject: boolean; busy
       <SaveTo scope={hasProject ? scope : "user"} hasProject={hasProject} onChange={setScope} />
       <EnvValueForm busy={busy} onSave={(n, v) => onSave(n, v, hasProject ? scope : "user")} />
     </details>
+  );
+}
+
+/** Variables that choose the connection; the server blocks setting them in settings env (they belong in Connections). */
+export const CONNECTION_VARS = ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"] as const;
+export const isConnectionVar = (name: string): boolean => (CONNECTION_VARS as readonly string[]).includes(name);
+/** Label of a connection variable in a settings file: claude-manager's chats ignore it. */
+export const NOT_USED_NOTE = "Not used by claude-manager; chats use the Connections list.";
+export const MOVE_TO_CONNECTIONS = "Move to Connections";
+const MOVE_BODY = "The token and base URL in this settings file become a connection in the list, then the variables are removed from the file (a backup of the file is kept). The value is never shown.";
+
+/** "Move to Connections" for a settings env row (or a banner): confirms, then `onMove` imports the file's values. */
+export function MoveToConnections({ scope, busy, onMove }: { scope: "user" | "project" | "local"; busy: boolean; onMove: (scope: "user" | "project" | "local") => void }) {
+  const [ask, setAsk] = useState(false);
+  return (
+    <>
+      <Button size="xs" variant="outline" disabled={busy} onClick={() => setAsk(true)} className={TAP}>{MOVE_TO_CONNECTIONS}</Button>
+      <ConfirmDialog
+        open={ask} title={`Move the ${scope} settings connection?`} body={MOVE_BODY} confirmLabel={MOVE_TO_CONNECTIONS} busy={busy}
+        onCancel={() => setAsk(false)} onConfirm={() => { setAsk(false); onMove(scope); }}
+      />
+    </>
+  );
+}
+
+/** The Move to Connections control of one settings env row: fetches the list's etag, imports that file's values, says what happened. */
+export function MoveEnvRow({ scope, busy, onMoved }: { scope: "user" | "project" | "local"; busy: boolean; onMoved?: () => void }) {
+  const [state, setState] = useState<{ run: boolean; text: string | null; ok: boolean }>({ run: false, text: null, ok: true });
+  const move = async (s: "user" | "project" | "local") => {
+    setState({ run: true, text: null, ok: true });
+    try {
+      await importEnv(s, undefined, (await loadConnections()).etag);
+      setState({ run: false, text: "Moved to Connections.", ok: true });
+      onMoved?.();
+    } catch (err) {
+      setState({ run: false, text: claudeError(err).text, ok: false });
+    }
+  };
+  return (
+    <>
+      <MoveToConnections scope={scope} busy={busy || state.run} onMove={(s) => void move(s)} />
+      {state.text && <span role={state.ok ? "status" : "alert"} className={state.ok ? "text-xs text-tone-success-fg" : "text-xs text-tone-danger-fg"}>{state.text}</span>}
+    </>
   );
 }

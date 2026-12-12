@@ -1,0 +1,65 @@
+#!/usr/bin/env bun
+// test-only: a stream-json `claude` stand-in that really calls the API at ANTHROPIC_BASE_URL with ANTHROPIC_AUTH_TOKEN, so a
+// failover test can watch which token each turn used and how many copies of a user turn the API saw.
+// The conversation lives in FAKE_CONN_DIR/<session>.json (the user turns accepted so far); `--resume` loads it.
+// FAKE_CONN_REPLAY=0: the turn is not replayed nor kept until the API answered 200 (a turn Claude Code never accepted).
+// Every request carries the whole conversation as `messages`, like the real API. A 401/403 answer becomes an assistant
+// error "authentication_failed" and an error result, as Claude Code reports it.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const argv = process.argv.slice(2);
+const after = (flag: string) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined);
+const session = after("--resume") ?? after("--session-id") ?? crypto.randomUUID();
+const store = join(process.env.FAKE_CONN_DIR ?? ".", `${session}.json`);
+const replay = process.env.FAKE_CONN_REPLAY !== "0";
+const history: string[] = existsSync(store) ? JSON.parse(readFileSync(store, "utf8")) : [];
+const out = (m: unknown) => process.stdout.write(`${JSON.stringify(m)}\n`);
+const save = () => writeFileSync(store, JSON.stringify(history));
+let initDone = false;
+
+async function turn(text: string, uuid: string): Promise<void> {
+  out({ type: "command_lifecycle", command_uuid: uuid, state: "started", session_id: session });
+  if (!initDone) {
+    initDone = true;
+    out({ type: "system", subtype: "init", cwd: process.cwd(), session_id: session, tools: [], model: "claude-test", capabilities: [], permissionMode: "default" });
+  }
+  if (replay) {
+    out({ type: "user", message: { role: "user", content: text }, session_id: session, parent_tool_use_id: null, uuid, isReplay: true });
+    history.push(text);
+    save();
+  }
+  const messages = replay ? history : [...history, text];
+  const res = await fetch(`${process.env.ANTHROPIC_BASE_URL}/v1/messages`, {
+    method: "POST", headers: { authorization: `Bearer ${process.env.ANTHROPIC_AUTH_TOKEN ?? ""}`, "content-type": "application/json" },
+    body: JSON.stringify({ messages }),
+  });
+  if (res.status === 401 || res.status === 403) {
+    out({ type: "assistant", message: { id: `m-${uuid}`, content: [{ type: "text", text: "Invalid API key" }] }, error: "authentication_failed", session_id: session, parent_tool_use_id: null });
+    out({ type: "result", subtype: "success", is_error: true, total_cost_usd: 0, duration_ms: 1, user_message_uuid: uuid, session_id: session });
+    return;
+  }
+  if (!replay) {
+    history.push(text);
+    save();
+  }
+  out({ type: "assistant", message: { id: `m-${uuid}`, content: [{ type: "text", text: `ok ${messages.length}` }] }, session_id: session, parent_tool_use_id: null });
+  out({ type: "result", subtype: "success", is_error: false, total_cost_usd: 0, duration_ms: 1, user_message_uuid: uuid, session_id: session });
+}
+
+let buf = "";
+const dec = new TextDecoder();
+for await (const chunk of Bun.stdin.stream()) {
+  buf += dec.decode(chunk);
+  for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (!line) continue;
+    const m = JSON.parse(line) as { type?: string; uuid?: string; message?: { content?: unknown } };
+    if (m.type !== "user") continue;
+    const c = m.message?.content;
+    const text = typeof c === "string" ? c : Array.isArray(c) ? c.filter((b) => b?.type === "text").map((b) => b.text).join("") : "";
+    await turn(text, m.uuid ?? crypto.randomUUID());
+  }
+}
+process.exit(0);

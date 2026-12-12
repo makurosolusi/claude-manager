@@ -1,0 +1,32 @@
+import { hostCall, HostDownError } from "../host/host.client.ts";
+import type { ManagerRecord, TurnError } from "../host/host.types.ts";
+
+// The managers part of `nodes status`: how each manager's last turn ended, so the laptop sees an auth failure (or any
+// failed turn) on a node instead of a quiet "waiting".
+
+/** How long `nodes status` waits for the host's manager list. */
+export const MANAGERS_LIST_MS = 1500;
+
+export interface NodeManagerTurn { id: string; name: string | null; status: ManagerRecord["status"]; lastTurnOk: boolean | null; lastError: TurnError | null }
+
+/** Each manager's status and last turn result, from the records the host lists. */
+export const managerTurns = (managers: ManagerRecord[]): NodeManagerTurn[] =>
+  managers.map((m) => ({ id: m.id, name: m.name ?? null, status: m.status, lastTurnOk: m.lastTurnOk ?? null, lastError: m.lastError ?? null }));
+
+/** The host's managers as `managerTurns`; null when the host is not running or did not answer in time. */
+export async function nodeManagers(list: () => Promise<ManagerRecord[]> = async () => (await hostCall<{ managers: ManagerRecord[] }>({ verb: "list", args: {} }, { timeoutMs: MANAGERS_LIST_MS })).managers): Promise<NodeManagerTurn[] | null> {
+  try {
+    return managerTurns(await list());
+  } catch (err) {
+    if (err instanceof HostDownError) return null; // the status line already says the host is stopped
+    process.stderr.write(`nodes status: manager list unavailable: ${err instanceof Error ? err.message : String(err)}\n`);
+    return null;
+  }
+}
+
+/** The text line: how many managers, and the failed ones with their error class. */
+export function managersLine(turns: NodeManagerTurn[] | null): string {
+  if (turns === null) return "Managers: unknown (host not answering)";
+  const failed = turns.filter((t) => t.lastTurnOk === false && t.lastError);
+  return `Managers: ${turns.length}${failed.length ? ` · last turn failed: ${failed.map((t) => `${t.name ?? t.id.slice(0, 8)} (${t.lastError!.class})`).join(", ")}` : ""}`;
+}

@@ -1,6 +1,5 @@
 import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { claudeArgv, withClaudeDir } from "../claude/claude.bin.ts";
-import { withConnection } from "../claude/connection.env.ts";
 import { isAbsolute, join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { DEFAULT_DIVISION_ID, divisionAgentName } from "../config/config.divisions.ts";
@@ -144,13 +143,15 @@ export type LaunchMode = "new" | "resume" | { fork: string };
 
 /**
  * The full child command and env for a new, resumed or forked manager session (PLAN/10 §5.1). `model` wins over the
- * agent's frontmatter (PLAN/14 S5). The saved Claude connection (Claude page) is applied to `env` here, at every spawn. `maxBudgetUsd` is the chat-only print-mode cap; 0 or less is a 409 (the budget gate
+ * agent's frontmatter (PLAN/14 S5). `connEnv` applies the picked Claude connection to the base and mod env, last, so nothing overrides it. `maxBudgetUsd` is the chat-only print-mode cap; 0 or less is a 409 (the budget gate
  * normally refuses first, this is the backstop).
  */
 export function childLaunch(
   o: {
     claudeBin: string[]; id: string; /** The live Claude session when it is not `id` (after `/clear`). */ sessionId?: string; agent: string; mode: LaunchMode; mcpConfig: string; env: Record<string, string | undefined>; addDirs?: string[];
     model?: string; mod?: ModLaunch | null; maxBudgetUsd?: number | null;
+    /** The picked connection applied to the env (`RegistryConnection.connEnv`); unset = the env as is. */
+    connEnv?: (env: Record<string, string | undefined>) => Record<string, string | undefined>;
     /** `--settings` JSON for this spawn (sleep scope "managers": `sleepSpawnSettings`). */
     settingsJson?: string;
     /** The active preset's mode; undefined = no flag, Claude Code's own default. */
@@ -162,7 +163,7 @@ export function childLaunch(
   const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.sessionId ?? o.id, mode: o.mode });
   if (o.maxBudgetUsd != null) argv.push("--max-budget-usd", o.maxBudgetUsd.toFixed(MAX_BUDGET_DIGITS));
   const bin = claudeArgv(o.claudeBin);
-  return { cmd: [...bin, ...argv], env: withClaudeDir(bin[0]!, { ...withConnection(o.env), ...o.mod?.env, [HOST_SESSION_ENV]: o.id, [HOST_AGENT_ENV]: o.agent }) };
+  return { cmd: [...bin, ...argv], env: withClaudeDir(bin[0]!, { ...(o.connEnv ?? ((e) => e))({ ...o.env, ...o.mod?.env }), [HOST_SESSION_ENV]: o.id, [HOST_AGENT_ENV]: o.agent }) };
 }
 
 const MAX_BUDGET_DIGITS = 4;

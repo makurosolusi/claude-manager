@@ -1,0 +1,57 @@
+import type { ConnEntry, ConnFailure, ConnHealthNow, ConnList, ConnPick } from "../src/claude/connections.types.ts";
+import type { ConnectionsPort, Env } from "../src/host/connections.port.ts";
+
+// test-only: an in-memory connection list with the same pick, mark and sticky-current rules as the files (T1).
+
+export interface MemPort extends ConnectionsPort {
+  entries: ConnEntry[];
+  current: string | null;
+  health_: Map<string, { fp: string; status: "exhausted" | "dead"; until?: string }>;
+  marks: { id: string; failure: ConnFailure }[];
+  results: { id: string; ok: boolean }[];
+  settings: { scope: "user" | "project" | "local"; path: string; names: string[] }[];
+  /** Replaces an entry's token (the owner's save). */
+  replaceToken(id: string, token: string): void;
+}
+
+export const tokenEntry = (id: string, token: string, extra: Partial<ConnEntry> = {}): ConnEntry => // test-only
+  ({ id, name: id.toUpperCase(), kind: "token", baseUrl: "http://proxy.invalid", token, tokenSetAt: "2026-12-01T00:00:00.000Z", ...extra });
+
+export function memPort(entries: ConnEntry[]): MemPort {
+  const fp = (e: ConnEntry) => (e.token ? `fp-${e.token.slice(-2)}` : "login");
+  const OK: ConnHealthNow = { status: "ok", until: null, reason: null };
+  const p: MemPort = {
+    entries, current: null, health_: new Map(), marks: [], results: [], settings: [],
+    replaceToken: (id, token) => { p.entries = p.entries.map((e) => (e.id === id ? { ...e, token } : e)); },
+    list: (): ConnList => ({ version: 2, mode: "auto", setAt: "x", source: "ui", entries: p.entries }),
+    health: (e, now) => {
+      const h = p.health_.get(e.id);
+      if (!h || h.fp !== fp(e) || (h.status === "exhausted" && Date.parse(h.until!) <= now.getTime())) return OK;
+      return { status: h.status, until: h.until ?? null, reason: h.status === "dead" ? "rejected" : "rate_limit" };
+    },
+    pick: (now, o): ConnPick => {
+      const usable = (e: ConnEntry) => p.health(e, now).status === "ok";
+      const cur = o?.fromTop ? undefined : p.entries.find((e) => e.id === p.current);
+      const entry = (cur && usable(cur) ? cur : p.entries.find(usable)) ?? null;
+      if (entry) return { entry, failedOver: entry !== p.entries[0], waitUntil: null, allUnusable: false };
+      const untils = p.entries.map((e) => p.health(e, now).until).filter((u): u is string => !!u).sort();
+      return { entry: null, failedOver: true, waitUntil: untils[0] ?? null, allUnusable: true };
+    },
+    mark: (e, failure, now) => {
+      if (p.health(e, now).status !== "ok") return null;
+      p.marks.push({ id: e.id, failure });
+      const until = failure.kind === "rate_limit" ? failure.resetsAt ?? new Date(now.getTime() + (failure.retryDelayMs ?? 300_000)).toISOString() : undefined;
+      p.health_.set(e.id, { fp: fp(e), status: failure.kind === "rate_limit" ? "exhausted" : "dead", ...(until ? { until } : {}) });
+      return { fp: fp(e), status: failure.kind === "rate_limit" ? "exhausted" : "dead", strikes: 1, at: now.toISOString(), ...(until ? { until } : {}) };
+    },
+    result: (e, outcome) => void p.results.push({ id: e.id, ok: outcome.ok }),
+    setCurrent: (id) => void (p.current = id),
+    env: (base: Env, e: ConnEntry) => ({ ...p.bare(base), ...(e.kind === "token" ? { ANTHROPIC_BASE_URL: e.baseUrl, ANTHROPIC_AUTH_TOKEN: e.token } : {}) }),
+    bare: (base) => Object.fromEntries(Object.entries(base).filter(([k]) => !["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"].includes(k))),
+    cloudRouted: (base) => !!base.CLAUDE_CODE_USE_BEDROCK,
+    settingsEnv: () => p.settings,
+    expiry: () => [],
+    fp,
+  };
+  return p;
+}

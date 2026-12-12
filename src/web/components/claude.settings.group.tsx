@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { EffectiveKey, SettingsView, WritableScope } from "../../server/claude.types.ts";
 import { ClaudeList, type ClaudeListItem } from "@/components/claude.list.tsx";
 import { ENV_PREFIX } from "@/components/claude.settings.control.tsx";
+import { isConnectionVar, MoveEnvRow, NOT_USED_NOTE } from "@/components/claude.env.tsx";
 import { EnvRemove, LockReason, SettingEdit } from "@/components/claude.settings.edit.tsx";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { ValueView } from "@/components/claude.value.view.tsx";
@@ -37,7 +38,7 @@ function Overrides({ k }: { k: EffectiveKey }) {
 }
 
 /** One effective key as a list row; controls only when the viewer may write. */
-function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boolean, onSave: SaveFn): ClaudeListItem {
+function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boolean, onSave: SaveFn, onChanged?: () => void): ClaudeListItem {
   const entry = catalogEntry(k.key);
   const env = k.key.startsWith(ENV_PREFIX);
   const name = env ? k.key.slice(ENV_PREFIX.length) : entry?.exact ? entry.label : k.key;
@@ -47,6 +48,8 @@ function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boo
     actions = (
       <>
         <SettingEdit k={k} kind={k.editable} hasProject={view.project !== null} busy={busy} onSave={(v, s) => onSave(k.key, v, s)} />
+        {env && isConnectionVar(name) && (k.source === "user" || k.source === "project" || k.source === "local") && <MoveEnvRow scope={k.source} busy={busy} onMoved={onChanged} />}
+        {env && isConnectionVar(name) && <span className="text-xs text-muted-foreground">{NOT_USED_NOTE}</span>}
         {env && <EnvRemove k={k} view={view} busy={busy} onRemove={(s) => onSave(k.key, null, s)} />}
       </>
     );
@@ -64,7 +67,7 @@ function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boo
  * Effective settings in collapsible groups (catalog order, unknown keys in Other). Any pending write disables every
  * control: a second write would carry the etag the first one just changed (412). `envAdd` renders inside Environment.
  */
-export function SettingsGroups({ view, readOnly, pending, onSave, envAdd }: { view: SettingsView; readOnly: boolean; pending: string | null; onSave: SaveFn; envAdd?: ReactNode }) {
+export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChanged }: { view: SettingsView; readOnly: boolean; pending: string | null; onSave: SaveFn; envAdd?: ReactNode; onChanged?: () => void }) {
   if (!view.effective.length && !envAdd) return <p className="py-4 text-sm text-muted-foreground">No settings are set here yet.</p>;
   const busy = pending !== null;
   return (
@@ -78,7 +81,7 @@ export function SettingsGroups({ view, readOnly, pending, onSave, envAdd }: { vi
               <h3 className="text-sm font-semibold">{group}</h3>
             </summary>
             <div className="flex flex-col gap-2 border-t px-3 py-2">
-              {items.length > 0 && <ClaudeList label={group} heading="h4" items={items.map((k) => rowOf(k, view, readOnly, busy, onSave))} />}
+              {items.length > 0 && <ClaudeList label={group} heading="h4" items={items.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />}
               {add}
             </div>
           </details>

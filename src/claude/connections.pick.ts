@@ -1,0 +1,46 @@
+import type { ConnEntry, ConnList, ConnPick, ConnStateFile, ExpiryWarning } from "./connections.types.ts";
+import { healthNow } from "./connections.state.ts";
+
+// Which connection the next spawn uses. Pure: the host is the only decider and passes the list and state it read.
+
+/** Expiry dates warn from this many days before (owner order: H-3). */
+export const EXPIRY_WARN_DAYS = 3;
+const DAY_MS = 86_400_000;
+
+/** The entries in the order they are tried: manual puts `preferred` first, then the rest in list order. */
+export function tryOrder(list: ConnList): ConnEntry[] {
+  const pref = list.mode === "manual" ? list.entries.find((e) => e.id === list.preferred) : undefined;
+  return pref ? [pref, ...list.entries.filter((e) => e !== pref)] : list.entries;
+}
+
+/**
+ * The sticky `state.current` while it is in the list and usable, else the first usable entry in try order (dead ones
+ * skipped, exhausted ones only once their reset time passed). Only listed entries are ever picked. `failedOver` when the
+ * pick is not the first in try order; `fromTop` ignores `current` (after it failed); with none usable, `waitUntil` is when the earliest one frees up.
+ */
+export function pickConnection(list: ConnList, state: ConnStateFile, now = new Date(), o: { fromTop?: boolean } = {}): ConnPick {
+  const order = tryOrder(list);
+  const usable = (e: ConnEntry) => healthNow(e, state, now).status === "ok";
+  const current = o.fromTop ? undefined : order.find((e) => e.id === state.current);
+  const entry = (current && usable(current) ? current : order.find(usable)) ?? null;
+  if (entry) return { entry, failedOver: entry !== order[0], waitUntil: null, allUnusable: false };
+  const untils = order.map((e) => healthNow(e, state, now)).filter((h) => h.status === "exhausted" && h.until).map((h) => h.until!).sort();
+  return { entry: null, failedOver: order.length > 0, waitUntil: untils[0] ?? null, allUnusable: order.length > 0 };
+}
+
+/** Whole days from `now` (UTC date) to the "YYYY-MM-DD" date; negative once past; null for a malformed date. */
+export function daysUntil(date: string, now = new Date()): number | null {
+  const t = Date.parse(`${date}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(t)) return null;
+  return Math.round((t - Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`)) / DAY_MS);
+}
+
+/** Entries whose expiry date is at most EXPIRY_WARN_DAYS away (or past). The date never changes health. */
+export function expiryWarnings(list: ConnList, now = new Date()): ExpiryWarning[] {
+  const out: ExpiryWarning[] = [];
+  for (const e of list.entries) {
+    const daysLeft = e.expiresOn ? daysUntil(e.expiresOn, now) : null;
+    if (daysLeft !== null && daysLeft <= EXPIRY_WARN_DAYS) out.push({ id: e.id, name: e.name, expiresOn: e.expiresOn!, daysLeft });
+  }
+  return out;
+}

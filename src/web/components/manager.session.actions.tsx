@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { brainApi, type CheckpointResult } from "@/lib/brain.client.ts";
-import { continueAs, type ContinueMode } from "@/lib/health.action.ts";
+import { continueAs, restartConnection, restartText, type ContinueMode, type RestartOutcome } from "@/lib/health.action.ts";
 import { fetchTranscript, forget, interrupt, ManagersApiError, pin, recover, rename, sendMessage, stop, whyOf } from "@/lib/managers.client.ts";
 import { setMode, type Mode } from "@/lib/managers.term.ts";
 
@@ -37,6 +37,8 @@ export interface SessionActions {
   loadEarlier: () => void;
   /** "Checkpoint now": asks the host to update the project brain from this session. */
   checkpoint: () => void;
+  /** Health action "Restart when idle" / "Restart with <next>": the session picks its connection again once quiet. */
+  restartConnection?: () => void;
   /** Restarts the manager in chat or terminal mode; the status frame then switches the view. `force` = Switch anyway. */
   mode: (mode: Mode, force?: boolean) => void;
 }
@@ -131,6 +133,11 @@ export function useSessionActions(id: string) {
     checkpoint: () =>
       void run("checkpoint", () => brainApi.checkpoint(id), (r) => {
         setNote(checkpointNote(r as CheckpointResult));
+        setTimeout(() => setNote(null), NOTE_MS);
+      }),
+    restartConnection: () =>
+      void run("recover", () => restartConnection(id), (r) => {
+        setNote(restartText((r as { outcome: RestartOutcome }).outcome));
         setTimeout(() => setNote(null), NOTE_MS);
       }),
     mode: (mode, force) =>

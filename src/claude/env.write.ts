@@ -2,7 +2,7 @@ import { CliError } from "../cli.error.ts";
 import type { WritableScope } from "../server/claude.types.ts";
 import { needsConfirm } from "./env.confirm.ts";
 import { maskValue } from "./secret.mask.ts";
-import { ENV_NAME_RE, envNameDenied } from "./settings.keys.ts";
+import { CONNECTION_ENV_MESSAGE, connectionEnvBlocked, ENV_NAME_RE, envNameDenied } from "./settings.keys.ts";
 
 // Write-only `env` values in a settings file (PLAN/18 §9 "Env values"). No message here ever quotes a value: values
 // never reach a response or a log.
@@ -27,6 +27,7 @@ export function parseEnvPatch(body: Obj, scope: WritableScope): EnvPatch {
   if (value !== null && typeof value !== "string") throw new CliError("value: expected a string, or null to remove the variable");
   if (envNameDenied(name)) throw new CliError(`${name} runs code or moves config; it can't be set here`, 1, "conflict");
   if (value === null) return { name, value };
+  if (connectionEnvBlocked(name)) throw new CliError(`${name} ${CONNECTION_ENV_MESSAGE}`, 1, "conflict");
   if (Buffer.byteLength(value) > MAX_ENV_VALUE_BYTES) throw new CliError(`value: at most ${MAX_ENV_VALUE_BYTES} bytes`);
   if (value.includes("\0")) throw new CliError("value: must not contain a NUL character");
   if (needsConfirm(name) && body.confirm !== true) throw new CliError(`${name}: ${REDIRECT_WARNING}; send { "confirm": true } to set it`);

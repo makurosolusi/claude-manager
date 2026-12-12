@@ -1,6 +1,5 @@
 import { rmSync } from "node:fs";
 import { claudeArgv, withClaudeDir } from "../claude/claude.bin.ts";
-import { withConnection } from "../claude/connection.env.ts";
 import { CliError } from "../cli.error.ts";
 import { termSettings } from "../install/term.hooks.ts";
 import { sleepSpawnSettings, withSleepSettings } from "./host.sleep.ts";
@@ -11,7 +10,8 @@ import { HOST_AGENT_ENV, HOST_SESSION_ENV } from "./host.owned.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { SHUTTING_DOWN_MESSAGE, STOPPED_MESSAGE, workerBusyMaxMs } from "./manager.lifecycle.ts";
 import { exitRecord, writeMcpConfig } from "./manager.spawn.ts";
-import { TERMINAL_LEDGER_POLL_MS, TerminalLedger } from "./manager.terminal.ledger.ts";
+import { RegistryConnection } from "./manager.connection.ts";
+import { TERMINAL_LEDGER_POLL_MS } from "./manager.terminal.ledger.ts";
 import type { ModLaunch, TerminalHandle, TermLive } from "./manager.types.ts";
 import { ptyArgv } from "./pty.argv.ts";
 import { PtyProcess } from "./pty.process.ts";
@@ -33,7 +33,7 @@ export const TERMINAL_ROWS = 40;
 export const TERMINAL_HOLD_MAX_BYTES = 256 * 1024;
 
 /** The registry layer that owns terminal children: spawn, input hold, keyboard, idle reap and exit. */
-export abstract class TerminalChildren extends TerminalLedger {
+export abstract class TerminalChildren extends RegistryConnection {
   private ledgerTimer: ReturnType<typeof setInterval> | null = null;
 
   /** The live terminal child of `id` for the `term.*` verbs; null without one. 404 unknown manager. */
@@ -81,7 +81,8 @@ export abstract class TerminalChildren extends TerminalLedger {
     const argv = ptyArgv({ id: rec.sessionId ?? rec.id, mode, agent: rec.agent, model: rec.model, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir, permissionMode: this.d.permissionMode?.(rec) });
     rmSync(termLedgerPath(rec.id), { force: true }); // a new child, a new ledger: earlier workers come from `carried`
     const bin = claudeArgv(this.d.claudeBin);
-    const env = withClaudeDir(bin[0]!, { ...withConnection(this.d.env ?? process.env), ...mod?.env, [HOST_SESSION_ENV]: rec.id, [HOST_AGENT_ENV]: rec.agent });
+    // The connection last, so neither the base nor the mod env can override it (it also stamps `rec.conn`).
+    const env = withClaudeDir(bin[0]!, { ...this.connEnv(rec, { ...(this.d.env ?? process.env), ...mod?.env }), [HOST_SESSION_ENV]: rec.id, [HOST_AGENT_ENV]: rec.agent });
     const pty = (this.d.ptySpawn ?? PtyProcess.spawn)([...bin, ...argv], { cwd: rec.cwd, env, cols: TERMINAL_COLS, rows: TERMINAL_ROWS });
     const carried = this.lastWorkers.get(rec.id) ?? this.newWorkers(rec.id);
     const workers = new TerminalWorkers({ managerId: rec.id, log: this.log, ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });

@@ -1,6 +1,7 @@
 import { appCommand, groupCommands } from "./app.command.ts";
 import { attachCommand } from "./attach.command.ts";
 import { configCommand } from "./config.command.ts";
+import { connectionCommand } from "./connections.command.ts";
 import { openCommand } from "./open.command.ts";
 import { usageCommand } from "./usage.command.ts";
 import { brainCommand } from "./brain.command.ts";
@@ -47,7 +48,7 @@ import { workersCommand } from "./workers.command.ts";
 
 /** The `--help` sections, in order; every command is in exactly one. */
 export const commandGroups: { title: string; commands: Command[] }[] = [
-  { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, hireCommand, fireCommand, exportCommand, marketCommand, divisionsCommand, tierCommand, statuslineCommand, soundsCommand] },
+  { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, hireCommand, fireCommand, exportCommand, marketCommand, divisionsCommand, tierCommand, connectionCommand, statuslineCommand, soundsCommand] },
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand, secretCommand] },
   { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, remindCommand, jobsCommand, nodesCommand, remotesCommand]},
   { title: "Feedback", commands: [feedbackCommand] },

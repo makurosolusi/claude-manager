@@ -1,0 +1,122 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { writeSecretFile } from "../claude/connection.file.ts";
+import { appendHistory, hostLabel } from "../claude/connections.history.ts";
+import type { ConnEntry, ConnRef, ConnSwitchEvent } from "../claude/connections.types.ts";
+import { findEntry } from "../claude/connections.use.ts";
+import { CliError } from "../cli.error.ts";
+import { announce } from "./connection.announce.ts";
+import { ConnectionFailover } from "./connection.failover.ts";
+import type { ConnectionVerbs } from "./connection.types.ts";
+import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
+import { fileConnections, type ConnectionsPort, type Env } from "./connections.port.ts";
+import { hostEnvIgnored, hostEnvUnlisted, importHostEnv } from "./connection.hostenv.ts";
+import { connectionHealth, type Warning } from "./health.ts";
+import { hostDir } from "./host.paths.ts";
+import type { HostEvent, ManagerRecord } from "./host.types.ts";
+import type { ManagerRegistry } from "./manager.registry.ts";
+
+// `host serve` wiring of the Claude connections: every spawn picks from the owner's list, a real failure switches the
+// chat (connection.failover.ts), and the connection verbs, health warnings and daily expiry reminder.
+
+/** The day each entry was last reminded of its expiry, kept by the host so a restart doesn't remind twice the same day. */
+export interface RemindedStore { read(): Record<string, string>; write(days: Record<string, string>): void }
+
+export const remindedPath = () => join(hostDir(), "connection.reminded.json");
+
+/** `remindedPath()` as the store; a missing file is no reminder yet. */
+export function fileReminded(path = remindedPath()): RemindedStore {
+  return {
+    read: () => {
+      try {
+        return JSON.parse(readFileSync(path, "utf8")) as Record<string, string>;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+        throw new Error(`read ${path}: ${(err as Error).message}`, { cause: err });
+      }
+    },
+    write: (days) => writeSecretFile(path, `${JSON.stringify(days)}\n`),
+  };
+}
+
+/** Once a day per entry, from EXPIRY_WARN_DAYS before its expiry date: one notification. Runs on an existing host timer. */
+export function expiryTick(port: ConnectionsPort, store: RemindedStore, notify: (title: string) => void, now = new Date()): void {
+  const day = now.toISOString().slice(0, 10);
+  const days = store.read();
+  for (const w of port.expiry(now)) {
+    if (days[w.id] === day) continue;
+    days[w.id] = day;
+    store.write(days); // before the notification: a failing write must not turn into a notification every minute
+    const when = w.daysLeft < 0 ? `expired on ${w.expiresOn}` : w.daysLeft === 0 ? "expires today" : `expires in ${w.daysLeft} day${w.daysLeft === 1 ? "" : "s"} (${w.expiresOn})`;
+    notify(`Claude connection ${w.name} ${when}; replace its token in Settings › Claude › Connections`);
+  }
+}
+
+type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnections">;
+
+/**
+ * The owner's pick (`connections.use`): sticky current, then the hot swap of every running session on another connection,
+ * one history line ("back-to-primary" when the pick is the top entry again, else "owner-pick") naming the sessions that
+ * moved, and a notification. 404 unknown entry, 409 a rejected one.
+ */
+export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idOrName: string, o: { notify: (t: string) => void; log: (l: string) => void; release?: () => number; now?: Date; history?: (ev: ConnSwitchEvent) => void }) {
+  const now = o.now ?? new Date();
+  const list = port.list();
+  const to = findEntry(list, idOrName);
+  if (port.health(to, now).status === "dead") throw new CliError(`${to.name} was rejected (401/403); replace its token in Settings › Claude › Connections first`, 1, "conflict");
+  const from = port.pick(now).entry;
+  port.setCurrent(to.id);
+  const moved = reg.list().filter((m) => m.pid !== null && reg.connStale(m)).map((m) => m.id);
+  const applied = await reg.applyConnections();
+  const released = o.release?.() ?? 0; // chats parked with no usable connection go now
+  if (released) o.log(`connections: ${released} waiting chat(s) resume on ${to.name}`);
+  const ref = (e: ConnEntry): ConnRef => ({ id: e.id, name: e.name, fp: port.fp(e) });
+  const top = (list.mode === "manual" && list.entries.find((e) => e.id === list.preferred)) || list.entries[0];
+  const back = to.id === top?.id && from !== null && from.id !== to.id;
+  const event: ConnSwitchEvent = { at: now.toISOString(), host: hostLabel(), from: from ? ref(from) : null, to: ref(to), cause: "owner", managers: moved, workers: 0, kind: back ? "back-to-primary" : "owner-pick" };
+  announce(event, { notify: o.notify, log: o.log, history: o.history ?? appendHistory });
+  return { event, ...applied };
+}
+
+export interface ConnectionWiring {
+  onEvent(e: HostEvent): void;
+  health(rec: ManagerRecord): Warning[];
+  handlers: { [V in keyof ConnectionVerbs]: (args: ConnectionVerbs[V]["args"]) => ConnectionVerbs[V]["result"] | Promise<ConnectionVerbs[V]["result"]> };
+  expiryTick(): void;
+  dispose(): void;
+}
+
+/** Hooks the owner's connection list into the registry and builds the failover, health and verbs. */
+export function wireConnections(reg: ManagerRegistry, o: { notify: (title: string) => void; log: (line: string) => void; port?: ConnectionsPort; reminded?: RemindedStore; env?: Env }): ConnectionWiring {
+  const port = o.port ?? fileConnections();
+  const reminded = o.reminded ?? fileReminded();
+  const env = o.env ?? process.env;
+  reg.useConnections(port);
+  const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify });
+  failover.boot(); // chats a previous host run stopped for a switch
+  const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
+    try {
+      return fn();
+    } catch (err) {
+      return (o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`), fallback);
+    }
+  };
+  return {
+    onEvent: (e) => failover.onEvent(e),
+    health: (rec) => guarded(`health of manager ${rec.id}`, [], () => connectionHealth(rec, connectionFacts(port, rec, new Date(), hostEnvIgnored(env, port)))),
+    expiryTick: () => guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify)),
+    dispose: () => failover.dispose(),
+    handlers: {
+      "connection.restart": async ({ managerId }) => ({ outcome: await reg.restartWhenIdle(managerId) }),
+      "connections.apply": async () => {
+        const applied = await reg.applyConnections();
+        failover.release(true); // the owner fixed the list: chats parked with no usable connection go now
+        return applied;
+      },
+      "connections.use": ({ id }) => useConnection(port, reg, id, { notify: o.notify, log: o.log, release: () => failover.release(true) }),
+      "connections.hostEnv": () => ({ found: hostEnvUnlisted(env, port) }),
+      "connections.importHostEnv": () => importHostEnv(env),
+      "connections.usedBy": () => ({ usedBy: connectionsUsedBy(port, reg.list(), (id) => failover.runningWorkers(id), new Date()) }),
+    },
+  };
+}

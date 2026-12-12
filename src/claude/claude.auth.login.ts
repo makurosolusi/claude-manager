@@ -1,8 +1,7 @@
 import { claudeBin, resetAuthCache } from "./claude.auth.ts";
 import { LOGIN_TIMEOUT_MS, SIGN_IN_URL_HOSTS, type AuthView } from "./claude.auth.types.ts";
-import { withConnection } from "./connection.env.ts";
+import { bareEnv, loginApplies } from "./connections.spawn.ts";
 import { ownGroup, signalGroup } from "../machine/process.group.ts";
-import { readConnection } from "./connection.store.ts";
 
 // The `claude auth login` child. It opens the owner's browser itself; we only surface the sign-in URL it prints. Its
 // stdout may hold more than the URL, so it is parsed in memory and never logged or returned. stdin is piped and never
@@ -83,16 +82,16 @@ async function readUrl(child: LoginChild, token: object): Promise<void> {
 }
 
 /**
- * Starts `claude auth login`, or joins the one waiting. Refused (LoginRefused) for a custom connection or a missing binary.
+ * Starts `claude auth login`, or joins the one waiting. Refused (LoginRefused) when the list holds only token connections, or for a missing binary.
  * Exit 0 refreshes the cached status and ends `done`; another exit is `failed` (`exited`); LOGIN_TIMEOUT_MS kills it (`timeout`).
  */
 export function startLogin(d: LoginDeps = {}): LoginView {
   if (view.state === "waiting") return loginView();
-  if (readConnection()?.mode === "custom") throw new LoginRefused("connection", "a custom connection is set; sign-in does not apply");
+  if (!loginApplies()) throw new LoginRefused("connection", "only token connections are listed; add a Claude login entry in Settings › Claude › Connections to sign in");
   const bin = d.bin ?? claudeBin();
   let child: LoginChild;
   try {
-    child = (d.spawn ?? spawnChild)([bin, "auth", "login"], withConnection(d.env ?? process.env));
+    child = (d.spawn ?? spawnChild)([bin, "auth", "login"], bareEnv(d.env ?? process.env));
   } catch (err) {
     if ((err as { code?: string }).code === "ENOENT") throw new LoginRefused("claude-missing", `claude binary not found: ${bin}`);
     throw new Error(`start claude auth login (${bin}): ${err instanceof Error ? err.message : String(err)}`, { cause: err });

@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import { resetAuthCache, type StatusRun } from "../src/claude/claude.auth.ts";
-import { connectionView, saveConnection } from "../src/claude/connection.store.ts";
+import { saveEntries, TOKEN_ENTRY } from "./connections.fixture.ts";
 import { checkAuth } from "../src/commands/doctor.auth.ts";
 import { useTempHome } from "./test.home.ts";
 import { scriptBin } from "./test.platform.ts";
@@ -33,7 +33,7 @@ test("not logged in: fail with the fixes; the SSH keychain cause only on macOS o
 }, 60_000);
 
 test("a saved custom API counts as signed in without spawning claude", async () => {
-  saveConnection({ mode: "custom", baseUrl: "https://proxy.example.test", token: "fake" }, connectionView().etag); // test-only
+  saveEntries(TOKEN_ENTRY);
   const c = await checkAuth({ bin: "/does/not/exist" });
   expect(c).toEqual({ ok: true, label: "sign-in: custom API from the Claude page" });
 });

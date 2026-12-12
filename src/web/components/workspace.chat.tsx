@@ -77,11 +77,13 @@ interface Props {
   /** Sends a question again; offered under the last reply while nothing runs. */
   onRetry?: (text: string) => void;
   crew?: Crew;
+  /** Name of the connection this chat runs on; the retry note names it and says where to fix it. */
+  connection?: string | null;
 }
 
 /** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
  *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after, running, footer, onRetry, crew = { speaker: CLAUDE_SPEAKER } }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after, running, footer, onRetry, crew = { speaker: CLAUDE_SPEAKER }, connection }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   const older = olderThanLive(earlier.items, chat);
@@ -188,7 +190,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         </li>
       ))}
       {running && streaming.length === 0 && <li><p className="text-sm text-muted-foreground">Working…</p></li>}
-      {chat.retry && <li><SystemRow text={retryNote(chat.retry)} /></li>}
+      {chat.retry && <li><SystemRow text={retryNote(chat.retry, connection)} /></li>}
       {after && <li className="flex flex-col gap-2">{after}</li>}
       {shownPending.map((p) => (
         <li key={p.key}>

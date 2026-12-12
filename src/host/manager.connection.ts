@@ -1,0 +1,217 @@
+import type { ConnSource, ConnStamp } from "../claude/connections.types.ts";
+import { CliError } from "../cli.error.ts";
+import type { ImageBlock } from "./chat.attachments.ts";
+import type { UiEvent } from "./chat.events.ts";
+import type { Env, ConnectionsPort } from "./connections.port.ts";
+import type { ManagerRecord, ManagerStatus, TurnError } from "./host.types.ts";
+import { TerminalLedger } from "./manager.terminal.ledger.ts";
+import type { LiveChild as Live, ModLaunch, TermLive } from "./manager.types.ts";
+
+// The registry layer for the owner's Claude connections. A child gets its connection in its env at spawn and keeps it
+// for life, so every spawn picks one here (`connEnv`, stamped on the record as `conn`), and a change reaches a running
+// child only by a restart on the same session: after a failure (`resendTurn`, driven by connection.failover.ts) or, for
+// an edited list, when the child is quiet (`restartWhenIdle`, ported from the unfinished fix/connection-applies-live).
+
+/** The last user turn written to a manager's child, kept in memory so a failover can send it once more. */
+export interface LastTurn {
+  uuid: string;
+  text: string;
+  app: boolean;
+  images?: ImageBlock[];
+}
+
+/** Settings env names that route or sign requests: one of them in a settings file overrides the picked connection. */
+const OVERRIDE_NAMES = new Set(["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]);
+const RESTARTED: UiEvent = { type: "system", kind: "restarted", text: "Restarted to use the current Claude connection" };
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** The 409 a spawn gets when no listed connection is usable now. */
+export function noConnectionMessage(waitUntil: string | null): string {
+  return waitUntil
+    ? `every Claude connection is exhausted until ${waitUntil}; the chat resumes then, or replace a token in Settings › Claude › Connections`
+    : "no Claude connection is usable (all rejected); replace a token in Settings › Claude › Connections";
+}
+
+export abstract class RegistryConnection extends TerminalLedger {
+  /** Unset = the base env as is (tests without connections). The host wires the owner's list in (`useConnections`). */
+  protected connections: ConnectionsPort | null = null;
+  private readonly lastTurns = new Map<string, LastTurn>();
+  private readonly pendingRestart = new Set<string>();
+
+  protected abstract ensureLive(rec: ManagerRecord, restored?: boolean): Promise<Live>;
+  protected abstract hasTranscript(rec: ManagerRecord): boolean;
+  protected abstract spawnTerminal(rec: ManagerRecord, mode: "new" | "resume", mod: ModLaunch | null): TermLive;
+
+  /** Makes every later spawn pick from the owner's connection list. */
+  useConnections(port: ConnectionsPort): void {
+    this.connections = port;
+  }
+
+  /**
+   * The child env for `rec`'s next spawn, and `rec.conn` stamped. Only a listed entry is ever used: a base URL, token or
+   * API key inherited from the host's own env is dropped (the noc-1 case: an expired shell token outlived the saved one), so
+   * an empty list means the Claude login. A settings.json env override (or Bedrock/Vertex from the host env) still wins inside
+   * Claude Code, so the stamp says so (`settings:<scope>` / `env`) and health reports it. 409 when no entry is usable now. Read at every spawn: never cached.
+   */
+  protected connEnv(rec: ManagerRecord, env: Env): Env {
+    const at = this.now().toISOString();
+    const port = this.connections;
+    const stamp = (s: Omit<ConnStamp, "at">) => void (rec.conn = { ...s, at });
+    if (!port) {
+      stamp({ id: null, name: null, fp: null, source: "env" });
+      return env;
+    }
+    // Honest source: a settings override or Bedrock/Vertex from the host env win over what the list sets.
+    const outside = () => this.settingsOverride(rec) ?? (port.cloudRouted(env) ? "env" : null);
+    if (!port.list().entries.length) {
+      stamp({ id: null, name: null, fp: null, source: outside() ?? "login" });
+      return port.bare(env);
+    }
+    const pick = port.pick(this.now());
+    if (!pick.entry) throw new CliError(noConnectionMessage(pick.waitUntil), 1, "conflict");
+    const e = pick.entry;
+    stamp({ id: e.id, name: e.name, fp: port.fp(e), source: outside() ?? (e.kind === "login" ? "login" : "list") });
+    return port.env(env, e);
+  }
+
+  /** `settings:<scope>` of the first settings file that sets a routing variable for `rec`'s project; null when none. */
+  private settingsOverride(rec: ManagerRecord): ConnSource | null {
+    try {
+      const f = this.connections?.settingsEnv(rec.cwd).find((s) => s.names.some((n) => OVERRIDE_NAMES.has(n)));
+      return f ? `settings:${f.scope}` : null;
+    } catch (err) {
+      this.log(`manager ${rec.id}: settings env check failed, assuming no override: ${msg(err)}`);
+      return null;
+    }
+  }
+
+  /** Remembers the turn for a failover resend, then writes it. */
+  protected override sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[]): void {
+    this.lastTurns.set(rec.id, { uuid, text, app, ...(images ? { images } : {}) });
+    super.sendLive(rec, live, text, uuid, app, images);
+  }
+
+  /**
+   * True when the next spawn would use another connection than the one `rec`'s child runs on (an owner pick, a replaced
+   * token, a removed entry, or an env token while a list exists). A settings override never counts: a restart can't fix it.
+   */
+  connStale(rec: ManagerRecord): boolean {
+    const port = this.connections;
+    const c = rec.conn;
+    if (!port || !c || c.source.startsWith("settings:")) return false;
+    try {
+      if (!port.list().entries.length) return c.id !== null;
+      const next = port.pick(this.now()).entry;
+      return next !== null && (next.id !== c.id || port.fp(next) !== c.fp);
+    } catch (err) {
+      this.log(`manager ${rec.id}: connection check failed, keeping the child: ${msg(err)}`);
+      return false;
+    }
+  }
+
+  /** Records how the last turn ended (persisted and pushed with the record); no write when nothing changed. */
+  noteTurn(id: string, r: { ok: true } | { ok: false; error: TurnError }): void {
+    const rec = this.state.managers.find((m) => m.id === id);
+    if (!rec || (r.ok && rec.lastTurnOk === true && !rec.lastError)) return;
+    if (r.ok) delete rec.lastError;
+    else rec.lastError = r.error;
+    rec.lastTurnOk = r.ok;
+    this.setStatus(rec, rec.status, true);
+  }
+
+  /** The uuid of the last user turn written to `id`'s child (this host run), or null. */
+  lastTurnUuid(id: string): string | null {
+    return this.lastTurns.get(id)?.uuid ?? null;
+  }
+
+  /**
+   * Failover: writes the last turn again, under a new uuid, to the chat child (started on the same session when there is
+   * none). False when there is no turn to resend or the manager runs in a terminal.
+   */
+  async resendTurn(id: string): Promise<boolean> {
+    this.get(id);
+    return this.locks.withWriter(id, async () => {
+      const rec = this.get(id);
+      const t = this.lastTurns.get(id);
+      if (!t || rec.mode === "terminal") return false;
+      const live = await this.ensureLive(rec);
+      this.sendLive(rec, live, t.text, crypto.randomUUID(), t.app, t.images);
+      return true;
+    });
+  }
+
+  /**
+   * Restarts `id`'s child on the same session so it picks the connection again: now when it is quiet, else at the first
+   * status change that finds it quiet (never mid-turn). "none" = no child (its next spawn picks anyway).
+   */
+  async restartWhenIdle(id: string): Promise<"restarted" | "pending" | "none"> {
+    this.get(id);
+    return this.locks.withWriter(id, async () => {
+      if (!this.childRunning(id)) return "none";
+      if (!this.quietChild(id)) {
+        this.pendingRestart.add(id);
+        this.log(`manager ${id}: restarts on the current Claude connection after this turn`);
+        return "pending";
+      }
+      this.pendingRestart.delete(id);
+      await this.restartLocked(this.get(id));
+      return "restarted";
+    });
+  }
+
+  /**
+   * Hot swap after the owner changed the list or picked another connection: every running child on another connection
+   * than the next spawn's restarts on its session, now when quiet, else after its turn. Never a host restart.
+   */
+  async applyConnections(): Promise<{ restarted: number; pending: number }> {
+    const stale = this.state.managers.filter((m) => this.childRunning(m.id) && this.connStale(m)).map((m) => m.id);
+    const done = await Promise.all(stale.map((id) => this.restartWhenIdle(id).catch((err: unknown) => {
+      this.log(`manager ${id}: moving to the current Claude connection failed: ${msg(err)}`);
+      return "none" as const;
+    })));
+    return { restarted: done.filter((d) => d === "restarted").length, pending: done.filter((d) => d === "pending").length };
+  }
+
+  /**
+   * Every status change (turn end, approval answered, child exit) re-checks a manager waiting to restart. Hot swap: a
+   * turn that just ended (now `waiting`) on a stale connection restarts on the current one once quiet, never mid-turn.
+   */
+  protected override setStatus(rec: ManagerRecord, status: ManagerStatus, force = false): void {
+    const ended = status === "waiting" && rec.status !== "waiting";
+    super.setStatus(rec, status, force);
+    if (ended && this.childRunning(rec.id) && !this.pendingRestart.has(rec.id) && this.connStale(rec)) {
+      this.pendingRestart.add(rec.id);
+      this.log(`manager ${rec.id}: the saved Claude connection changed; restarting on it once quiet`);
+    }
+    if (this.pendingRestart.has(rec.id) && (!this.childRunning(rec.id) || this.quietChild(rec.id))) this.runPendingRestart(rec.id);
+  }
+
+  private childRunning(id: string): boolean {
+    return this.live.has(id) || this.terms.has(id);
+  }
+
+  private runPendingRestart(id: string): void {
+    void this.locks.withWriter(id, async () => {
+      if (!this.pendingRestart.has(id)) return;
+      if (!this.state.managers.some((m) => m.id === id) || !this.childRunning(id)) return void this.pendingRestart.delete(id);
+      if (!this.quietChild(id)) return; // a send that got the lock first keeps it pending
+      this.pendingRestart.delete(id);
+      await this.restartLocked(this.get(id));
+    }).catch((err: unknown) => this.log(`manager ${id}: restarting on the current Claude connection failed: ${msg(err)}`));
+  }
+
+  /** Under the writer lock with the child quiet: stop it and start it again on the same session. */
+  private async restartLocked(r: ManagerRecord): Promise<void> {
+    await this.stopLocked(r.id, "owner");
+    const release = await this.reserve();
+    try {
+      const [launch, mod] = [this.hasTranscript(r) ? "resume" : "new", await this.modFor(r.id)] as const;
+      if (r.mode === "terminal") this.spawnTerminal(r, launch, mod);
+      else this.spawn(r, launch, mod).child.ring.push(RESTARTED); // late subscribers see it until the next turn starts
+    } finally {
+      release();
+    }
+    this.d.onEvent({ type: "ev", managerId: r.id, ev: RESTARTED });
+    this.log(`manager ${r.id}: restarted on Claude connection ${r.conn?.name ?? "from the environment"}`);
+  }
+}

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { authStatus, resetAuthCache, STATUS_TTL_MS, type StatusRun } from "../src/claude/claude.auth.ts";
 import { cancelLogin, loginView, LoginRefused, resetLogin, signInUrl, startLogin, type LoginChild } from "../src/claude/claude.auth.login.ts";
-import { saveConnection } from "../src/claude/connection.store.ts";
+import { saveEntries, TOKEN_ENTRY } from "./connections.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 import { scriptBin } from "./test.platform.ts";
 
@@ -60,8 +60,8 @@ describe("authStatus", () => {
     expect(r.calls).toHaveLength(2);
   });
 
-  test("a custom connection answers `connection` without spawning", async () => {
-    saveConnection({ mode: "custom", baseUrl: "https://proxy.example.test", token: "sk-test-secret-token-abcd" }, "none");
+  test("a list of only token connections answers `connection` without spawning", async () => {
+    saveEntries(TOKEN_ENTRY);
     const r = ran({ code: 0 });
     expect(await authStatus({ run: r.run })).toMatchObject({ state: "connection" });
     expect(r.calls).toEqual([]);
@@ -157,11 +157,11 @@ describe("login lifecycle", () => {
     expect(cancelLogin().state).toBe("cancelled");
   });
 
-  test("refused for a custom connection and for a missing binary", () => {
+  test("refused when only token connections are listed, and for a missing binary", () => {
     expect(() => startLogin({ spawn: () => { throw Object.assign(new Error("spawn"), { code: "ENOENT" }); }, bin: "nope", env: {} })).toThrow(LoginRefused);
-    saveConnection({ mode: "custom", baseUrl: "https://proxy.example.test", token: "sk-test-secret-token-abcd" }, "none");
+    saveEntries(TOKEN_ENTRY);
     let spawned = false;
-    expect(() => startLogin({ spawn: () => (spawned = true, fakeChild().child) })).toThrow(/custom connection/);
+    expect(() => startLogin({ spawn: () => (spawned = true, fakeChild().child) })).toThrow(/add a Claude login entry/);
     expect(spawned).toBe(false);
     expect(loginView().state).toBe("idle");
   });

@@ -1,0 +1,141 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import type { ConnSwitchEvent } from "../src/claude/connections.types.ts";
+import { reportOnNode } from "../src/host/connection.announce.ts";
+import { cloudRouted, entryEnv, stripInherited } from "../src/claude/connection.env.ts";
+import { readList } from "../src/claude/connection.store.ts";
+import { hostEnvFound, hostEnvIgnored, importHostEnv } from "../src/host/connection.hostenv.ts";
+import { connectionFacts } from "../src/host/connection.views.ts";
+import { connectionHealth } from "../src/host/health.ts";
+import { expiryTick, fileReminded, useConnection } from "../src/host/connection.wiring.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { managersLine, managerTurns } from "../src/nodes/nodes.managers.ts";
+import { readSince } from "../src/nodes/nodes.outbox.ts";
+import { joinRole } from "../src/nodes/nodes.role.ts";
+import { memPort, tokenEntry } from "./connection.port.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+const TOKENS = { a: "sk-wire-token-AA", b: "sk-wire-token-BB" }; // test-only
+
+const rec = (id: string, conn: string | null, pid: number | null): ManagerRecord => ({ // test-only
+  id, cwd: "/p", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: true, status: "waiting", transcriptPath: null,
+  createdAt: "x", lastEventAt: null, pid, exit: null, restarts: [], ...(conn ? { conn: { id: conn, name: conn.toUpperCase(), fp: null, source: "list" as const, at: "x" } } : {}),
+});
+
+function picking(current: string | null) {
+  const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+  port.current = current;
+  const recs = [rec("m1", "a", 1), rec("m2", "b", 2), rec("m3", "a", null)];
+  const applied: string[] = [];
+  const reg = {
+    list: () => recs,
+    connStale: (m: ManagerRecord) => m.conn?.id !== port.pick(new Date()).entry?.id,
+    applyConnections: async () => (applied.push("apply"), { restarted: 1, pending: 0 }),
+  };
+  const history: ConnSwitchEvent[] = [];
+  const notes: string[] = [];
+  const use = (id: string) => useConnection(port, reg as never, id, { notify: (t) => void notes.push(t), log: () => undefined, history: (e) => void history.push(e) });
+  return { port, use, history, notes, applied };
+}
+
+describe("connections.use (the owner's pick)", () => {
+  test("sets current, hot-swaps, notifies and records owner-pick with the sessions that moved", async () => {
+    const w = picking(null);
+    const r = await w.use("B");
+    expect(w.port.current).toBe("b");
+    expect(w.applied).toEqual(["apply"]);
+    expect(r).toMatchObject({ restarted: 1, pending: 0 });
+    expect(w.history.map((e) => [e.kind, e.from?.id, e.to?.id, e.cause, e.managers])).toEqual([["owner-pick", "a", "b", "owner", ["m1"]]]);
+    expect(w.notes).toEqual(["Claude connection set to B fp-BB by the owner (from A fp-AA)"]);
+  });
+
+  test("picking the top entry after a failover records back-to-primary", async () => {
+    const w = picking("b");
+    await w.use("a");
+    expect(w.history.map((e) => [e.kind, e.from?.id, e.to?.id, e.managers])).toEqual([["back-to-primary", "b", "a", ["m2"]]]);
+  });
+
+  test("a rejected entry is refused (409) and nothing changes", async () => {
+    const w = picking(null);
+    w.port.health_.set("b", { fp: "fp-BB", status: "dead" });
+    await expect(w.use("b")).rejects.toThrow("was rejected");
+    expect(w.port.current).toBeNull();
+    expect(w.history).toEqual([]);
+  });
+});
+
+describe("expiry reminder", () => {
+  test("once per entry per day, also across a host restart (the day is on disk)", () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    port.expiry = () => [{ id: "a", name: "A", expiresOn: "2026-12-14", daysLeft: 2 }];
+    const notes: string[] = [];
+    const path = join(ctx.home, "reminded.json");
+    const day1 = new Date("2026-12-12T09:00:00Z");
+    expiryTick(port, fileReminded(path), (t) => void notes.push(t), day1);
+    expiryTick(port, fileReminded(path), (t) => void notes.push(t), new Date("2026-12-12T18:00:00Z")); // a new host run, same day
+    expiryTick(port, fileReminded(path), (t) => void notes.push(t), new Date("2026-12-13T09:00:00Z"));
+    expect(notes).toEqual([
+      "Claude connection A expires in 2 days (2026-12-14); replace its token in Settings › Claude › Connections",
+      "Claude connection A expires in 2 days (2026-12-14); replace its token in Settings › Claude › Connections",
+    ]);
+  });
+});
+
+describe("node report and nodes status", () => {
+  const ev = (kind: ConnSwitchEvent["kind"]): ConnSwitchEvent => ({ // test-only
+    at: "2026-12-12T10:00:00.000Z", host: "noc-1", from: { id: "a", name: "A", fp: "…aaaa·11111111" }, to: { id: "b", name: "B", fp: "…bbbb·22222222" },
+    cause: "401", managers: ["m1"], workers: ["w1"], kind,
+  });
+
+  test("on a node a switch and a dead token land in the outbox (alert for dead, progress for a switch)", () => {
+    joinRole("noc-1", { id: "laptop", name: "Laptop" });
+    expect(reportOnNode(ev("dead"))).toBe(true);
+    expect(reportOnNode(ev("switch"))).toBe(true);
+    const db = openNodesDb();
+    try {
+      const items = readSince(db, { since: 0, limit: 10 }).items;
+      expect(items.map((i) => i.kind)).toEqual(["alert", "progress"]);
+      expect(items[0]!.title).toContain("A …aaaa·11111111 rejected (401); switched to B");
+      expect(items[0]!.body).toContain("managers: m1");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("nodes status lists each manager's last turn and names the failed ones", () => {
+    const failed = { ...rec("m1", "a", 1), name: "noc", lastTurnOk: false, lastError: { class: "auth" as const, message: "rejected (401)", at: "x" } };
+    const turns = managerTurns([failed, { ...rec("m2", "b", 2), lastTurnOk: true }]);
+    expect(turns.map((t) => [t.id, t.lastTurnOk, t.lastError?.class ?? null])).toEqual([["m1", false, "auth"], ["m2", true, null]]);
+    expect(managersLine(turns)).toBe("Managers: 2 · last turn failed: noc (auth)");
+    expect(managersLine(null)).toBe("Managers: unknown (host not answering)");
+  });
+});
+
+describe("the host's own env", () => {
+  const HOST = { PATH: "/bin", ANTHROPIC_AUTH_TOKEN: "sk-host-env-token-HH", ANTHROPIC_BASE_URL: "https://proxy.example:8443/v1", ANTHROPIC_API_KEY: "sk-host-api-key-KK", CLAUDE_CODE_USE_BEDROCK: "1", ANTHROPIC_CUSTOM_HEADERS: "x: y" }; // test-only
+
+  test("only credentials are stripped; Bedrock/Vertex and custom headers stay, and a cloud route is detected", () => {
+    expect(stripInherited(HOST)).toEqual({ PATH: "/bin", CLAUDE_CODE_USE_BEDROCK: "1", ANTHROPIC_CUSTOM_HEADERS: "x: y" });
+    expect(entryEnv(HOST, tokenEntry("a", TOKENS.a))).toMatchObject({ ANTHROPIC_AUTH_TOKEN: TOKENS.a, CLAUDE_CODE_USE_BEDROCK: "1" });
+    expect(entryEnv(HOST, tokenEntry("a", TOKENS.a)).ANTHROPIC_API_KEY).toBeUndefined();
+    expect(cloudRouted(HOST)).toBe(true);
+    expect(cloudRouted({ CLAUDE_CODE_USE_VERTEX: "0" })).toBe(false);
+  });
+
+  test("found by fingerprint only; unlisted ones raise a health hint; Move to Connections lists the token once", () => {
+    const found = hostEnvFound(HOST);
+    expect(found.map((f) => [f.name, f.baseUrlHost])).toEqual([["ANTHROPIC_AUTH_TOKEN", "proxy.example:8443"], ["ANTHROPIC_API_KEY", "proxy.example:8443"]]);
+    expect(JSON.stringify(found)).not.toContain("sk-host");
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const ignored = hostEnvIgnored(HOST, port);
+    expect(ignored).toEqual(["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"]);
+    const w = connectionHealth(rec("m1", "a", null), connectionFacts(port, rec("m1", "a", null), new Date(), ignored));
+    expect(w.map((x) => [x.code, x.primaryAction.verb])).toEqual([["connection-host-env-ignored", "connections.importHostEnv"]]);
+    const made = importHostEnv(HOST);
+    expect(readList().entries.map((e) => [e.id, e.baseUrl, e.token === HOST.ANTHROPIC_AUTH_TOKEN])).toEqual([[made.id, HOST.ANTHROPIC_BASE_URL, true]]);
+    expect(() => importHostEnv(HOST)).toThrow("already listed as Host environment");
+    expect(() => importHostEnv({ ANTHROPIC_API_KEY: "sk-host-api-key-KK" })).toThrow("an API key can't become a token connection");
+  });
+});

@@ -63,6 +63,24 @@ The service (`service install`) writes these folders into its `PATH` even when t
 
 Settings, Claude Code (`#/settings/claude-code`) shows where Claude Code was found and its version, with **Use a custom path…** and **Reset to automatic**. When it is not found, the "Claude Code not found" and "host is not running" cards show the path field and **Find again**. Setting the path from the page works only on the computer that runs claude-manager, and not in read-only mode.
 
+## Connections (several tokens with failover)
+
+Settings, Claude (`#/settings/claude`), Connections is an ordered list of the tokens chats started from claude-manager use: a name, a base URL, a token and an optional expiry date per entry. The list lives in `claude-connection.json` under the app folder (mode 0600), read and written from the dashboard only; an agent that touches it is asked or denied. Tokens are write-only: the page and `claude-manager connection list` show only a fingerprint such as `…abcd·1a2b3c4d` (the last 4 characters and a short hash), never the value. Every change keeps a backup (the last 5; Backups, Restore on the card). Only for chats started from claude-manager; Claude in your terminal is unchanged.
+
+This is meant for your own proxy tokens and API keys. Rotating several Claude subscription accounts to get around usage limits may break Anthropic's terms; the Claude login is not in the list unless you add it.
+
+**Modes.** Auto uses the first healthy entry from the top. Manual prefers the entry you pick; if it fails, claude-manager still fails over to the next healthy one and tells you, so work does not stop.
+
+**Health comes from real errors only.** 401/403 (authentication, permission or billing errors) mark an entry rejected: red until you replace its token. A usage-limit or 429 error marks it exhausted until the reset time the error gives (otherwise a 5, 15, then 60 minute backoff). A proxy that is down, a 5xx or a timeout never marks anything; Claude Code retries those. An expiry date only warns (from 3 days before, once a day); it never disables an entry.
+
+**Failover.** When the connection a chat uses fails, claude-manager restarts that session with the next healthy entry, resumes the same conversation and, if the last message was not accepted yet, sends it again once. Workers move with their manager. The current connection is sticky: a session stays on its new connection until that one fails or you pick another, and new chats start on the same current connection, so nothing flips back when a higher entry recovers. On a failure the next entry is picked from the top; rejected entries are skipped, and an exhausted one is used only once its reset time has passed. Only registered entries are ever used, never an environment token, a project secret or a settings env value. If every entry is unusable, chats wait for the earliest reset and you get a loud notification.
+
+**You are told about every switch.** Each switch, rejected token and "all exhausted" is notified (and reported by a node to its laptop), naming from and to by name and fingerprint, the cause, the machine, and which managers and workers moved. The card's Failover history lists the last 50 (`claude-connection.history.jsonl`, the last 500 kept).
+
+**Settings env.** `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` can no longer be set in a settings file's `env`, because they would override the list and failover could not work. An existing one is shown masked with **Move to Connections**, which imports it into the list after a confirm; nothing is deleted silently.
+
+**Upgrading from the single connection.** The old file (Claude account, or Custom API with one base URL and token) is read as it is on first use: a custom connection becomes an entry named "Default", an account connection becomes a Claude login entry. Nothing is rewritten until you save, and the old file is copied into the backups first. The routes `/api/claude/connection*` are replaced by `/api/claude/connections*`.
+
 ## pricing.json
 
 `~/.claude-manager/pricing.json` maps a model ID to rates in USD per million tokens, in the same shape as Claude Code's price cache:

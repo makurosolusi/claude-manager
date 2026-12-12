@@ -1,0 +1,60 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fingerprint } from "../src/claude/connection.fingerprint.ts";
+import { BACKOFF_MS, getCurrent, healthNow, markFailure, markOk, nextHealth, readState, setCurrent, statePath } from "../src/claude/connections.state.ts";
+import type { ConnEntry } from "../src/claude/connections.types.ts";
+import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
+
+useTempHome();
+const SECRET = "sk-test-secret-token-abcd"; // test-only
+const NOW = new Date("2026-12-12T10:00:00.000Z");
+const entry = (token = SECRET): ConnEntry => ({ id: "a", name: "A", kind: "token", baseUrl: "https://proxy.example.test", token, tokenSetAt: "" });
+const min = (n: number) => new Date(NOW.getTime() + n * 60_000);
+
+describe("connection health", () => {
+  test("401/403 marks dead until the token is replaced; the fp reset needs no write", () => {
+    expect(markFailure(entry(), { kind: "rejected" }, NOW)).toMatchObject({ status: "dead", reason: "rejected", fp: fingerprint(SECRET) });
+    expect(healthNow(entry(), readState(), min(600))).toEqual({ status: "dead", until: null, reason: "rejected" });
+    expect(healthNow(entry("a-brand-new-token-value"), readState(), NOW).status).toBe("ok");
+    expect(markFailure(entry(), { kind: "rejected" }, min(1))).toBeNull(); // idempotent per (id, fp)
+    expectMode(statePath(), 0o600);
+    expect(readFileSync(statePath(), "utf8")).not.toContain(SECRET);
+  });
+
+  test("billing errors mark dead with reason billing", () => {
+    expect(nextHealth(entry(), undefined, { kind: "billing" }, NOW)).toMatchObject({ status: "dead", reason: "billing" });
+  });
+
+  test("429 uses the reset time when given, else the 5/15/60 min backoff by strikes, at least retry_delay_ms", () => {
+    const reset = min(42).toISOString();
+    expect(nextHealth(entry(), undefined, { kind: "rate_limit", resetsAt: reset }, NOW)).toMatchObject({ status: "exhausted", until: reset, strikes: 1 });
+    const h1 = markFailure(entry(), { kind: "rate_limit" }, NOW)!;
+    expect(h1.until).toBe(new Date(NOW.getTime() + BACKOFF_MS[0]).toISOString());
+    expect(markFailure(entry(), { kind: "rate_limit" }, min(1))).toBeNull(); // ten sessions failing at once: one strike
+    const h2 = markFailure(entry(), { kind: "rate_limit" }, min(6))!;
+    expect([h2.strikes, h2.until]).toEqual([2, new Date(min(6).getTime() + BACKOFF_MS[1]).toISOString()]);
+    const h3 = nextHealth(entry(), { ...h2, until: min(7).toISOString() }, { kind: "rate_limit" }, min(30))!;
+    const h4 = nextHealth(entry(), { ...h3, until: min(31).toISOString() }, { kind: "rate_limit", retryDelayMs: 2 * 3_600_000 }, min(40))!;
+    expect(h3.until).toBe(new Date(min(30).getTime() + BACKOFF_MS[2]).toISOString());
+    expect(h4.until).toBe(new Date(min(40).getTime() + 2 * 3_600_000).toISOString());
+  });
+
+  test("exhausted clears by itself after until; markOk clears the strikes", () => {
+    markFailure(entry(), { kind: "rate_limit" }, NOW);
+    expect(healthNow(entry(), readState(), min(4)).status).toBe("exhausted");
+    expect(healthNow(entry(), readState(), min(6)).status).toBe("ok");
+    markOk(entry());
+    expect(readState().entries).toEqual({});
+  });
+
+  test("setCurrent keeps a sticky id beside the health records", () => {
+    expect(getCurrent()).toBeNull();
+    setCurrent("a");
+    markFailure(entry(), { kind: "rejected" }, NOW);
+    expect(getCurrent()).toBe("a");
+    setCurrent(null);
+    expect(readState()).toMatchObject({ version: 1, entries: { a: { status: "dead" } } });
+    expect(readState().current).toBeUndefined();
+  });
+});

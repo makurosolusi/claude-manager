@@ -36,10 +36,28 @@ Config lock limits: the lock checks the holder's pid, which only works on the sa
 
 ## `doctor` says "sign-in: Claude Code is not logged in"
 
-`claude-manager doctor` runs `claude auth status` the way the host does for a manager (with the saved connection from the Claude page applied). Not logged in means managers will fail too. Over SSH on macOS the login keychain is locked, so a login made at the Mac's screen is not visible in that shell. Any one of these fixes it:
+`claude-manager doctor` runs `claude auth status` the way the host does for a manager (with the current connection from the Claude page applied). Not logged in means managers will fail too. Over SSH on macOS the login keychain is locked, so a login made at the Mac's screen is not visible in that shell. Any one of these fixes it:
 
-- Set a custom API on the Claude page of the dashboard.
+- Add a connection (proxy token or API key) under Settings, Claude, Connections.
 - Run `claude setup-token` once, then export `CLAUDE_CODE_OAUTH_TOKEN` for the host's environment.
 - Log in at the Mac's own screen (`claude` then `/login`) and start the host from there.
 
 A warn instead of a fail means `claude auth status` gave no answer within 10 seconds; run it by hand to see why.
+
+## A chat says a connection was rejected, or all connections are exhausted
+
+Where to look: Settings, Claude, Connections (`#/settings/claude`). Each entry shows its state and, under Failover history, why and when claude-manager switched.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| "Expired or rejected" (red) | The proxy or API answered 401/403 for that token: expired, revoked or wrong. It is not retried until the token changes. | Replace token on that entry (Test checks it). The next chat or failover uses it again. |
+| "Exhausted until HH:MM" | A usage limit or 429. The time is the reset the error gave, or a 5, 15, 60 minute backoff. | Wait, or add another connection. Nothing to fix. |
+| Every connection exhausted or rejected | No usable entry; chats wait for the earliest reset. | Replace rejected tokens, or add a connection. |
+| A chat still seems to use an old token | A saved change reaches a running chat at its next turn boundary: the host restarts that chat's Claude process on the new connection and resumes the same conversation (a chat in the middle of a turn waits for it to end). A 401 re-reads the saved list first: if the token changed, the failed turn runs again by itself; if it is the same, the entry is marked rejected and failover applies. | Wait for the turn to end, or use **Restart when idle** in the chat's health strip. No host restart is needed. |
+| The card says a settings file sets ANTHROPIC_*, and failover does not happen | `env` in a Claude settings file overrides the list. | **Move to Connections** on the banner, which imports it into the list. |
+| It switched, but I expected the first entry | The current connection is sticky: it stays until it fails or you pick another, so it does not flip back. | Pick Manual and Prefer the entry, or move it to the top and restart the chat. |
+| The quota shows "unknown" | Proxy quota is not polled. | Use the proxy's own page. |
+
+The token is in each chat's environment (Claude Code reads it there), so a tool or agent running in a chat could print it with `printenv`; that is inherent, not a leak of the list file. Only use tokens you accept that for.
+
+Rotating several Claude subscription accounts to get around usage limits may break Anthropic's terms; the list is meant for your own proxy tokens and API keys.

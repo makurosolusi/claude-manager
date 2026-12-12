@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import { brainApi } from "./brain.client.ts";
-import { continueAs, runHealthAction, type ContinueMode } from "./health.action.ts";
+import { continueAs, restartConnection, restartText, runHealthAction, type ContinueMode } from "./health.action.ts";
 import { call, forget, listManagers, ManagersApiError, pin, recover, stop, updateClaudeCode } from "./managers.client.ts";
 import { managerHash } from "./continue.session.ts";
 import { otherMode, setMode } from "./managers.term.ts";
@@ -107,7 +107,8 @@ export function useRowActions(reload: () => void): RowCtl {
       if (a.verb === "claude.update") return void go(m.id, "update Claude Code", updateClaudeCode, (r) => ({ tone: r.ok ? "success" : "danger", text: r.message }), "Updating Claude Code…");
       const checkpoint = () => void go(m.id, "checkpoint", () => brainApi.checkpoint(m.id), { tone: "success", text: "Checkpoint queued" });
       const continueFrom = (sid: string, mode: ContinueMode) => void go(m.id, "continue the session", async () => open(await continueAs(sid, mode)), null);
-      runHealthAction(a, { recover: (how, note) => void go(m.id, "run that action", () => recover(m.id, how, note), null), continueFrom, checkpoint });
+      const restart = () => void go(m.id, "restart the manager", () => restartConnection(m.id), (r) => ({ tone: "success", text: restartText(r.outcome) }), "Restarting…");
+      runHealthAction(a, { recover: (how, note) => void go(m.id, "run that action", () => recover(m.id, how, note), null), continueFrom, checkpoint, restartConnection: restart });
     },
   };
 }

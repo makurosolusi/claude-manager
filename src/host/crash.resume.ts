@@ -68,7 +68,7 @@ export class CrashResumer {
   private onExit(m: ManagerRecord, exit: Exit, info: ExitInfo): void {
     const reg = this.d.registry;
     const base = m.exit;
-    if (this.disposed || !base || base.reason === "owner" || base.reason === "reaped" || base.reason === "host-restart") return; // our own stops
+    if (this.disposed || !base || base.reason === "owner" || base.reason === "reaped" || base.reason === "host-restart" || base.reason === "connection") return; // our own stops (a connection stop resumes through connection.failover.ts)
     // A budget stop is never resumed, and keeps its reason (classify would read the clean stop as `owner`).
     if (base.reason === "budget") return this.d.pushHealth(m);
     const facts = { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, sent: info.sent };

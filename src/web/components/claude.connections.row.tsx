@@ -1,0 +1,76 @@
+import { useState, type DragEvent } from "react";
+import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
+import type { ConnEntryView } from "../../claude/connections.types.ts";
+import { FieldHint } from "@/components/field.hint.tsx";
+import { TAP } from "@/components/claude.ui.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
+import { expiryText, hostOf, HELP, stateChip, usedByText } from "@/lib/claude.connection.ts";
+
+/** Drag state the card owns: which row is dragged and which edge of which row it is over. */
+export interface RowDrag {
+  dragging: string | null;
+  over: { id: string; edge: "before" | "after" } | null;
+  onStart: (e: DragEvent, id: string) => void;
+  onOver: (e: DragEvent, id: string) => void;
+  onDrop: (e: DragEvent, id: string) => void;
+  onEnd: () => void;
+}
+
+interface Props {
+  e: ConnEntryView; usedByKnown: boolean; index: number; count: number; active: boolean; manual: boolean; preferred: boolean; canWrite: boolean; busy: boolean;
+  drag: RowDrag; testNote: { ok: boolean; text: string } | null;
+  onMove: (by: -1 | 1) => void; onPrefer: () => void; onEdit: () => void; onRemove: () => void; onTest: () => void; onSwitch: () => void;
+}
+
+/** One connection of the list: name, host, fingerprint, state chip, expiry, who uses it, and its actions. */
+export function ConnectionRow({ e, usedByKnown, index, count, active, manual, preferred, canWrite, busy, drag, testNote, onMove, onPrefer, onEdit, onRemove, onTest, onSwitch }: Props) {
+  const chip = stateChip(e, active);
+  const expiry = expiryText(e);
+  const edge = drag.over?.id === e.id && drag.dragging !== e.id ? drag.over.edge : null;
+  const [focused, setFocused] = useState(false);
+  const off = busy || !canWrite;
+  return (
+    <li
+      draggable={canWrite && !busy} onDragStart={(ev) => drag.onStart(ev, e.id)} onDragOver={(ev) => drag.onOver(ev, e.id)} onDrop={(ev) => drag.onDrop(ev, e.id)} onDragEnd={drag.onEnd}
+      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      className={cn("relative flex flex-col gap-1.5 px-3 py-2.5", drag.dragging === e.id && "opacity-50", focused && "bg-muted/30")}
+    >
+      {edge && <span aria-hidden className={cn("pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-primary", edge === "before" ? "-top-px" : "-bottom-px")} />}
+      <div className="flex flex-wrap items-center gap-2">
+        {canWrite && <GripVertical aria-hidden className="size-4 flex-none cursor-grab text-muted-foreground" />}
+        <span className="font-medium">{e.name}</span>
+        <ToneBadge tone={chip.tone}>{chip.text}</ToneBadge>
+        <FieldHint label="connection states" text={HELP.state} />
+        {manual && preferred && <ToneBadge tone="info">Preferred</ToneBadge>}
+        <span className="ml-auto flex items-center gap-1">
+          {canWrite && (
+            <>
+              <Button size="xs" variant="ghost" disabled={off || index === 0} aria-label={`Move ${e.name} up`} className={`${TAP} max-sm:w-11`} onClick={() => onMove(-1)}><ArrowUp aria-hidden className="size-4" /></Button>
+              <Button size="xs" variant="ghost" disabled={off || index === count - 1} aria-label={`Move ${e.name} down`} className={`${TAP} max-sm:w-11`} onClick={() => onMove(1)}><ArrowDown aria-hidden className="size-4" /></Button>
+            </>
+          )}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+        <span>{e.kind === "login" ? "Claude login" : hostOf(e.baseUrl)}</span>
+        {e.fingerprint && <span className="flex items-center gap-1"><code className="font-mono">{e.fingerprint}</code><FieldHint label="the fingerprint" text={HELP.fingerprint} /></span>}
+        {expiry && <span className={expiry.warn ? "text-tone-warning-fg" : undefined}>{expiry.warn && "! "}{expiry.text}</span>}
+        <span>Quota: {e.quota}</span>
+      </div>
+      <p className="text-xs text-muted-foreground">Used by: {usedByText(e, usedByKnown)}</p>
+      {e.health.status === "dead" && <p role="note" className="text-xs text-tone-danger-fg">The token was refused. Replace it here; it stays red until you do.</p>}
+      {testNote && <p role={testNote.ok ? "status" : "alert"} className={cn("text-xs", testNote.ok ? "text-tone-success-fg" : "text-tone-danger-fg")}>{testNote.text}</p>}
+      {canWrite && (
+        <div className="flex flex-wrap gap-1.5">
+          {manual && !preferred && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onPrefer}>Prefer</Button>}
+          {!active && e.health.status !== "dead" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onSwitch}>Switch now</Button>}
+          {e.kind === "token" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onTest}>Test</Button>}
+          <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onEdit}>{e.kind === "token" ? "Replace token" : "Edit"}</Button>
+          <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onRemove}>Remove</Button>
+        </div>
+      )}
+    </li>
+  );
+}

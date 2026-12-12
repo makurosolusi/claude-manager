@@ -16,6 +16,7 @@ import { readTcc, tccMessage, tccPendingMessage } from "../service/service.manag
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 import { checkAuth } from "./doctor.auth.ts";
+import { checkConnectionSessions } from "./doctor.connection.ts";
 import { checkBrain } from "./doctor.brain.ts";
 import { checkHost } from "./doctor.host.ts";
 import { checkFeedback } from "../feedback/feedback.doctor.ts";
@@ -133,7 +134,7 @@ export const doctorCommand: Command = {
     const manifest = await loadManifest();
     const claudeVersion = claudeVersionOnce();
     const sections: [string, DoctorCheck[]][] = [
-      ["Claude Code", [await checkClaude(claudeVersion), checkProvider(), await checkAuth()]],
+      ["Claude Code", [await checkClaude(claudeVersion), checkProvider(), await checkAuth(), checkConnectionSessions()]],
       ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls(reinstall)), ...pathHint(), ...sshPathCheck()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name), process.env, process.cwd(), reinstall())],
       ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion, fix: true })), ...(await checkHookRuns(manifest.policy)), ...(await checkLogDetail())]],

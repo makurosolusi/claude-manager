@@ -173,6 +173,8 @@ export abstract class RegistryCore {
     }
   }
 
+  /** The picked Claude connection applied to a child env, stamping `rec.conn` (manager.connection.ts). */
+  protected abstract connEnv(rec: ManagerRecord, env: Record<string, string | undefined>): Record<string, string | undefined>;
   /** Call under the writer lock with the resolved `mod` (`modFor`). 409 once the host is shutting down. */
   protected spawn(rec: ManagerRecord, mode: LaunchMode, mod: ModLaunch | null): Live {
     if (this.closing) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
@@ -180,7 +182,7 @@ export abstract class RegistryCore {
     const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
     const { cmd, env } = childLaunch({
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: rec.unattended ? { ...(this.d.env ?? process.env), [UNATTENDED_ENV]: "1" } : this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
-      permissionMode: rec.permissionMode ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
+      connEnv: (e) => this.connEnv(rec, e), permissionMode: rec.permissionMode ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
     const workers = this.newWorkers(rec.id);

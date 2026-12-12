@@ -90,7 +90,7 @@ describe("oneshot", () => {
     expect(Date.now() - t0).toBeLessThan(300 + STREAM_GRACE_MS + 1000);
   });
 
-  test("--bare appears only when the injected env has ANTHROPIC_API_KEY", async () => {
+  test("an inherited ANTHROPIC_API_KEY is dropped like every unregistered credential, so --bare never comes from the host env", async () => {
     const seen: string[][] = [];
     const run: OneshotRun = async (argv) => {
       seen.push(argv);
@@ -99,6 +99,6 @@ describe("oneshot", () => {
     await oneshot({ ...base, run, env: {} });
     await oneshot({ ...base, run, env: { ANTHROPIC_API_KEY: "present" } });
     expect(seen[0]).not.toContain("--bare");
-    expect(seen[1]).toContain("--bare");
+    expect(seen[1]).not.toContain("--bare");
   });
 });

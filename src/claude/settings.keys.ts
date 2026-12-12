@@ -53,6 +53,8 @@ const ENV_DENIED = new Set([
 const ENV_DENIED_PREFIXES = ["LD_", "DYLD_", "CLAUDE_MANAGER_", "GIT_", "NPM_CONFIG_"];
 const ENV_KIND: EditableKind = { type: "env" };
 
+export { CONNECTION_ENV_MESSAGE, CONNECTION_ENV_NAMES, connectionEnvBlocked } from "./connection.env.names.ts";
+
 /** True for an env name on the denylist (PLAN/18 §9 "Env values"). */
 export function envNameDenied(name: string): boolean {
   const up = name.toUpperCase();

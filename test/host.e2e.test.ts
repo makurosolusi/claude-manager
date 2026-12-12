@@ -20,6 +20,7 @@ import type { HostEvent, HostResult, ManagerRecord } from "../src/host/host.type
 import { projectKeyOf } from "../src/host/pins.ts";
 import { vaultDir } from "../src/host/vault.ts";
 import { useTempHome } from "./test.home.ts";
+import { CONNECTION_ENV_NAMES } from "../src/claude/connection.env.names.ts";
 
 // End to end: the real daemon, socket and registry, with test/fixtures/fake-claude.ts as `claude`.
 
@@ -27,10 +28,13 @@ const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
 let daemon: DaemonHandle | undefined;
 const unsubs: (() => void)[] = [];
 const savedFixture = process.env.FAKE_CLAUDE_FIXTURE;
+// The shell running the tests may set Claude credentials; a fresh install here has none (else a host-env warning).
+const savedCreds = CONNECTION_ENV_NAMES.map((n) => [n, process.env[n]] as const);
 
 beforeEach(() => {
   // No manifest and no config here on purpose: a fresh install must not add host-wide warnings to every manager.
   process.env.FAKE_CLAUDE_FIXTURE = "multi-turn";
+  for (const [n] of savedCreds) delete process.env[n];
 });
 // Registered before useTempHome: bun runs afterEach hooks in registration order, so the daemon stops (its exit
 // records, state flush, vault copies) while HOME still points at this test's dir, not after it was deleted.
@@ -40,6 +44,7 @@ afterEach(async () => {
   daemon = undefined;
   if (savedFixture === undefined) delete process.env.FAKE_CLAUDE_FIXTURE;
   else process.env.FAKE_CLAUDE_FIXTURE = savedFixture;
+  for (const [n, v] of savedCreds) if (v !== undefined) process.env[n] = v;
 });
 const home = useTempHome();
 

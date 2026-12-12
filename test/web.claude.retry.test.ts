@@ -15,6 +15,14 @@ test("retryNote names the cause", () => {
   expect(retryNote(r(500, "api_error"))).toBe("Something went wrong on Claude's side. Trying again (3 of 10).");
 });
 
+test("retryNote names the connection and where to fix it", () => {
+  expect(retryNote(r(401, "authentication_failed"), "Proxy A")).toBe("Connection Proxy A was rejected. Replace its token in Settings › Claude › Connections.");
+  expect(retryNote(r(429, "rate_limit_error"), "Proxy A")).toBe("Connection Proxy A hit its rate limit. Retrying (3 of 10)…");
+  expect(retryNote(r(429, "rate_limit_error", 10), "Proxy A")).toContain("Settings › Claude › Connections");
+  expect(retryNote(r(529, "overloaded_error"), "Proxy A")).toBe("Claude is overloaded right now. Retrying (3 of 10)…");
+  expect(retryNote(r(401, "authentication_failed"), null)).toContain("sign-in");
+});
+
 test("an api_error system event carries its status and nested type into the chat state", () => {
   const ev = mapLine({ type: "system", subtype: "api_error", status: 429, attempt: 10, max_retries: 10, error: { type: "rate_limit_error", message: "This request would exceed your account's rate limit", request_id: "req_secret" } }, { unknown: 0 } as never);
   expect(ev).toMatchObject({ type: "retry", status: 429, error: "rate_limit_error" });
