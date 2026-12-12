@@ -78,8 +78,9 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     const prevCard = readCard(rec.id);
     const since = prevCard ? Date.parse(prevCard.at) || 0 : 0;
     const db = d.db;
-    const rows = db ? [...listTasks(db, { managerId: rec.id, status: [...OPEN_STATUSES], limit: TASKS_READ }).items,
-      ...listTasks(db, { managerId: rec.id, status: ["done"], limit: DONE_READ }).items.filter((x) => (x.doneAt ?? 0) > since)] : [];
+    // Done tasks are read whole: Card.done and the steps want the ones since the previous card, but an unverified one stays debt until resolved.
+    const doneAll = db ? listTasks(db, { managerId: rec.id, status: ["done"], limit: DONE_READ }).items : [];
+    const rows = db ? [...listTasks(db, { managerId: rec.id, status: [...OPEN_STATUSES], limit: TASKS_READ }).items, ...doneAll.filter((x) => (x.doneAt ?? 0) > since)] : [];
     const tasks: BoardTask[] = rows.map((x) => ({ id: x.id, title: x.title, status: x.status, priority: x.priority, assigneeName: x.assigneeName, assigneeRole: x.assigneeRole, why: x.why, doneAt: x.doneAt, unverified: x.unverified }));
     const runs = db ? openRuns(db, rec.id) : [];
     const titleOf = new Map(tasks.map((x) => [x.id, `T-${x.id} ${x.title}`]));
@@ -97,7 +98,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     const facts = recordFacts(records, linked, since);
     const unverified = [
       ...records.filter((r) => r.need === "verify" && !r.resolved).map((r) => ({ rid: r.rid, text: r.label })),
-      ...tasks.filter((x) => x.unverified).map((x) => ({ rid: `T-${x.id}`, text: `T-${x.id} ${x.title} was closed on an unverified report` })),
+      ...[...tasks, ...doneAll.filter((x) => !tasks.some((t) => t.id === x.id))].filter((x) => x.unverified).map((x) => ({ rid: `T-${x.id}`, text: `T-${x.id} ${x.title} was closed on an unverified report` })),
     ];
     return {
       managerId: rec.id, now: t, working: work.working, managerLast: work.last, tasks, runs: runs.map((r) => ({ taskId: r.taskId, workerKey: r.runKey })),

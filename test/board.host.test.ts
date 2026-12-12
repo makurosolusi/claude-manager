@@ -124,3 +124,19 @@ describe("shellsFromHook", () => {
     expect(shellsFromHook(undefined, T0)).toEqual([]);
   });
 });
+
+describe("unverified done tasks", () => {
+  test("stay debt after the next card is written, while Card.done lists only what finished since the previous card", async () => {
+    const s = setup({ working: false });
+    const t = s.task("Ship it", "in_progress");
+    s.db.run("UPDATE tasks SET status = 'done', unverified = 1, done_at = ? WHERE id = ?", [T0, t.id]);
+    s.tick(MIN);
+    const first = (await s.board.handlers["board.close"]!({ managerId: MID }, undefined as never)).card;
+    expect(first.done).toEqual([`T-${t.id} Ship it`]);
+    s.tick(MIN);
+    const second = (await s.board.handlers["board.close"]!({ managerId: MID }, undefined as never)).card;
+    expect(second.done).toEqual(["Reply only"]);
+    expect(second.debt.map((d) => d.ref)).toEqual([`T-${t.id}`]);
+    expect(second.state).toBe("done-debt");
+  });
+});
