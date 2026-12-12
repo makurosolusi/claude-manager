@@ -34,8 +34,8 @@ import { runAgents, type ContinueDeps } from "./manager.continue.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
 import { DEFAULT_CLAUDE_BIN } from "./manager.spawn.ts";
 import { managerMode } from "../policy/preset.facts.ts";
-import { BEAT_SWEEP_MS, beatSessions } from "../policy/heartbeat.ts";
-import { stallTicker, STALL_INTERVAL_MS } from "./workers.stall.ts";
+import { hostWatchDeps, watchdogTicker } from "../supervise/watchdog.tick.ts";
+import { WATCH_INTERVAL_MS } from "../supervise/watchdog.rules.ts";
 import { notifyDueReminders, runNotify, type NotifyKind } from "./notify.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
 import { cleanProjectsTick } from "../projects/projects.clean.run.ts";
@@ -237,19 +237,14 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
 
   // No catch-up: jobs that came due while the host was down wait for their next slot.
   void rebaseDue().catch((err: unknown) => log(`jobs: rebase after boot failed: ${msg(err)}`));
-  const stall = stallTicker({
-    managers: () => reg.list().filter((m) => m.pid !== null).map((m) => m.id),
-    live: (id) => new Set(reg.workerControl(id).workers.list().filter((w) => w.agentId && ["running", "stopping"].includes(w.status)).map((w) => w.agentId!)),
-    note: (id, text) => reg.workerControl(id).note(text),
-    sweep: (now) => void beatSessions(BEAT_SWEEP_MS, now, true),
-    log,
-  });
+  // The watchdog (hang, polling, overtime, long-cmd, pseudo-work, wait-dead) and its ladder: alert, drain or stop, owner.
+  const watch = watchdogTicker(hostWatchDeps(reg, settings.notifyCommand, log));
   sweepUploads(log);
   const timers = [
     setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
     setInterval(() => void cleanProjectsTick(log), PROJECTS_CLEAN_INTERVAL_MS),
     setInterval(() => sweepUploads(log), UPLOAD_SWEEP_MS),
-    setInterval(() => void stall().catch((err: unknown) => log(`stall tick failed: ${msg(err)}`)), STALL_INTERVAL_MS),
+    setInterval(() => void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`)), WATCH_INTERVAL_MS),
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
     setInterval(() => (conn.expiryTick(), void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),

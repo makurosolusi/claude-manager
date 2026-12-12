@@ -11,7 +11,7 @@ import { recordHostOrder } from "../src/host/host.orders.ts";
 import { answerMessage } from "../src/host/host.policy.ts";
 import { ManagerRegistry, type RegistryDeps } from "../src/host/manager.registry.ts";
 import { fallbackTurn, resumeTurn } from "../src/host/workers.control.ts";
-import { stallText } from "../src/host/workers.text.ts";
+import { watchText, watchTitle } from "../src/host/workers.text.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { wasDelivered } from "../src/policy/policy.orders.delivered.ts";
 import { detectOrder } from "../src/policy/policy.orders.detect.ts";
@@ -61,8 +61,8 @@ const evil = (bad: string): [string, string][] => {
   const ring = { snapshot: () => [{ type: "message", toolUses: [{ id: "t", name: bad }] }] } as never;
   const rec = { id: "11111111-2222-4333-8444-555555555555", cwd: `/tmp/${bad.replaceAll("/", "")}`, name: bad, brainKey: "k-test", transcriptPath: null } as never;
   return [
-    ["stall, one worker", stallText([{ agentId: "a1", type: bad, idleMs: 400_000, tool: bad }])],
-    ["stall, several", stallText([{ agentId: "a1", type: bad, idleMs: 1 }, { agentId: "a2", type: "coder", idleMs: 1, tool: bad }])],
+    ["watch line", watchText({ rid: "r-a1", type: bad, elapsedMin: 7, expectedMin: 30, detail: "hang: no output 10m", suggest: "TaskStop it" })],
+    ["watch owner title", watchTitle("hang", bad, "r-a1")],
     ["resume by SendMessage", resumeTurn(view(bad), brief, true)],
     ["resume by a new agent", resumeTurn(view(bad), brief, false)],
     ["TaskStop", fallbackTurn(["a1"])],

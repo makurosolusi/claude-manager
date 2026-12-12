@@ -42,6 +42,8 @@ export interface WorkerView {
   expectedMin?: number;
   elapsedMin?: number;
   alert?: string;
+  /** The open alert reached the owner (the manager did not act within the act window). */
+  escalated?: boolean;
   waitsOn?: string;
   rid?: string;
   verify?: string;

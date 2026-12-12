@@ -11,6 +11,13 @@ export const DRAIN_RULE = "worker:drain";
 export const DRAIN_STOP_REASON =
   "claude-manager: the owner stopped you. End now with a short report: what you finished, what is left, anything half-done.";
 export const DRAIN_PAUSE_REASON = "claude-manager: the owner paused you; end now with a short report so it can resume.";
+/** The watchdog's drain (its first auto-act): what it saw, by kind; the file names the kind, never free text. */
+export const WATCH_DRAIN_REASONS: Readonly<Record<string, string>> = {
+  polling: "stop polling",
+  overtime: "you are far past your time cap with no progress",
+};
+const watchReason = (kind: string) =>
+  `claude-manager watchdog: ${WATCH_DRAIN_REASONS[kind] ?? "you look stuck"}. End now: report STATUS PARTIAL with what you finished and what is left.`;
 
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 /** A workers file is a few ids; anything bigger is not ours, so the drain stays off. */
@@ -19,12 +26,14 @@ type Env = Record<string, string | undefined>;
 
 /** `host/workers/<managerId>.json` (written by src/host/workers.*): `{ unsafe: string[], drain?: { id, why }[] }`. */
 export const workersFilePath = (managerId: string) => join(appDir(), "host", "workers", `${managerId}.json`);
+/** `host/workers/<managerId>.watch.json` (written by the watchdog, src/supervise/*): `{ drain: { id, kind }[] }`. */
+export const watchDrainPath = (managerId: string) => join(appDir(), "host", "workers", `${managerId}.watch.json`);
 
-/** The `why` of `agentId` in the drain list, or null. A missing or bad file = null (fail open). */
-function drainWhy(managerId: string, agentId: string): "stop" | "pause" | null {
+/** The drain-list entry of `agentId` in the file at `path`, or null. A missing or bad file = null (fail open). */
+function drainEntry(path: string, agentId: string): { why?: unknown; kind?: unknown } | null {
   let text: string;
   try {
-    text = readFileSync(workersFilePath(managerId), "utf8");
+    text = readFileSync(path, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw err; // the hook goes on without the drain
@@ -33,23 +42,23 @@ function drainWhy(managerId: string, agentId: string): "stop" | "pause" | null {
   try {
     const drain = (JSON.parse(text) as { drain?: unknown } | null)?.drain;
     if (!Array.isArray(drain)) return null;
-    const hit = drain.find((d) => d && typeof d === "object" && (d as { id?: unknown }).id === agentId) as { why?: unknown } | undefined;
-    if (!hit) return null;
-    return hit.why === "pause" ? "pause" : "stop";
+    return (drain.find((d) => d && typeof d === "object" && (d as { id?: unknown }).id === agentId) as { why?: unknown; kind?: unknown } | undefined) ?? null;
   } catch {
     return null; // a torn file: the host rewrites it
   }
 }
 
 /**
- * Deny for a subagent call whose `agent_id` is in its manager's drain list. The manager is the host session env, else
- * `session_id`. Main-session calls (no `agent_id`) are never drained.
+ * Deny for a subagent call whose `agent_id` is in its manager's drain list (the owner's first, then the watchdog's). The
+ * manager is the host session env, else `session_id`. Main-session calls (no `agent_id`) are never drained.
  */
 export function drainResult(input: HookInput, env: Env): PolicyResult | null {
   if (typeof input.agent_id !== "string" || !input.agent_id) return null;
   const managerId = env[HOST_SESSION_ENV] || input.session_id;
   if (typeof managerId !== "string" || !ID_RE.test(managerId)) return null;
-  const why = drainWhy(managerId, input.agent_id);
-  if (!why) return null;
-  return { decision: "deny", row: "unknown", cap: null, rule: DRAIN_RULE, reason: why === "pause" ? DRAIN_PAUSE_REASON : DRAIN_STOP_REASON };
+  const owner = drainEntry(workersFilePath(managerId), input.agent_id);
+  const watch = owner ? null : drainEntry(watchDrainPath(managerId), input.agent_id);
+  if (!owner && !watch) return null;
+  const reason = owner ? (owner.why === "pause" ? DRAIN_PAUSE_REASON : DRAIN_STOP_REASON) : watchReason(String(watch!.kind ?? ""));
+  return { decision: "deny", row: "unknown", cap: null, rule: DRAIN_RULE, reason };
 }

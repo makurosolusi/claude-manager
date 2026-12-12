@@ -1,0 +1,212 @@
+import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { appendAlert } from "../alerts/alerts.queue.ts";
+import { runNotify } from "../host/notify.ts";
+import { watchText, watchTitle } from "../host/workers.text.ts";
+import type { WorkerView } from "../host/workers.types.ts";
+import { writeWatchDrain, type WatchDrain } from "../host/workers.unsafe.ts";
+import { entries } from "../managers/subagent.read.ts";
+import { findTranscript } from "../managers/transcript.read.ts";
+import { BEAT_SWEEP_MS, beatSessions, readBeats, workerHealth, type Beat } from "../policy/heartbeat.ts";
+import { ridOf } from "../verify/verify.types.ts";
+import { appendEpisode } from "./episodes.log.ts";
+import { waitGraph } from "./wait.graph.ts";
+import { detect, newWatchState, observe, type Finding, type WatchState } from "./watchdog.detect.ts";
+import { expectedMs } from "./watchdog.expect.ts";
+import { WatchLadder, type LadderDeps, type WatchTarget } from "./watchdog.ladder.ts";
+import { readTrace } from "./worker.trace.ts";
+
+// The host's watchdog tick (replaces the stall tick): every WATCH_INTERVAL_MS it reads each running worker's and each
+// live manager's transcript from its last offset (in memory), runs the detectors and the wait graph, and steps the
+// ladder. What it found is kept for the dashboard (`watchOf`). Network bytes per process are not available cheaply:
+// long-cmd (an open command far past its class expectation) and the polling detector cover slow downloads.
+
+/** The beat dirs are swept at most this often from the tick. */
+export const SWEEP_INTERVAL_MS = 3_600_000;
+/** Most bytes of the manager's transcript one acknowledgement check reads. */
+const ACK_READ_MAX_BYTES = 2 * 1024 * 1024;
+const RUNNING = new Set(["running", "stopping"]);
+const MANAGER_AGENT = "manager";
+const MIN = 60_000;
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+export interface WatchManager { id: string; working: boolean; transcript: string | null }
+
+export interface TickDeps extends Omit<LadderDeps, "log"> {
+  /** Live managers: id, mid-turn, and the path of its own transcript (null while unknown). */
+  managers(): WatchManager[];
+  workers(managerId: string): WorkerView[];
+  /** The worker's brief, for its `time cap:`; null when unknown. */
+  brief(managerId: string, taskId: string): string | null;
+  beats?(managerId: string): Map<string, Beat>;
+  /** Removes beat dirs idle for over 24 h; called at most once per SWEEP_INTERVAL_MS. */
+  sweep?(now: number): void;
+  log(line: string): void;
+  now?(): number;
+}
+
+/** What the dashboard shows of a session, by `${managerId}/${agentId}`. Written by the host's tick. */
+const board = new Map<string, { alert?: string; escalated?: boolean; waitsOn?: string }>();
+
+/** The watchdog's view of one worker (open alert, escalation, what it waits on), or undefined. */
+export const watchOf = (managerId: string, agentId: string) => board.get(`${managerId}/${agentId}`);
+
+/** Returns the tick. One ladder and the transcript offsets live in its closure. */
+export function watchdogTicker(d: TickDeps): () => Promise<void> {
+  const ladder = new WatchLadder(d);
+  const states = new Map<string, WatchState>();
+  let sweptAt = -Infinity;
+  const read = (k: string, path: string | null, now: number): WatchState => {
+    const st = states.get(k) ?? newWatchState(now);
+    states.set(k, st);
+    if (!path) st.lastGrowthAt = now; // no transcript to judge growth by: only the beat can say hang
+    else {
+      try {
+        observe(st, readTrace(path, st.offset, st.seq), now);
+      } catch (err) {
+        d.log(`watchdog: ${k}: ${msg(err)}`);
+      }
+    }
+    return st;
+  };
+  const end = (k: string, now: number) => {
+    const [managerId, agentId] = k.split("/") as [string, string];
+    ladder.close(managerId, agentId, now);
+    states.delete(k);
+    board.delete(k);
+  };
+
+  async function manager(m: WatchManager, now: number, seen: Set<string>): Promise<void> {
+    const views = d.workers(m.id);
+    const beats = (d.beats ?? readBeats)(m.id);
+    const g = waitGraph(m.id, views, beats, now);
+    const dead = new Map(g.dead.map((x) => [x.target.agentId, x]));
+    for (const w of views) {
+      if (!w.agentId || !RUNNING.has(w.status)) continue;
+      const k = `${m.id}/${w.agentId}`;
+      seen.add(k);
+      const st = read(k, w.transcriptPath, now);
+      const b = beats.get(w.agentId);
+      const health = b ? workerHealth(b, now).state : null;
+      const expected = expectedMs(w.type, d.brief(m.id, w.taskId));
+      const startedAt = Date.parse(w.startedAt);
+      const gone = dead.get(w.agentId);
+      const findings: Finding[] = gone
+        ? [{ kind: "wait-dead", clear: true, detail: `wait-dead: ended ${Math.floor((now - gone.endedAt) / MIN)}m ago, still listed running`, suggest: "TaskStop it and read its transcript" }]
+        : health === "done" || health === "ended" ? [] : detect(st, { now, startedAt, expectedMs: expected, beat: health, waiting: g.waitsOn.has(w.agentId) });
+      const rid = ridOf(w.agentId);
+      const target: WatchTarget = {
+        managerId: m.id, agentId: w.agentId, taskId: w.taskId, role: w.type, rid, unsafe: w.unsafe, tokens: w.tokens ?? 0,
+        line: (f) => watchText({ rid, type: w.type, elapsedMin: Math.floor((now - startedAt) / MIN), expectedMin: Math.round(expected / MIN), detail: f.detail, suggest: f.suggest }),
+        title: (f) => watchTitle(f.kind, w.type, rid),
+      };
+      await ladder.step(target, findings, now);
+      board.set(k, { ...ladder.alertOf(m.id, w.agentId), ...(g.waitsOn.has(w.agentId) ? { waitsOn: g.waitsOn.get(w.agentId) } : {}) });
+    }
+    if (!m.transcript) return;
+    // The manager's own session: the same detectors, no time cap; idle or waiting on a worker is never a hang.
+    const k = `${m.id}/${MANAGER_AGENT}`;
+    seen.add(k);
+    const st = read(k, m.transcript, now);
+    const waiting = !m.working || views.some((w) => RUNNING.has(w.status));
+    const findings = detect(st, { now, startedAt: now, expectedMs: null, beat: null, waiting });
+    await ladder.step({
+      managerId: m.id, agentId: MANAGER_AGENT, taskId: m.id, role: MANAGER_AGENT, rid: m.id.slice(0, 8), unsafe: true, tokens: 0, manager: true,
+      line: (f) => watchText({ rid: m.id.slice(0, 8), type: MANAGER_AGENT, elapsedMin: 0, expectedMin: null, detail: f.detail, suggest: f.suggest }),
+      title: (f) => `${f.kind}: manager ${m.id.slice(0, 8)}`,
+    }, findings, now);
+  }
+
+  return async () => {
+    const now = (d.now ?? Date.now)();
+    if (d.sweep && now - sweptAt >= SWEEP_INTERVAL_MS) {
+      sweptAt = now;
+      try {
+        d.sweep(now);
+      } catch (err) {
+        d.log(`heartbeat sweep failed: ${msg(err)}`);
+      }
+    }
+    const seen = new Set<string>();
+    for (const m of d.managers()) {
+      try {
+        await manager(m, now, seen);
+      } catch (err) {
+        d.log(`watchdog: manager ${m.id}: ${msg(err)}`);
+        for (const k of states.keys()) if (k.startsWith(`${m.id}/`)) seen.add(k); // a failed read is no end
+      }
+    }
+    for (const k of [...states.keys()]) if (!seen.has(k)) end(k, now);
+  };
+}
+
+/** Size of a file, 0 when it is missing. */
+function sizeOf(path: string | null): number {
+  if (!path) return 0;
+  try {
+    return statSync(path).size;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw new Error(`stat manager transcript ${path}: ${msg(err)}`, { cause: err });
+  }
+}
+
+/** True when an assistant entry (a reply or a tool call, never injected context) of `path` past `from` names any of `tokens`. */
+export function assistantCites(path: string | null, from: number, tokens: string[]): boolean {
+  if (!path) return false;
+  const fd = openSync(path, "r");
+  let text: string;
+  try {
+    const len = Math.max(0, Math.min(ACK_READ_MAX_BYTES, fstatSync(fd).size - from));
+    const buf = Buffer.alloc(len);
+    text = buf.subarray(0, len ? readSync(fd, buf, 0, len, from) : 0).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+  const want = tokens.filter(Boolean);
+  return entries(text, false).some((e) => e.type === "assistant" && want.some((t) => JSON.stringify(e.message?.content ?? "").includes(t)));
+}
+
+/** What the tick needs of the manager registry (`ManagerRegistry`). */
+export interface WatchHost {
+  list(): { id: string; pid: number | null; status: string }[];
+  workerList(id: string): WorkerView[];
+  managerIdle(id: string): boolean;
+  workerControl(id: string): {
+    workers: { brief(taskId: string): { prompt: string } | null | undefined };
+    stopTask(taskId: string): Promise<unknown>;
+    note(text: string): Promise<void>;
+  };
+}
+
+/** The tick's deps on the live host: alert queue, drain file, notifier, episode log and the registry. */
+export function hostWatchDeps(reg: WatchHost, notifyCommand: string[] | null, log: (line: string) => void): TickDeps {
+  const drains = new Map<string, Map<string, string>>();
+  const transcripts = new Map<string, string>();
+  const transcript = (id: string) => transcripts.get(id) ?? (() => {
+    const p = findTranscript(id);
+    if (p) transcripts.set(id, p);
+    return p;
+  })();
+  const writeDrains = (managerId: string) =>
+    writeWatchDrain(managerId, [...(drains.get(managerId) ?? new Map())].map(([id, kind]): WatchDrain => ({ id, kind })));
+  return {
+    managers: () => reg.list().filter((m) => m.pid !== null).map((m) => ({ id: m.id, working: m.status === "working", transcript: transcript(m.id) })),
+    workers: (id) => reg.workerList(id),
+    brief: (id, taskId) => reg.workerControl(id).workers.brief(taskId)?.prompt ?? null,
+    alert: (id, agentId, text) => appendAlert(id, { kind: "watch", agentId, text }).id,
+    idle: (id) => reg.managerIdle(id),
+    note: (id, text) => reg.workerControl(id).note(text),
+    drain: (id, agentId, kind) => (drains.set(id, (drains.get(id) ?? new Map()).set(agentId, kind)), writeDrains(id)),
+    undrain: (id, agentId) => void (drains.get(id)?.delete(agentId) && writeDrains(id)),
+    stopTask: (id, taskId) => reg.workerControl(id).stopTask(taskId),
+    notifyOwner: async (id, title) => {
+      const r = await runNotify(notifyCommand, { kind: "supervise", managerId: id, title });
+      if (!r.ok) log(`notify supervise: ${r.error}`);
+    },
+    mark: (id) => sizeOf(transcript(id)),
+    acted: (id, from, tokens) => assistantCites(transcript(id), from, tokens),
+    episode: (line) => appendEpisode(line, Date.parse(line.at)),
+    sweep: (now) => void beatSessions(BEAT_SWEEP_MS, now, true),
+    log,
+  };
+}

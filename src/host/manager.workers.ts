@@ -5,6 +5,10 @@ import { readBeats, workerHealth } from "../policy/heartbeat.ts";
 import { waitingOnOf, type WaitingOn } from "./waiting.on.ts";
 import type { LiveWorkers } from "./workers.control.ts";
 import type { WorkerView } from "./workers.types.ts";
+import { expectedMs } from "../supervise/watchdog.expect.ts";
+import { watchOf } from "../supervise/watchdog.tick.ts";
+
+const MIN_MS = 60_000;
 
 /**
  * The registry layer between delivery and the verbs: a manager's workers as `workers.control` drives them, for a chat
@@ -39,15 +43,30 @@ export abstract class RegistryWorkers extends RegistryDelivery {
     }
   }
 
-  /** Workers of the live child, or of the last one; 404 unknown manager. */
+  /**
+   * Workers of the live child, or of the last one; 404 unknown manager. Each carries its heartbeat (idle, stalled) and
+   * supervision: expected and elapsed minutes, and the watchdog's open alert and what it waits on.
+   */
   workerList(id: string): WorkerView[] {
     const beats = readBeats(id);
-    return this.workerControl(id).workers.list().map((w) => {
+    const control = this.workerControl(id).workers;
+    const now = Date.now();
+    return control.list().map((w) => {
       const b = w.agentId ? beats.get(w.agentId) : undefined;
-      if (!b) return w;
-      const h = workerHealth(b, Date.now());
-      return { ...w, lastActiveAt: b.ts, idleMin: Math.floor(h.idleMs / 60_000), stalled: h.state === "stalled" };
+      const h = b ? workerHealth(b, now) : null;
+      const until = w.endedAt ? Date.parse(w.endedAt) : now;
+      const watch = w.agentId ? watchOf(id, w.agentId) : undefined;
+      return {
+        ...w, expectedMin: Math.round(expectedMs(w.type, control.brief(w.taskId)?.prompt) / MIN_MS), elapsedMin: Math.max(0, Math.floor((until - Date.parse(w.startedAt)) / MIN_MS)),
+        ...(b && h ? { lastActiveAt: b.ts, idleMin: Math.floor(h.idleMs / MIN_MS), stalled: h.state === "stalled" } : {}),
+        ...(watch?.alert ? { alert: watch.alert, escalated: !!watch.escalated } : {}), ...(watch?.waitsOn ? { waitsOn: watch.waitsOn } : {}),
+      };
     });
+  }
+
+  /** The manager is between turns (its chat turn or terminal work is not running), so a note goes out now. */
+  managerIdle(id: string): boolean {
+    return this.live.get(id)?.turnOpen === false || this.terms.get(id)?.working === false;
   }
 
   /**
@@ -77,8 +96,7 @@ export abstract class RegistryWorkers extends RegistryDelivery {
       send: (text) => this.send(id, text, crypto.randomUUID()),
       // A running turn isn't cut, nor is a suspended manager woken: the note rides ahead of the next send (`deliver`).
       note: async (text) => {
-        const idle = this.live.get(id)?.turnOpen === false || term()?.working === false;
-        if (idle) return this.send(id, text, crypto.randomUUID());
+        if (this.managerIdle(id)) return this.send(id, text, crypto.randomUUID());
         rec.note = appendNote(rec.note, text);
         this.persist();
       },

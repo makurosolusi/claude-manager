@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { WorkerRegistry } from "../src/host/workers.registry.ts";
-import { stallTicker } from "../src/host/workers.stall.ts";
 import { handleMessage } from "../src/mcp/mcp.server.ts";
 import { buildTools } from "../src/mcp/mcp.tools.ts";
 import { GROWTH_BYTES, noteContext } from "../src/policy/context.nudge.ts";
@@ -13,7 +12,6 @@ import { useTempHome } from "./test.home.ts";
 useTempHome();
 const NOW = Date.parse("2026-11-29T10:00:00Z"); // test-only
 const MIN = 60_000;
-const ALL = () => new Set(["ag1", "ag2"]); // test-only: both agents are live
 const beat = (o: Partial<Beat>): Beat => ({ v: 1, ts: NOW, ev: "tool", type: "coder", ...o });
 
 describe("mcp status", () => {
@@ -51,85 +49,7 @@ describe("mcp status with a real nudge marker", () => {
   });
 });
 
-describe("stall tick", () => {
-  test("warns once per (agent, beat ts); a new silence warns again", async () => {
-    writeBeat(MID, "ag1", beat({ ts: NOW - 10 * MIN, tool: "Bash" }));
-    writeBeat(MID, "ag2", beat({ ts: NOW - MIN }));
-    const notes: string[] = [];
-    let now = NOW;
-    const tick = stallTicker({ managers: () => [MID], live: ALL, note: async (_id, t) => void notes.push(t), log: () => {}, now: () => now });
-    await tick();
-    await tick();
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toContain("ag1");
-    expect(notes[0]).not.toContain("ag2");
-    writeBeat(MID, "ag1", beat({ ts: NOW }));
-    now = NOW + 10 * MIN;
-    await tick();
-    expect(notes).toHaveLength(2);
-    expect(notes[1]).toContain("ag1");
-  });
-  test("an ended worker is never warned about", async () => {
-    writeBeat(MID, "ag1", beat({ ts: NOW - STALE_AFTER_MS - MIN, tool: "Bash" }));
-    const notes: string[] = [];
-    await stallTicker({ managers: () => [MID], live: ALL, note: async (_id, t) => void notes.push(t), log: () => {}, now: () => NOW })();
-    expect(notes).toHaveLength(0);
-  });
-  test("a failing note is logged, does not stop the tick, and is retried on the next one", async () => {
-    mkdirSync(beatDir(MID), { recursive: true });
-    writeBeat(MID, "ag1", beat({ ts: NOW - 10 * MIN }));
-    const logs: string[] = [];
-    const notes: string[] = [];
-    let fail = true;
-    const note = async (_id: string, t: string) => { if (fail) throw new Error("boom"); notes.push(t); };
-    const tick = stallTicker({ managers: () => [MID], live: ALL, note, log: (l) => void logs.push(l), now: () => NOW });
-    await tick();
-    expect(logs[0]).toContain("boom");
-    expect(logs[0]).toContain(MID);
-    fail = false;
-    await tick();
-    expect(notes).toHaveLength(1);
-    await tick();
-    expect(notes).toHaveLength(1); // delivered once: warned only after success
-  });
-  test("a worker that is not live in the registry is never warned about", async () => {
-    writeBeat(MID, "dead1", beat({ ts: NOW - 10 * MIN }));
-    writeBeat(MID, "ag1", beat({ ts: NOW - 10 * MIN }));
-    const notes: string[] = [];
-    await stallTicker({ managers: () => [MID], live: () => new Set(["ag1"]), note: async (_i, t) => void notes.push(t), log: () => {}, now: () => NOW })();
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toContain("ag1");
-    expect(notes[0]).not.toContain("dead1");
-  });
-  test("warned entries of finished or vanished workers are pruned, so the same ts warns again later", async () => {
-    writeBeat(MID, "ag1", beat({ ts: NOW - 10 * MIN }));
-    const notes: string[] = [];
-    const tick = stallTicker({ managers: () => [MID], live: ALL, note: async (_i, t) => void notes.push(t), log: () => {}, now: () => NOW });
-    await tick();
-    writeBeat(MID, "ag1", beat({ ts: NOW - 10 * MIN, ev: "stop" })); // done: entry pruned
-    await tick();
-    writeBeat(MID, "ag1", beat({ ts: NOW - 10 * MIN })); // same ts, stalled again: not remembered any more
-    await tick();
-    expect(notes).toHaveLength(2);
-  });
-  test("the tick sweeps old beat dirs at most once an hour; beatSessions alone never does", async () => {
-    writeBeat("old", "a", beat({}));
-    const t = (NOW - BEAT_SWEEP_MS - 60_000) / 1000;
-    utimesSync(join(beatDir("old"), "a.json"), t, t);
-    utimesSync(beatDir("old"), t, t);
-    beatSessions(60_000, NOW);
-    expect(existsSync(beatDir("old"))).toBe(true); // read-only
-    let now = NOW;
-    const calls: number[] = [];
-    const tick = stallTicker({ managers: () => [], live: ALL, note: async () => {}, sweep: (n) => void (calls.push(n), beatSessions(60_000, n, true)), log: () => {}, now: () => now });
-    await tick();
-    expect(existsSync(beatDir("old"))).toBe(false);
-    now += 30 * MIN;
-    await tick();
-    now += 31 * MIN;
-    await tick();
-    expect(calls).toHaveLength(2);
-  });
+describe("beat sweep", () => {
   test("a marker written by the nudge counts as activity for the sweep", () => {
     writeBeat("sess", "a", beat({}));
     const t = (NOW - BEAT_SWEEP_MS - 60_000) / 1000;
