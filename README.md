@@ -86,6 +86,13 @@ The manager can pick a cheaper or stronger model for a single task. It does quic
 - **Own-work meter.** The Managers page flags a manager that does the work itself instead of delegating.
 - **Sleep mode.** `claude-manager sleep on --until 07:00 --yes` tells managers you are away. They finish what they can and leave a report. It does not stop your computer from sleeping.
 
+## Tasks
+
+Every job is a task with a status (Backlog, Todo, In progress, Review, Done, Blocked, Cancelled), a priority, an assignee, estimate against actual time and tokens, links to the worker chat and its verification evidence, and an append-only history. The manager creates and splits tasks; the host moves the status from real events (worker launched, worker reported, evidence verified and merged, worker failed or stalled), so no tokens go to bookkeeping. A worker launched without a task gets one made from its description. Manager TaskCreate/TaskUpdate calls and brain tasks are mirrored into the same list.
+
+- `GET /api/tasks` (paginated: `project`, `manager`, `agent`, `status=a,b`, `q`, `limit` 1-200, `cursor`), `GET /api/tasks/:id`, `GET /api/tasks/analytics?since=`. `POST /api/tasks`, `/api/tasks/:id/priority` and `/api/tasks/:id/comments` are the owner's writes; they reach the manager as notes, not as orders to push or deploy.
+- `claude-manager nodes status` also reports each machine's open tasks (at most 50, read-only; an older node shows none).
+
 ## Hire, divisions, jobs and market
 
 **Hire.** Copy an agent from a plugin, a project or your user folder into your team. The original is not touched. `hooks`, `mcpServers`, `permissionMode` and `initialPrompt` are not copied; the preview lists them. When the source changes, choose Take upstream or Keep mine. `fire` removes the agent.

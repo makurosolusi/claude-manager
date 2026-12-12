@@ -68,6 +68,9 @@ export interface Exempt { method: string; path: string; reason: string }
 const CONSENT = "the owner's own consent: an agent answering it would approve itself";
 export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
+  { method: "POST", path: "/api/tasks", reason: "dashboard only: the owner adds a task on the Tasks page and it reaches the manager as a note; the manager creates its own tasks with TaskCreate, which the host mirrors" },
+  { method: "POST", path: "/api/tasks/:id/priority", reason: "dashboard only: the owner's own priority change on the Tasks page, sent to the manager as a note; the manager sets priority through TaskCreate/TaskUpdate" },
+  { method: "POST", path: "/api/tasks/:id/comments", reason: "dashboard only: the owner's own comment on a task, sent to the manager as a note; a manager's notes live in the task's history through its worker reports" },
   { method: "POST", path: "/api/policy/requests/:id", reason: CONSENT },
   { method: "POST", path: "/api/agents/:name/upstream", reason: "dashboard only in v1: keep mine / take upstream is a review of a diff the owner reads on the agent page" },
   { method: "POST", path: "/api/devices/pair", reason: "pairing: the phone sends its one-time code" },

@@ -6,6 +6,7 @@ import { ack } from "./nodes.inbox.ts";
 import { assertAlias, assertNodeName, type RunSsh, type SshResult } from "./nodes.ssh.ts";
 import { SEEN_WRITE_MS } from "./nodes.supervisor.stream.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
+import { DIGEST_OPEN_MAX, TASK_STATUSES, TASK_TITLE_MAX, WHY_MAX, emptyCounts, isOpen, type TaskDigest, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
 import { BODY_MAX, REF_MAX, SUPPORTED_PROTOCOLS, TITLE_MAX } from "./nodes.types.ts";
 
 // What both the `nodes` CLI and the dashboard's Nodes page do to a node. Callers decide who may ask: nothing here checks the owner.
@@ -30,7 +31,9 @@ export interface NodesCtx { db: Database; ssh: RunSsh; now: () => number; host: 
 /** One row of the nodes table. */
 export interface NodeRow { name: string; alias: string; instanceId: string | null; cursor: number; state: string; lastSeenAt: number | null; nodeVersion: string | null; protocol: number | null; lastError: string | null }
 /** What a node's `nodes status --json` says. */
-export interface RemoteStatus { protocol?: number; nodeVersion?: string; instanceId?: string | null; nodeName?: string | null; principals?: { id: string }[]; claudeSignedIn?: boolean | null; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean; localhostNames?: boolean } }
+export interface RemoteStatus { protocol?: number; nodeVersion?: string; instanceId?: string | null; nodeName?: string | null; principals?: { id: string }[]; claudeSignedIn?: boolean | null; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean; localhostNames?: boolean }; tasks?: unknown }
+/** Longest id-like string (project, manager, assignee) of a remote task row. */
+const TASK_FIELD_MAX = 200;
 
 /** The stored node, or a not_found error that names the list command. */
 export function getNode(db: Database, name: string): NodeRow {
@@ -63,6 +66,23 @@ export async function remoteStatus(c: Pick<NodesCtx, "ssh">, alias: string, time
 
 const cleanVersion = (v: unknown): string | null => (v == null ? null : cleanLine(String(v), VERSION_MAX));
 const isMismatch = (protocol: number | null | undefined): boolean => protocol !== undefined && protocol !== null && !SUPPORTED_PROTOCOLS.includes(protocol);
+
+const num = (v: unknown): number => (Number.isFinite(v) ? (v as number) : 0);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const cleanField = (v: unknown, max: number): string | null => (typeof v === "string" ? cleanLine(v, max) : null);
+
+/** A remote node's task digest as data: open tasks only (at most DIGEST_OPEN_MAX), every string cleaned; null when it is absent or malformed. */
+export function cleanDigest(raw: unknown): TaskDigest | null {
+  if (!isRecord(raw) || !Array.isArray(raw.open)) return null;
+  const counts = emptyCounts();
+  const rawCounts = isRecord(raw.counts) ? raw.counts : {};
+  for (const s of TASK_STATUSES) counts[s] = num(rawCounts[s]);
+  const open = raw.open.filter((t): t is Record<string, unknown> => isRecord(t) && TASK_STATUSES.includes(t.status as TaskStatus) && isOpen(t.status as TaskStatus)).slice(0, DIGEST_OPEN_MAX).map((t) => ({
+    id: num(t.id), title: cleanField(t.title, TASK_TITLE_MAX) ?? "", status: t.status as TaskStatus, priority: ([0, 1, 2, 3].includes(t.priority as number) ? t.priority : 2) as TaskPriority,
+    project: cleanField(t.project, TASK_FIELD_MAX) ?? "", managerId: cleanField(t.managerId, TASK_FIELD_MAX), assigneeName: cleanField(t.assigneeName, TASK_FIELD_MAX), why: cleanField(t.why, WHY_MAX), updatedAt: num(t.updatedAt),
+  }));
+  return { at: num(raw.at), counts, open };
+}
 
 /** The warning for a node that says Claude is signed out there; null when signed in or not known. */
 export const signInWarning = (st: RemoteStatus, alias: string): string | null =>
@@ -106,6 +126,7 @@ export async function liveStatus(c: Pick<NodesCtx, "ssh">, row: NodeRow): Promis
     return {
       online: true, version: cleanVersion(s.nodeVersion), protocol, mismatch: isMismatch(s.protocol) || row.state === "incompatible", signedIn: s.claudeSignedIn ?? null,
       unattended: typeof s.unattended === "boolean" ? s.unattended : null, freeDiskBytes: Number.isFinite(s.freeDiskBytes) ? s.freeDiskBytes! : null, error: null,
+      ...("tasks" in s ? { tasks: cleanDigest(s.tasks) } : {}),
     };
   } catch (e) {
     return { online: false, version: row.nodeVersion, protocol: row.protocol, mismatch: row.state === "incompatible" || isMismatch(row.protocol), signedIn: null, unattended: null, freeDiskBytes: null, error: cleanLine((e as Error).message, ERR_MAX) };

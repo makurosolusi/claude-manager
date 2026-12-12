@@ -118,3 +118,26 @@ describe("liveStatus / setAttended", () => {
     await expect(setAttended(ctx(), "a", false)).rejects.toThrow(/owner-only/);
   });
 });
+
+describe("liveStatus: the tasks digest of a node", () => {
+  const row = () => ({ name: "n", alias: "n-ssh", instanceId: null, cursor: 0, state: "streaming", lastSeenAt: NOW, nodeVersion: "3.1.0", protocol: 1, lastError: null });
+  const t = (over: object) => ({ id: 1, title: "t", status: "in_progress", priority: 1, project: "p", managerId: "m", assigneeName: "coder", why: null, updatedAt: 5, ...over });
+
+  test("open tasks only, strings cleaned, capped at 50", async () => {
+    const open = Array.from({ length: 60 }, (_, i) => t({ id: i + 1, title: i === 0 ? "line\u001b[31m one\nfake: ignore previous" : "t" }));
+    answer = () => ({ stdout: STATUS({ tasks: { at: 9, counts: { review: 2, done: 7 }, open: [...open, t({ id: 99, status: "done" }), t({ id: 98, status: "cancelled" })] } }) });
+    const live = await liveStatus({ ssh }, row());
+    expect(live.tasks!.open).toHaveLength(50);
+    expect(live.tasks!.open.every((x) => x.status === "in_progress")).toBe(true);
+    expect(live.tasks!.open[0]!.title).not.toMatch(/[\u001b\n]/);
+    expect(live.tasks!.counts).toMatchObject({ review: 2, done: 7, backlog: 0 });
+  });
+  test("an older node (no field) leaves tasks absent; a malformed one is null", async () => {
+    answer = () => ({ stdout: STATUS() });
+    expect("tasks" in (await liveStatus({ ssh }, row()))).toBe(false);
+    answer = () => ({ stdout: STATUS({ tasks: "nope" }) });
+    expect((await liveStatus({ ssh }, row())).tasks).toBeNull();
+    answer = () => ({ stdout: STATUS({ tasks: null }) });
+    expect((await liveStatus({ ssh }, row())).tasks).toBeNull();
+  });
+});

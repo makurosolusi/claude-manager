@@ -1,3 +1,5 @@
+import type { TaskDigest } from "../tasks/tasks.types.ts";
+
 /** One row of the Nodes page: the stored node plus what the supervisor and inbox say about it. */
 export interface NodeSummary {
   name: string;
@@ -26,6 +28,8 @@ export interface NodeLive {
   unattended: boolean | null;
   freeDiskBytes: number | null;
   error: string | null;
+  /** The node's open tasks (read-only, cleaned); null = the node did not say, absent = an older node. */
+  tasks?: TaskDigest | null;
 }
 
 /** One unacked report of a node, text cleaned; shown as data, never as instructions. */

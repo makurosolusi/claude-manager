@@ -1,5 +1,6 @@
 import { hostCall, HostDownError } from "../host/host.client.ts";
 import type { ManagerRecord, TurnError } from "../host/host.types.ts";
+import type { TaskDigest } from "../tasks/tasks.types.ts";
 
 // The managers part of `nodes status`: how each manager's last turn ended, so the laptop sees an auth failure (or any
 // failed turn) on a node instead of a quiet "waiting".
@@ -29,4 +30,15 @@ export function managersLine(turns: NodeManagerTurn[] | null): string {
   if (turns === null) return "Managers: unknown (host not answering)";
   const failed = turns.filter((t) => t.lastTurnOk === false && t.lastError);
   return `Managers: ${turns.length}${failed.length ? ` · last turn failed: ${failed.map((t) => `${t.name ?? t.id.slice(0, 8)} (${t.lastError!.class})`).join(", ")}` : ""}`;
+}
+
+/** The host's open tasks (`tasks.digest`, open only, at most DIGEST_OPEN_MAX); null when the host is stopped, silent or too old to know the verb. */
+export async function nodeTasks(digest: () => Promise<TaskDigest> = () => hostCall<TaskDigest>({ verb: "tasks.digest", args: {} }, { timeoutMs: MANAGERS_LIST_MS })): Promise<TaskDigest | null> {
+  try {
+    return await digest();
+  } catch (err) {
+    if (err instanceof HostDownError) return null;
+    process.stderr.write(`nodes status: task digest unavailable: ${err instanceof Error ? err.message : String(err)}\n`);
+    return null;
+  }
 }
