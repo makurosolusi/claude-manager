@@ -51,19 +51,20 @@ export function mapCompactBoundary(m: Json, st: MapState): UiEvent {
   return { type: "system", kind: "compact", text: COMPACT_TEXT };
 }
 
+/** How every real compaction summary starts (captured in test/fixtures/stream-json/compact.jsonl); any other synthetic line is a normal message. */
+const SUMMARY_RE = /^\s*This session is being continued from a previous conversation/;
 const COMMAND_RE = /^\s*<command-name>([^<]*)<\/command-name>/;
 const ARGS_RE = /<command-args>([^<]*)<\/command-args>/;
 
 /**
  * The user lines `/compact` (or another local slash command) emits, or undefined for any other line:
- * - the first `isSynthetic` line after a boundary → the compact row with a capped summary preview;
+ * - the `isSynthetic` summary line after a boundary → the compact row with a capped summary preview;
  * - a `<local-command-stdout|stderr>` replay → null (hook chatter, never raw XML);
  * - the `<command-name>` replay of the owner's message → that message as the slash command it was ("/compact").
  */
 export function mapCommandUser(m: Json, text: string, st: MapState): UiEvent | null | undefined {
-  // Only the first synthetic line after a boundary is the summary; a later one is a replayed message and falls through to a normal row.
-  if (m.isSynthetic === true && st.compact && !st.compact.summarized) {
-    st.compact.summarized = true;
+  // The summary is told by what it says, not by where it comes: the CLI may replay a queued message (marked or not) as a synthetic line first.
+  if (m.isSynthetic === true && st.compact && SUMMARY_RE.test(text)) {
     return { type: "system", kind: "compact", text: COMPACT_TEXT, ...(text ? { summary: cap(text, COMPACT_SUMMARY_MAX) } : {}) };
   }
   if (/^\s*<local-command-(stdout|stderr)>/.test(text)) return null;

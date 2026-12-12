@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { COMPACT_SUMMARY_MAX, COMPACT_TEXT, mapLine, newMapState, publicEvent, TASK_SUMMARY_MAX, type UiEvent } from "../src/host/chat.events.ts";
 
+const HEAD = "This session is being continued from a previous conversation. ";
 const FIXTURES = join(import.meta.dir, "fixtures", "stream-json");
 
 /** A fixture's lines, cues dropped; each `wait_user` cue numbers the next turn's {{USER_UUID}} u-1, u-2, ... */
@@ -119,8 +120,8 @@ describe("mapLine: /compact (real 2.1.332 capture, PLAN/13 §2.4)", () => {
   test("a /compact result without post_tokens leaves contextPct out; the summary preview is capped", () => {
     const st = newMapState();
     mapLine({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "auto" } }, st);
-    const summary = mapLine({ type: "user", isSynthetic: true, message: { content: "s".repeat(COMPACT_SUMMARY_MAX + 5) } }, st);
-    expect(summary).toMatchObject({ type: "system", kind: "compact", summary: "s".repeat(COMPACT_SUMMARY_MAX) + "…" });
+    const summary = mapLine({ type: "user", isSynthetic: true, message: { content: `${HEAD}${"s".repeat(COMPACT_SUMMARY_MAX)}` } }, st);
+    expect(summary).toMatchObject({ type: "system", kind: "compact", summary: `${HEAD}${"s".repeat(COMPACT_SUMMARY_MAX)}`.slice(0, COMPACT_SUMMARY_MAX) + "…" });
     const end = mapLine({ type: "result", subtype: "success", local_command: "compact", usage: { input_tokens: 0, iterations: [] } }, st);
     expect(end).not.toHaveProperty("contextPct");
     expect(mapLine({ type: "user", isSynthetic: true, message: { content: "hook feedback" } }, st)).toEqual({ type: "notice", text: "hook feedback" }); // no open compaction
@@ -142,12 +143,12 @@ describe("publicEvent", () => {
     expect(publicEvent(msg)).toBe(msg);
   });
 
-  test("only the first synthetic line after a boundary is the summary; a second one is a normal row, not swallowed", () => {
+  test("a summary is told by its text: a synthetic CLI message before or after it is a normal row, not swallowed", () => {
     const st = newMapState();
     mapLine({ type: "system", subtype: "compact_boundary", compact_metadata: { post_tokens: 10 } }, st);
-    expect(mapLine({ type: "user", isSynthetic: true, message: { content: "the summary" } }, st)).toMatchObject({ kind: "compact", summary: "the summary" });
     const marked = "[claude-manager] Message sent with the command line by cli:\nAddendum: also check the logs";
-    expect(mapLine({ type: "user", isSynthetic: true, message: { content: marked } }, st)).toEqual({ type: "notice", text: marked });
+    expect(mapLine({ type: "user", isSynthetic: true, message: { content: marked } }, st)).toEqual({ type: "notice", text: marked }); // before the summary
+    expect(mapLine({ type: "user", isSynthetic: true, message: { content: `${HEAD}Summary: x` } }, st)).toMatchObject({ kind: "compact", summary: `${HEAD}Summary: x` });
     expect(mapLine({ type: "user", isSynthetic: true, isReplay: true, uuid: "u9", message: { content: marked } }, st)).toEqual({ type: "user", uuid: "u9", text: marked });
   });
 });

@@ -1,3 +1,4 @@
+import { unmarkMessage } from "../control/message.mark.ts";
 import type { Database } from "bun:sqlite";
 import { knownProjects } from "../claude/claude.projects.ts";
 import { openedFolders } from "../claude/projects.opened.ts";
@@ -69,7 +70,7 @@ function history(db: Database, url: URL): Response {
      FROM sessions s WHERE s.project_cwd IN (?, ?) AND COALESCE(s.last_ts, '') < ? AND ${MANUAL_SQL("s")} = ? ORDER BY s.last_ts DESC LIMIT ?`,
   ).all(root, raw, before, archived, limit + 1);
   const items: HistoryItem[] = rows.slice(0, limit).map((r) => ({
-    sessionId: r.id, title: r.title?.trim() || r.first?.trim().replace(/\s+/g, " ").slice(0, TITLE_CHARS) || "Untitled chat", lastTs: r.last_ts, agent: r.main_agent || PLAIN_AGENT, // a session recorded without an agent was a plain Claude chat
+    sessionId: r.id, title: unmarkMessage(r.title ?? "").trim() || unmarkMessage(r.first ?? "").trim().replace(/\s+/g, " ").slice(0, TITLE_CHARS) || "Untitled chat", lastTs: r.last_ts, agent: r.main_agent || PLAIN_AGENT, // a session recorded without an agent was a plain Claude chat
   }));
   return Response.json({ items, next: rows.length > limit ? (items.at(-1)?.lastTs ?? null) : null });
 }

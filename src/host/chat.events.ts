@@ -92,7 +92,7 @@ export interface MapState {
   msgId: string;
   unknown: number;
   model?: string;
-  compact?: { postTokens?: number; summarized?: boolean };
+  compact?: { postTokens?: number };
 }
 
 export const newMapState = (): MapState => ({ msgId: "", unknown: 0 });

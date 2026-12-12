@@ -131,4 +131,16 @@ describe("GET /api/workspace/history", () => {
     expect(rest.next).toBeNull();
     expect((await workspaceModule.read(db, new URL(`${BASE}/api/workspace/history?root=/nope`)))!.status).toBe(404);
   });
+
+  test("a title that is a command's marked message is read without the mark, stored rows included", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    const mark = "[claude-manager] Message sent with the command line by cli:\n";
+    db.run("INSERT INTO sessions (id, project_cwd, title, last_ts) VALUES ('m1', ?, ?, '2026-03-01T00:00:00Z')", [cwd, `${mark}Order: ship it`]);
+    db.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('m2', ?, '2026-03-02T00:00:00Z')", [cwd]);
+    db.run("INSERT INTO prompts (uuid, session_id, ts, text) VALUES ('u-m2', 'm2', '2026-03-02T00:00:00Z', ?)", [`${mark}Addendum: skip item 5`]);
+    const res = await workspaceModule.read(db, new URL(`${BASE}/api/workspace/history?root=${encodeURIComponent(cwd)}`));
+    const items = ((await res!.json()) as { items: { sessionId: string; title: string }[] }).items;
+    expect(items.find((i) => i.sessionId === "m1")!.title).toBe("Order: ship it");
+    expect(items.find((i) => i.sessionId === "m2")!.title).toBe("Addendum: skip item 5");
+  });
 });

@@ -64,7 +64,8 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
   const { chat, footers } = view;
   const footersAfter = (id: string | null) => footers.filter((f) => f.afterId === id).map((f, i) => <FooterRow key={`${id}:${i}`} f={f} />);
   const older = olderThanLive(earlier.items, chat);
-  const { extra, folded } = toolRuns(chat.messages);
+  // A message a turn footer hangs on is never folded away, or the footer would vanish with it.
+  const { extra, folded } = toolRuns(chat.messages, { lastOfReply: new Set(footers.flatMap((f) => (f.afterId ? [f.afterId] : []))) });
   const streaming = Object.entries(chat.streaming);
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
   // With a transcript not read to its start, nothing here does not mean nothing was said.
