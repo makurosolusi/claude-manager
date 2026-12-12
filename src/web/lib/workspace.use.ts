@@ -1,4 +1,4 @@
-import { unmarkMessage } from "../../control/message.mark.ts";
+import { titleText } from "../../control/message.mark.ts";
 import { useCallback, useEffect, useState } from "react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
@@ -46,7 +46,7 @@ export interface Recents {
 export const UNTITLED = "Untitled chat";
 /** A live chat's name: its own, else its first message from history. */
 export const chatTitle = (m: Pick<ManagerRow, "id" | "name" | "sessionId">, titles?: Readonly<Record<string, string>>): string =>
-  unmarkMessage(m.name ?? titles?.[m.sessionId ?? m.id] ?? titles?.[m.id] ?? "").trim() || UNTITLED;
+  titleText(m.name ?? titles?.[m.sessionId ?? m.id] ?? titles?.[m.id] ?? "").trim() || UNTITLED;
 
 const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h.title, cwd: null, lastTs: h.lastTs, agent: h.agent, continueOptions: ["resume", "fork"], workspace: true });
 

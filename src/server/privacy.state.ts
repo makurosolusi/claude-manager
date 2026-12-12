@@ -1,4 +1,4 @@
-import { unmarkMessage } from "../control/message.mark.ts";
+import { titleText } from "../control/message.mark.ts";
 import { homedir, userInfo } from "node:os";
 import { displayPath, tildifyDeep } from "../claude/path.display.ts";
 import { CliError } from "../cli.error.ts";
@@ -114,4 +114,4 @@ export function maskDeep(value: unknown): unknown {
 }
 
 /** `maskPaths` for a nullable title; a command's sender mark is dropped first, so old stored titles read clean too. */
-export const maskTitle = (title: string | null): string | null => (title === null ? null : maskPaths(unmarkMessage(title)));
+export const maskTitle = (title: string | null): string | null => (title === null ? null : maskPaths(titleText(title)));

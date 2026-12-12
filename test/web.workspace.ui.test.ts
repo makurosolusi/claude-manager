@@ -36,6 +36,7 @@ describe("recents grouping", () => {
     expect(chatTitle({ id: "c1", name: undefined, sessionId: "s1" } as never, { s1: "Fix the login form" })).toBe("Fix the login form");
     expect(chatTitle({ id: "c1", name: "Named" } as never, { c1: "History" })).toBe("Named");
     expect(chatTitle({ id: "c1", name: undefined, sessionId: "s1" } as never, { s1: "[claude-manager] Message sent with the command line by cli:\nOrder: ship it" })).toBe("Order: ship it");
+    expect(chatTitle({ id: "c1", name: undefined, sessionId: "s1" } as never, { s1: "[claude-manager] Approval ab12: your worker w1 asks to run the request below." })).toBe("Approval request");
     expect(chatTitle({ id: "c1", name: undefined } as never, {})).toBe(UNTITLED);
   });
 

@@ -11,3 +11,25 @@ export const markMessage = (t: unknown, caller: Caller): string => `[claude-mana
 
 /** The text of a marked message without its mark; any other text is returned as it is. */
 export const unmarkMessage = (text: string): string => text.replace(MARK_RE, "");
+
+/** Short names for the notes the host writes into a chat, by how each starts (after the `[claude-manager] ` prefix). */
+const NOTE_LABELS: readonly (readonly [RegExp, string])[] = [
+  [/^Approval /, "Approval request"], [/^Reminder /, "Reminder"], [/^Connection /, "Connection switched"],
+  [/^(The host restarted|You were restarted)/, "Restarted"], [/^Owner (allowed|approved|denied)/, "Policy answer"],
+  [/^Job /, "Scheduled job"], [/^You are taking over/, "Taking over"],
+];
+const HOST_PREFIX = "[claude-manager] ";
+
+/**
+ * The text a chat or session title is made from: a command's message without its mark, a host note (approval, reminder,
+ * restart…) as a short label instead of its raw text, anything else as it is. Pure, so old stored titles read clean too.
+ */
+export function titleText(text: string): string {
+  const own = unmarkMessage(text);
+  if (own !== text || !text.startsWith(HOST_PREFIX)) return own;
+  const rest = text.slice(HOST_PREFIX.length);
+  return NOTE_LABELS.find(([re]) => re.test(rest))?.[1] ?? "claude-manager note";
+}
+
+/** SQL ordering term (prompt table alias `p`): real prompts and a command's marked messages first, host notes only when nothing else was said. */
+export const HOST_NOTE_SQL = "(p.text LIKE '[claude-manager] %' AND p.text NOT LIKE '[claude-manager] Message sent with the command line by %')";

@@ -138,9 +138,17 @@ describe("GET /api/workspace/history", () => {
     db.run("INSERT INTO sessions (id, project_cwd, title, last_ts) VALUES ('m1', ?, ?, '2026-03-01T00:00:00Z')", [cwd, `${mark}Order: ship it`]);
     db.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('m2', ?, '2026-03-02T00:00:00Z')", [cwd]);
     db.run("INSERT INTO prompts (uuid, session_id, ts, text) VALUES ('u-m2', 'm2', '2026-03-02T00:00:00Z', ?)", [`${mark}Addendum: skip item 5`]);
+    const note = (id: string, ts: string, text: string) => db.run("INSERT INTO prompts (uuid, session_id, ts, text) VALUES (?, 'n1', ?, ?)", [id, ts, text]);
+    db.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('n1', ?, '2026-03-03T00:00:00Z')", [cwd]);
+    note("n-a", "2026-03-03T00:00:01Z", "[claude-manager] Approval ab12: your worker w1 asks to run the request below.");
+    note("n-b", "2026-03-03T00:00:02Z", "Fix the login form"); // a real prompt after the note wins over it
+    db.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('n2', ?, '2026-03-04T00:00:00Z')", [cwd]);
+    db.run("INSERT INTO prompts (uuid, session_id, ts, text) VALUES ('n2-a', 'n2', '2026-03-04T00:00:01Z', '[claude-manager] Reminder r1 is due: stand up')", []);
     const res = await workspaceModule.read(db, new URL(`${BASE}/api/workspace/history?root=${encodeURIComponent(cwd)}`));
     const items = ((await res!.json()) as { items: { sessionId: string; title: string }[] }).items;
     expect(items.find((i) => i.sessionId === "m1")!.title).toBe("Order: ship it");
     expect(items.find((i) => i.sessionId === "m2")!.title).toBe("Addendum: skip item 5");
+    expect(items.find((i) => i.sessionId === "n1")!.title).toBe("Fix the login form");
+    expect(items.find((i) => i.sessionId === "n2")!.title).toBe("Reminder");
   });
 });

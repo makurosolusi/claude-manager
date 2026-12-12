@@ -53,6 +53,8 @@ describe("deriveTitle", () => {
   test("Claude's own title wins, then the first prompt, then role in project · first tool", () => {
     expect(deriveTitle({ ...raw, title: " Fix login ", first_prompt: "hi" }, true)).toEqual({ title: "Fix login", title_source: "claude" });
     expect(deriveTitle({ ...raw, first_prompt: markMessage("Addendum: use the new endpoint", { by: "cli" } as Caller) }, true)).toEqual({ title: "Addendum: use the new endpoint", title_source: "prompt" });
+    expect(deriveTitle({ ...raw, first_prompt: "[claude-manager] You were restarted after a crash at 10:00" }, true)).toEqual({ title: "Restarted", title_source: "prompt" });
+    expect(deriveTitle({ ...raw, first_prompt: "[claude-manager] something new" }, true).title).toBe("claude-manager note");
     expect(deriveTitle({ ...raw, first_prompt: "<command-name>/review</command-name>\n  check   the auth flow" }, true)).toEqual({ title: "/review check the auth flow", title_source: "prompt" });
     expect(deriveTitle({ ...raw, main_agent: "coder", project_cwd: "/w/acme/web/", first_tool: "Edit" }, true)).toEqual({ title: "Coder in web · Edit", title_source: "derived" });
     expect(deriveTitle(raw, true)).toEqual({ title: "Main", title_source: "derived" });

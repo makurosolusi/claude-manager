@@ -1,3 +1,4 @@
+import { HOST_NOTE_SQL } from "../control/message.mark.ts";
 import type { Database } from "bun:sqlite";
 import { MAX_GROUPS, SESSION_STATUS_MIN, type ArchivedMode, type ArchivedReason, type SessionListRow, type FacetCount, type GroupRow, type SessionFacets, type SessionGroupBy, type SessionGroups, type SessionQuery, type SessionRow, type SessionSort, type Page, type ModelShare, type SessionTotals, type DayTotal, MAX_DAYS } from "../server/dashboard.types.ts";
 import { paged, primaryModel, SESSION_GROUPED, USAGE, withModel, type PageQuery } from "./dashboard.repository.ts";
@@ -44,7 +45,7 @@ const REASON = `CASE WHEN EXISTS (SELECT 1 FROM sessions x WHERE x.id = w.id AND
 // only when `$titles` is on (the API with storePromptText). The CLI list skips all of it (NO_EXTRAS).
 // ponytail: first_tool orders the session's tool calls by ts (index is session_id, name); add (session_id, ts) if huge sessions slow the page.
 const UNTITLED = "NULLIF(trim(w.title), '') IS NULL";
-const ROW_EXTRAS = `CASE WHEN $titles AND ${UNTITLED} THEN (SELECT substr(p.text, 1, ${PROMPT_CHARS}) FROM prompts p WHERE p.session_id = w.id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY p.ts LIMIT 1) END AS first_prompt,
+const ROW_EXTRAS = `CASE WHEN $titles AND ${UNTITLED} THEN (SELECT substr(p.text, 1, ${PROMPT_CHARS}) FROM prompts p WHERE p.session_id = w.id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY ${HOST_NOTE_SQL}, p.ts LIMIT 1) END AS first_prompt,
   CASE WHEN ${UNTITLED} THEN (SELECT t.name FROM tool_calls t WHERE t.session_id = w.id ORDER BY t.ts LIMIT 1) END AS first_tool,
   (SELECT json_group_array(k) FROM (SELECT COALESCE(ag.agent_type, 'subagent') AS k FROM agents ag WHERE ag.session_id = w.id GROUP BY k ORDER BY COUNT(*) DESC, k LIMIT ${TEAM_FACES})) AS workers_json,
   (SELECT json_group_array(json_object('model', x.model, 'requests', x.n)) FROM (SELECT m.model, COUNT(*) AS n FROM requests m WHERE m.session_id = w.id GROUP BY m.model ORDER BY n DESC, m.model LIMIT ${MIX_MODELS}) x) AS mix_json`;
@@ -116,7 +117,7 @@ export function biggestSession(db: Database, f: SessionFilter, q: string | undef
 /** Inputs of one session's derived title (see deriveTitle); the prompt only when `withPrompt`. */
 export function titleInputs(db: Database, id: string, withPrompt: boolean): { first_prompt: string | null; first_tool: string | null } {
   return db.query<{ first_prompt: string | null; first_tool: string | null }, { id: string; titles: number }>(
-    `SELECT CASE WHEN $titles THEN (SELECT substr(p.text, 1, ${PROMPT_CHARS}) FROM prompts p WHERE p.session_id = $id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY p.ts LIMIT 1) END AS first_prompt,
+    `SELECT CASE WHEN $titles THEN (SELECT substr(p.text, 1, ${PROMPT_CHARS}) FROM prompts p WHERE p.session_id = $id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY ${HOST_NOTE_SQL}, p.ts LIMIT 1) END AS first_prompt,
       (SELECT t.name FROM tool_calls t WHERE t.session_id = $id ORDER BY t.ts LIMIT 1) AS first_tool`,
   ).get({ id, titles: withPrompt ? 1 : 0 })!;
 }
