@@ -89,6 +89,11 @@ export async function runPreToolUse(): Promise<number> {
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
   const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
+  // The brief a manager hands a worker is saved for its SubagentStart (spawn.brief.ts); the call itself is never changed.
+  if (result?.decision !== "deny" && (input.tool_name === "Agent" || input.tool_name === "Task")) {
+    const stash = await import("../roles/spawn.brief.ts").then((m) => m.stashBrief, (err: unknown) => (): never => { throw err; });
+    attempt("brief stash", () => stash(input, process.env));
+  }
   process.stdout.write(await withEvents(input, result));
   if (result) attempt("audit", () => record(input, result, (row) => attempt("audit detail", () => auditDetail(input, row, readLogDetail(), process.env))));
   return 0;

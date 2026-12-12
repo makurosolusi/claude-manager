@@ -9,6 +9,8 @@ import { runningBriefs, stopGate, traceEvents } from "../verify/verify.gate.ts";
 import { saveReport, verifyDir, writeManagerMeta, writeRecord } from "../verify/verify.store.ts";
 import { REPORT_CAP_CHARS, ridOf } from "../verify/verify.types.ts";
 import { buildRecord, closeBoard, resolveReviews, trackOutcomes } from "./hook.verify.record.ts";
+import { noteCmds } from "../pack/pack.cmds.ts";
+import { projectKeyOf } from "../host/pins.ts";
 import { isManagerSession } from "./hook.lifecycle.ts";
 import { readStdinObject } from "./hook.stdin.ts";
 
@@ -61,6 +63,7 @@ async function subagentStop(input: Input, env: Env, main: string | undefined): P
   const cwd = str(input.cwd);
   const r = buildRecord({ key, agentId, role: str(input.agent_type) || "worker", cwd, report, events, mgrOffset: sizeOf(parent), overflow, reshaped: input.stop_hook_active === true, now: new Date() }, commitIn(cwd));
   writeRecord(r);
+  if (cwd) noteCmds(projectKeyOf(cwd), events, r.role, cwd);
   if (parent) writeManagerMeta(key, parent);
   const brief = events.find((e) => e.kind === "brief")?.text ?? "";
   resolveReviews(r, brief);
