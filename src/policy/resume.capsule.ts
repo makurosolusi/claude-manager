@@ -2,7 +2,7 @@ import { BRAIN_NOTICE, MODEL_TAG } from "../brain/brain.inject.ts";
 import { sanitizeText } from "../brain/brain.text.ts";
 import type { Brain, BrainItem } from "../brain/brain.types.ts";
 import { jaccard } from "../verify/verify.escalate.ts";
-import type { CheckpointFile } from "../verify/verify.types.ts";
+import type { CheckpointView } from "./state.checkpoint.ts";
 import { workerHealth, type Beat } from "./heartbeat.ts";
 
 // What a main session needs right after a compaction, built live at SessionStart (nothing is stored).
@@ -43,7 +43,7 @@ const newestFirst = (items: BrainItem[]) => items.toReversed().map(note);
  * Goal, open tasks and decisions (newest first), running workers and their directories; "" when there is nothing. With a
  * checkpoint (after a compaction) its pending verifications and open tasks come first and the brain's tasks follow ranked by overlap with them.
  */
-export function capsule(brain: Brain | null, beats: ReadonlyMap<string, Beat>, now: number, cp: CheckpointFile | null = null): string {
+export function capsule(brain: Brain | null, beats: ReadonlyMap<string, Beat>, now: number, cp: CheckpointView | null = null): string {
   const workers = runningWorkers(beats, now).sort(([, a], [, b]) => b.ts - a.ts);
   const rows = workers.map(([id, b]) => `- ${id} (${sanitizeText(b.type)}), idle ${Math.floor(workerHealth(b, now).idleMs / MS_PER_MIN)} min`);
   const dirs = [...new Set(workers.flatMap(([, b]) => (b.cwd ? [`- ${sanitizeText(b.cwd)}`] : [])))];
@@ -53,6 +53,7 @@ export function capsule(brain: Brain | null, beats: ReadonlyMap<string, Beat>, n
   const head = out.length;
   const open = cp?.openTasks ?? [];
   const sections: (readonly [string, string[]])[] = [
+    ["Latest owner order", cp?.order ? [`- ${sanitizeText(cp.order)}`] : []],
     ["Pending verifications (clear or label [unverified r-…])", (cp?.pendingVerifications ?? []).map((r) => `- ${r}`)],
     ["Open tasks (checkpoint)", open.map((t) => `- ${sanitizeText(t)}`)],
     ...(s ? ([["Goal", s.goal.map(note)], ["Open tasks", open.length ? rankByOverlap(s.tasks, open).map(note) : newestFirst(s.tasks)], ["Decisions", newestFirst(s.decisions)]] as const) : []),

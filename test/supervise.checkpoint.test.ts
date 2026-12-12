@@ -7,7 +7,7 @@ import { projectKeyOf } from "../src/host/pins.ts";
 import { GROWTH_BYTES, noteContext } from "../src/policy/context.nudge.ts";
 import { writeBeat } from "../src/policy/heartbeat.ts";
 import { capsule, CAPSULE_MAX, rankByOverlap } from "../src/policy/resume.capsule.ts";
-import { checkpointPath, decisionIds, checkpointText, CHECKPOINT_TEXT_MAX, readCheckpoint } from "../src/policy/state.checkpoint.ts";
+import { checkpointPath, decisionIds, lastOrder, checkpointText, CHECKPOINT_TEXT_MAX, readCheckpoint } from "../src/policy/state.checkpoint.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
 import type { CheckpointFile } from "../src/verify/verify.types.ts";
@@ -69,6 +69,29 @@ describe("decisions", () => {
     const rows = [{ id: "d-1", managerId: SID }, { id: "d-2", managerId: "other" }, { id: "d-3", managerId: SID }];
     writeFileSync(join(ctx.app, "decisions.jsonl"), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n{torn`);
     expect(decisionIds(SID)).toEqual(["d-3", "d-1"]);
+  });
+});
+
+describe("latest owner order", () => {
+  const user = (content: unknown, extra: object = {}) => JSON.stringify({ type: "user", message: { content }, ...extra });
+  test("the last typed prompt, masked and cut to 300 chars; injected blocks and tool results are skipped", () => {
+    writeFileSync(transcript(), [user("first order"), user("ship it with password=hunter2hunter2 " + "z".repeat(400)), user([{ type: "tool_result", content: "x" }]), user("<system-reminder>x</system-reminder>"), user("meta", { isMeta: true })].join("\n") + "\n");
+    const o = lastOrder(transcript());
+    expect(o.startsWith("ship it with")).toBe(true);
+    expect(o).not.toContain("hunter2hunter2");
+    expect(o.length).toBeLessThanOrEqual(300);
+  });
+
+  test("PreCompact prints it first and the capsule carries it", () => {
+    session(80);
+    appendFileSync(transcript(), `${user("add the budget row to the dashboard")}\n`);
+    noteContext(input(), {});
+    expect(preCompactText(input(), {}, "KEEP")).toContain("Latest owner order:\n- add the budget row to the dashboard");
+    expect(capsule(null, new Map(), Date.now(), capsuleCheckpoint(input(), {}))).toContain("Latest owner order\n- add the budget row to the dashboard");
+  });
+
+  test("no transcript, no order", () => {
+    expect(lastOrder(null)).toBe("");
   });
 });
 

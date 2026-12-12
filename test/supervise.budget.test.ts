@@ -9,7 +9,7 @@ import { budgetFor, budgetVerdict, DEFAULT_BUDGET_TOKENS } from "../src/supervis
 import { superviseCommand } from "../src/commands/supervise.command.ts";
 import { newWasteState, observeWaste, wastedTokens } from "../src/supervise/waste.detect.ts";
 import { appendWaste, dailyReport, reportRows, reportText } from "../src/supervise/waste.report.ts";
-import { watchdogTicker, watchOf } from "../src/supervise/watchdog.tick.ts";
+import { hostWatchDeps, watchdogTicker, watchOf } from "../src/supervise/watchdog.tick.ts";
 import { readTrace } from "../src/supervise/worker.trace.ts";
 import { WatchLadder, type WatchTarget } from "../src/supervise/watchdog.ladder.ts";
 import { budgetFinding } from "../src/supervise/budget.monitor.ts";
@@ -170,6 +170,15 @@ describe("daily report", () => {
     appendWaste(line("p1", "coder", 400_000, 30_000), DAY1);
     await expect(dailyReport(DAY2, async () => { throw new Error("notify down"); })).rejects.toThrow("notify down");
     expect(await dailyReport(DAY2 + MIN, async () => undefined)).not.toBeNull();
+  });
+
+  test("a failed notify leaves the day open and carries the whole report text", async () => {
+    appendWaste(line("p1", "coder", 400_000, 30_000), DAY1);
+    const reg = { list: () => [], workerList: () => [], managerIdle: () => true, workerControl: () => ({}) as never };
+    const logs: string[] = [];
+    const deps = hostWatchDeps(reg, ["false"], (l) => void logs.push(l)); // `false` exits 1: a notifier that fails
+    await expect(dailyReport(DAY2, deps.publish!)).rejects.toThrow("notify waste report");
+    expect(await dailyReport(DAY2 + MIN, async (_t, text) => { expect(text).toContain("p1 coder"); })).not.toBeNull(); // the next tick retries
   });
 
   test("no workers that day: nothing is published", async () => {

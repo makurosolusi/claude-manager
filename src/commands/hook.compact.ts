@@ -3,8 +3,7 @@ import { sanitizeText } from "../brain/brain.text.ts";
 import { markedPct } from "../policy/context.nudge.ts";
 import { beatKey, readBeats, type Beat } from "../policy/heartbeat.ts";
 import type { HookInput } from "../policy/policy.types.ts";
-import { checkpointText, readCheckpoint, snapshot } from "../policy/state.checkpoint.ts";
-import type { CheckpointFile } from "../verify/verify.types.ts";
+import { checkpointText, lastOrder, readCheckpoint, snapshot, type CheckpointView } from "../policy/state.checkpoint.ts";
 import { projectKeyOf } from "../host/pins.ts";
 
 // Compaction handling of the lifecycle hook (kept out of hook.lifecycle.ts, which is over its size): PreCompact writes the
@@ -29,7 +28,7 @@ export function preCompactText(input: Input, env: Env, preserve: string, now = D
     const cp = snapshot(input, env, pct, "deterministic", now);
     if (!cp) return preserve;
     const workers = runningWorkers(beatsOf(input, env), now).map(([id, b]) => `${id} (${sanitizeText(b.type)})`);
-    const text = checkpointText(cp, workers);
+    const text = checkpointText({ ...cp, order: lastOrder(input.transcript_path as string | undefined) }, workers);
     return text ? `${preserve}\n\n${text}` : preserve;
   } catch (err) {
     note("checkpoint left out of PreCompact", err);
@@ -37,13 +36,13 @@ export function preCompactText(input: Input, env: Env, preserve: string, now = D
   }
 }
 
-/** The checkpoint of this session's project for the resume capsule; null when there is none, it is another session's, or it cannot be read. */
-export function capsuleCheckpoint(input: Input, env: Env): CheckpointFile | null {
+/** The checkpoint (with the latest owner order) of this session's project for the resume capsule; null when there is none, it is another session's, or it cannot be read. */
+export function capsuleCheckpoint(input: Input, env: Env): CheckpointView | null {
   try {
     const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR;
     if (!cwd) return null;
     const cp = readCheckpoint(projectKeyOf(cwd));
-    return cp && cp.session === input.session_id ? cp : null;
+    return cp && cp.session === input.session_id ? { ...cp, order: lastOrder(input.transcript_path as string | undefined) } : null;
   } catch (err) {
     note("checkpoint left out of the resume capsule", err);
     return null;

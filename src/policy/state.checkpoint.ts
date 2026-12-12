@@ -9,6 +9,7 @@ import { listRecords } from "../verify/verify.store.ts";
 import { CHECKPOINT_LIST_MAX, type CheckpointFile } from "../verify/verify.types.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { beatKey } from "./heartbeat.ts";
+import { commandSummary } from "./secret.redact.ts";
 import type { HookInput } from "./policy.types.ts";
 
 // The deterministic checkpoint of a main session (`brain/<project>/_checkpoint.json`): what a compaction must not lose.
@@ -108,6 +109,36 @@ export function decisionIds(managerId: string, path = join(appDir(), "decisions.
   return ids.slice(0, CHECKPOINT_LIST_MAX);
 }
 
+/** Longest owner order kept, in characters. */
+export const ORDER_MAX = 300;
+
+/** A checkpoint with the owner's latest order, which the frozen file shape has no field for: it is carried in the printed text only. */
+export type CheckpointView = CheckpointFile & { order?: string };
+
+/** The owner's last typed prompt in the transcript's tail (injected `<…>` blocks and tool results skipped), secrets masked, ≤ ORDER_MAX; "" when none. */
+export function lastOrder(transcript: string | null | undefined): string {
+  if (!transcript) return "";
+  let text: string;
+  try {
+    text = tail(transcript);
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: owner order skipped (${(err as Error).message})\n`);
+    return "";
+  }
+  for (const line of text.split("\n").reverse()) {
+    try {
+      const e = JSON.parse(line) as { type?: unknown; isMeta?: unknown; message?: { content?: unknown } };
+      if (e.type !== "user" || e.isMeta === true) continue;
+      const c = e.message?.content;
+      const t = (typeof c === "string" ? c : Array.isArray(c) && !c.some((b) => b?.type === "tool_result") ? c.filter((b) => b?.type === "text").map((b) => String(b.text)).join(" ") : "").trim();
+      if (t && !t.startsWith("<")) return commandSummary(t, ORDER_MAX);
+    } catch {
+      continue; // the cut first line or one still being written
+    }
+  }
+  return "";
+}
+
 /** Builds the checkpoint from the task store (else the transcript tail), the verify store and the decision log. */
 export function buildCheckpoint(s: CheckpointSource): CheckpointFile {
   let fromTail: { tasks: string[]; refs: string[] } = { tasks: [], refs: [] };
@@ -165,9 +196,9 @@ export function readCheckpoint(projectKey: string): CheckpointFile | null {
 }
 
 /** The checkpoint as PreCompact stdout ("" when it holds nothing), at most `max` characters: tasks first, then pending verifications, workers, decisions, files. */
-export function checkpointText(cp: CheckpointFile, workers: string[], max = CHECKPOINT_TEXT_MAX): string {
+export function checkpointText(cp: CheckpointView, workers: string[], max = CHECKPOINT_TEXT_MAX): string {
   const sections: [string, string[]][] = [
-    ["Open tasks", cp.openTasks], ["Pending verifications (clear or label [unverified r-…])", cp.pendingVerifications], ["Running workers", workers],
+    ["Latest owner order", cp.order ? [cp.order] : []], ["Open tasks", cp.openTasks], ["Pending verifications (clear or label [unverified r-…])", cp.pendingVerifications], ["Running workers", workers],
     ["Decisions this session (ids)", cp.decisions], ["Files in play", cp.refs],
   ];
   let out = `Checkpoint (${cp.by}, context ${cp.contextPct}%):`;

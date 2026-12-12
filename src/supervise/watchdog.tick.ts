@@ -249,9 +249,10 @@ export function hostWatchDeps(reg: WatchHost, notifyCommand: string[] | null, lo
     },
     project: (id) => reg.list().find((m) => m.id === id)?.projectKey ?? id,
     waste: appendWaste,
-    publish: async (title) => {
-      const r = await runNotify(notifyCommand, { kind: "supervise", managerId: "supervise", title });
-      if (!r.ok) log(`notify waste report: ${r.error}`);
+    // The notice carries the whole report (the notifier cuts it); a failure throws so the day stays open for the next tick.
+    publish: async (_title, text) => {
+      const r = await runNotify(notifyCommand, { kind: "supervise", managerId: "supervise", title: text });
+      if (!r.ok) throw new Error(`notify waste report: ${r.error}`);
     },
     notifyOwner: async (id, title) => {
       const r = await runNotify(notifyCommand, { kind: "supervise", managerId: id, title });
