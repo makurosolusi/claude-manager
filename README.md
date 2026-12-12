@@ -98,6 +98,10 @@ Every job is a task with a status (Backlog, Todo, In progress, Review, Done, Blo
 
 Open the **Work board** (the checklist button in a chat's header, `?board=1` in the chat link, or "Work board" in the sidebar menu) to see what the manager does now: what runs (the manager, workers, background commands, with time against the expected time), its tasks (each links to the Tasks tab), its debt (unverified claims, unpushed commits, skipped checks, questions waiting on you) and the last closing card. When a turn ends, a card under the last reply says **Done** (green), **Done, with N debt** (amber) or **Still open: N**. Hover a chat's status glyph in the sidebar for a one-line summary. **Managers > Work overview** (`#/managers/work`) lists every manager on this machine and on your remotes (refreshed every minute while the tab is visible; an older node shows "—"). `GET /api/managers/:id/board` returns the board.
 
+### Background commands
+
+Every background command in a chat (the chip above the composer, and its row on the Work board) is a button. It opens a drawer with the full command (copy button), folder, who started it and why, its task, start time, expected time and where that number came from, a progress bar when the command prints `[progress] 7/40`, and the live end of its output (read every 2 s while the drawer is open and the tab is visible). The chip shows `7/40 · ~18m left`, or elapsed against expected (`24m / ~10m`), turns amber when the command is late and red when it is very late. **Stop command** (with a confirm) ends that command only, not the chat; it is for the owner, and the dashboard in read-only mode hides it.
+
 ## Hire, divisions, jobs and market
 
 **Hire.** Copy an agent from a plugin, a project or your user folder into your team. The original is not touched. `hooks`, `mcpServers`, `permissionMode` and `initialPrompt` are not copied; the preview lists them. When the source changes, choose Take upstream or Keep mine. `fire` removes the agent.

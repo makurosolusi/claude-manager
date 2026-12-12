@@ -1,9 +1,11 @@
-import { CircleAlert, CircleCheck, CircleStop, SquareTerminal } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleStop } from "lucide-react";
+import { ShellChip } from "@/components/shell.chip.tsx";
 import { Elapsed, Face } from "@/components/workspace.team.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import type { Speaker } from "@/lib/workspace.persona.ts";
 import type { ShellRun } from "@/lib/workspace.background.ts";
+import type { ShellInfo } from "../../host/shells.types.ts";
 import type { ActiveBot, Mood, Outcome } from "@/lib/workspace.turn.ts";
 
 /** The ended turn's line: a green check only when it really finished. */
@@ -26,8 +28,6 @@ export function jumpToDelegation(toolUseId: string): void {
 }
 
 const CHIP = "flex h-7 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:bg-transparent max-sm:p-0";
-/** A background command keeps its text on a phone (no icon-only square): the label is the only thing that says what runs. */
-const SHELL_CHIP = "flex h-7 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:h-11 max-sm:min-w-0 max-sm:max-w-full";
 const who = (b: ActiveBot) => `${b.nickname}${b.task ? `, ${b.task}` : ""}, ${b.step}`;
 const tip = (b: ActiveBot) => (b.task ? `${b.task} · ${b.step}` : b.step);
 /** A working bot's face, name, task (else step) and time. */
@@ -40,15 +40,6 @@ const BotChip = ({ bot: b }: { bot: ActiveBot }) => (
   </>
 );
 
-/** A background command still running: what it is and how long, so a spinning chat always says why. */
-const ShellChip = ({ shell: s }: { shell: ShellRun }) => (
-  <span className={SHELL_CHIP} title={s.label}>
-    <SquareTerminal aria-hidden className="mx-1 size-4 shrink-0 text-tone-info-fg" />
-    <span className="min-w-0 max-w-48 truncate font-medium">{s.label}</span>
-    {s.since !== null && <span className="shrink-0 text-muted-foreground"><Elapsed since={new Date(s.since).toISOString()} /></span>}
-  </span>
-);
-
 interface Props {
   speaker: Speaker;
   /** A turn runs or a bot still works. */
@@ -58,6 +49,10 @@ interface Props {
   bots: ActiveBot[];
   /** Background commands running (a full test run): listed next to the bots. */
   shells?: readonly ShellRun[];
+  /** What the host knows of those shells (progress, expected time, state); a chip without an entry shows its plain clock. */
+  shellInfos?: readonly ShellInfo[];
+  /** Opens a shell's drawer; without it a shell chip is plain text. */
+  onOpenShell?: (taskId: string) => void;
   /** The last turn in one line ("3 bots · 4m 12s · $0.38"), shown once nothing runs, with how it ended. */
   summary?: string;
   outcome?: Outcome | null;
@@ -69,7 +64,7 @@ interface Props {
  * Above the composer: while the team works, the manager's state and each working bot (face, step, time; a click jumps to its
  * card); after, the turn in one line and how it ended. On phones the bots fold into their faces. The page's one announcer speaks for it.
  */
-export function ActivityStrip({ speaker, live, mood, label, bots, shells = [], summary, outcome, onOpenWorker }: Props) {
+export function ActivityStrip({ speaker, live, mood, label, bots, shells = [], shellInfos = [], onOpenShell, summary, outcome, onOpenWorker }: Props) {
   if (!live && (!summary || !outcome)) return null;
   const end = ENDED[outcome ?? "done"];
   return (
@@ -80,7 +75,7 @@ export function ActivityStrip({ speaker, live, mood, label, bots, shells = [], s
           <span className="shrink-0 font-medium max-sm:max-w-[40%] max-sm:shrink max-sm:truncate">{speaker.nickname}<span className="font-normal text-muted-foreground"> · {label}</span></span>
           {shells.length > 0 && (
             <ul aria-label="Background commands" className="flex min-w-0 shrink items-center gap-1">
-              {shells.map((s) => <li key={s.taskId} className="min-w-0"><ShellChip shell={s} /></li>)}
+              {shells.map((s) => <li key={s.taskId} className="min-w-0"><ShellChip shell={s} info={shellInfos.find((i) => i.taskId === s.taskId)} onOpen={onOpenShell} /></li>)}
             </ul>
           )}
           {bots.length > 0 && (

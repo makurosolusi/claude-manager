@@ -20,6 +20,8 @@ import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInser
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { HeaderSlot, IconButton } from "@/components/workspace.header.tsx";
 import { WorkBoard } from "@/components/work.board.tsx";
+import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
+import { useShells } from "@/lib/shells.client.ts";
 import { useBoard } from "@/lib/board.client.ts";
 import { parseHash } from "@/lib/hash.route.ts";
 import { ContextMeter, TeamBadge } from "@/components/workspace.team.tsx";
@@ -102,6 +104,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const [modeNote, setModeNote] = useState<string | null>(null);
   // The worker whose live panel is open (task id), from a card, tree row, strip chip or team row.
   const [openWorker, setOpenWorker] = useState<string | null>(null);
+  // The background command whose drawer is open (task id), from a shell chip or a board row.
+  const [openShell, setOpenShell] = useState<string | null>(null);
   // The Work board: `?board=1` opens it. It reads on mount, at every turn end and when a worker changes (the closing card needs it too).
   const [boardOpen, setBoardOpen] = useState(() => parseHash(location.hash).params.get("board") === "1");
   // A link to this same chat with `?board=1` (the sidebar menu) does not remount it: follow the hash.
@@ -111,6 +115,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     return () => removeEventListener("hashchange", open);
   }, []);
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
+  // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
+  const shellInfos = useShells(id, s.view.shells.length > 0 || boardOpen || openShell !== null);
   const requests = inbox.requests.filter((r) => r.managerId === id);
   const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
   useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);
@@ -181,7 +187,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <IconButton label="Work board" aria-pressed={boardOpen} onClick={() => { setOpenWorker(null); setBoardOpen((o) => !o); }}><ListChecks aria-hidden /></IconButton>
         <ContextMeter usedPct={chat.contextPct} costUsd={chat.costUsd} />
       </HeaderSlot>
-      {boardOpen && <WorkBoard board={board.board} loading={board.loading} error={board.error} onClose={() => setBoardOpen(false)} />}
+      {boardOpen && <WorkBoard board={board.board} loading={board.loading} error={board.error} onClose={() => setBoardOpen(false)} shells={shellInfos} onOpenShell={setOpenShell} />}
+      <ShellDrawer taskId={openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
       {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speaker.nickname} />}
       {m.lastError && <div className={`${COLUMN} pt-2`}><p role={m.lastError.retrying ? "status" : "alert"} className={m.lastError.retrying ? "text-sm text-muted-foreground" : "text-sm text-tone-danger-fg"}>{m.lastError.retrying ? "Switching connection…" : errorLine(m.lastError)}{m.conn?.name && !m.lastError.retrying ? ` (connection ${m.conn.name})` : ""}</p></div>}
       {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}
@@ -202,7 +209,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
-          {team && <ActivityStrip speaker={speaker} live={live} mood={idleShell ? "waiting" : activity.mood} label={idleShell ? "Waiting on a background command" : activity.label} shells={shells} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} />}
+          {team && <ActivityStrip speaker={speaker} live={live} mood={idleShell ? "waiting" : activity.mood} label={idleShell ? "Waiting on a background command" : activity.label} shells={shells} shellInfos={shellInfos} onOpenShell={setOpenShell} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => { setStopped(false); scroll.follow(); out.send(t, images); }}
