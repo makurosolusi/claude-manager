@@ -11,7 +11,7 @@ import type { TraceRead } from "./worker.trace.ts";
 // findings it shows at a given time (`detect`). No I/O; every time comes from the caller or the transcript, so tests
 // run on a fake clock.
 
-export type WatchKind = Extract<Episode["kind"], "hang" | "polling" | "overtime" | "long-cmd" | "pseudo-work" | "wait-dead">;
+export type WatchKind = Extract<Episode["kind"], "hang" | "polling" | "overtime" | "long-cmd" | "pseudo-work" | "wait-dead" | "over-budget">;
 
 /** One detection. `clear` = the host may act on it on its own (drain, or a hard stop for a hang or a dead wait). */
 export interface Finding { kind: WatchKind; clear: boolean; detail: string; suggest: string }

@@ -8,7 +8,9 @@ import { entries } from "../managers/subagent.read.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { BEAT_SWEEP_MS, beatSessions, readBeats, workerHealth, type Beat } from "../policy/heartbeat.ts";
 import { ridOf } from "../verify/verify.types.ts";
+import { BudgetMonitor } from "./budget.monitor.ts";
 import { appendEpisode } from "./episodes.log.ts";
+import { appendWaste, dailyReport, type WasteLine } from "./waste.report.ts";
 import { waitGraph } from "./wait.graph.ts";
 import { detect, newWatchState, noteShellOutput, observe, type Finding, type WatchState } from "./watchdog.detect.ts";
 import { expectedMs } from "./watchdog.expect.ts";
@@ -42,10 +44,16 @@ export interface TickDeps extends Omit<LadderDeps, "log"> {
   sweep?(now: number): void;
   log(line: string): void;
   now?(): number;
+  /** The manager's project key, for the waste report. */
+  project?(managerId: string): string;
+  /** Records an ended worker's token totals (`appendWaste`). */
+  waste?(line: WasteLine, now: number): void;
+  /** Publishes the daily waste report: notification title and text. */
+  publish?(title: string, text: string): Promise<unknown>;
 }
 
 /** What the dashboard shows of a session, by `${managerId}/${agentId}`. Written by the host's tick. */
-const board = new Map<string, { alert?: string; escalated?: boolean; waitsOn?: string }>();
+const board = new Map<string, { alert?: string; escalated?: boolean; waitsOn?: string; budget?: { used: number; limit: number } }>();
 
 /** The watchdog's view of one worker (open alert, escalation, what it waits on), or undefined. */
 export const watchOf = (managerId: string, agentId: string) => board.get(`${managerId}/${agentId}`);
@@ -54,6 +62,7 @@ export const watchOf = (managerId: string, agentId: string) => board.get(`${mana
 export function watchdogTicker(d: TickDeps): () => Promise<void> {
   const ladder = new WatchLadder(d);
   const states = new Map<string, WatchState>();
+  const monitor = new BudgetMonitor();
   let sweptAt = -Infinity;
   const read = (k: string, path: string | null, now: number): WatchState => {
     const st = states.get(k) ?? newWatchState(now);
@@ -74,6 +83,15 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
   const end = (k: string, now: number) => {
     const [managerId, agentId] = k.split("/") as [string, string];
     ladder.close(managerId, agentId, now);
+    const total = monitor.close(k);
+    if (total && total.used > 0 && d.waste) {
+      const line: WasteLine = { at: new Date(now).toISOString(), project: d.project?.(managerId) ?? managerId, managerId, agentId, role: total.role, used: total.used, wasted: total.wasted };
+      try {
+        d.waste(line, now);
+      } catch (err) {
+        d.log(`watchdog: waste line of ${agentId}: ${msg(err)}`);
+      }
+    }
     states.delete(k);
     board.delete(k);
   };
@@ -93,17 +111,19 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
       const expected = expectedMs(w.type, d.brief(m.id, w.taskId));
       const startedAt = Date.parse(w.startedAt);
       const gone = dead.get(w.agentId);
-      const findings: Finding[] = gone
+      const bud = monitor.step(k, w.transcriptPath, w.type);
+      const found: Finding[] = gone
         ? [{ kind: "wait-dead", clear: true, detail: `wait-dead: ended ${Math.floor((now - gone.endedAt) / MIN)}m ago, still listed running`, suggest: "TaskStop it and read its transcript" }]
         : health === "done" || health === "ended" ? [] : detect(st, { now, startedAt, expectedMs: expected, beat: health, waiting: g.waitsOn.has(w.agentId) });
+      const findings = bud.finding && !gone && health !== "done" && health !== "ended" ? [...found, bud.finding] : found;
       const rid = ridOf(w.agentId);
       const target: WatchTarget = {
-        managerId: m.id, agentId: w.agentId, taskId: w.taskId, role: w.type, rid, unsafe: w.unsafe, tokens: w.tokens ?? 0,
+        managerId: m.id, agentId: w.agentId, taskId: w.taskId, role: w.type, rid, unsafe: w.unsafe, tokens: bud.used,
         line: (f) => watchText({ rid, type: w.type, elapsedMin: Math.floor((now - startedAt) / MIN), expectedMin: Math.round(expected / MIN), detail: f.detail, suggest: f.suggest }),
         title: (f) => watchTitle(f.kind, w.type, rid),
       };
       await ladder.step(target, findings, now);
-      board.set(k, { ...ladder.alertOf(m.id, w.agentId), ...(g.waitsOn.has(w.agentId) ? { waitsOn: g.waitsOn.get(w.agentId) } : {}) });
+      board.set(k, { ...ladder.alertOf(m.id, w.agentId), budget: { used: bud.used, limit: bud.budget }, ...(g.waitsOn.has(w.agentId) ? { waitsOn: g.waitsOn.get(w.agentId) } : {}) });
     }
     if (!m.transcript) return;
     // The manager's own session: the same detectors, no time cap; idle or waiting on a worker is never a hang.
@@ -127,6 +147,13 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
         d.sweep(now);
       } catch (err) {
         d.log(`heartbeat sweep failed: ${msg(err)}`);
+      }
+    }
+    if (d.publish) {
+      try {
+        await dailyReport(now, d.publish);
+      } catch (err) {
+        d.log(`watchdog: daily waste report: ${msg(err)}`);
       }
     }
     const seen = new Set<string>();
@@ -181,7 +208,7 @@ export function assistantCites(path: string | null, from: number, tokens: string
 
 /** What the tick needs of the manager registry (`ManagerRegistry`). */
 export interface WatchHost {
-  list(): { id: string; pid: number | null; status: string }[];
+  list(): { id: string; pid: number | null; status: string; projectKey?: string }[];
   workerList(id: string): WorkerView[];
   managerIdle(id: string): boolean;
   workerControl(id: string): {
@@ -219,6 +246,12 @@ export function hostWatchDeps(reg: WatchHost, notifyCommand: string[] | null, lo
       const c = reg.workerControl(id);
       c.workers.markControlled(taskId, "stopping", "host", "stopped");
       return c.stopTask(taskId);
+    },
+    project: (id) => reg.list().find((m) => m.id === id)?.projectKey ?? id,
+    waste: appendWaste,
+    publish: async (title) => {
+      const r = await runNotify(notifyCommand, { kind: "supervise", managerId: "supervise", title });
+      if (!r.ok) log(`notify waste report: ${r.error}`);
     },
     notifyOwner: async (id, title) => {
       const r = await runNotify(notifyCommand, { kind: "supervise", managerId: id, title });

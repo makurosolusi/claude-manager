@@ -1,0 +1,185 @@
+import { Database } from "bun:sqlite";
+import { closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { brainDir, ensureBrainDir } from "../brain/brain.paths.ts";
+import { listTasks } from "../tasks/tasks.store.ts";
+import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
+import { tasksDir } from "../tasks/tasks.db.ts";
+import { listRecords } from "../verify/verify.store.ts";
+import { CHECKPOINT_LIST_MAX, type CheckpointFile } from "../verify/verify.types.ts";
+import { projectKeyOf } from "../host/pins.ts";
+import { readDecisions } from "./decisions.log.ts";
+import { beatKey } from "./heartbeat.ts";
+import type { HookInput } from "./policy.types.ts";
+
+// The deterministic checkpoint of a main session (`brain/<project>/_checkpoint.json`): what a compaction must not lose.
+// Written at CHECKPOINT_PCT of the context window and again on PreCompact; nothing here calls a model.
+
+/** Context use (percent) at which the checkpoint is first written. */
+export const CHECKPOINT_PCT = 70;
+/** Most characters of the checkpoint text in PreCompact stdout. */
+export const CHECKPOINT_TEXT_MAX = 2000;
+/** How much of the transcript's end is scanned for todos and edited files. */
+const TAIL_BYTES = 1024 * 1024;
+const REFS_MAX = 10;
+const LINE_MAX = 160;
+
+export const checkpointPath = (projectKey: string) => join(brainDir(projectKey), "_checkpoint.json");
+
+export interface CheckpointSource {
+  session: string;
+  /** The manager's id in tasks.db and the verify store (the host session, else the session id). */
+  managerId: string;
+  projectKey: string;
+  transcript?: string | null;
+  contextPct: number;
+  by: CheckpointFile["by"];
+  now: number;
+}
+
+const cut = (s: string, n = LINE_MAX) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** The manager's open tasks from tasks.db (read-only); [] when the store is missing or unreadable (the caller falls back). */
+export function storeTasks(managerId: string, path = join(tasksDir(), "tasks.db")): string[] {
+  if (!existsSync(path)) return [];
+  const db = new Database(path, { readonly: true });
+  try {
+    return listTasks(db, { managerId, status: [...OPEN_STATUSES], limit: CHECKPOINT_LIST_MAX }).items.map((t) => cut(t.title));
+  } finally {
+    db.close();
+  }
+}
+
+/** The last `TAIL_BYTES` of a file (its first, partial line is dropped by the JSON parse). */
+function tail(path: string): string {
+  const size = statSync(path).size;
+  const len = Math.min(size, TAIL_BYTES);
+  const buf = Buffer.alloc(len);
+  const fd = openSync(path, "r");
+  try {
+    readSync(fd, buf, 0, len, size - len);
+  } finally {
+    closeSync(fd);
+  }
+  return buf.toString("utf8");
+}
+
+/** Open todos (the last TodoWrite list, or the TaskCreate subjects after it) and edited files from the transcript's tail. */
+export function transcriptTail(path: string): { tasks: string[]; refs: string[] } {
+  let todos: string[] = [];
+  const created: string[] = [];
+  const edited: string[] = [];
+  for (const line of tail(path).split("\n")) {
+    let e: { type?: unknown; message?: { content?: unknown } };
+    try {
+      e = JSON.parse(line);
+    } catch {
+      continue; // the cut first line, or one still being written
+    }
+    if (e?.type !== "assistant" || !Array.isArray(e.message?.content)) continue;
+    for (const b of e.message.content as { type?: string; name?: string; input?: Record<string, unknown> }[]) {
+      if (b?.type !== "tool_use" || !b.input) continue;
+      if (b.name === "TodoWrite" && Array.isArray(b.input.todos)) {
+        todos = (b.input.todos as { content?: unknown; status?: unknown }[]).filter((t) => t.status !== "completed" && typeof t.content === "string").map((t) => cut(String(t.content)));
+        created.length = 0;
+      } else if (b.name === "TaskCreate" && typeof b.input.subject === "string") created.push(cut(b.input.subject));
+      else if (["Edit", "Write", "MultiEdit"].includes(String(b.name)) && typeof b.input.file_path === "string") edited.push(b.input.file_path);
+    }
+  }
+  return { tasks: [...todos, ...created].slice(-CHECKPOINT_LIST_MAX), refs: [...new Set(edited.reverse())].slice(0, REFS_MAX) };
+}
+
+/** Builds the checkpoint from the task store (else the transcript tail), the verify store and the decision log. */
+export function buildCheckpoint(s: CheckpointSource): CheckpointFile {
+  let fromTail: { tasks: string[]; refs: string[] } = { tasks: [], refs: [] };
+  try {
+    if (s.transcript) fromTail = transcriptTail(s.transcript);
+  } catch (err) {
+    process.stderr.write(`claude-manager checkpoint: transcript tail skipped (${(err as Error).message})\n`);
+  }
+  let openTasks: string[] = [];
+  try {
+    openTasks = storeTasks(s.managerId);
+  } catch (err) {
+    process.stderr.write(`claude-manager checkpoint: task store skipped (${(err as Error).message})\n`);
+  }
+  return {
+    v: 1, session: s.session, at: new Date(s.now).toISOString(), contextPct: s.contextPct, by: s.by,
+    openTasks: (openTasks.length ? openTasks : fromTail.tasks).slice(0, CHECKPOINT_LIST_MAX),
+    decisions: readDecisions({ manager: s.managerId, limit: CHECKPOINT_LIST_MAX }).items.map((d) => d.id),
+    pendingVerifications: listRecords(s.managerId).filter((r) => r.need === "verify" && !r.resolved).map((r) => r.rid).slice(-CHECKPOINT_LIST_MAX),
+    refs: fromTail.refs,
+  };
+}
+
+/** Writes the checkpoint atomically (0600) into the project's brain dir. */
+export function writeCheckpoint(projectKey: string, cp: CheckpointFile): void {
+  const path = join(ensureBrainDir(projectKey), "_checkpoint.json");
+  const tmp = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify(cp)}\n`, { mode: 0o600 });
+    renameSync(tmp, path);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw new Error(`write checkpoint ${path}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/** The project's checkpoint, or null when there is none or it is not a v1 file. */
+export function readCheckpoint(projectKey: string): CheckpointFile | null {
+  let text: string;
+  try {
+    text = readFileSync(checkpointPath(projectKey), "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error(`read checkpoint ${checkpointPath(projectKey)}: ${(err as Error).message}`, { cause: err });
+  }
+  try {
+    const j = JSON.parse(text) as Partial<CheckpointFile> | null;
+    if (!j || j.v !== 1 || typeof j.session !== "string") return null;
+    return { v: 1, session: j.session, at: String(j.at ?? ""), contextPct: Number(j.contextPct) || 0, by: j.by === "llm" ? "llm" : "deterministic", openTasks: strings(j.openTasks), decisions: strings(j.decisions), pendingVerifications: strings(j.pendingVerifications), refs: strings(j.refs) };
+  } catch {
+    return null; // a torn file: the next checkpoint rewrites it
+  }
+}
+
+/** The checkpoint as PreCompact stdout, at most `max` characters: tasks first, then pending verifications, workers, decisions, files. */
+export function checkpointText(cp: CheckpointFile, workers: string[], max = CHECKPOINT_TEXT_MAX): string {
+  const sections: [string, string[]][] = [
+    ["Open tasks", cp.openTasks], ["Pending verifications (clear or label [unverified r-…])", cp.pendingVerifications], ["Running workers", workers],
+    ["Decisions this session (ids)", cp.decisions], ["Files in play", cp.refs],
+  ];
+  let out = `Checkpoint (${cp.by}, context ${cp.contextPct}%):`;
+  for (const [title, lines] of sections) {
+    if (!lines.length) continue;
+    const head = `\n${title}:`;
+    if (out.length + head.length + 4 > max) break;
+    out += head;
+    for (const [i, l] of lines.entries()) {
+      const line = `\n- ${l}`;
+      if (out.length + line.length > max) {
+        out += `\n(${lines.length - i} more)`;
+        break;
+      }
+      out += line;
+    }
+  }
+  return out.slice(0, max);
+}
+
+type Env = Record<string, string | undefined>;
+
+/** Builds and writes the checkpoint of the main session in `input` at `pct`; returns it, or null when the input names no project or session. */
+export function snapshot(input: HookInput & { transcript_path?: unknown; cwd?: unknown }, env: Env, pct: number, by: CheckpointFile["by"], now = Date.now()): CheckpointFile | null {
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR;
+  const session = typeof input.session_id === "string" ? input.session_id : "";
+  const managerId = beatKey(input, env) ?? session;
+  if (!cwd || !session || !managerId) return null;
+  const projectKey = projectKeyOf(cwd);
+  const transcript = typeof input.transcript_path === "string" && input.transcript_path ? input.transcript_path : null;
+  const cp = buildCheckpoint({ session, managerId, projectKey, transcript, contextPct: Math.round(pct), by, now });
+  writeCheckpoint(projectKey, cp);
+  return cp;
+}

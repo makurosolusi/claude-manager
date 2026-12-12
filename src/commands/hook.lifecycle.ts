@@ -18,6 +18,7 @@ import { readStdin } from "./hook.command.ts";
 import { loadSnapshot } from "./hook.snapshot.blocks.ts";
 import { nodesBlock } from "../nodes/nodes.context.ts";
 import { feedbackBlock } from "../feedback/feedback.context.ts";
+import { capsuleCheckpoint, preCompactText } from "./hook.compact.ts";
 import { eventsBlock, prepareReminders, remindersBlock } from "./hook.reminders.ts";
 
 // Fast path like `hook pre-tool-use`: no config store, no sqlite, never the host socket (PLAN/10 §7.4).
@@ -98,7 +99,7 @@ function resumeCapsule(input: LifecycleInput, env: Env, manager: boolean): strin
   } catch (err) {
     process.stderr.write(`claude-manager hook: brain left out of the resume capsule (${(err as Error).message})\n`);
   }
-  return capsule(brain, beats, now);
+  return capsule(brain, beats, now, capsuleCheckpoint(input, env));
 }
 
 const cwdOf = (input: LifecycleInput, env: Env): string => (typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR ?? "");
@@ -185,7 +186,7 @@ export function handleLifecycle(event: LifecycleEvent, input: LifecycleInput, en
   if (!manager) return event === "pre-compact" && !isSubagent(input) && runningWorkers(beatsOf(input, env), Date.now()).length ? PRESERVE_INSTRUCTIONS : "";
   if (event === "pre-compact") {
     enqueue(input, env, event, true);
-    return PRESERVE_INSTRUCTIONS;
+    return preCompactText(input, env, PRESERVE_INSTRUCTIONS);
   }
   if (!isHostOwned(input, env, owned)) enqueue(input, env, event, false);
   return "";

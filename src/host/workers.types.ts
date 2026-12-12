@@ -45,6 +45,9 @@ export interface WorkerView {
   /** The open alert reached the owner (the manager did not act within the act window). */
   escalated?: boolean;
   waitsOn?: string;
+  /** Work tokens the worker has used and its role's budget (the watchdog's budget monitor). */
+  workUsed?: number;
+  workBudget?: number;
   rid?: string;
   verify?: string;
 }

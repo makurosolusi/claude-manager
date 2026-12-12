@@ -4,9 +4,10 @@ import { BRAIN_RUN_ENV } from "../claude/claude.oneshot.ts";
 import { contextWindow } from "../server/context.window.ts";
 import { beatDir, beatKey, writeBeatFile } from "./heartbeat.ts";
 import type { HookInput } from "./policy.types.ts";
+import { CHECKPOINT_PCT, snapshot } from "./state.checkpoint.ts";
 
 // On a main session's PreToolUse, records its context percentage for the status tools; nobody is told to act on it
-// (Claude Code compacts by itself). Cheap: one stat per call; the tail is read only after GROWTH_BYTES of growth.
+// (Claude Code compacts by itself). From CHECKPOINT_PCT on, each refresh also rewrites the deterministic checkpoint. Cheap: one stat per call; the tail is read only after GROWTH_BYTES of growth.
 
 type Env = Record<string, string | undefined>;
 
@@ -18,6 +19,12 @@ const PCT = 100;
 
 interface Marker { size: number; pct?: number }
 interface Usage { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number }
+
+/** The context percentage last recorded for a session, or null. */
+export function markedPct(key: string): number | null {
+  const pct = readMarker(key).pct;
+  return typeof pct === "number" ? pct : null;
+}
 
 const markerPath = (key: string) => join(beatDir(key), "_context.json");
 
@@ -84,4 +91,11 @@ export function noteContext(input: HookInput & { transcript_path?: unknown }, en
   const usage = newestUsage(tail(path, size, TAIL_BYTES));
   const pct = usage ? (usage.tokens / contextWindow(usage.model, usage.tokens)) * PCT : marker.pct; // kept when this call read no usage
   writeBeatFile(key, "_context.json", JSON.stringify({ size, ...(pct === undefined ? {} : { pct: Math.round(pct) }) }), true); // atomic: the mtime always moves (sweep age)
+  if (pct !== undefined && pct >= CHECKPOINT_PCT) {
+    try {
+      snapshot(input, env, pct, "deterministic");
+    } catch (err) {
+      process.stderr.write(`claude-manager hook: checkpoint not written (${(err as Error).message})\n`); // never costs the context marker
+    }
+  }
 }
