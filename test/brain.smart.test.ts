@@ -13,7 +13,7 @@ import { brainDir } from "../src/brain/brain.paths.ts";
 import { blobHash, buildRefs, splitRefArgs, staleIds } from "../src/brain/brain.refs.ts";
 import { parseBrain, renderBrain } from "../src/brain/brain.render.ts";
 import { scoreOf } from "../src/brain/brain.score.ts";
-import { defaultMeta, readBrain, undo, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
+import { defaultMeta, readBrain, readHistory, undo, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { emptyBrain, type BrainView } from "../src/brain/brain.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -106,6 +106,8 @@ describe("hygiene", () => {
     const hit = (await searchNotes("holds the constant", { key: KEY })).find((n) => n.archived);
     expect(hit?.text).toContain("holds the constant");
     const ts = new Date(t0 + 15 * day).toISOString();
+    const line = readHistory(KEY, 1)[0]!;
+    expect(line).toMatchObject({ ts, source: "brain-update", session: "hygiene", trigger: "hygiene" });
     undo(KEY, ts);
     expect(listNotes({ scope: "project", key: KEY })).toHaveLength(2);
     rmSync(cwd, { recursive: true, force: true });

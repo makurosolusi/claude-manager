@@ -1,5 +1,7 @@
 // Daily brain upkeep: notes stale for 14 days are archived and near-duplicates with the same refs merge (the older stays).
 // Both go through the history as one removal that `undo` puts back, so nothing is lost.
+// Written as the non-owner actor `hygiene` (history source "brain-update", session "hygiene"), never as the owner: applyOps then
+// keeps the owner's notes, pinned notes and decisions (append-only for non-owners) out of reach, as `plan` already does.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withMemoryLock } from "./brain.global.store.ts";
@@ -12,6 +14,7 @@ import { BRAIN_SECTIONS, type ArchivedItem, type BrainItem, type BrainSectionId,
 
 const DAY_MS = 86_400_000;
 export const STALE_ARCHIVE_DAYS = 14;
+export const HYGIENE_SESSION = "hygiene";
 const sameRefs = (a: BrainItem, b: BrainItem) => (a.refs ?? []).map((r) => r.p).sort().join(" ") === (b.refs ?? []).map((r) => r.p).sort().join(" ");
 const num = (i: BrainItem) => Number(i.id.slice(1));
 
@@ -38,6 +41,7 @@ function plan(view: BrainView, stale: StaleSince, now: number): { archive: Set<s
   const archive = new Set<string>();
   const merge = new Set<string>();
   for (const s of BRAIN_SECTIONS) {
+    if (s === "decisions") continue; // append-only for anyone but the owner
     const items = [...view.sections[s]].sort((a, b) => num(a) - num(b));
     items.forEach((n, x) => {
       const since = Date.parse(stale[n.id] ?? "");
@@ -61,9 +65,9 @@ export function hygieneOf(key: string, nowMs: number, dryRun = false): Promise<H
     const gone = new Set([...archive, ...merge]);
     if (dryRun) return { archived: archive.size, merged: merge.size };
     if (gone.size) {
-      const res = applyOps(view, [...gone].map((id) => ({ op: "remove" as const, id })), { source: "owner", now });
+      const res = applyOps(view, [...gone].map((id) => ({ op: "remove" as const, id })), { source: "update", session: HYGIENE_SESSION, now });
       const rolled: ArchivedItem[] = BRAIN_SECTIONS.flatMap((s) => view.sections[s].filter((i) => gone.has(i.id)).map((i) => ({ ...i, section: s as BrainSectionId })));
-      writeBrain(key, res.brain, view.etag, { ts: now, source: "brain-update", trigger: "hygiene", ops: res.applied, inverse: res.inverse, rolled });
+      writeBrain(key, res.brain, view.etag, { ts: now, source: "brain-update", session: HYGIENE_SESSION, trigger: "hygiene", ops: res.applied, inverse: res.inverse, rolled });
     }
     ensureBrainDir(key);
     writeFileSync(stateFile(key), JSON.stringify(Object.fromEntries(Object.entries(since).filter(([id]) => !gone.has(id)))));
