@@ -28,7 +28,7 @@ export function titleText(text: string): string {
   const own = unmarkMessage(text);
   if (own !== text || !text.startsWith(HOST_PREFIX)) return own;
   const rest = text.slice(HOST_PREFIX.length);
-  return NOTE_LABELS.find(([re]) => re.test(rest))?.[1] ?? "claude-manager note";
+  return NOTE_LABELS.find(([re]) => re.test(rest))?.[1] ?? "Host note";
 }
 
 /** SQL ordering term (prompt table alias `p`): real prompts and a command's marked messages first, host notes only when nothing else was said. */
