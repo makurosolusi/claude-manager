@@ -1,4 +1,5 @@
 import { hostCall, HostDownError } from "../host/host.client.ts";
+import type { BoardSummary } from "../board/board.types.ts";
 import type { ManagerRecord, TurnError } from "../host/host.types.ts";
 import type { TaskDigest } from "../tasks/tasks.types.ts";
 
@@ -8,14 +9,15 @@ import type { TaskDigest } from "../tasks/tasks.types.ts";
 /** How long `nodes status` waits for the host's manager list. */
 export const MANAGERS_LIST_MS = 1500;
 
-export interface NodeManagerTurn { id: string; name: string | null; status: ManagerRecord["status"]; lastTurnOk: boolean | null; lastError: TurnError | null }
+/** `board` = the Work board summary the host's `list` carries; absent when the host could not build one. */
+export interface NodeManagerTurn { id: string; name: string | null; status: ManagerRecord["status"]; lastTurnOk: boolean | null; lastError: TurnError | null; board?: BoardSummary }
 
 /** Each manager's status and last turn result, from the records the host lists. */
-export const managerTurns = (managers: ManagerRecord[]): NodeManagerTurn[] =>
-  managers.map((m) => ({ id: m.id, name: m.name ?? null, status: m.status, lastTurnOk: m.lastTurnOk ?? null, lastError: m.lastError ?? null }));
+export const managerTurns = (managers: (ManagerRecord & { board?: BoardSummary })[]): NodeManagerTurn[] =>
+  managers.map((m) => ({ id: m.id, name: m.name ?? null, status: m.status, lastTurnOk: m.lastTurnOk ?? null, lastError: m.lastError ?? null, ...(m.board ? { board: m.board } : {}) }));
 
 /** The host's managers as `managerTurns`; null when the host is not running or did not answer in time. */
-export async function nodeManagers(list: () => Promise<ManagerRecord[]> = async () => (await hostCall<{ managers: ManagerRecord[] }>({ verb: "list", args: {} }, { timeoutMs: MANAGERS_LIST_MS })).managers): Promise<NodeManagerTurn[] | null> {
+export async function nodeManagers(list: () => Promise<(ManagerRecord & { board?: BoardSummary })[]> = async () => (await hostCall<{ managers: (ManagerRecord & { board?: BoardSummary })[] }>({ verb: "list", args: {} }, { timeoutMs: MANAGERS_LIST_MS })).managers): Promise<NodeManagerTurn[] | null> {
   try {
     return managerTurns(await list());
   } catch (err) {

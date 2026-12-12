@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, Pause } from "lucide-react";
+import { CircleAlert, ListChecks, Pause } from "lucide-react";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
 import { ScrollPane } from "@/components/scroll.pane.tsx";
@@ -18,7 +18,10 @@ import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
-import { HeaderSlot } from "@/components/workspace.header.tsx";
+import { HeaderSlot, IconButton } from "@/components/workspace.header.tsx";
+import { WorkBoard } from "@/components/work.board.tsx";
+import { useBoard } from "@/lib/board.client.ts";
+import { parseHash } from "@/lib/hash.route.ts";
 import { ContextMeter, TeamBadge } from "@/components/workspace.team.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ConnectingSkeleton, CrashedStrip, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip, Strip, UsageStrip } from "@/components/workspace.states.tsx";
@@ -99,6 +102,15 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const [modeNote, setModeNote] = useState<string | null>(null);
   // The worker whose live panel is open (task id), from a card, tree row, strip chip or team row.
   const [openWorker, setOpenWorker] = useState<string | null>(null);
+  // The Work board: `?board=1` opens it. It reads on mount, at every turn end and when a worker changes (the closing card needs it too).
+  const [boardOpen, setBoardOpen] = useState(() => parseHash(location.hash).params.get("board") === "1");
+  // A link to this same chat with `?board=1` (the sidebar menu) does not remount it: follow the hash.
+  useEffect(() => {
+    const open = () => { if (parseHash(location.hash).params.get("board") === "1") setBoardOpen(true); };
+    addEventListener("hashchange", open);
+    return () => removeEventListener("hashchange", open);
+  }, []);
+  const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
   const requests = inbox.requests.filter((r) => r.managerId === id);
   const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
   useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);
@@ -147,7 +159,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const crew: Crew = {
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: meta.model ?? m.model ?? undefined, mood: live ? (idleShell ? "waiting" : activity.mood) : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
-    workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: setOpenWorker,
+    workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: setOpenWorker, card: board.board?.card ?? null,
     logFor: (w) => (files.includes(w) && sid ? { managerId: sid, terminal: true } : { managerId: id, terminal: false }),
   };
   const panelWorker = findWorker(openWorker, s.view.workerViews);
@@ -166,8 +178,10 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <LiveAnnouncer name={speaker.nickname} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
       <HeaderSlot>
         {team && <TeamBadge team={team} speaker={speaker} bots={botsOf(team, pool, s.view.workerViews, teamData.spend)} managerId={id} workers={s.view.workerViews} readOnly={readOnly} onWorkers={s.setWorkers} hidePaths={hidePaths} onOpenWorker={setOpenWorker} onJump={jumpToDelegation} />}
+        <IconButton label="Work board" aria-pressed={boardOpen} onClick={() => { setOpenWorker(null); setBoardOpen((o) => !o); }}><ListChecks aria-hidden /></IconButton>
         <ContextMeter usedPct={chat.contextPct} costUsd={chat.costUsd} />
       </HeaderSlot>
+      {boardOpen && <WorkBoard board={board.board} loading={board.loading} error={board.error} onClose={() => setBoardOpen(false)} />}
       {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speaker.nickname} />}
       {m.lastError && <div className={`${COLUMN} pt-2`}><p role={m.lastError.retrying ? "status" : "alert"} className={m.lastError.retrying ? "text-sm text-muted-foreground" : "text-sm text-tone-danger-fg"}>{m.lastError.retrying ? "Switching connection…" : errorLine(m.lastError)}{m.conn?.name && !m.lastError.retrying ? ` (connection ${m.conn.name})` : ""}</p></div>}
       {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}

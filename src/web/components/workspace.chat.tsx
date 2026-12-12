@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { pendingLabel, retryNote } from "@/lib/claude.retry.ts";
+import type { Card } from "../../board/board.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { BlockedRow, messageAnchor } from "@/components/approval.parts.tsx";
@@ -12,6 +13,7 @@ import { isInjected, noteLine, noteWho, notesByCard } from "@/lib/workspace.noti
 import { DelegatedCard, DelegatedCards, type CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose, ThoughtRow, UserBubble } from "@/components/workspace.message.tsx";
+import { WorkCard } from "@/components/work.card.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
 import { RecapChip, ReplyFooter } from "@/components/workspace.reply.tsx";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
@@ -55,6 +57,8 @@ export interface Crew extends CardContext {
   speaker: Speaker;
   /** The team's bots, for "Ask a bot to follow up…". */
   roster?: readonly string[];
+  /** The Work board's closing card of the last turn; shown under the last finished reply. */
+  card?: Card | null;
   /** The model the chat runs on. */
   model?: string;
   /** The manager's state while the last reply is live (its face reacts). */
@@ -184,6 +188,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 )))}
                 {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
                 {recap && <RecapChip text={recap} />}
+                {end && end === lastReply && !running && crew.card && <WorkCard card={crew.card} />}
                 {/* One footer under a whole reply, not under each of its messages. */}
                 {end && (
                   <ReplyFooter

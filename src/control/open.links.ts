@@ -33,6 +33,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/workspace": { what: "Workspace: a claude.ai-like chat over Claude Code for any project", command: "managers list" },
   "/managers": { what: "Host managers: start, stop, rename, message", command: "managers list" },
   "/managers/needs-you": { page: "needs-you", what: "Approvals and permission requests", command: "managers approvals" },
+  "/managers/work": { page: "work", what: "Work overview: what every manager on every machine is doing now, its step, debt and closing card", command: "managers list" },
   "/managers/brain/:key": { page: "brain", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
   "/managers/:id": { page: "manager", what: "One manager's chat, workers and health", command: "managers show", needs: "manager id or name", tabs: MANAGER_TABS },
   "/live": { what: "Sessions active right now", command: "app read sessions.live" },

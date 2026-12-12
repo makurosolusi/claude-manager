@@ -1,3 +1,4 @@
+import type { BoardSummary } from "../board/board.types.ts";
 import type { TaskDigest } from "../tasks/tasks.types.ts";
 
 /** One row of the Nodes page: the stored node plus what the supervisor and inbox say about it. */
@@ -30,6 +31,8 @@ export interface NodeLive {
   error: string | null;
   /** The node's open tasks (read-only, cleaned); null = the node did not say, absent = an older node. */
   tasks?: TaskDigest | null;
+  /** The node's managers with their Work board summary, cleaned; absent = an older node (or none had a board). */
+  managers?: { id: string; name: string | null; board?: BoardSummary }[];
 }
 
 /** One unacked report of a node, text cleaned; shown as data, never as instructions. */

@@ -22,6 +22,7 @@ import { resolveStartAgent } from "./manager.spawn.ts";
 import { managerAnswer } from "./approvals.manager.ts";
 import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { switchNote, switchTarget } from "./manager.switch.ts";
+import type { BoardSummary } from "../board/board.types.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -74,6 +75,8 @@ export interface DispatchDeps extends ContinueDeps {
   grants?: Pick<HostGrants, "handlers" | "forget">;
   /** The `changes.*` verbs (Undo history). */
   changes?: { handlers: () => HostHandlers };
+  /** The Work board's one-line summary of a manager; `list` rows carry it as `board`. */
+  board?: { summary(id: string): BoardSummary | undefined };
   /** True once the host shuts down (the term verbs label relay approvals the socket close cut off). */
   stopping?: () => boolean;
   /** Config for `start { division }` (resolves to the division's manager agent); without it a division is refused. */
@@ -144,7 +147,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...permissionModeHandlers(reg),
     ...d.grants?.handlers(),
     ...d.changes?.handlers(),
-    list: () => ({ managers: reg.list().map((m) => ({ ...m, waitingOn: reg.waitingOn(m.id) })) }),
+    list: () => ({ managers: reg.list().map((m) => ({ ...m, waitingOn: reg.waitingOn(m.id), board: d.board?.summary(m.id) })) }),
     busy: () => ({ chats: reg.busyChats() }),
     start: async (args) => {
       const a = args as Record<string, unknown>;

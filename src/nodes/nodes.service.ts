@@ -7,6 +7,7 @@ import { assertAlias, assertNodeName, type RunSsh, type SshResult } from "./node
 import { SEEN_WRITE_MS } from "./nodes.supervisor.stream.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
 import { DIGEST_OPEN_MAX, TASK_STATUSES, TASK_TITLE_MAX, WHY_MAX, emptyCounts, isOpen, type TaskDigest, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
+import { BOARD_LINE_MAX, type BoardSummary } from "../board/board.types.ts";
 import { BODY_MAX, REF_MAX, SUPPORTED_PROTOCOLS, TITLE_MAX } from "./nodes.types.ts";
 
 // What both the `nodes` CLI and the dashboard's Nodes page do to a node. Callers decide who may ask: nothing here checks the owner.
@@ -31,7 +32,7 @@ export interface NodesCtx { db: Database; ssh: RunSsh; now: () => number; host: 
 /** One row of the nodes table. */
 export interface NodeRow { name: string; alias: string; instanceId: string | null; cursor: number; state: string; lastSeenAt: number | null; nodeVersion: string | null; protocol: number | null; lastError: string | null }
 /** What a node's `nodes status --json` says. */
-export interface RemoteStatus { protocol?: number; nodeVersion?: string; instanceId?: string | null; nodeName?: string | null; principals?: { id: string }[]; claudeSignedIn?: boolean | null; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean; localhostNames?: boolean }; tasks?: unknown }
+export interface RemoteStatus { protocol?: number; nodeVersion?: string; instanceId?: string | null; nodeName?: string | null; principals?: { id: string }[]; claudeSignedIn?: boolean | null; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean; localhostNames?: boolean }; tasks?: unknown; managers?: unknown }
 /** Longest id-like string (project, manager, assignee) of a remote task row. */
 const TASK_FIELD_MAX = 200;
 
@@ -84,6 +85,21 @@ export function cleanDigest(raw: unknown): TaskDigest | null {
   return { at: num(raw.at), counts, open };
 }
 
+const CARD_STATES = ["done", "done-debt", "open"];
+/** A node's board summary as data: strings cleaned, counts as numbers; null when it is not one. */
+function cleanBoard(raw: unknown): BoardSummary | null {
+  if (!isRecord(raw) || typeof raw.line !== "string") return null;
+  return { line: cleanLine(raw.line, BOARD_LINE_MAX), step: cleanField(raw.step, BOARD_LINE_MAX), done: num(raw.done), total: num(raw.total), stalled: raw.stalled === true, debt: num(raw.debt),
+    card: CARD_STATES.includes(raw.card as string) ? (raw.card as BoardSummary["card"]) : null };
+}
+
+/** `{ managers }` of a node's status, each with its cleaned board summary; empty (no field) when no manager carries one, as on an older node. */
+function cleanManagers(raw: unknown): Pick<NodeLive, "managers"> {
+  if (!Array.isArray(raw)) return {};
+  const managers = raw.filter(isRecord).map((m) => ({ id: cleanField(m.id, TASK_FIELD_MAX) ?? "", name: cleanField(m.name, TASK_FIELD_MAX), board: cleanBoard(m.board) })).filter((m) => m.id);
+  return managers.some((m) => m.board) ? { managers: managers.map(({ board, ...m }) => (board ? { ...m, board } : m)) } : {};
+}
+
 /** The warning for a node that says Claude is signed out there; null when signed in or not known. */
 export const signInWarning = (st: RemoteStatus, alias: string): string | null =>
   st.claudeSignedIn === false ? `Claude is not signed in on ${alias}; its managers cannot work until you sign in there.` : null;
@@ -126,7 +142,7 @@ export async function liveStatus(c: Pick<NodesCtx, "ssh">, row: NodeRow): Promis
     return {
       online: true, version: cleanVersion(s.nodeVersion), protocol, mismatch: isMismatch(s.protocol) || row.state === "incompatible", signedIn: s.claudeSignedIn ?? null,
       unattended: typeof s.unattended === "boolean" ? s.unattended : null, freeDiskBytes: Number.isFinite(s.freeDiskBytes) ? s.freeDiskBytes! : null, error: null,
-      ...("tasks" in s ? { tasks: cleanDigest(s.tasks) } : {}),
+      ...("tasks" in s ? { tasks: cleanDigest(s.tasks) } : {}), ...cleanManagers(s.managers),
     };
   } catch (e) {
     return { online: false, version: row.nodeVersion, protocol: row.protocol, mismatch: row.state === "incompatible" || isMismatch(row.protocol), signedIn: null, unattended: null, freeDiskBytes: null, error: cleanLine((e as Error).message, ERR_MAX) };

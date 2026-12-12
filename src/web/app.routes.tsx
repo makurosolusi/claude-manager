@@ -20,6 +20,7 @@ import { DivisionsPage } from "@/pages/divisions.page.tsx";
 import { DivisionDetailPage } from "@/pages/division-detail.page.tsx";
 import { RolesPage } from "@/pages/roles.page.tsx";
 import { LivePage } from "@/pages/live.page.tsx";
+import { WorkOverviewPage } from "@/components/work.overview.page.tsx";
 import { NeedsYouPage } from "@/pages/managers.needs.page.tsx";
 import { BrainPage } from "@/pages/brain.page.tsx";
 import { MachinePage } from "@/pages/machine.page.tsx";
@@ -76,6 +77,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/roles") page = <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers") page = <ManagersPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers/needs-you") page = <NeedsYouPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/managers/work") page = <WorkOverviewPage />;
   else if (brainKey) page = <BrainPage key={brainKey} brainKey={decodeURIComponent(brainKey)} params={params} />;
   else if (managerId) page = <ManagerSessionPage id={decodeURIComponent(managerId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/live") page =<LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;

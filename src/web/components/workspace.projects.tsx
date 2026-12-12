@@ -14,6 +14,7 @@ import { CHATS_PANEL_ID, type ChatsPanel } from "@/lib/workspace.chats.panel.ts"
 import { useTeams } from "@/components/managers.persona.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useLiveWorkers, workingFor } from "@/lib/agents.live.ts";
+import { boardLineOf } from "@/lib/board.line.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { forgetRoute } from "@/lib/workspace.sidebar.forget.ts";
 import { plural } from "@/lib/format.ts";
@@ -211,7 +212,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
               renaming={renaming} setRenaming={setRenaming} apply={apply}
               onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), teams }}
+              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), lineOf: (id) => boardLineOf(live, id), teams }}
               temp={{ open: prefs.folded.includes(TEMP_OPEN), onToggle: toggleTemp, cleaning, onClean: editable ? cleanNow : undefined }} />
           )}
           {model.groups.length === 0 && model.temp.length === 0 && (

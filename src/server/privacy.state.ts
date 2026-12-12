@@ -75,9 +75,12 @@ export function pathOfId(id: string): string {
 /** `pathOfId` for a read's filter: a name that leads to no single folder is kept as it is, which is no folder's path, so it matches nothing. */
 export const pathFilter = (id: string): string => (id.startsWith("[path") ? outside.get(id) ?? id : pathOfId(id));
 
+/** A Work board summary as the page may see it: its line and step name commands and task titles, so paths in them are masked. */
+export const privateBoard = <B extends { line: string; step: string | null }>(b: B): B => ({ ...b, line: maskPaths(b.line), step: b.step && maskPaths(b.step) });
+
 /** A manager record as the page may see it. */
-export const privateRecord = <T extends { cwd: string; transcriptPath: string | null; waitingOn?: WaitingOn | null }>(m: T): T =>
-  ({ ...m, cwd: privatePath(m.cwd), transcriptPath: m.transcriptPath && privatePath(m.transcriptPath),
+export const privateRecord = <T extends { cwd: string; transcriptPath: string | null; waitingOn?: WaitingOn | null; board?: { line: string; step: string | null } }>(m: T): T =>
+  ({ ...m, ...(m.board ? { board: privateBoard(m.board) } : {}), cwd: privatePath(m.cwd), transcriptPath: m.transcriptPath && privatePath(m.transcriptPath),
     ...(m.waitingOn?.kind === "workers" ? { waitingOn: { ...m.waitingOn, workers: m.waitingOn.workers.map((w) => ({ ...w, task: maskPaths(w.task) })) } } : {}) });
 
 /** A session row as the page may see it: no absolute path in the title or the project. */

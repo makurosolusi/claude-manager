@@ -76,6 +76,7 @@ export function crumbs(path: string): Crumb[] {
   const division = sub("/divisions");
   if (division) return [{ label: "Divisions", path: "/divisions" }, { label: division }];
   if (sub(SETTINGS_NAV.path)) return crumbs(SETTINGS_NAV.path);
+  if (path === "/managers/work") return [MANAGERS, { label: "Work overview" }];
   if (path === "/managers/needs-you") return [MANAGERS, { label: "Needs you" }];
   if (path.startsWith("/managers/brain/")) return [MANAGERS, { label: "Brain" }];
   const manager = sub("/managers");

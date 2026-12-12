@@ -1,0 +1,146 @@
+import type { Database } from "bun:sqlite";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startBoard, shellsFromHook, SUMMARY_MEMO_MS, type BoardReg } from "../src/board/board.host.ts";
+import { readCard } from "../src/board/board.card.ts";
+import { clearGitDebtCache } from "../src/board/board.git.ts";
+import { CliError } from "../src/cli.error.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import type { WorkerView } from "../src/host/workers.types.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { writeRecord } from "../src/verify/verify.store.ts";
+import type { ReportRecord } from "../src/verify/verify.types.ts";
+import { useTempHome } from "./test.home.ts";
+
+const home = useTempHome();
+const MID = "aaaaaaaa-0000-4000-8000-000000000001"; // test-only
+const T0 = Date.parse("2026-12-01T10:00:00.000Z"); // test-only
+const MIN = 60_000;
+
+const REC = (cwd: string): ManagerRecord => ({ id: MID, cwd, brainKey: "bk", projectKey: "pk", status: "working" }) as ManagerRecord;
+const WORKER: WorkerView = { taskId: "ag1", toolUseId: "tu1", agentId: "ag1", type: "coder", name: "coder", description: "implement it", status: "running", by: null, startedAt: "", lastTool: "Bash", unsafe: false, transcriptPath: null, elapsedMin: 12, expectedMin: 45 };
+const REPORT: ReportRecord = {
+  v: 1, rid: "r-aaaa1111", key: MID, agentId: "aaaa1111bb", role: "coder", model: "", cwd: "/w", at: "2026-12-01T09:00:00.000Z", status: "DONE", briefHash: "0", files: [], commits: [],
+  risk: { level: "high", reasons: ["auth"] }, checks: [], shape: { chars: 1, reshaped: false }, need: "verify", spot: false, blocks: 0, mgrOffset: 0, label: "[verify r-aaaa1111] coder: unchecked",
+};
+
+function setup(over: Partial<{ workers: WorkerView[]; approvals: { tool: string }[]; working: boolean }> = {}) {
+  const cwd = mkdtempSync(join(tmpdir(), "cm-board-")); // not a git repo: git debt is null with one log line
+  const logs: string[] = [];
+  let now = T0;
+  const state = { workers: over.workers ?? [], approvals: over.approvals ?? [], working: over.working ?? true };
+  const reg: BoardReg = {
+    list: () => [REC(cwd)], workerList: () => state.workers, approvalsOf: () => state.approvals,
+    workNow: () => ({ working: state.working, last: "Edit", shells: [{ taskId: "sh1", cmd: "bun test", startedAt: T0 - 3 * MIN }] }),
+  };
+  const db: Database = openTasksDb(join(home.app, "tasks", "tasks.db"));
+  const board = startBoard({ reg, db, log: (l) => logs.push(l), now: () => now });
+  const task = (title: string, status: "todo" | "in_progress" | "blocked", extra: Record<string, unknown> = {}) =>
+    upsertTask(db, { project: "pk", cwd, title, source: "manager", managerId: MID, status, ...extra }, "test", T0).task;
+  return { board, db, logs, state, task, tick: (ms: number) => (now += ms), cwd };
+}
+
+beforeEach(() => clearGitDebtCache());
+
+describe("board verb", () => {
+  test("gathers tasks as steps, the manager, worker (with its task) and shell rows, questions and unverified reports", async () => {
+    const s = setup({ workers: [WORKER], approvals: [{ tool: "Bash" }] });
+    const a = s.task("Add login", "in_progress");
+    s.task("Write docs", "todo");
+    upsertRun(s.db, { managerId: MID, runKey: "tu1", taskId: a.id, agentId: "ag1", name: "coder", role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: T0 });
+    writeRecord(REPORT);
+    const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
+    expect(b.steps.map((x) => [x.id, x.state])).toEqual([[`T-${a.id}`, "doing"], [`T-${a.id + 1}`, "next"]]);
+    expect(b.now.map((r) => [r.kind, r.who])).toEqual([["manager", "manager"], ["worker", "coder"], ["shell", "shell"]]);
+    expect(b.now[0]).toMatchObject({ last: "Edit" });
+    expect(b.now[1]).toMatchObject({ task: `T-${a.id} Add login`, last: "Bash", elapsedMin: 12, expectedMin: 45 });
+    expect(b.now[2]).toMatchObject({ last: "bun test", elapsedMin: 3 });
+    expect(b.debt.map((d) => d.kind).sort()).toEqual(["question", "unverified"]);
+    expect(b.debt.find((d) => d.kind === "question")?.text).toContain("Bash");
+    expect(s.logs.join("\n")).toContain("no git debt");
+  });
+
+  test("an unknown manager is not_found", async () => {
+    const s = setup();
+    const err = await Promise.resolve(s.board.handlers.board!({ managerId: "nope" }, undefined as never)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).reason).toBe("not_found");
+  });
+});
+
+describe("board.close", () => {
+  test("builds the card from the board, saves it 0600, and the next board carries it as the last card", async () => {
+    const s = setup({ working: true });
+    const t = s.task("Add login", "in_progress");
+    const { card } = await s.board.handlers["board.close"]!({ managerId: MID, backgroundTasks: [{ task_id: "b2", task_type: "local_bash", description: "npm run watch" }] }, undefined as never);
+    expect(card.state).toBe("open"); // a shell and an unfinished step
+    expect(card.done).toEqual(["Reply only"]);
+    expect(readCard(MID)).toEqual(card);
+    expect(statSync(join(home.app, "board", MID, "card.json")).mode & 0o777).toBe(0o600);
+    const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
+    expect(b.card).toEqual(card);
+    expect(b.steps[0]?.id).toBe(`T-${t.id}`);
+  });
+
+  test("a card with no debt and nothing open is done; an open verify record makes it done-debt", async () => {
+    const s = setup({ working: true });
+    s.state.workers = [];
+    const noShell = startBoard({ reg: { list: () => [REC(s.cwd)], workerList: () => [], approvalsOf: () => [], workNow: () => ({ working: true, last: "thinking", shells: [] }) }, db: s.db, log: () => {} });
+    expect((await noShell.handlers["board.close"]!({ managerId: MID }, undefined as never)).card.state).toBe("done");
+    writeRecord(REPORT);
+    expect((await noShell.handlers["board.close"]!({ managerId: MID }, undefined as never)).card).toMatchObject({ state: "done-debt", debt: [{ kind: "unverified", ref: "r-aaaa1111" }] });
+  });
+});
+
+describe("summary (list)", () => {
+  test("is a one-line summary, memoised for SUMMARY_MEMO_MS, and undefined for an unknown manager", () => {
+    const s = setup({ workers: [WORKER] });
+    s.task("Add login", "in_progress");
+    const first = s.board.summary(MID)!;
+    expect(first.line).not.toContain("\n");
+    expect(first.line.length).toBeLessThanOrEqual(120);
+    expect(first).toMatchObject({ total: 1, done: 0, debt: 0, card: null });
+    s.task("More", "todo");
+    expect(s.board.summary(MID)).toBe(first); // memo
+    s.tick(SUMMARY_MEMO_MS + 1);
+    expect(s.board.summary(MID)!.total).toBe(2);
+    expect(s.board.summary("other")).toBeUndefined();
+  });
+
+  test("never waits on git: a non-repo cwd gives no git debt and no log line from list", () => {
+    const s = setup();
+    s.board.summary(MID);
+    expect(s.logs).toEqual([]);
+  });
+});
+
+describe("shellsFromHook", () => {
+  test("keeps shells, drops Agent tasks and junk, names the command", () => {
+    const rows = shellsFromHook([{ task_id: "a", task_type: "local_agent", description: "worker" }, { task_id: "b", task_type: "local_bash", description: "bun test", started_at: T0 - 5 * MIN }, "junk", null], T0);
+    expect(rows).toEqual([{ kind: "shell", who: "shell", task: "", last: "bun test", elapsedMin: 5, stalled: false }]);
+    expect(shellsFromHook(undefined, T0)).toEqual([]);
+  });
+});
+
+describe("turn debt carried over", () => {
+  test("an unverified task is debt on the board after its card, until the next clean close replaces it", async () => {
+    const s = setup({ working: false });
+    const t = s.task("Ship it", "in_progress");
+    s.db.run("UPDATE tasks SET status = 'done', unverified = 1, done_at = ? WHERE id = ?", [T0, t.id]);
+    s.tick(MIN);
+    const quiet = startBoard({ reg: { list: () => [REC(s.cwd)], workerList: () => [], approvalsOf: () => [], workNow: () => ({ working: false, last: "thinking", shells: [] }) }, db: s.db, log: () => {}, now: () => T0 + 2 * MIN });
+    const close = async () => (await quiet.handlers["board.close"]!({ managerId: MID }, undefined as never)).card;
+    const board = async () => quiet.handlers.board!({ managerId: MID }, undefined as never);
+    const first = await close();
+    expect(first.done).toEqual([`T-${t.id} Ship it`]);
+    expect(first.debt.map((d) => d.ref)).toEqual([`T-${t.id}`]);
+    expect((await board()).debt.map((d) => d.ref)).toEqual([`T-${t.id}`]); // carried: the board agrees with the card
+    s.tick(MIN);
+    const second = await close();
+    expect(second).toMatchObject({ state: "done", done: ["Reply only"], debt: [] }); // not re-listed, a clean close
+    expect((await board()).debt).toEqual([]);
+  });
+});

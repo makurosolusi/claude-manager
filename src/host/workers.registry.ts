@@ -6,6 +6,7 @@ import { isUnsafeCall } from "./crash.recovery.ts";
 import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, capBytes } from "./workers.carry.ts";
 import { STOP_NOT_CONFIRMED, StopTimeouts, canResume } from "./workers.control.ts";
 import { subagentTranscripts, transcriptTokens } from "./workers.ledger.ts";
+import { ShellTracker } from "./workers.shells.ts";
 import type { CarriedWorker, WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
 import { WorkersFileSync, writeUnsafeFile, type WorkersFile } from "./workers.unsafe.ts";
 
@@ -79,8 +80,7 @@ export interface WorkerRegistryOptions {
 /** One per manager. Feed it every chat event of that manager with `onEvent`. */
 export class WorkerRegistry {
   private readonly recs = new Map<string, Rec>(); // by Agent tool_use id, oldest first
-  /** Background tasks that are not Agent calls (a background shell): last event time by task id, until they end. */
-  private readonly shells = new Map<string, number>();
+  readonly shells = new ShellTracker(); // background tasks that are not Agent calls
   private readonly stopCalls = new Map<string, Rec>(); // the manager's TaskStop calls on `stopping` workers, by tool_use id
   private readonly timeouts: StopTimeouts; // the pending `stopping` timeout of each worker, by tool_use id
   private readonly o: Required<WorkerRegistryOptions>;
@@ -101,6 +101,7 @@ export class WorkerRegistry {
   onEvent(ev: UiEvent): void {
     if (ev.type === "message") {
       for (const t of ev.toolUses) {
+        this.shells.noteCall(t);
         if (AGENT_TOOLS.has(t.name) && !this.recs.has(t.id)) this.add(t);
         const target = t.name === "TaskStop" ? this.lookup(stopTarget(t.input)) : null;
         if (target?.status === "stopping") this.stopCalls.set(t.id, target);
@@ -122,8 +123,7 @@ export class WorkerRegistry {
       const r = (ev.toolUseId && this.recs.get(ev.toolUseId)) || this.lookup(ev.taskId) || (ev.agentId ? this.lookup(ev.agentId) : null);
       if (!r) {
         // A task that is not an Agent call (a background shell): not a worker, but the chat isn't idle while it runs.
-        if (ev.status) this.shells.delete(ev.taskId);
-        else this.shells.set(ev.taskId, this.o.now());
+        this.shells.onTask(ev, this.o.now());
         return;
       }
       r.taskId ??= ev.taskId;
@@ -216,7 +216,7 @@ export class WorkerRegistry {
       return !!b && ["working", "waiting-shell"].includes(workerHealth(b, now).state);
     };
     // A running background shell counts too, bounded by the same window (its end event may be missed).
-    return [...this.shells.values()].some((at) => now - at < maxMs) || [...this.recs.values()].some((r) => LIVE.has(r.status) && (now - r.activeAt < maxMs || beating(r)));
+    return this.shells.busy(now, maxMs) || [...this.recs.values()].some((r) => LIVE.has(r.status) && (now - r.activeAt < maxMs || beating(r)));
   }
 
   /** Every known id of each unsafe worker, so the hook guard matches whichever one TaskStop names. */

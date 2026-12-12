@@ -45,6 +45,7 @@ import { startNodes } from "../nodes/nodes.host.ts";
 import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
+import { startBoard } from "../board/board.host.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
@@ -218,6 +219,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = startFeedback({ log });
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
+  const board = startBoard({ reg, db: tasks.db, log });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   // `claude agents` is the first answer; the process-table scan (what the dashboard trusts) is the second, so a session nobody holds is
@@ -226,7 +228,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     log(`claude agents unavailable (${msg(err)}); scanning the process table`);
     return scanLiveClaudes().catch((scanErr: unknown) => (log(`process scan unavailable: ${msg(scanErr)}`), null));
   }));
-
   // A manager that was working when the previous host died: suspended, resumed with the note on the next message (or by autopilot).
   markHostRestarts(reg);
   reg.onChildExit((m) => (vaultCopy(m.id), brain.onExit(m)));
@@ -236,7 +237,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // Autopilot: the managers marked above are resumed 30 s after boot; crash loops retry after a cool-down; due project reminders wake their manager.
   const wake = new AutopilotWake({ registry: reg, resumer, log, paused });
   wake.start();
-
   // No catch-up: jobs that came due while the host was down wait for their next slot.
   void rebaseDue().catch((err: unknown) => log(`jobs: rebase after boot failed: ${msg(err)}`));
   // The watchdog (hang, polling, overtime, long-cmd, pseudo-work, wait-dead) and its ladder: alert, drain or stop, owner.
@@ -270,11 +270,11 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
-    brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
+    board, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log,
   });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
     managers: () => reg.list(),
     health: () => hostWarnings,
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
