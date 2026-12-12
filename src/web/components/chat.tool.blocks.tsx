@@ -3,6 +3,7 @@ import { CodeBlock } from "@/components/claude.md.preview.tsx";
 import { cn } from "@/lib/cn.ts";
 import { diffOf } from "@/lib/chat.tool.line.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
+import { taskText } from "@/lib/workspace.team.ts";
 
 /** Output lines shown before "Show all". */
 export const OUTPUT_FOLD_LINES = 12;
@@ -39,15 +40,16 @@ export function OutputBlock({ text, error }: { text: string; error: boolean }) {
 }
 
 /** What an opened call shows: its input (command, diff or JSON) and its output. */
-export function ToolBlocks({ tool }: { tool: ToolCall }) {
+export function ToolBlocks({ tool, hidePaths }: { tool: ToolCall; hidePaths?: boolean }) {
+  const hide = (text: string) => (hidePaths === true ? taskText(text, true) : text);
   const input = tool.input && typeof tool.input === "object" ? (tool.input as Record<string, unknown>) : {};
   const diff = diffOf(tool);
   return (
     <div className="flex flex-col gap-2 border-t bg-background/40 px-3 py-2">
-      {tool.name === "Bash" && typeof input.command === "string" ? <CodeBlock code={input.command} lang="bash" />
-        : diff !== null ? <DiffBlock diff={diff} />
-        : <CodeBlock code={JSON.stringify(tool.input, null, 2) ?? ""} lang="json" />}
-      {tool.preview !== undefined && <OutputBlock text={tool.preview} error={tool.status === "error"} />}
+      {tool.name === "Bash" && typeof input.command === "string" ? <CodeBlock code={hide(input.command)} lang="bash" />
+        : diff !== null ? <DiffBlock diff={hide(diff)} />
+        : <CodeBlock code={hide(JSON.stringify(tool.input, null, 2) ?? "")} lang="json" />}
+      {tool.preview !== undefined && <OutputBlock text={hide(tool.preview)} error={tool.status === "error"} />}
     </div>
   );
 }

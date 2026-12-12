@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DiffBlock, OUTPUT_FOLD_LINES, OutputBlock } from "../src/web/components/chat.tool.blocks.tsx";
 import { ToolGroup } from "../src/web/components/chat.tool.group.tsx";
-import { diffOf, groupSummary, toolLine } from "../src/web/lib/chat.tool.line.ts";
+import { copyOf, diffOf, groupSummary, toolLine } from "../src/web/lib/chat.tool.line.ts";
 import type { ToolCall } from "../src/web/lib/managers.model.ts";
 
 const call = (name: string, input: object, over: Partial<ToolCall> = {}): ToolCall => ({ id: `${name}-${Math.random()}`, name, input, status: "done", ...over });
@@ -12,19 +12,21 @@ describe("toolLine", () => {
     expect(toolLine(call("Bash", { command: "bun test\necho hi", description: "Run tests" }))).toEqual({ text: "bun test", mono: true, title: "Run tests" });
   });
   test("Read, Edit and Write show the last path part, with counts for changes", () => {
-    expect(toolLine(call("Read", { file_path: "/a/b/src/x.ts" }))).toMatchObject({ text: "Read x.ts", title: "/a/b/src/x.ts" });
-    expect(toolLine(call("Read", { file_path: "/a/b/src/x.ts", offset: 10, limit: 5 }), false).text).toBe("Read src/x.ts lines 10–14");
+    expect(toolLine(call("Read", { file_path: "/a/b/src/x.ts" }))).toMatchObject({ text: "Read src/x.ts", title: "/a/b/src/x.ts" });
+    expect(toolLine(call("Read", { file_path: "/a/b/src/x.ts", offset: 10, limit: 5 })).text).toBe("Read src/x.ts lines 10–14");
     const old = Array.from({ length: 3 }, (_, i) => `o${i}`).join("\n");
     const next = Array.from({ length: 12 }, (_, i) => `n${i}`).join("\n");
-    expect(toolLine(call("Edit", { file_path: "/p/a.ts", old_string: old, new_string: next }))).toMatchObject({ text: "Edited a.ts", added: 12, removed: 3 });
-    expect(toolLine(call("Write", { file_path: "/p/a.ts", content: "a\nb" }))).toMatchObject({ text: "Wrote a.ts", added: 2 });
+    expect(toolLine(call("Edit", { file_path: "/p/a.ts", old_string: old, new_string: next }))).toMatchObject({ text: "Edited p/a.ts", added: 12, removed: 3 });
+    expect(toolLine(call("Write", { file_path: "/p/a.ts", content: "a\nb" }))).toMatchObject({ text: "Wrote p/a.ts", added: 2 });
   });
-  test("hidePaths keeps the full path out of the title", () => {
-    expect(toolLine(call("Read", { file_path: "/a/b/x.ts" }), true).title).toBeUndefined();
+  test("hidePaths shows the last part only and keeps the full path out of the title", () => {
+    const l = toolLine(call("Read", { file_path: "/a/b/x.ts" }), true);
+    expect(l.title).toBeUndefined();
+    expect(l.text).toBe("Read x.ts");
   });
   test("Grep counts files from the preview once done; Glob counts lines", () => {
     expect(toolLine(call("Grep", { pattern: "foo" }, { preview: "Found 23 files\na\nb" })).text).toBe('Searched for "foo" in 23 files');
-    expect(toolLine(call("Grep", { pattern: "foo", path: "/r/src" }, { status: "running" })).text).toBe('Searched for "foo" in src');
+    expect(toolLine(call("Grep", { pattern: "foo", path: "/r/src" }, { status: "running" })).text).toBe('Searched for "foo" in r/src');
     expect(toolLine(call("Glob", { pattern: "*.ts" }, { preview: "a.ts\nb.ts" })).text).toBe("Found 2 files matching *.ts");
   });
   test("web, todo and brain tools read as sentences", () => {
@@ -106,7 +108,31 @@ describe("blocks", () => {
     const edit = call("Edit", { file_path: "/a.ts", old_string: "a", new_string: "b" });
     expect(diffOf(edit)).toBe("-a\n+b");
     expect(diffOf(call("Read", {}))).toBeNull();
-    expect(renderToStaticMarkup(<ToolGroup tools={[edit]} />)).toContain("bg-tone-success-bg/40");
-    expect(renderToStaticMarkup(<ToolGroup tools={[call("Bash", { command: "echo hi" }, { preview: "hi" })]} />)).toContain("bash");
+    expect(renderToStaticMarkup(<ToolGroup tools={[edit]} defaultOpen />)).toContain("bg-tone-success-bg/40");
+    expect(renderToStaticMarkup(<ToolGroup tools={[call("Bash", { command: "echo hi" }, { preview: "hi" })]} defaultOpen />)).toContain("bash");
+  });
+  test("an edit with no new lines shows only the removed count", () => {
+    const html = renderToStaticMarkup(<ToolGroup tools={[call("Edit", { file_path: "/p/a.ts", old_string: "a\nb", new_string: "" })]} />);
+    expect(html).toContain("−2");
+    expect(html).not.toContain("+0");
+  });
+  test("Copy gives the whole command, the diff, or the JSON input, never masked", () => {
+    const long = `echo ${"x".repeat(400)} /Users/me/private/file`;
+    expect(copyOf(call("Bash", { command: long }))).toBe(long);
+    expect(copyOf(call("Edit", { file_path: "/a", old_string: "a", new_string: "b" }))).toBe("-a\n+b");
+    expect(copyOf(call("Read", { file_path: "/a" }))).toBe('{\n  "file_path": "/a"\n}');
+  });
+  test("an opened row masks paths in its blocks under hidePaths only", () => {
+    const t = call("Bash", { command: "cat /Users/me/private/file" });
+    expect(renderToStaticMarkup(<ToolGroup tools={[t]} defaultOpen hidePaths />)).not.toContain("/Users/me/private/file");
+    expect(renderToStaticMarkup(<ToolGroup tools={[t]} defaultOpen />)).toContain("/Users/me/private/file");
+  });
+  test("the whole header is one button with aria-expanded and a chevron", () => {
+    const two = [call("Bash", { command: "a" }), call("Bash", { command: "b" })];
+    const closed = renderToStaticMarkup(<ToolGroup tools={two} />);
+    expect(closed).toContain('aria-expanded="false"');
+    expect(closed).toContain("lucide-chevron-right");
+    expect(renderToStaticMarkup(<ToolGroup tools={two} defaultOpen />)).toContain('aria-expanded="true"');
+    expect(renderToStaticMarkup(<ToolGroup tools={[two[0]!]} />)).toMatch(/<button[^>]*aria-expanded="false"/);
   });
 });

@@ -15,10 +15,10 @@ const firstLine = (s: string): string => s.trim().split("\n")[0] ?? "";
 const countLines = (s: string): number => (s ? s.split("\n").length : 0);
 const MCP = /^mcp__(.+?)__(.+)$/;
 
-/** A path by its last two segments ("lib/x.ts"); only the last one while privacy mode hides paths. */
+/** A path by its last two segments ("lib/x.ts"); only the last one while privacy mode (hidePaths) is on. */
 function shortPath(p: string, hidePaths?: boolean): string {
   const parts = p.split(/[\\/]/).filter(Boolean);
-  return parts.slice(hidePaths === false ? -2 : -1).join("/") || p;
+  return parts.slice(hidePaths === true ? -1 : -2).join("/") || p;
 }
 
 const brainText = (i: Record<string, unknown>) => firstLine(str(i.text) || str(i.content) || str(i.note) || str(i.body) || str(i.title));
@@ -40,7 +40,7 @@ export function toolLine(t: ToolCall, hidePaths?: boolean): ToolLine {
     case "Bash": {
       const command = firstLine(str(i.command));
       const description = str(i.description);
-      return { text: taskText(command, hidePaths), mono: true, ...(description ? { title: description } : {}) };
+      return { text: hidePaths === true ? taskText(command, true) : command, mono: true, ...(description ? { title: description } : {}) };
     }
     case "BashOutput": return { text: "Read shell output", mono: false };
     case "KillShell": return { text: "Stopped a shell", mono: false };
@@ -107,4 +107,11 @@ export function diffOf(t: ToolCall): string | null {
   if (t.name === "MultiEdit") return ((Array.isArray(i.edits) ? i.edits : []) as Record<string, unknown>[]).flatMap((e) => [...side("-", str(e.old_string)), ...side("+", str(e.new_string))]).join("\n");
   if (t.name === "Write") return side("+", str(i.content)).join("\n");
   return null;
+}
+
+/** What a row's Copy puts on the clipboard: the whole Bash command, the diff of an edit, else the JSON input; never shortened or masked. */
+export function copyOf(t: ToolCall): string {
+  const i = inputOf(t);
+  if (t.name === "Bash" && typeof i.command === "string") return i.command;
+  return diffOf(t) ?? JSON.stringify(t.input, null, 2) ?? "";
 }
