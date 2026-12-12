@@ -29,11 +29,14 @@ export function hostEnvFound(env: Env): HostEnvFound[] {
   return TOKEN_NAMES.flatMap((name) => (env[name] ? [{ name, fp: fingerprint(env[name]!), ...(baseUrlHost ? { baseUrlHost } : {}) }] : []));
 }
 
-/** Names of host-env credentials no listed entry carries: chats ignore them. */
-export function hostEnvIgnored(env: Env, port: ConnectionsPort): string[] {
+/** Host-env credentials no listed entry carries (by fingerprint): chats ignore them, the owner can move them. */
+export function hostEnvUnlisted(env: Env, port: ConnectionsPort): HostEnvFound[] {
   const listed = new Set(port.list().entries.map((e) => port.fp(e)));
-  return hostEnvFound(env).filter((f) => !listed.has(f.fp)).map((f) => f.name);
+  return hostEnvFound(env).filter((f) => !listed.has(f.fp));
 }
+
+/** Names of host-env credentials no listed entry carries. */
+export const hostEnvIgnored = (env: Env, port: ConnectionsPort): string[] => hostEnvUnlisted(env, port).map((f) => f.name);
 
 /**
  * The owner's "Move to Connections": a token entry from the host env's ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL

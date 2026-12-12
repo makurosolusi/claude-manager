@@ -10,7 +10,7 @@ import { ConnectionFailover } from "./connection.failover.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
 import { fileConnections, type ConnectionsPort, type Env } from "./connections.port.ts";
-import { hostEnvFound, hostEnvIgnored, importHostEnv } from "./connection.hostenv.ts";
+import { hostEnvIgnored, hostEnvUnlisted, importHostEnv } from "./connection.hostenv.ts";
 import { connectionHealth, type Warning } from "./health.ts";
 import { hostDir } from "./host.paths.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
@@ -114,7 +114,7 @@ export function wireConnections(reg: ManagerRegistry, o: { notify: (title: strin
         return applied;
       },
       "connections.use": ({ id }) => useConnection(port, reg, id, { notify: o.notify, log: o.log, release: () => failover.release(true) }),
-      "connections.hostEnv": () => ({ found: hostEnvFound(env) }),
+      "connections.hostEnv": () => ({ found: hostEnvUnlisted(env, port) }),
       "connections.importHostEnv": () => importHostEnv(env),
       "connections.usedBy": () => ({ usedBy: connectionsUsedBy(port, reg.list(), (id) => failover.runningWorkers(id), new Date()) }),
     },

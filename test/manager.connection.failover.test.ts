@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ConnSwitchEvent } from "../src/claude/connections.types.ts";
-import { ConnectionFailover, FAILOVER_CONCURRENCY, type FailoverRegistry } from "../src/host/connection.failover.ts";
+import { ConnectionFailover, FAILOVER_CONCURRENCY } from "../src/host/connection.failover.ts";
+import type { FailoverRegistry } from "../src/host/connection.types.ts";
 import { failureOf } from "../src/host/connection.failure.ts";
 import { connectionFacts } from "../src/host/connection.views.ts";
 import { connectionHealth } from "../src/host/health.ts";
@@ -12,7 +13,7 @@ import { memPort, tokenEntry, type MemPort } from "./connection.port.fixture.ts"
 const T0 = Date.parse("2026-12-12T10:00:00Z"); // test-only
 const TOKENS = { a: "sk-unit-token-AA", b: "sk-unit-token-BB" }; // test-only
 
-function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal"; source?: "list" | "settings:project" } = {}) {
+function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal"; source?: "list" | "env" | "settings:project" } = {}) {
   const clock = { t: T0 };
   const timers: { fn: () => void; at: number; live: boolean }[] = [];
   const recs: ManagerRecord[] = Array.from({ length: n }, (_, i) => ({
@@ -188,6 +189,31 @@ describe("session failover", () => {
     expect(port.marks).toEqual([]);
     const w = connectionHealth(s.recs[0]!, connectionFacts(port, s.recs[0]!, new Date(T0)));
     expect(w[0]).toMatchObject({ code: "connection-settings-override", severity: "error" });
+  });
+
+  test("a Bedrock/Vertex chat (source env): a provider 401 or 429 never marks a list entry or switches", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const s = scene(port, 1, { source: "env" });
+    s.ev("m0", r401);
+    s.ev("m0", r429);
+    await s.advance(3000);
+    expect(s.calls).toEqual([]);
+    expect(port.marks).toEqual([]);
+    expect(s.announced).toEqual([]);
+  });
+
+  test("all out is announced again after a pick found a usable entry in between", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const s = scene(port, 4, { mode: "terminal" });
+    for (const i of [1, 3]) s.recs[i]!.conn = { id: "b", name: "B", fp: port.fp(port.entries[1]!), source: "list", at: "x" };
+    s.ev("m0", r401);
+    s.ev("m1", r401);
+    expect(s.announced.map((e) => e.kind)).toEqual(["dead", "dead", "all-exhausted"]);
+    port.health_.clear(); // both recover
+    s.ev("m2", r401); // a dies again; the pick finds b usable
+    expect(s.announced.at(-1)).toMatchObject({ kind: "dead", to: { id: "b" } });
+    s.ev("m3", r401);
+    expect(s.announced.map((e) => e.kind)).toEqual(["dead", "dead", "all-exhausted", "dead", "dead", "all-exhausted"]);
   });
 
   test("a replaced token on a running session: a stale-stamp warning with Restart when idle", () => {

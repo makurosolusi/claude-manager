@@ -3,11 +3,10 @@ import type { UiEvent } from "./chat.events.ts";
 import { hostLabel } from "../claude/connections.history.ts";
 import { announce } from "./connection.announce.ts";
 import { failureOf, type SeenFailure } from "./connection.failure.ts";
-import type { ConnectionsPort } from "./connections.port.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
 import type { HostEvent } from "./host.types.ts";
-import type { ManagerRegistry } from "./manager.registry.ts";
 import { TurnResults } from "./connection.turns.ts";
+import type { FailoverDeps } from "./connection.types.ts";
 import { runningWorkers } from "./connection.views.ts";
 import type { WorkerView } from "./workers.types.ts";
 
@@ -23,22 +22,6 @@ export const FAILOVER_JITTER_MS = 3_000;
 /** The turn a resumed chat gets when its last turn already reached Claude Code. */
 export const failoverNote = (from: string, why: "rate-limited" | "rejected", to: string) =>
   `[claude-manager] Connection ${from} was ${why}; switched to ${to}. Check your last step, then continue.`;
-
-export type FailoverRegistry = Pick<ManagerRegistry, "list" | "stop" | "recordExit" | "sendNote" | "resendTurn" | "lastTurnUuid" | "workerControl" | "noteTurn">;
-
-export interface FailoverDeps {
-  registry: FailoverRegistry;
-  port: ConnectionsPort;
-  /** Runs the notify command with kind "connection" (always, also while the owner watches). */
-  notify: (title: string) => void;
-  log: (line: string) => void;
-  /** Defaults to `announce` (history line, notification, node report). */
-  announce?: (ev: ConnSwitchEvent) => void;
-  now?: () => number;
-  timers?: ResumeTimers;
-  /** 0 <= x < 1, for the jitter; defaults to Math.random. */
-  random?: () => number;
-}
 
 interface Job { id: string; from: string; why: "rate-limited" | "rejected" }
 
@@ -116,12 +99,11 @@ export class ConnectionFailover {
     if (this.waitTimer !== null) this.timers.clear(this.waitTimer);
     this.waitTimer = null;
     if (this.disposed || !this.waiting.size) return 0;
-    const pick = this.d.port.pick(new Date(this.now()), { fromTop: !owner });
+    const pick = this.usable(this.d.port.pick(new Date(this.now()), { fromTop: !owner }));
     if (!pick.entry) {
       if (pick.waitUntil) this.armWait(pick.waitUntil);
       return 0;
     }
-    this.allOutAnnounced = false;
     const jobs = [...this.waiting.values()];
     this.waiting.clear();
     if (!owner) {
@@ -159,16 +141,18 @@ export class ConnectionFailover {
     if (this.handling.has(id)) return; // the same child's later retries
     const rec = this.d.registry.list().find((m) => m.id === id);
     const conn = rec?.conn;
-    if (!rec || rec.pid === null || !conn || conn.source.startsWith("settings:")) return; // settings: a switch can't help (health says so)
+    // settings:* or env (Bedrock/Vertex): the provider's error says nothing about a list token, and a switch can't help.
+    if (!rec || rec.pid === null || !conn || conn.source === "env" || conn.source.startsWith("settings:")) return;
     const port = this.d.port;
     const at = new Date(this.now());
     const why = cls === "rate_limit" ? "rate-limited" : "rejected";
     const auth = cls !== "rate_limit";
     const from: ConnRef = { id: conn.id ?? "env", name: conn.name ?? "the environment token", fp: conn.fp };
-    const saved = auth ? port.pick(at).entry : null;
+    const saved = auth ? this.usable(port.pick(at)).entry : null;
     const replaced = saved !== null && (saved.id !== conn.id || port.fp(saved) !== conn.fp);
     let to: ConnEntry | null = saved;
     let waitUntil: string | null = null;
+    if (replaced && conn.id) this.resets.delete(conn.id); // its reading belonged to the old token
     if (replaced) this.emit({ kind: "switch", cause: seen.cause, from, to: this.ref(saved!), ...this.moved(conn.id) });
     else {
       const entry = conn.id ? port.list().entries.find((e) => e.id === conn.id) : undefined;
@@ -176,7 +160,7 @@ export class ConnectionFailover {
       this.turns.result(entry, { ok: false, errorClass: cls });
       const marked = port.mark(entry, seen.failure, at);
       this.resets.delete(entry.id); // used: a later 429 on this entry needs a fresh reading
-      const pick = port.pick(at, { fromTop: true });
+      const pick = this.usable(port.pick(at, { fromTop: true }));
       [to, waitUntil] = [pick.entry, pick.waitUntil];
       if (marked) this.emit({ kind: auth ? "dead" : this.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: seen.cause, from, to: to ? this.ref(to) : null, ...this.moved(entry.id) });
       if (!to) this.announceAllOut(from, seen.cause, entry.id);
@@ -260,6 +244,12 @@ export class ConnectionFailover {
     const list = this.d.port.list();
     const top = (list.mode === "manual" && list.entries.find((e) => e.id === list.preferred)) || list.entries[0];
     return !!to && to.id === top?.id && fromId !== top.id;
+  }
+
+  /** A pick that found a usable entry ends an all-out spell: the next one is announced again. */
+  private usable<P extends { entry: ConnEntry | null }>(pick: P): P {
+    if (pick.entry) this.allOutAnnounced = false;
+    return pick;
   }
 
   private announceAllOut(from: ConnRef, cause: ConnSwitchCause, entryId: string): void {

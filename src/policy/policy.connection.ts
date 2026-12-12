@@ -45,17 +45,28 @@ function realOf(fs: PolicyFs, p: string): string | null {
   }
 }
 
-/** A shell glob as a whole-path regex (case-insensitive: macOS and Windows disks ignore case). */
-function globRegex(pattern: string): RegExp {
+/**
+ * A glob as a whole-path regex (case-insensitive: macOS and Windows disks ignore case). With `shell`, `*`, `?` and `**`
+ * don't match a leading `.` in a name unless the pattern spells it, as in sh (`~/*` skips `~/.claude-manager`).
+ */
+function globRegex(pattern: string, shell: boolean): RegExp {
   let re = "";
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i]!;
-    if (c === "*") re += pattern[i + 1] === "*" ? (i++, ".*") : "[^/]*";
-    else if (c === "?") re += "[^/]";
+    const nameStart = i === 0 || pattern[i - 1] === "/";
+    const noDot = shell && nameStart ? "(?!\\.)" : "";
+    if (c === "*" && pattern[i + 1] === "*") {
+      i++;
+      const slash = pattern[i + 1] === "/";
+      if (slash) i++; // `**/` also matches no folder at all
+      // No nested `*` over the same characters: these stay linear on long paths.
+      re += !shell ? ".*" : slash ? "(?:(?!\\.)[^/]+/)*" : "(?!\\.)[^/]*(?:/(?!\\.)[^/]*)*";
+    } else if (c === "*") re += `${noDot}[^/]*`;
+    else if (c === "?") re += `${noDot}[^/]`;
     else if (c === "[") {
       const end = pattern.indexOf("]", i + 2);
       if (end < 0) re += "\\[";
-      else (re += `[${pattern.slice(i + 1, end).replace(/^!/, "^").replace(/\\/g, "\\\\")}]`), (i = end);
+      else (re += `${noDot}[${pattern.slice(i + 1, end).replace(/^!/, "^").replace(/\\/g, "\\\\")}]`), (i = end);
     } else re += c.replace(/[.+^${}()|\\]/g, "\\$&");
   }
   return new RegExp(`^${re}$`, "i");
@@ -84,9 +95,9 @@ const isAncestor = (full: string, dirs: string[]) => dirs.some((d) => d !== full
 /**
  * True when `path` (absolute, home-relative or relative to `cwd`) names a connection file anywhere, is or resolves (also
  * through a symlink) to one, a glob that matches one or the state folder, the state folder itself, or, with `recursive`,
- * a folder holding it.
+ * a folder holding it. `shell`: glob dot rules of sh (tool globs match dotfiles).
  */
-export function touchesConnection(path: string, cwd: string | undefined, fs: PolicyFs, home = process.env.HOME || homedir(), recursive = false): boolean {
+export function touchesConnection(path: string, cwd: string | undefined, fs: PolicyFs, home = process.env.HOME || homedir(), recursive = false, shell = true): boolean {
   if (namesConnection(path)) return true;
   const raw = path.replace(HOME_RE, home);
   if (/^[$%]/.test(raw)) return false;
@@ -94,7 +105,7 @@ export function touchesConnection(path: string, cwd: string | undefined, fs: Pol
   const dir = appDir();
   const ctx: Ctx = { fs, home, dirs: [...new Set([dir, fs.realpath(dir) ?? dir])] };
   if (GLOB_RE.test(full)) {
-    const re = globRegex(full);
+    const re = globRegex(full, shell);
     if (targets(ctx).some((t) => re.test(t))) return true;
     return recursive && ctx.dirs.some((d) => d.split(sep).some((_, i, parts) => i > 0 && re.test(parts.slice(0, i).join(sep) || sep)));
   }
@@ -109,11 +120,24 @@ function recursiveCall({ argv: [head = "", ...args] }: Call): boolean {
   return ALWAYS_RECURSIVE.has(name) || (RECURSIVE_WITH_FLAG.has(name) && args.some((w) => RECURSIVE_FLAG_RE.test(w)));
 }
 
-/** Every word of a call that may be a path: its operands, `key=value` values, redirects and path-like pieces in code. */
+/** Programs whose first plain word is a pattern, not a path (unless `-e`/`-f` gave the pattern). */
+const PATTERN_FIRST = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack"]);
+
+/** The words a call walks as folders: its path operands only (no pattern, no `find` expression, no option values). */
+function walkedOperands(c: Call): string[] {
+  const name = baseName(c.argv[0] ?? "");
+  const args = c.argv.slice(1);
+  if (name === "find") return args.slice(0, Math.max(0, args.findIndex((w) => /^[-(!]/.test(w))) || args.length);
+  const plain = args.filter((w) => !w.startsWith("-"));
+  return PATTERN_FIRST.has(name) && !args.some((w) => w === "-e" || w === "-f") ? plain.slice(1) : plain;
+}
+
+/** Every word of a call that may name a path: operands, `key=value` values, redirects and path-like pieces in code. */
 function wordsOf(c: Call): string[] {
   const words = c.argv.slice(1).filter((w) => !w.startsWith("-") || w.includes("="));
   const values = words.flatMap((w) => (w.includes("=") ? [w.slice(w.indexOf("=") + 1)] : []));
-  const pieces = c.raw.flatMap((w) => w.match(PATHLIKE_RE) ?? []);
+  // A piece that is only separators (`/` out of `src/`) names no file.
+  const pieces = c.raw.flatMap((w) => w.match(PATHLIKE_RE) ?? []).filter((p) => !/^[./]*$/.test(p));
   return [...new Set([...fileOperands(c), ...words, ...values, ...pieces, ...c.ins, ...c.outs])].filter(Boolean);
 }
 
@@ -128,8 +152,8 @@ function shellTouches(command: string, dialect: "sh" | "ps", cwd: string | undef
       at = isAbsolute(raw) ? resolve(raw) : resolve(at ?? "/", raw);
       continue;
     }
-    const recursive = recursiveCall(c);
-    if (c.raw.some(namesConnection) || wordsOf(c).some((w) => touchesConnection(w, at, fs, home, recursive))) return true;
+    if (c.raw.some(namesConnection) || wordsOf(c).some((w) => touchesConnection(w, at, fs, home))) return true;
+    if (recursiveCall(c) && walkedOperands(c).some((w) => touchesConnection(w, at, fs, home, true))) return true;
   }
   return false;
 }
@@ -143,13 +167,13 @@ function callTouches(input: HookInput, cwd: string | undefined, fs: PolicyFs, ho
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = typeof input.tool_input === "object" && input.tool_input !== null ? (input.tool_input as Record<string, unknown>) : {};
   if (SHELL.includes(tool)) return typeof ti.command === "string" && shellTouches(ti.command, tool === "PowerShell" ? "ps" : "sh", cwd, fs, home);
-  if (tool.startsWith("mcp__")) return stringsOf(ti).some((s) => namesConnection(s) || (s.match(PATHLIKE_RE) ?? []).some((p) => touchesConnection(p, cwd, fs, home)));
+  if (tool.startsWith("mcp__")) return stringsOf(ti).some((s) => namesConnection(s) || (s.match(PATHLIKE_RE) ?? []).some((p) => !/^[./]*$/.test(p) && touchesConnection(p, cwd, fs, home)));
   if (tool === "Grep" || tool === "Glob") {
     const root = typeof ti.path === "string" && ti.path ? ti.path : cwd ?? "/";
     const glob = tool === "Glob" ? ti.pattern : ti.glob;
     if (typeof glob === "string" && glob) {
       const pattern = isAbsolute(glob) || HOME_RE.test(glob) ? glob : join(root, glob.includes("/") ? glob : `**/${glob}`);
-      return touchesConnection(pattern, cwd, fs, home) || touchesConnection(root, cwd, fs, home);
+      return touchesConnection(pattern, cwd, fs, home, false, false) || touchesConnection(root, cwd, fs, home);
     }
     return touchesConnection(root, cwd, fs, home, tool === "Grep");
   }

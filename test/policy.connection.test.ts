@@ -54,7 +54,7 @@ describe("connection guard", () => {
     writeFileSync(list(), "{}");
     const home = process.env.HOME!;
     for (const command of [
-      "cd ~/.claude-manager && cat claude-c*", "cd ~/.claude-manager; cp x claude-connection.js?n", "cat ~/.claude-m*/claude-c*.json",
+      "cd ~/.claude-manager && cat claude-c*", "cd ~/.claude-manager; cp x claude-connection.js?n", "cat ~/.claude-m*/claude-c*.json", "cp -r ~/.claude-m* /tmp/x",
       "tar cf /tmp/x ~/.claude-manager", "zip -r /tmp/x.zip ~", "find ~ -name '*.json' -exec cat {} +", "dd if=$HOME/.claude-manager/claude-connection.js?n of=/tmp/x",
       `python3 -c "import glob; print(open(glob.glob('${home}/.claude-man*/claude-c*.json')[0]).read())"`, "rsync -a ~/ /tmp/backup", "grep -r token ~",
     ]) expect([command, workerCall("Bash", { command }).decision]).toEqual([command, "deny"]);
@@ -69,6 +69,8 @@ describe("connection guard", () => {
     for (const command of [
       "cd src && cat *.ts", "grep -r token .", "tar cf /tmp/p.tgz .", "find . -name '*.json'", "cp -r src /tmp/src", "ls ~/.claude-manager/host",
       "python3 -c \"print(open('README.md').read())\"", "dd if=/dev/zero of=./x bs=1 count=1",
+      "rg 'src/' .", "grep -r x src/", "grep -r 'a/' src", "rsync -a src/ /tmp/y/", "find . -name x -path 'a/'", "tar czf x.tgz --exclude 'node_modules/' src",
+      "ls ~/*", "cat ~/*.txt",
     ]) expect([command, workerCall("Bash", { command }).rule]).not.toEqual([command, "owner:connection"]);
     expect(workerCall("Grep", { pattern: "x", path: ctx.project, glob: "*.json" }).rule).not.toBe("owner:connection");
     expect(workerCall("Glob", { pattern: "**/*.ts" }).rule).not.toBe("owner:connection");
