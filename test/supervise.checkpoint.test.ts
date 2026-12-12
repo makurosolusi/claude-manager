@@ -7,7 +7,7 @@ import { projectKeyOf } from "../src/host/pins.ts";
 import { GROWTH_BYTES, noteContext } from "../src/policy/context.nudge.ts";
 import { writeBeat } from "../src/policy/heartbeat.ts";
 import { capsule, CAPSULE_MAX, rankByOverlap } from "../src/policy/resume.capsule.ts";
-import { checkpointPath, checkpointText, CHECKPOINT_TEXT_MAX, readCheckpoint } from "../src/policy/state.checkpoint.ts";
+import { checkpointPath, decisionIds, checkpointText, CHECKPOINT_TEXT_MAX, readCheckpoint } from "../src/policy/state.checkpoint.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
 import type { CheckpointFile } from "../src/verify/verify.types.ts";
@@ -60,6 +60,15 @@ describe("checkpoint at 70%", () => {
     writeFileSync(join(ctx.app, "brain"), "a file where the brain dir should be"); // test-only: makes ensureBrainDir fail
     noteContext(input(), {});
     expect(readFileSync(join(ctx.app, "heartbeat", SID, "_context.json"), "utf8")).toContain('"pct":75');
+  });
+});
+
+describe("decisions", () => {
+  test("ids of this manager's decisions, newest first, torn lines skipped", () => {
+    mkdirSync(ctx.app, { recursive: true });
+    const rows = [{ id: "d-1", managerId: SID }, { id: "d-2", managerId: "other" }, { id: "d-3", managerId: SID }];
+    writeFileSync(join(ctx.app, "decisions.jsonl"), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n{torn`);
+    expect(decisionIds(SID)).toEqual(["d-3", "d-1"]);
   });
 });
 

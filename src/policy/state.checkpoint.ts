@@ -1,14 +1,13 @@
-import { Database } from "bun:sqlite";
 import { closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { brainDir, ensureBrainDir } from "../brain/brain.paths.ts";
 import { listTasks } from "../tasks/tasks.store.ts";
 import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
-import { tasksDir } from "../tasks/tasks.db.ts";
+import { appDir } from "../app.paths.ts";
 import { listRecords } from "../verify/verify.store.ts";
 import { CHECKPOINT_LIST_MAX, type CheckpointFile } from "../verify/verify.types.ts";
 import { projectKeyOf } from "../host/pins.ts";
-import { readDecisions } from "./decisions.log.ts";
 import { beatKey } from "./heartbeat.ts";
 import type { HookInput } from "./policy.types.ts";
 
@@ -40,8 +39,10 @@ export interface CheckpointSource {
 const cut = (s: string, n = LINE_MAX) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** The manager's open tasks from tasks.db (read-only); [] when the store is missing or unreadable (the caller falls back). */
-export function storeTasks(managerId: string, path = join(tasksDir(), "tasks.db")): string[] {
+export function storeTasks(managerId: string, path = join(appDir(), "tasks", "tasks.db")): string[] {
   if (!existsSync(path)) return [];
+  // Loaded here, not at the top: sqlite stays off the hook's start path and is paid only when a task store exists.
+  const { Database } = createRequire(import.meta.url)("bun:sqlite") as typeof import("bun:sqlite");
   const db = new Database(path, { readonly: true });
   try {
     return listTasks(db, { managerId, status: [...OPEN_STATUSES], limit: CHECKPOINT_LIST_MAX }).items.map((t) => cut(t.title));
@@ -50,7 +51,7 @@ export function storeTasks(managerId: string, path = join(tasksDir(), "tasks.db"
   }
 }
 
-/** The last `TAIL_BYTES` of a file (its first, partial line is dropped by the JSON parse). */
+/** The last `TAIL_BYTES` of a file; the first, partial line fails the JSON parse and is skipped by the callers. */
 function tail(path: string): string {
   const size = statSync(path).size;
   const len = Math.min(size, TAIL_BYTES);
@@ -89,6 +90,24 @@ export function transcriptTail(path: string): { tasks: string[]; refs: string[] 
   return { tasks: [...todos, ...created].slice(-CHECKPOINT_LIST_MAX), refs: [...new Set(edited.reverse())].slice(0, REFS_MAX) };
 }
 
+/**
+ * Ids of this manager's newest decisions (newest first), from the tail of decisions.jsonl. Read here, not through
+ * decisions.log.ts: that module pulls the secret masker and the server types onto the hook's start path.
+ */
+export function decisionIds(managerId: string, path = join(appDir(), "decisions.jsonl")): string[] {
+  if (!existsSync(path)) return [];
+  const ids: string[] = [];
+  for (const line of tail(path).split("\n").reverse()) {
+    try {
+      const d = JSON.parse(line) as { id?: unknown; managerId?: unknown };
+      if (d.managerId === managerId && typeof d.id === "string") ids.push(d.id);
+    } catch {
+      continue; // the cut first line or one still being written
+    }
+  }
+  return ids.slice(0, CHECKPOINT_LIST_MAX);
+}
+
 /** Builds the checkpoint from the task store (else the transcript tail), the verify store and the decision log. */
 export function buildCheckpoint(s: CheckpointSource): CheckpointFile {
   let fromTail: { tasks: string[]; refs: string[] } = { tasks: [], refs: [] };
@@ -106,7 +125,7 @@ export function buildCheckpoint(s: CheckpointSource): CheckpointFile {
   return {
     v: 1, session: s.session, at: new Date(s.now).toISOString(), contextPct: s.contextPct, by: s.by,
     openTasks: (openTasks.length ? openTasks : fromTail.tasks).slice(0, CHECKPOINT_LIST_MAX),
-    decisions: readDecisions({ manager: s.managerId, limit: CHECKPOINT_LIST_MAX }).items.map((d) => d.id),
+    decisions: decisionIds(s.managerId),
     pendingVerifications: listRecords(s.managerId).filter((r) => r.need === "verify" && !r.resolved).map((r) => r.rid).slice(-CHECKPOINT_LIST_MAX),
     refs: fromTail.refs,
   };
