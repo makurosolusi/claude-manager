@@ -1,0 +1,95 @@
+import { useEffect, useRef } from "react";
+import { AlertTriangle, Hourglass, ListChecks, SquareTerminal, User, X } from "lucide-react";
+import type { Board, Debt, NowRow, Step, StepState } from "../../board/board.types.ts";
+import { WorkCard } from "@/components/work.card.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { timeTone } from "@/components/worker.watch.badge.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import type { ToneKey } from "@/lib/color.tokens.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+
+const STATE_LABEL: Record<StepState, { label: string; tone: ToneKey }> = {
+  doing: { label: "Doing", tone: "info" }, next: { label: "Next", tone: "neutral" }, blocked: { label: "Blocked", tone: "danger" }, done: { label: "Done", tone: "success" },
+};
+const DEBT_LABEL: Record<Debt["kind"], string> = {
+  unverified: "Unverified", unpushed: "Not pushed", unreleased: "Not released", skipped: "Skipped checks", todo: "TODO left", question: "Waits on you",
+};
+
+/** The Tasks tab, opened on one task (`?view=tasks&task=T-n`). */
+export const taskHref = (stepId: string) => hashHref("/workspace", { view: "tasks", task: stepId });
+
+const Section = ({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) => (
+  <section aria-label={title} className="flex flex-col gap-1.5">
+    <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}{count !== undefined && <span className="ml-1 font-normal">{count}</span>}</h3>
+    {children}
+  </section>
+);
+
+/** One running thing: the manager, a worker or a background command, with its task, last tool and time against the expected time. */
+export function NowItem({ row }: { row: NowRow }) {
+  const Icon = row.kind === "shell" ? SquareTerminal : row.kind === "manager" ? User : null;
+  const timed = row.elapsedMin !== undefined && row.expectedMin !== undefined;
+  return (
+    <li className="flex min-w-0 flex-col gap-0.5 rounded-md border bg-muted/40 px-2 py-1.5 text-xs">
+      <span className="flex items-center gap-1.5 truncate">{Icon && <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}<span className="font-medium">{row.who}</span>{row.task && <span className="truncate text-muted-foreground">{row.task}</span>}</span>
+      <span className="truncate text-muted-foreground" title={row.last}>{row.last}</span>
+      {(timed || row.alert || row.stalled) && (
+        <span className="flex flex-wrap items-center gap-1">
+          {timed && <ToneBadge tone={timeTone(row.elapsedMin!, row.expectedMin!)} icon={Hourglass}>{row.elapsedMin} / {row.expectedMin} min</ToneBadge>}
+          {row.stalled && <ToneBadge tone="danger" icon={AlertTriangle}>stalled</ToneBadge>}
+          {row.alert && <ToneBadge tone="danger" icon={AlertTriangle} className="max-w-full">{row.alert}</ToneBadge>}
+        </span>
+      )}
+    </li>
+  );
+}
+
+const StepItem = ({ step: s }: { step: Step }) => (
+  <li className="min-w-0">
+    <a href={taskHref(s.id)} className={`flex min-h-8 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>
+      <span className="flex items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone}>{STATE_LABEL[s.state].label}</ToneBadge><span className="text-xs text-muted-foreground tabular-nums">{s.id}</span><span className={`truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{s.text}</span></span>
+      {(s.owner || (s.state === "blocked" && s.why)) && <span className="truncate pl-1 text-xs text-muted-foreground">{[s.owner, s.state === "blocked" ? s.why : undefined].filter(Boolean).join(" · ")}</span>}
+    </a>
+  </li>
+);
+
+const DebtItem = ({ debt: d }: { debt: Debt }) => (
+  <li className="flex min-w-0 flex-col gap-0.5 rounded-md border px-2 py-1.5 text-xs">
+    <span className="flex items-center gap-1.5"><ToneBadge tone="warning">{DEBT_LABEL[d.kind]}</ToneBadge><span className="truncate">{d.text}</span></span>
+    {d.kind === "unverified" && d.ref && <code className="truncate text-muted-foreground">verify show {d.ref}</code>}
+  </li>
+);
+
+interface Props { board: Board | null; loading: boolean; error: string | null; onClose: () => void }
+
+/** The Work board beside the chat: what runs now, the tasks, the debt and the last closing card. */
+export function WorkBoard({ board, loading, error, onClose }: Props) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [onClose]);
+  return (
+    <aside aria-label="Work board" className="fixed inset-y-0 right-0 z-40 flex w-[min(420px,100vw)] flex-col border-l bg-background shadow-xl">
+      <header className="flex items-center gap-2 border-b p-3">
+        <ListChecks aria-hidden className="size-4 text-muted-foreground" />
+        <h2 className="flex-1 text-sm font-semibold">Work board</h2>
+        <button ref={close} type="button" aria-label="Close" onClick={onClose} className={`inline-flex size-8 items-center justify-center rounded-md hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-4" /></button>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+        {error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the board: {error}</p>}
+        {!board && !error && loading && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+        {board && (
+          <>
+            <Section title="Now" count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => <NowItem key={i} row={r} />)}</ul> : <p className="text-sm text-muted-foreground">Nothing is running.</p>}</Section>
+            <Section title="Tasks" count={board.steps.length}>{board.steps.length ? <ul className="flex flex-col">{board.steps.map((s) => <StepItem key={s.id} step={s} />)}</ul> : <p className="text-sm text-muted-foreground">No tasks yet.</p>}</Section>
+            <Section title="Debt" count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-1.5">{board.debt.map((d, i) => <DebtItem key={i} debt={d} />)}</ul> : <p className="text-sm text-muted-foreground">No debt.</p>}</Section>
+            <Section title="Last card">{board.card ? <WorkCard card={board.card} /> : <p className="text-sm text-muted-foreground">No closing card yet.</p>}</Section>
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}

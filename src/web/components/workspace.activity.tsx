@@ -26,6 +26,8 @@ export function jumpToDelegation(toolUseId: string): void {
 }
 
 const CHIP = "flex h-7 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:bg-transparent max-sm:p-0";
+/** A background command keeps its text on a phone (no icon-only square): the label is the only thing that says what runs. */
+const SHELL_CHIP = "flex h-7 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:h-11 max-sm:max-w-[60vw]";
 const who = (b: ActiveBot) => `${b.nickname}${b.task ? `, ${b.task}` : ""}, ${b.step}`;
 const tip = (b: ActiveBot) => (b.task ? `${b.task} · ${b.step}` : b.step);
 /** A working bot's face, name, task (else step) and time. */
@@ -40,10 +42,10 @@ const BotChip = ({ bot: b }: { bot: ActiveBot }) => (
 
 /** A background command still running: what it is and how long, so a spinning chat always says why. */
 const ShellChip = ({ shell: s }: { shell: ShellRun }) => (
-  <span className={CHIP} title={s.label}>
+  <span className={SHELL_CHIP} title={s.label}>
     <SquareTerminal aria-hidden className="mx-1 size-4 shrink-0 text-tone-info-fg" />
-    <span className="max-w-48 truncate font-medium max-sm:hidden">{s.label}</span>
-    {s.since !== null && <span className="text-muted-foreground max-sm:hidden"><Elapsed since={new Date(s.since).toISOString()} /></span>}
+    <span className="max-w-48 truncate font-medium max-sm:max-w-32">{s.label}</span>
+    {s.since !== null && <span className="shrink-0 text-muted-foreground"><Elapsed since={new Date(s.since).toISOString()} /></span>}
   </span>
 );
 

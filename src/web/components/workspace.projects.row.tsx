@@ -39,13 +39,17 @@ export const DropLine = ({ edge }: { edge: "before" | "after" | null }) =>
 /** "coder, tester working" when the bots are known, else "Working". */
 export const workingLabel = (who: readonly string[] = []): string => (who.length ? `${who.join(", ")} working` : "Working");
 
-export const chatGlyph = (c: ChatLine, who?: readonly string[]) =>
+/** The status glyph of a chat row. `line` is the Work board's one-line summary: it becomes the glyph's hover title and accessible name. */
+export const chatGlyph = (c: ChatLine, who?: readonly string[], line?: string) => {
   // `who` only names a chat that is already working: needs_you and the rest keep their own glyph.
-  c.status === "working" ? <Loader2 role="img" aria-label={workingLabel(who)} className={SPIN}><title>{workingLabel(who)}</title></Loader2>
-  : c.status === "needs_you" ? <span role="img" aria-label="Needs you" className="mx-0.5 size-2 flex-none rounded-full bg-amber-500" />
-  : c.status === "starting" ? <CircleDashed role="img" aria-label="Starting" className="size-3.5 flex-none text-amber-500" />
-  : c.unread ? <CircleCheck role="img" aria-label="Finished" className="size-3.5 flex-none text-green-600 dark:text-green-500" />
-  : <span aria-hidden className="mx-1 size-1.5 flex-none rounded-full bg-muted-foreground/50" />;
+  const name = (fallback: string) => line ?? fallback;
+  return c.status === "working" ? <Loader2 role="img" aria-label={name(workingLabel(who))} className={SPIN}><title>{name(workingLabel(who))}</title></Loader2>
+    : c.status === "needs_you" ? <span role="img" aria-label={name("Needs you")} title={line} className="mx-0.5 size-2 flex-none rounded-full bg-amber-500" />
+    : c.status === "starting" ? <CircleDashed role="img" aria-label={name("Starting")} className="size-3.5 flex-none text-amber-500">{line && <title>{line}</title>}</CircleDashed>
+    : c.unread ? <CircleCheck role="img" aria-label={name("Finished")} className="size-3.5 flex-none text-green-600 dark:text-green-500">{line && <title>{line}</title>}</CircleCheck>
+    : line ? <span role="img" aria-label={line} title={line} className="mx-1 size-1.5 flex-none rounded-full bg-muted-foreground/50" />
+    : <span aria-hidden className="mx-1 size-1.5 flex-none rounded-full bg-muted-foreground/50" />;
+};
 
 /** The leading mark of a chat sub-row: its manager's face in the division colour, a neutral spark for plain Claude, nothing for a plain terminal session (its terminal icon says it). */
 function ChatMark({ c, teams }: { c: ChatLine; teams?: readonly DivisionView[] }) {
@@ -62,6 +66,8 @@ export interface RowHandlers {
   onChatMenu: (at: { x: number; y: number }, chat: ChatLine) => void;
   /** The bots working in a chat right now, by chat id (the spinner names them). */
   workingOf?: (chatId: string) => string[];
+  /** The Work board's one-line summary of a chat (`coder: running "bun test" 12/45m · 3/8 · 2 debt`), by chat id; undefined when the host sent none. */
+  lineOf?: (chatId: string) => string | undefined;
   /** The divisions, to tell which manager runs a chat (its face and colour); empty until loaded. */
   teams?: readonly DivisionView[];
   onNewChat: (root: string) => void;
@@ -118,7 +124,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
       <ul role="group" className="flex flex-col pb-0.5">
         {visibleChats(node.chats, allChats).map((c) => (
             <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${managerMarkOf(c.agent, h.teams) ? `, ${managerMarkOf(c.agent, h.teams)!.label}` : ""}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} className={cn("h-7 pl-6 max-sm:h-11", c.id === chatId && "bg-accent/60")}>
-              {chatGlyph(c, c.terminal ? c.bots : h.workingOf?.(c.id))}
+              {chatGlyph(c, c.terminal ? c.bots : h.workingOf?.(c.id), c.terminal ? undefined : h.lineOf?.(c.id))}
               <ChatMark c={c} teams={h.teams} />
               {c.terminal && <SquareTerminal role="img" aria-label="In terminal" className="size-3 flex-none text-muted-foreground"><title>Runs in a terminal</title></SquareTerminal>}
               <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : c.id === chatId ? "font-medium text-foreground" : "text-muted-foreground")}>{c.title}</span>

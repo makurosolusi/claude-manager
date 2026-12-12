@@ -1,7 +1,8 @@
-import { Archive, ArrowDown, ArrowUp, Check, Circle, Copy, Eye, EyeOff, FolderInput, FolderX, MailOpen, Mail, Palette, Pencil, Pin, PinOff, Plus, SquarePen, TextCursorInput, Trash2, Undo2 } from "lucide-react";
+import { Archive, ArrowDown, ListChecks, ArrowUp, Check, Circle, Copy, Eye, EyeOff, FolderInput, FolderX, MailOpen, Mail, Palette, Pencil, Pin, PinOff, Plus, SquarePen, TextCursorInput, Trash2, Undo2 } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
 import { cn } from "@/lib/cn.ts";
+import { hashHref } from "@/lib/hash.route.ts";
 import {
   GROUP_COLORS, hideRows, markSeen, markUnread, moveGroupBy, moveProjectBy, recolorGroup, setAlias, setGroup, showRows, togglePin, togglePinChat, type Edit, type SidebarDoc, type SidebarGroup,
 } from "@/lib/workspace.sidebar.ops.ts";
@@ -74,14 +75,14 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
   } else if (menu.kind === "chat") {
     const c = menu.chat;
     label = `${c.title} actions`;
-    items = editable ? [
+    items = [{ id: "board", label: "Work board", icon: <ListChecks />, onSelect: () => { location.hash = hashHref("/workspace", { chat: c.id, board: "1" }); } }, ...(editable ? [
       { id: "pin", label: c.pinned ? "Unpin chat" : "Pin chat", icon: c.pinned ? <PinOff /> : <Pin />, onSelect: () => apply(togglePinChat(c.id)) },
       c.unread
         ? { id: "read", label: "Mark as read", icon: <MailOpen />, onSelect: () => apply(markSeen(c.id, c.at ?? new Date().toISOString())) }
         : { id: "unread", label: "Mark as unread", icon: <Mail />, onSelect: () => apply(markUnread(c.id)) },
       { id: "archive", label: "Archive", icon: <Archive />, onSelect: () => onArchiveChat(c) },
       { id: "delete", label: "Delete…", icon: <Trash2 />, danger: true, disabled: deleteBlock(c) ?? undefined, onSelect: () => onDeleteChat(c) },
-    ] : [];
+    ] : [])];
   } else if (menu.kind === "group" && menu.g.group) {
     const g = menu.g.group;
     const shownGroups = model.groups.flatMap((x) => (x.group ? [x.group.id] : []));

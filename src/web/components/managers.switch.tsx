@@ -5,6 +5,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 const TABS = [
   { id: "managers", label: "Managers", path: "/managers" },
   { id: "live", label: "Live sessions", path: "/live" },
+  { id: "work", label: "Work overview", path: "/managers/work" },
 ] as const;
 type View = (typeof TABS)[number]["id"];
 
@@ -21,7 +22,7 @@ export function takeRefocus(active: View): View | null {
   return hit;
 }
 
-/** Managers and Live sessions as page tabs under the header (both live in the same nav slot); focus stays on the tab across the route change. */
+/** Managers, Live sessions and Work overview as page tabs under the header (both live in the same nav slot); focus stays on the tab across the route change. */
 export function ViewSwitch({ active }: { active: View }) {
   useEffect(() => { if (takeRefocus(active)) document.getElementById(`${VIEW_TABS}-tab-${active}`)?.focus(); }, [active]);
   const go = (id: View) => {
@@ -29,5 +30,5 @@ export function ViewSwitch({ active }: { active: View }) {
     refocus = id;
     location.hash = hashHref(TABS.find((t) => t.id === id)!.path);
   };
-  return <PageTabs tabs={TABS} value={active} onChange={go} label="Managers and live sessions" idBase={VIEW_TABS} />;
+  return <PageTabs tabs={TABS} value={active} onChange={go} label="Managers, live sessions and work overview" idBase={VIEW_TABS} />;
 }

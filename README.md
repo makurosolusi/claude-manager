@@ -94,6 +94,10 @@ Every job is a task with a status (Backlog, Todo, In progress, Review, Done, Blo
 - `GET /api/tasks` (paginated: `project`, `manager`, `agent`, `status=a,b`, `q`, `limit` 1-200, `cursor`), `GET /api/tasks/:id`, `GET /api/tasks/analytics?since=`. `POST /api/tasks`, `/api/tasks/:id/priority` and `/api/tasks/:id/comments` are the owner's writes; they reach the manager as notes, not as orders to push or deploy.
 - `claude-manager nodes status` also reports each machine's open tasks (at most 50, read-only; an older node shows none).
 
+### Work board
+
+Open the **Work board** (the checklist button in a chat's header, `?board=1` in the chat link, or "Work board" in the sidebar menu) to see what the manager does now: what runs (the manager, workers, background commands, with time against the expected time), its tasks (each links to the Tasks tab), its debt (unverified claims, unpushed commits, skipped checks, questions waiting on you) and the last closing card. When a turn ends, a card under the last reply says **Done** (green), **Done, with N debt** (amber) or **Still open: N**. Hover a chat's status glyph in the sidebar for a one-line summary. **Managers > Work overview** (`#/managers/work`) lists every manager on this machine and on your remotes (refreshed every minute while the tab is visible; an older node shows "—"). `GET /api/managers/:id/board` returns the board.
+
 ## Hire, divisions, jobs and market
 
 **Hire.** Copy an agent from a plugin, a project or your user folder into your team. The original is not touched. `hooks`, `mcpServers`, `permissionMode` and `initialPrompt` are not copied; the preview lists them. When the source changes, choose Take upstream or Keep mine. `fire` removes the agent.
