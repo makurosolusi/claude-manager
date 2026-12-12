@@ -29,7 +29,8 @@ export function preCompactText(input: Input, env: Env, preserve: string, now = D
     const cp = snapshot(input, env, pct, "deterministic", now);
     if (!cp) return preserve;
     const workers = runningWorkers(beatsOf(input, env), now).map(([id, b]) => `${id} (${sanitizeText(b.type)})`);
-    return `${preserve}\n\n${checkpointText(cp, workers)}`;
+    const text = checkpointText(cp, workers);
+    return text ? `${preserve}\n\n${text}` : preserve;
   } catch (err) {
     note("checkpoint left out of PreCompact", err);
     return preserve;

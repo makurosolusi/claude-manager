@@ -145,7 +145,7 @@ export function readCheckpoint(projectKey: string): CheckpointFile | null {
   }
 }
 
-/** The checkpoint as PreCompact stdout, at most `max` characters: tasks first, then pending verifications, workers, decisions, files. */
+/** The checkpoint as PreCompact stdout ("" when it holds nothing), at most `max` characters: tasks first, then pending verifications, workers, decisions, files. */
 export function checkpointText(cp: CheckpointFile, workers: string[], max = CHECKPOINT_TEXT_MAX): string {
   const sections: [string, string[]][] = [
     ["Open tasks", cp.openTasks], ["Pending verifications (clear or label [unverified r-…])", cp.pendingVerifications], ["Running workers", workers],
@@ -166,7 +166,7 @@ export function checkpointText(cp: CheckpointFile, workers: string[], max = CHEC
       out += line;
     }
   }
-  return out.slice(0, max);
+  return out.includes("\n") ? out.slice(0, max) : ""; // a header with nothing under it says nothing
 }
 
 type Env = Record<string, string | undefined>;
