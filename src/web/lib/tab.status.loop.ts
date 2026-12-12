@@ -8,7 +8,11 @@ export interface LoopDeps {
   draw: (n: number) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (h: unknown) => void;
+  /** A draw threw: the loop has stopped. Defaults to a console warning. */
+  onError?: (e: unknown) => void;
 }
+
+const warn = (e: unknown) => console.warn(`tab status frame failed: ${e instanceof Error ? e.message : String(e)}`);
 
 /** Starts the working animation: one frame now, then one per FRAME_MS via setTimeout. Returns stop. */
 export function startFrames(d: LoopDeps): () => void {
@@ -19,7 +23,7 @@ export function startFrames(d: LoopDeps): () => void {
   let stopped = false;
   const tick = () => {
     if (stopped) return;
-    d.draw(n++);
+    try { d.draw(n++); } catch (e) { stopped = true; (d.onError ?? warn)(e); return; }
     handle = set(tick, FRAME_MS);
   };
   tick();
@@ -29,6 +33,6 @@ export function startFrames(d: LoopDeps): () => void {
 /** Animates only while "working" and motion is allowed; idle, needs and reduced motion draw one steady frame and schedule nothing. Returns stop. */
 export function runTab(mode: TabMode, reduced: boolean, d: LoopDeps): () => void {
   if (mode === "working" && !reduced) return startFrames(d);
-  d.draw(0);
+  try { d.draw(0); } catch (e) { (d.onError ?? warn)(e); }
   return () => {};
 }

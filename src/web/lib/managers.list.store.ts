@@ -15,8 +15,15 @@ export interface StoreDeps { fetchRows?: () => Promise<readonly ManagerRow[]>; d
 let rows: StoreRows = null;
 const listeners = new Set<() => void>();
 let stop: (() => void) | null = null;
+/** Bumped by every patch and by the last unsubscribe: a response that started before it is stale and dropped. */
+let gen = 0;
 
-const publish = (next: StoreRows) => { rows = next; listeners.forEach((fn) => fn()); };
+/** Notifies only when the rows differ, so an unchanged poll leaves the tab icon alone. */
+const publish = (next: StoreRows) => {
+  if (rows && next && JSON.stringify(rows) === JSON.stringify(next)) return;
+  rows = next;
+  listeners.forEach((fn) => fn());
+};
 
 /** A `status` frame's record replaces its row, or is appended when new. */
 const patch = (list: readonly ManagerRow[], m: ManagerRow): ManagerRow[] =>
@@ -28,18 +35,23 @@ export function subscribeManagerRows(socket: ManagersSocket, listener: () => voi
   if (!stop) {
     const fetchRows = deps.fetchRows ?? (async () => (await listManagers()).managers);
     // A failed fetch (host down) shows as no managers, as the presence pill did before.
-    const load = () => fetchRows().then(publish, () => publish([]));
+    const load = () => {
+      const g = gen;
+      return fetchRows().then((r) => g === gen && publish(r), () => g === gen && publish([]));
+    };
     void load();
     const stopPoll = startVisiblePoll(load, deps.pollMs ?? LIST_POLL_MS, deps.doc, deps.timers);
     const off = socket.on("status", (f) => {
+      gen++;
       if (rows) publish(patch(rows, f.manager as ManagerRow));
       if (f.status === "waiting" || f.status === "needs_you") void load();
     });
-    stop = () => { stopPoll(); off(); };
+    const offConnection = socket.on("connection", (f: { up: boolean }) => { if (f.up) void load(); });
+    stop = () => { stopPoll(); off(); offConnection(); };
   }
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) { stop?.(); stop = null; rows = null; }
+    if (listeners.size === 0) { stop?.(); stop = null; rows = null; gen++; }
   };
 }
 

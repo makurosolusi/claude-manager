@@ -1,55 +1,48 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { needsYou } from "./managers.inbox.ts";
 import { useManagerRows } from "./managers.list.store.ts";
-import { drawIcon, ICON_SIZE } from "./tab.status.icon.ts";
-import { runTab } from "./tab.status.loop.ts";
-import { tabState, tabStatus, titleFor } from "./tab.status.ts";
+import { applyTabStatus, domTabEnv, LOGO_URL, restoreTab, type TabEnv } from "./tab.status.apply.ts";
+import { tabState, tabStatus } from "./tab.status.ts";
 import { useInbox } from "./use.managers.ts";
 
 const REDUCED_QUERY = "(prefers-reduced-motion: reduce)";
-/** Served by src/server/favicon.ts; index.html injects the same href. */
-const LOGO_URL = "/favicon.svg";
 
-const iconLink = (): HTMLLinkElement | null => document.querySelector<HTMLLinkElement>("link[rel~='icon']");
+/** Follows the OS reduced-motion setting, including changes while the page is open. */
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() => window.matchMedia(REDUCED_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(REDUCED_QUERY);
+    const on = () => setReduced(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return reduced;
+}
 
 /** Mount once at the app root: keeps the tab title and favicon in step with the live agent state, and restores both on unmount. */
 export function useTabStatus(): void {
   const inbox = useInbox();
   const rows = useManagerRows();
-  const status = useMemo(() => {
+  const next = useMemo(() => {
     const list = rows ?? [];
     return tabStatus(tabState(needsYou(inbox.approvals, inbox.requests, list), list, Date.now()));
   }, [inbox, rows]);
-  const logo = useRef<HTMLImageElement | null>(null);
-  const base = useRef(document.title);
+  // Keyed on primitives: a poll that changes nothing must not restart the animation.
+  const status = useMemo(() => next, [next.mode, next.count, next.severity]); // eslint-disable-line react-hooks/exhaustive-deps -- value-keyed on purpose
+  const reduced = useReducedMotion();
+  const [logoReady, setLogoReady] = useState(false);
+  const env = useRef<TabEnv | null>(null);
 
   useEffect(() => {
     const img = new Image();
+    img.onload = () => setLogoReady(true);
     img.src = LOGO_URL;
-    logo.current = img;
-    const title = base.current;
-    return () => {
-      document.title = title;
-      const link = iconLink();
-      if (link) { link.type = "image/svg+xml"; link.href = LOGO_URL; }
-    };
+    // The base title is read here, when the app mounts, not at module load.
+    const e = domTabEnv(document.title, () => (img.complete && img.naturalWidth > 0 ? img : null));
+    env.current = e;
+    return () => { env.current = null; restoreTab(e); };
   }, []);
 
-  useEffect(() => {
-    document.title = titleFor(status, base.current);
-    const link = iconLink();
-    if (!link) return;
-    if (status.mode === "idle") { link.type = "image/svg+xml"; link.href = LOGO_URL; return; }
-    const ctx = Object.assign(document.createElement("canvas"), { width: ICON_SIZE, height: ICON_SIZE }).getContext("2d");
-    if (!ctx) return;
-    const reduced = window.matchMedia(REDUCED_QUERY).matches;
-    const img = logo.current;
-    return runTab(status.mode, reduced, {
-      draw: (n) => {
-        drawIcon(ctx, img?.complete && img.naturalWidth > 0 ? img : null, status, n);
-        link.type = "image/png";
-        link.href = ctx.canvas.toDataURL("image/png");
-      },
-    });
-  }, [status]);
+  useEffect(() => (env.current ? applyTabStatus(status, reduced, env.current) : undefined), [status, reduced, logoReady]);
 }
