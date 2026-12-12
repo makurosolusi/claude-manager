@@ -20,7 +20,7 @@ const LIFECYCLE: { event: HookEvent; name: string; async?: boolean; main?: false
   // Verification (hook.verify.ts), sync groups beside the async beat and brain groups (critic item 5): the claim check
   // may block a worker once for a reshape, the Stop gate may block the manager, and PostToolUse hands a foreground
   // manager its label (a background launch returns at once; its label arrives on UserPromptSubmit).
-  { event: "SubagentStop", name: "verify-subagent", main: false },
+  { event: "SubagentStop", name: "verify-subagent" }, // --main: the parent-is-a-manager signal (hook.verify.ts)
   { event: "Stop", name: "verify-stop" },
   { event: "PostToolUse", name: "verify-post", matcher: "Agent|Task" },
 ];

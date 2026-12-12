@@ -1,14 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { drainAlerts } from "../src/alerts/alerts.queue.ts";
-import { readRecord } from "../src/verify/verify.store.ts";
+import { appendAlert, drainAlerts } from "../src/alerts/alerts.queue.ts";
+import { readRecord, writeRecord } from "../src/verify/verify.store.ts";
+import type { ReportRecord } from "../src/verify/verify.types.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { bunOut, type Step, writeTranscript } from "./verify.fixture.ts";
 
 const CLI = ["bun", join(import.meta.dir, "../src/cli.ts")];
 const HOST = "h1";
 const SESSION = "s1";
+const SAMPLE: ReportRecord = {
+  v: 1, rid: "r-aaaa1111", key: "k", agentId: "aaaa1111bb", role: "coder", model: "", cwd: "/w", at: "2026-12-01T00:00:00.000Z", status: "DONE", briefHash: "0",
+  files: [], commits: [], risk: { level: "low", reasons: [] }, checks: [], shape: { chars: 1, reshaped: false }, need: "none", spot: false, blocks: 0, mgrOffset: 0, label: "",
+};
 
 describe("hook verify-subagent / verify-post / verify-stop (CLI)", () => {
   let e: ReturnType<typeof hookEnv>;
@@ -40,8 +45,10 @@ describe("hook verify-subagent / verify-post / verify-stop (CLI)", () => {
     expect(out.reason).toContain("has no STATUS line");
     expect(readFileSync(join(e.app, "verify", HOST, "r-aaaa1111.report.md"), "utf8")).toBe("I did it.");
     expect(inApp(() => readRecord(HOST, "r-aaaa1111"))).toBeNull();
-    const second = await run("verify-subagent", stopInput("aaaa1111bb", "I did it.", { stop_hook_active: true }));
+    const second = await run("verify-subagent", stopInput("aaaa1111bb", "STATUS: DONE (short, see report)", { stop_hook_active: true }));
     expect(second.stdout).toBe("");
+    expect(readFileSync(join(e.app, "verify", HOST, "r-aaaa1111.report.md"), "utf8")).toBe("I did it."); // the reshape pass keeps the full first report
+    await run("verify-subagent", stopInput("aaaa1111bb", "I did it.", { stop_hook_active: true }));
     expect(inApp(() => readRecord(HOST, "r-aaaa1111"))?.label).toContain("no STATUS");
   });
 
@@ -85,6 +92,53 @@ describe("hook verify-subagent / verify-post / verify-stop (CLI)", () => {
     await run("verify-subagent", stopInput("ffff5555aa", "STATUS: DONE\nLooks right.", { agent_type: "reviewer" }));
     expect(inApp(() => readRecord(HOST, "r-dddd4444"))?.resolved).toMatchObject({ how: "review", ref: "r-ffff5555" });
     expect((await stop("All done.")).stdout).toBe("");
+  });
+
+  test("only a manager's workers are checked: a plain session gets no block, record or file; a terminal install with --main does", async () => {
+    e = hookEnv();
+    worker("abab1212cd", [{ brief: "x" }]);
+    const plain = await run("verify-subagent", stopInput("abab1212cd", "no status"), { CLAUDE_MANAGER_HOST_SESSION: "" });
+    expect(plain).toMatchObject({ stdout: "", code: 0 });
+    expect(existsSync(join(e.app, "verify"))).toBe(false);
+    const proc = Bun.spawn([...CLI, "hook", "verify-subagent", "--main", "manager"], { env: { ...e.env }, stdin: new Blob([JSON.stringify(stopInput("abab1212cd", "no status"))]), stdout: "pipe", stderr: "pipe" });
+    expect(JSON.parse(await new Response(proc.stdout).text()).decision).toBe("block");
+    expect(existsSync(join(e.app, "verify", SESSION, "r-abab1212.report.md"))).toBe(true);
+  });
+
+  test("a review clears a record only from a review role with a known, different model family", async () => {
+    e = hookEnv();
+    worker("dddd4444ee", [{ brief: "x" }, { edit: join(e.project, "auth/login.ts") }]);
+    await run("verify-subagent", stopInput("dddd4444ee", "STATUS: DONE\nfixed login"));
+    worker("abcd0001ef", [{ brief: "Review r-dddd4444" }, { text: "checked" }], "claude-opus-5-5");
+    await run("verify-subagent", stopInput("abcd0001ef", "STATUS: DONE\nok", { agent_type: "coder" })); // not a review role
+    worker("abcd0002ef", [{ brief: "Review r-dddd4444" }, { text: "checked" }], "claude-sonnet-5-5");
+    await run("verify-subagent", stopInput("abcd0002ef", "STATUS: DONE\nok", { agent_type: "reviewer" })); // same family
+    worker("abcd0003ef", [{ brief: "Review r-dddd4444" }, { bash: "git diff", out: "@@" }], "claude-opus-5-5");
+    await run("verify-subagent", stopInput("abcd0003ef", "STATUS: BLOCKED\nno access", { agent_type: "tester" })); // not DONE
+    expect(inApp(() => readRecord(HOST, "r-dddd4444"))?.resolved).toBeUndefined();
+    worker("abcd0004ef", [{ brief: "Review r-dddd4444" }], "claude-haiku-5-5");
+    await run("verify-subagent", stopInput("abcd0004ef", "STATUS: DONE\nok", { agent_type: "debugger" })); // no assistant turn: model unknown
+    expect(inApp(() => readRecord(HOST, "r-dddd4444"))?.resolved).toBeUndefined();
+    worker("abcd0005ef", [{ brief: "Review r-dddd4444" }, { text: "checked" }], "claude-haiku-5-5");
+    await run("verify-subagent", stopInput("abcd0005ef", "STATUS: DONE\nok", { agent_type: "debugger" }));
+    expect(inApp(() => readRecord(HOST, "r-dddd4444"))?.resolved).toMatchObject({ how: "review", ref: "r-abcd0005" });
+  });
+
+  test("the lazy sweep drops verify dirs and alert queues untouched for 7 days, at most once a day", async () => {
+    e = hookEnv();
+    const old = (Date.now() - 8 * 24 * 3600_000) / 1000;
+    inApp(() => {
+      writeRecord({ ...(JSON.parse(JSON.stringify(SAMPLE)) as ReportRecord), key: "old1" });
+      appendAlert("old1", { kind: "verify", text: "x" });
+      appendAlert("new1", { kind: "verify", text: "y" });
+      for (const p of [join(e.app, "verify", "old1"), join(e.app, "verify", "old1", "r-aaaa1111.json"), join(e.app, "heartbeat", "old1", "_alerts.jsonl")]) utimesSync(p, old, old);
+      rmSync(join(e.app, "verify", "_sweep.json"));
+      writeRecord({ ...SAMPLE, key: "new1" });
+    });
+    expect(existsSync(join(e.app, "verify", "old1"))).toBe(false);
+    expect(existsSync(join(e.app, "heartbeat", "old1", "_alerts.jsonl"))).toBe(false);
+    expect(existsSync(join(e.app, "verify", "new1", "r-aaaa1111.json"))).toBe(true);
+    expect(existsSync(join(e.app, "heartbeat", "new1", "_alerts.jsonl"))).toBe(true);
   });
 
   test("a manager with no records, a worker's Stop and bad input all pass silently; bad input is one stderr line", async () => {

@@ -150,7 +150,7 @@ describe("install / uninstall", () => {
     // Verification (critic item 5): new sync groups beside the async beat and brain groups, which stay.
     const [beatStop, verifyStop] = hooks.SubagentStop.map((g: { hooks: { args: string[]; async?: boolean }[] }) => g.hooks[0]);
     expect(beatStop).toMatchObject({ async: true, args: expect.arrayContaining(["hook", "subagent-stop"]) });
-    expect(verifyStop.args.slice(-2)).toEqual(["hook", "verify-subagent"]);
+    expect(verifyStop.args.slice(-4)).toEqual(["hook", "verify-subagent", "--main", "manager"]);
     expect(verifyStop.async).toBeUndefined();
     const [brainStop, gate] = hooks.Stop.map((g: { hooks: { args: string[]; async?: boolean }[] }) => g.hooks[0]);
     expect(brainStop.args).toContain("stop");

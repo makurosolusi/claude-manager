@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { labelOf, uncheckedLabel } from "../src/verify/verify.label.ts";
+import { labelOf, maskChecks, uncheckedLabel } from "../src/verify/verify.label.ts";
 import { classifyRisk, modelFamily, needsVerify, riskyRemove, spotCheck } from "../src/verify/verify.risk.ts";
 import { ALERT_TEXT_MAX, type ClaimCheck, type ReportRecord } from "../src/verify/verify.types.ts";
 
@@ -30,7 +30,16 @@ describe("risk", () => {
   test("rm -rf on scratch space is low (calibration §11)", () => {
     for (const c of ["rm -rf /tmp/x", 'rm -rf "$TMPDIR/build"', "rm -rf node_modules dist", "rm -fr ./build .cache", "rm -rf /private/tmp/claude/x"]) expect(riskyRemove(c)).toBe(false);
     expect(riskyRemove("rm -rf node_modules ~/work")).toBe(true);
+    expect(riskyRemove("rm -rf ~/data/build-old")).toBe(true); // anchored: a scratch word inside a name is not scratch
+    expect(riskyRemove("rm -rf ~/projects/tmpl")).toBe(true);
+    expect(riskyRemove("rm -rf packages/web/dist")).toBe(false);
     expect(riskyRemove("rm -f a.txt")).toBe(false);
+  });
+
+  test("git tag only lists with no args, -l or --list; git -C <dir> push is a release", () => {
+    for (const c of ["git tag", "git tag -l 'v1.*'", "git tag --list && echo", "git -C /w tag -l"]) expect(classifyRisk([], [c]).level).toBe("low");
+    expect(classifyRisk([], ["git tag -a v2 -m x"]).reasons).toEqual(["release"]);
+    expect(classifyRisk([], ["git -C /w/repo push origin main"]).reasons).toEqual(["release"]);
   });
 
   test("spot check is deterministic per rid and follows the family rate", () => {
@@ -59,6 +68,7 @@ describe("need verify", () => {
     expect(need({ checks: [check("fixed", "untraced")], files: ["/w/README.md"] })).toBe(false);
     expect(need({ checks: [check("fixed", "untraced")], files: ["/w/src/a.ts"] })).toBe(true);
     expect(need({ checks: [check("tests", "verified")] })).toBe(false);
+    expect(need({ checks: [check("fixed", "untraced")], files: [] })).toBe(false);
   });
 });
 
@@ -80,5 +90,15 @@ describe("label", () => {
     expect(long.length).toBeLessThanOrEqual(ALERT_TEXT_MAX);
     expect(long).toContain("over cap · spot-check · needs: diff|check|review");
     expect(uncheckedLabel("r-1a2b3c4d", "coder")).toContain("unchecked");
+  });
+
+  test("labels and stored evidence commands go through the secret masker", () => {
+    const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    const ev = { toolUseId: "t", cmd: `GITHUB_TOKEN=${secret} bun test`, exit: 1, seq: 0 };
+    const checks = [{ claim: { kind: "tests" as const, text: `tests pass with ${secret}` }, verdict: "contradicted" as const, evidence: ev }];
+    const l = labelOf(rec({ need: "verify", checks }));
+    expect(l).not.toContain(secret);
+    expect(l).toContain("r-1a2b3c4d");
+    expect(JSON.stringify(maskChecks(checks))).not.toContain(secret);
   });
 });

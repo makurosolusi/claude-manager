@@ -1,7 +1,7 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
-import { validBeatId } from "../policy/heartbeat.ts";
+import { beatDir, validBeatId } from "../policy/heartbeat.ts";
 import type { ReportRecord } from "./verify.types.ts";
 
 // Report records on disk: `verify/<key>/<rid>.json` (one per worker report), `<rid>.report.md` (the full report text)
@@ -9,6 +9,12 @@ import type { ReportRecord } from "./verify.types.ts";
 
 const RID_FILE_RE = /^r-[0-9a-z]{4,40}$/i;
 const META_FILE = "_manager.json";
+const SWEEP_STAMP = "_sweep.json";
+/** Verify dirs and alert queues untouched this long are removed by the lazy sweep. */
+export const VERIFY_KEEP_MS = 7 * 24 * 3600_000;
+/** The lazy sweep runs at most this often (stamp file in the verify root). */
+export const VERIFY_SWEEP_EVERY_MS = 24 * 3600_000;
+const ALERT_FILES = ["_alerts.jsonl", "_alerts.cursor.json"];
 
 /** `<appDir>/verify`, or one manager's dir in it; the key is validated so it can never leave that dir. */
 export function verifyDir(key?: string): string {
@@ -50,7 +56,47 @@ function readJson<T>(path: string): T | null {
   }
 }
 
-export const writeRecord = (r: ReportRecord): void => writeAtomic(verifyDir(r.key), ridPath(r.key, r.rid, ".json"), JSON.stringify(r));
+/** Writes a record (and, at most once a day, sweeps stale verify dirs and alert queues). */
+export function writeRecord(r: ReportRecord, now = Date.now()): void {
+  writeAtomic(verifyDir(r.key), ridPath(r.key, r.rid, ".json"), JSON.stringify(r));
+  const stamp = readJson<{ at?: unknown }>(join(verifyDir(), SWEEP_STAMP));
+  if (typeof stamp?.at === "number" && now - stamp.at < VERIFY_SWEEP_EVERY_MS) return;
+  writeAtomic(verifyDir(), join(verifyDir(), SWEEP_STAMP), JSON.stringify({ at: now }));
+  sweepStale(now);
+}
+
+const mtimeOr0 = (path: string): number => {
+  try {
+    return statSync(path).mtimeMs;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw new Error(`stat ${path}: ${(err as Error).message}`, { cause: err });
+  }
+};
+
+/**
+ * Removes `verify/<key>/` dirs whose newest file is older than VERIFY_KEEP_MS, and alert queues (`heartbeat/<key>/_alerts*`)
+ * as old. The host tick sweeps whole heartbeat dirs after a day, but only while the host runs; terminal sessions rely on this.
+ */
+export function sweepStale(now = Date.now()): { verify: number; alerts: number } {
+  let verify = 0;
+  let alerts = 0;
+  for (const key of verifyKeys()) {
+    const dir = verifyDir(key);
+    const newest = Math.max(mtimeOr0(dir), ...listDir(dir).map((f) => mtimeOr0(join(dir, f))));
+    if (now - newest <= VERIFY_KEEP_MS) continue;
+    rmSync(dir, { recursive: true, force: true });
+    verify++;
+  }
+  for (const key of listDir(beatDir()).filter(validBeatId)) {
+    const paths = ALERT_FILES.map((f) => join(beatDir(key), f));
+    const newest = Math.max(...paths.map(mtimeOr0));
+    if (newest === 0 || now - newest <= VERIFY_KEEP_MS) continue;
+    for (const p of paths) rmSync(p, { force: true });
+    alerts++;
+  }
+  return { verify, alerts };
+}
 
 export function readRecord(key: string, rid: string): ReportRecord | null {
   const r = readJson<ReportRecord>(ridPath(key, rid, ".json"));

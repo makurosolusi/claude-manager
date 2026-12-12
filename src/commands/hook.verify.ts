@@ -7,7 +7,7 @@ import type { HookInput } from "../policy/policy.types.ts";
 import type { TraceEvent } from "../supervise/worker.trace.ts";
 import { extractClaims, parseStatus } from "../verify/verify.claims.ts";
 import { runningBriefs, stopGate, traceEvents } from "../verify/verify.gate.ts";
-import { labelOf } from "../verify/verify.label.ts";
+import { labelOf, maskChecks } from "../verify/verify.label.ts";
 import { checkClaims, filesOf } from "../verify/verify.match.ts";
 import { classifyRisk, modelFamily, needsVerify, spotCheck } from "../verify/verify.risk.ts";
 import { readRecord, saveReport, verifyDir, writeManagerMeta, writeRecord } from "../verify/verify.store.ts";
@@ -43,34 +43,49 @@ export function buildRecord(a: { key: string; agentId: string; role: string; cwd
   const base = {
     v: 1 as const, rid, key: a.key, agentId: a.agentId, role: a.role, model, cwd: a.cwd, at: a.now.toISOString(), status,
     briefHash: Bun.hash(brief).toString(16), files, commits: checks.flatMap((c) => (c.claim.kind === "commit" && c.verdict === "verified" && c.claim.ref ? [c.claim.ref] : [])),
-    risk, checks, shape: { chars: a.report.length, reshaped: a.reshaped, overflow: a.overflow }, spot, blocks: 0, mgrOffset: a.mgrOffset,
+    risk, checks: maskChecks(checks), shape: { chars: a.report.length, reshaped: a.reshaped, overflow: a.overflow }, spot, blocks: 0, mgrOffset: a.mgrOffset,
   };
   const r: ReportRecord = { ...base, need: needsVerify(base) ? "verify" : "none", label: "" };
   return { ...r, label: labelOf(r) };
 }
 
-/** A DONE report by another model family that cites open records in its brief clears them as a review. */
+/** Roles whose report counts as a review of another worker's report. */
+export const REVIEW_ROLES: readonly string[] = ["reviewer", "tester", "debugger"];
+
+/** A DONE, uncontradicted report by a review role whose brief cites open records clears them, when both models are known and of different families. */
 function resolveReviews(r: ReportRecord, brief: string): void {
-  if (r.status !== "DONE" || r.checks.some((c) => c.verdict === "contradicted")) return;
+  if (!REVIEW_ROLES.includes(r.role) || !r.model || r.status !== "DONE" || r.checks.some((c) => c.verdict === "contradicted")) return;
   for (const rid of new Set(brief.toLowerCase().match(RID_RE) ?? [])) {
     const cited = rid === r.rid ? null : readRecord(r.key, rid);
-    if (!cited || cited.resolved || cited.need !== "verify" || modelFamily(cited.model) === modelFamily(r.model)) continue;
+    if (!cited || cited.resolved || cited.need !== "verify" || !cited.model || modelFamily(cited.model) === modelFamily(r.model)) continue;
     writeRecord({ ...cited, resolved: { how: "review", at: r.at, ref: r.rid } });
   }
 }
 
-/** SubagentStop: the full report always goes to disk; no STATUS or over the cap blocks once for a reshape; then the record and its label. */
-async function subagentStop(input: Input, env: Env): Promise<string> {
+/**
+ * The worker's parent is a manager under claude-manager, by the signals `isManagerSession` (hook.lifecycle.ts:44) uses:
+ * a host child (CLAUDE_MANAGER_HOST_SESSION), a host-owned session (owned.json), or a session of an install whose main
+ * agent is the manager (`--main`, written as settings `agent`). The SubagentStop `agent_type` is the worker's, so the
+ * parent's agent is taken as the installed main agent.
+ */
+const parentIsManager = (input: Input, env: Env, main: string | undefined) =>
+  isManagerSession({ session_id: input.session_id, cwd: input.cwd, agent_type: main ?? null }, env, readOwned(), main);
+
+/** SubagentStop (managers' workers only): the full report goes to disk; no STATUS or over the cap blocks once for a reshape; then the record and its label. */
+async function subagentStop(input: Input, env: Env, main: string | undefined): Promise<string> {
   const key = beatKey(input, env);
   const agentId = input.agent_id;
   if (!key || !validBeatId(agentId) || (!input.agent_type && !hasBeat(key, agentId))) return ""; // internal agent (spike S6)
+  if (!parentIsManager(input, env, main)) return "";
   const session = str(input.session_id);
   const parent = str(input.transcript_path);
   const path = str(input.agent_transcript_path) || (parent && join(dirname(parent), session, "subagents", `agent-${agentId}.jsonl`));
   const events = path && existsSync(path) ? traceEvents(path, 0) : [];
   const report = str(input.last_assistant_message) || (events.filter((e) => e.kind === "text").at(-1) as { text?: string } | undefined)?.text || "";
   const rid = ridOf(agentId);
-  const overflow = saveReport(key, rid, report);
+  // The reshape pass (stop_hook_active) keeps the full first report; it is saved again only if the first pass saved nothing.
+  const saved = join(verifyDir(key), `${rid}.report.md`);
+  const overflow = input.stop_hook_active !== true || !existsSync(saved) ? saveReport(key, rid, report) : saved;
   const status = parseStatus(report);
   if ((!status || report.length > REPORT_CAP_CHARS) && input.stop_hook_active !== true) {
     const why = status ? `is ${report.length} chars (cap ${REPORT_CAP_CHARS})` : "has no STATUS line";

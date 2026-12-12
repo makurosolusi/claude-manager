@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { nodeTools } from "../src/nodes/nodes.mcp.ts";
 import { writeBeat } from "../src/policy/heartbeat.ts";
@@ -49,6 +49,20 @@ describe("resolutions", () => {
     expect(open(path)).toEqual(["r-aaaa1111"]);
   });
 
+  test("the read is bounded per gate pass, newest first; past the budget a record stays open with one stderr line", () => {
+    const path = mgr([{ bash: "git diff", out: diffOut }, { text: "x".repeat(5000) }]);
+    rec({ rid: "r-old00000", agentId: "old00000x", mgrOffset: 0 });
+    const lines: string[] = [];
+    const spy = spyOn(process.stderr, "write").mockImplementation((s: string | Uint8Array) => (lines.push(String(s)), true));
+    try {
+      expect(openRecords(KEY, { transcript: path, reply: "", now: T0 + 60_000, budget: 1000 }).map((r) => r.rid)).toEqual(["r-old00000"]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lines.join("")).toContain("1 older report(s) not checked");
+    expect(open(path)).toEqual([]); // the default budget covers it
+  });
+
   test("[unverified r-…] in the reply or a manager message clears it as labelled-unverified", () => {
     rec();
     expect(open(null, "Done, but [unverified r-aaaa1111] for the migration.")).toEqual([]);
@@ -75,6 +89,8 @@ describe("stop gate", () => {
     expect(gate("Waiting for the reviewer.")).toEqual({ block: null, notify: [] });
     expect(readRecord(KEY, "r-aaaa1111")?.blocks).toBe(0);
     expect(COMPLETION_RE.test("Semua sudah beres")).toBe(true);
+    for (const t of ["Saya sudah membaca brief", "passing along the brief to the tester", "nothing to report yet"]) expect(COMPLETION_RE.test(t)).toBe(false);
+    for (const t of ["Tests passed.", "Merged and done", "Pekerjaan selesai", "semua lulus"]) expect(COMPLETION_RE.test(t)).toBe(true);
   });
 
   test("blocks twice, then marks the record owner-notified and lets the turn end", () => {

@@ -21,7 +21,9 @@ const GATE_READ_MAX_READS = 8;
 /** Bytes of a running worker's transcript searched for a cited rid (its brief is the first line). */
 const BRIEF_HEAD_BYTES = 64 * 1024;
 /** A completion claim in the manager's reply, English and Indonesian (critic item 3). */
-export const COMPLETION_RE = /\b(?:done|fixed|merged|pass(?:ed|es|ing)?|complete[ds]?|selesai|beres|lulus|sudah)\b/i;
+export const COMPLETION_RE = /\b(?:done|fixed|merged|pass(?:ed|es)|complete[ds]?|selesai|beres|lulus)\b/i;
+/** Most manager-transcript bytes one gate pass reads across all open records; past it a record stays open and one stderr line says so. */
+export const GATE_READ_BUDGET_BYTES = 16 * 1024 * 1024;
 const DIFF_CMD = /\bgit\s+(?:-C\s+\S+\s+)?(?:diff|show)\b/;
 const UNCHECKED = "unchecked";
 
@@ -109,23 +111,37 @@ function addUnchecked(key: string, records: ReportRecord[], transcript: string |
  * The records of manager `key` that still need its verification. Stop beats without a record become unchecked records;
  * records the transcript (from their `mgrOffset`) or `reply` clears are marked resolved on disk.
  */
-export function openRecords(key: string, o: { transcript: string | null; reply: string; now?: number }): ReportRecord[] {
+export function openRecords(key: string, o: { transcript: string | null; reply: string; now?: number; budget?: number }): ReportRecord[] {
   const now = o.now ?? Date.now();
   const all = listRecords(key);
   const open = [...all, ...addUnchecked(key, all, o.transcript, now)].filter((r) => r.need === "verify" && !r.resolved);
   if (!open.length) return [];
   const size = fileSize(o.transcript);
   const byOffset = new Map<number, TraceEvent[]>();
+  let budget = o.budget ?? GATE_READ_BUDGET_BYTES;
+  let skipped = 0;
   const eventsFrom = (offset: number): TraceEvent[] => {
     if (!o.transcript || size <= offset) return [];
-    if (!byOffset.has(offset)) byOffset.set(offset, traceEvents(o.transcript, offset));
+    if (!byOffset.has(offset)) {
+      if (size - offset > budget) {
+        skipped++;
+        return [];
+      }
+      budget -= size - offset;
+      byOffset.set(offset, traceEvents(o.transcript, offset));
+    }
     return byOffset.get(offset)!;
   };
-  return open.filter((r) => {
+  // Newest first (largest offset = shortest read), so the read budget covers as many records as it can.
+  const cleared = new Set<string>();
+  for (const r of [...open].sort((a, b) => b.mgrOffset - a.mgrOffset)) {
     const res = resolutionOf(r, eventsFrom(r.mgrOffset), o.reply);
-    if (res) writeRecord({ ...r, resolved: { ...res, at: new Date(now).toISOString() } });
-    return !res;
-  });
+    if (!res) continue;
+    writeRecord({ ...r, resolved: { ...res, at: new Date(now).toISOString() } });
+    cleared.add(r.rid);
+  }
+  if (skipped) process.stderr.write(`claude-manager verify: gate for ${key} read its ${GATE_READ_BUDGET_BYTES} byte budget; ${skipped} older report(s) not checked against the transcript stay open\n`);
+  return open.filter((r) => !cleared.has(r.rid));
 }
 
 /** Briefs of this manager's running workers (first bytes of each transcript), to see which rid a review in flight cites. */

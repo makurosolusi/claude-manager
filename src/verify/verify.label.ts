@@ -1,3 +1,4 @@
+import { maskText } from "../claude/secret.mask.ts";
 import { modelFamily } from "./verify.risk.ts";
 import { ALERT_TEXT_MAX, type ClaimCheck, REPORT_CAP_CHARS, type ReportRecord, VERIFY_LABEL_PREFIX } from "./verify.types.ts";
 
@@ -27,7 +28,14 @@ function fit(head: string[], mid: string, tail: string[]): string {
   return out.length <= ALERT_TEXT_MAX ? out : `${out.slice(0, ALERT_TEXT_MAX - 2)}…]`;
 }
 
-/** The label line of a record. */
+/** Credential-shaped text replaced by the shared secret masker (`prose`: commit hashes and rids stay readable). */
+export const masked = (text: string): string => maskText(text, { prose: true }).text;
+
+/** Checks as stored on disk: claim texts and evidence commands masked. */
+export const maskChecks = (checks: ClaimCheck[]): ClaimCheck[] =>
+  checks.map((c) => ({ ...c, claim: { ...c.claim, text: masked(c.claim.text) }, ...(c.evidence ? { evidence: { ...c.evidence, cmd: masked(c.evidence.cmd) } } : {}) }));
+
+/** The label line of a record, masked. */
 export function labelOf(r: ReportRecord): string {
   const verified = r.checks.filter((c) => c.verdict === "verified").length;
   const head = [
@@ -41,7 +49,7 @@ export function labelOf(r: ReportRecord): string {
     ...(r.spot ? ["spot-check"] : []),
     ...(r.need === "verify" ? [NEEDS_TEXT, `detail: claude-manager verify show ${r.rid}`] : []),
   ];
-  return fit(head, issue(r.checks), tail);
+  return masked(fit(head, issue(r.checks), tail));
 }
 
 /** The label of a worker that stopped without a record (the check failed or timed out): it counts as unchecked. */

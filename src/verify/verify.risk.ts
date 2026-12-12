@@ -18,23 +18,30 @@ const PATH_RULES: Rule[] = [
 const COMMAND_RULES: Rule[] = [
   { reason: "data", re: /\bDROP\s+(?:TABLE|DATABASE|SCHEMA)\b|\bDELETE\s+FROM\b|\bALTER\s+TABLE\b/i },
   { reason: "data", re: /\breset\s+--hard\b|\bpush\b[^|;&\n]*\s(?:--force(?:-with-lease)?|-f)\b/ },
-  { reason: "release", re: /\bgit\s+(?:push|tag)\b|\bnpm\s+publish\b|\bgh\s+release\b/ },
+  // `git -C <dir> push` too; `git tag` alone, `-l` and `--list` only list tags.
+  { reason: "release", re: /\bgit\s+(?:-C\s+\S+\s+)?(?:push\b|tag\b(?!\s*(?:$|[;&|]|-l\b|--list\b)))|\bnpm\s+publish\b|\bgh\s+release\b/ },
 ];
 
 /** An `rm -rf` target that is scratch space; anything else makes the command high risk (calibration §11). */
-const SCRATCH_TARGET = /(?:^|[/"'{(])(?:\$\{?TMPDIR\b|\$\(mktemp|tmp\b|temp\b|var\/folders\b|node_modules\b|dist\b|build\b|\.?cache\b|\.scratch\b)/i;
+/** Anchored: a target under a temp root, or one whose last segment is exactly a scratch dir (`~/data/build-old` is not). */
+const SCRATCH_ROOT = /^(?:\$\{?TMPDIR\}?(?:\/|$)|\$\(mktemp\b|\/tmp(?:\/|$)|\/private\/tmp(?:\/|$)|\/var\/folders\/)/;
+const SCRATCH_DIR = /(?:^|\/)(?:tmp|node_modules|dist|build|\.?cache|\.scratch)\/?$/;
+const isScratch = (t: string) => {
+  const p = t.replace(/^["']|["']$/g, "");
+  return SCRATCH_ROOT.test(p) || SCRATCH_DIR.test(p);
+};
 const RM_RF = /\brm\s+(?:-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|-r\s+-f|-f\s+-r)\s+([^;&|\n]+)/g;
 
 /** True when some `rm -rf` in `cmd` removes a target outside scratch space. */
 export function riskyRemove(cmd: string): boolean {
   for (const m of cmd.matchAll(RM_RF)) {
     const targets = m[1]!.trim().split(/\s+/).filter((t) => t && !t.startsWith("-"));
-    if (targets.some((t) => !SCRATCH_TARGET.test(t))) return true;
+    if (targets.some((t) => !isScratch(t))) return true;
   }
   return false;
 }
 
-/** The risk of a report from what the worker edited and ran: `high` with the distinct reasons, else `low`. */
+/** The risk of a report from what the worker edited (Bash writes included, verify.match `editsOf`) and ran: `high` with the distinct reasons, else `low`. */
 export function classifyRisk(files: string[], commands: string[]): { level: RiskLevel; reasons: string[] } {
   const reasons = new Set<string>();
   for (const f of files) for (const r of PATH_RULES) if (r.re.test(f.replace(/\\/g, "/"))) reasons.add(r.reason);
