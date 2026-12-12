@@ -12,8 +12,6 @@ import { rebuildFromOwned } from "./crash.recovery.ts";
 import { AutopilotWake } from "./autopilot.wake.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { rebaseDue } from "../jobs/job.store.ts";
-import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
-import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { wireConnections, type ConnectionWiring } from "./connection.wiring.ts";
 import { healthContext, type HostFacts } from "./health.context.ts";
@@ -35,13 +33,10 @@ import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
 import { DEFAULT_CLAUDE_BIN } from "./manager.spawn.ts";
 import { managerMode } from "../policy/preset.facts.ts";
 import { hostWatchDeps, watchdogTicker } from "../supervise/watchdog.tick.ts";
-import { WATCH_INTERVAL_MS } from "../supervise/watchdog.rules.ts";
-import { notifyDueReminders, runNotify, type NotifyKind } from "./notify.ts";
+import { runNotify, type NotifyKind } from "./notify.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
-import { lessonsTick } from "../lessons/lessons.learn.ts";
-import { cleanProjectsTick } from "../projects/projects.clean.run.ts";
-import { refreshPacks } from "../pack/pack.build.ts";
-import { sweepUploads, UPLOAD_SWEEP_MS } from "./chat.attachments.ts";
+import { sweepUploads } from "./chat.attachments.ts";
+import { hostTimers } from "./host.timers.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
 import { startNodes } from "../nodes/nodes.host.ts";
 import { startRemotes } from "../nodes/remotes.host.ts";
@@ -53,16 +48,9 @@ import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
 
-/** Worktree cleanup of the project list: a minute after start, then daily. */
-const PROJECTS_CLEAN_BOOT_DELAY_MS = 60_000;
-const PROJECTS_CLEAN_INTERVAL_MS = 24 * 60 * 60_000;
 // `host serve` wiring: the registry, subscribers, brain, crash resumer, timers and verbs behind the daemon's socket.
 
-/** Idle-reap check and vault copy of running managers (PLAN/10 §5.4, §7.2). */
-export const REAP_INTERVAL_MS = 60_000;
-export const VAULT_COPY_INTERVAL_MS = 60_000;
-/** How often due reminders are swept; each newly due one notifies the owner once. */
-export const REMINDER_INTERVAL_MS = 60_000;
+export { REAP_INTERVAL_MS, VAULT_COPY_INTERVAL_MS } from "./host.timers.ts";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export interface ManagerHostOptions {
@@ -244,27 +232,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // The watchdog (hang, polling, overtime, long-cmd, pseudo-work, wait-dead) and its ladder: alert, drain or stop, owner.
   const watch = watchdogTicker(hostWatchDeps(reg, settings.notifyCommand, log));
   sweepUploads(log);
-  const timers = [
-    setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
-    setInterval(() => void cleanProjectsTick(log), PROJECTS_CLEAN_INTERVAL_MS),
-    setInterval(() => sweepUploads(log), UPLOAD_SWEEP_MS),
-    setInterval(() => (lessonsTick(log, (id) => reg.list().find((m) => m.id === id)?.projectKey), void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`))), WATCH_INTERVAL_MS),
-    setInterval(() => (void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
-    setInterval(() => (conn.expiryTick(), void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired))
-      .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
-    setInterval(() => void jobTick({
-      registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
-      sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
-      notify: (text) => void runNotify(settings.notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
-    }), JOB_INTERVAL_MS),
-    setInterval(() => void marketRefreshTick({
-      log, notify: (text) => void runNotify(settings.notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),
-    }), MARKET_REFRESH_INTERVAL_MS),
-    setInterval(() => {
-      reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
-      void refreshInstalls();
-    }, VAULT_COPY_INTERVAL_MS),
-  ];
+  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, watch, vaultCopy, refreshInstalls });
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });

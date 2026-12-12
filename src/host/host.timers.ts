@@ -1,0 +1,64 @@
+import { loadConfig } from "../config/config.store.ts";
+import { lessonsTick } from "../lessons/lessons.learn.ts";
+import { refreshPacks } from "../pack/pack.build.ts";
+import { cleanProjectsTick } from "../projects/projects.clean.run.ts";
+import { WATCH_INTERVAL_MS } from "../supervise/watchdog.rules.ts";
+import type { AutopilotWake } from "./autopilot.wake.ts";
+import { sweepUploads, UPLOAD_SWEEP_MS } from "./chat.attachments.ts";
+import type { ConnectionWiring } from "./connection.wiring.ts";
+import type { HostBudget } from "./host.budget.ts";
+import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
+import type { ManagerRegistry } from "./manager.registry.ts";
+import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
+import { notifyDueReminders, runNotify } from "./notify.ts";
+
+// The host daemon's recurring timers (`host serve` starts them, `onStopping` clears them). Host side only: the hook never imports this.
+
+/** Worktree cleanup of the project list: a minute after start, then daily. */
+const PROJECTS_CLEAN_BOOT_DELAY_MS = 60_000;
+const PROJECTS_CLEAN_INTERVAL_MS = 24 * 60 * 60_000;
+/** Idle-reap check and vault copy of running managers (PLAN/10 §5.4, §7.2). */
+export const REAP_INTERVAL_MS = 60_000;
+export const VAULT_COPY_INTERVAL_MS = 60_000;
+/** How often due reminders are swept; each newly due one notifies the owner once. */
+export const REMINDER_INTERVAL_MS = 60_000;
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** What the timers act on; everything is the host's own, built before the timers start. */
+export interface HostTimerDeps {
+  reg: ManagerRegistry;
+  log: (line: string) => void;
+  notifyCommand: string[] | null;
+  conn: ConnectionWiring;
+  budget: HostBudget | undefined;
+  wake: AutopilotWake;
+  /** The watchdog tick (`watchdogTicker`). */
+  watch: () => Promise<void>;
+  vaultCopy: (managerId: string) => void;
+  refreshInstalls: () => Promise<void>;
+}
+
+/** Starts every recurring host timer and returns them, so `onStopping` can clear them. */
+export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, watch, vaultCopy, refreshInstalls }: HostTimerDeps): ReturnType<typeof setInterval>[] {
+  return [
+    setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
+    setInterval(() => void cleanProjectsTick(log), PROJECTS_CLEAN_INTERVAL_MS),
+    setInterval(() => sweepUploads(log), UPLOAD_SWEEP_MS),
+    setInterval(() => (lessonsTick(log, (id) => reg.list().find((m) => m.id === id)?.projectKey), void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`))), WATCH_INTERVAL_MS),
+    setInterval(() => (void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
+    setInterval(() => (conn.expiryTick(), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
+      .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
+    setInterval(() => void jobTick({
+      registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
+      sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
+      notify: (text) => void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
+    }), JOB_INTERVAL_MS),
+    setInterval(() => void marketRefreshTick({
+      log, notify: (text) => void runNotify(notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),
+    }), MARKET_REFRESH_INTERVAL_MS),
+    setInterval(() => {
+      reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
+      void refreshInstalls();
+    }, VAULT_COPY_INTERVAL_MS),
+  ];
+}
