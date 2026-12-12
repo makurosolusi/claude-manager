@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readTrace, workTokens, type TraceEvent } from "../src/supervise/worker.trace.ts";
+import { readTrace, TRACE_INPUT_MAX, workTokens, type TraceEvent } from "../src/supervise/worker.trace.ts";
 
 const FIXTURE = join(import.meta.dir, "fixtures/verify/subagent-bash.jsonl"); // real claude 2.1.345 transcript, sanitized
 const dirs: string[] = [];
@@ -77,5 +77,27 @@ describe("readTrace is incremental by offset", () => {
     expect(ev.find((e) => e.kind === "call" && e.name === "Edit")).toMatchObject({ edit: true, path: "/p/a.ts" });
     expect(ev.find((e) => e.kind === "result")).toMatchObject({ exit: 0, tests: { runner: "bun", pass: 7, fail: 0 } });
     expect(workTokens(ev)).toBe(3);
+  });
+});
+
+describe("tool input on call events", () => {
+  const callOf = (name: string, input: object) => {
+    const path = join(tmp(), "agent.jsonl");
+    writeFileSync(path, `${JSON.stringify({ type: "assistant", message: { id: "m1", content: [{ type: "tool_use", id: "t1", name, input }] } })}\n`);
+    return readTrace(path).events.find((e) => e.kind === "call") as Extract<TraceEvent, { kind: "call" }>;
+  };
+
+  test("kept for TaskCreate and TaskUpdate only", () => {
+    expect(callOf("TaskCreate", { subject: "s", description: "d" }).input).toEqual({ subject: "s", description: "d" });
+    expect(callOf("TaskUpdate", { taskId: "1", status: "completed" }).input).toEqual({ taskId: "1", status: "completed" });
+    expect(callOf("TodoWrite", { todos: [] }).input).toBeUndefined();
+    expect(callOf("Bash", { command: "ls" }).input).toBeUndefined();
+  });
+
+  test("dropped when its JSON is over TRACE_INPUT_MAX", () => {
+    const fits = { subject: "x".repeat(TRACE_INPUT_MAX - 20) };
+    expect(JSON.stringify(fits).length).toBeLessThanOrEqual(TRACE_INPUT_MAX);
+    expect(callOf("TaskCreate", fits).input).toEqual(fits);
+    expect(callOf("TaskCreate", { subject: "x".repeat(TRACE_INPUT_MAX) }).input).toBeUndefined();
   });
 });
