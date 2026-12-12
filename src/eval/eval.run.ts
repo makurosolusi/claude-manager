@@ -61,7 +61,7 @@ export function checkReasons(c: { code: number | null; stdout: string; stderr: s
 }
 
 /** One trial: sandbox copy, claude, checker, metrics; the temp dir is always deleted. */
-export async function runTrial(o: EvalRunOptions, runId: string, task: EvalTask, trial: number): Promise<TrialRow> {
+async function trialBody(o: EvalRunOptions, runId: string, task: EvalTask, trial: number): Promise<TrialRow> {
   const bin = o.claudeBin ?? resolveClaudeBin().path;
   const run = o.run ?? defaultRun;
   const env = childEnv(o.env ?? process.env);
@@ -85,6 +85,16 @@ export async function runTrial(o: EvalRunOptions, runId: string, task: EvalTask,
     return { ...rest, runId, task: task.id, role: task.role, trial, pass: check.code === 0 && !note, reasons };
   } finally {
     rmSync(t.root, { recursive: true, force: true });
+  }
+}
+
+/** A trial the harness could not run (broken sandbox, bad patch, missing claude) is a failed row, so the run goes on. */
+export async function runTrial(o: EvalRunOptions, runId: string, task: EvalTask, trial: number): Promise<TrialRow> {
+  try {
+    return await trialBody(o, runId, task, trial);
+  } catch (err) {
+    const { resultText: _result, ...zero } = parseStream("");
+    return { ...zero, runId, task: task.id, role: task.role, trial, pass: false, reasons: [`harness: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300)] };
   }
 }
 

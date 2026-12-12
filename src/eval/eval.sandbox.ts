@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PRESET_ROLES } from "../roles/roles.presets.ts";
@@ -38,15 +38,21 @@ export function renderAgents(): Record<string, object> {
 /** A fresh sandbox copy: git init, base commit, then the task's setup.patch applied and left uncommitted. */
 export async function prepareTrial(evalsDir: string, task: EvalTask): Promise<Trial> {
   const root = mkdtempSync(join(tmpdir(), "cm-eval-"));
-  const repo = join(root, "repo");
-  cpSync(join(resolve(evalsDir), "sandbox"), repo, { recursive: true });
-  await git(repo, ["init", "-q"]);
-  await git(repo, ["add", "-A"]);
-  await git(repo, ["commit", "-qm", "base"]);
-  await git(repo, ["apply", join(task.dir, "setup.patch")]);
-  const settingsFile = join(root, "settings.json");
-  const agentsFile = join(root, "agents.json");
-  writeFileSync(settingsFile, JSON.stringify({ permissions: { allow: TRIAL_ALLOW, deny: TRIAL_DENY }, sandbox: { enabled: false } }));
-  writeFileSync(agentsFile, JSON.stringify(renderAgents()));
-  return { root, repo, settingsFile, agentsFile, resultFile: join(root, "result.txt") };
+  try {
+    const repo = join(root, "repo");
+    cpSync(join(resolve(evalsDir), "sandbox"), repo, { recursive: true });
+    await git(repo, ["init", "-q"]);
+    await git(repo, ["add", "-A"]);
+    await git(repo, ["commit", "-qm", "base"]);
+    // `git apply` exits 128 on an empty patch; a task with nothing to set up has one.
+    if (readFileSync(join(task.dir, "setup.patch"), "utf8").trim()) await git(repo, ["apply", join(task.dir, "setup.patch")]);
+    const settingsFile = join(root, "settings.json");
+    const agentsFile = join(root, "agents.json");
+    writeFileSync(settingsFile, JSON.stringify({ permissions: { allow: TRIAL_ALLOW, deny: TRIAL_DENY }, sandbox: { enabled: false } }));
+    writeFileSync(agentsFile, JSON.stringify(renderAgents()));
+    return { root, repo, settingsFile, agentsFile, resultFile: join(root, "result.txt") };
+  } catch (err) {
+    rmSync(root, { recursive: true, force: true }); // the caller never gets the handle, so it cannot clean up
+    throw new Error(`prepare trial ${task.id}: ${(err as Error).message}`);
+  }
 }

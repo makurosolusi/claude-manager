@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
@@ -94,6 +94,49 @@ test("checkReasons reads the JSON verdict line, and falls back to the exit code"
   expect(checkReasons({ code: 1, stdout: 'noise\n{"pass":false,"reasons":["a","b"]}\n', stderr: "" })).toEqual(["a", "b"]);
   expect(checkReasons({ code: 0, stdout: '{"pass":true,"reasons":[]}', stderr: "" })).toEqual([]);
   expect(checkReasons({ code: 2, stdout: "boom", stderr: "bad" })[0]).toContain("without a verdict");
+});
+
+test("an empty setup.patch is skipped instead of aborting the trial", async () => {
+  const dir = makeEvals();
+  cleanup.push(dir);
+  writeFileSync(join(dir, "tasks", "f1", "setup.patch"), "");
+  const log = join(mkdtempSync(join(tmpdir(), "cm-evlog-")), "calls.jsonl");
+  cleanup.push(join(log, ".."));
+  const s = await runEval({ dir, trials: 1, concurrency: 1, label: "empty", model: "sonnet", claudeBin: FAKE_CLAUDE, env: { ...process.env, FAKE_EVAL_LOG: log, FAKE_EVAL_FIX: "1" } });
+  expect(s.tasks[0]).toMatchObject({ passes: 1 });
+});
+
+test("a broken trial is a harness error row, the run continues, and no temp dir is left", async () => {
+  const dir = makeEvals();
+  cleanup.push(dir);
+  const second = join(dir, "tasks", "f2");
+  cpSync(join(dir, "tasks", "f1"), second, { recursive: true });
+  writeFileSync(join(second, "task.json"), JSON.stringify({ id: "f2", role: "coder", prompt: "p" }));
+  writeFileSync(join(dir, "tasks", "f1", "setup.patch"), "this is not a patch\n");
+  const tmp = (): string[] => readdirSync(tmpdir()).filter((n) => n.startsWith("cm-eval-"));
+  const before = tmp().length;
+  const log = join(mkdtempSync(join(tmpdir(), "cm-evlog-")), "calls.jsonl");
+  cleanup.push(join(log, ".."));
+  const s = await runEval({ dir, trials: 2, concurrency: 1, label: "broken", model: "sonnet", claudeBin: FAKE_CLAUDE, env: { ...process.env, FAKE_EVAL_LOG: log, FAKE_EVAL_FIX: "1" } });
+  const [bad, good] = s.tasks;
+  expect(bad).toMatchObject({ task: "f1", passes: 0, trials: 2 });
+  expect(good).toMatchObject({ task: "f2", passes: 2 });
+  const rows = readFileSync(join(evalsRoot(), s.runId, "trials.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  expect(rows.find((r) => r.task === "f1").reasons[0]).toMatch(/^harness: prepare trial f1: git apply failed/);
+  expect(tmp().length).toBe(before);
+});
+
+test("a timed-out claude is a failed trial and its temp dir is removed", async () => {
+  const dir = makeEvals();
+  cleanup.push(dir);
+  const sleeper = join(mkdtempSync(join(tmpdir(), "cm-evbin-")), "slow.sh");
+  cleanup.push(join(sleeper, ".."));
+  writeFileSync(sleeper, "#!/bin/sh\n[ $1 = --version ] && echo 9.9.9 && exit 0\nexec sleep 5\n", { mode: 0o755 });
+  writeFileSync(join(dir, "tasks", "f1", "task.json"), JSON.stringify({ role: "coder", prompt: "p", expectMinutes: 0.001 }));
+  const before = readdirSync(tmpdir()).filter((n) => n.startsWith("cm-eval-")).length;
+  const s = await runEval({ dir, trials: 1, concurrency: 1, label: "slow", model: "sonnet", claudeBin: sleeper });
+  expect(s.tasks[0]).toMatchObject({ passes: 0 });
+  expect(readdirSync(tmpdir()).filter((n) => n.startsWith("cm-eval-")).length).toBe(before);
 });
 
 test("task loading reports a missing folder and selection by role", () => {
