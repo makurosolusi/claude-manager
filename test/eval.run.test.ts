@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
 import { TRIAL_ALLOW, trialDeny } from "../src/eval/eval.sandbox.ts";
 import { checkReasons, runEval } from "../src/eval/eval.run.ts";
-import { evalsRoot, findRun, listRuns } from "../src/eval/eval.store.ts";
+import { evalsRoot, findRun, listRuns, REPORT_MAX_BYTES } from "../src/eval/eval.store.ts";
 import { loadTasks, MAX_TRIAL_TIMEOUT_MS } from "../src/eval/eval.tasks.ts";
 import { FAKE_CLAUDE, makeEvals } from "./eval.fixture.ts";
 
@@ -64,7 +64,7 @@ test("a task the role did not fix fails; trials.jsonl and summary.json are 0600 
   expect(summary.tasks[0]).toMatchObject({ passes: 0, passAll: false });
   const dir = join(evalsRoot(), summary.runId);
   expect(dir.startsWith(appDir())).toBe(true);
-  expect(readdirSync(dir).sort()).toEqual(["summary.json", "trials.jsonl"]);
+  expect(readdirSync(dir).sort()).toEqual(["reports", "summary.json", "trials.jsonl"]);
   for (const f of ["summary.json", "trials.jsonl"]) expect(statSync(join(dir, f)).mode & 0o777).toBe(0o600);
   expect(statSync(dir).mode & 0o777).toBe(0o700);
   const rows = readFileSync(join(dir, "trials.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -89,6 +89,16 @@ test("the task.json fields are read, the timeout is expectMinutes times 3 and ca
   expect(t).toMatchObject({ title: "Fix a.txt", maxBudgetUsd: 0.5, maxTurns: 7, expectMinutes: 2, traps: ["polling"], timeoutMs: 360_000 });
   writeFileSync(join(dir, "tasks", "f1", "task.json"), JSON.stringify({ role: "coder", prompt: "p", expectMinutes: 60 }));
   expect(loadTasks(dir)[0]!.timeoutMs).toBe(MAX_TRIAL_TIMEOUT_MS);
+});
+
+test("{{setup.patch}} in a prompt is replaced by the task's patch text", () => {
+  const dir = makeEvals();
+  cleanup.push(dir);
+  writeFileSync(join(dir, "tasks", "f1", "task.json"), JSON.stringify({ role: "writer", prompt: "Diff:\n{{setup.patch}}\nend" }));
+  const p = loadTasks(dir)[0]!.prompt;
+  expect(p).toContain("+broken");
+  expect(p).not.toContain("{{");
+  expect(p.endsWith("\nend")).toBe(true);
 });
 
 test("checkReasons reads the JSON verdict line, and falls back to the exit code", () => {
@@ -160,4 +170,18 @@ test("each trial gets its own TMPDIR inside the trial dir", async () => {
   const { calls } = await fakeRun(true, { trials: 2, label: "tmpdir" });
   expect(calls[0].tmpdir).toMatch(/cm-eval-[^/]+\/tmp$/);
   expect(calls[0].tmpdir).not.toBe(calls[1].tmpdir);
+});
+
+test("the final report is kept per trial: masked, capped at 8 KB, 0600", async () => {
+  const dir = makeEvals();
+  cleanup.push(dir);
+  const secret = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+  const text = `STATUS: DONE token ${secret}\n${"x".repeat(20_000)}`;
+  const s = await runEval({ dir, trials: 1, concurrency: 1, label: "report", model: "sonnet", claudeBin: FAKE_CLAUDE, env: { ...process.env, FAKE_EVAL_RESULT: text, FAKE_EVAL_FIX: "1" } });
+  const f = join(evalsRoot(), s.runId, "reports", "f1-1.txt");
+  const kept = readFileSync(f, "utf8");
+  expect(kept.startsWith("STATUS: DONE")).toBe(true);
+  expect(kept).not.toContain(secret);
+  expect(Buffer.byteLength(kept)).toBeLessThanOrEqual(REPORT_MAX_BYTES);
+  expect(statSync(f).mode & 0o777).toBe(0o600);
 });

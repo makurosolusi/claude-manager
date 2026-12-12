@@ -5,7 +5,7 @@ import { BRAIN_RUN_ENV, defaultRun, ONESHOT_ENV, type OneshotRun } from "../clau
 import { spawnEnv } from "../claude/connections.spawn.ts";
 import { parseStream, summarizeRows } from "./eval.metrics.ts";
 import { prepareTrial } from "./eval.sandbox.ts";
-import { appendTrial, newRunId, startRun, writeSummary } from "./eval.store.ts";
+import { appendTrial, newRunId, startRun, writeReport, writeSummary } from "./eval.store.ts";
 import { loadTasks, selectTasks } from "./eval.tasks.ts";
 import { MIN_COMPARE_TRIALS, type EvalTask, type RunSummary, type TrialRow } from "./eval.types.ts";
 
@@ -82,6 +82,7 @@ async function trialBody(o: EvalRunOptions, runId: string, task: EvalTask, trial
     }
     metrics.wallMs = Date.now() - t0;
     writeFileSync(t.resultFile, metrics.resultText);
+    writeReport(runId, task.id, trial, metrics.resultText);
     const check = await run([Bun.which("bun") ?? "bun", join(task.dir, "check.ts"), t.repo, t.resultFile], { cwd: t.repo, env: { ...(process.env as Record<string, string>), TMPDIR: t.tmp }, stdin: "", timeoutMs: CHECK_TIMEOUT_MS, signal: o.signal }).catch((err: Error) => ({ code: 1, stdout: "", stderr: err.message }));
     const { resultText: _result, ...rest } = metrics;
     const reasons = note ? [note] : checkReasons(check);

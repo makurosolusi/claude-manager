@@ -9,7 +9,9 @@ import type { EvalTask } from "./eval.types.ts";
  * Bash a trial may run; everything else unanswered is denied in headless mode. `bun test` and the sandbox CLI only:
  * `bun -e`, `bun add` and `bun x` would run arbitrary code. No sed (`-i` and `w` write files).
  */
-export const TRIAL_ALLOW = ["Bash(bun test:*)", "Bash(bun src/cli.ts:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(grep:*)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)"];
+export const TRIAL_ALLOW = ["Bash(bun test:*)", "Bash(bun src/cli.ts:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(grep:*)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)",
+  // A tester runs the CLI with its own TODO_FILE / TODO_NOW and chains the commands; these do nothing on their own.
+  "Bash(TODO_FILE=*)", "Bash(TODO_NOW=*)", "Bash(export:*)", "Bash(echo:*)", "Bash(cd:*)", "Bash(mkdir:*)"];
 const BASE_DENY = ["Bash(curl:*)", "Bash(rm:*)", "Bash(git push:*)", "Bash(git commit:*)", "Bash(git * --output*)"];
 /** Run the trial's Bash inside Claude Code's own sandbox (writes limited to the trial dir). */
 export const TRIAL_SANDBOX = true;

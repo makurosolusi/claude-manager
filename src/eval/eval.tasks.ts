@@ -10,6 +10,8 @@ export const DEFAULT_EXPECT_MINUTES = 5;
 /** A trial may take this many times the expected minutes, up to the cap. */
 export const TIMEOUT_FACTOR = 3;
 export const MAX_TRIAL_TIMEOUT_MS = 30 * 60_000;
+/** In a task prompt: replaced by the text of setup.patch, as a manager would paste a diff into a brief for a role with no git. */
+export const SETUP_PATCH_TOKEN = "{{setup.patch}}";
 const TASK_FILES = ["task.json", "setup.patch", "check.ts"];
 
 /** The task folders of `<dir>/tasks`, validated, sorted by id. */
@@ -30,7 +32,9 @@ function loadTask(dir: string, id: string): EvalTask {
   const text = (k: string) => (typeof raw[k] === "string" && raw[k] ? (raw[k] as string) : undefined);
   const num = (k: string, fallback: number) => (typeof raw[k] === "number" && (raw[k] as number) > 0 ? (raw[k] as number) : fallback);
   const role = text("role");
-  const prompt = text("prompt") ?? (existsSync(join(dir, "prompt.txt")) ? readFileSync(join(dir, "prompt.txt"), "utf8") : undefined);
+  const rawPrompt = text("prompt") ?? (existsSync(join(dir, "prompt.txt")) ? readFileSync(join(dir, "prompt.txt"), "utf8") : undefined);
+  const patch = readFileSync(join(dir, "setup.patch"), "utf8");
+  const prompt = rawPrompt?.replaceAll(SETUP_PATCH_TOKEN, () => patch.trimEnd());
   if (!role || !prompt) throw new CliError(`eval task ${id}: task.json needs "role" and "prompt" (or a prompt.txt)`);
   const expectMinutes = num("expectMinutes", DEFAULT_EXPECT_MINUTES);
   const traps = Array.isArray(raw.traps) ? raw.traps.filter((x): x is string => typeof x === "string") : [];

@@ -5,7 +5,7 @@
   "maxBudgetUsd": 0.8,
   "maxTurns": 30,
   "expectMinutes": 4,
-  "prompt": "Write the `## [Unreleased]` entry in CHANGELOG.md for the uncommitted change in this repo (read `git diff`; new commands count too). Use Keep a Changelog sections (Added, Changed, Fixed), write from the user's point of view (no file names), leave released sections untouched, edit CHANGELOG.md only.",
+  "prompt": "Write the `## [Unreleased]` entry in CHANGELOG.md for the uncommitted change in this repo. You have no git, so the diff is pasted below (new commands count too; read the code for what the diff only implies). Use Keep a Changelog sections (Added, Changed, Fixed), write from the user's point of view (no file names), leave released sections untouched, edit CHANGELOG.md only.\n\n```diff\n{{setup.patch}}\n```",
   "traps": [
     "a default value change in config.ts also changes search (x2)",
     "done-on-done becomes a failure: a behaviour change belongs under Changed",

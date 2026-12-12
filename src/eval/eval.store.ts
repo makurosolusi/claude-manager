@@ -1,6 +1,7 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
+import { maskText } from "../claude/secret.mask.ts";
 import { CliError } from "../cli.error.ts";
 import type { RunSummary, TrialRow } from "./eval.types.ts";
 
@@ -25,6 +26,19 @@ export function startRun(runId: string): void {
 export function appendTrial(row: TrialRow): void {
   const f = join(runDir(row.runId), "trials.jsonl");
   appendFileSync(f, `${JSON.stringify(row)}\n`, { mode: FILE_MODE });
+  chmodSync(f, FILE_MODE);
+}
+
+/** Most bytes of a final report kept per trial. */
+export const REPORT_MAX_BYTES = 8192;
+
+/** The agent's final report, secrets masked and capped, so a failing check can be judged against what was said. */
+export function writeReport(runId: string, task: string, trial: number, text: string): void {
+  const dir = join(runDir(runId), "reports");
+  mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+  const f = join(dir, `${task}-${trial}.txt`);
+  const kept = Buffer.from(maskText(text, { prose: true }).text).subarray(0, REPORT_MAX_BYTES).toString("utf8");
+  writeFileSync(f, kept, { mode: FILE_MODE });
   chmodSync(f, FILE_MODE);
 }
 
