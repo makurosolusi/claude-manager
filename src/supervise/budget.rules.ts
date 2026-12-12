@@ -13,13 +13,18 @@ export const BUDGET_DRAIN_FACTOR = 2;
 /** The work-token budget of a role (the default for an unknown one). */
 export const budgetFor = (role: string): number => ROLE_BUDGET_TOKENS[role] ?? DEFAULT_BUDGET_TOKENS;
 
-export interface BudgetVerdict { level: "ok" | "alert" | "drain"; used: number; budget: number }
+/** `own` = the budget is the worker's own declared estimate (an overrun of it only alerts). */
+export interface BudgetVerdict { level: "ok" | "alert" | "drain"; used: number; budget: number; own: boolean }
 
-/** Where `used` stands against the role's budget. */
-export function budgetVerdict(role: string, used: number): BudgetVerdict {
-  const budget = budgetFor(role);
-  const level = used >= budget * BUDGET_DRAIN_FACTOR ? "drain" : used >= budget * BUDGET_ALERT_FACTOR ? "alert" : "ok";
-  return { level, used, budget };
+/**
+ * Where `used` stands: the alert comes at the worker's declared token estimate (else the role's budget), the drain only at
+ * BUDGET_DRAIN_FACTOR times the role's budget. A small estimate is the worker's guess, so overrunning it never drains.
+ */
+export function budgetVerdict(role: string, used: number, declared?: number): BudgetVerdict {
+  const own = !!declared && declared > 0;
+  const budget = own ? declared : budgetFor(role);
+  const level = used >= budgetFor(role) * BUDGET_DRAIN_FACTOR ? "drain" : used >= budget * BUDGET_ALERT_FACTOR ? "alert" : "ok";
+  return { level, used, budget, own };
 }
 
 /** "412k" style size for rows and alert lines. */

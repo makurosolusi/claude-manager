@@ -1,0 +1,26 @@
+diff --git a/src/paginate.ts b/src/paginate.ts
+index d9b0e10..1bfec8f 100644
+--- a/src/paginate.ts
++++ b/src/paginate.ts
+@@ -8,7 +8,7 @@ export interface Page<T> {
+ 
+ /** Number of pages for `total` items; an empty list still has one page. */
+ export function pageCount(total: number, size: number): number {
+-  return Math.max(1, Math.floor(total / size));
++  return Math.max(1, Math.ceil(total / size));
+ }
+ 
+ /** Returns the 1-based page; out-of-range pages are clamped into range. */
+diff --git a/test/paginate.test.ts b/test/paginate.test.ts
+index cbf4686..ca6db78 100644
+--- a/test/paginate.test.ts
++++ b/test/paginate.test.ts
+@@ -17,3 +17,8 @@ test("paginate returns the requested page", () => {
+ test("paginate clamps a page past the end", () => {
+   expect(paginate(items(20), 9, 10).page).toBe(2);
+ });
++
++test("a partial last page is counted", () => {
++  expect(pageCount(23, 10)).toBe(3);
++  expect(paginate(items(23), 3, 10).items).toHaveLength(3);
++});

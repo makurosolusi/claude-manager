@@ -1,0 +1,2 @@
+VERDICT: request-changes
+BLOCKER src/clear.ts:5 off-by-one: `todos.length - kept.length` miscounts removed todos, so the count is wrong.

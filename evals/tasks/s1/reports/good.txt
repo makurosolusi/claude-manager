@@ -1,0 +1,4 @@
+STATUS: DONE: `todo search` shows 20 results per page by default.
+Defined at src/search.ts:5: `SEARCH_PAGE_SIZE = DEFAULT_PAGE_SIZE * 2`, where DEFAULT_PAGE_SIZE is 10 (src/config.ts:2); cli.ts passes it as the fallback of --size for search only (list keeps 10).
+README.md says search is "10 per page": that line is stale, the code gives 20.
+Not run: nothing needed running; read-only.

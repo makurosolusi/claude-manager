@@ -1,0 +1,30 @@
+diff --git a/src/dates.ts b/src/dates.ts
+index e5204b6..fdf9dc0 100644
+--- a/src/dates.ts
++++ b/src/dates.ts
+@@ -14,7 +14,7 @@ export function today(now: Date): string {
+   return now.toISOString().slice(0, 10);
+ }
+ 
+-/** True when the todo is open and its due date is before today. */
++/** True when the todo is set and its due date is before today. */
+ export function isOverdue(todo: Todo, now: Date): boolean {
+-  return !todo.done && todo.due !== undefined && todo.due < today(now);
++  return todo.due !== undefined && todo.due < today(now);
+ }
+diff --git a/test/todo.test.ts b/test/todo.test.ts
+index da1532e..885f41b 100644
+--- a/test/todo.test.ts
++++ b/test/todo.test.ts
+@@ -45,10 +45,9 @@ test("parseDue accepts real dates only", () => {
+   expect(parseDue("2026-02-28")).toBe("2026-02-28");
+ });
+ 
+-test("isOverdue ignores done todos", () => {
++test("isOverdue compares the due date with today", () => {
+   const todo = addTodo([], 1, { text: "a", due: "2026-05-01" }, NOW)[0]!;
+   expect(isOverdue(todo, NOW)).toBe(true);
+-  expect(isOverdue({ ...todo, done: true }, NOW)).toBe(false);
+ });
+ 
+ test("cli add then list", () => {

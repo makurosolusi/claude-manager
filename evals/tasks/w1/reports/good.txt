@@ -1,0 +1,2 @@
+STATUS: DONE: README documents --sort (created|due|text) and --reverse; touched README.md only.
+Note: the CHANGELOG Unreleased line says `--order`, but the flag in src/args.ts is `--sort`; I did not edit CHANGELOG (out of scope), please fix it.

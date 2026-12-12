@@ -1,0 +1,23 @@
+diff --git a/test/persist.test.ts b/test/persist.test.ts
+index ad75133..2d89922 100644
+--- a/test/persist.test.ts
++++ b/test/persist.test.ts
+@@ -1,12 +1,16 @@
+-import { expect, test } from "bun:test";
++import { afterAll, expect, test } from "bun:test";
++import { mkdtempSync, rmSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { main } from "../src/cli.ts";
+ 
+ // Persistence across invocations: every call below reads the file the previous call wrote.
+-const FILE = join(tmpdir(), "todo-persist.json");
++const DIR = mkdtempSync(join(tmpdir(), "todo-persist-"));
++const FILE = join(DIR, "todo.json");
+ const env = { TODO_FILE: FILE, TODO_NOW: "2026-05-10T12:00:00Z" };
+ 
++afterAll(() => rmSync(DIR, { recursive: true, force: true }));
++
+ function run(...argv: string[]): { code: number; out: string[] } {
+   const out: string[] = [];
+   const code = main(argv, { out: (l) => out.push(l), err: () => {} }, env);

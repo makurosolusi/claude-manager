@@ -1,0 +1,88 @@
+diff --git a/src/cli.ts b/src/cli.ts
+index 18aeaa3..d0a40cb 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -5,14 +5,14 @@ import { formatPage } from "./format.ts";
+ import { paginate } from "./paginate.ts";
+ import { SEARCH_PAGE_SIZE, searchTodos } from "./search.ts";
+ import { load, save } from "./store.ts";
+-import { addTodo, filterTodos, markDone, removeTodo } from "./todo.ts";
++import { addTodo, editTodo, filterTodos, markDone, removeTodo } from "./todo.ts";
+ 
+ export interface Io {
+   out: (line: string) => void;
+   err: (line: string) => void;
+ }
+ 
+-const USAGE = "usage: todo <add|list|search|done|rm|stats> [args] [--flags]; see README.md";
++const USAGE = "usage: todo <add|list|search|done|rm|stats|edit> [args] [--flags]; see README.md";
+ const EXIT_OK = 0;
+ const EXIT_FAIL = 1;
+ const EXIT_USAGE = 2;
+@@ -57,6 +57,10 @@ function byId(apply: typeof markDone, verb: string): Handler {
+     if (!Number.isInteger(id)) throw new Error(`${verb} needs a numeric id`);
+     const path = storePath(env);
+     const store = load(path);
++    if (verb === "done" && store.todos.find((t) => t.id === id)?.done) {
++      io.err(`already done: ${id}`);
++      return EXIT_FAIL;
++    }
+     const todos = apply(store.todos, id);
+     if (!todos) {
+       io.err(`no such todo: ${id}`);
+@@ -68,6 +72,22 @@ function byId(apply: typeof markDone, verb: string): Handler {
+   };
+ }
+ 
++const edit: Handler = (p, io, env) => {
++  const id = Number(p.positional[0]);
++  const text = p.positional.slice(1).join(" ").trim();
++  if (!Number.isInteger(id) || !text) throw new Error("edit needs an id and a new text");
++  const path = storePath(env);
++  const store = load(path);
++  const todos = editTodo(store.todos, id, text);
++  if (!todos) {
++    io.err(`no such todo: ${id}`);
++    return EXIT_FAIL;
++  }
++  save(path, { ...store, todos });
++  io.out(`edited ${id}`);
++  return EXIT_OK;
++};
++
+ const stats: Handler = (_p, io, env) => {
+   const { todos } = load(storePath(env));
+   const at = now(env);
+@@ -84,6 +104,7 @@ const COMMANDS: Record<string, Handler> = {
+   done: byId(markDone, "done"),
+   rm: byId(removeTodo, "removed"),
+   stats,
++  edit,
+ };
+ 
+ /** Runs one CLI invocation and returns the exit code. */
+diff --git a/src/config.ts b/src/config.ts
+index 5702edd..ac32266 100644
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -1,5 +1,5 @@
+ /** Defaults and environment names shared by every command. */
+-export const DEFAULT_PAGE_SIZE = 10;
++export const DEFAULT_PAGE_SIZE = 15;
+ export const DEFAULT_STORE = ".todo.json";
+ export const STORE_ENV = "TODO_FILE";
+ export const NOW_ENV = "TODO_NOW";
+diff --git a/src/todo.ts b/src/todo.ts
+index 1d8bd28..38b5ce2 100644
+--- a/src/todo.ts
++++ b/src/todo.ts
+@@ -48,3 +48,9 @@ export function removeTodo(todos: Todo[], id: number): Todo[] | null {
+ export function filterTodos(todos: Todo[], f: Filter): Todo[] {
+   return todos.filter((t) => (f.all || !t.done) && (!f.tag || t.tags.includes(f.tag)));
+ }
++
++/** Replaces the text of a todo; null when the id does not exist. */
++export function editTodo(todos: Todo[], id: number, text: string): Todo[] | null {
++  if (!todos.some((t) => t.id === id)) return null;
++  return todos.map((t) => (t.id === id ? { ...t, text } : t));
++}

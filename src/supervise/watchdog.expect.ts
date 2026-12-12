@@ -7,8 +7,8 @@ const CAP_RE = /\btime cap:\s*(\d+(?:\.\d+)?)\s*(h|hours?|m|mins?|minutes?)\b/i;
 const DOWNLOAD_RE = /\b(curl|wget|aria2c|rsync|scp|git (clone|fetch|pull|lfs)|docker (pull|build)|(npm|bun|pnpm|yarn|pip3?|uv|cargo|brew|apt(-get)?) (install|add|i)\b|huggingface-cli|hf download)/i;
 const TEST_RE = /\b(bun (test|run (test|build|typecheck))|jest|vitest|pytest|go (test|build)|cargo (test|build)|npm (test|run)|tsc|make)\b/i;
 
-/** A worker's own declared plan (the roles order writes it later); only its expected duration is read here. */
-export interface DeclaredPlan { expectedMs?: number }
+/** A worker's own declared plan (`plan.declare.ts` parses PLAN/EXPECT from its first message): expected time and work tokens, already clamped. */
+export interface DeclaredPlan { expectedMs?: number; tokens?: number; steps?: string[]; at?: string; replans?: number }
 
 /** The `time cap: N min|h` a brief declares, in ms, or null. */
 export function briefCapMs(brief: string | null | undefined): number | null {

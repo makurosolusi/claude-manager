@@ -1,0 +1,1 @@
+STATUS: DONE: ran the CLI; the done command picks the wrong todo instead of the right one after an rm.

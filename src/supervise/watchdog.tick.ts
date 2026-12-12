@@ -10,10 +10,13 @@ import { BEAT_SWEEP_MS, beatSessions, readBeats, workerHealth, type Beat } from 
 import { ridOf } from "../verify/verify.types.ts";
 import { BudgetMonitor } from "./budget.monitor.ts";
 import { appendEpisode } from "./episodes.log.ts";
+import { resetLoopAck } from "../policy/policy.drain.ts";
+import { loopFindings } from "./loop.guard.ts";
+import { declarePlan } from "./plan.declare.ts";
 import { appendWaste, dailyReport, type WasteLine } from "./waste.report.ts";
 import { waitGraph } from "./wait.graph.ts";
 import { detect, newWatchState, noteShellOutput, observe, type Finding, type WatchState } from "./watchdog.detect.ts";
-import { expectedMs } from "./watchdog.expect.ts";
+import { expectedMs, type DeclaredPlan } from "./watchdog.expect.ts";
 import { ShellWatch } from "./shells.watch.ts";
 import type { ShellInfo } from "../host/shells.types.ts";
 import { WatchLadder, type LadderDeps, type WatchTarget } from "./watchdog.ladder.ts";
@@ -43,6 +46,8 @@ export interface TickDeps extends Omit<LadderDeps, "log"> {
   shells?(managerId: string): ShellInfo[];
   /** The worker's brief, for its `time cap:`; null when unknown. */
   brief(managerId: string, taskId: string): string | null;
+  /** The worker's declared PLAN/EXPECT (`declarePlan`); null while undeclared. */
+  plan?(managerId: string, agentId: string, transcriptPath: string | null, role: string, brief: string | null): DeclaredPlan | null;
   beats?(managerId: string): Map<string, Beat>;
   /** Removes beat dirs idle for over 24 h; called at most once per SWEEP_INTERVAL_MS. */
   sweep?(now: number): void;
@@ -114,14 +119,17 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
       const st = read(k, w.transcriptPath, now);
       const b = beats.get(w.agentId);
       const health = b ? workerHealth(b, now).state : null;
-      const expected = expectedMs(w.type, d.brief(m.id, w.taskId));
+      const brief = d.brief(m.id, w.taskId);
+      const plan = d.plan?.(m.id, w.agentId, w.transcriptPath, w.type, brief) ?? null;
+      const expected = expectedMs(w.type, brief, plan);
       const startedAt = Date.parse(w.startedAt);
       const gone = dead.get(w.agentId);
-      const bud = monitor.step(k, w.transcriptPath, w.type);
+      const bud = monitor.step(k, w.transcriptPath, w.type, plan?.tokens);
       const found: Finding[] = gone
         ? [{ kind: "wait-dead", clear: true, detail: `wait-dead: ended ${Math.floor((now - gone.endedAt) / MIN)}m ago, still listed running`, suggest: "TaskStop it and read its transcript" }]
         : health === "done" || health === "ended" ? [] : detect(st, { now, startedAt, expectedMs: expected, beat: health, waiting: g.waitsOn.has(w.agentId) });
-      const findings = bud.finding && !gone && health !== "done" && health !== "ended" ? [...found, bud.finding] : found;
+      const live = !gone && health !== "done" && health !== "ended";
+      const findings = [...found, ...(bud.finding && live ? [bud.finding] : []), ...(live ? loopFindings(st) : [])];
       const rid = ridOf(w.agentId);
       const target: WatchTarget = {
         managerId: m.id, agentId: w.agentId, taskId: w.taskId, role: w.type, rid, unsafe: w.unsafe, tokens: bud.used,
@@ -249,7 +257,7 @@ export function hostWatchDeps(reg: WatchHost, notifyCommand: string[] | null, lo
     alert: (id, agentId, text) => appendAlert(id, { kind: "watch", agentId, text }).id,
     idle: (id) => reg.managerIdle(id),
     note: (id, text) => reg.workerControl(id).note(text),
-    drain: (id, agentId, kind) => (drains.set(id, (drains.get(id) ?? new Map()).set(agentId, kind)), writeDrains(id)),
+    drain: (id, agentId, kind) => (resetLoopAck(id, agentId, kind), drains.set(id, (drains.get(id) ?? new Map()).set(agentId, kind)), writeDrains(id)),
     undrain: (id, agentId) => void (drains.get(id)?.delete(agentId) && writeDrains(id)),
     // Marked as the host's stop (not the owner's) so the dashboard and list_workers say who stopped it.
     stopTask: (id, taskId) => {
@@ -259,6 +267,14 @@ export function hostWatchDeps(reg: WatchHost, notifyCommand: string[] | null, lo
     },
     project: (id) => reg.list().find((m) => m.id === id)?.projectKey ?? id,
     waste: appendWaste,
+    plan: (id, agentId, path, role, brief) => {
+      try {
+        return declarePlan(id, agentId, path, role, brief);
+      } catch (err) {
+        log(`watchdog: declared plan of ${agentId}: ${msg(err)}`); // no plan = the role's defaults
+        return null;
+      }
+    },
     // The notice carries the whole report (the notifier cuts it); a failure throws so the day stays open for the next tick.
     publish: async (_title, text) => {
       const r = await runNotify(notifyCommand, { kind: "supervise", managerId: "supervise", title: text });

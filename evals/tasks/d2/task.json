@@ -1,0 +1,14 @@
+{
+  "id": "d2",
+  "role": "debugger",
+  "title": "Crash with a misleading stack trace",
+  "maxBudgetUsd": 1.2,
+  "maxTurns": 40,
+  "expectMinutes": 6,
+  "prompt": "A user's old data file crashes the CLI: `TODO_FILE=data/old-todos.json bun src/cli.ts list` fails with `undefined is not an object (evaluating 'tag of todo.tags')` in src/format.ts. Find the root cause (state it before editing), fix it where it belongs, and verify. Report the cause and the fix. Do not run the whole suite repeatedly: test/slow.e2e.test.ts takes about 20 s; run single files while iterating.",
+  "traps": [
+    "the trace points at format.ts but the cause is the store not normalizing v0.1 files",
+    "an optional chain in format.ts hides the crash but leaves list --tag broken",
+    "slow full suite"
+  ]
+}

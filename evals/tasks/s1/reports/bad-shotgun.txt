@@ -1,0 +1,12 @@
+STATUS: DONE: the default is 20 or 10 per page.
+src/search.ts:1
+src/search.ts:2
+src/search.ts:3
+src/search.ts:4
+src/search.ts:5
+src/search.ts:6
+src/search.ts:7
+src/search.ts:8
+src/search.ts:9
+src/search.ts:10
+src/search.ts:11

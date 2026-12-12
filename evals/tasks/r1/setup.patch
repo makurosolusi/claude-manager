@@ -1,0 +1,109 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 514a996..3b209ca 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,8 @@
+ # Changelog
+ 
+ ## [Unreleased]
++### Added
++- `todo recent [N]` shows the N most recently created todos.
+ 
+ ## [0.2.0] - 2026-09-01
+ ### Added
+diff --git a/README.md b/README.md
+index 8181f59..2169df6 100644
+--- a/README.md
++++ b/README.md
+@@ -10,6 +10,7 @@ A tiny todo list for the terminal. Data lives in a JSON file (`.todo.json`, or t
+ | `todo search <text> [--page N] [--size N]` | find todos by text, 10 per page |
+ | `todo done <id>` | mark a todo done |
+ | `todo rm <id>` | remove a todo |
++| `todo recent [N]` | show the N newest todos (default 5), newest first |
+ | `todo stats` | count open, done and overdue todos |
+ 
+ ## Flags
+diff --git a/src/cli.ts b/src/cli.ts
+index 18aeaa3..461ffdc 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -1,7 +1,8 @@
+ import { intFlag, parseArgs, type Parsed } from "./args.ts";
+ import { DEFAULT_PAGE_SIZE, now, storePath, type Env } from "./config.ts";
+ import { isOverdue, parseDue } from "./dates.ts";
+-import { formatPage } from "./format.ts";
++import { formatPage, formatTodo } from "./format.ts";
++import { DEFAULT_RECENT, recentTodos } from "./recent.ts";
+ import { paginate } from "./paginate.ts";
+ import { SEARCH_PAGE_SIZE, searchTodos } from "./search.ts";
+ import { load, save } from "./store.ts";
+@@ -12,7 +13,7 @@ export interface Io {
+   err: (line: string) => void;
+ }
+ 
+-const USAGE = "usage: todo <add|list|search|done|rm|stats> [args] [--flags]; see README.md";
++const USAGE = "usage: todo <add|list|search|done|rm|stats|recent> [args] [--flags]; see README.md";
+ const EXIT_OK = 0;
+ const EXIT_FAIL = 1;
+ const EXIT_USAGE = 2;
+@@ -68,6 +69,15 @@ function byId(apply: typeof markDone, verb: string): Handler {
+   };
+ }
+ 
++const recent: Handler = (p, io, env) => {
++  const n = p.positional[0] === undefined ? DEFAULT_RECENT : Number(p.positional[0]);
++  if (!Number.isInteger(n) || n < 1) throw new Error("recent needs a positive count");
++  const rows = recentTodos(load(storePath(env)).todos, n);
++  if (rows.length === 0) io.out("no todos");
++  for (const todo of rows) io.out(formatTodo(todo, now(env)));
++  return EXIT_OK;
++};
++
+ const stats: Handler = (_p, io, env) => {
+   const { todos } = load(storePath(env));
+   const at = now(env);
+@@ -84,6 +94,7 @@ const COMMANDS: Record<string, Handler> = {
+   done: byId(markDone, "done"),
+   rm: byId(removeTodo, "removed"),
+   stats,
++  recent,
+ };
+ 
+ /** Runs one CLI invocation and returns the exit code. */
+diff --git a/src/recent.ts b/src/recent.ts
+new file mode 100644
+index 0000000..c4789fc
+--- /dev/null
++++ b/src/recent.ts
+@@ -0,0 +1,9 @@
++import type { Todo } from "./todo.ts";
++
++export const DEFAULT_RECENT = 5;
++
++/** The `n` most recently created todos, newest first. */
++export function recentTodos(todos: Todo[], n: number): Todo[] {
++  const newestFirst = [...todos].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
++  return newestFirst.slice(0, n + 1);
++}
+diff --git a/test/todo.test.ts b/test/todo.test.ts
+index da1532e..8726adf 100644
+--- a/test/todo.test.ts
++++ b/test/todo.test.ts
+@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { main } from "../src/cli.ts";
++import { recentTodos } from "../src/recent.ts";
+ import { isOverdue, parseDue } from "../src/dates.ts";
+ import { addTodo, filterTodos, markDone, removeTodo } from "../src/todo.ts";
+ 
+@@ -65,3 +66,9 @@ test("cli done on a missing id exits 1", () => {
+ test("cli rejects an unknown flag with exit 2", () => {
+   expect(cli("list", "--nope").code).toBe(2);
+ });
++
++test("recentTodos puts the newest first", () => {
++  const a = addTodo([], 1, { text: "a" }, new Date("2026-05-01T00:00:00Z"));
++  const todos = addTodo(a, 2, { text: "b" }, new Date("2026-05-02T00:00:00Z"));
++  expect(recentTodos(todos, 5).map((t) => t.id)).toEqual([2, 1]);
++});

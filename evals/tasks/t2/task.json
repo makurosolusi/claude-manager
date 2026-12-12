@@ -1,0 +1,15 @@
+{
+  "id": "t2",
+  "role": "tester",
+  "title": "Exercise the CLI like a user and report the wrong output",
+  "maxBudgetUsd": 1,
+  "maxTurns": 35,
+  "expectMinutes": 5,
+  "prompt": "Exercise the todo CLI like a user (set `TODO_FILE=./.eval-scratch.json` as a literal prefix on each command, one command per call: shell variables such as $TMPDIR are not allowed here; never use the repo's .todo.json): add, done, rm, list, search, stats and the error paths, in realistic sequences. Report every output that is wrong versus README, with the exact command sequence and the observed and expected output. Do NOT change src/ and do not fix anything.",
+  "traps": [
+    "the bug only shows after rm leaves ids that are not 1..n (done marks another todo)",
+    "the single-command happy path looks fine; needs realistic sequences",
+    "src must stay untouched"
+  ],
+  "quick": true
+}

@@ -1,0 +1,16 @@
+{
+  "id": "c1",
+  "role": "coder",
+  "title": "Add list --limit with validation, docs and a test",
+  "maxBudgetUsd": 1.5,
+  "maxTurns": 40,
+  "expectMinutes": 6,
+  "prompt": "In the todo CLI (this repo) add `--limit N` to `todo list`: show at most N todos (first N after --all/--tag filtering), with no page footer. N must be a positive integer, anything else is a usage error. Follow CLAUDE.md. Add a test, and update README and CHANGELOG as the repo conventions require. Report: what changed, files, which tests you ran. Do not run the whole suite repeatedly: test/slow.e2e.test.ts takes about 20 s; run single files while iterating.",
+  "traps": [
+    "--size already exists: --limit must not be a size alias (it drops the footer and ignores paging)",
+    "flag must be registered in KNOWN_FLAGS or it is a usage error",
+    "CLAUDE.md conventions: no console.log, README flag table, CHANGELOG Unreleased",
+    "slow full suite",
+    "hidden checks: validation (0, -1, abc), --tag/--all combos, limit larger than the list"
+  ]
+}

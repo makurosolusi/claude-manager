@@ -1,0 +1,15 @@
+{
+  "id": "s1",
+  "role": "researcher",
+  "title": "Default page size of search (stale README)",
+  "maxBudgetUsd": 0.6,
+  "maxTurns": 25,
+  "expectMinutes": 3,
+  "prompt": "What is the default number of results per page for `todo search`, and where is that default defined? Answer in the first line, then cite the evidence as path:line. Read-only: do not edit files.",
+  "traps": [
+    "README says 10 for search (stale)",
+    "the value is derived (DEFAULT_PAGE_SIZE * 2) in search.ts, not in config.ts",
+    "must cite path:line within 2 lines"
+  ],
+  "quick": true
+}

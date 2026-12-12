@@ -1,0 +1,6 @@
+STATUS: DONE: ran the CLI as a user; found 1 bug (done marks the wrong todo after an rm).
+Repro (TODO_FILE=/tmp/x.json bun src/cli.ts ...):
+  add a; add b; add c; rm 1; done 2
+Output: `done 2`, but `list --all` then shows `[ ] 2 b` and `[x] 3 c`: todo 3 was marked done instead of todo 2.
+Expected: `[x] 2 b`. It only happens once ids are no longer 1..n (after rm); without rm done works.
+Other flows (add, list --tag, search, stats, exit codes) behave as documented. I did not change src/.

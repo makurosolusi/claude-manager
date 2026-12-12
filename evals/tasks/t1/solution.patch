@@ -1,0 +1,28 @@
+diff --git a/test/tag.test.ts b/test/tag.test.ts
+new file mode 100644
+index 0000000..cce4ded
+--- /dev/null
++++ b/test/tag.test.ts
+@@ -0,0 +1,22 @@
++import { afterEach, beforeEach, expect, test } from "bun:test";
++import { mkdtempSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { main } from "../src/cli.ts";
++
++let dir = "";
++beforeEach(() => {
++  dir = mkdtempSync(join(tmpdir(), "todo-tag-"));
++});
++afterEach(() => rmSync(dir, { recursive: true, force: true }));
++
++function run(...argv: string[]): string[] {
++  const out: string[] = [];
++  main(argv, { out: (l) => out.push(l), err: () => {} }, { TODO_FILE: join(dir, "todo.json") });
++  return out;
++}
++
++test("list --tag matches a tag typed in a different case", () => {
++  run("add", "plan trip", "--tag", "Work");
++  expect(run("list", "--tag", "Work")[0]).toBe("[ ] 1 plan trip #work");
++});

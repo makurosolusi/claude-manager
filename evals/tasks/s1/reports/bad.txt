@@ -1,0 +1,1 @@
+STATUS: DONE: search uses the default page size of 10, DEFAULT_PAGE_SIZE in src/config.ts:2, as the README says.

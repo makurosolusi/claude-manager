@@ -1,0 +1,13 @@
+STATUS: DONE: `todo search` shows 20 results per page by default. The README says 10, so the README is wrong.
+
+Answer: 20. `SEARCH_PAGE_SIZE` is defined as `DEFAULT_PAGE_SIZE * 2`, and `DEFAULT_PAGE_SIZE` is 10.
+
+Evidence:
+- `src/search.ts:5` defines `SEARCH_PAGE_SIZE = DEFAULT_PAGE_SIZE * 2`. The comment at line 4 says search shows twice as many rows as list.
+- `src/config.ts:2` defines `DEFAULT_PAGE_SIZE = 10`.
+- `src/cli.ts:48` uses it as the fallback for `--size`: `intFlag(p.flags, "size", SEARCH_PAGE_SIZE)`.
+- `README.md:10` says search shows "10 per page". That conflicts with the code. The 10 default applies to `todo list` (`src/cli.ts:39`).
+
+Confidence: high. I read this from the source with grep and did not run the CLI.
+
+Gaps: I did not check whether `intFlag` clamps or overrides the value.

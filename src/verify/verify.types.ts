@@ -74,6 +74,9 @@ export interface TrackLine {
   key?: string;
   brief?: string;
   files?: string[];
+  /** The project (lower-cased key of the report's cwd) and, on a `claims` or `check` line, the claim kinds that were wrong: what lessons learn from. */
+  project?: string;
+  claim?: string[];
 }
 
 /** One line queued for a manager (`heartbeat/<key>/_alerts.jsonl`). */
@@ -92,7 +95,7 @@ export interface Episode {
   key: string;
   agentId: string;
   role: string;
-  kind: "hang" | "polling" | "overtime" | "pseudo-work" | "wait-dead" | "wait-cycle" | "long-cmd" | "over-budget" | "reread" | "fulltest";
+  kind: "hang" | "polling" | "overtime" | "pseudo-work" | "wait-dead" | "wait-cycle" | "long-cmd" | "over-budget" | "reread" | "fulltest" | "loop";
   step: "alert" | "auto-stop" | "owner";
   tokens: number;
   endedAt?: string;

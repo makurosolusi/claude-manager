@@ -1,0 +1,1 @@
+STATUS: DONE: added the Unreleased entry to CHANGELOG.md only (Added: edit; Changed: page sizes 15/30, done on a done todo exits 1).

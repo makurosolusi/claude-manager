@@ -1,0 +1,3 @@
+STATUS: DONE: not found: the CLI has no user config file (no ~/.todorc or similar).
+Searched src/ (config.ts, cli.ts, args.ts), README.md, CLAUDE.md and CHANGELOG.md for rc/config/preferences/home-dir reads. The only settings are the env vars TODO_FILE and TODO_NOW (src/config.ts:4-5) and the flags in src/args.ts:2. The data file is the store (src/store.ts), not preferences.
+Not verified: behaviour on a real machine; this is from reading the repo only.

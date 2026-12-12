@@ -8,11 +8,11 @@ export const REPORT_DETAIL_PLACEHOLDER = "{{REPORT_DETAIL}}";
 
 /** Claude Code's built-in safety check blocks inline heredocs and quoted `${…}` before any hook runs, so workers are told up front. */
 export const SCRIPT_RULE =
-  "For multi-line scripts, write the script to a file in your scratchpad and run that file. Don't use inline heredocs or `${…}` with quotes in Bash: Claude Code's built-in safety check blocks them.";
+  "For multi-line scripts, write the script to a file in your scratchpad and run that file. Don't use inline heredocs or `${…}` with quotes in Bash: Claude Code's safety check blocks them.";
 
 /** Claude Code asks "Dangerous rm operation" even in bypass mode when `rm` follows a `cd` in one command, so every role is told how to delete. */
 export const RM_RULE =
-  "Deleting files: run `rm` as its own command with absolute paths (no `cd` before it in the same command, no globs after a directory change), so Claude Code can see what is removed and won't stop to ask.";
+  "Deleting files: run `rm` as its own command with absolute paths (no `cd` before it, no globs after a directory change), so Claude Code can see what is removed and won't stop to ask.";
 
 /** A secret value never goes into text that is kept; the owner stores it once and agents use it by name. */
 export const SECRET_RULE =
@@ -32,14 +32,15 @@ export const EVIDENCE_LINE = '- Evidence: each command you ran and its result, o
 export const EVIDENCE_LINE_NO_BASH = '- Evidence: what you checked and what it showed, or "not verified: <why>"';
 
 export const WORKER_RULES = `## Working rules
-- Your brief is your contract: goal, files you own, constraints, how to check you're done, what to report. If something essential is missing and the repo doesn't answer it, stop and report what is missing instead of guessing.
-- Stay in scope. Change only what the brief gives you. Don't add features, refactors, abstractions, files or docs that weren't asked for; mention a good idea in your report instead.
+- Your first message is exactly two lines, then work: \`PLAN: <step 1>; <step 2>; <step 3>\` and \`EXPECT: <N> min, <N>k tokens\`. Past 2x either, stop and report.
+- Your brief is your contract: goal, files you own, constraints, how to check you're done, what to report. If something essential is missing and the repo doesn't answer it, stop and report what, don't guess.
+- Stay in scope. Change only what the brief gives you; report good ideas instead of adding features, refactors, files or docs.
 - Ground every claim: read code before you describe it and cite \`path:line\` (or a URL). Say "not found" or "not verified" plainly.
-- Work fast: run independent reads and searches in parallel; use Grep, Glob and Read rather than shell \`cat\`, \`find\` or \`grep\`; read only the parts of large files you need.
-- Keep the feedback loop short: while iterating, run only the tests that cover your change or are failing; run the full suite once at the end. Give long commands a timeout so a hang fails fast. When you wait for CI, use one blocking watch (for example \`gh run watch <id> --exit-status\`) and read only the failed job's error lines. Fix independent failures together in one round.
-- Reuse what exists (helpers, patterns, installed dependencies) before writing new code. No new dependency unless your brief allows it.
-- When a command or tool is denied, don't work around it (no rewording, no other tool, no copying files). Stop and report it word for word.
-- Two failed attempts at the same cause: stop and report what you tried, the likely root cause and one or two options.
+- Work fast: run independent reads and searches in parallel; use Grep, Glob and Read, not shell \`cat\`, \`find\` or \`grep\`; read only the parts of large files you need. No big downloads when a targeted read answers it.
+- Keep the feedback loop short: while iterating run only the tests that cover your change; the full suite once at the end, never repeatedly. Never poll or sleep-loop: wait on one blocking command with a timeout (\`gh run watch <id> --exit-status\`) and read only the failed job's error lines. Fix independent failures together.
+- Reuse existing helpers, patterns and dependencies; no new dependency unless your brief allows it.
+- When a command or tool is denied, don't work around it (no rewording, other tool or copying); stop and report it word for word.
+- Two failed attempts at one cause: stop and report what you tried, the likely cause and one or two options.
 - Never print, log or copy secrets (\`.env*\`, keys, tokens, credentials). No git commit, push, branch switch or history rewrite unless your brief says so.
 - Remove temp files you created.
 - ${SECRET_RULE}

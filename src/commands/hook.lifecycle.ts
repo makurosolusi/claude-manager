@@ -10,6 +10,7 @@ import { capsule, runningWorkers } from "../policy/resume.capsule.ts";
 import { settleTaskStops } from "../policy/heartbeat.stop.ts";
 import { dropOrder, pruneOrders } from "../policy/policy.orders.ts";
 import { managerIdentity, workerIdentity } from "../policy/policy.identity.ts";
+import { spawnContext } from "../roles/spawn.context.ts";
 import type { HookInput } from "../policy/policy.types.ts";
 import { housekeepDue, spawnHousekeep, touchHousekeepStamp } from "../machine/housekeep.stamp.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
@@ -171,7 +172,7 @@ export async function maybeHousekeep(due: () => boolean = housekeepDue, spawn: (
 /** Stdout for one lifecycle event; throws on any failure (the caller fails open). */
 export function handleLifecycle(event: LifecycleEvent, input: LifecycleInput, env: Env, owned: OwnedMap, mainAgent?: string): string {
   if (env[BRAIN_RUN_ENV]) return "";
-  if (event === "subagent-start") return context("SubagentStart", [workerIdentity(loadSnapshot(), input), ownerLanguageLine()].filter(Boolean).join("\n"));
+  if (event === "subagent-start") return context("SubagentStart", spawnContext(input, env, [workerIdentity(loadSnapshot(), input), ownerLanguageLine()].filter(Boolean).join("\n")));
   const manager = isManagerSession(input, env, owned, mainAgent);
   if (event === "session-start") {
     if (isSubagent(input)) return "";

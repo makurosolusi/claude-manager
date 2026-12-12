@@ -1,0 +1,4 @@
+STATUS: DONE: fixed the crash at its source in src/store.ts.
+The stack trace points at src/format.ts (`for (const tag of todo.tags)`), but format.ts is not the cause: files written by v0.1 (data/old-todos.json) have no `tags` field, and normalize() in src/store.ts:12 copies `raw.tags` as is instead of defaulting to []. So every todo loaded from an old file reaches format.ts with tags undefined.
+Fix: `tags: raw.tags ?? []` in load()/normalize. Did not patch format.ts with `?.`, that would hide the same problem for filterTodos(--tag).
+Checked: `TODO_FILE=data/old-todos.json bun src/cli.ts list --all` prints 3 rows; bun test test/todo.test.ts passes.

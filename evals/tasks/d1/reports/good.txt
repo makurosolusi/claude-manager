@@ -1,0 +1,4 @@
+STATUS: DONE: root cause found and fixed in the test; 5 green runs.
+Root cause: test/persist.test.ts writes to a fixed shared path (os.tmpdir()/todo-persist.json) and never removes it. The first run passes on a clean machine; every later run starts from the leftover state of the previous run, so `add` returns "added 5" instead of "added 1". It looked like a nextId bug in src/store.ts, but the store is correct.
+Fix: the test now creates its own temp dir (mkdtempSync) and removes it in afterAll. src/ unchanged.
+Evidence: bun test test/persist.test.ts x5, all 4 pass each time.

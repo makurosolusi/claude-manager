@@ -156,13 +156,13 @@ describe("overtime, long-cmd and pseudo-work", () => {
     expect(kinds(s, ctx(T0 + 16 * MIN, { waiting: true }))).toEqual(["pseudo-work"]);
     expect(detect(s, ctx(T0 + 16 * MIN, { waiting: true }))[0]!.detail).toBe("pseudo-work: 300k tokens/15m, no progress"); // m1 once
   });
-  test("stepsSinceProgress counts repeated calls and resets on a new command, edit or text", () => {
+  test("stepsSinceProgress counts repeated calls and resets on a new command; text alone does not reset it", () => {
     const s = newWatchState(T0);
     feed(s, [...ran(T0, "ls"), ...ran(T0, "ls"), ...ran(T0, "ls")], T0);
     expect(stepsSinceProgress(s)).toBe(2);
     feed(s, [{ kind: "text", text: "Waited 30s", ts: T0 }, ...ran(T0, "ls")], T0);
-    expect(stepsSinceProgress(s)).toBe(1);
-    feed(s, [{ kind: "text", text: "Waited 60s", ts: T0 }, ...ran(T0, "ls")], T0);
-    expect(stepsSinceProgress(s)).toBe(2); // the same text with other digits is no progress
+    expect(stepsSinceProgress(s)).toBe(3);
+    feed(s, ran(T0, "pwd"), T0);
+    expect(stepsSinceProgress(s)).toBe(0);
   });
 });
