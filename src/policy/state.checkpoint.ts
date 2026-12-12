@@ -95,13 +95,13 @@ export function buildCheckpoint(s: CheckpointSource): CheckpointFile {
   try {
     if (s.transcript) fromTail = transcriptTail(s.transcript);
   } catch (err) {
-    process.stderr.write(`claude-manager checkpoint: transcript tail skipped (${(err as Error).message})\n`);
+    process.stderr.write(`claude-manager hook: transcript tail skipped (${(err as Error).message})\n`);
   }
   let openTasks: string[] = [];
   try {
     openTasks = storeTasks(s.managerId);
   } catch (err) {
-    process.stderr.write(`claude-manager checkpoint: task store skipped (${(err as Error).message})\n`);
+    process.stderr.write(`claude-manager hook: task store skipped (${(err as Error).message})\n`);
   }
   return {
     v: 1, session: s.session, at: new Date(s.now).toISOString(), contextPct: s.contextPct, by: s.by,

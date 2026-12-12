@@ -5,7 +5,7 @@ import { usageError } from "./command.usage.ts";
 
 const USAGE = `Usage: claude-manager supervise <subcommand>
 
-  supervise report [--day YYYY-MM-DD] [--json]   tokens spent and wasted by workers that ended that (UTC) day, per project and role
+  supervise report [--day <date>] [--json]   (date = YYYY-MM-DD) tokens spent and wasted by workers that ended that (UTC) day, per project and role
 
 The host watches each worker's work tokens (input + cache creation + output, cache reads not counted) against a budget for
 its role: past 1x the manager is alerted, past 2x the worker is told to stop and report STATUS PARTIAL (never one with an
