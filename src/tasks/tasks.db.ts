@@ -1,0 +1,93 @@
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { appDir, assertTestWriteSafe } from "../app.paths.ts";
+import { CliError } from "../cli.error.ts";
+
+/** Latest `user_version` of tasks.db. */
+export const TASKS_SCHEMA_VERSION = 1;
+
+/** Directory holding tasks.db. */
+export const tasksDir = () => join(appDir(), "tasks");
+
+/** One migration step: SQL, or code when SQLite cannot express a conditional. */
+type Migration = string | ((db: Database) => void);
+
+// Append-only: entry i migrates user_version i -> i+1. Never edit a shipped entry.
+const MIGRATIONS: Migration[] = [
+  `
+  -- v1: the task system. Own file, not data.db: data.db is rebuilt from transcripts and deleted to downgrade; tasks cannot be rebuilt.
+  -- task_cursors.pending holds TaskCreate calls whose result line was not read yet, so a host restart between the two lines loses nothing.
+  CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER REFERENCES tasks(id),
+    project TEXT NOT NULL, cwd TEXT NOT NULL, manager_id TEXT, scope TEXT NOT NULL,
+    title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL CHECK (status IN ('backlog','todo','in_progress','review','done','blocked','cancelled')),
+    why TEXT, priority INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 0 AND 3),
+    source TEXT NOT NULL CHECK (source IN ('manager','todo','brain','owner','auto')), ext_id TEXT,
+    assignee_name TEXT, assignee_role TEXT, assignee_model TEXT, est_min INTEGER, est_tokens INTEGER,
+    branch TEXT, unverified INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, started_at INTEGER, done_at INTEGER
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS tasks_ext ON tasks(source, scope, ext_id) WHERE ext_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS tasks_updated ON tasks(updated_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status, updated_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project, status, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS tasks_manager ON tasks(manager_id, status, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS tasks_assignee ON tasks(assignee_role, status);
+  CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(parent_id);
+  CREATE TABLE IF NOT EXISTS task_runs (
+    manager_id TEXT NOT NULL, run_key TEXT NOT NULL, task_id INTEGER NOT NULL REFERENCES tasks(id),
+    agent_id TEXT, name TEXT, role TEXT NOT NULL, model TEXT, wstatus TEXT NOT NULL,
+    link TEXT NOT NULL CHECK (link IN ('explicit','owner','fuzzy','auto')), rid TEXT,
+    outcome TEXT CHECK (outcome IN ('verified','unverified','partial','failed','stalled','stopped')),
+    commits TEXT NOT NULL DEFAULT '[]', evidence TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, tokens INTEGER,
+    PRIMARY KEY (manager_id, run_key)
+  );
+  CREATE INDEX IF NOT EXISTS task_runs_task ON task_runs(task_id);
+  CREATE INDEX IF NOT EXISTS task_runs_role ON task_runs(role, ended_at);
+  CREATE INDEX IF NOT EXISTS task_runs_open ON task_runs(manager_id, ended_at);
+  CREATE TABLE IF NOT EXISTS task_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id), at INTEGER NOT NULL, by TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('created','status','field','link','run','comment','held')),
+    field TEXT, old TEXT, new TEXT, why TEXT, ref TEXT
+  );
+  CREATE INDEX IF NOT EXISTS task_history_task ON task_history(task_id, id DESC);
+  CREATE INDEX IF NOT EXISTS task_history_status ON task_history(kind, at);
+  CREATE TRIGGER IF NOT EXISTS task_history_no_update BEFORE UPDATE ON task_history BEGIN SELECT RAISE(ABORT, 'task_history is append-only'); END;
+  CREATE TRIGGER IF NOT EXISTS task_history_no_delete BEFORE DELETE ON task_history BEGIN SELECT RAISE(ABORT, 'task_history is append-only'); END;
+  CREATE TABLE IF NOT EXISTS task_cursors (manager_id TEXT PRIMARY KEY, transcript TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
+    offset INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL DEFAULT 0, created_n INTEGER NOT NULL DEFAULT 0, pending TEXT NOT NULL DEFAULT '{}');
+  CREATE TABLE IF NOT EXISTS task_brain (project TEXT PRIMARY KEY, mtime_ms INTEGER NOT NULL);
+  `,
+];
+
+const versionOf = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
+
+/** Opens tasks.db (dir 0700, files 0600, WAL, foreign keys on) and migrates it; refuses a schema newer than this binary's. */
+export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
+  assertTestWriteSafe(path);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  chmodSync(dirname(path), 0o700);
+  const db = new Database(path, { create: true, strict: true });
+  // busy_timeout first: switching to WAL and the schema write both contend with other processes.
+  db.run("PRAGMA busy_timeout = 5000");
+  db.run("PRAGMA journal_mode = WAL");
+  db.run("PRAGMA foreign_keys = ON");
+  if (versionOf(db) > TASKS_SCHEMA_VERSION) {
+    const v = versionOf(db);
+    db.close();
+    throw new CliError(`tasks.db schema v${v} is newer than this claude-manager (v${TASKS_SCHEMA_VERSION}); upgrade the binary`);
+  }
+  db.transaction(() => {
+    // Re-read inside the write lock: another process may have migrated while this one waited.
+    for (let v = versionOf(db); v < MIGRATIONS.length; v++) {
+      const m = MIGRATIONS[v]!;
+      if (typeof m === "string") db.run(m);
+      else m(db);
+      db.run(`PRAGMA user_version = ${v + 1}`);
+    }
+  }).immediate();
+  for (const f of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
+  return db;
+}

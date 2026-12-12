@@ -12,6 +12,7 @@ import type { BudgetState } from "./host.smart.types.ts";
 import type { ChangesVerbs } from "./host.verbs.types.ts";
 import type { RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
+import type { TasksVerbs } from "../tasks/tasks.verbs.types.ts";
 
 export type { TurnError } from "./connection.types.ts";
 
@@ -61,7 +62,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs {
+export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
