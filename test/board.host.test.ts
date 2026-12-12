@@ -125,18 +125,22 @@ describe("shellsFromHook", () => {
   });
 });
 
-describe("unverified done tasks", () => {
-  test("stay debt after the next card is written, while Card.done lists only what finished since the previous card", async () => {
+describe("turn debt carried over", () => {
+  test("an unverified task is debt on the board after its card, until the next clean close replaces it", async () => {
     const s = setup({ working: false });
     const t = s.task("Ship it", "in_progress");
     s.db.run("UPDATE tasks SET status = 'done', unverified = 1, done_at = ? WHERE id = ?", [T0, t.id]);
     s.tick(MIN);
-    const first = (await s.board.handlers["board.close"]!({ managerId: MID }, undefined as never)).card;
+    const quiet = startBoard({ reg: { list: () => [REC(s.cwd)], workerList: () => [], approvalsOf: () => [], workNow: () => ({ working: false, last: "thinking", shells: [] }) }, db: s.db, log: () => {}, now: () => T0 + 2 * MIN });
+    const close = async () => (await quiet.handlers["board.close"]!({ managerId: MID }, undefined as never)).card;
+    const board = async () => quiet.handlers.board!({ managerId: MID }, undefined as never);
+    const first = await close();
     expect(first.done).toEqual([`T-${t.id} Ship it`]);
+    expect(first.debt.map((d) => d.ref)).toEqual([`T-${t.id}`]);
+    expect((await board()).debt.map((d) => d.ref)).toEqual([`T-${t.id}`]); // carried: the board agrees with the card
     s.tick(MIN);
-    const second = (await s.board.handlers["board.close"]!({ managerId: MID }, undefined as never)).card;
-    expect(second.done).toEqual(["Reply only"]);
-    expect(second.debt.map((d) => d.ref)).toEqual([`T-${t.id}`]);
-    expect(second.state).toBe("done-debt");
+    const second = await close();
+    expect(second).toMatchObject({ state: "done", done: ["Reply only"], debt: [] }); // not re-listed, a clean close
+    expect((await board()).debt).toEqual([]);
   });
 });

@@ -62,6 +62,16 @@ function recordFacts(records: ReportRecord[], linked: Set<string>, since: number
   return { doneRecords: recent.filter((r) => r.status === "DONE" && !linked.has(r.rid)).map((r) => `${r.role} report ${r.rid}`), skipped };
 }
 
+/**
+ * The live board's debt: live debt plus the debt of a closing turn (an unverified task, skipped tests) carried over from the last card,
+ * deduped by kind and ref, until the next card replaces it. The card itself is built from the live debt only, so it never re-lists them.
+ */
+export function withCarriedDebt(b: Board): Board {
+  const seen = new Set(b.debt.map((x) => `${x.kind}:${x.ref ?? ""}`));
+  const carried = (b.card?.debt ?? []).filter((x) => (x.kind === "skipped" || (x.kind === "unverified" && x.ref?.startsWith("T-"))) && !seen.has(`${x.kind}:${x.ref ?? ""}`));
+  return carried.length ? { ...b, debt: [...b.debt, ...carried] } : b;
+}
+
 export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: string): BoardSummary | undefined } {
   const now = d.now ?? Date.now;
   const memo = new Map<string, { at: number; value: BoardSummary | undefined }>();
@@ -78,9 +88,8 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     const prevCard = readCard(rec.id);
     const since = prevCard ? Date.parse(prevCard.at) || 0 : 0;
     const db = d.db;
-    // Done tasks are read whole: Card.done and the steps want the ones since the previous card, but an unverified one stays debt until resolved.
-    const doneAll = db ? listTasks(db, { managerId: rec.id, status: ["done"], limit: DONE_READ }).items : [];
-    const rows = db ? [...listTasks(db, { managerId: rec.id, status: [...OPEN_STATUSES], limit: TASKS_READ }).items, ...doneAll.filter((x) => (x.doneAt ?? 0) > since)] : [];
+    const rows = db ? [...listTasks(db, { managerId: rec.id, status: [...OPEN_STATUSES], limit: TASKS_READ }).items,
+      ...listTasks(db, { managerId: rec.id, status: ["done"], limit: DONE_READ }).items.filter((x) => (x.doneAt ?? 0) > since)] : [];
     const tasks: BoardTask[] = rows.map((x) => ({ id: x.id, title: x.title, status: x.status, priority: x.priority, assigneeName: x.assigneeName, assigneeRole: x.assigneeRole, why: x.why, doneAt: x.doneAt, unverified: x.unverified }));
     const runs = db ? openRuns(db, rec.id) : [];
     const titleOf = new Map(tasks.map((x) => [x.id, `T-${x.id} ${x.title}`]));
@@ -98,7 +107,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     const facts = recordFacts(records, linked, since);
     const unverified = [
       ...records.filter((r) => r.need === "verify" && !r.resolved).map((r) => ({ rid: r.rid, text: r.label })),
-      ...[...tasks, ...doneAll.filter((x) => !tasks.some((t) => t.id === x.id))].filter((x) => x.unverified).map((x) => ({ rid: `T-${x.id}`, text: `T-${x.id} ${x.title} was closed on an unverified report` })),
+      ...tasks.filter((x) => x.unverified).map((x) => ({ rid: `T-${x.id}`, text: `T-${x.id} ${x.title} was closed on an unverified report` })),
     ];
     return {
       managerId: rec.id, now: t, working: work.working, managerLast: work.last, tasks, runs: runs.map((r) => ({ taskId: r.taskId, workerKey: r.runKey })),
@@ -125,7 +134,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
 
   return {
     handlers: {
-      board: async (a) => (await board(recOf(a?.managerId))).board,
+      board: async (a) => withCarriedDebt((await board(recOf(a?.managerId))).board),
       "board.close": async (a) => {
         const rec = recOf(a?.managerId);
         const { input, board: b } = await board(rec, shellsFromHook(a.backgroundTasks, now()));
@@ -146,7 +155,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
           const git = cachedGitDebt(rec.cwd);
           if (!git) warm(rec.cwd, id);
           const input = gather(rec, git, [], false);
-          value = boardSummary(buildBoard(input), input.stalled);
+          value = boardSummary(withCarriedDebt(buildBoard(input)), input.stalled);
         }
       } catch (err) {
         d.log(`board: no summary for manager ${id}: ${err instanceof Error ? err.message : String(err)}`);
