@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { redactSecrets } from "../policy/secret.redact.ts";
 import type { ShellExpectSource } from "./shells.types.ts";
 
 // How long a background shell is expected to take: the `# expect: 20m` comment ending its command, else the Bash call's
@@ -21,6 +22,8 @@ const CLASSES: readonly (readonly [RegExp, number])[] = [
 /** History needs this many runs before it counts, and a run shorter than HISTORY_MIN_MS is not worth remembering. */
 export const HISTORY_MIN_RUNS = 3;
 export const HISTORY_MIN_MS = 30_000;
+/** Commands remembered; the least recently run drop first. */
+export const HISTORY_KEYS_MAX = 200;
 /** Runs remembered per command. */
 const HISTORY_KEEP = 10;
 /** A shell is expected to take the median of its past runs times this, so about half of normal runs are not "late". */
@@ -36,7 +39,7 @@ export function declaredMs(cmd: string): number | null {
 }
 
 /** The command without its `# expect:` comment, spaces collapsed, numbers as N: what history groups runs by. */
-export const normalizeCmd = (cmd: string): string => cmd.replace(EXPECT_RE, "").replace(/\s+/g, " ").replace(/\d+/g, "N").trim().slice(0, 300);
+export const normalizeCmd = (cmd: string): string => redactSecrets(cmd.replace(EXPECT_RE, "").replace(/\s+/g, " ").replace(/\d+/g, "N").trim().slice(0, 300));
 
 /** Past durations per normalized command, kept in a small JSON file (null: memory only). */
 export class ShellHistory {
@@ -62,7 +65,10 @@ export class ShellHistory {
     if (ms < HISTORY_MIN_MS) return;
     const all = this.load();
     const key = normalizeCmd(cmd);
-    all[key] = [...(all[key] ?? []), Math.round(ms)].slice(-HISTORY_KEEP);
+    const runs = [...(all[key] ?? []), Math.round(ms)].slice(-HISTORY_KEEP);
+    delete all[key]; // re-added last: object order is recency
+    all[key] = runs;
+    for (const old of Object.keys(all).slice(0, -HISTORY_KEYS_MAX)) delete all[old];
     if (!this.file) return;
     try {
       mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });

@@ -148,13 +148,13 @@ export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs, 
   "claude.auth": { args: Record<string, never>; result: HostAuthStatus };
   /** The Work board of one manager (now, tasks as steps, debt, last card). 404 unknown manager. `list` rows carry its one-line summary as `board`. */
   board: { args: ById; result: Board };
-  /** The Stop hook asks for the closing card: built, saved as card.json and returned. `backgroundTasks` = the hook's `background_tasks` (a terminal manager's shells). 404 unknown manager. */
   /** The manager's running background shells in full (command, cwd, expectation, progress, state). 404 unknown manager. */
   "shells.list": { args: ById; result: ShellInfo[] };
   /** The masked end (at most 16 KB) of one shell's output. 404 unknown manager or shell. */
   "shells.tail": { args: ById & { taskId: string }; result: { text: string; size: number } };
   /** Stops that one background shell (the CLI's stop_task for its id; the session keeps running). 404 unknown, 409 not a chat manager. */
   "shells.stop": { args: ById & { taskId: string; by?: string }; result: { taskId: string; stopped: true } };
+  /** The Stop hook asks for the closing card: built, saved as card.json and returned. `backgroundTasks` = the hook's `background_tasks` (a terminal manager's shells). 404 unknown manager. */
   "board.close": { args: ById & { backgroundTasks?: unknown }; result: { card: Card } };
   /** The manager's background workers (Agent/Task calls), newest last. 404 unknown manager. */
   "workers.list": { args: ById; result: { workers: WorkerView[] } };

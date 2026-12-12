@@ -3,7 +3,7 @@ import { appDir } from "../app.paths.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { expectation, ShellHistory, type Expectation } from "./shells.expect.ts";
-import { PROGRESS_READ_BYTES, parseProgress, readTail, TAIL_MAX_BYTES } from "./shells.progress.ts";
+import { looksLikeOutput, PROGRESS_READ_BYTES, parseProgress, readTail, safeOutputPath, TAIL_MAX_BYTES } from "./shells.progress.ts";
 import type { ShellInfo, ShellState } from "./shells.types.ts";
 
 // A manager's background shells (Bash run_in_background): the command comes from the Bash call, linked to the CLI's task
@@ -51,6 +51,7 @@ export class ShellTracker {
   private readonly calls = new Map<string, Call>(); // Bash run_in_background: tool_use id -> the call
   private readonly shells = new Map<string, Shell>(); // by task id, until its final status
   private readonly outputs = new Map<string, string>(); // task id -> output file
+  private readonly launches = new Set<string>(); // tool_use ids of the noted background Bash calls: only their results may name an output file
 
   constructor(private readonly history: () => ShellHistory = defaultHistory) {}
 
@@ -60,14 +61,19 @@ export class ShellTracker {
     if (t.name !== "Bash" || i.run_in_background !== true || typeof i.command !== "string") return;
     const why = text(i.description);
     const timeoutMs = typeof i.timeout === "number" && i.timeout > 0 ? i.timeout : undefined;
+    this.launches.add(t.id);
+    if (this.launches.size > CALLS_KEEP) this.launches.delete(this.launches.values().next().value as string);
     this.calls.set(t.id, { cmd: i.command, ...(why ? { why } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
     if (this.calls.size > CALLS_KEEP) this.calls.delete(this.calls.keys().next().value as string);
   }
 
-  /** A tool result: the background launch message tells where the shell's output goes. */
-  noteResult(ev: { preview: string }): void {
-    const m = LAUNCHED_RE.exec(ev.preview);
-    if (!m || m[2]!.split("/").at(-1) !== `${m[1]}.output`) return;
+  /**
+   * The result of a noted background Bash call: its launch message tells where the shell's output goes. Any other result, or a
+   * path that is not the CLI's tasks-folder file of that task, is ignored, so a forged message cannot point the tail at a file.
+   */
+  noteResult(ev: { toolUseId: string; preview: string }): void {
+    const m = this.launches.has(ev.toolUseId) ? LAUNCHED_RE.exec(ev.preview) : null;
+    if (!m || !looksLikeOutput(m[2]!, m[1]!)) return;
     this.outputs.set(m[1]!, m[2]!);
     if (this.outputs.size > OUTPUTS_KEEP) this.outputs.delete(this.outputs.keys().next().value as string);
   }
@@ -112,7 +118,7 @@ export class ShellTracker {
   info(now: number, maxMs: number, who: { managerId: string; cwd: string }): ShellInfo[] {
     return this.running(now, maxMs).map((s) => {
       const outputFile = this.outputs.get(s.taskId);
-      const progress = outputFile ? this.progressOf(outputFile) : undefined;
+      const progress = outputFile ? this.progressOf(s.taskId, outputFile) : undefined;
       return {
         taskId: s.taskId, ...(s.toolUseId ? { toolUseId: s.toolUseId } : {}), cmd: redactSecrets(s.cmd.slice(0, SHELL_CMD_FULL_MAX)), cwd: who.cwd, startedBy: "manager", managerId: who.managerId,
         ...(s.why ? { why: redactSecrets(s.why) } : {}), startedAt: s.startedAt,
@@ -122,11 +128,13 @@ export class ShellTracker {
     });
   }
 
-  /** The progress line of an output file; a file that cannot be read has none (progress is advisory, the tail API reports the failure). */
-  private progressOf(file: string): ShellInfo["progress"] {
+  /** The progress line of an output file; one that cannot be read has none (advisory: the tail API reports the failure). */
+  private progressOf(taskId: string, file: string): ShellInfo["progress"] {
     try {
-      return parseProgress(readTail(file, PROGRESS_READ_BYTES).text);
-    } catch {
+      const real = safeOutputPath(file, taskId);
+      return real ? parseProgress(readTail(real, PROGRESS_READ_BYTES).text) : undefined;
+    } catch (err) {
+      process.stderr.write(`shells: progress of ${taskId}: ${err instanceof Error ? err.message : String(err)}\n`);
       return undefined;
     }
   }
@@ -135,7 +143,9 @@ export class ShellTracker {
   tail(taskId: string): { text: string; size: number } {
     const file = this.outputs.get(taskId);
     if (!file) return { text: "", size: 0 };
-    const t = readTail(file, TAIL_MAX_BYTES);
+    const real = safeOutputPath(file, taskId);
+    if (!real) return { text: "", size: 0 };
+    const t = readTail(real, TAIL_MAX_BYTES);
     return { text: redactSecrets(t.text), size: t.size };
   }
 }

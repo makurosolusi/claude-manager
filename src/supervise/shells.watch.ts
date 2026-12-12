@@ -22,6 +22,11 @@ export class ShellWatch {
 
   constructor(private readonly d: ShellWatchDeps) {}
 
+  /** Forgets the shells of managers that are not in `ids` any more (their `step` never runs again to clean up). */
+  keep(ids: ReadonlySet<string>): void {
+    for (const k of this.told.keys()) if (!ids.has(k.slice(0, k.indexOf("/")))) this.told.delete(k);
+  }
+
   /** Tells the manager (and at very late the owner) of every shell that crossed a step since the last tick; forgets the ended ones. */
   async step(managerId: string, shells: ShellInfo[], now: number): Promise<void> {
     const prefix = `${managerId}/`;

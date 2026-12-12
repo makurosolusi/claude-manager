@@ -1,4 +1,6 @@
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import type { ShellProgress } from "./shells.types.ts";
 
@@ -44,4 +46,37 @@ export function readTail(path: string, max: number): { text: string; size: numbe
   } finally {
     closeSync(fd);
   }
+}
+
+/** Where the CLI keeps a session's background output: `<tmp>/claude-<uid>/<project>/<session>/tasks/<id>.output`. */
+const TASKS_FILE_RE = /\/claude-[^/]+\/[^/]+\/[^/]+\/tasks\/[\w-]+\.output$/;
+
+/** The real folders temp files live under (`/tmp` is a link to `/private/tmp` on macOS). */
+const tempRoots = (): string[] => [...new Set(["/tmp", tmpdir()].flatMap((d) => {
+  try {
+    return [realpathSync(d)];
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return []; // this system has no such folder
+    throw new Error(`resolve temp folder ${d}: ${(err as Error).message}`, { cause: err });
+  }
+}))];
+
+/** Lexical part of the check: absolute, normalized (no `..`), the CLI's tasks-folder shape, named for task `id`. */
+export const looksLikeOutput = (path: string, id: string): boolean => resolve(path) === path && basename(path) === `${id}.output` && TASKS_FILE_RE.test(path);
+
+/**
+ * `path` when it is the CLI's output file of task `id`: absolute with no `..`, shaped like the CLI's tasks folder, inside a
+ * temp root once its folders are resolved, and not itself a link. Otherwise null (a forged or escaping path is never read).
+ */
+export function safeOutputPath(path: string, id: string): string | null {
+  if (!looksLikeOutput(path, id)) return null;
+  let real: string;
+  try {
+    real = join(realpathSync(dirname(path)), basename(path));
+    if (lstatSync(real).isSymbolicLink()) return null;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`check shell output ${path}: ${(err as Error).message}`, { cause: err });
+    return null; // not written yet, or gone: nothing to read
+  }
+  return tempRoots().some((r) => real.startsWith(`${r}/`)) && TASKS_FILE_RE.test(real) ? real : null;
 }

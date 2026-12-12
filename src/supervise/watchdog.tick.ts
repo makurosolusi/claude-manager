@@ -163,7 +163,9 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
       }
     }
     const seen = new Set<string>();
-    for (const m of d.managers()) {
+    const live = d.managers();
+    shellWatch.keep(new Set(live.map((m) => m.id)));
+    for (const m of live) {
       try {
         await manager(m, now, seen);
       } catch (err) {

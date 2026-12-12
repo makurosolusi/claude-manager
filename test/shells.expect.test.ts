@@ -1,14 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { declaredMs, expectation, HISTORY_MIN_MS, ShellHistory } from "../src/host/shells.expect.ts";
+import { declaredMs, expectation, HISTORY_KEYS_MAX, HISTORY_MIN_MS, ShellHistory } from "../src/host/shells.expect.ts";
 import { parseProgress, readTail, TAIL_MAX_BYTES } from "../src/host/shells.progress.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { ShellTracker, shellState } from "../src/host/workers.shells.ts";
 import { removeTempDir } from "./test.home.ts";
 
 const MIN = 60_000;
+/** A folder shaped like the CLI's tasks folder, under `dir`. */
+const tasksDir = (dir: string) => {
+  const d = join(dir, "claude-501", "proj", "sess", "tasks"); // test-only
+  mkdirSync(d, { recursive: true });
+  return d;
+};
 const none = () => new ShellHistory(null);
 
 describe("expected duration", () => {
@@ -99,7 +105,7 @@ describe("ShellTracker detail", () => {
   test("info carries the masked full command, why, expectation, state, progress and output file", () => {
     const dir = mkdtempSync(join(tmpdir(), "shells-info-"));
     try {
-      const out = join(dir, "sh1.output");
+      const out = join(tasksDir(dir), "sh1.output");
       writeFileSync(out, "noise\n[progress] 7/40 eta 600s trial\n");
       const t = new ShellTracker(none);
       const cmd = `curl -H "Authorization: Bearer abcdef0123456789abcdef0123456789" x && ${"y".repeat(300)} # expect: 10m`;
@@ -121,10 +127,11 @@ describe("ShellTracker detail", () => {
   test("tail is capped and masked; an unrelated or forged launch message gives no file", () => {
     const dir = mkdtempSync(join(tmpdir(), "shells-tail2-"));
     try {
-      const out = join(dir, "sh1.output");
+      const out = join(tasksDir(dir), "sh1.output");
       writeFileSync(out, `${"x".repeat(TAIL_MAX_BYTES * 2)}\nTOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n`);
       const t = new ShellTracker(none);
-      t.noteResult({ preview: `Command running in background with ID: sh1. Output is being written to: ${join(dir, "other.output")}.` });
+      t.noteCall({ id: "b1", name: "Bash", input: { command: "x", run_in_background: true } });
+      t.noteResult({ toolUseId: "b1", preview: `Command running in background with ID: sh1. Output is being written to: ${join(dir, "other.output")}.` });
       t.onTask(started("b1"), 0);
       expect(t.tail("sh1")).toEqual({ text: "", size: 0 });
       t.noteResult(launched(out) as never);
@@ -150,5 +157,47 @@ describe("ShellTracker detail", () => {
     t.onTask({ type: "task", phase: "started", taskId: "q1", toolUseId: "q" } as never, 0);
     t.onTask({ type: "task", phase: "notification", taskId: "q1", status: "completed" } as never, 9 * MIN);
     expect(h.p50("bun test")).toBe(2 * MIN);
+  });
+
+  test("output paths are contained: forged results, .. escapes, links and other tools' results never reach the tail", () => {
+    const dir = mkdtempSync(join(tmpdir(), "shells-forge-"));
+    try {
+      const tasks = tasksDir(dir);
+      writeFileSync(join(dir, "s.output"), "SECRET OUTSIDE");
+      writeFileSync(join(tasks, "s.output"), "inside");
+      const msg = (p: string) => `Command running in background with ID: s. Output is being written to: ${p}.`;
+      const tail = (call: boolean, id: string, p: string) => {
+        const t = new ShellTracker(none);
+        if (call) t.noteCall({ id: "b1", name: "Bash", input: { command: "x", run_in_background: true } });
+        t.noteResult({ toolUseId: id, preview: msg(p) });
+        t.onTask({ type: "task", phase: "started", taskId: "s" } as never, 0);
+        return t.tail("s").text;
+      };
+      expect(tail(true, "b1", join(tasks, "s.output"))).toBe("inside");
+      expect(tail(true, "b1", `${tasks}/../../../../s.output`)).toBe(""); // .. out of the tasks folder
+      expect(tail(true, "b1", join(dir, "s.output"))).toBe(""); // not a tasks folder
+      expect(tail(false, "b1", join(tasks, "s.output"))).toBe(""); // no noted background call
+      expect(tail(true, "other", join(tasks, "s.output"))).toBe(""); // the result of another call
+      symlinkSync(join(dir, "s.output"), join(tasks, "link-target"));
+      const linkDir = join(dir, "claude-501", "proj", "sess2");
+      mkdirSync(linkDir, { recursive: true });
+      symlinkSync(join(dir), join(linkDir, "tasks")); // tasks folder that is a link out
+      expect(tail(true, "b1", join(linkDir, "tasks", "s.output"))).toBe("");
+      const fileLink = join(tasksDir(join(dir, "x")), "s.output");
+      symlinkSync(join(dir, "s.output"), fileLink);
+      expect(tail(true, "b1", fileLink)).toBe(""); // the file itself is a link
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  test("history keys carry no secrets and their number is capped, least recent dropped", () => {
+    const h = none();
+    h.record("deploy API_KEY=sk_live_abcdefghijklmnopqrstuvwxyz0123456789 now", 60_000);
+    expect(JSON.stringify([...Object.keys((h as unknown as { load(): object }).load())])).not.toContain("sk_live_abcdefghijklmnopqrstuvwxyz0123456789");
+    for (let n = 0; n < HISTORY_KEYS_MAX + 5; n++) h.record(`job-${"x".repeat(n)}`, 60_000);
+    const keys = Object.keys((h as unknown as { load(): Record<string, number[]> }).load());
+    expect(keys.length).toBe(HISTORY_KEYS_MAX);
+    expect(keys.some((k) => k.startsWith("deploy"))).toBe(false);
   });
 });

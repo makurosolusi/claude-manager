@@ -38,9 +38,10 @@ export function shellHandlers(d: ShellsDeps): HostHandlers {
     if (typeof a.taskId !== "string" || !tracker?.has(a.taskId)) throw notFound(`manager ${rec.id} has no background shell ${String(a.taskId).slice(0, 40)}`);
     return { tracker, taskId: a.taskId };
   };
-  /** The manager's task in progress: what its shells belong to. */
+  /** The manager's task in progress, when it has exactly one: with several the shell's own task is not known, so none is claimed. */
   const taskOf = (managerId: string): ShellInfo["task"] => {
-    const t = d.db ? listTasks(d.db, { managerId, status: ["in_progress"], limit: 1 }).items[0] : undefined;
+    const open = d.db ? listTasks(d.db, { managerId, status: ["in_progress"], limit: 2 }).items : [];
+    const t = open.length === 1 ? open[0] : undefined;
     return t ? { ref: `T-${t.id}`, title: t.title } : undefined;
   };
   return {

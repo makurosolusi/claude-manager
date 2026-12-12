@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import type { Database } from "bun:sqlite";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { upsertTask } from "../src/tasks/tasks.store.ts";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
@@ -93,13 +96,15 @@ describe("shells API", () => {
 });
 
 describe("shell host verbs", () => {
-  const setup = (mode = "chat") => {
+  const setup = (mode = "chat", db: Database | null = null) => {
     const dir = mkdtempSync(join(tmpdir(), "shells-host-"));
-    const out = join(dir, "sh1.output");
+    const tasks = join(dir, "claude-501", "proj", "sess", "tasks"); // test-only: the CLI's folder shape
+    mkdirSync(tasks, { recursive: true });
+    const out = join(tasks, "sh1.output");
     writeFileSync(out, "[progress] 1/2\nhello\n");
     const t = new ShellTracker(() => new ShellHistory(null));
     t.noteCall({ id: "b1", name: "Bash", input: { command: "bun test", run_in_background: true } });
-    t.noteResult({ preview: `Command running in background with ID: sh1. Output is being written to: ${out}.` });
+    t.noteResult({ toolUseId: "b1", preview: `Command running in background with ID: sh1. Output is being written to: ${out}.` });
     t.onTask({ type: "task", phase: "started", taskId: "sh1", toolUseId: "b1" } as never, Date.now());
     const stopped: string[] = [];
     const logs: string[] = [];
@@ -109,7 +114,7 @@ describe("shell host verbs", () => {
       shellsOf: () => t,
       workerControl: () => ({ stopTask: async (id: string) => void stopped.push(id) }),
     };
-    return { h: shellHandlers({ reg, db: null, log: (l) => logs.push(l) }), stopped, logs, dir };
+    return { h: shellHandlers({ reg, db, log: (l) => logs.push(l) }), stopped, logs, dir };
   };
   const ctx = {} as never;
 
@@ -139,6 +144,24 @@ describe("shell host verbs", () => {
       expect(term.stopped).toEqual([]);
       removeTempDir(term.dir);
     } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  test("the task link is set only when the manager has exactly one task in progress", async () => {
+    const db = openTasksDb(join(mkdtempSync(join(tmpdir(), "shells-tasks-")), "tasks", "tasks.db"));
+    const { h, dir } = setup("chat", db);
+    try {
+      const add = (title: string, status: "in_progress" | "todo") => upsertTask(db, { project: "p", cwd: "/w", title, source: "manager", managerId: MID, status }, "t", Date.now());
+      const link = async () => ((await h["shells.list"]!({ managerId: MID }, ctx)) as { task?: { ref: string; title: string } }[])[0]!.task;
+      expect(await link()).toBeUndefined(); // none
+      const one = add("Fix the thing", "in_progress").task;
+      add("Later", "todo");
+      expect(await link()).toEqual({ ref: `T-${one.id}`, title: "Fix the thing" });
+      add("Second", "in_progress");
+      expect(await link()).toBeUndefined(); // two: a guess, so no claim
+    } finally {
+      db.close();
       removeTempDir(dir);
     }
   });
