@@ -172,7 +172,27 @@ describe("escalation", () => {
   test("a launch with no model is judged by the model that failed; same task also by an edited file named in the brief", () => {
     failTwice();
     expect(escalation(KEY, { prompt: "fix the parser bug in src/a.ts" }, NOW)).toContain("sonnet");
-    expect(escalation(KEY, { prompt: "totally reworded: look again at src/a.ts" }, NOW)).not.toBeNull();
+    expect(escalation(KEY, { prompt: "totally reworded: look again at src/a.ts" }, NOW)).toBeNull(); // one file alone is not the same task
+    expect(escalation(KEY, { prompt: "fix the parser in src/a.ts, then check the other thing" }, NOW)).not.toBeNull(); // one file plus brief overlap
+    for (const rid of ["r-bbbb0001", "r-bbbb0002"]) noteOutcome(rec({ rid, key: "m3", files: ["/w/src/a.ts", "/w/src/b.ts"], brief: "something else" }), "wrong", "claims", new Date(NOW).toISOString());
+    expect(escalation("m3", { prompt: "please redo a.ts and src/b.ts from scratch", model: "haiku" }, NOW)).toContain("haiku"); // two files named
+  });
+
+  test("no false positives: a longer basename, generic names, an opus failure, only one failing rid", () => {
+    const fail = (key: string, rid: string, o: Partial<ReportRecord>) => noteOutcome(rec({ rid, key, ...o }), "wrong", "claims", new Date(NOW).toISOString());
+    for (const rid of ["r-cccc0001", "r-cccc0002"]) fail("m4", rid, { files: ["/w/src/a.ts", "/w/src/index.ts", "/w/package.json"], brief: "alpha beta" });
+    expect(escalation("m4", { prompt: "update data.ts and metadata.ts, see also index.ts and package.json", model: "sonnet" }, NOW)).toBeNull();
+    expect(escalation("m4", { prompt: "touch index.ts and package.json and README.md", model: "sonnet" }, NOW)).toBeNull();
+    for (const rid of ["r-dddd0001", "r-dddd0002"]) fail("m5", rid, { model: "claude-opus-5-5" });
+    expect(escalation("m5", { prompt: "fix the parser bug in src/a.ts please", model: "sonnet" }, NOW)).toBeNull();
+    fail("m6", "r-eeee0001", {});
+    fail("m6", "r-eeee0002", { model: "claude-opus-5-5" });
+    expect(escalation("m6", { prompt: "fix the parser bug in src/a.ts please", model: "sonnet" }, NOW)).toBeNull();
+  });
+
+  test("a track line keeps at most 20 files", () => {
+    noteOutcome(rec({ rid: "r-ffff0001", files: Array.from({ length: 30 }, (_, i) => `/w/f${i}.ts`) }), "ok", "claims");
+    expect(readTrack().find((t) => t.rid === "r-ffff0001")?.files).toHaveLength(20);
   });
 
   test("escalationResult denies a manager's Agent call only", () => {

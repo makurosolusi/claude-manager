@@ -21,6 +21,8 @@ const FULL_RATE = 100;
 /** Longest brief head kept per line, and the most track file bytes read (the newest ones). */
 export const TRACK_BRIEF_CHARS = 300;
 const TRACK_READ_MAX_BYTES = 1024 * 1024;
+/** Most edited files kept on a track line. */
+const TRACK_FILES_MAX = 20;
 const REVERT_SCAN_MS = 14 * 24 * 3600_000;
 const GIT_TIMEOUT_MS = 2000;
 
@@ -88,7 +90,7 @@ export function spotRate(level: TrackLevel, model: string): number {
 export const levelText = (t: { acc: number | null; n: number } | undefined): string[] => (!t ? [] : [t.acc !== null ? `track ${Math.round(t.acc * 100)}%/${t.n}` : "track new"]);
 
 const lineOf = (r: ReportRecord, outcome: TrackLine["outcome"], source: TrackLine["source"], at: string): TrackLine => ({
-  at, role: r.role, model: r.model, rid: r.rid, briefHash: r.briefHash, outcome, source, key: r.key, brief: r.brief, files: r.files,
+  at, role: r.role, model: r.model, rid: r.rid, briefHash: r.briefHash, outcome, source, key: r.key, brief: r.brief, files: r.files.slice(0, TRACK_FILES_MAX),
 });
 
 /** Notes one outcome of a report; true when it was new. */

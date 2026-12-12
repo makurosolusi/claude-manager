@@ -23,14 +23,32 @@ export function jaccard(a: string, b: string): number {
   return both / (x.size + y.size - both);
 }
 
-/** True when an edited file is named in the new brief (by its path, or by its basename when that has a dot). */
-const filesNamed = (files: string[] | undefined, prompt: string): boolean =>
-  (files ?? []).some((f) => prompt.includes(f) || (/\.\w+$/.test(f) && prompt.includes(f.split("/").at(-1)!)));
+/** Basenames too common to say anything about the task (an unrelated brief names them all the time). */
+const GENERIC_BASENAME = /^(?:index|main|mod|types?|utils?|config|setup|readme|changelog|license|package|tsconfig|bun\.lock|\.gitignore)(?:\.[\w.]+)?$/i;
+const SAME_TASK_FILES = 2;
+const SAME_TASK_JACCARD_WITH_FILE = 0.3;
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Failure lines of `key` within the window that belong to the same task as `prompt`. */
+/** How many of the edited files the new brief names: by whole path, or by whole basename (not inside another name); generic basenames never count. */
+export function filesNamed(files: string[] | undefined, prompt: string): number {
+  return [...new Set(files ?? [])].filter((f) => {
+    const base = f.split("/").at(-1) ?? "";
+    if (!base || GENERIC_BASENAME.test(base)) return false;
+    const tail = f.split("/").slice(-2).join("/");
+    return [tail, base].some((n) => new RegExp(`(?<![\\w.-])${escape(n)}(?![\\w-]|\\.\\w)`).test(prompt));
+  }).length;
+}
+
+/** Same task: brief overlap alone, or the brief names two edited files, or one of them with some overlap. */
+const sameTask = (t: TrackLine, prompt: string): boolean => {
+  const j = t.brief === undefined ? 0 : jaccard(t.brief, prompt);
+  const named = filesNamed(t.files, prompt);
+  return j >= SAME_TASK_JACCARD || named >= SAME_TASK_FILES || (named >= 1 && j >= SAME_TASK_JACCARD_WITH_FILE);
+};
+
+/** Failure lines of `key` within the window, made on a weaker model, that belong to the same task as `prompt`. */
 export function sameTaskFailures(key: string, prompt: string, now: number, lines: TrackLine[] = readTrack()): TrackLine[] {
-  return lines.filter((t) => t.key === key && t.outcome === "wrong" && now - Date.parse(t.at) < SAME_TASK_MS
-    && ((t.brief !== undefined && jaccard(t.brief, prompt) >= SAME_TASK_JACCARD) || filesNamed(t.files, prompt)));
+  return lines.filter((t) => t.key === key && t.outcome === "wrong" && WEAKER.includes(modelFamily(t.model)) && now - Date.parse(t.at) < SAME_TASK_MS && sameTask(t, prompt));
 }
 
 /**
