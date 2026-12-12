@@ -1,12 +1,27 @@
+import { join } from "node:path";
+import { appDir } from "../app.paths.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
+import { expectation, ShellHistory, type Expectation } from "./shells.expect.ts";
+import { PROGRESS_READ_BYTES, parseProgress, readTail, TAIL_MAX_BYTES } from "./shells.progress.ts";
+import type { ShellInfo, ShellState } from "./shells.types.ts";
 
 // A manager's background shells (Bash run_in_background): the command comes from the Bash call, linked to the CLI's task
 // event by its toolUseId, else the event's own description. They are not workers, but the chat is not idle while one runs.
+// The Bash call's result names the output file; that file's end gives the progress line and the tail.
 
 /** Longest command a shell row carries, in characters. */
 export const SHELL_CMD_MAX = 120;
+/** Longest command a shell's detail carries, in characters. */
+export const SHELL_CMD_FULL_MAX = 4000;
 /** Bash calls remembered while waiting for their task event (a call whose task never starts drops out oldest first). */
 const CALLS_KEEP = 50;
+/** Output files remembered while waiting for, or after, their task event. */
+const OUTPUTS_KEEP = 100;
+/** A late shell is past its expectation, a very late one past this many times it. */
+export const VERY_LATE_FACTOR = 2;
+/** The Bash result of a background call: `Command running in background with ID: <id>. Output is being written to: <path>.` */
+const LAUNCHED_RE = /^Command running in background with ID: (\S+?)\. Output is being written to: (\/\S+?\.output)/;
 
 export interface ShellRow {
   taskId: string;
@@ -15,30 +30,62 @@ export interface ShellRow {
   startedAt: number;
 }
 
+interface Call { cmd: string; why?: string; timeoutMs?: number }
+interface Shell extends Call { taskId: string; toolUseId?: string; startedAt: number; at: number; expect: Expectation | null }
+
 type Task = Extract<UiEvent, { type: "task" }>;
 const cap = (s: string) => (s.length > SHELL_CMD_MAX ? `${s.slice(0, SHELL_CMD_MAX - 1)}…` : s);
+const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 500) : undefined);
+
+/** The state of a shell that has run `ms` against its expectation. */
+export function shellState(ms: number, expectedMs: number | undefined): ShellState {
+  if (!expectedMs) return "ok";
+  return ms >= VERY_LATE_FACTOR * expectedMs ? "very-late" : ms >= expectedMs ? "late" : "ok";
+}
+
+let sharedHistory: ShellHistory | undefined;
+/** The history file of the host: one for all managers. */
+const defaultHistory = () => (sharedHistory ??= new ShellHistory(join(appDir(), "shells-history.json"), (l) => process.stderr.write(`${l}\n`)));
 
 export class ShellTracker {
-  private readonly calls = new Map<string, string>(); // Bash run_in_background: tool_use id -> command
-  private readonly shells = new Map<string, ShellRow & { at: number }>(); // by task id, until its final status
+  private readonly calls = new Map<string, Call>(); // Bash run_in_background: tool_use id -> the call
+  private readonly shells = new Map<string, Shell>(); // by task id, until its final status
+  private readonly outputs = new Map<string, string>(); // task id -> output file
+
+  constructor(private readonly history: () => ShellHistory = defaultHistory) {}
 
   /** The manager's own Bash calls that run in the background (the command is what the row will show). */
   noteCall(t: ToolUse): void {
-    const i = (t.input ?? {}) as { command?: unknown; run_in_background?: unknown };
+    const i = (t.input ?? {}) as { command?: unknown; run_in_background?: unknown; description?: unknown; timeout?: unknown };
     if (t.name !== "Bash" || i.run_in_background !== true || typeof i.command !== "string") return;
-    this.calls.set(t.id, i.command);
+    const why = text(i.description);
+    const timeoutMs = typeof i.timeout === "number" && i.timeout > 0 ? i.timeout : undefined;
+    this.calls.set(t.id, { cmd: i.command, ...(why ? { why } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
     if (this.calls.size > CALLS_KEEP) this.calls.delete(this.calls.keys().next().value as string);
+  }
+
+  /** A tool result: the background launch message tells where the shell's output goes. */
+  noteResult(ev: { preview: string }): void {
+    const m = LAUNCHED_RE.exec(ev.preview);
+    if (!m || m[2]!.split("/").at(-1) !== `${m[1]}.output`) return;
+    this.outputs.set(m[1]!, m[2]!);
+    if (this.outputs.size > OUTPUTS_KEEP) this.outputs.delete(this.outputs.keys().next().value as string);
   }
 
   /** A task event that is not an Agent call: a final status removes the shell, any other keeps it alive. */
   onTask(ev: Task, now: number): void {
+    const known = this.shells.get(ev.taskId);
     if (ev.status) {
+      if (known && ev.status === "completed" && known.expect?.source !== "declared") this.history().record(known.cmd, now - known.startedAt);
       this.shells.delete(ev.taskId);
+      this.outputs.delete(ev.taskId);
       return;
     }
-    const known = this.shells.get(ev.taskId);
-    const cmd = (ev.toolUseId && this.calls.get(ev.toolUseId)) || ev.description || ev.summary || known?.cmd || ev.taskId;
-    this.shells.set(ev.taskId, { taskId: ev.taskId, cmd: cap(cmd), startedAt: known?.startedAt ?? now, at: now });
+    const call = ev.toolUseId ? this.calls.get(ev.toolUseId) : undefined;
+    const cmd = call?.cmd || ev.description || ev.summary || known?.cmd || ev.taskId;
+    const shell: Shell = known ? { ...known, at: now } : { taskId: ev.taskId, cmd, startedAt: now, at: now, expect: null, ...call, ...(ev.toolUseId ? { toolUseId: ev.toolUseId } : {}) };
+    shell.expect ??= expectation(shell.cmd, shell.timeoutMs, this.history());
+    this.shells.set(ev.taskId, shell);
     if (ev.toolUseId) this.calls.delete(ev.toolUseId);
   }
 
@@ -47,8 +94,48 @@ export class ShellTracker {
     return [...this.shells.values()].some((s) => now - s.at < maxMs);
   }
 
+  private running(now: number, maxMs: number): Shell[] {
+    return [...this.shells.values()].filter((s) => now - s.at < maxMs);
+  }
+
   /** Shells running within `maxMs`, oldest first. */
   list(now: number, maxMs: number): ShellRow[] {
-    return [...this.shells.values()].filter((s) => now - s.at < maxMs).map(({ taskId, cmd, startedAt }) => ({ taskId, cmd, startedAt }));
+    return this.running(now, maxMs).map((s) => ({ taskId: s.taskId, cmd: cap(s.cmd), startedAt: s.startedAt }));
+  }
+
+  /** Whether `taskId` is a shell this tracker knows. */
+  has(taskId: string): boolean {
+    return this.shells.has(taskId);
+  }
+
+  /** Full detail of the running shells of one manager: masked command, expectation, state, progress from the output's end. `task` is the host's to fill. */
+  info(now: number, maxMs: number, who: { managerId: string; cwd: string }): ShellInfo[] {
+    return this.running(now, maxMs).map((s) => {
+      const outputFile = this.outputs.get(s.taskId);
+      const progress = outputFile ? this.progressOf(outputFile) : undefined;
+      return {
+        taskId: s.taskId, ...(s.toolUseId ? { toolUseId: s.toolUseId } : {}), cmd: redactSecrets(s.cmd.slice(0, SHELL_CMD_FULL_MAX)), cwd: who.cwd, startedBy: "manager", managerId: who.managerId,
+        ...(s.why ? { why: redactSecrets(s.why) } : {}), startedAt: s.startedAt,
+        ...(s.expect ? { expectedMs: s.expect.expectedMs, expectSource: s.expect.source } : {}), ...(progress ? { progress } : {}),
+        state: shellState(now - s.startedAt, s.expect?.expectedMs), ...(outputFile ? { outputFile } : {}),
+      };
+    });
+  }
+
+  /** The progress line of an output file; a file that cannot be read has none (progress is advisory, the tail API reports the failure). */
+  private progressOf(file: string): ShellInfo["progress"] {
+    try {
+      return parseProgress(readTail(file, PROGRESS_READ_BYTES).text);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The masked end (at most TAIL_MAX_BYTES) of a shell's output and the file's size; empty while its file is unknown. */
+  tail(taskId: string): { text: string; size: number } {
+    const file = this.outputs.get(taskId);
+    if (!file) return { text: "", size: 0 };
+    const t = readTail(file, TAIL_MAX_BYTES);
+    return { text: redactSecrets(t.text), size: t.size };
   }
 }

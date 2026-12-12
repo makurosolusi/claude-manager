@@ -14,6 +14,8 @@ import { appendWaste, dailyReport, type WasteLine } from "./waste.report.ts";
 import { waitGraph } from "./wait.graph.ts";
 import { detect, newWatchState, noteShellOutput, observe, type Finding, type WatchState } from "./watchdog.detect.ts";
 import { expectedMs } from "./watchdog.expect.ts";
+import { ShellWatch } from "./shells.watch.ts";
+import type { ShellInfo } from "../host/shells.types.ts";
 import { WatchLadder, type LadderDeps, type WatchTarget } from "./watchdog.ladder.ts";
 import { readTrace, TRACE_READ_MAX_BYTES } from "./worker.trace.ts";
 
@@ -37,6 +39,8 @@ export interface TickDeps extends Omit<LadderDeps, "log"> {
   /** Live managers: id, mid-turn, and the path of its own transcript (null while unknown). */
   managers(): WatchManager[];
   workers(managerId: string): WorkerView[];
+  /** The manager's running background shells; absent: none watched. */
+  shells?(managerId: string): ShellInfo[];
   /** The worker's brief, for its `time cap:`; null when unknown. */
   brief(managerId: string, taskId: string): string | null;
   beats?(managerId: string): Map<string, Beat>;
@@ -61,6 +65,7 @@ export const watchOf = (managerId: string, agentId: string) => board.get(`${mana
 /** Returns the tick. One ladder and the transcript offsets live in its closure. */
 export function watchdogTicker(d: TickDeps): () => Promise<void> {
   const ladder = new WatchLadder(d);
+  const shellWatch = new ShellWatch(d);
   const states = new Map<string, WatchState>();
   const monitor = new BudgetMonitor();
   let sweptAt = -Infinity;
@@ -98,6 +103,7 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
 
   async function manager(m: WatchManager, now: number, seen: Set<string>): Promise<void> {
     const views = d.workers(m.id);
+    await shellWatch.step(m.id, d.shells?.(m.id) ?? [], now); // late and very-late background shells
     const beats = (d.beats ?? readBeats)(m.id);
     const g = waitGraph(m.id, views, beats, now);
     const dead = new Map(g.dead.map((x) => [x.target.agentId, x]));
@@ -210,6 +216,7 @@ export function assistantCites(path: string | null, from: number, tokens: string
 export interface WatchHost {
   list(): { id: string; pid: number | null; status: string; projectKey?: string }[];
   workerList(id: string): WorkerView[];
+  shellInfos?(id: string): ShellInfo[];
   managerIdle(id: string): boolean;
   workerControl(id: string): {
     workers: {
@@ -235,6 +242,7 @@ export function hostWatchDeps(reg: WatchHost, notifyCommand: string[] | null, lo
   return {
     managers: () => reg.list().filter((m) => m.pid !== null).map((m) => ({ id: m.id, working: m.status === "working", transcript: transcript(m.id) })),
     workers: (id) => reg.workerList(id),
+    shells: (id) => reg.shellInfos?.(id) ?? [],
     brief: (id, taskId) => reg.workerControl(id).workers.brief(taskId)?.prompt ?? null,
     alert: (id, agentId, text) => appendAlert(id, { kind: "watch", agentId, text }).id,
     idle: (id) => reg.managerIdle(id),
