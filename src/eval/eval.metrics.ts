@@ -20,7 +20,7 @@ export interface DeclaredVsActual { declaredMin?: number; declaredTokens?: numbe
 const textOf = (e: Json): string => (Array.isArray(e.message?.content) ? e.message.content.filter((b: Json) => b?.type === "text").map((b: Json) => String(b.text ?? "")).join("\n") : "");
 
 /** Declared vs actual minutes and tokens of a measured trial; undefined when the worker declared nothing. */
-export function declaredVsActual(m: Pick<TrialMetrics, "workTokens" | "wallMs"> & { declared?: { expectedMin?: number; tokens?: number } }): DeclaredVsActual | undefined {
+export function declaredVsActual(m: Pick<TrialMetrics, "workTokens" | "wallMs" | "declared">): DeclaredVsActual | undefined {
   if (!m.declared) return undefined;
   return { declaredMin: m.declared.expectedMin, declaredTokens: m.declared.tokens, actualMin: Math.round((m.wallMs / 60_000) * 10) / 10, actualTokens: m.workTokens };
 }
@@ -30,9 +30,9 @@ export function declaredVsActual(m: Pick<TrialMetrics, "workTokens" | "wallMs"> 
  * wins, as chunks repeat the usage) and leave cache reads out, so a longer context does not look like more work.
  * `wallMs` is set by the caller.
  */
-export function parseStream(raw: string): TrialMetrics & { declared?: { expectedMin?: number; tokens?: number } } {
+export function parseStream(raw: string): TrialMetrics {
   const byId = new Map<string, number>();
-  const m: TrialMetrics & { declared?: { expectedMin?: number; tokens?: number } } = { workTokens: 0, costUsd: null, wallMs: 0, turns: 0, fullSuiteRuns: 0, polls: 0, resultText: "", isError: false, subtype: "" };
+  const m: TrialMetrics = { workTokens: 0, costUsd: null, wallMs: 0, turns: 0, fullSuiteRuns: 0, polls: 0, resultText: "", isError: false, subtype: "" };
   const seenTools = new Set<string>();
   let firstText: string | null = null;
   for (const line of raw.split("\n")) {

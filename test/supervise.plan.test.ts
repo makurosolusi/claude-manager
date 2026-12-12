@@ -40,16 +40,16 @@ describe("parseDeclared", () => {
 
 describe("clampPlan", () => {
   const at = "2026-12-12T10:00:00Z";
-  test("minutes clamp to 5 min .. 2x the role cap", () => {
+  test("minutes clamp to 5 min .. the role cap", () => {
     expect(clampPlan({ steps: [], expectedMin: 1 }, "coder", null, at).expectedMs).toBe(5 * MIN);
-    expect(clampPlan({ steps: [], expectedMin: 500 }, "coder", null, at).expectedMs).toBe(90 * MIN); // coder cap 45
+    expect(clampPlan({ steps: [], expectedMin: 500 }, "coder", null, at).expectedMs).toBe(45 * MIN); // coder cap 45
     expect(clampPlan({ steps: [], expectedMin: 30 }, "coder", null, at).expectedMs).toBe(30 * MIN);
   });
   test("never above the brief's time cap", () => {
     expect(clampPlan({ steps: [], expectedMin: 60 }, "coder", "Time cap: 20 min.", at).expectedMs).toBe(20 * MIN);
   });
-  test("tokens clamp to 2x the role budget, and not below the floor", () => {
-    expect(clampPlan({ steps: [], tokens: 9_000_000 }, "reviewer", null, at).tokens).toBe(500_000);
+  test("tokens clamp to the role budget, and not below the floor", () => {
+    expect(clampPlan({ steps: [], tokens: 9_000_000 }, "reviewer", null, at).tokens).toBe(250_000);
     expect(clampPlan({ steps: [], tokens: 1000 }, "reviewer", null, at).tokens).toBe(20_000);
   });
 });
@@ -68,6 +68,13 @@ describe("declared values drive the judgement", () => {
     expect(mon.step("k1", path, "coder").level).toBe("ok");
     expect(mon.step("k2", path, "coder", 100_000)).toMatchObject({ level: "alert", budget: 100_000 });
   });
+});
+
+test("a declared 10M tokens still drains at 2x the role budget, never later", () => {
+  const declared = clampPlan({ steps: [], tokens: 10_000_000 }, "reviewer", null, "2026-12-12T10:00:00Z").tokens;
+  expect(declared).toBe(250_000);
+  expect(budgetVerdict("reviewer", 499_999, declared).level).toBe("alert");
+  expect(budgetVerdict("reviewer", 500_000, declared).level).toBe("drain");
 });
 
 describe("declarePlan", () => {

@@ -35,6 +35,8 @@ export interface TrialMetrics {
   resultText: string;
   isError: boolean;
   subtype: string;
+  /** The worker's PLAN/EXPECT (minutes, tokens), when its first text carried one. */
+  declared?: { expectedMin?: number; tokens?: number };
 }
 
 /** One line of trials.jsonl. */

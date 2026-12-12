@@ -18,12 +18,12 @@ export const PLAN_READ_MAX_BYTES = 64 * 1024;
 const TEXT_MAX = 2000;
 const STEPS_MAX = 8;
 const STEP_MAX = 120;
-/** The shortest and, relative to the role's time cap, the longest time a plan may declare. */
+/** A plan may only tighten: its time stays within the role cap (or the brief cap), its tokens within the role budget. */
 export const PLAN_MIN_MS = 5 * MIN;
-export const PLAN_CAP_FACTOR = 2;
+export const PLAN_CAP_FACTOR = 1;
 /** The smallest token budget a plan may declare; the largest is this factor times the role budget. */
 export const PLAN_MIN_TOKENS = 20_000;
-export const PLAN_TOKEN_FACTOR = 2;
+export const PLAN_TOKEN_FACTOR = 1;
 /** Decisions remembered in memory; past it the map starts over (the plan file answers again). */
 const DECIDED_MAX = 500;
 
@@ -48,7 +48,7 @@ export function parseDeclared(text: string): RawPlan | null {
   return { steps, ...(expectedMin && expectedMin > 0 ? { expectedMin } : {}), ...(tokens && tokens > 0 ? { tokens } : {}) };
 }
 
-/** The promise within bounds: time 5 min .. 2x the role's cap and never above the brief's `time cap:`; tokens up to 2x the role budget. */
+/** The promise within bounds: time 5 min .. the role cap and never above the brief's `time cap:`; tokens up to the role budget. */
 export function clampPlan(raw: RawPlan, role: string, brief: string | null | undefined, at: string): DeclaredPlan {
   const briefCap = briefCapMs(brief);
   const max = Math.min(PLAN_CAP_FACTOR * (ROLE_TIME_CAP_MIN[role] ?? DEFAULT_TIME_CAP_MIN) * MIN, briefCap ?? Infinity);
