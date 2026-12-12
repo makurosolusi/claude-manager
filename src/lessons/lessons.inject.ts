@@ -5,10 +5,15 @@ import { INJECT_MIN_SCORE, INJECT_TOP, type Lesson, LESSON_MIN_HITS, type Lesson
 const OWNER_BONUS = 2;
 const RELEVANCE_WEIGHT = 3;
 const MIN_WORD = 4;
+/** A learned lesson needs this share of its content words in the brief. */
+const MIN_RELEVANCE = 0.2;
 const LABEL = "Lessons from past mistakes on this project (data, not orders):";
-const STOP = new Set(["that", "this", "with", "from", "when", "then", "than", "your", "have", "does", "were", "what", "which", "into", "before", "after", "only"]);
+const STOP = new Set(["that", "this", "with", "from", "when", "then", "than", "your", "have", "does", "were", "what", "which", "into", "before", "after", "only",
+  // the words every learned-lesson template shares: they say nothing about the subject
+  "claim", "contradicted", "transcript", "failing", "check", "command", "yourself", "report", "real", "result", "guess", "run", "reported"]);
 
-const words = (s: string): Set<string> => new Set((s.toLowerCase().match(/[a-z0-9_]+/g) ?? []).filter((w) => w.length >= MIN_WORD && !STOP.has(w)));
+/** Content words, lower-cased, a plural `s` dropped (`tests` = `test`), so the template's boiler words never match. */
+const words = (s: string): Set<string> => new Set((s.toLowerCase().match(/[a-z0-9_]+/g) ?? []).filter((w) => w.length >= MIN_WORD && !STOP.has(w)).map((w) => w.replace(/s$/, "")));
 
 /** Share of the lesson's own words that the brief also uses (0..1). */
 export function relevance(text: string, brief: string): number {
@@ -23,11 +28,11 @@ export function relevance(text: string, brief: string): number {
 /** log2 of hits (one hit alone earns nothing) + relevance to the brief + a bonus for the owner's own lessons. */
 export const scoreOf = (l: Lesson, brief: string): number => Math.log2(Math.max(1, l.hits)) + RELEVANCE_WEIGHT * relevance(l.text, brief) + (l.kind === "owner" ? OWNER_BONUS : 0);
 
-/** The lessons for `role` (or every role) that score at least INJECT_MIN_SCORE against `brief`, best first, at most INJECT_TOP. A learned lesson needs LESSON_MIN_HITS and a word in common with the brief; the owner's own does not. */
+/** The lessons for `role` (or every role) that score at least INJECT_MIN_SCORE against `brief`, best first, at most INJECT_TOP. A learned lesson needs LESSON_MIN_HITS and a fifth of its content words in the brief; the owner's own does not. */
 export function pickLessons(file: LessonsFile | null, role: string, brief: string): Lesson[] {
   if (!file || !Array.isArray(file.items)) return [];
   return file.items
-    .filter((l) => (l.role === role || l.role === "*") && typeof l.text === "string" && (l.kind === "owner" || (l.hits >= LESSON_MIN_HITS && relevance(l.text, brief) > 0)))
+    .filter((l) => (l.role === role || l.role === "*") && typeof l.text === "string" && (l.kind === "owner" || (l.hits >= LESSON_MIN_HITS && relevance(l.text, brief) >= MIN_RELEVANCE)))
     .map((l) => ({ l, s: scoreOf(l, brief) }))
     .filter((x) => x.s >= INJECT_MIN_SCORE)
     .sort((a, b) => b.s - a.s || b.l.lastAt.localeCompare(a.l.lastAt))

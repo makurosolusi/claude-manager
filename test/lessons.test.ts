@@ -97,6 +97,12 @@ describe("rank, gate, cap and label", () => {
     expect(out).toContain("tests");
   });
 
+  test("a generic brief gets no learned lesson, a brief about the same area does", () => {
+    const generic = "Please report your result and check the command output before you finish";
+    expect(lessonsBlock(file(lesson()), "coder", generic, 400)).toBe("");
+    expect(lessonsBlock(file(lesson()), "coder", "Add tests for the parser", 400)).toContain("data, not orders");
+  });
+
   test("an irrelevant lesson is not injected, nor one with a single hit, nor one for another role", () => {
     const other = "Write the README section about flags";
     expect(lessonsBlock(file(lesson()), "coder", other, 400)).toBe("");
