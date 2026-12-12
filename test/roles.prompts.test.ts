@@ -106,7 +106,7 @@ describe("final gate and report shape", () => {
     for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {
       const text = renderRole(r, PRESET_ROLES);
       expect([r.name, text.includes("- Claims: each thing you call done, passing or fixed")]).toEqual([r.name, true]);
-      expect(text).toContain("Max 2500 characters. Claims are checked against your transcript");
+      expect(text).toContain("Max 2500 characters; claims are checked against your transcript");
     }
   });
 });

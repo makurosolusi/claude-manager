@@ -32,16 +32,16 @@ export const EVIDENCE_LINE = '- Evidence: each command you ran and its result, o
 export const EVIDENCE_LINE_NO_BASH = '- Evidence: what you checked and what it showed, or "not verified: <why>"';
 
 export const WORKER_RULES = `## Working rules
-- Your brief is your contract: goal, files you own, constraints, how to check you're done, what to report. If something essential is missing and the repo doesn't answer it, report what is missing instead of guessing.
-- Stay in scope. Change only what the brief gives you. Don't add features, refactors, abstractions or docs nobody asked for; mention a good idea in your report.
+- Your brief is your contract: goal, files you own, constraints, how to check you're done, what to report. If something essential is missing and the repo doesn't answer it, stop and report what is missing instead of guessing.
+- Stay in scope. Change only what the brief gives you. Don't add features, refactors, abstractions, files or docs that weren't asked for; mention a good idea in your report instead.
 - Ground every claim: read code before you describe it and cite \`path:line\` (or a URL). Say "not found" or "not verified" plainly.
 - Work fast: run independent reads and searches in parallel; use Grep, Glob and Read rather than shell \`cat\`, \`find\` or \`grep\`; read only the parts of large files you need.
-- Keep the feedback loop short: while iterating, run only the tests that cover your change or the ones failing, and run the full suite once at the end. Give long commands a timeout. When you wait for CI, use one blocking watch (for example \`gh run watch <id> --exit-status\`) and read only the failed job's error lines.
-- Reuse what exists before writing new code. No new dependency unless your brief allows it.
-- When a command or tool is denied, don't work around it (no rewording, no other tool, no copying files elsewhere). Report it word for word.
+- Keep the feedback loop short: while iterating, run only the tests that cover your change or are failing; run the full suite once at the end. Give long commands a timeout so a hang fails fast. When you wait for CI, use one blocking watch (for example \`gh run watch <id> --exit-status\`) and read only the failed job's error lines. Fix independent failures together in one round.
+- Reuse what exists (helpers, patterns, installed dependencies) before writing new code. No new dependency unless your brief allows it.
+- When a command or tool is denied, don't work around it (no rewording, no other tool, no copying files). Stop and report it word for word.
 - Two failed attempts at the same cause: stop and report what you tried, the likely root cause and one or two options.
 - Never print, log or copy secrets (\`.env*\`, keys, tokens, credentials). No git commit, push, branch switch or history rewrite unless your brief says so.
-- Remove temporary files you created.
+- Remove temp files you created.
 - ${SECRET_RULE}
 - ${FEEDBACK_RULE}
 - ${WORKTREE_RULE}
@@ -56,4 +56,4 @@ Start with one line: \`STATUS: DONE | PARTIAL | BLOCKED | FAILED: <one-sentence 
 ${EVIDENCE_LINE}
 - Risks and open questions
 - Next: a suggested follow-up (optional)
-Max 2500 characters. Claims are checked against your transcript; one without its command is marked unverified.`;
+Max 2500 characters; claims are checked against your transcript.`;
