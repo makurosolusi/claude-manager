@@ -5,11 +5,14 @@ import { ACT_WINDOW_MS, AUTO_ACT, DRAIN_GRACE_MS } from "./watchdog.rules.ts";
 // The escalation ladder, one episode per (session, kind): a one-line alert to the manager (queue, plus a note when it
 // is idle) → on clear cases the host acts (a drain deny first; a hard stop for a hang, a dead wait, or a worker still
 // going DRAIN_GRACE_MS after its drain; never on an unsafe worker) → the owner, once, when the manager has not acted
-// within ACT_WINDOW_MS. A manager session's own episodes go straight to the owner. Every step is logged.
+// within ACT_WINDOW_MS. A manager session's own episodes go straight to the owner, except polling and pseudo-work: those
+// alert the manager itself and reach the owner only if still open after ACT_WINDOW_MS. Every step is logged.
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 /** Kinds where a drain is useless (the session makes no tool call to deny): the host stops it instead. */
 const HARD_STOP = new Set<WatchKind>(["hang", "wait-dead"]);
+/** A manager's own kinds that are soft (it edits nothing, so repeats are common): its own alert first, the owner only after ACT_WINDOW_MS. */
+const MANAGER_SOFT = new Set<WatchKind>(["polling", "pseudo-work"]);
 
 /** The session a ladder step is about. `manager` = the manager's own session (no alert, no act, owner at once). */
 export interface WatchTarget {
@@ -77,7 +80,14 @@ export class WatchLadder {
       eps.set(f.kind, ep);
       ep.clear ||= f.clear;
     }
-    if (!t.manager) for (const ep of eps.values()) await this.escalate(t, ep, now); // a drained one too, though its finding cleared
+    for (const ep of eps.values()) {
+      if (!t.manager) await this.escalate(t, ep, now); // a drained one too, though its finding cleared
+      else if (ep.ownerAt === undefined && now - ep.alertAt >= ACT_WINDOW_MS) {
+        ep.ownerAt = now;
+        await this.owner(t, ep.kind, t.title({ kind: ep.kind } as Finding));
+        this.log(t, ep, "owner", now, { acted: "none" });
+      }
+    }
     if (!eps.size) this.eps.delete(key);
   }
 
@@ -96,7 +106,7 @@ export class WatchLadder {
 
   private async open(t: WatchTarget, f: Finding, now: number): Promise<Ep | null> {
     const text = t.line(f);
-    if (t.manager) {
+    if (t.manager && !MANAGER_SOFT.has(f.kind)) {
       const ep: Ep = { id: `mg-${now.toString(36)}`, kind: f.kind, role: t.role, text, alertAt: now, mark: 0, clear: false, ownerAt: now };
       await this.owner(t, f.kind, t.title(f));
       this.log(t, ep, "owner", now);
@@ -111,7 +121,7 @@ export class WatchLadder {
     }
     const ep: Ep = { id, kind: f.kind, role: t.role, text, alertAt: now, mark: this.guard(`mark manager ${t.managerId}`, () => this.d.mark(t.managerId)) ?? 0, clear: false };
     this.log(t, ep, "alert", now);
-    if (this.d.idle(t.managerId)) await this.d.note(t.managerId, text).catch((err: unknown) => this.d.log(`watchdog: note to manager ${t.managerId} failed: ${msg(err)}`));
+    if (!t.manager && this.d.idle(t.managerId)) await this.d.note(t.managerId, text).catch((err: unknown) => this.d.log(`watchdog: note to manager ${t.managerId} failed: ${msg(err)}`));
     return ep;
   }
 

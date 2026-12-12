@@ -10,10 +10,10 @@ import { BEAT_SWEEP_MS, beatSessions, readBeats, workerHealth, type Beat } from 
 import { ridOf } from "../verify/verify.types.ts";
 import { appendEpisode } from "./episodes.log.ts";
 import { waitGraph } from "./wait.graph.ts";
-import { detect, newWatchState, observe, type Finding, type WatchState } from "./watchdog.detect.ts";
+import { detect, newWatchState, noteShellOutput, observe, type Finding, type WatchState } from "./watchdog.detect.ts";
 import { expectedMs } from "./watchdog.expect.ts";
 import { WatchLadder, type LadderDeps, type WatchTarget } from "./watchdog.ladder.ts";
-import { readTrace } from "./worker.trace.ts";
+import { readTrace, TRACE_READ_MAX_BYTES } from "./worker.trace.ts";
 
 // The host's watchdog tick (replaces the stall tick): every WATCH_INTERVAL_MS it reads each running worker's and each
 // live manager's transcript from its last offset (in memory), runs the detectors and the wait graph, and steps the
@@ -61,7 +61,10 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
     if (!path) st.lastGrowthAt = now; // no transcript to judge growth by: only the beat can say hang
     else {
       try {
+        // First sight of a long transcript: start at its tail, so the detectors judge recent work, not hours-old entries.
+        if (st.fresh) st.offset = Math.max(0, sizeOf(path) - TRACE_READ_MAX_BYTES);
         observe(st, readTrace(path, st.offset, st.seq), now);
+        noteShellOutput(st, sizeOrNull, now);
       } catch (err) {
         d.log(`watchdog: ${k}: ${msg(err)}`);
       }
@@ -137,6 +140,16 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
     }
     for (const k of [...states.keys()]) if (!seen.has(k)) end(k, now);
   };
+}
+
+/** Size of a file, null when it is missing (a background shell's output file that went away). */
+function sizeOrNull(path: string): number | null {
+  try {
+    return statSync(path).size;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error(`stat shell output ${path}: ${msg(err)}`, { cause: err });
+  }
 }
 
 /** Size of a file, 0 when it is missing. */

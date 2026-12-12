@@ -23,6 +23,9 @@ export const OVERTIME_STALL_MS = 15 * MIN;
 /** Long command: an open Bash call past LONG_CMD_FACTOR× its class expectation, and at least LONG_CMD_MIN_MS. */
 export const LONG_CMD_FACTOR = 3;
 export const LONG_CMD_MIN_MS = 10 * MIN;
+/** A background shell whose output file grew within this long still runs; at most SHELLS_MAX are tracked per session. */
+export const SHELL_LIVE_MS = 2 * MIN;
+export const SHELLS_MAX = 20;
 export const CMD_CLASS_MS = { download: 3 * MIN, test: 5 * MIN, other: 2 * MIN } as const;
 /** Pseudo-work: this many work tokens in PSEUDO_WINDOW_MS with no progress (calibrated on 49 real workers). */
 export const PSEUDO_TOKENS = 300_000;

@@ -2,7 +2,7 @@ import type { WorkerState } from "../policy/heartbeat.ts";
 import type { Episode } from "../verify/verify.types.ts";
 import { longCmdMs } from "./watchdog.expect.ts";
 import {
-  HANG_NO_PROGRESS_MS, OVERTIME_AUTO, OVERTIME_STALL_MS, POLL_ALERT, POLL_AUTO, POLL_WINDOW_MS, PSEUDO_TOKENS, PSEUDO_WINDOW_MS, SEEN_MAX,
+  HANG_NO_PROGRESS_MS, OVERTIME_AUTO, SHELL_LIVE_MS, SHELLS_MAX, OVERTIME_STALL_MS, POLL_ALERT, POLL_AUTO, POLL_WINDOW_MS, PSEUDO_TOKENS, PSEUDO_WINDOW_MS, SEEN_MAX,
   SHELL_POLL_AUTO, SLEEP_MIN_S, SLEEP_POLL_ALERT,
 } from "./watchdog.rules.ts";
 import type { TraceRead } from "./worker.trace.ts";
@@ -31,17 +31,25 @@ export interface WatchState {
   usage: Map<string, { work: number; at: number }>;
   /** Calls without a result yet, by tool_use id. */
   open: Map<string, { name: string; cmd?: string; at: number }>;
+  /** Background shells it started, by shell id: command, start, output file, its last size and when that last grew. */
+  shells: Map<string, { cmd: string; at: number; path: string; size: number; grewAt: number }>;
   seen: Set<string>;
+  /** No read yet: the first one only sets the baseline (old entries are no evidence of silence). */
+  fresh: boolean;
 }
 
 const SHELL_POLL_TOOLS = new Set(["BashOutput", "TaskOutput"]);
-const WAIT_TOOLS = new Set(["Agent", "Task"]);
+/** Calls that legitimately block for long (a nested worker, a monitor, an output wait, the web): no hang while one is open. */
+const WAIT_TOOLS = new Set(["Agent", "Task", "Monitor", "TaskOutput", "BashOutput"]);
+const isWait = (name: string) => WAIT_TOOLS.has(name) || name.startsWith("Web");
+const BG_ID_RE = /\bbackground\b[^\n]{0,20}ID: ([\w-]+)/;
+const BG_OUT_RE = /Output is being written to: (\S+?)\.?(?:\s|$)/;
 const SLEEP_RE = /\bsleep\s+(\d+(?:\.\d+)?)(m?)\b/;
 const short = (s: string, max = 40) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const mins = (ms: number) => Math.floor(ms / 60_000);
 
 export const newWatchState = (now: number): WatchState => ({
-  offset: 0, seq: 0, lastGrowthAt: now, lastProgressAt: now, steps: 0, calls: [], usage: new Map(), open: new Map(), seen: new Set(),
+  offset: 0, seq: 0, lastGrowthAt: now, lastProgressAt: now, steps: 0, calls: [], usage: new Map(), open: new Map(), shells: new Map(), seen: new Set(), fresh: true,
 });
 
 /** A command as polling compares it: whitespace collapsed, a leading `cd x &&` and `sleep N &&`/`;` dropped. */
@@ -72,11 +80,8 @@ function progress(s: WatchState, at: number): void {
  * ignored, so "waited 30s" and "waited 60s" are the same text).
  */
 export function observe(s: WatchState, read: TraceRead, now: number): void {
-  const first = s.offset === 0;
-  if (read.offset > s.offset) {
-    const stamps = read.events.map((e) => e.ts ?? 0);
-    s.lastGrowthAt = first && stamps.length ? Math.max(...stamps) || now : now;
-  }
+  if (read.offset > s.offset || s.fresh) s.lastGrowthAt = now;
+  s.fresh = false;
   s.offset = read.offset;
   s.seq = read.seq;
   for (const e of read.events) {
@@ -87,7 +92,16 @@ export function observe(s: WatchState, read: TraceRead, now: number): void {
       const key = SHELL_POLL_TOOLS.has(e.name) ? e.name : `${e.name}:${e.cmd ? normCmd(e.cmd) : (e.path ?? "")}`;
       if (e.edit || isNew(s, key)) progress(s, at);
       else s.steps++;
-    } else if (e.kind === "result") s.open.delete(e.id);
+    } else if (e.kind === "result") {
+      const c = s.open.get(e.id);
+      s.open.delete(e.id);
+      const id = BG_ID_RE.exec(e.text)?.[1];
+      const path = BG_OUT_RE.exec(e.text)?.[1];
+      if (c?.name === "Bash" && c.cmd && id && path) {
+        s.shells.set(id, { cmd: c.cmd, at: c.at, path, size: 0, grewAt: c.at });
+        if (s.shells.size > SHELLS_MAX) s.shells.delete(s.shells.keys().next().value!);
+      }
+    }
     else if (e.kind === "text") {
       if (isNew(s, `text:${e.text.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").slice(0, 200)}`)) progress(s, at);
     } else if (e.kind === "usage") s.usage.set(e.id, { work: Math.max(s.usage.get(e.id)?.work ?? 0, e.work), at });
@@ -95,6 +109,18 @@ export function observe(s: WatchState, read: TraceRead, now: number): void {
   const since = now - PSEUDO_WINDOW_MS;
   s.calls = s.calls.filter((c) => c.at >= since);
   for (const [id, u] of s.usage) if (u.at < since) s.usage.delete(id);
+}
+
+/**
+ * Updates each background shell from its output file's size (`sizeOf`, null = gone: the shell is forgotten). Growth
+ * means it still runs; network bytes per process are not available, so this is what shows a slow download.
+ */
+export function noteShellOutput(s: WatchState, sizeOf: (path: string) => number | null, now: number): void {
+  for (const [id, sh] of s.shells) {
+    const size = sizeOf(sh.path);
+    if (size === null) s.shells.delete(id);
+    else if (size > sh.size) Object.assign(sh, { size, grewAt: now });
+  }
 }
 
 /** Tool calls since the last progress (the loop-discipline detector of the roles order reads it). */
@@ -140,7 +166,7 @@ export function detect(s: WatchState, ctx: DetectCtx): Finding[] {
   const out: Finding[] = [];
   const { now } = ctx;
   const quietMs = now - s.lastGrowthAt;
-  const blocked = [...s.open.values()].some((c) => WAIT_TOOLS.has(c.name));
+  const blocked = [...s.open.values()].some((c) => isWait(c.name));
   if (ctx.beat !== "waiting-shell" && !ctx.waiting && !blocked && (ctx.beat === "stalled" || quietMs >= HANG_NO_PROGRESS_MS)) {
     out.push({
       kind: "hang", clear: ctx.beat === "stalled" && quietMs >= HANG_NO_PROGRESS_MS,
@@ -160,6 +186,11 @@ export function detect(s: WatchState, ctx: DetectCtx): Finding[] {
   for (const c of s.open.values()) {
     if (c.name !== "Bash" || !c.cmd || now - c.at <= longCmdMs(c.cmd)) continue;
     out.push({ kind: "long-cmd", clear: false, detail: `long-cmd "${short(normCmd(c.cmd))}" ${mins(now - c.at)}m`, suggest: "check the link or the command; TaskStop and run it in the background" });
+    break;
+  }
+  for (const sh of s.shells.values()) {
+    if (now - sh.at <= longCmdMs(sh.cmd) || now - sh.grewAt > SHELL_LIVE_MS) continue; // short, or its output stopped (ended)
+    out.push({ kind: "long-cmd", clear: false, detail: `long-cmd bg "${short(normCmd(sh.cmd))}" ${mins(now - sh.at)}m`, suggest: "check the link or the source; TaskStop the shell if it will not finish" });
     break;
   }
   let work = 0;

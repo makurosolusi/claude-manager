@@ -117,9 +117,28 @@ describe("tick over transcripts", () => {
     expect(r.owner).toEqual([]);
     mgr.working = true;
     await tick();
+    expect(r.owner).toEqual([]); // old entries are no silence: the first read only sets the baseline
+    clock.now += 10 * MIN;
     await tick();
     expect(r.owner).toEqual(["hang: manager aaaaaaaa"]);
     expect(r.alerts).toEqual([]);
+  });
+});
+
+describe("first read of a long transcript", () => {
+  test("a transcript over the read cap is read from its tail, and its hours-old entries never make a hang", async () => {
+    const path = join(process.env.HOME!, "big.jsonl");
+    writeFileSync(path, `${JSON.stringify({ type: "user", pad: "x".repeat(5 * 1024 * 1024) })}\n${bashLines("ls", T0 - 180 * MIN)}`);
+    const mgr = { id: MID, working: true, transcript: path };
+    const { r, clock, tick } = ticker(() => [], { managers: () => [mgr] });
+    await tick();
+    expect(r.owner).toEqual([]);
+    clock.now += 9 * MIN;
+    await tick();
+    expect(r.owner).toEqual([]);
+    clock.now += MIN;
+    await tick();
+    expect(r.owner).toEqual(["hang: manager aaaaaaaa"]); // real silence still counts
   });
 });
 

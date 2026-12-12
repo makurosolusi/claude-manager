@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { detect, newWatchState, normCmd, observe, stepsSinceProgress, type DetectCtx, type WatchState } from "../src/supervise/watchdog.detect.ts";
+import { detect, newWatchState, normCmd, noteShellOutput, observe, stepsSinceProgress, type DetectCtx, type WatchState } from "../src/supervise/watchdog.detect.ts";
 import { briefCapMs, cmdClass, expectedMs, longCmdMs } from "../src/supervise/watchdog.expect.ts";
 import { HANG_NO_PROGRESS_MS, PSEUDO_TOKENS } from "../src/supervise/watchdog.rules.ts";
 import type { TraceEvent } from "../src/supervise/worker.trace.ts";
@@ -92,6 +92,37 @@ describe("hang", () => {
     expect(kinds(s, ctx(late + 5 * MIN))).toEqual([]);
     feed(s, [result("nested", late + 5 * MIN)], late + 5 * MIN);
     expect(kinds(s, ctx(late + 16 * MIN))).toEqual(["hang"]);
+  });
+});
+
+describe("review fixes", () => {
+  test("the first read sets the growth baseline to now, whatever the entries' age", () => {
+    const s = newWatchState(T0);
+    feed(s, ran(T0 - 180 * MIN, "ls"), T0);
+    expect(kinds(s, ctx(T0 + 9 * MIN))).toEqual([]);
+  });
+  test("an open Monitor, TaskOutput, BashOutput or Web* call is a legitimate wait: no hang, so no hard stop", () => {
+    for (const name of ["Monitor", "TaskOutput", "BashOutput", "WebFetch", "WebSearch"]) {
+      const s = newWatchState(T0);
+      feed(s, [call(T0, "", { name })], T0);
+      expect(kinds(s, ctx(T0 + 30 * MIN, { beat: "stalled" })).filter((k) => k.startsWith("hang"))).toEqual([]);
+    }
+  });
+  test("a background shell whose output still grows past its class expectation is a long command; once it stops growing it is not", () => {
+    const s = newWatchState(T0);
+    const c = call(T0, "wget https://example.test/big.iso", { id: "bg" }); // test-only URL
+    feed(s, [c, { kind: "result", id: "bg", isError: false, exit: 0, text: "Command running in background with ID: b1x. Output is being written to: /t/tasks/b1x.output.", ts: T0 }], T0);
+    expect([...s.shells.values()].map((x) => x.path)).toEqual(["/t/tasks/b1x.output"]);
+    let size = 0;
+    const grow = (now: number) => noteShellOutput(s, () => (size += 100), now);
+    grow(T0 + 5 * MIN);
+    expect(kinds(s, ctx(T0 + 5 * MIN))).toEqual([]);
+    grow(T0 + 11 * MIN);
+    const f = detect(s, ctx(T0 + 11 * MIN, { waiting: true }));
+    expect(f.map((x) => x.detail)).toEqual(['long-cmd bg "wget https://example.test/big.iso" 11m']);
+    expect(kinds(s, ctx(T0 + 14 * MIN, { waiting: true }))).toEqual([]); // no growth for 3 min: ended
+    noteShellOutput(s, () => null, T0 + 15 * MIN);
+    expect(s.shells.size).toBe(0);
   });
 });
 

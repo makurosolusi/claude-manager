@@ -102,6 +102,25 @@ describe("ladder", () => {
     expect(r.stops).toEqual([]);
   });
 
+  test("a manager's own polling or pseudo-work alerts it first; the owner only if still open after the act window", async () => {
+    const { r, deps } = recorder();
+    const l = new WatchLadder(deps);
+    const mgr = target({ agentId: "manager", manager: true, unsafe: true, title: (f) => `${f.kind}: manager aaaaaaaa` });
+    await l.step(mgr, [poll(true)], T0);
+    expect(r.owner).toEqual([]);
+    expect(r.alerts.map((a) => a.agentId)).toEqual(["manager"]);
+    expect(r.drains).toEqual([]);
+    await l.step(mgr, [poll(true)], T0 + ACT_WINDOW_MS);
+    await l.step(mgr, [poll(true)], T0 + ACT_WINDOW_MS + MIN);
+    expect(r.owner).toEqual(["polling: manager aaaaaaaa"]);
+    const { r: r2, deps: d2 } = recorder();
+    const l2 = new WatchLadder(d2);
+    await l2.step(mgr, [poll(false)], T0);
+    await l2.step(mgr, [], T0 + MIN); // it stopped: nothing reaches the owner
+    await l2.step(mgr, [], T0 + ACT_WINDOW_MS + MIN);
+    expect(r2.owner).toEqual([]);
+  });
+
   test("a failing alert is logged with context and retried on the next tick", async () => {
     const { r, deps } = recorder();
     const l = new WatchLadder(deps);
