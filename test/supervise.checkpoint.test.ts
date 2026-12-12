@@ -153,7 +153,7 @@ describe("open tasks snapshot", () => {
     const { writeOpenSnapshot, openTitles, openSnapshotPath, OPEN_PER_KEY } = await import("../src/tasks/tasks.open.ts");
     const { statSync } = await import("node:fs");
     const db = openTasksDb(join(ctx.app, "tasks", "tasks.db"));
-    upsertTask(db, { project: "projA", cwd: cwd(), title: "snap one", source: "manager", managerId: SID, extId: "1" }, "t", Date.now());
+    upsertTask(db, { project: "-Users-x-projects-projA", cwd: cwd(), title: "snap one", source: "manager", managerId: SID, extId: "1" }, "t", Date.now());
     upsertTask(db, { project: "projA", cwd: cwd(), title: "done one", source: "manager", managerId: SID, extId: "2", status: "done" }, "t", Date.now());
     for (let i = 0; i < OPEN_PER_KEY + 5; i++) upsertTask(db, { project: "projB", cwd: cwd(), title: `b${i}`, source: "manager", managerId: "m2", extId: `x${i}` }, "t", Date.now());
     const text = writeOpenSnapshot(db, null);
@@ -161,7 +161,7 @@ describe("open tasks snapshot", () => {
     expect(writeOpenSnapshot(db, text)).toBe(text); // unchanged: not rewritten
     db.close();
     expect(openTitles("managers", SID)).toEqual(["snap one"]);
-    expect(openTitles("projects", "projA")).toEqual(["snap one"]);
+    expect(openTitles("projects", "-Users-x-Projects-projA")).toEqual(["snap one"]); // the brain key differs in case;
     expect(openTitles("projects", "projB")).toHaveLength(OPEN_PER_KEY);
     expect(openTitles("managers", "nobody")).toEqual([]);
   });

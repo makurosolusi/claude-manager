@@ -13,6 +13,7 @@ export const OPEN_PER_KEY = 50;
 const OPEN_READ_MAX = 2000;
 
 export interface OpenTask { id: number; title: string; status: TaskStatus; priority: TaskPriority }
+/** `projects` is keyed by the lower-cased project key: the same folder reaches tasks.db and the brain with different case on macOS. */
 export interface OpenSnapshot { v: 1; managers: Record<string, OpenTask[]>; projects: Record<string, OpenTask[]> }
 
 export const openSnapshotPath = () => join(appDir(), "tasks", "open.json");
@@ -31,7 +32,7 @@ export function buildOpenSnapshot(db: Database): string {
   for (const r of rows) {
     const t: OpenTask = { id: r.id, title: r.title, status: r.status, priority: r.priority };
     add(snap.managers, r.managerId, t);
-    add(snap.projects, r.project, t);
+    add(snap.projects, r.project.toLowerCase(), t);
   }
   return JSON.stringify(snap);
 }
@@ -67,5 +68,5 @@ export function readOpenSnapshot(path = openSnapshotPath()): OpenSnapshot | null
 
 /** Titles of a manager's open tasks (`by: "managers"`) or a project's (`"projects"`), at most `max`; [] without a snapshot. */
 export function openTitles(by: "managers" | "projects", key: string, max = OPEN_PER_KEY): string[] {
-  return (readOpenSnapshot()?.[by][key] ?? []).slice(0, max).map((t) => t.title);
+  return (readOpenSnapshot()?.[by][by === "projects" ? key.toLowerCase() : key] ?? []).slice(0, max).map((t) => t.title);
 }
