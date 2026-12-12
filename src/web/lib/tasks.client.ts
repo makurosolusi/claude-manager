@@ -1,6 +1,6 @@
 // Reads and writes of the Tasks tab (/api/tasks), and the hook that keeps the page fresh.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Task, TaskAnalytics, TaskDetail, TaskDigest, TaskListItem, TaskPage, TaskPriority } from "../../tasks/tasks.types.ts";
+import type { Task, TaskAnalytics, TaskDetail, TaskHistory, TaskListItem, TaskPage, TaskPriority } from "../../tasks/tasks.types.ts";
 import { TASKS_PAGE_DEFAULT, TASKS_TICK_MS } from "../../tasks/tasks.types.ts";
 import { sendJson } from "./api.write.ts";
 import { withQuery } from "./api.client.ts";
@@ -19,11 +19,11 @@ export const fetchAnalytics = (since: number, project?: string) => apiJson<TaskA
 /** The stores have no etag, so If-Match is the wildcard the header check needs (as in jobs.client). */
 const write = <T>(path: string, body: unknown) => sendJson<T>("POST", path, body, "*");
 
-/** What the create form sends: `cwd` is the open project, `managerId` the manager that gets the note. */
+/** What the create form sends: `cwd` is the open project, `managerId` the manager that gets the note (absent: unassigned, nobody is told). */
 export interface NewTaskInput { title: string; body: string; priority: TaskPriority; cwd: string; parentId?: number; managerId?: string }
 export const createTask = (input: NewTaskInput) => write<{ task: Task }>(TASKS_PATH, input);
 export const setPriority = (id: number, priority: TaskPriority) => write<{ task: Task }>(`${TASKS_PATH}/${id}/priority`, { priority });
-export const addComment = (id: number, text: string) => write<{ ok: true }>(`${TASKS_PATH}/${id}/comments`, { text });
+export const addComment = (id: number, text: string) => write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text });
 
 export interface TasksState {
   items: TaskListItem[];
@@ -43,7 +43,7 @@ async function loadRemotes(): Promise<RemoteSource[]> {
   const lives = await Promise.all(nodes.map((n) => fetchNodeStatus(n.name).catch(() => null)));
   return nodes.map((n, i) => ({
     name: n.name, alias: n.alias, label: n.remote?.label ?? null, port: n.remote?.localPort ?? null, tunnelOn: !!n.remote?.tunnelOn,
-    digest: (lives[i] as { tasks?: TaskDigest | null } | null)?.tasks,
+    digest: lives[i]?.tasks,
   }));
 }
 

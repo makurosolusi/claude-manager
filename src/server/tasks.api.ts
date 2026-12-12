@@ -78,7 +78,8 @@ function writePlan(path: string, body: unknown, by: string): { verb: string; arg
   const id = Number(/^\/api\/tasks\/(\d+)/.exec(path)?.[1]);
   if (path.endsWith("/priority")) return priority === undefined ? fail("priority: required") : { verb: "tasks.priority", args: { id, priority: priority as TaskPriority, by } };
   if (path.endsWith("/comments")) return str(b.text, 100_000) ? { verb: "tasks.comment", args: { id, text: b.text, by } } : fail("text: expected a non-empty string");
-  if (!str(b.cwd, 4096) || !isSafeSessionId(b.managerId)) return fail("cwd and managerId are required");
+  if (!str(b.cwd, 4096)) return fail("cwd is required");
+  if (b.managerId !== undefined && !isSafeSessionId(b.managerId)) return fail("managerId: expected a manager id");
   if (!str(b.title, 100_000)) return fail("title: expected a non-empty string");
   if (b.body !== undefined && typeof b.body !== "string") return fail("body: expected a string");
   const parentId = b.parentId;
