@@ -198,14 +198,25 @@ describe("session failover", () => {
     expect(w.map((x) => [x.code, x.primaryAction.label])).toEqual([["connection-stale", "Restart when idle"]]);
   });
 
-  test("expiry: one notification per entry per day", async () => {
+  test("re-pick from the top after a failover lands on the first entry again: back-to-primary", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const s = scene(port, 1);
+    Object.assign(s.recs[0]!, { conn: { id: "b", name: "B", fp: port.fp(port.entries[1]!), source: "list", at: "x" } });
+    port.current = "b"; // after an earlier failover A -> B; A is usable again
+    s.ev("m0", r429);
+    await s.flush();
+    expect(s.announced.map((e) => [e.kind, e.from?.id, e.to?.id])).toEqual([["back-to-primary", "b", "a"]]);
+    expect(port.current).toBe("a");
+  });
+
+  test("all exhausted, then the reset passes: the waiting chats resume and the move back is recorded", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a)]);
-    port.expiry = () => [{ id: "a", name: "A", expiresOn: "2026-12-14", daysLeft: 2 }];
-    const s = scene(port, 0);
-    s.f.expiryTick();
-    s.f.expiryTick();
-    await s.advance(86_400_000);
-    s.f.expiryTick();
-    expect(s.notes.filter((l) => l.includes("expires in 2 days"))).toHaveLength(2);
+    const s = scene(port, 1);
+    s.ev("m0", { type: "rate_limit", window: "five_hour", resetsAt: "2026-12-12T10:10:00.000Z" });
+    s.ev("m0", r429);
+    await s.flush();
+    await s.advance(10 * 60_000);
+    expect(s.announced.map((e) => e.kind)).toEqual(["switch", "all-exhausted", "back-to-primary"]);
+    expect(s.announced[2]!.managers).toEqual(["m0"]);
   });
 });

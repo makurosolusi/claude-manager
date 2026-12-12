@@ -17,7 +17,7 @@ const USAGE = `Usage: claude-manager connection [list] [--json]
 
 This machine's Claude connections in failover order. Never shows a token; the owner edits the list in
 Settings › Claude › Connections.
-  list   name, fingerprint, state, until and expiry (also: claude-manager connections)
+  list   name, fingerprint, state, until and expiry
   test   one real request through <name>: fingerprint, latency and error class (spends a few tokens)
   use    owner only: make <name> the current connection; new chats use it at once, running ones at their next turn`;
 
@@ -47,7 +47,7 @@ export function renderConnections(view: ConnectionsView): string {
 export const renderTest = (name: string, r: ConnTestResult): string =>
   `${name} ${r.fp ?? ""}: ${r.ok ? "ok" : `failed (${r.errorClass})`} in ${r.latencyMs} ms. ${r.message}`;
 
-/** Runs `connection <sub>`; `connections` is `connection list`. */
+/** Runs `connection <sub>`; no subcommand is `list`. */
 export async function runConnection(args: string[], out: (text: string) => void = console.log): Promise<number> {
   const sub = args[0] && !args[0].startsWith("-") ? args[0] : "list";
   const rest = sub === args[0] ? args.slice(1) : args;
@@ -84,11 +84,4 @@ export const connectionCommand: Command = {
   summary: "List, test or pick the Claude connections (fingerprints and health, never tokens)",
   usage: USAGE,
   run: (args) => runConnection(args),
-};
-
-export const connectionsCommand: Command = {
-  name: "connections",
-  summary: "List the Claude connections (same as `connection list`)",
-  usage: "Usage: claude-manager connections [--json]\n\nSame as: claude-manager connection list",
-  run: (args) => runConnection(["list", ...args]),
 };

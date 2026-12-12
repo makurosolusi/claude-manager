@@ -66,7 +66,6 @@ export class ConnectionFailover {
   private allOutAnnounced = false;
   /** Entries whose last recorded result is ok (this host run): later good turns write nothing. */
   private readonly okRecorded = new Set<string>();
-  private readonly expiryDay = new Map<string, string>();
   private readonly timers: ResumeTimers;
   private readonly now: () => number;
   private disposed = false;
@@ -155,7 +154,7 @@ export class ConnectionFailover {
       const marked = port.mark(entry, seen.failure, at);
       const pick = port.pick(at, { fromTop: true });
       [to, waitUntil] = [pick.entry, pick.waitUntil];
-      if (marked) this.emit({ kind: auth ? "dead" : "switch", cause: seen.cause, from, to: to ? this.ref(to) : null, ...this.moved(entry.id) });
+      if (marked) this.emit({ kind: auth ? "dead" : this.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: seen.cause, from, to: to ? this.ref(to) : null, ...this.moved(entry.id) });
       if (!to) this.announceAllOut(from, seen.cause, entry.id);
     }
     this.turnFail.set(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
@@ -239,11 +238,20 @@ export class ConnectionFailover {
     if (!pick.entry) return void (pick.waitUntil && this.armWait(pick.waitUntil));
     this.allOutAnnounced = false;
     this.guard("-", "saving the current connection", () => this.d.port.setCurrent(pick.entry!.id));
+    const to = this.ref(pick.entry);
+    this.emit({ kind: this.toTop(pick.entry, null) ? "back-to-primary" : "switch", cause: "429", from: null, to, managers: [...this.waiting.keys()], workers: [] });
     for (const job of this.waiting.values()) {
       this.handling.add(job.id);
       this.enqueue(job);
     }
     this.waiting.clear();
+  }
+
+  /** True when `to` is the top of the try order (manual: the preferred entry) and `fromId` is not. */
+  private toTop(to: ConnEntry | null, fromId: string | null): boolean {
+    const list = this.d.port.list();
+    const top = (list.mode === "manual" && list.entries.find((e) => e.id === list.preferred)) || list.entries[0];
+    return !!to && to.id === top?.id && fromId !== top.id;
   }
 
   private announceAllOut(from: ConnRef, cause: ConnSwitchCause, entryId: string): void {
@@ -274,19 +282,6 @@ export class ConnectionFailover {
     } catch (err) {
       this.d.log(`manager ${managerId}: workers unknown for the connection view: ${msg(err)}`);
       return [];
-    }
-  }
-
-  /** Once a day per entry, from EXPIRY_WARN_DAYS before its expiry date: a notification. Runs on an existing host timer. */
-  expiryTick(): void {
-    if (this.disposed) return;
-    const now = new Date(this.now());
-    const day = now.toISOString().slice(0, 10);
-    for (const w of this.d.port.expiry(now)) {
-      if (this.expiryDay.get(w.id) === day) continue;
-      this.expiryDay.set(w.id, day);
-      const when = w.daysLeft < 0 ? `expired on ${w.expiresOn}` : w.daysLeft === 0 ? "expires today" : `expires in ${w.daysLeft} day${w.daysLeft === 1 ? "" : "s"} (${w.expiresOn})`;
-      this.guard("-", "notifying an expiry", () => this.d.notify(`Claude connection ${w.name} ${when}; replace its token in Settings › Claude › Connections`));
     }
   }
 

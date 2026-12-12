@@ -15,6 +15,7 @@ import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
 import { LABEL_USAGE, runLabel } from "./nodes.label.command.ts";
 import { localDashboard } from "./remotes.service.ts";
+import { managersLine, nodeManagers } from "./nodes.managers.ts";
 
 const NODE_USAGE = `Usage: claude-manager nodes <subcommand>
 
@@ -88,12 +89,13 @@ async function status(v: Values): Promise<number> {
     const total = one<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").n;
     const undelivered = db.query<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM outbox WHERE rowid > ?").get(maxAck)!.n;
     const followers = db.query("SELECT principalId, ackedRowid, lastSeenAt FROM followers").all();
+    const managers = await nodeManagers();
     const data = {
       protocol: PROTOCOL, nodeVersion: pkg.version, instanceId: meta("instanceId"), role: role?.role ?? null, nodeName: role?.nodeName ?? null,
       principals: role?.principals ?? [], unattended: role ? role.unattended !== false : null, freeDiskBytes: freeDiskBytes(nodesDir()), outbox: { total, undelivered }, followers,
-      ...(await nodeClaudeState()), dashboard: await localDashboard(),
+      ...(await nodeClaudeState()), dashboard: await localDashboard(), managers,
     };
-    out(v, data, `${role ? `Node ${role.nodeName}` : "Not a node"} · protocol ${PROTOCOL} · v${pkg.version}\nOutbox: ${total} reports, ${undelivered} undelivered · host ${data.hostRunning ? "running" : "stopped"} · Claude ${data.claudeSignedIn === null ? "sign-in unknown" : data.claudeSignedIn ? "signed in" : "not signed in"}`);
+    out(v, data, `${role ? `Node ${role.nodeName}` : "Not a node"} · protocol ${PROTOCOL} · v${pkg.version}\nOutbox: ${total} reports, ${undelivered} undelivered · host ${data.hostRunning ? "running" : "stopped"} · Claude ${data.claudeSignedIn === null ? "sign-in unknown" : data.claudeSignedIn ? "signed in" : "not signed in"}\n${managersLine(managers)}`);
   } finally {
     db.close();
   }

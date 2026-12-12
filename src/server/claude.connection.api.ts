@@ -9,7 +9,6 @@ import type { ConnectionsInput } from "../claude/connections.types.ts";
 import { backupsView, connectionsView, restoreBackup } from "../claude/connections.view.ts";
 import type { ConnUsedBy } from "../claude/connections.types.ts";
 import { hostCall, HostDownError } from "../host/host.client.ts";
-import type { HostCall } from "../host/host.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
@@ -68,8 +67,7 @@ async function applyNow(): Promise<void> {
  */
 export async function useConnection(id: string): Promise<void> {
   try {
-    // TODO(connections T2): drop the cast once HostVerbs has "connections.use" { id } (T2 adds it with the host side).
-    await hostCall({ verb: "connections.use", args: { id } } as unknown as HostCall);
+    await hostCall({ verb: "connections.use", args: { id } });
   } catch (err) {
     if (!(err instanceof HostDownError)) throw new Error(`connections.use ${id}: ${(err as Error).message}`, { cause: err });
     ownerPick(id);

@@ -16,7 +16,7 @@ export function findEntry(list: ConnList, idOrName: unknown): ConnEntry {
   if (typeof idOrName !== "string" || !idOrName.trim()) throw new CliError("expected a connection id or name from the list");
   const want = idOrName.trim();
   const e = list.entries.find((x) => x.id === want) ?? list.entries.find((x) => x.name.toLowerCase() === want.toLowerCase());
-  if (!e) throw new CliError(`no connection named "${want}"; list them with: claude-manager connections`, 1, "not_found");
+  if (!e) throw new CliError(`no connection named "${want}"; list them with: claude-manager connection list`, 1, "not_found");
   return e;
 }
 

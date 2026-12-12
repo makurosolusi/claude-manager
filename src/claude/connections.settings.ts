@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { CONNECTION_ENV_NAMES } from "./settings.keys.ts";
+import { CONNECTION_ENV_NAMES } from "./connection.env.names.ts";
 import { settingsFiles } from "./claude.paths.ts";
 import type { SettingsEnvFinding } from "./connections.types.ts";
 

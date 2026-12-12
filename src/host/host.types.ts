@@ -12,7 +12,10 @@ import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
 import type { ChangesVerbs } from "./host.verbs.types.ts";
 import type { RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
-import type { ConnErrorClass, ConnStamp, ConnSwitchEvent, ConnUsedBy } from "../claude/connections.types.ts";
+import type { ConnStamp } from "../claude/connections.types.ts";
+import type { ConnectionVerbs, TurnError } from "./connection.types.ts";
+
+export type { TurnError } from "./connection.types.ts";
 
 export type { BudgetLevel, BudgetState } from "./host.smart.types.ts";
 
@@ -26,8 +29,7 @@ export type ExitReason =
   | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript"
   /** Interrupted by the budget guard: spend reached the runaway ratio (PLAN/15). */
   | "budget"
-  /** Stopped to move to another Claude connection after a real failure; never counted as a crash. */
-  | "connection";
+  | "connection"; // stopped to move to another Claude connection after a real failure; never a crash
 
 /** One manager session the host owns (PLAN/10 §4.2). */
 export interface ManagerRecord {
@@ -74,15 +76,11 @@ export interface ManagerRecord {
   unattended?: boolean;
   /** Derived by the `list` and `status` verbs, never persisted: what a "waiting" manager waits on; null = unknown. */
   waitingOn?: WaitingOn | null;
-  /** The Claude connection the current (or last) child was spawned with. */
+  /** The Claude connection of the current (or last) child; whether its last turn ended without an error, else why. */
   conn?: ConnStamp;
-  /** The last turn ended without an error (unset until a turn ended); with `lastError`, what the status shows. */
   lastTurnOk?: boolean;
   lastError?: TurnError;
 }
-
-/** Why a manager's last turn failed. `retrying`: the host is switching connection and runs the turn again by itself. */
-export interface TurnError { class: ConnErrorClass; message: string; at: string; retrying?: boolean }
 
 /** Longest owner-given manager name (`rename`). */
 export const MANAGER_NAME_MAX = 60;
@@ -128,7 +126,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends ChangesVerbs, RemotesVerbs {
+export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -249,14 +247,6 @@ export interface HostVerbs extends ChangesVerbs, RemotesVerbs {
   permissionMode: { args: ById & { mode: PermissionMode; by: string; /** Required for bypassPermissions. */ confirm?: boolean }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
   /** Sets (null clears) the manager's display name; trimmed, 1-60 chars. 400 bad name, 404. */
   rename: { args: ById & { name: string | null; by: string }; result: ManagerRecord };
-  /** Restarts the child on the same session once quiet, so it picks the connection again ("Restart when idle", "Restart with <next>"). */
-  "connection.restart": { args: ById; result: { outcome: "restarted" | "pending" | "none" } };
-  /** Which managers and workers use each listed connection, and the one the next spawn would use (`host`), by entry id. */
-  "connections.usedBy": { args: Empty; result: { usedBy: Record<string, ConnUsedBy> } };
-  /** The saved list or the current pick changed (owner save, pick, restore): quiet sessions on another connection restart now, busy ones after their turn. */
-  "connections.apply": { args: Empty; result: { restarted: number; pending: number } };
-  /** The owner's pick (`ownerPick`: sticky current + history line), then the hot swap and a notification. 404 unknown, 409 rejected. */
-  "connections.use": { args: { id: string }; result: { event: ConnSwitchEvent; restarted: number; pending: number } };
   /** A manager adds overlays (one per cap) on a worker row for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off. */
   "grants.set": { args: ById & { agentType: string; caps: Capability[]; ttlMin?: number; reason?: string }; result: { overlays: Overlay[] } };
   /** Active overlays: one manager's own with `managerId`, else every source. */

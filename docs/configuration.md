@@ -65,7 +65,7 @@ Settings, Claude Code (`#/settings/claude-code`) shows where Claude Code was fou
 
 ## Connections (several tokens with failover)
 
-Settings, Claude (`#/settings/claude`), Connections is an ordered list of the tokens chats started from claude-manager use: a name, a base URL, a token and an optional expiry date per entry. The list lives in `claude-connection.json` under the app folder (mode 0600), read and written from the dashboard only; an agent that touches it is asked or denied. Tokens are write-only: the page and `claude-manager connections` show only a fingerprint such as `…abcd·1a2b3c4d` (the last 4 characters and a short hash), never the value. Every change keeps a backup (the last 5; Backups, Restore on the card). Only for chats started from claude-manager; Claude in your terminal is unchanged.
+Settings, Claude (`#/settings/claude`), Connections is an ordered list of the tokens chats started from claude-manager use: a name, a base URL, a token and an optional expiry date per entry. The list lives in `claude-connection.json` under the app folder (mode 0600), read and written from the dashboard only; an agent that touches it is asked or denied. Tokens are write-only: the page and `claude-manager connection list` show only a fingerprint such as `…abcd·1a2b3c4d` (the last 4 characters and a short hash), never the value. Every change keeps a backup (the last 5; Backups, Restore on the card). Only for chats started from claude-manager; Claude in your terminal is unchanged.
 
 This is meant for your own proxy tokens and API keys. Rotating several Claude subscription accounts to get around usage limits may break Anthropic's terms; the Claude login is not in the list unless you add it.
 
