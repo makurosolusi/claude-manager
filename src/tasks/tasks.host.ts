@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { readTrace, workTokens, type TraceEvent } from "../supervise/worker.trace.ts";
 import { readRecord } from "../verify/verify.store.ts";
-import { taskAnalytics } from "./tasks.analytics.ts";
+import { taskAnalytics, taskBounces } from "./tasks.analytics.ts";
 import { brainItemDone, syncBrain } from "./tasks.brain.ts";
 import { openTasksDb } from "./tasks.db.ts";
 import { gitCheck } from "./tasks.git.ts";
@@ -173,7 +173,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       const h = listHistory(db, task.id, typeof a.historyBefore === "number" ? a.historyBefore : undefined);
       const runs = runsOf(db, task.id);
       return { task, subtasks: subtasksOf(db, task.id), history: h.items, historyNext: h.next, runs,
-        evidence: runs.flatMap((r) => (r.rid && r.evidence ? [{ rid: r.rid, ...r.evidence }] : [])) };
+        evidence: runs.flatMap((r) => (r.rid && r.evidence ? [{ rid: r.rid, ...r.evidence }] : [])), bounces: taskBounces(db, task.id) };
     },
     "tasks.analytics": (a) => {
       if (typeof a?.since !== "number" || !Number.isFinite(a.since)) throw new CliError("since must be epoch milliseconds");

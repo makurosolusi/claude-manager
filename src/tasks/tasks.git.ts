@@ -32,8 +32,11 @@ export async function gitQuick(cwd: string, args: string[], timeoutMs = TASKS_GI
 export interface GitCheck {
   /** True when `sha` is in the repo's default branch (local or origin), by ancestry or by `git cherry` (a rebase). Cached when true. */
   merged(root: string, sha: string): Promise<boolean>;
-  /** True when `files` are clean in `root` and the base changed them since `sinceMs` (a squash merge, §18.2). */
-  cleanInBase(root: string, files: readonly string[], sinceMs: number): Promise<boolean>;
+  /**
+   * True when `files` are clean in `root` and base commits made after the run ended (`endedMs`) changed at least half of them
+   * (a squash merge, §18.2). Another commit that touches only some of the files does not count.
+   */
+  cleanInBase(root: string, files: readonly string[], endedMs: number): Promise<boolean>;
   /** The branch `cwd` has out, or null (detached, not a repo, timeout). */
   branch(cwd: string): Promise<string | null>;
 }
@@ -84,14 +87,18 @@ export function gitCheck(log: (line: string) => void, timeoutMs = TASKS_GIT_TIME
       }
       return false;
     },
-    async cleanInBase(root, files, sinceMs) {
+    async cleanInBase(root, files, endedMs) {
       if (!files.length) return false;
       const st = await run(root, ["status", "--porcelain", "--", ...files]);
       if (!st || st.code !== 0 || st.out) return false;
       const base = await baseOf(root);
       if (!base) return false;
-      const lg = await run(root, ["log", "-1", "--format=%H", `--since=${new Date(sinceMs).toISOString()}`, base, "--", ...files]);
-      return !!lg && lg.code === 0 && lg.out.length > 0;
+      const lg = await run(root, ["log", "--name-only", "--format=", `--since=${new Date(endedMs).toISOString()}`, base, "--", ...files]);
+      if (!lg || lg.code !== 0) return false;
+      // git prints repo-relative paths; a run's files may be absolute (an Edit's file_path).
+      const touched = new Set(lg.out.split("\n").filter(Boolean));
+      const hit = files.filter((f) => touched.has(f) || [...touched].some((t) => f.endsWith(`/${t}`))).length;
+      return hit * 2 >= files.length;
     },
     async branch(cwd) {
       const r = await run(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);

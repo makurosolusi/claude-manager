@@ -125,6 +125,8 @@ export interface TaskDetail {
   historyNext: number | null;
   runs: TaskRun[];
   evidence: TaskEvidence[];
+  /** Times it was sent back (all of its history, as analytics counts them), not only the history page shown. */
+  bounces: number;
 }
 
 /** Time and tokens of one task (§13). Minutes are whole. */

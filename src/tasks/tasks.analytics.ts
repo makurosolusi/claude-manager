@@ -37,6 +37,11 @@ function roleRows(db: Database, since: number): RoleStats[] {
     WHERE r.ended_at >= $since GROUP BY r.role, r.model ORDER BY runs DESC, r.role`).all({ since, bounce: BOUNCE_WHY });
 }
 
+/** How often task `id` bounced over its whole history (the count `costRows` reports per task). */
+export function taskBounces(db: Database, id: number): number {
+  return db.query<{ n: number }, [number, string]>("SELECT COUNT(*) AS n FROM task_history WHERE task_id = ? AND kind = 'status' AND why = ?").get(id, BOUNCE_WHY)!.n;
+}
+
 /** A run's track-record outcome (§18.9, TrackLine): verified → ok; failed, stalled or a bounced launch → wrong; anything else → null (no line). */
 export function trackOutcome(outcome: RunOutcome | null, bounced: boolean): TrackLine["outcome"] | null {
   if (bounced || outcome === "failed" || outcome === "stalled") return "wrong";

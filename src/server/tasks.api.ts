@@ -5,6 +5,9 @@ import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
+import { projectKeyOf } from "../host/pins.ts";
+import { CliError } from "../cli.error.ts";
+import { isPrivacy, maskDeep, pathFilter, pathOfId } from "./privacy.state.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 
 // /api/tasks: the task system over the host (it owns the database). GET list (paginated, keyset cursor), /analytics,
@@ -37,7 +40,17 @@ function hostFailure(err: unknown): Response {
   throw err;
 }
 
-const send = (call: TasksHostCaller, verb: string, args: unknown) => call({ verb, args }).then((r) => Response.json(r), hostFailure);
+/** Replies; in privacy mode every path in it (cwd, branch, evidence files, titles) is masked like the other APIs do. */
+const send = (call: TasksHostCaller, verb: string, args: unknown) => call({ verb, args }).then((r) => Response.json(isPrivacy() ? maskDeep(r) : r), hostFailure);
+
+/**
+ * The project key the DB stores (`projectKeyOf(cwd)`) for a `project` filter: the page sends the open root's id, a path or a
+ * privacy-masked name (`~/…`, `[path…]`); a value that is already a key passes as it is.
+ */
+export function projectParam(v: string | null): string | undefined {
+  if (!v) return undefined;
+  return /^[/~[]/.test(v) ? projectKeyOf(pathFilter(v)) : v.slice(0, ID_MAX);
+}
 
 /** `tasks.list` args from the query, or a 400. */
 function listArgs(q: URLSearchParams): Record<string, unknown> | Response {
@@ -50,7 +63,7 @@ function listArgs(q: URLSearchParams): Record<string, unknown> | Response {
   const cursor = q.get("cursor");
   if (cursor && !/^\d{1,16}:\d{1,9}$/.test(cursor)) return fail("cursor must be the next value of the previous page");
   const pick = (k: string) => q.get(k)?.slice(0, ID_MAX) || undefined;
-  return { limit, project: pick("project"), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: pick("q"), cursor: cursor || undefined };
+  return { limit, project: projectParam(q.get("project")), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: pick("q"), cursor: cursor || undefined };
 }
 
 function readPlan(path: string, q: URLSearchParams): { verb: string; args: unknown } | Response {
@@ -61,7 +74,7 @@ function readPlan(path: string, q: URLSearchParams): { verb: string; args: unkno
   if (path === `${BASE}/analytics`) {
     const since = uint(q.get("since")) ?? Date.now() - ANALYTICS_DEFAULT_MS;
     if (Number.isNaN(since)) return fail("since must be epoch milliseconds");
-    return { verb: "tasks.analytics", args: { since, project: q.get("project")?.slice(0, ID_MAX) || undefined } };
+    return { verb: "tasks.analytics", args: { since, project: projectParam(q.get("project")) } };
   }
   const m = ITEM.exec(path);
   if (!m) return Response.json({ error: "not found" }, { status: NOT_FOUND });
@@ -79,12 +92,19 @@ function writePlan(path: string, body: unknown, by: string): { verb: string; arg
   if (path.endsWith("/priority")) return priority === undefined ? fail("priority: required") : { verb: "tasks.priority", args: { id, priority: priority as TaskPriority, by } };
   if (path.endsWith("/comments")) return str(b.text, 100_000) ? { verb: "tasks.comment", args: { id, text: b.text, by } } : fail("text: expected a non-empty string");
   if (!str(b.cwd, 4096)) return fail("cwd is required");
+  let cwd: string;
+  try {
+    cwd = pathOfId(b.cwd); // a privacy-masked root id names a real folder only here
+  } catch (err) {
+    if (err instanceof CliError) return fail(err.message);
+    throw err;
+  }
   if (b.managerId !== undefined && !isSafeSessionId(b.managerId)) return fail("managerId: expected a manager id");
   if (!str(b.title, 100_000)) return fail("title: expected a non-empty string");
   if (b.body !== undefined && typeof b.body !== "string") return fail("body: expected a string");
   const parentId = b.parentId;
   if (parentId !== undefined && !(Number.isSafeInteger(parentId) && (parentId as number) > 0)) return fail("parentId: expected a task id");
-  return { verb: "tasks.create", args: { cwd: b.cwd, managerId: b.managerId, title: b.title, body: b.body, priority, parentId, by } };
+  return { verb: "tasks.create", args: { cwd, managerId: b.managerId, title: b.title, body: b.body, priority, parentId, by } };
 }
 
 /** The module, with the host caller injectable for tests. */
@@ -102,7 +122,8 @@ export function makeTasksModule(call: TasksHostCaller): ApiModule {
     async write(req, _db, pathname, session, port) {
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWritePath(pathname) });
       if (!checked.ok) return checked.res;
-      const plan = writePlan(clean(pathname), checked.body, actedBy(req));
+      // The host verbs take the owner's actor as `owner:<device id|loopback>`.
+      const plan = writePlan(clean(pathname), checked.body, `owner:${actedBy(req)}`);
       return plan instanceof Response ? plan : send(call, plan.verb, plan.args);
     },
   };

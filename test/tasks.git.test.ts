@@ -77,6 +77,20 @@ describe("gitCheck.cleanInBase and branch", () => {
     expect(await g.branch(d)).toBe("main");
   });
 
+  test("another commit touching fewer than half of the run's files, or made before the run ended, is no squash merge", async () => {
+    const d = repo();
+    const g = gitCheck(() => undefined);
+    const files = ["p.ts", "q.ts", "r.ts"].map((f) => join(d, f));
+    commit(d, "p.ts", "before\n", "before the run ended");
+    const ended = Date.now() + 1500; // commit dates have whole seconds
+    expect(await g.cleanInBase(d, files, Date.now() - 60_000)).toBe(false); // 1 of 3
+    await Bun.sleep(2100);
+    commit(d, "p.ts", "other\n", "someone else's change");
+    expect(await g.cleanInBase(d, files, ended)).toBe(false); // 1 of 3 after the end
+    commit(d, "q.ts", "squash\n", "the squash");
+    expect(await g.cleanInBase(d, files, ended)).toBe(true); // 2 of 3
+  });
+
   test("a git call over the timeout is killed: the answer is no, with one log line", async () => {
     const d = repo();
     // A slow fsmonitor hook makes `git status` hang; the check must give up at its timeout.

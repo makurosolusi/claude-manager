@@ -75,24 +75,29 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   chmodSync(dirname(path), 0o700);
   const db = new Database(path, { create: true, strict: true });
-  // busy_timeout first: switching to WAL and the schema write both contend with other processes.
-  db.run("PRAGMA busy_timeout = 5000");
-  db.run("PRAGMA journal_mode = WAL");
-  db.run("PRAGMA foreign_keys = ON");
-  if (versionOf(db) > TASKS_SCHEMA_VERSION) {
-    const v = versionOf(db);
-    db.close();
-    throw new CliError(`tasks.db schema v${v} is newer than this claude-manager (v${TASKS_SCHEMA_VERSION}); upgrade the binary`);
-  }
-  db.transaction(() => {
-    // Re-read inside the write lock: another process may have migrated while this one waited.
-    for (let v = versionOf(db); v < MIGRATIONS.length; v++) {
-      const m = MIGRATIONS[v]!;
-      if (typeof m === "string") db.run(m);
-      else m(db);
-      db.run(`PRAGMA user_version = ${v + 1}`);
+  try {
+    // busy_timeout first: switching to WAL and the schema write both contend with other processes.
+    db.run("PRAGMA busy_timeout = 5000");
+    db.run("PRAGMA journal_mode = WAL");
+    db.run("PRAGMA foreign_keys = ON");
+    if (versionOf(db) > TASKS_SCHEMA_VERSION) {
+      const v = versionOf(db);
+      throw new CliError(`tasks.db schema v${v} is newer than this claude-manager (v${TASKS_SCHEMA_VERSION}); upgrade the binary`);
     }
-  }).immediate();
+    db.transaction(() => {
+      // Re-read inside the write lock: another process may have migrated while this one waited.
+      for (let v = versionOf(db); v < MIGRATIONS.length; v++) {
+        const m = MIGRATIONS[v]!;
+        if (typeof m === "string") db.run(m);
+        else m(db);
+        db.run(`PRAGMA user_version = ${v + 1}`);
+      }
+    }).immediate();
+  } catch (err) {
+    db.close(); // a garbage or newer file must not stay open for the life of the host
+    if (err instanceof CliError) throw err;
+    throw new Error(`open tasks.db ${path}: ${(err as Error).message}`, { cause: err });
+  }
   for (const f of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
   return db;
 }

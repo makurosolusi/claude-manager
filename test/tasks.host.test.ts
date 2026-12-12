@@ -1,4 +1,8 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { HostCallError } from "../src/host/host.client.ts";
+import { REASON_STATUS } from "../src/cli.error.ts";
+import { makeTasksModule } from "../src/server/tasks.api.ts";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -156,5 +160,51 @@ describe("read verbs", () => {
     const verbs = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest"] as const;
     for (const v of verbs) expect(HOST_VERBS).toContain(v);
     expect(verbs.filter((v) => SHUTDOWN_SAFE_VERBS.has(v))).toEqual(["tasks.list", "tasks.get", "tasks.analytics", "tasks.digest"]);
+  });
+});
+
+describe("API → host, no mocks on either side", () => {
+  test("the owner's create, priority and comment through /api/tasks reach the real verbs and the manager", async () => {
+    const s = setup();
+    // The host socket's error mapping (host.socket.ts) without the socket: CliError → HostCallError with its status.
+    const mod = makeTasksModule(async ({ verb, args }) => {
+      try {
+        return await (s.handlers[verb as keyof typeof s.handlers] as (a: unknown, c: unknown) => unknown)(args, {});
+      } catch (err) {
+        if (err instanceof CliError) throw new HostCallError(err.message, err.exitCode === 503 ? 503 : REASON_STATUS[err.reason]);
+        throw err;
+      }
+    });
+    const BASE = "http://127.0.0.1:5759";
+    const TOKEN = "t".repeat(64); // test-only
+    const post = (path: string, body: unknown) => mod.write(new Request(`${BASE}${path}`, { method: "POST", body: JSON.stringify(body),
+      headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" } }), undefined as never, path, { readOnly: false, token: TOKEN }, 5759);
+    const made = await post("/api/tasks", { cwd: "/tmp/proj", managerId: MID, title: "Fix the login" });
+    expect([made.status, (await made.json()).task.title]).toEqual([200, "Fix the login"]);
+    expect((await post("/api/tasks/1/priority", { priority: 0 })).status).toBe(200);
+    expect((await post("/api/tasks/1/comments", { text: "use the new API" })).status).toBe(200);
+    expect((await post("/api/tasks/7/comments", { text: "x" })).status).toBe(404);
+    await flush();
+    expect(s.reg.sent).toHaveLength(1);
+    expect(s.reg.notes).toHaveLength(2);
+    expect(listHistory(s.db, 1).items.map((h) => [h.kind, h.by])).toEqual([["comment", "owner:loopback"], ["field", "owner:loopback"], ["created", "owner:loopback"]]);
+  });
+});
+
+describe("a garbage tasks.db", () => {
+  test("is closed again after it fails to open, and the verbs say why", () => {
+    const d = mkdtempSync(join(tmpdir(), "tasks-host-"));
+    dirs.push(d);
+    writeFileSync(join(d, "tasks.db"), "this is not a sqlite database at all, just text".repeat(100));
+    const close = spyOn(Database.prototype, "close");
+    try {
+      const logs: string[] = [];
+      const t = startTasks({ reg: fakeReg([]), log: (l) => logs.push(l), budgetPaused: () => false, dbPath: join(d, "tasks.db") });
+      expect(t.db).toBeNull();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(logs[0]).toContain(`open tasks.db ${join(d, "tasks.db")}:`);
+    } finally {
+      close.mockRestore();
+    }
   });
 });

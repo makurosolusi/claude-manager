@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { HostCallError, HostDownError } from "../src/host/host.client.ts";
 import { hostDownOk } from "../src/server/api.routes.ts";
 import { makeTasksModule, type TasksHostCaller } from "../src/server/tasks.api.ts";
+import { privatePath, setPrivacy } from "../src/server/privacy.state.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
+import { afterEach } from "bun:test";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -74,19 +77,19 @@ describe("GET /api/tasks", () => {
 });
 
 describe("POST /api/tasks", () => {
-  test("create sends tasks.create with by = loopback", async () => {
+  test("create sends tasks.create with by = owner:loopback", async () => {
     const { sent, mod } = fakeHost(() => ({ task: { id: 5 } }));
     const res = await post(mod, "/api/tasks", { cwd: "/p", managerId: MID, title: "Fix it", body: "b", priority: 1, parentId: 2 });
     expect(res.status).toBe(200);
-    expect(sent[0]).toEqual({ verb: "tasks.create", args: { cwd: "/p", managerId: MID, title: "Fix it", body: "b", priority: 1, parentId: 2, by: "loopback" } });
+    expect(sent[0]).toEqual({ verb: "tasks.create", args: { cwd: "/p", managerId: MID, title: "Fix it", body: "b", priority: 1, parentId: 2, by: "owner:loopback" } });
   });
   test("priority and comments go to their verbs", async () => {
     const { sent, mod } = fakeHost();
     await post(mod, "/api/tasks/9/priority", { priority: 0 });
     await post(mod, "/api/tasks/9/comments", { text: "hello" });
     expect(sent).toEqual([
-      { verb: "tasks.priority", args: { id: 9, priority: 0, by: "loopback" } },
-      { verb: "tasks.comment", args: { id: 9, text: "hello", by: "loopback" } },
+      { verb: "tasks.priority", args: { id: 9, priority: 0, by: "owner:loopback" } },
+      { verb: "tasks.comment", args: { id: 9, text: "hello", by: "owner:loopback" } },
     ]);
   });
   test("bad shapes are 400 and never reach the host", async () => {
@@ -116,5 +119,40 @@ describe("POST /api/tasks", () => {
     expect(mod.isWrite("POST", "/api/tasks/3")).toBe(false);
     expect(mod.matches("/api/tasks/analytics")).toBe(true);
     expect(mod.matches("/api/taskset")).toBe(false);
+  });
+});
+
+describe("project ids and privacy", () => {
+  afterEach(() => setPrivacy(false));
+  test("a root path or a privacy-masked root id becomes the project key the DB stores; a key passes as it is", async () => {
+    const home = process.env.HOME!;
+    const { sent, mod } = fakeHost(() => ({ items: [], next: null, counts: {} }));
+    await get(mod, `/api/tasks?project=${encodeURIComponent(`${home}/proj`)}`);
+    await get(mod, `/api/tasks?project=${encodeURIComponent("~/proj")}`);
+    await get(mod, "/api/tasks?project=-already-a-key");
+    await get(mod, `/api/tasks/analytics?since=1&project=${encodeURIComponent("~/proj")}`);
+    const key = projectKeyOf(`${home}/proj`);
+    expect(sent.map((s) => s.args.project)).toEqual([key, key, "-already-a-key", key]);
+  });
+
+  test("create takes a privacy-masked cwd and sends the real folder", async () => {
+    setPrivacy(true);
+    const { sent, mod } = fakeHost(() => ({ task: { id: 1 } }));
+    const shown = privatePath(`${process.env.HOME}/proj`);
+    expect(shown).toBe("~/proj");
+    expect((await post(mod, "/api/tasks", { cwd: shown, title: "t" })).status).toBe(200);
+    expect(sent[0]!.args.cwd).toBe(`${process.env.HOME}/proj`);
+    expect((await post(mod, "/api/tasks", { cwd: "[path:nobody]", title: "t" })).status).toBe(400);
+  });
+
+  test("in privacy mode no absolute path leaves the API (cwd, branch, evidence files)", async () => {
+    setPrivacy(true);
+    const secret = "/Volumes/work/acme-secret";
+    const detail = { task: { id: 1, cwd: secret, branch: "feature/x" }, evidence: [{ rid: "r-1", files: [`${secret}/a.ts`] }] };
+    const { mod } = fakeHost(() => detail);
+    const text = await (await get(mod, "/api/tasks/1")).text();
+    expect(text).not.toContain(secret);
+    setPrivacy(false);
+    expect(await (await get(mod, "/api/tasks/1")).text()).toContain(secret);
   });
 });

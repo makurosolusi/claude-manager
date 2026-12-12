@@ -73,7 +73,8 @@ async function guardRuns(s: SyncCtx, t: Task, withGit: boolean): Promise<GuardRu
     if (withGit && e && r.endedAt !== null) {
       merged = true;
       for (const sha of e.commits) if (!(merged = await s.git.merged(t.cwd, sha))) break;
-      if (!merged || !e.commits.length) cleanInBase = await s.git.cleanInBase(t.cwd, e.files, r.startedAt);
+      // The squash fallback only for a run with no commits of its own: a branch's own commits must be in the base (merged).
+      if (!e.commits.length) cleanInBase = await s.git.cleanInBase(t.cwd, e.files, r.endedAt);
     }
     out.push({ runKey: r.runKey, role: r.role, live: r.endedAt === null, evidence: e, merged, cleanInBase });
   }
@@ -224,7 +225,10 @@ export async function syncRemoved(s: SyncCtx, known: ReadonlySet<string>): Promi
 /** Review tasks: refresh their ended runs' evidence (a manager verifies after the report) and complete them when the guard passes. */
 export async function syncReview(s: SyncCtx): Promise<void> {
   const now = s.now();
-  for (const t of listTasks(s.db, { status: ["review"], limit: 200 }).items) {
+  const review = listTasks(s.db, { status: ["review"], limit: 200 }).items;
+  const ids = new Set(review.map((t) => t.id));
+  for (const id of s.reviewChecked.keys()) if (!ids.has(id)) s.reviewChecked.delete(id); // bounded by the open Review tasks
+  for (const t of review) {
     if (now - (s.reviewChecked.get(t.id) ?? 0) < REVIEW_CHECK_MS) continue;
     s.reviewChecked.set(t.id, now);
     for (const run of runsOf(s.db, t.id)) {

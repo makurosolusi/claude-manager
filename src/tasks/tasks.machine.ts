@@ -50,7 +50,7 @@ export type TaskEvent =
   | { kind: "deleted" }
   | { kind: "removed" };
 
-export type GuardFail = "running" | "unverified" | "uncommitted" | "merge not detected";
+export type GuardFail = "running" | "no evidence" | "unverified" | "uncommitted" | "merge not detected";
 /** Pass (with `unverified` when a record was labelled unverified) or the first reason it fails. */
 export type GuardResult = { ok: true; unverified: boolean } | { ok: false; reason: GuardFail; unverified: boolean };
 
@@ -58,18 +58,22 @@ const VERIFIED_HOW = new Set(["diff", "check", "review"]);
 const cutWhy = (s: string) => (s.length > WHY_MAX ? s.slice(0, WHY_MAX) : s);
 
 /**
- * Done only when every linked run has ended, every record needs nothing or was resolved by diff, check or review, no record has
+ * Done only when every linked run has ended and has a verify record (no record = "no evidence": the owner's rule is "evidence
+ * verified and merged = Done"), every record needs nothing or was resolved by diff, check or review, no record has
  * files without commits, and every commit is merged. A run whose files are clean and in the base passes the last two (squash merges).
  */
 export function completeGuard(runs: readonly GuardRun[]): GuardResult {
   let unverified = false;
   let fail: GuardFail | null = null;
-  const order: GuardFail[] = ["running", "unverified", "uncommitted", "merge not detected"];
+  const order: GuardFail[] = ["running", "no evidence", "unverified", "uncommitted", "merge not detected"];
   const worse = (f: GuardFail) => { if (!fail || order.indexOf(f) < order.indexOf(fail)) fail = f; };
   for (const r of runs) {
     if (r.live) worse("running");
     const e = r.evidence;
-    if (!e) continue;
+    if (!e) {
+      worse("no evidence");
+      continue;
+    }
     if (e.need === "verify" && !(e.resolved && VERIFIED_HOW.has(e.resolved.how))) {
       if (e.resolved?.how === "labelled-unverified") unverified = true;
       else worse("unverified");
@@ -97,7 +101,10 @@ function isBounce(ctx: MachineCtx, runKey: string, role: string): boolean {
   return prior.some((r) => r.role === role || r.evidence?.status === "FAILED" || r.evidence?.status === "BLOCKED");
 }
 
-/** E7: the manager (or brain) says completed. No runs: done. Else the guard; only "merge not detected" may be overridden (held, then done). */
+/**
+ * E7: the manager (or brain) says completed. No runs: done. Else the guard; only "merge not detected" and "no evidence" may be
+ * overridden (held, then done; a run without a record leaves the task flagged unverified).
+ */
 function completedStep(t: Task, ctx: MachineCtx): StepResult | null {
   if (t.status !== "todo" && t.status !== "in_progress" && t.status !== "review" && t.status !== "backlog") return null;
   if (!ctx.runs.length) return move(t, "done", null);
@@ -105,6 +112,7 @@ function completedStep(t: Task, ctx: MachineCtx): StepResult | null {
   if (g.ok) return move(t, "done", null, { unverified: g.unverified });
   const held: HistoryDraft = { kind: "held", why: g.reason };
   if (g.reason === "merge not detected") return move(t, "done", null, { unverified: g.unverified, history: [held] });
+  if (g.reason === "no evidence") return move(t, "done", null, { unverified: true, history: [held] });
   return { status: t.status, why: t.why, history: [held] };
 }
 

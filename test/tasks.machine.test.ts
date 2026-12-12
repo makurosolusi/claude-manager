@@ -35,6 +35,15 @@ describe("step: events × states", () => {
   }
 });
 
+describe("done needs evidence", () => {
+  test("a run without a verify record keeps the task in Review; the manager's completed overrides it, flagged unverified", () => {
+    expect(step(task("review"), { kind: "complete" }, { runs: [run({ evidence: null })] })).toBeNull();
+    const r = step(task("review"), { kind: "completed" }, { runs: [run({ evidence: null })] })!;
+    expect(r).toMatchObject({ status: "done", unverified: true });
+    expect(r.history[0]).toMatchObject({ kind: "held", why: "no evidence" });
+  });
+});
+
 describe("guards and reasons", () => {
   test("reported, failed and stopped wait while another linked run is live", () => {
     const runs = [run(), run({ runKey: "k2", live: true })];
@@ -83,7 +92,7 @@ describe("bounces (§18.4)", () => {
 describe("completeGuard", () => {
   test("passes when every run ended, is verified, committed and merged", () => {
     expect(completeGuard([run(), run({ runKey: "k2", evidence: ev({ need: "verify", resolved: { how: "check", at: "x", ref: "y" } }) })])).toEqual({ ok: true, unverified: false });
-    expect(completeGuard([run({ evidence: null })])).toEqual({ ok: true, unverified: false });
+    expect(completeGuard([run({ evidence: null })])).toEqual({ ok: false, reason: "no evidence", unverified: false });
   });
   test("fails on a live run, an unresolved record, files without commits, or an unmerged commit", () => {
     expect(completeGuard([run({ live: true })])).toMatchObject({ ok: false, reason: "running" });

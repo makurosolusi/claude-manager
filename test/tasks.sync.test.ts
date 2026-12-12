@@ -7,6 +7,9 @@ import { readBrain, readHistory } from "../src/brain/brain.store.ts";
 import { brainHandlers } from "../src/host/host.brain.verbs.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
+import { taskAnalytics } from "../src/tasks/tasks.analytics.ts";
+import { gitCheck } from "../src/tasks/tasks.git.ts";
+import { syncReview, type SyncCtx } from "../src/tasks/tasks.sync.ts";
 import { getTask, listHistory, listTasks, runsOf, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { Database } from "bun:sqlite";
 import { writeRecord } from "../src/verify/verify.store.ts";
@@ -143,6 +146,74 @@ describe("worker runs", () => {
     await s.tick();
     expect(only(s.db)).toMatchObject({ status: "blocked", why: "manager removed" });
     expect(runsOf(s.db, 1)[0]!.outcome).toBe("stopped");
+    s.dispose();
+  });
+});
+
+describe("guards of the ticker", () => {
+  test("a reported run without a verify record stays in Review (done needs evidence)", async () => {
+    const s = setup();
+    const w = worker({ taskId: "ne" });
+    s.reg.workers.set(MID, [w]);
+    await s.tick();
+    s.reg.workers.set(MID, [{ ...w, status: "completed" }]);
+    await s.tick();
+    expect(only(s.db).status).toBe("review");
+    s.dispose();
+  });
+
+  test("re-entry: a tick asked for while one runs gets that same run, not a second one", async () => {
+    const s = setup();
+    let lists = 0;
+    const list = s.reg.list;
+    s.reg.list = () => (lists++, list());
+    const [a, b] = [s.tick(), s.tick()];
+    expect(a).toBe(b);
+    await a;
+    expect(lists).toBe(1);
+    await s.tick();
+    expect(lists).toBe(2);
+    s.dispose();
+  });
+
+  test("a relaunch by the same role after a failure is a bounce: in analytics and in the task's count", async () => {
+    const s = setup();
+    const w = worker({ taskId: "b1", description: "the flaky job" });
+    s.reg.workers.set(MID, [w]);
+    await s.tick();
+    s.reg.workers.set(MID, [{ ...w, status: "failed" }]);
+    await s.tick();
+    const t = only(s.db);
+    expect(t.status).toBe("blocked");
+    s.reg.briefs.set("b2", `task: T-${t.id}`);
+    s.reg.workers.set(MID, [{ ...w, status: "failed" }, worker({ taskId: "b2", description: "retry" })]);
+    await s.tick();
+    expect(getTask(s.db, t.id)!.status).toBe("in_progress");
+    const a = taskAnalytics(s.db, 0, Date.now());
+    expect(a.tasks[0]).toMatchObject({ id: t.id, bounces: 1, runs: 2 });
+    expect((s.handlers["tasks.get"] as (x: unknown, c: unknown) => { bounces: number })({ id: t.id }, {}).bounces).toBe(1);
+    s.dispose();
+  });
+
+  test("a TaskCreate matching an auto task made this turn takes it over instead of adding a second row", async () => {
+    const path = join(tmp(), "mgr.jsonl");
+    writeFileSync(path, "");
+    const s = setup({ transcript: path });
+    s.reg.workers.set(MID, [worker({ taskId: "d1", description: "write the lexer for the parser" })]);
+    await s.tick();
+    expect(only(s.db)).toMatchObject({ source: "auto", extId: null });
+    writeFileSync(path, `${callLine("c1", "TaskCreate", { subject: "Write the lexer" })}\n${resultLine("c1", "Task #1 created successfully: Write the lexer")}\n`);
+    await s.tick();
+    expect(only(s.db)).toMatchObject({ source: "auto", extId: "1", status: "in_progress" });
+    s.dispose();
+  });
+
+  test("the review-check memory keeps only open Review tasks", async () => {
+    const s = setup();
+    const ctx: SyncCtx = { db: s.db, host: s.reg, git: gitCheck(() => undefined), log: () => undefined, now: Date.now, record: () => null, brainDone: () => undefined,
+      since: 0, reviewChecked: new Map([[41, 1], [42, 1]]) };
+    await syncReview(ctx);
+    expect([...ctx.reviewChecked.keys()]).toEqual([]);
     s.dispose();
   });
 });
