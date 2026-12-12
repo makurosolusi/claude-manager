@@ -1,12 +1,12 @@
+import { maskText } from "../claude/secret.mask.ts";
 import { loadConfigSync } from "../config/config.store.ts";
-import { agentCli } from "../policy/policy.cli.command.ts";
 import { KNOWN_TOOLS, PRESET_ROLES } from "../roles/roles.presets.ts";
 import { BUILTIN_AGENTS } from "../roles/roles.registry.ts";
+import { ALERT_TEXT_MAX, WATCH_LABEL_PREFIX } from "../verify/verify.types.ts";
 import { hostLog } from "./host.state.ts";
 
 // Agent-chosen names as the host's own texts may show them: a known one, or a neutral word, never the raw string.
 
-const MIN_MS = 60_000;
 /** Tools Claude Code has that roles can't list (KNOWN_TOOLS). */
 const OTHER_TOOLS = ["Task", "MultiEdit", "ToolSearch", "AskUserQuestion", "ExitPlanMode"];
 const TOOLS = new Set([...KNOWN_TOOLS, ...OTHER_TOOLS]);
@@ -26,14 +26,15 @@ export const safeType = (type: string): string => (ROLES.has(type) || isCustomRo
 /** A tool's name when it is a known tool, else "tool". */
 export const safeTool = (name: string): string => (TOOLS.has(name) ? name : "tool");
 
-export interface StalledWorker { agentId: string; type: string; idleMs: number; tool?: string }
+/** One watchdog finding on a worker, as the watch line shows it. `detail` may quote a command: it is masked here. */
+export interface WatchLine { rid: string; type: string; elapsedMin: number; expectedMin: number | null; detail: string; suggest: string }
 
-const check = () => `mcp__cm__status / \`${agentCli()} workers status\``;
-const who = (w: StalledWorker) =>
-  `${safeType(w.type)} (${w.agentId}) has been idle ${Math.floor(w.idleMs / MIN_MS)} min${w.tool ? `, last tool ${safeTool(w.tool)}` : ""}`;
-
-/** The wake-up text for one or more stalled workers. */
-export function stallText(ws: StalledWorker[]): string {
-  if (ws.length === 1) return `Worker ${who(ws[0]!)}. Check it (${check()}), then TaskStop it and relaunch with a smaller brief.`;
-  return `${ws.length} workers went quiet: ${ws.map(who).join("; ")}. Check them (${check()}), then TaskStop each stuck one and relaunch it with a smaller brief.`;
+/** The one-line `[watch …]` alert for a manager, at most ALERT_TEXT_MAX characters. */
+export function watchText(w: WatchLine): string {
+  const time = w.expectedMin === null ? `${w.elapsedMin}m` : `${w.elapsedMin}m/${w.expectedMin}m`;
+  const line = `${WATCH_LABEL_PREFIX}${w.rid} ${safeType(w.type)} ${time} · ${maskText(w.detail).text} · suggest: ${w.suggest}`;
+  return `${line.slice(0, ALERT_TEXT_MAX - 1)}]`;
 }
+
+/** The owner's notification title for a watch episode: kind, role and rid only, never command or brief text. */
+export const watchTitle = (kind: string, type: string, rid: string): string => `${kind}: ${safeType(type)} ${rid}`;

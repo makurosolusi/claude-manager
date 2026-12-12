@@ -38,6 +38,15 @@ export interface WorkerView {
   lastActiveAt?: number;
   idleMin?: number;
   stalled?: boolean;
+  /** Supervision (watchdog): expected and elapsed whole minutes, the open alert line, who it waits on, and its verified report (rid and one-line label). */
+  expectedMin?: number;
+  elapsedMin?: number;
+  alert?: string;
+  /** The open alert reached the owner (the manager did not act within the act window). */
+  escalated?: boolean;
+  waitsOn?: string;
+  rid?: string;
+  verify?: string;
 }
 
 /** What a stopped worker was asked to do, for a re-launch. Host-only: the prompt never fans out to clients. */

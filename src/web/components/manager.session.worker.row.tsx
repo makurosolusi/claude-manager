@@ -4,6 +4,7 @@ import { BotIdentity } from "@/components/bot.identity.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { WatchBadges } from "@/components/worker.watch.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { botName } from "@/lib/bot.persona.ts";
 import { fmtRelative, fmtTime } from "@/lib/format.ts";
@@ -91,6 +92,7 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct, onMessage }:
       {w.by && <span className="text-xs text-muted-foreground">by {w.by}</span>}
       <Facts w={w} />
       {live && <Activity w={w} readOnly={readOnly} />}
+      <WatchBadges w={w} live={live} />
       {!readOnly && (
         <span className="flex flex-wrap gap-2 pt-1">
           {w.status === "running" && <Button size="sm" variant="outline" disabled={busy} aria-label={`Pause ${who}`} onClick={() => onAct("pause")} className={BTN}>Pause</Button>}

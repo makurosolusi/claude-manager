@@ -27,6 +27,12 @@ export function workerResult(text: string): string | null {
 
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
 const AGENT_ID_TEXT = /agentId:\s*([\w-]+)/;
+/**
+ * The receipt of an Agent call that runs in the background. Claude Code backgrounds a call without `run_in_background` too, and
+ * then the text is "Async agent launched successfully." (the word `async_launched` is only in the structured result): matching
+ * the word alone read that receipt as the worker's report, so it showed "done" with a 0s run the moment it started.
+ */
+const LAUNCHED = /Async agent launched|async_launched/;
 const SAFE_ID = /^[\w-]+$/;
 const FINAL = new Set<WorkerStatus>(["stopped", "completed", "failed"]);
 /** Still running as far as the CLI knows (`stopping` = a stop was asked for, not confirmed yet). */
@@ -110,7 +116,7 @@ export class WorkerRegistry {
       if (!r) return;
       r.agentId ??= AGENT_ID_TEXT.exec(ev.preview)?.[1] ?? null;
       if (ev.isError) this.finish(r, "failed");
-      else if (!r.background && !ev.preview.includes("async_launched")) this.finish(r, "completed");
+      else if (!r.background && !LAUNCHED.test(ev.preview)) this.finish(r, "completed");
       if (FINAL.has(r.status) && (ev.isError || !r.background)) r.result = workerResult(ev.preview) ?? r.result;
     } else if (ev.type === "task") {
       const r = (ev.toolUseId && this.recs.get(ev.toolUseId)) || this.lookup(ev.taskId) || (ev.agentId ? this.lookup(ev.agentId) : null);
@@ -173,7 +179,7 @@ export class WorkerRegistry {
    * Records a pause, stop or resume the host did. `stopping` keeps the unsafe tracking, lists the worker in `drain` and
    * becomes `stopTo` once a task event or the TaskStop result confirms it. False when the worker is unknown.
    */
-  markControlled(taskId: string, status: "paused" | "stopped" | "running" | "stopping", by: "manager" | "owner", stopTo: "stopped" | "paused" = "stopped"): boolean {
+  markControlled(taskId: string, status: "paused" | "stopped" | "running" | "stopping", by: "manager" | "owner" | "host", stopTo: "stopped" | "paused" = "stopped"): boolean {
     const r = this.lookup(taskId);
     if (!r) return false;
     const resumed = r.resumed || (status === "running" && canResume(r));

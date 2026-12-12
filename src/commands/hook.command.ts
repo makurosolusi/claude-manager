@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { alertsPending } from "../alerts/alerts.queue.ts";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { noteContext } from "../policy/context.nudge.ts";
@@ -37,14 +38,25 @@ function record(input: HookInput, r: PolicyResult, detail: (row: string) => Audi
   appendAudit({ ...auditLine(input, { ...r, decision: r.notice ? "notice" : r.decision }, detail(role)), role });
 }
 
+/** True when the main session has queued alerts (workers never do: they are not delivered to). A bad key or an unreadable queue counts as none. */
+function managerHasAlerts(input: HookInput): boolean {
+  if (input.agent_id !== undefined && input.agent_id !== null) return false;
+  const key = beatKey(input, process.env);
+  try {
+    return !!key && alertsPending(key);
+  } catch {
+    return false; // an unreadable queue counts as none here; the next hook asks again
+  }
+}
+
 /**
  * The decision JSON, plus pending app events as `additionalContext` for the main manager session when the call is not
- * denied. Fast path: no events file adds nothing and loads nothing (hook.context.ts is imported lazily; a nothing-new
+ * denied. Fast path: no events file and no queued alerts add nothing and load nothing (hook.context.ts is imported lazily; a nothing-new
  * session costs one stat there).
  */
 async function withEvents(input: HookInput, result: PolicyResult | null): Promise<string> {
   const base = render(result);
-  if (result?.decision === "deny" || !existsSync(join(appDir(), EVENTS_FILE))) return base;
+  if (result?.decision === "deny" || (!existsSync(join(appDir(), EVENTS_FILE)) && !managerHasAlerts(input))) return base;
   const text = (await import("./hook.context.ts")).preToolContext(input, process.env);
   if (!text) return base;
   const out = base ? (JSON.parse(base) as { hookSpecificOutput: Record<string, unknown> }) : { hookSpecificOutput: { hookEventName: "PreToolUse" } };
@@ -87,7 +99,7 @@ const RETIRED = ["handback"];
 
 /**
  * Entry for `claude-manager hook <event>`: `pre-tool-use`, `sleep` (sleep mode), a brain lifecycle event, `term` (PTY
- * ledger), `sound` (notification sounds), `subagent-beat` / `subagent-stop` (worker heartbeats), `permission-request` (PTY approval relay) or `user-prompt-submit` (owner orders).
+ * ledger), `sound` (notification sounds), `subagent-beat` / `subagent-stop` (worker heartbeats), `verify-subagent` / `verify-post` / `verify-stop` (claim checks and the done gate), `permission-request` (PTY approval relay) or `user-prompt-submit` (owner orders).
  */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "pre-tool-use") return runPreToolUse();
@@ -98,9 +110,10 @@ export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "subagent-stop") return (await import("./hook.subagent.ts")).runSubagentStopHook();
   if (args[0] === "sound") return (await import("../sounds/sounds.hook.ts")).runSoundHook(args.slice(1));
   if (args[0] === "term") return (await import("./hook.term.ts")).runTermHook();
+  if (args[0] === "verify-subagent" || args[0] === "verify-post" || args[0] === "verify-stop") return (await import("./hook.verify.ts")).runVerifyHook(args[0], args.slice(1));
   if (args[0] === "permission-request") return (await import("./hook.permission.ts")).runPermissionHook(args.slice(1));
   const lifecycle = LIFECYCLE_EVENTS.find((e) => e === args[0]);
   if (lifecycle) return (await import("./hook.lifecycle.ts")).runLifecycleHook(lifecycle, args.slice(1));
   if (RETIRED.includes(args[0] ?? "")) return 0;
-  throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, sound, subagent-beat, subagent-stop, permission-request, user-prompt-submit, prompt-context, ${LIFECYCLE_EVENTS.join(", ")}.`);
+  throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, sound, subagent-beat, subagent-stop, verify-subagent, verify-post, verify-stop, permission-request, user-prompt-submit, prompt-context, ${LIFECYCLE_EVENTS.join(", ")}.`);
 }

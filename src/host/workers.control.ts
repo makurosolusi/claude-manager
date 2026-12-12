@@ -26,7 +26,7 @@ export interface LiveWorkers {
     find(taskId: string): WorkerView | null;
     list(): WorkerView[];
     brief(taskId: string): WorkerBrief | null | undefined;
-    markControlled(taskId: string, status: Exclude<WorkerStatus, "completed" | "failed">, by: "owner", stopTo?: "stopped" | "paused"): void;
+    markControlled(taskId: string, status: Exclude<WorkerStatus, "completed" | "failed">, by: "owner" | "host", stopTo?: "stopped" | "paused"): void;
   };
   /**
    * Asks the CLI to stop a task. Chat: `ChatProcess.stopTask`, resolves on the ack (which confirms nothing) and rejects

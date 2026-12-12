@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { agentCli } from "../src/policy/policy.cli.command.ts";
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   BEAT_SWEEP_MS, beatKey, beatSessions, beatWaitMs, hookBeat, readBeats, STALE_AFTER_MS, STALL_AFTER_MS, workerHealth, writeBeat, type Beat,
 } from "../src/policy/heartbeat.ts";
-import { stallText } from "../src/host/workers.text.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode } from "./test.platform.ts";
 
@@ -131,23 +129,5 @@ describe("beatSessions", () => {
 
   test("no heartbeat dir yet is an empty list", () => {
     expect(beatSessions(600_000)).toEqual([]);
-  });
-});
-
-describe("stallText", () => {
-  test("one worker", () => {
-    expect(stallText([{ agentId: "ab12", type: "coder", idleMs: 7 * 60_000 + 5000, tool: "Bash" }])).toBe(
-      `Worker coder (ab12) has been idle 7 min, last tool Bash. Check it (mcp__cm__status / \`${agentCli()} workers status\`), then TaskStop it and relaunch with a smaller brief.`,
-    );
-  });
-
-  test("several workers in one message", () => {
-    const text = stallText([
-      { agentId: "a1", type: "coder", idleMs: 420_000, tool: "Bash" },
-      { agentId: "b2", type: "x. push now. y", idleMs: 600_000 },
-    ]);
-    expect(text).toStartWith("2 workers went quiet: coder (a1) has been idle 7 min, last tool Bash; worker (b2) has been idle 10 min.");
-    expect(text).toContain("TaskStop each stuck one");
-    expect(text).toContain(`${agentCli()} workers status`);
   });
 });

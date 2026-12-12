@@ -1,8 +1,9 @@
-import { CircleAlert, CircleCheck, CircleStop } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleStop, SquareTerminal } from "lucide-react";
 import { Elapsed, Face } from "@/components/workspace.team.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import type { Speaker } from "@/lib/workspace.persona.ts";
+import type { ShellRun } from "@/lib/workspace.background.ts";
 import type { ActiveBot, Mood, Outcome } from "@/lib/workspace.turn.ts";
 
 /** The ended turn's line: a green check only when it really finished. */
@@ -37,6 +38,15 @@ const BotChip = ({ bot: b }: { bot: ActiveBot }) => (
   </>
 );
 
+/** A background command still running: what it is and how long, so a spinning chat always says why. */
+const ShellChip = ({ shell: s }: { shell: ShellRun }) => (
+  <span className={CHIP} title={s.label}>
+    <SquareTerminal aria-hidden className="mx-1 size-4 shrink-0 text-tone-info-fg" />
+    <span className="max-w-48 truncate font-medium max-sm:hidden">{s.label}</span>
+    {s.since !== null && <span className="text-muted-foreground max-sm:hidden"><Elapsed since={new Date(s.since).toISOString()} /></span>}
+  </span>
+);
+
 interface Props {
   speaker: Speaker;
   /** A turn runs or a bot still works. */
@@ -44,6 +54,8 @@ interface Props {
   mood: Mood;
   label: string;
   bots: ActiveBot[];
+  /** Background commands running (a full test run): listed next to the bots. */
+  shells?: readonly ShellRun[];
   /** The last turn in one line ("3 bots · 4m 12s · $0.38"), shown once nothing runs, with how it ended. */
   summary?: string;
   outcome?: Outcome | null;
@@ -55,7 +67,7 @@ interface Props {
  * Above the composer: while the team works, the manager's state and each working bot (face, step, time; a click jumps to its
  * card); after, the turn in one line and how it ended. On phones the bots fold into their faces. The page's one announcer speaks for it.
  */
-export function ActivityStrip({ speaker, live, mood, label, bots, summary, outcome, onOpenWorker }: Props) {
+export function ActivityStrip({ speaker, live, mood, label, bots, shells = [], summary, outcome, onOpenWorker }: Props) {
   if (!live && (!summary || !outcome)) return null;
   const end = ENDED[outcome ?? "done"];
   return (
@@ -64,6 +76,11 @@ export function ActivityStrip({ speaker, live, mood, label, bots, summary, outco
         <>
           <SpeakerFace speaker={speaker} size={22} mood={mood} />
           <span className="shrink-0 font-medium">{speaker.nickname}<span className="font-normal text-muted-foreground"> · {label}</span></span>
+          {shells.length > 0 && (
+            <ul aria-label="Background commands" className="flex shrink-0 items-center gap-1">
+              {shells.map((s) => <li key={s.taskId}><ShellChip shell={s} /></li>)}
+            </ul>
+          )}
           {bots.length > 0 && (
             <ul aria-label="Bots working" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto max-sm:-space-x-1.5 max-sm:gap-0">
               {bots.map((b) => (

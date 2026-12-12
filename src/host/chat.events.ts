@@ -57,7 +57,9 @@ export type UiEvent =
    * `system/task_*` (real shape, PLAN/13 §2.3): a background task the CLI tracks, such as a background Agent.
    * `taskId` is the agentId; `runId` changes when SendMessage revives a stopped task under the same `taskId`.
    */
-  | { type: "task"; phase: TaskPhase; taskId: string; runId?: string; toolUseId?: string; agentId?: string; status?: TaskStatus; summary?: string }
+  | { type: "task"; phase: TaskPhase; taskId: string; runId?: string; toolUseId?: string; agentId?: string; status?: TaskStatus; summary?: string;
+      /** Only on a task that is not an Agent (a background shell): what it runs and its `task_type`, so the chat can say "running bun test". */
+      description?: string; kind?: string }
   /** A turn or worker entry of the Undo history closed (`changes.list` is the source on reload; never stored in the ring). */
   | { type: "changes"; entry: ChangeEntry }
   | { type: "retry"; attempt: number; max: number; delayMs: number; error: string; status?: number }

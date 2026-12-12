@@ -40,6 +40,7 @@ import { mentionCandidates } from "@/lib/workspace.mention.ts";
 import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
 import { speakerOf } from "@/lib/workspace.persona.ts";
 import { botsOf, earlierCalls, taskText, teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
+import { liveShells } from "@/lib/workspace.background.ts";
 import { activityOf, withAnchors, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
 import { SEND_TO_TEAM } from "@/lib/workspace.hero.ts";
 
@@ -135,13 +136,16 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const lastCalls = lastReply ? callsOf(lastReply, chat) : [];
   const turnWorkers = workersOf(lastCalls, s.view.workerViews);
   const activity = activityOf(working, s.view.workerViews, turnWorkers, pool, s.view.workers);
-  const live = working || workingNow(s.view.workerViews).length > 0;
+  // A background command (a full test run) keeps the chat live too: the strip names it, so a spinner never spins without a reason.
+  const shells = liveShells(s.view.shells, Date.now());
+  const live = working || workingNow(s.view.workerViews).length > 0 || shells.length > 0;
+  const idleShell = shells.length > 0 && !working && activity.bots.length === 0;
   const totals = lastReply ? totalsOf(s.view.footers, lastReply.ids) : {};
   const outcome = outcomeOf(totals, stopped, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error));
   const summary = team && totals.ms !== undefined ? summaryOf(botNamesOf(lastCalls).length, spanOf(totals.ms, turnWorkers), totals.costUsd) : undefined;
   const ask = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true }));
   const crew: Crew = {
-    speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: meta.model ?? m.model ?? undefined, mood: live ? activity.mood : outcome ?? undefined,
+    speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: meta.model ?? m.model ?? undefined, mood: live ? (idleShell ? "waiting" : activity.mood) : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
     workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: setOpenWorker,
     logFor: (w) => (files.includes(w) && sid ? { managerId: sid, terminal: true } : { managerId: id, terminal: false }),
@@ -184,7 +188,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
-          {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} />}
+          {team && <ActivityStrip speaker={speaker} live={live} mood={idleShell ? "waiting" : activity.mood} label={idleShell ? "Waiting on a background command" : activity.label} shells={shells} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => { setStopped(false); scroll.follow(); out.send(t, images); }}

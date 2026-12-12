@@ -277,7 +277,7 @@ describe("sleepOn / sleepOff", () => {
     writeFileSync(settingsFile(), JSON.stringify(mine, null, 2));
     const before = await enforced();
     await sleepOn({ projectDir: dir, scope: "all" }, NO_MANAGED);
-    expect(json(settingsFile()).hooks.Stop).toHaveLength(4); // the user's, install's brain stop group, its sound group, the sleep group
+    expect(json(settingsFile()).hooks.Stop).toHaveLength(5); // the user's, install's brain stop group, its sound group, its sync verify gate group, the sleep group
     await sleepOff(NO_MANAGED);
     expect(read(settingsFile())).toBe(before);
   });

@@ -1,3 +1,6 @@
+import { drainAlerts } from "../alerts/alerts.queue.ts";
+import { beatKey } from "../policy/heartbeat.ts";
+import type { HookInput } from "../policy/policy.types.ts";
 import { readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { sweepDue } from "../reminders/reminder.store.ts";
 import { anyDue, eventsBlock } from "./hook.reminders.ts";
@@ -21,15 +24,22 @@ const ownedOrEmpty = (): OwnedMap => {
   }
 };
 
+/** Queued verification and watchdog lines for this manager (alerts.queue.ts), one per line; "" when none or the key is invalid. */
+function alertsBlock(input: Input, env: Env): string {
+  const key = beatKey(input as HookInput, env);
+  return key ? drainAlerts(key).join("\n") : "";
+}
+
 /**
- * Event lines this manager session has not heard yet, as a context block; "" for any other session (workers, subagents,
- * plain sessions) and when nothing is new. The common case costs one stat of events.jsonl (events.deliver.ts).
+ * Event lines this manager session has not heard yet, then its queued alerts, as a context block; "" for any other
+ * session (workers, subagents, plain sessions) and when nothing is new. The common case costs one stat of events.jsonl
+ * (events.deliver.ts) and one of the alert queue. Events come first: if they throw, no alert has been consumed.
  */
 export function pendingContext(input: Input, env: Env, owned: OwnedMap, mainAgent?: string): string {
-  if (typeof input.session_id !== "string") return "";
+  if (typeof input.session_id !== "string" || !isManagerSession(input, env, owned, mainAgent)) return "";
   const cwd = cwdOf(input, env);
-  if (!cwd || !isManagerSession(input, env, owned, mainAgent)) return "";
-  return eventsBlock(input.session_id, cwd);
+  const events = cwd ? eventsBlock(input.session_id, cwd) : "";
+  return [events, alertsBlock(input, env)].filter(Boolean).join("\n");
 }
 
 /** For PreToolUse: `pendingContext` with the real owned map; never throws (a failure is one stderr line, no context). */

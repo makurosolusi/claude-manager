@@ -5,17 +5,16 @@ import type { Command } from "../commands/command.types.ts";
 import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { projectRootOf } from "../host/pins.ts";
-import { nodeClaudeState } from "./nodes.auth.ts";
-import { nodesDir, openNodesDb } from "./nodes.db.ts";
-import { freeDiskBytes } from "./nodes.disk.ts";
 import { follow } from "./nodes.follow.ts";
 import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
-import { appendReport, listedAck, readSince } from "./nodes.outbox.ts";
+import { openNodesDb } from "./nodes.db.ts";
+import { appendReport, readSince } from "./nodes.outbox.ts";
 import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
 import { LABEL_USAGE, runLabel } from "./nodes.label.command.ts";
-import { localDashboard } from "./remotes.service.ts";
-import { managersLine, nodeManagers } from "./nodes.managers.ts";
+import { doneGate } from "../verify/verify.gate.ts";
+import { managersLine } from "./nodes.managers.ts";
+import { nodeStatus } from "./nodes.status.ts";
 
 const NODE_USAGE = `Usage: claude-manager nodes <subcommand>
 
@@ -49,6 +48,7 @@ function report(v: Values): number {
   const db = openNodesDb();
   try {
     const caller = callerOf();
+    if (v.kind === "done") { const refusal = doneGate(caller.id, `${v.title ?? ""}\n${v.body ?? ""}`); if (refusal) throw new CliError(refusal, 1, "conflict"); }
     const item = appendReport(db, { kind: need(v.kind, "kind"), title: need(v.title, "title"), body: v.body, refs: v.ref, managerId: caller.id ?? undefined, project: projectRootOf(process.cwd()) });
     out(v, item, `Reported ${item.kind} ${item.id}`);
   } finally {
@@ -81,24 +81,8 @@ async function outbox(v: Values): Promise<number> {
 
 async function status(v: Values): Promise<number> {
   const role = readRole();
-  const db = openNodesDb();
-  try {
-    const one = <T>(sql: string) => db.query<T, []>(sql).get()!;
-    const meta = (k: string) => db.query<{ value: string }, [string]>("SELECT value FROM meta WHERE key = ?").get(k)?.value ?? null;
-    const maxAck = listedAck(db);
-    const total = one<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").n;
-    const undelivered = db.query<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM outbox WHERE rowid > ?").get(maxAck)!.n;
-    const followers = db.query("SELECT principalId, ackedRowid, lastSeenAt FROM followers").all();
-    const managers = await nodeManagers();
-    const data = {
-      protocol: PROTOCOL, nodeVersion: pkg.version, instanceId: meta("instanceId"), role: role?.role ?? null, nodeName: role?.nodeName ?? null,
-      principals: role?.principals ?? [], unattended: role ? role.unattended !== false : null, freeDiskBytes: freeDiskBytes(nodesDir()), outbox: { total, undelivered }, followers,
-      ...(await nodeClaudeState()), dashboard: await localDashboard(), managers,
-    };
-    out(v, data, `${role ? `Node ${role.nodeName}` : "Not a node"} · protocol ${PROTOCOL} · v${pkg.version}\nOutbox: ${total} reports, ${undelivered} undelivered · host ${data.hostRunning ? "running" : "stopped"} · Claude ${data.claudeSignedIn === null ? "sign-in unknown" : data.claudeSignedIn ? "signed in" : "not signed in"}\n${managersLine(managers)}`);
-  } finally {
-    db.close();
-  }
+  const { data, total, undelivered } = await nodeStatus(role);
+  out(v, data, `${role ? `Node ${role.nodeName}` : "Not a node"} · protocol ${PROTOCOL} · v${pkg.version}\nOutbox: ${total} reports, ${undelivered} undelivered · host ${data.hostRunning ? "running" : "stopped"} · Claude ${data.claudeSignedIn === null ? "sign-in unknown" : data.claudeSignedIn ? "signed in" : "not signed in"}\n${managersLine(data.managers)}`);
   return 0;
 }
 

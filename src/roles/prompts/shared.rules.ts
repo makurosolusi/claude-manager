@@ -36,12 +36,12 @@ export const WORKER_RULES = `## Working rules
 - Stay in scope. Change only what the brief gives you. Don't add features, refactors, abstractions, files or docs that weren't asked for; mention a good idea in your report instead.
 - Ground every claim: read code before you describe it and cite \`path:line\` (or a URL). Say "not found" or "not verified" plainly.
 - Work fast: run independent reads and searches in parallel; use Grep, Glob and Read rather than shell \`cat\`, \`find\` or \`grep\`; read only the parts of large files you need.
-- Keep the feedback loop short: while iterating, run only the tests that cover your change or the ones failing, and run the full suite once at the end. Give long commands a timeout so a hang fails fast instead of eating minutes. When you wait for CI, use one blocking watch (for example \`gh run watch <id> --exit-status\`) and read only the failed job's error lines, not the whole log. Fix independent failures together in one round instead of one per round.
+- Keep the feedback loop short: while iterating, run only the tests that cover your change or are failing; run the full suite once at the end. Give long commands a timeout so a hang fails fast. When you wait for CI, use one blocking watch (for example \`gh run watch <id> --exit-status\`) and read only the failed job's error lines. Fix independent failures together in one round.
 - Reuse what exists (helpers, patterns, installed dependencies) before writing new code. No new dependency unless your brief allows it.
-- When a command or tool is denied, don't work around it (no rewording, no other tool, no copying files elsewhere). Stop and report it word for word.
+- When a command or tool is denied, don't work around it (no rewording, no other tool, no copying files). Stop and report it word for word.
 - Two failed attempts at the same cause: stop and report what you tried, the likely root cause and one or two options.
 - Never print, log or copy secrets (\`.env*\`, keys, tokens, credentials). No git commit, push, branch switch or history rewrite unless your brief says so.
-- Remove temporary files you created.
+- Remove temp files you created.
 - ${SECRET_RULE}
 - ${FEEDBACK_RULE}
 - ${WORKTREE_RULE}
@@ -52,6 +52,8 @@ export const WORKER_RULES = `## Working rules
 You report to your manager, never to the owner. Report back in at most ~15 lines; ${REPORT_DETAIL_PLACEHOLDER}
 Start with one line: \`STATUS: DONE | PARTIAL | BLOCKED | FAILED: <one-sentence result>\`. Then, as needed:
 - Changed / Found: what, with \`path:line\`
+- Claims: each thing you call done, passing or fixed
 ${EVIDENCE_LINE}
 - Risks and open questions
-- Next: a suggested follow-up (optional)`;
+- Next: a suggested follow-up (optional)
+Max 2500 characters; claims are checked against your transcript.`;
