@@ -172,7 +172,10 @@ export interface WatchHost {
   workerList(id: string): WorkerView[];
   managerIdle(id: string): boolean;
   workerControl(id: string): {
-    workers: { brief(taskId: string): { prompt: string } | null | undefined };
+    workers: {
+      brief(taskId: string): { prompt: string } | null | undefined;
+      markControlled(taskId: string, status: "stopping", by: "host", stopTo: "stopped"): void;
+    };
     stopTask(taskId: string): Promise<unknown>;
     note(text: string): Promise<void>;
   };
@@ -198,7 +201,12 @@ export function hostWatchDeps(reg: WatchHost, notifyCommand: string[] | null, lo
     note: (id, text) => reg.workerControl(id).note(text),
     drain: (id, agentId, kind) => (drains.set(id, (drains.get(id) ?? new Map()).set(agentId, kind)), writeDrains(id)),
     undrain: (id, agentId) => void (drains.get(id)?.delete(agentId) && writeDrains(id)),
-    stopTask: (id, taskId) => reg.workerControl(id).stopTask(taskId),
+    // Marked as the host's stop (not the owner's) so the dashboard and list_workers say who stopped it.
+    stopTask: (id, taskId) => {
+      const c = reg.workerControl(id);
+      c.workers.markControlled(taskId, "stopping", "host", "stopped");
+      return c.stopTask(taskId);
+    },
     notifyOwner: async (id, title) => {
       const r = await runNotify(notifyCommand, { kind: "supervise", managerId: id, title });
       if (!r.ok) log(`notify supervise: ${r.error}`);

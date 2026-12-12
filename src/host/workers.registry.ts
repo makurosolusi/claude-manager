@@ -173,7 +173,7 @@ export class WorkerRegistry {
    * Records a pause, stop or resume the host did. `stopping` keeps the unsafe tracking, lists the worker in `drain` and
    * becomes `stopTo` once a task event or the TaskStop result confirms it. False when the worker is unknown.
    */
-  markControlled(taskId: string, status: "paused" | "stopped" | "running" | "stopping", by: "manager" | "owner", stopTo: "stopped" | "paused" = "stopped"): boolean {
+  markControlled(taskId: string, status: "paused" | "stopped" | "running" | "stopping", by: "manager" | "owner" | "host", stopTo: "stopped" | "paused" = "stopped"): boolean {
     const r = this.lookup(taskId);
     if (!r) return false;
     const resumed = r.resumed || (status === "running" && canResume(r));

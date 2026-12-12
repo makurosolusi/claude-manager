@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { WorkerRow } from "../src/web/components/manager.session.worker.row.tsx";
-import { isEscalated, timeTone, verifyChip } from "../src/web/components/worker.watch.badge.tsx";
+import { timeTone, verifyChip } from "../src/web/components/worker.watch.badge.tsx";
 
 // test-only fixtures
 const w = (over: Partial<WorkerView> = {}): WorkerView => ({
@@ -24,10 +24,6 @@ describe("supervision tones", () => {
     expect(verifyChip("[verify r-1a2b3c4d] unchecked").text).toBe("needs");
     expect(verifyChip("[verify r-1a2b3c4d] contradicted: tests failed 2").tone).toBe("danger");
   });
-
-  test("an alert that names the owner counts as escalated", () => {
-    expect([isEscalated("polling the same command; owner notified"), isEscalated("no progress for 12 min")]).toEqual([true, false]);
-  });
 });
 
 describe("worker row supervision", () => {
@@ -43,7 +39,8 @@ describe("worker row supervision", () => {
     expect(html).toContain("polling: same command 6 times");
     expect(html).toContain("waits on reviewer");
     expect(html).not.toContain(">owner<");
-    expect(row({ alert: "hung 20 min; owner notified" })).toContain(">owner<");
+    expect(row({ alert: "hung 20 min", escalated: true })).toContain(">owner<");
+    expect(row({ alert: "the owner was mentioned in the text", escalated: false })).not.toContain(">owner<");
   });
 
   test("the verify chip shows on a running and on a finished worker, with the label as its title; supervision hides once it ended", () => {

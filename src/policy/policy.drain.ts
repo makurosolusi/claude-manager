@@ -17,7 +17,7 @@ export const WATCH_DRAIN_REASONS: Readonly<Record<string, string>> = {
   overtime: "you are far past your time cap with no progress",
 };
 const watchReason = (kind: string) =>
-  `claude-manager watchdog: ${WATCH_DRAIN_REASONS[kind] ?? "you look stuck"}. End now: report STATUS PARTIAL with what you finished and what is left.`;
+  `The claude-manager watchdog says: ${WATCH_DRAIN_REASONS[kind] ?? "you look stuck"}. End now: report STATUS PARTIAL with what you finished and what is left.`;
 
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 /** A workers file is a few ids; anything bigger is not ours, so the drain stays off. */

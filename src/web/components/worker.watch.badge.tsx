@@ -19,9 +19,6 @@ export function verifyChip(label: string): { text: "ok" | "needs" | "contradicte
   return { text: "ok", tone: "success" };
 }
 
-/** An alert the ladder took to the owner names the owner in its text. */
-export const isEscalated = (alert: string): boolean => /\bowner\b/i.test(alert);
-
 const VERIFY_ICON = { ok: ShieldCheck, needs: ShieldQuestion, contradicted: ShieldAlert } as const;
 
 /** Supervision of one worker (a finished one keeps only the verify chip): elapsed/expected, the red alert with its text, "owner", who it waits on, and the verify chip. Renders nothing when the host reported none of it. */
@@ -39,7 +36,7 @@ export function WatchBadges({ w, live }: { w: WorkerView; live: boolean }) {
         </ToneBadge>
       )}
       {alert && <ToneBadge tone="danger" icon={AlertTriangle} className="max-w-full">{alert}</ToneBadge>}
-      {alert && isEscalated(alert) && <ToneBadge tone="danger">owner</ToneBadge>}
+      {alert && w.escalated && <ToneBadge tone="danger">owner</ToneBadge>}
       {waitsOn && <ToneBadge tone="neutral" icon={Users}>waits on {waitsOn}</ToneBadge>}
       {chip && w.verify && (
         <span title={w.verify}>

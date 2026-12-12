@@ -188,7 +188,7 @@ export class TerminalWorkers {
   }
 
   /** Records a host control; `stopping` lists it in the drain file until its SubagentStop makes it `stopTo`. False when unknown. */
-  markControlled(id: string, status: "paused" | "stopped" | "running" | "stopping", by: "manager" | "owner", stopTo: "stopped" | "paused" = "stopped"): boolean {
+  markControlled(id: string, status: "paused" | "stopped" | "running" | "stopping", by: "manager" | "owner" | "host", stopTo: "stopped" | "paused" = "stopped"): boolean {
     const r = (this.refresh(), this.recs.get(id));
     if (!r) return false;
     Object.assign(r, { status, by, stopTo: status === "stopping" ? stopTo : null, lastNote: null });

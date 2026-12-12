@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { BEAT_SWEEP_MS, beatDir, beatSessions, STALE_AFTER_MS, writeBeat, type Beat } from "../src/policy/heartbeat.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { waitGraph } from "../src/supervise/wait.graph.ts";
-import { assistantCites, watchdogTicker, watchOf, type TickDeps, type WatchManager } from "../src/supervise/watchdog.tick.ts";
+import { assistantCites, hostWatchDeps, watchdogTicker, watchOf, type TickDeps, type WatchManager } from "../src/supervise/watchdog.tick.ts";
 import { append, bashLines, MID, MIN, recorder, T0, view } from "./watchdog.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -152,5 +152,21 @@ describe("manager acknowledgement", () => {
     append(path, `${JSON.stringify(reply)}\n`);
     expect(assistantCites(path, mark, ["al-1", "task-1"])).toBe(true);
     expect(assistantCites(path, Bun.file(path).size, ["task-1"])).toBe(false);
+  });
+});
+
+describe("hard stop labelling", () => {
+  test("the watchdog's stopTask marks the worker stopped by the host before asking the CLI to stop it", async () => {
+    const calls: string[] = [];
+    const reg = {
+      list: () => [], workerList: () => [], managerIdle: () => true,
+      workerControl: () => ({
+        workers: { brief: () => null, markControlled: (...a: unknown[]) => void calls.push(`mark ${a.join(" ")}`) },
+        stopTask: async (id: string) => void calls.push(`stop ${id}`),
+        note: async () => undefined,
+      }),
+    };
+    await hostWatchDeps(reg, null, () => undefined).stopTask(MID, "task-1");
+    expect(calls).toEqual(["mark task-1 stopping host stopped", "stop task-1"]);
   });
 });

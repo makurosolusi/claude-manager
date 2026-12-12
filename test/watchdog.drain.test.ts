@@ -16,8 +16,8 @@ describe("watchdog drain", () => {
     writeWatchDrain(MID, [{ id: "ag1", kind: "polling" }, { id: "ag2", kind: "<evil text>" }]);
     const r = drainResult(call("ag1"), {});
     expect(r).toMatchObject({ decision: "deny", rule: DRAIN_RULE });
-    expect(r!.reason).toBe("claude-manager watchdog: stop polling. End now: report STATUS PARTIAL with what you finished and what is left.");
-    expect(drainResult(call("ag2"), {})!.reason).toStartWith("claude-manager watchdog: you look stuck."); // unknown kinds never reach the text
+    expect(r!.reason).toBe("The claude-manager watchdog says: stop polling. End now: report STATUS PARTIAL with what you finished and what is left.");
+    expect(drainResult(call("ag2"), {})!.reason).toStartWith("The claude-manager watchdog says: you look stuck."); // unknown kinds never reach the text
     expect(drainResult(call("ag3"), {})).toBeNull();
     writeWatchDrain(MID, []);
     expect(existsSync(watchDrainPath(MID))).toBe(false);

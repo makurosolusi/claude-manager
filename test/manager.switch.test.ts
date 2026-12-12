@@ -189,6 +189,6 @@ describe("claude-manager switch", () => {
 test("the manager prompt tells it to call the switch tool, relay its words and never pretend", () => {
   expect(MANAGER_PROMPT).toContain("call `manager_switch_division`");
   expect(MANAGER_PROMPT).toContain("relay its instruction to the owner word for word; never pretend you switched");
-  expect(MANAGER_PROMPT).toContain('never say "from now on X goes to the <division> division" or imply this session switched');
+  expect(MANAGER_PROMPT).toContain("Until the tool says it happened you are still the same manager; never imply this session switched.");
   expect(MANAGER_PROMPT).toContain("Setting a project default (`divisions default`) is not a switch: say it applies only to sessions started later.");
 });
