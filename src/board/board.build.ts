@@ -59,12 +59,12 @@ export function buildBoard(i: BoardInput): Board {
 /** The closing card for board `b`: any debt → done-debt; else running work or unfinished steps → open; else done. */
 export function buildCard(i: BoardInput, b: Board): Card {
   const done = [...i.tasks.filter((t) => doneSince(t, i)).sort(byOrder).map(label), ...i.doneRecords];
-  const running = b.now.some((r) => r.kind !== "manager");
-  const unfinished = b.steps.some((s) => s.state !== "done");
-  const state: Card["state"] = b.debt.length > 0 ? "done-debt" : running || unfinished ? "open" : "done";
+  const running = b.now.filter((r) => r.kind !== "manager").length;
+  const unfinished = b.steps.filter((s) => s.state !== "done").length;
+  const state: Card["state"] = b.debt.length > 0 ? "done-debt" : running > 0 || unfinished > 0 ? "open" : "done";
   const todo = i.tasks.filter((t) => t.status === "todo").sort(byOrder).map(label);
   const next = (todo.length > 0 ? todo : i.brainNext).slice(0, CARD_NEXT_MAX);
-  return { at: b.at, state, done: done.length > 0 ? done : [REPLY_ONLY], debt: b.debt, next };
+  return { at: b.at, state, done: done.length > 0 ? done : [REPLY_ONLY], debt: b.debt, next, open: running + unfinished };
 }
 
 const minutes = (r: NowRow): string => (r.elapsedMin === undefined ? "" : r.expectedMin === undefined ? `${r.elapsedMin}m` : `${r.elapsedMin}/${r.expectedMin}m`);

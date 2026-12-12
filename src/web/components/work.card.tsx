@@ -18,7 +18,7 @@ const List = ({ label, items }: { label: string; items: readonly string[] }) => 
 
 /** The closing card under the last finished reply: what got done, the debt left, and what comes next. */
 export function WorkCard({ card, className }: { card: Card; className?: string }) {
-  const { title, tone } = cardLabel(card.state, card.debt.length, card.next.length);
+  const { title, tone } = cardLabel(card.state, card.debt.length, card.open);
   const Icon = ICON[card.state];
   return (
     <section aria-label="Closing card" data-state={card.state} className={cn("flex flex-col gap-1.5 rounded-md border px-3 py-2 text-sm", TONE_CLASSES[tone].badge, className)}>

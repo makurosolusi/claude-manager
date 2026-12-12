@@ -23,7 +23,7 @@ describe("steps", () => {
     expect(b.steps[2]?.why).toBe("needs key");
   });
   test("done tasks show only when done after the previous card", () => {
-    const prevCard = { at: new Date(NOW - 1000).toISOString(), state: "done" as const, done: [], debt: [], next: [] };
+    const prevCard = { at: new Date(NOW - 1000).toISOString(), state: "done" as const, done: [], debt: [], next: [], open: 0 };
     const b = buildBoard(input({ prevCard, tasks: [task(1, "done", { doneAt: NOW - 5000 }), task(2, "done", { doneAt: NOW - 10 })] }));
     expect(b.steps.map((s) => s.id)).toEqual(["T-2"]);
   });
@@ -83,8 +83,13 @@ describe("card state", () => {
       }
     }
   });
+  test("open counts unfinished steps plus running workers and shells, not the manager row", () => {
+    expect(cardOf(input()).open).toBe(0);
+    expect(cardOf(input({ tasks: [task(1, "todo"), task(2, "blocked"), task(3, "done", { doneAt: NOW })], workers: [row()], shells: [row({ kind: "shell" })] })).open).toBe(4);
+    expect(cardOf(input({ git: debtGit, workers: [row()] })).open).toBe(1);
+  });
   test("done lists finished tasks and records, else Reply only", () => {
-    const prevCard = { at: new Date(NOW - 1000).toISOString(), state: "done" as const, done: [], debt: [], next: [] };
+    const prevCard = { at: new Date(NOW - 1000).toISOString(), state: "done" as const, done: [], debt: [], next: [], open: 0 };
     const c = cardOf(input({ prevCard, tasks: [task(2, "done", { doneAt: NOW - 1 })], doneRecords: ["fixed login"] }));
     expect(c.done).toEqual(["T-2 task 2", "fixed login"]);
     expect(cardOf(input({ prevCard })).done).toEqual(["Reply only"]);

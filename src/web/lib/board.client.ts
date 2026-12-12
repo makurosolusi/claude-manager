@@ -1,13 +1,10 @@
 // Reads of the Work board (GET /api/managers/:id/board) and the hook that keeps it fresh.
 import { useEffect, useRef, useState } from "react";
-import type { Board, BoardSummary } from "../../board/board.types.ts";
+import type { Board } from "../../board/board.types.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 
 /** How long to wait before the one retry when the closing card is older than the turn end (the Stop hook may still be writing it). */
 export const CARD_RETRY_MS = 2_000;
-
-/** A manager row or a node's manager entry: the summary line the hover and the overview read; absent on an older host. */
-export interface WithBoard { board?: BoardSummary }
 
 export const boardPath = (id: string) => `/api/managers/${encodeURIComponent(id)}/board`;
 export const fetchBoard = (id: string) => apiJson<Board>("GET", boardPath(id));

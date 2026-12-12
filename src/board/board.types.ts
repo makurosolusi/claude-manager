@@ -39,6 +39,8 @@ export interface Card {
   done: string[];
   debt: Debt[];
   next: string[];
+  /** Unfinished steps plus running workers and shells: the N of "Still open: N". */
+  open: number;
 }
 
 export interface Board {

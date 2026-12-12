@@ -3,7 +3,8 @@ import type { BoardSummary } from "../../board/board.types.ts";
 import { nameUrl } from "../../nodes/remotes.label.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { hashHref } from "./hash.route.ts";
-import type { WithBoard } from "./board.client.ts";
+import { ownerOf } from "./workspace.sidebar.model.ts";
+import type { WorkspaceRoot } from "./workspace.client.ts";
 
 /** What an unreadable cell shows: an old node (no `managers` field), an unreachable one, or a host too old to send a board. */
 export const NO_BOARD = "—";
@@ -11,7 +12,7 @@ export const NO_BOARD = "—";
 /** A remote machine and the managers its status reported; `managers` undefined = an older node or no answer. */
 export interface RemoteBoards {
   name: string; alias: string; label: string | null; port: number | null; tunnelOn: boolean;
-  managers: { id: string; name: string; board?: BoardSummary }[] | undefined;
+  managers: { id: string; name: string | null; board?: BoardSummary }[] | undefined;
 }
 
 /** One overview row; `board` null renders as "—". */
@@ -25,15 +26,16 @@ export interface OverviewRow {
 export const LOCAL_MACHINE = "This machine";
 
 const nameOf = (m: Pick<ManagerRow, "id" | "name">) => m.name?.trim() || m.id.slice(0, 8);
-const chatHash = (id: string) => hashHref("/workspace", { chat: id, board: "1" });
+/** The chat with its board open; `root` is the project folder the workspace opens it in (omitted: the last-used one). */
+const chatHash = (id: string, root?: string) => hashHref("/workspace", { root, chat: id, board: "1" });
 
 /** "3/8", or "—" when the manager has no steps. */
 export const progressOf = (b: BoardSummary | null): string => (b && b.total > 0 ? `${b.done}/${b.total}` : NO_BOARD);
 
 /** Stalled rows first, then the rest in the order given; local rows before remote ones. */
-export function mergeOverview(local: readonly (ManagerRow & WithBoard)[], remotes: readonly RemoteBoards[]): OverviewRow[] {
+export function mergeOverview(local: readonly ManagerRow[], remotes: readonly RemoteBoards[], roots: readonly WorkspaceRoot[] = []): OverviewRow[] {
   const rows: OverviewRow[] = local.map((m) => ({
-    key: `local:${m.id}`, machine: LOCAL_MACHINE, remote: false, managerId: m.id, name: nameOf(m), board: m.board ?? null, href: chatHash(m.id),
+    key: `local:${m.id}`, machine: LOCAL_MACHINE, remote: false, managerId: m.id, name: nameOf(m), board: m.board ?? null, href: chatHash(m.id, ownerOf(m.cwd, roots)?.id),
   }));
   for (const r of remotes) {
     const machine = r.alias || r.name;

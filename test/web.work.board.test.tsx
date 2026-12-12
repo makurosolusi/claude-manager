@@ -13,10 +13,10 @@ import type { ChatLine } from "../src/web/lib/workspace.sidebar.model.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 
 const T0 = Date.parse("2026-12-12T10:00:00Z");
-const card = (over: Partial<Card> = {}): Card => ({ at: new Date(T0).toISOString(), state: "done", done: ["Reply only"], debt: [], next: [], ...over });
+const card = (over: Partial<Card> = {}): Card => ({ at: new Date(T0).toISOString(), state: "done", done: ["Reply only"], debt: [], next: [], open: 0, ...over });
 const board = (over: Partial<Board> = {}): Board => ({ managerId: "m1", at: new Date(T0).toISOString(), now: [], steps: [], debt: [], card: null, ...over });
 const sum = (over: Partial<BoardSummary> = {}): BoardSummary => ({ line: "coder: running", step: "T-1 fix", done: 3, total: 8, stalled: false, debt: 0, card: null, ...over });
-const row = (id: string, board?: BoardSummary, name?: string) => ({ id, name, board }) as unknown as ManagerRow & { board?: BoardSummary };
+const row = (id: string, board?: BoardSummary, name?: string, cwd = "/x") => ({ id, name, board, cwd }) as unknown as ManagerRow;
 const remote = (name: string, managers: RemoteBoards["managers"], over: Partial<RemoteBoards> = {}): RemoteBoards =>
   ({ name, alias: "", label: name, port: 5858, tunnelOn: true, managers, ...over });
 
@@ -28,6 +28,13 @@ test("overview merges local and remote rows, stalled first, remote rows link thr
   expect(gamma.href).toBe("http://lab.localhost:5858/#/workspace?chat=c&board=1");
   expect(rows[1]!.href).toBe("#/workspace?chat=a&board=1");
   expect(progressOf(rows[1]!.board)).toBe("3/8");
+});
+
+test("a local row links to its project root, the deepest root holding the chat's folder", () => {
+  const roots = [{ id: "/p", name: "p", path_display: "/p" }, { id: "/p/wt", name: "wt", path_display: "/p/wt" }];
+  const rows = mergeOverview([row("a", sum(), "alpha", "/p/wt/src"), row("b", sum(), "beta", "/other")], [], roots);
+  expect(rows[0]!.href).toBe("#/workspace?root=%2Fp%2Fwt&chat=a&board=1");
+  expect(rows[1]!.href).toBe("#/workspace?chat=b&board=1");
 });
 
 test("an old or silent node shows a dash row, a node with no managers shows none, a remote without a tunnel has no link", () => {
@@ -82,7 +89,7 @@ test("card colours and headlines: green Done, amber Done with N debt, neutral St
   expect(debt).toContain("text-tone-warning-fg");
   expect(debt).toContain("2 commits not pushed");
   expect(debt).toContain("push");
-  const open = html(card({ state: "open", next: ["a", "b"] }));
+  const open = html(card({ state: "open", next: ["a"], open: 2 }));
   expect(open).toContain("Still open: 2");
   expect(open).toContain("text-tone-neutral-fg");
 });
@@ -113,7 +120,7 @@ test("the panel lists Now, Tasks linked to the Tasks tab, Debt with its verify c
     now: [{ kind: "worker", who: "coder", task: "T-2 add tests", last: "Bash: bun test", elapsedMin: 12, expectedMin: 45, stalled: true, alert: "no output for 10 min" }],
     steps: [{ id: "T-2", text: "add tests", state: "doing", owner: "coder" }, { id: "T-3", text: "ship", state: "blocked", why: "waits on CI" }],
     debt: [{ kind: "unverified", text: "coder: tests claimed", ref: "r42" }],
-    card: card({ state: "open", next: ["ship"] }),
+    card: card({ state: "open", next: ["ship"], open: 1 }),
   });
   const html = renderToStaticMarkup(createElement(WorkBoard, { board: b, loading: false, error: null, onClose: () => {} }));
   expect(html).toContain("12 / 45 min");

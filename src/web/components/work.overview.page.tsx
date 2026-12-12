@@ -1,24 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ListChecks } from "lucide-react";
 import { OVERVIEW_REFRESH_MS } from "../../board/board.types.ts";
-import type { NodeLive } from "../../nodes/nodes.view.types.ts";
 import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cardLabel } from "@/components/work.card.tsx";
-import type { WithBoard } from "@/lib/board.client.ts";
+import { listRoots } from "@/lib/workspace.client.ts";
 import { listManagers, whyOf } from "@/lib/managers.client.ts";
 import { fetchNodes, fetchNodeStatus } from "@/lib/nodes.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { mergeOverview, NO_BOARD, progressOf, type OverviewRow, type RemoteBoards } from "@/lib/work.overview.ts";
 
-type LiveWithManagers = NodeLive & { managers?: { id: string; name: string; board?: WithBoard["board"] }[] };
 
 /** Every remote's managers from its status; one that cannot answer, or an older node, has `managers` undefined (its row says "—"). */
 async function loadRemotes(): Promise<RemoteBoards[]> {
   const { nodes } = await fetchNodes();
   const lives = await Promise.all(nodes.map((n) => fetchNodeStatus(n.name).catch(() => null)));
-  return nodes.map((n, i) => ({ name: n.name, alias: n.alias, label: n.remote?.label ?? null, port: n.remote?.localPort ?? null, tunnelOn: !!n.remote?.tunnelOn, managers: (lives[i] as LiveWithManagers | null)?.managers }));
+  return nodes.map((n, i) => ({ name: n.name, alias: n.alias, label: n.remote?.label ?? null, port: n.remote?.localPort ?? null, tunnelOn: !!n.remote?.tunnelOn, managers: lives[i]?.managers }));
 }
 
 /** This machine's and every remote's boards, read on mount and every 60 s while the tab is visible. */
@@ -26,8 +24,8 @@ function useOverview() {
   const [state, setState] = useState<{ rows: OverviewRow[]; error: string | null; loading: boolean }>({ rows: [], error: null, loading: true });
   const load = useCallback(async () => {
     try {
-      const [local, remotes] = await Promise.all([listManagers(), loadRemotes().catch(() => [] as RemoteBoards[])]);
-      setState({ rows: mergeOverview(local.managers, remotes), error: null, loading: false });
+      const [local, remotes, roots] = await Promise.all([listManagers(), loadRemotes().catch(() => [] as RemoteBoards[]), listRoots().catch(() => [])]);
+      setState({ rows: mergeOverview(local.managers, remotes, roots), error: null, loading: false });
     } catch (e) {
       setState((s) => ({ ...s, error: whyOf(e), loading: false }));
     }
