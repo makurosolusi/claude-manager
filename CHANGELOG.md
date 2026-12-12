@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The browser tab shows what your agents do.** The favicon animates (a bobbing logo with a spinning ring) while agents work, and shows an amber dot (approval or question) or a red dot (error) with a count when you are needed. The title says it too: `(3) working · claude-manager` or `! Needs you · claude-manager`. It follows the live state the sidebar already uses, stops when nothing runs, and stays still with reduced motion.
+
 ### Changed
 - **Breaking: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` inherited from the shell or the host's own environment are no longer used by claude-manager chats**, only registered connections are. If you relied on them, add the token as a connection: the Connections card shows a banner with **Add from host environment** (one click, the value is never shown). Bedrock, Vertex and custom headers are unaffected.
 - **Existing single connection migrates on first use**: a custom connection becomes an entry "Default", an account connection a Claude login entry; the old file is backed up and nothing is rewritten until you save. `/api/claude/connection*` is replaced by `/api/claude/connections*`.

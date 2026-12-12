@@ -15,11 +15,13 @@ import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { shellShortcut, showsCost } from "@/lib/shell.routes.ts";
 import { useSidebar } from "@/lib/sidebar.prefs.ts";
+import { useTabStatus } from "@/lib/tab.status.use.ts";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
 
 /** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, presence, range, status), page switch, footer (the cost note only on cost pages). The page scrolls on the window. */
 export function App() {
+  useTabStatus();
   const route = useHashRoute();
   const { path, params } = route;
   const { meta, error, dataVersion } = useSyncMeta();

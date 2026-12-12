@@ -31,7 +31,7 @@ Start it with `claude-manager dashboard`. It serves a single page app with these
 
 The top bar holds the breadcrumb and, on analytics pages, the time range. **⌘K** (Ctrl K elsewhere) opens a command palette: type to jump to a page, a manager or a session. Managers and agents wear a small round avatar with a role badge (tie for a manager, hard hat for an architect), always next to the name.
 
-Unknown routes show a 404 page. Polls pause while the tab is hidden, and the inbox is shared between tabs.
+The browser tab shows agent activity: while agents work, the favicon animates (a spinning ring, about 4 frames a second, slower in a background tab) and the title reads `(3) working · claude-manager`; when an approval, a question or an error waits for you, the favicon gets an amber (approval, question) or red (error) dot with the count and the title reads `! Needs you · claude-manager`. With reduced motion the icon stays still. Unknown routes show a 404 page. Polls pause while the tab is hidden, and the inbox is shared between tabs.
 
 ## Colours
 
