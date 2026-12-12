@@ -129,6 +129,9 @@ export function staleIds(cwd: string, key: string, notes: readonly { id: string;
       if (gone) stale.add(n.id);
     }
   }
+  // Entries for files no note refers to any more only grow the cache.
+  const referenced = new Set(withRefs.flatMap((n) => n.refs!.map((r) => r.p)));
+  for (const p of Object.keys(cache)) if (!referenced.has(p)) { delete cache[p]; dirty = true; }
   if (dirty) {
     try {
       ensureBrainDir(key);

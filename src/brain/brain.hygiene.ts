@@ -46,7 +46,7 @@ function plan(view: BrainView, stale: StaleSince, now: number): { archive: Set<s
     items.forEach((n, x) => {
       const since = Date.parse(stale[n.id] ?? "");
       if (!n.pinned && n.src !== "owner" && since && now - since >= STALE_ARCHIVE_DAYS * DAY_MS) archive.add(n.id);
-      else if (!n.pinned && items.slice(0, x).some((o) => !merge.has(o.id) && !archive.has(o.id) && nearDuplicate(o.text, n.text) && sameRefs(o, n))) merge.add(n.id);
+      else if (!n.pinned && n.src !== "owner" && items.slice(0, x).some((o) => !merge.has(o.id) && !archive.has(o.id) && nearDuplicate(o.text, n.text) && sameRefs(o, n))) merge.add(n.id);
     });
   }
   return { archive, merge };
@@ -64,14 +64,19 @@ export function hygieneOf(key: string, nowMs: number, dryRun = false): Promise<H
     const { archive, merge } = plan(view, since, nowMs);
     const gone = new Set([...archive, ...merge]);
     if (dryRun) return { archived: archive.size, merged: merge.size };
+    // What counts, and what is recorded, is what applyOps accepted: it refuses anything the actor may not remove.
+    const done = new Set<string>();
     if (gone.size) {
       const res = applyOps(view, [...gone].map((id) => ({ op: "remove" as const, id })), { source: "update", session: HYGIENE_SESSION, now });
-      const rolled: ArchivedItem[] = BRAIN_SECTIONS.flatMap((s) => view.sections[s].filter((i) => gone.has(i.id)).map((i) => ({ ...i, section: s as BrainSectionId })));
-      writeBrain(key, res.brain, view.etag, { ts: now, source: "brain-update", session: HYGIENE_SESSION, trigger: "hygiene", ops: res.applied, inverse: res.inverse, rolled });
+      for (const op of res.applied) if (op.op === "remove") done.add(op.id);
+      if (done.size) {
+        const rolled: ArchivedItem[] = BRAIN_SECTIONS.flatMap((s) => view.sections[s].filter((i) => done.has(i.id)).map((i) => ({ ...i, section: s as BrainSectionId })));
+        writeBrain(key, res.brain, view.etag, { ts: now, source: "brain-update", session: HYGIENE_SESSION, trigger: "hygiene", ops: res.applied, inverse: res.inverse, rolled });
+      }
     }
     ensureBrainDir(key);
-    writeFileSync(stateFile(key), JSON.stringify(Object.fromEntries(Object.entries(since).filter(([id]) => !gone.has(id)))));
-    return { archived: archive.size, merged: merge.size };
+    writeFileSync(stateFile(key), JSON.stringify(Object.fromEntries(Object.entries(since).filter(([id]) => !done.has(id)))));
+    return { archived: [...archive].filter((id) => done.has(id)).length, merged: [...merge].filter((id) => done.has(id)).length };
   });
 }
 

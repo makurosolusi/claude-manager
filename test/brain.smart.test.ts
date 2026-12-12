@@ -15,6 +15,8 @@ import { parseBrain, renderBrain } from "../src/brain/brain.render.ts";
 import { scoreOf } from "../src/brain/brain.score.ts";
 import { defaultMeta, readBrain, readHistory, undo, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { emptyBrain, type BrainView } from "../src/brain/brain.types.ts";
+import { writeRecord } from "../src/verify/verify.store.ts";
+import type { ReportRecord } from "../src/verify/verify.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -84,6 +86,10 @@ describe("refs", () => {
     const s = summaryFor(view, { source: "startup", path: "p", global: null });
     expect(s).toContain("a.ts exports the constant (unverified) (stale?)");
     expect(await Bun.file(join(brainDir(KEY), "refs.cache.json")).text()).toContain("src/a.ts");
+    const orphan = JSON.parse(await Bun.file(join(brainDir(KEY), "refs.cache.json")).text());
+    writeFileSync(join(brainDir(KEY), "refs.cache.json"), JSON.stringify({ ...orphan, "gone/old.ts": { m: 1, h: "x" } }));
+    staleIds(cwd, KEY, view.sections.conventions);
+    expect(await Bun.file(join(brainDir(KEY), "refs.cache.json")).text()).not.toContain("gone/old.ts");
     rmSync(cwd, { recursive: true, force: true });
   });
 });
@@ -126,6 +132,36 @@ describe("hygiene", () => {
     writeBrain(KEY, b, readBrain(KEY).etag);
     expect(await hygieneOf(KEY, Date.parse(T0))).toEqual({ archived: 0, merged: 1 });
     expect(readBrain(KEY).sections.conventions.map((i) => i.id)).toEqual(["b1", "b3"]);
+    rmSync(cwd, { recursive: true, force: true });
+  });
+});
+
+describe("guards", () => {
+  test("an owner-written copy is never merged, and a run that removes nothing writes no history", async () => {
+    const cwd = project();
+    const b = emptyBrain();
+    b.seq = 2;
+    b.sections.conventions = [
+      { id: "b1", text: "Run the tests with bun test before pushing", src: "update", at: T0 },
+      { id: "b2", text: "Run the tests with bun test before pushing", src: "owner", at: T0 },
+    ];
+    writeBrain(KEY, b, readBrain(KEY).etag);
+    const before = readHistory(KEY, 100).length;
+    expect(await hygieneOf(KEY, Date.parse(T0))).toEqual({ archived: 0, merged: 0 });
+    expect(readBrain(KEY).sections.conventions.map((i) => i.id)).toEqual(["b1", "b2"]);
+    expect(readHistory(KEY, 100)).toHaveLength(before);
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  test("ver:y from a record id needs a record that exists and is resolved", async () => {
+    const cwd = project();
+    const rec = (rid: string, resolved?: ReportRecord["resolved"]) => writeRecord({ v: 1, rid, key: KEY, ...(resolved ? { resolved } : {}) } as unknown as ReportRecord);
+    rec("r-aaaaaaa1");
+    rec("r-aaaaaaa2", { how: "diff", at: T0, ref: "x" });
+    const add = (text: string, rid: string) => addNote({ scope: "project", text, actor: mgr, key: KEY, cwd, rid }).then((r) => r.item.ver);
+    expect(await add("first claim about alpha", "r-zzzzzzzz")).toBeUndefined();
+    expect(await add("second claim about beta", "r-aaaaaaa1")).toBeUndefined();
+    expect(await add("third claim about gamma", "r-aaaaaaa2")).toBe(true);
     rmSync(cwd, { recursive: true, force: true });
   });
 });

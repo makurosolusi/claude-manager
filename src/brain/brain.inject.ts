@@ -78,8 +78,11 @@ export interface Layers {
 export function layersFor(brain: Brain, globalBrain: GlobalBrain | null, usage: UsageMap, now: number, scope: NoteScope | null = null): Layers {
   const view = { key: "", ...brain } as BrainView;
   const all = projectNotes(view, usage);
-  const project = annotate(all, scope);
-  const globals = annotate((globalBrain?.items ?? []).filter((g) => !all.some((p) => nearDuplicate(p.text, g.text))), scope);
+  const kept = (globalBrain?.items ?? []).filter((g) => !all.some((p) => nearDuplicate(p.text, g.text)));
+  // One pass for both layers (ids can't clash: b<n> and g<n>), so git status and tasks.db are read once.
+  const marked = annotate([...all, ...kept], scope);
+  const project = marked.slice(0, all.length);
+  const globals = marked.slice(all.length);
   const g = selectCore(globals, BRAIN_BUDGET.global - GLOBAL_TITLE.length, cost, now);
   const p = selectCore(project, BRAIN_BUDGET.project - HEAD_RESERVE, cost, now);
   const used = (l: MemoryItem[]) => l.reduce((n, i) => n + cost(i), 0);

@@ -2,6 +2,7 @@ import { CliError } from "../cli.error.ts";
 import { savedLine } from "./brain.fit.ts";
 import { addTo, archiveGlobal, findIn, mutateGlobal, piecesOf, readGlobal, readUsage, touchNotes, undoAdd, withMemoryLock } from "./brain.global.store.ts";
 import { applyOps, archivedIn } from "./brain.ops.ts";
+import { readRecord } from "../verify/verify.store.ts";
 import { buildRefs } from "./brain.refs.ts";
 import { normalizeText } from "./brain.score.ts";
 import { readBrain, readHistory, readMeta, writeBrain } from "./brain.store.ts";
@@ -108,6 +109,9 @@ export interface AddInput {
   etag?: string;
 }
 
+/** True when verify record `rid` of project `key` exists and has been resolved. */
+const resolvedRecord = (key: string, rid: string) => !!readRecord(key, rid)?.resolved;
+
 const ownerOnly = (what: string) => new CliError(`only the owner can ${what}`);
 /** A manager may change only global notes it wrote itself; the owner may change any. */
 const mayChange = (n: MemoryItem, actor: Actor) => actor === "owner" || n.source.by === actor;
@@ -141,8 +145,9 @@ async function place(raw: AddInput): Promise<AddResult & { undo: () => Promise<u
     const section = inp.section ?? DEFAULT_SECTION;
     const cwd = inp.cwd ?? readMeta(key).cwd;
     const refs = cwd ? buildRefs(cwd, text, inp.refs ?? []) : [];
-    const checked = inp.actor === "owner" || !!inp.rid;
-    const add: BrainOp = { op: "add", section, text, ...(inp.pinned ? { pinned: true } : {}), ...(inp.by ? { by: inp.by } : {}), ...(refs.length ? { refs } : {}), ...(checked ? { ver: true, ...(inp.rid ? { rid: inp.rid } : {}) } : {}) };
+    const rid = inp.rid && resolvedRecord(key, inp.rid) ? inp.rid : undefined; // an unknown or unresolved record checks nothing
+    const checked = inp.actor === "owner" || !!rid;
+    const add: BrainOp = { op: "add", section, text, ...(inp.pinned ? { pinned: true } : {}), ...(inp.by ? { by: inp.by } : {}), ...(refs.length ? { refs } : {}), ...(checked ? { ver: true, ...(rid ? { rid } : {}) } : {}) };
     const res = writeProject(key, [add], inp.actor, now);
     const fresh = (id: string) => Number(id.slice(1)) > view.seq;
     const item = [...res.rolled, ...res.view.sections[section]].filter((i) => fresh(i.id)).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))[0]!;
