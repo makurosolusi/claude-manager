@@ -121,7 +121,7 @@ describe("prompt size", () => {
     expect(words(WORKER_RULES)).toBeLessThan(520); // was 500; the worktree rule adds 17 words
   });
 
-  test("each rendered prompt is no longer than on main 46251f35 (the manager: at the start of R2-A, 64 chars above main)", () => {
+  test("each worker renders no longer than on main 46251f35; the manager is pinned at its size before R2-A (already over main)", () => {
     const caps: Record<string, number> = { manager: 14399, architect: 5513, researcher: 4497, coder: 5564, reviewer: 5632, writer: 4529, steward: 4622, releaser: 4872, tester: 5634, debugger: 5482 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
