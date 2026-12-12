@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { statSync } from "node:fs";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { lessonsCommand } from "../src/commands/lessons.command.ts";
-import { learnAll, learnFromTrack } from "../src/lessons/lessons.learn.ts";
+import { learnAll, learnFromTrack, learnLoopsAll, lessonsTick } from "../src/lessons/lessons.learn.ts";
 import { lessonsBlock, pickLessons } from "../src/lessons/lessons.inject.ts";
 import { addOwnerLesson, emptyLessons, lessonsPath, prune, readLessons, writeLessons } from "../src/lessons/lessons.store.ts";
 import type { Lesson, LessonsFile } from "../src/lessons/lessons.types.ts";
@@ -149,5 +150,27 @@ describe("owner lessons and the CLI", () => {
     }
     expect(() => lessonsCommand.run(["add", "--project", ctx.home, "no role"])).toThrow("needs --role");
     expect(() => lessonsCommand.run(["rm", "l-nope", "--project", ctx.home])).toThrow("no lesson l-nope");
+  });
+});
+
+describe("learn from loop episodes on the tick", () => {
+  const MGR = "mgr-1";
+  const loopLine = (agentId: string) => JSON.stringify({ at: iso(NOW), key: MGR, agentId, role: "coder", kind: "loop", step: "auto-stop", tokens: 0, id: `loop-${agentId}-1` });
+
+  test("the tick maps the manager to its project (case-insensitive) and writes one lesson with a hit per worker", () => {
+    const dir = join(process.env.HOME!, ".claude-manager", "supervise");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "2026-12-12.jsonl"), `${loopLine("agent-aaaaaaaa")}\n${loopLine("agent-bbbbbbbb")}\n{"torn`);
+    const logs: string[] = [];
+    lessonsTick((l) => logs.push(l), (id) => (id === MGR ? "My-Proj" : undefined));
+    const f = readLessons("my-proj");
+    expect(logs).toEqual([]);
+    expect(f?.items).toHaveLength(1);
+    expect(f?.items[0]).toMatchObject({ kind: "loop", role: "coder", hits: 2 });
+  });
+
+  test("learnLoopsAll skips a manager whose project is unknown", () => {
+    const e = JSON.parse(loopLine("agent-cccccccc"));
+    expect(learnLoopsAll([e], () => undefined, NOW)).toEqual([]);
   });
 });

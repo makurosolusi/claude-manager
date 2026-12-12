@@ -1,6 +1,7 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { maskText } from "../claude/secret.mask.ts";
-import type { EpisodeLine } from "../supervise/episodes.log.ts";
+import { superviseDir, type EpisodeLine } from "../supervise/episodes.log.ts";
 import { ridOf } from "../verify/verify.types.ts";
 import { readTrack, trackPath } from "../verify/verify.track.ts";
 import type { TrackLine } from "../verify/verify.types.ts";
@@ -86,11 +87,68 @@ export function learnAll(now = Date.now()): string[] {
   return written;
 }
 
-let lastSeen = 0;
+/** Most day files of the episode log a tick reads (the newest ones), and the most bytes of each. */
+const EPISODE_DAYS = 7;
+const EPISODE_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
-/** The host tick: learns when the track file changed since the last tick; a failure is logged, never thrown. */
-export function lessonsTick(log: (line: string) => void): void {
+/** The newest EPISODE_DAYS day files of the episode log, oldest first. */
+const episodeFiles = (): string[] => {
+  const dir = superviseDir();
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort().slice(-EPISODE_DAYS).map((f) => join(dir, f));
+};
+
+const parseLoop = (raw: string): EpisodeLine | null => {
   try {
+    const e = JSON.parse(raw) as EpisodeLine;
+    return e.kind === "loop" && typeof e.agentId === "string" ? e : null;
+  } catch {
+    return null; // a torn last line: the next tick reads it whole
+  }
+};
+
+/** The loop episodes in `files` (a file over EPISODE_FILE_MAX_BYTES is skipped). */
+function readLoopEpisodes(files: string[]): EpisodeLine[] {
+  const out: EpisodeLine[] = [];
+  for (const path of files) {
+    if (statSync(path).size > EPISODE_FILE_MAX_BYTES) continue;
+    for (const raw of readFileSync(path, "utf8").split("\n")) {
+      const e = raw.includes('"loop"') ? parseLoop(raw) : null;
+      if (e) out.push(e);
+    }
+  }
+  return out;
+}
+
+/** Folds the loop episodes into each project's lessons; `projectOf` maps a manager id to its lower-cased project key (undefined = unknown, skipped). */
+export function learnLoopsAll(lines: EpisodeLine[], projectOf: (managerId: string) => string | undefined, now = Date.now()): string[] {
+  const byProject = new Map<string, EpisodeLine[]>();
+  for (const e of lines) {
+    const p = projectOf(e.key)?.toLowerCase();
+    if (p) byProject.set(p, [...(byProject.get(p) ?? []), e]);
+  }
+  const written: string[] = [];
+  for (const [project, eps] of byProject) {
+    const r = learnFromLoops(readLessons(project) ?? emptyLessons(), eps, now);
+    if (!r.changed) continue;
+    writeLessons(project, r.file);
+    written.push(project);
+  }
+  return written;
+}
+
+let lastSeen = 0;
+let lastEpisodes = 0;
+
+/** The host tick: learns when the track file or the loop episodes changed since the last tick; a failure is logged, never thrown. */
+export function lessonsTick(log: (line: string) => void, projectOf: (managerId: string) => string | undefined = () => undefined): void {
+  try {
+    const files = episodeFiles();
+    const mtime = Math.max(0, ...files.map((f) => statSync(f).mtimeMs));
+    if (mtime && mtime !== lastEpisodes) {
+      learnLoopsAll(readLoopEpisodes(files), projectOf);
+      lastEpisodes = mtime;
+    }
     const path = trackPath();
     const m = existsSync(path) ? statSync(path).mtimeMs : 0;
     if (!m || m === lastSeen) return;

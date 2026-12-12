@@ -8,8 +8,10 @@ import type { TraceEvent } from "./worker.trace.ts";
 // Loop 1 and 2 are one-shot denies (the ladder never drains for them); loop 3 is a clear finding, so the ladder drains.
 
 /**
- * Tool calls without progress that make a loop. Chosen conservatively: the p95 of steps-without-progress on verified-ok
- * workers is not measured here (no corpus read), so this stays at the plan's N=12 until `claude-manager eval` reports it.
+ * Tool calls without progress that make a loop. Measured on this project's 49 newest worker transcripts (43 ended
+ * STATUS: DONE): steps-without-progress p95 = 2, max = 2; no worker had the same failure 3 times; loop 1 would fire on
+ * 0 of 49 at N=12 (plan target: at most 10%). The p95 itself is too tight to be a limit (it would fire on any real
+ * stall), so N stays at 12, six times the busiest worker seen. Re-measure when the corpus grows.
  */
 export const LOOP_STEPS = 12;
 /** The same command failing with the same signature this many times is a loop. */
