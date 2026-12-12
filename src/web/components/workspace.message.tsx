@@ -28,17 +28,17 @@ export const UserBubble = ({ children }: { children: ReactNode }) => (
 /** A reply action button: always visible on touch and under the last reply, on hover or focus with a mouse elsewhere. */
 export const ACTION = "inline-flex size-8 items-center justify-center rounded-md text-muted-foreground opacity-100 outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/reply:opacity-100 [@media(hover:hover)]:group-hover/reply:opacity-100 [@media(hover:hover)]:group-data-[last]/reply:opacity-100";
 
-/** Copy of a whole reply; always visible on touch, on hover or focus with a mouse. */
-export function CopyReply({ text }: { text: string }) {
+/** Copy of a text (a whole reply, a system message); always visible on touch, on hover or focus with a mouse. */
+export function CopyText({ text, label = "Copy reply" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () =>
     navigator.clipboard.writeText(text).then(
       () => { setCopied(true); setTimeout(() => setCopied(false), COPIED_MS); },
-      (e: unknown) => console.warn(`copy reply failed: ${(e as Error).message}`),
+      (e: unknown) => console.warn(`copy failed: ${(e as Error).message}`),
     );
   return (
     <Tooltip side="bottom" content={copied ? "Copied" : "Copy"}>
-      <button type="button" onClick={copy} aria-label={copied ? "Copied" : "Copy reply"} className={ACTION}>
+      <button type="button" onClick={copy} aria-label={copied ? "Copied" : label} className={ACTION}>
         {copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}
       </button>
     </Tooltip>

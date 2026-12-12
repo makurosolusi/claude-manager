@@ -4,7 +4,7 @@ import type { PoolAgent } from "../../server/divisions.types.ts";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
-import { ACTION, CopyReply, RetryReply } from "@/components/workspace.message.tsx";
+import { ACTION, CopyText, RetryReply } from "@/components/workspace.message.tsx";
 import { Face } from "@/components/workspace.team.tsx";
 import { fmtTokens, fmtUsd } from "@/lib/format.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
@@ -63,7 +63,7 @@ export function ReplyFooter({ model, ms, costUsd, tokens, tools, copyText, onRet
   const meta = [model ? modelShort(model) : "", ms !== undefined ? fmtSpan(ms) : "", tokens ? `${fmtTokens(tokens)} tokens` : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean);
   return (
     <div className="-ml-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
-      {copyText && <CopyReply text={copyText} />}
+      {copyText && <CopyText text={copyText} />}
       {onRetry && <RetryReply onRetry={onRetry} />}
       {onAsk && bots.length > 0 && <AskBot bots={bots} pool={pool} onAsk={onAsk} />}
       {changes}

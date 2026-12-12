@@ -1,5 +1,6 @@
 import type { Caller } from "./control.caller.ts";
 import type { Field, Op, Values } from "./control.types.ts";
+import { markMessage } from "./message.mark.ts";
 import { managersListText, managersShowText, outsideListText } from "./ops.text.ts";
 
 // Operations on managers, their workers and their approvals (all through the host, as the page does).
@@ -7,11 +8,7 @@ import { managersListText, managersShowText, outsideListText } from "./ops.text.
 const M = "/api/managers";
 const one = (v: Values) => `${M}/${encodeURIComponent(String(v.id))}`;
 const text = (name: string, o: Partial<Field> = {}): Field => ({ name, type: "text", ...o });
-/**
- * A message a command sends is never the owner's own words: the mark makes the order detection skip it (as it does the
- * host's own notes), so nobody gains push or control by sending text through here, and the reader sees who wrote it.
- */
-export const markMessage = (t: unknown, caller: Caller): string => `[claude-manager] Message sent with the command line by ${caller.by}:\n${String(t)}`;
+export { markMessage };
 
 export const MANAGER_OPS: readonly Op[] = [
   { id: "managers.list", method: "GET", path: M, text: managersListText, summary: "Host managers and other live sessions" },

@@ -56,12 +56,14 @@ const ARGS_RE = /<command-args>([^<]*)<\/command-args>/;
 
 /**
  * The user lines `/compact` (or another local slash command) emits, or undefined for any other line:
- * - the `isSynthetic` summary after a boundary → the compact row with a capped summary preview;
+ * - the first `isSynthetic` line after a boundary → the compact row with a capped summary preview;
  * - a `<local-command-stdout|stderr>` replay → null (hook chatter, never raw XML);
  * - the `<command-name>` replay of the owner's message → that message as the slash command it was ("/compact").
  */
 export function mapCommandUser(m: Json, text: string, st: MapState): UiEvent | null | undefined {
-  if (m.isSynthetic === true && st.compact) {
+  // Only the first synthetic line after a boundary is the summary; a later one is a replayed message and falls through to a normal row.
+  if (m.isSynthetic === true && st.compact && !st.compact.summarized) {
+    st.compact.summarized = true;
     return { type: "system", kind: "compact", text: COMPACT_TEXT, ...(text ? { summary: cap(text, COMPACT_SUMMARY_MAX) } : {}) };
   }
   if (/^\s*<local-command-(stdout|stderr)>/.test(text)) return null;

@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { messageAnchor } from "@/components/approval.parts.tsx";
+import { SystemMessage, type SysCtx } from "@/components/chat.system.tsx";
 import { ChatEmpty } from "@/components/manager.chat.empty.tsx";
 import { MessageText, StreamCaret } from "@/components/manager.chat.text.tsx";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
 import { isHostNote, olderThanLive, type ChatView, type Footer } from "@/components/manager.session.model.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { toolRuns } from "@/lib/chat.runs.ts";
 import { fmtUsd } from "@/lib/format.ts";
 
 const UserBubble = ({ children }: { children: ReactNode }) => (
@@ -50,16 +52,19 @@ interface Props {
   /** Fills the composer with an example prompt (the empty state). */
   onPrompt?: (text: string) => void;
   readOnly?: boolean;
+  /** What system cards need: approvals, device names, read-only. */
+  sys?: SysCtx;
 }
 
 /** Whether "Load earlier" shows: only with a transcript, and until its start was reached (`before` null). */
 export const showLoadEarlier = (hasTranscript: boolean, before: Earlier["before"]): boolean => hasTranscript && before !== null;
 
 /** The conversation: older transcript pages, live messages with tool rows and turn footers, the streaming text, and this tab's unsent messages. */
-export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPending, after, hasTranscript, onPrompt, readOnly }: Props) {
+export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPending, after, hasTranscript, onPrompt, readOnly, sys }: Props) {
   const { chat, footers } = view;
   const footersAfter = (id: string | null) => footers.filter((f) => f.afterId === id).map((f, i) => <FooterRow key={`${id}:${i}`} f={f} />);
   const older = olderThanLive(earlier.items, chat);
+  const { extra, folded } = toolRuns(chat.messages);
   const streaming = Object.entries(chat.streaming);
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
   // With a transcript not read to its start, nothing here does not mean nothing was said.
@@ -75,16 +80,16 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
       {empty && <li><ChatEmpty onPick={onPrompt} readOnly={readOnly} /></li>}
       {older.map((m) => <li key={`t:${m.id}`}><TranscriptItem m={m} /></li>)}
       {footersAfter(null).map((f, i) => <li key={`f0:${i}`}>{f}</li>)}
-      {chat.messages.map((m) => (
+      {chat.messages.filter((m) => !folded.has(m.id)).map((m) => (
         <li key={m.id} id={messageAnchor(m.id)} className="flex min-w-0 scroll-mt-4 flex-col gap-2">
           {m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
-            <SystemRow text={m.text} />
+            <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
           ) : m.role === "user" ? (
             <UserBubble><MessageText text={m.text} /></UserBubble>
           ) : (
             <div className="flex min-w-0 flex-col gap-2">
               {m.text && <MessageText text={m.text} />}
-              {m.toolIds.map((tid) => chat.tools[tid] && <ToolRow key={tid} tool={chat.tools[tid]!} />)}
+              {[...m.toolIds, ...(extra.get(m.id) ?? [])].map((tid) => chat.tools[tid] && <ToolRow key={tid} tool={chat.tools[tid]!} />)}
               {m.error && <p role="alert" className="text-xs text-tone-danger-fg">{m.error}</p>}
             </div>
           )}

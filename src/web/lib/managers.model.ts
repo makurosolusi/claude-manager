@@ -18,6 +18,10 @@ export interface ChatMessage {
   toolAt?: Record<string, number>;
   /** Kind of a host `system` row (`restored`, `restarted`, `host-restart`); unset for other messages. */
   system?: string;
+  /** When the event that made this message arrived, in ms since the epoch (the host stamps it); unset on older hosts and reloaded transcripts. */
+  at?: number;
+  /** The compaction summary a `compact` row carries (capped by the host); unset for other messages. */
+  summary?: string;
 }
 export interface ToolCall {
   id: string;
@@ -25,6 +29,9 @@ export interface ToolCall {
   input: unknown;
   status: "running" | "done" | "error";
   preview?: string;
+  /** When the call was opened and when its result arrived, in ms since the epoch; unset when the host sent no time. */
+  startedAt?: number;
+  endedAt?: number;
 }
 export interface Streaming {
   text: string;
@@ -55,14 +62,15 @@ export interface ChatState {
 }
 
 /** A host event as the server relays it; `id` and `offset` are optional extras used for duplicate detection. */
-export type WireEvent = UiEvent & { id?: string; offset?: number };
+export type WireEvent = UiEvent & { id?: string; offset?: number; at?: number };
 
 export const emptyChat = (): ChatState => ({ messages: [], streaming: {}, tools: {}, turn: "idle", pending: [], costUsd: 0, contextPct: null, retry: null, lastModels: null, rateLimit: null, seen: [] });
 
 /** Host `system` kinds that carry no text of their own get this one (`brain` always arrives with its change count). */
 const SYSTEM_FALLBACK: Record<string, string> = { compact: "Context compacted" };
 
-const openTool = (t: ToolUse): ToolCall => ({ id: t.id, name: t.name, input: t.input, status: "running" });
+const openTool = (t: ToolUse, at?: number): ToolCall => ({ id: t.id, name: t.name, input: t.input, status: "running", ...(at === undefined ? {} : { startedAt: at }) });
+const atOf = (at?: number) => (at === undefined ? {} : { at });
 
 function cap(s: ChatState): ChatState {
   const extra = s.messages.length - HISTORY_MAX;
@@ -103,7 +111,7 @@ function addDelta(s: ChatState, ev: Extract<UiEvent, { type: "delta" }> & { offs
  * One Claude message arrives as one `assistant` line per content block, all with the same id (real CLI: thinking, then text or
  * tool_use). A later line with a known id adds its new text and tools to that message; a true replay adds nothing and is dropped.
  */
-function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }>): ChatState {
+function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }> & { at?: number }): ChatState {
   const { [ev.msgId]: _done, ...streaming } = s.streaming;
   const prior = s.messages.find((m) => m.id === ev.msgId);
   if (prior) {
@@ -111,23 +119,23 @@ function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }>): 
     const newText = ev.text !== "" && !prior.text.includes(ev.text);
     if (!newTools.length && !newText && !(ev.error && !prior.error)) return s;
     const tools = { ...s.tools };
-    for (const t of newTools) tools[t.id] ??= openTool(t);
+    for (const t of newTools) tools[t.id] ??= openTool(t, ev.at);
     const text = newText ? (prior.text ? `${prior.text}\n${ev.text}` : ev.text) : prior.text;
     const toolAt = { ...prior.toolAt, ...Object.fromEntries(newTools.map((t) => [t.id, text.length])) };
     const merged: ChatMessage = { ...prior, text, toolIds: [...prior.toolIds, ...newTools.map((t) => t.id)], toolAt, ...(ev.error ? { error: ev.error } : {}) };
     return { ...s, streaming, tools, retry: null, turn: "running", messages: s.messages.map((m) => (m === prior ? merged : m)) };
   }
   const tools = { ...s.tools };
-  for (const t of ev.toolUses) tools[t.id] ??= openTool(t);
+  for (const t of ev.toolUses) tools[t.id] ??= openTool(t, ev.at);
   const toolAt = Object.fromEntries(ev.toolUses.map((t) => [t.id, ev.text.length]));
-  const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: ev.text, toolIds: ev.toolUses.map((t) => t.id), toolAt, ...(ev.error ? { error: ev.error } : {}) };
+  const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: ev.text, toolIds: ev.toolUses.map((t) => t.id), toolAt, ...atOf(ev.at), ...(ev.error ? { error: ev.error } : {}) };
   return { ...s, streaming, tools, retry: null, turn: "running", messages: [...s.messages, msg] };
 }
 
-function applyResult(s: ChatState, ev: Extract<UiEvent, { type: "tool_result" }>): ChatState {
+function applyResult(s: ChatState, ev: Extract<UiEvent, { type: "tool_result" }> & { at?: number }): ChatState {
   const t = s.tools[ev.toolUseId];
   if (!t) return s;
-  return { ...s, tools: { ...s.tools, [t.id]: { ...t, status: ev.isError ? "error" : "done", preview: ev.preview } } };
+  return { ...s, tools: { ...s.tools, [t.id]: { ...t, status: ev.isError ? "error" : "done", preview: ev.preview, ...(ev.at === undefined ? {} : { endedAt: ev.at }) } } };
 }
 
 /**
@@ -135,14 +143,18 @@ function applyResult(s: ChatState, ev: Extract<UiEvent, { type: "tool_result" }>
  * ponytail: the host's UiEvent union has no `system` member yet, so it is read loosely; replays are only dropped when the event has an `id`.
  */
 function applySystem(s: ChatState, ev: WireEvent): ChatState {
-  const sys = ev as unknown as { type: string; kind?: string; text?: string };
+  const sys = ev as unknown as { type: string; kind?: string; text?: string; summary?: string };
   const text = sys.text || SYSTEM_FALLBACK[sys.kind ?? ""];
   if (sys.type !== "system" || !text) return s;
-  // `/compact` sends the boundary and then the summary line, both `compact`: one row.
-  if (sys.kind === "compact" && s.messages.at(-1)?.system === "compact") return s;
+  // `/compact` sends the boundary and then the summary line, both `compact`: one row, which keeps the summary (the second event carries it).
+  const last = s.messages.at(-1);
+  if (sys.kind === "compact" && last?.system === "compact") {
+    if (!sys.summary || last.summary) return s;
+    return { ...s, messages: [...s.messages.slice(0, -1), { ...last, summary: sys.summary }] };
+  }
   // A restore or restart means the child that owned the open turns is gone.
   if (sys.kind === "restored" || sys.kind === "restarted" || sys.kind === "host-restart") s = { ...s, pending: [] };
-  return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text, toolIds: [], system: sys.kind ?? "system" }] });
+  return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text, toolIds: [], system: sys.kind ?? "system", ...atOf(ev.at), ...(sys.summary ? { summary: sys.summary } : {}) }] });
 }
 
 /** Start of the notice a `denied` event becomes: the Protection matrix refused a tool without asking (its hook denies before any approval exists). */
@@ -157,9 +169,9 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "delta": return cap(addDelta(s, ev));
     case "message": return cap(applyMessage(s, ev));
     case "tool_result": return applyResult(s, ev);
-    case "user": return cap({ ...s, turn: "running", messages: [...s.messages, { id: ev.uuid, role: "user", text: ev.text, toolIds: [] }] });
-    case "notice": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: ev.text, toolIds: [] }] });
-    case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `${BLOCKED_PREFIX}${ev.tool}`, toolIds: [] }] });
+    case "user": return cap({ ...s, turn: "running", messages: [...s.messages, { id: ev.uuid, role: "user", text: ev.text, toolIds: [], ...atOf(ev.at) }] });
+    case "notice": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: ev.text, toolIds: [], ...atOf(ev.at) }] });
+    case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `${BLOCKED_PREFIX}${ev.tool}`, toolIds: [], ...atOf(ev.at) }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max, status: ev.status ?? null, error: ev.error } };
     case "lifecycle": return applyLifecycle(s, ev);
     case "turn_end": return cap(mark({ ...applyTurnEnd(s, ev), lastModels: ev.models ?? null }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));

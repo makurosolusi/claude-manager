@@ -141,4 +141,13 @@ describe("publicEvent", () => {
     const msg: UiEvent = { type: "message", msgId: "m", text: "", toolUses: [{ id: "a", name: "Agent", input: { prompt: "p" } }] };
     expect(publicEvent(msg)).toBe(msg);
   });
+
+  test("only the first synthetic line after a boundary is the summary; a second one is a normal row, not swallowed", () => {
+    const st = newMapState();
+    mapLine({ type: "system", subtype: "compact_boundary", compact_metadata: { post_tokens: 10 } }, st);
+    expect(mapLine({ type: "user", isSynthetic: true, message: { content: "the summary" } }, st)).toMatchObject({ kind: "compact", summary: "the summary" });
+    const marked = "[claude-manager] Message sent with the command line by cli:\nAddendum: also check the logs";
+    expect(mapLine({ type: "user", isSynthetic: true, message: { content: marked } }, st)).toEqual({ type: "notice", text: marked });
+    expect(mapLine({ type: "user", isSynthetic: true, isReplay: true, uuid: "u9", message: { content: marked } }, st)).toEqual({ type: "user", uuid: "u9", text: marked });
+  });
 });

@@ -6,7 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A CLI message sent right after "Context compacted" no longer disappears.** The compaction summary is now read from the first synthetic line only; the "Context compacted" row keeps its summary, and a later message shows as itself.
+- **A chat started by a CLI or peer message is titled by the message text**, not by the `[claude-manager] Message sent with the command line by cli:` prefix.
+
 ### Changed
+- Chat events now carry their time, so messages and tool calls know when they started and ended. Consecutive tool-only messages are folded into one run of calls. This is groundwork for the system message cards and the compact tool-call groups; the chat looks the same for now.
 - **Breaking: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` inherited from the shell or the host's own environment are no longer used by claude-manager chats**, only registered connections are. If you relied on them, add the token as a connection: the Connections card shows a banner with **Add from host environment** (one click, the value is never shown). Bedrock, Vertex and custom headers are unaffected.
 - **Existing single connection migrates on first use**: a custom connection becomes an entry "Default", an account connection a Claude login entry; the old file is backed up and nothing is rewritten until you save. `/api/claude/connection*` is replaced by `/api/claude/connections*`.
 - **Ack is now "Mark done".** On the Remotes page the report buttons read "Mark done" and "Mark all done", with an info icon: it marks the report read and handled on this computer only (it leaves the list, stops counting as new and stops its reminder here); nothing runs on the remote. `nodes ack` and the API are unchanged.

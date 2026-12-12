@@ -244,8 +244,9 @@ export class ChatProcess {
     if (ev) this.publish(ev);
   }
 
-  /** Records one event: ring (replay), open tool calls and subscribers. A `mode` event that repeats the current mode is dropped. */
-  private publish(ev: UiEvent): void {
+  /** Records one event: ring (replay), open tool calls and subscribers. Every event is stamped with `at` (ms); a `mode` event that repeats the current mode is dropped. */
+  private publish(raw: UiEvent): void {
+    const ev: UiEvent = Object.assign({}, raw, { at: Date.now() }); // the clock time every client shows and times tool calls from
     if (ev.type === "meta") {
       this.capabilities = ev.capabilities;
       this.sessionId = ev.sessionId;

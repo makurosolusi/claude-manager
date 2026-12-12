@@ -112,6 +112,23 @@ describe("chat reducer on real captures (PLAN/13)", () => {
     expect(s.messages.map((m) => m.text)).toEqual(["Reply with only: ok", "ok", "Context compacted", "/compact"]);
     expect(s).toMatchObject({ turn: "idle", contextPct: 0.1 });
   });
+
+  test("the compact row keeps its summary, and a CLI message after it is its own message (the addendum was swallowed)", () => {
+    const cli = "[claude-manager] Message sent with the command line by cli:\nAddendum: also check the logs";
+    let s = applyEvent(emptyChat(), { type: "system", kind: "compact", text: "Context compacted", at: 1 } as WireEvent);
+    s = applyEvent(s, { type: "system", kind: "compact", text: "Context compacted", summary: "the summary", at: 2 } as WireEvent);
+    s = applyEvent(s, { type: "user", uuid: "u-cli", text: cli, at: 3 } as WireEvent);
+    expect(s.messages.map((m) => [m.system ?? m.role, m.text, m.summary])).toEqual([["compact", "Context compacted", "the summary"], ["user", cli, undefined]]);
+  });
+
+  test("events carry their time onto messages and tool calls", () => {
+    let s = applyEvent(emptyChat(), { type: "message", msgId: "m1", text: "", toolUses: [{ id: "t1", name: "Bash", input: {} }], at: 1000 } as WireEvent);
+    s = applyEvent(s, { type: "tool_result", toolUseId: "t1", isError: false, preview: "ok", at: 4000 } as WireEvent);
+    expect(s.messages[0]!.at).toBe(1000);
+    expect(s.tools.t1).toMatchObject({ status: "done", startedAt: 1000, endedAt: 4000 });
+    expect(applyEvent(emptyChat(), { type: "notice", text: "x", at: 7 } as WireEvent).messages[0]!.at).toBe(7);
+    expect(applyEvent(emptyChat(), msg("m2", "hi", [{ id: "t2", name: "Read", input: {} }])).tools.t2).not.toHaveProperty("startedAt"); // an older host sends no time
+  });
 });
 
 const rec = (over: Partial<ManagerRecord>): ManagerRecord => ({

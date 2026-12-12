@@ -36,7 +36,7 @@ export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: 
       ) : (
         <ScrollPane scroll={scroll} className="overscroll-contain">
           <div className={`${CHAT_COLUMN} py-4`}>
-            <MessageList view={view} earlier={p.earlier} onLoadEarlier={a.loadEarlier} pending={p.pending} onDismissPending={a.dismissPending} after={after} hasTranscript={m.transcriptPath !== null} readOnly={p.readOnly} onPrompt={onPrompt} />
+            <MessageList view={view} earlier={p.earlier} onLoadEarlier={a.loadEarlier} pending={p.pending} onDismissPending={a.dismissPending} after={after} hasTranscript={m.transcriptPath !== null} readOnly={p.readOnly} onPrompt={onPrompt} sys={{ approvals: p.approvals, deviceNames: p.deviceNames, readOnly: p.readOnly }} />
           </div>
         </ScrollPane>
       )}
