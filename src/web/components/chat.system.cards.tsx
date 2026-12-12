@@ -1,0 +1,75 @@
+import { useState } from "react";
+import { Shield, Shrink } from "lucide-react";
+import type { Approval } from "../../host/approvals.ts";
+import { AnsweredLine, ApprovalReadOnlyHint, BTN, GONE_TEXT, settledText, useAnswer } from "@/components/approval.parts.tsx";
+import { CodeBlock } from "@/components/claude.md.preview.tsx";
+import { RelativeTime } from "@/components/relative.time.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { CopyText } from "@/components/workspace.message.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
+import type { SysMessage } from "@/lib/chat.system.ts";
+import { answerApproval } from "@/lib/managers.client.ts";
+
+/** What an approval card needs from the page (a subset of SysCtx, kept here so the two files do not import each other). */
+export interface ApprovalCtx { approvals?: readonly Approval[]; deviceNames?: Record<string, string>; readOnly?: boolean }
+
+const DENY_FIRST_WORDS = "Denied automatically if nobody answers";
+const deadlineText = (d: string): string => (d.startsWith("within") ? `${DENY_FIRST_WORDS} ${d}` : "The owner may answer first");
+
+/** A worker's request to run something: the command, the reason, and Allow/Deny inline until someone answers. */
+export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: ApprovalCtx; at: string | null }) {
+  const ap = msg.approval!;
+  const mode = useWriteMode();
+  const readOnly = ctx?.readOnly ?? mode !== true; // unknown (null) counts as read-only
+  const names = ctx?.deviceNames ?? {};
+  const live = ctx?.approvals?.find((a) => a.id === ap.id);
+  const [done, setDone] = useState<{ text: string; at?: string } | null>(null);
+  const { busy, error, send } = useAnswer((e) => (setDone({ text: e.serverMessage }), true));
+  const answer = (decision: "allow" | "deny") => send(() => answerApproval(ap.id, { decision }), (a) => setDone({ text: settledText(a, names), at: a.answeredAt }));
+  const settled = done ?? (live && live.status !== "pending" ? { text: settledText(live, names), at: live.answeredAt } : null);
+  const gone = !settled && ctx?.approvals !== undefined && !live;
+  const reason = typeof live?.input.description === "string" ? live.input.description : null;
+  const pending = !settled && !gone && live?.status === "pending" && live.kind === "tool";
+  return (
+    <article aria-label={`Approval request for ${ap.worker}`} className="group/reply flex min-w-0 flex-col gap-2.5 rounded-xl border border-tone-warning-border bg-card px-3.5 py-3 shadow-xs motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
+      <header className="flex flex-wrap items-center gap-2 text-sm">
+        <ToneBadge tone="warning" icon={Shield}>Approval request</ToneBadge>
+        <span className="min-w-0 break-words">Worker <strong className="font-medium">{ap.worker}</strong> wants to run</span>
+        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground"><RelativeTime iso={at} /><CopyText text={ap.command || ap.tool} label="Copy command" /></span>
+      </header>
+      <CodeBlock code={ap.command || ap.tool} lang={ap.tool === "Bash" ? "bash" : ap.tool} />
+      {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
+      {settled && <AnsweredLine {...settled} />}
+      {gone && <AnsweredLine text={GONE_TEXT} />}
+      {pending && !readOnly && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" disabled={busy} className={BTN} onClick={() => answer("allow")}>Allow</Button>
+          <Button size="sm" variant="outline" disabled={busy} className={BTN} onClick={() => answer("deny")}>Deny</Button>
+        </div>
+      )}
+      {pending && readOnly && <ApprovalReadOnlyHint />}
+      {!settled && !gone && ap.deadline && <p className="text-xs text-muted-foreground">{deadlineText(ap.deadline)}</p>}
+      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+    </article>
+  );
+}
+
+/** "Context compacted · 2m ago", a slim divider of its own, with the summary behind a disclosure. Never merged with a message. */
+export function CompactedDivider({ at, summary }: { at: string | null; summary?: string }) {
+  return (
+    <div className="flex flex-col gap-1.5 py-1 text-xs text-muted-foreground">
+      <div role="separator" aria-label="Context compacted" className="flex items-center gap-3">
+        <span aria-hidden className="h-px flex-1 bg-border" />
+        <span className="inline-flex items-center gap-1.5"><Shrink aria-hidden className="size-3.5" />Context compacted{at && <> · <RelativeTime iso={at} /></>}</span>
+        <span aria-hidden className="h-px flex-1 bg-border" />
+      </div>
+      {summary && (
+        <details className="group/sum mx-auto w-full max-w-prose">
+          <summary className="mx-auto flex min-h-6 w-fit cursor-pointer list-none items-center rounded-md px-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 [&::-webkit-details-marker]:hidden">View summary</summary>
+          <p className="mt-1 max-h-60 overflow-auto rounded-md bg-muted/50 p-2 text-xs whitespace-pre-wrap">{summary}</p>
+        </details>
+      )}
+    </div>
+  );
+}

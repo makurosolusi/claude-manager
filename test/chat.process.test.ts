@@ -78,7 +78,8 @@ describe("ChatProcess with fake-claude", () => {
     expect(t.events.find((e) => e.type === "meta")).toMatchObject({ sessionId: SID });
     const ring = t.cp.ring.snapshot();
     expect(ring[0]).toMatchObject({ type: "lifecycle", state: "started" });
-    expect(ring.filter((e) => e.type === "delta")).toEqual([{ type: "delta", msgId: "msg_2", kind: "text", text: "PELICAN" }]);
+    expect(ring.filter((e) => e.type === "delta")).toMatchObject([{ type: "delta", msgId: "msg_2", kind: "text", text: "PELICAN" }]);
+    expect(ring.every((e) => typeof (e as { at?: unknown }).at === "number")).toBe(true); // the host stamps every published event
     let onExitArgs: unknown[] = [];
     t.cp.onExit((...a) => (onExitArgs = a));
     const began = Date.now();

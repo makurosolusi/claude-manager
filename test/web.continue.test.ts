@@ -86,7 +86,7 @@ describe("system rows", () => {
     expect(systemRows(rec, 3, ["restarted"])).toEqual([]);
   });
 
-  test("a system event reduces to a notice row and renders as a centered muted note", () => {
+  test("a system event reduces to a notice row and renders as a slim notice card", () => {
     const view = mergeSnapshot(emptyView(), [{ type: "system", kind: "restored", text: "Restored from the vault" }]);
     expect(view.chat.messages[0]).toMatchObject({ role: "notice", system: "restored", text: "Restored from the vault" });
     const html = renderToStaticMarkup(createElement(ManagerSessionView, {
@@ -96,7 +96,7 @@ describe("system rows", () => {
       actions: { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, rename: noop, forget: noop, recover: noop, continueFrom: noop, loadEarlier: noop, checkpoint: noop, mode: noop },
     }));
     expect(html).toContain("Restored from the vault");
-    expect(html).toContain("text-center");
+    expect(html).toContain("Notice from claude-manager");
   });
 });
 

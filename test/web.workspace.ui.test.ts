@@ -35,6 +35,8 @@ describe("recents grouping", () => {
   test("an unnamed live chat takes its first message from history", () => {
     expect(chatTitle({ id: "c1", name: undefined, sessionId: "s1" } as never, { s1: "Fix the login form" })).toBe("Fix the login form");
     expect(chatTitle({ id: "c1", name: "Named" } as never, { c1: "History" })).toBe("Named");
+    expect(chatTitle({ id: "c1", name: undefined, sessionId: "s1" } as never, { s1: "[claude-manager] Message sent with the command line by cli:\nOrder: ship it" })).toBe("Order: ship it");
+    expect(chatTitle({ id: "c1", name: undefined, sessionId: "s1" } as never, { s1: "[claude-manager] Approval ab12: your worker w1 asks to run the request below." })).toBe("Approval request");
     expect(chatTitle({ id: "c1", name: undefined } as never, {})).toBe(UNTITLED);
   });
 
@@ -104,8 +106,10 @@ describe("messages", () => {
     expect(thread({})).not.toContain('aria-label="Retry"');
   });
 
-  test("tool steps open into a timeline list", () => {
-    expect(thread({})).toContain('aria-label="Steps"');
+  test("a tool call is one compact row that says what it did", () => {
+    const html = thread({});
+    expect(html).toContain("Read a.ts");
+    expect(html).toContain('aria-label="done"');
   });
 });
 

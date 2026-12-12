@@ -1,38 +1,68 @@
-import { ChevronRight, LoaderCircle } from "lucide-react";
-import { summarizeInput } from "@/lib/approval.summary.ts";
+import { useState } from "react";
+import { Check, ChevronRight, CircleAlert, Copy, LoaderCircle } from "lucide-react";
+import { ToolBlocks } from "@/components/chat.tool.blocks.tsx";
 import { cn } from "@/lib/cn.ts";
+import { copyOf, toolLine, toolMs } from "@/lib/chat.tool.line.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
+import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
+import { fmtSpan } from "@/lib/workspace.turn.ts";
 
-const STATUS_TEXT = { running: "running", done: "done", error: "failed" } as const;
+/** How long the row's Copy button shows "Copied", in ms. */
+const COPIED_MS = 1500;
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const HOVER_ACTION = `inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-100 hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/tool:opacity-100 [@media(hover:hover)]:group-hover/tool:opacity-100 ${FOCUS}`;
 
-const inputOf = (t: ToolCall): Record<string, unknown> => (t.input && typeof t.input === "object" ? (t.input as Record<string, unknown>) : {});
+const Running = ({ since }: { since: number | undefined }) => {
+  const now = useNow(SECOND_TICK_MS);
+  return <>{since !== undefined && <span className="text-xs tabular-nums">{fmtSpan(now - since)}</span>}<LoaderCircle aria-label="running" className="size-3.5 shrink-0 motion-safe:animate-spin" /></>;
+};
 
-/** One tool call as a collapsed line (icon, name, short summary, status); opens to the input and the capped result preview. */
-export function ToolRow({ tool }: { tool: ToolCall }) {
-  const Icon = toolIcon(tool.name);
-  const summary = summarizeInput(inputOf(tool));
+function CopyInput({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () =>
+    navigator.clipboard.writeText(text).then(
+      () => { setCopied(true); setTimeout(() => setCopied(false), COPIED_MS); },
+      (err: unknown) => console.warn(`copy tool input failed: ${err instanceof Error ? err.message : String(err)}`),
+    );
   return (
-    <details className="group min-w-0 rounded-md border bg-card text-xs">
-      <summary className="flex min-h-8 max-sm:min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1 outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-        <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
-        <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="shrink-0 font-medium">{tool.name}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{summary}</span>
-        {tool.status === "running" ? (
-          <LoaderCircle aria-label="running" className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin" />
-        ) : (
-          <span className={cn("shrink-0", tool.status === "error" ? "text-tone-danger-fg" : "text-muted-foreground")}>{STATUS_TEXT[tool.status]}</span>
-        )}
-      </summary>
-      <div className="flex flex-col gap-2 border-t px-2 py-2">
-        <pre className="max-h-40 overflow-auto rounded-sm bg-muted/50 px-2 py-1 font-mono break-all whitespace-pre-wrap">{JSON.stringify(tool.input, null, 2)}</pre>
-        {tool.preview !== undefined && (
-          <pre className={cn("max-h-60 overflow-auto rounded-sm bg-muted/50 px-2 py-1 font-mono break-all whitespace-pre-wrap", tool.status === "error" && "text-tone-danger-fg")}>
-            {tool.preview || "(no output)"}
-          </pre>
-        )}
+    <button type="button" onClick={copy} aria-label={copied ? "Copied" : "Copy"} className={HOVER_ACTION}>
+      {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
+    </button>
+  );
+}
+
+/**
+ * One tool call as a compact line: icon, what it did (the command, or a short sentence), duration, status.
+ * The whole line is the toggle (aria-expanded) and opens the input and output. `bare` drops the frame inside a group.
+ */
+export function ToolRow({ tool, hidePaths, bare = false, defaultOpen = false }: { tool: ToolCall; hidePaths?: boolean; bare?: boolean; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const Icon = toolIcon(tool.name);
+  const line = toolLine(tool, hidePaths);
+  const failed = tool.status === "error";
+  const took = toolMs(tool);
+  const wait = tool.status === "running" ? (tool.input as { description?: unknown } | null)?.description : undefined;
+  return (
+    <div className={cn("group/tool min-w-0 text-[13px]", !bare && "rounded-lg border bg-card")}>
+      <div className="flex items-center hover:bg-surface-hover">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={line.title} className={`flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 pl-3 text-left max-sm:min-h-11 ${FOCUS} focus-visible:-outline-offset-2`}>
+          <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
+          <Icon aria-hidden className={cn("size-3.5 shrink-0", failed ? "text-tone-danger-fg" : "text-muted-foreground")} />
+          <span className="flex min-w-0 flex-1 flex-col leading-tight">
+            <span className={cn("truncate", line.mono && "font-mono text-xs", failed && "text-tone-danger-fg")}>{line.text}</span>
+            {tool.status === "running" && <span className="truncate text-xs text-muted-foreground">{typeof wait === "string" && wait ? wait : "Waiting for output…"}</span>}
+          </span>
+          {!!line.added && <span className="shrink-0 text-xs text-tone-success-fg tabular-nums">+{line.added}</span>}
+          {!!line.removed && <span className="shrink-0 text-xs text-tone-danger-fg tabular-nums">−{line.removed}</span>}
+          <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
+            {tool.status === "running" ? <Running since={tool.startedAt} />
+              : <>{took !== null && <span className="text-xs tabular-nums">{fmtSpan(took)}</span>}{failed ? <CircleAlert aria-label="failed" className="size-3.5 text-tone-danger-fg" /> : <Check aria-label="done" className="size-3.5 text-tone-success-fg" />}</>}
+          </span>
+        </button>
+        <span className="px-2"><CopyInput text={copyOf(tool)} /></span>
       </div>
-    </details>
+      {open && <ToolBlocks tool={tool} hidePaths={hidePaths} />}
+    </div>
   );
 }

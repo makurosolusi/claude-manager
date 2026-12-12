@@ -6,7 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A CLI message sent right after "Context compacted" no longer disappears.** The compaction summary is now told apart by its text, so a message the CLI replays right after the boundary shows as itself, and the "Context compacted" row keeps the real summary.
+- **A chat started by a CLI or peer message is titled by the message text**, in the top bar and the sidebar, not by the `[claude-manager] Message sent with the command line by cli:` prefix. Older chats read clean too.
+
+### Added
+- **Message cards for system and peer messages** in the Workspace chat: who sent it (Owner via CLI, a manager, claude-manager), what it is (Order, Addendum, Report, Notice), the time, markdown with real numbered lists, Show more for long ones, a copy button and a link to the sending manager.
+- **Approval requests are action cards**: the worker, the command in a code block, the reason, Allow and Deny inline, and afterwards who answered and when.
+- **"Context compacted" is a slim divider** of its own, with the summary one click away.
+- **Tool calls are grouped** into one compact block ("Ran 4 commands, used brain_add, 12s"), collapsed by default: one line per call (the command, or what it read, searched or edited), a status icon, the duration, running calls live and failed calls always visible; expand for input, output and diffs.
+
 ### Changed
+- Chat events now carry their time, and consecutive tool-only messages fold into one run of calls, so five calls read as one block instead of five spaced rows.
 - **Breaking: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` inherited from the shell or the host's own environment are no longer used by claude-manager chats**, only registered connections are. If you relied on them, add the token as a connection: the Connections card shows a banner with **Add from host environment** (one click, the value is never shown). Bedrock, Vertex and custom headers are unaffected.
 - **Existing single connection migrates on first use**: a custom connection becomes an entry "Default", an account connection a Claude login entry; the old file is backed up and nothing is rewritten until you save. `/api/claude/connection*` is replaced by `/api/claude/connections*`.
 - **Ack is now "Mark done".** On the Remotes page the report buttons read "Mark done" and "Mark all done", with an info icon: it marks the report read and handled on this computer only (it leaves the list, stops counting as new and stops its reminder here); nothing runs on the remote. `nodes ack` and the API are unchanged.

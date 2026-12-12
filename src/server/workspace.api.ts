@@ -1,3 +1,4 @@
+import { HOST_NOTE_SQL, titleText } from "../control/message.mark.ts";
 import type { Database } from "bun:sqlite";
 import { knownProjects } from "../claude/claude.projects.ts";
 import { openedFolders } from "../claude/projects.opened.ts";
@@ -65,11 +66,11 @@ function history(db: Database, url: URL): Response {
   const archived = url.searchParams.get("archived") === "only" ? 1 : 0;
   const rows = db.query<{ id: string; title: string | null; main_agent: string | null; first: string | null; last_ts: string | null }, [string, string, string, number, number]>(
     `SELECT s.id, s.title, s.main_agent, s.last_ts,
-       (SELECT p.text FROM prompts p WHERE p.session_id = s.id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY p.ts LIMIT 1) AS first
+       (SELECT p.text FROM prompts p WHERE p.session_id = s.id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY ${HOST_NOTE_SQL}, p.ts LIMIT 1) AS first
      FROM sessions s WHERE s.project_cwd IN (?, ?) AND COALESCE(s.last_ts, '') < ? AND ${MANUAL_SQL("s")} = ? ORDER BY s.last_ts DESC LIMIT ?`,
   ).all(root, raw, before, archived, limit + 1);
   const items: HistoryItem[] = rows.slice(0, limit).map((r) => ({
-    sessionId: r.id, title: r.title?.trim() || r.first?.trim().replace(/\s+/g, " ").slice(0, TITLE_CHARS) || "Untitled chat", lastTs: r.last_ts, agent: r.main_agent || PLAIN_AGENT, // a session recorded without an agent was a plain Claude chat
+    sessionId: r.id, title: titleText(r.title ?? "").trim() || titleText(r.first ?? "").trim().replace(/\s+/g, " ").slice(0, TITLE_CHARS) || "Untitled chat", lastTs: r.last_ts, agent: r.main_agent || PLAIN_AGENT, // a session recorded without an agent was a plain Claude chat
   }));
   return Response.json({ items, next: rows.length > limit ? (items.at(-1)?.lastTs ?? null) : null });
 }

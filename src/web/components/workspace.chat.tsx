@@ -3,16 +3,19 @@ import { pendingLabel, retryNote } from "@/lib/claude.retry.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { BlockedRow, messageAnchor } from "@/components/approval.parts.tsx";
+import { ToolGroup } from "@/components/chat.tool.group.tsx";
+import { SystemMessage, type SysCtx } from "@/components/chat.system.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
 import { isHostNote, olderThanLive, type ChatView } from "@/components/manager.session.model.tsx";
 import { isInjected, noteLine, noteWho, notesByCard } from "@/lib/workspace.notify.ts";
 import { DelegatedCard, DelegatedCards, type CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
-import { Prose, ThoughtRow, ToolSummary, UserBubble } from "@/components/workspace.message.tsx";
+import { Prose, ThoughtRow, UserBubble } from "@/components/workspace.message.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
 import { RecapChip, ReplyFooter } from "@/components/workspace.reply.tsx";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
+import { toolRuns } from "@/lib/chat.runs.ts";
 import { BLOCKED_PREFIX, type ChatState } from "@/lib/managers.model.ts";
 import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, type Speaker } from "@/lib/workspace.persona.ts";
@@ -22,6 +25,8 @@ import { botNamesOf, callsOf, recapOf, repliesOf, spanOf, toolTally, totalsOf, w
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
+
+const allIds = (ids: string[], extra?: string[]) => (extra ? [...ids, ...extra] : ids);
 
 /** How long each reply was thought about, measured on the streaming text (the finished message no longer carries its thinking). */
 export function useThoughts(streaming: ChatState["streaming"]): Record<string, { ms: number; text: string }> {
@@ -79,11 +84,13 @@ interface Props {
   crew?: Crew;
   /** Name of the connection this chat runs on; the retry note names it and says where to fix it. */
   connection?: string | null;
+  /** What system cards need: approvals, device names, read-only. */
+  sys?: SysCtx;
 }
 
 /** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
  *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after, running, footer, onRetry, crew = { speaker: CLAUDE_SPEAKER }, connection }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after, running, footer, onRetry, crew = { speaker: CLAUDE_SPEAKER }, connection, sys }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   const older = olderThanLive(earlier.items, chat);
@@ -105,6 +112,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   /** All of a reply's text, for Copy. */
   const replyText = (ids: string[]) => ids.map((id) => chat.messages.find((x) => x.id === id)?.text ?? "").filter(Boolean).join("\n\n");
   const toolsOf = (ids: string[]) => ids.flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []));
+  // Tool-only messages fold into the call group before them, so five calls read as one block, not five rows with gaps.
+  const liveRuns = toolRuns(chat.messages, { lastOfReply: new Set(replies.flatMap((r) => r.ids.slice(-1))), thoughts });
+  const olderRuns = toolRuns(older);
+  const olderSteps = new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, t] as const));
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
   const moodOf = (r: unknown) => (r === lastReply ? crew.mood ?? (running ? "planning" : undefined) : undefined);
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
@@ -123,13 +134,16 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       )}
       {older.map((m) => {
         if (m.role === "user" && isInjected(m.text)) { const row = injected(m); return row && <li key={`t:${m.id}`} className={ROW}>{row}</li>; }
+        if (olderRuns.folded.has(m.id)) return null;
+        if (m.role === "user" && isHostNote(m.text)) return <li key={`t:${m.id}`} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>;
+        const steps = [...(m.steps ?? []), ...(olderRuns.extra.get(m.id) ?? []).flatMap((id) => olderSteps.get(id) ?? [])];
         const others = m.tools.length - (m.agents?.length ?? 0);
         return (
           <li key={`t:${m.id}`} className={ROW}>
             {m.role === "user" ? <UserBubble><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : (
               <div className="flex flex-col gap-2">
                 {m.text && <Prose text={m.text} />}
-                {m.steps?.length ? <ToolSummary tools={m.steps.map((t) => ({ ...t, status: "done" as const }))} />
+                {steps.length ? <ToolGroup hidePaths={crew.hidePaths} tools={steps.map((t) => ({ ...t, status: "done" as const }))} />
                   : others > 0 && <p className="text-sm text-muted-foreground">Used {others} {others === 1 ? "tool" : "tools"}</p>}
                 {m.agents?.map((a) => earlierCards.get(a.id)).filter((c) => !!c).map((c) => <DelegatedCard key={c.call.id} call={c.call} worker={c.worker} steps={view.workers.find((g) => g.parentToolUseId === c.call.id)} ctx={ctx} />)}
               </div>
@@ -139,6 +153,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       })}
       {chat.messages.map((m) => {
         if (m.role === "user" && isInjected(m.text)) { const row = injected(m); return row && <li key={m.id} className={ROW}>{row}</li>; }
+        if (liveRuns.folded.has(m.id)) return null;
         const reply = replyOf.get(m.id);
         const first = reply?.ids[0] === m.id;
         const end = reply && reply.ids.at(-1) === m.id && (m !== last || !running) ? reply : undefined;
@@ -153,7 +168,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             {m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
               <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} />
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
-              <SystemRow text={m.text} />
+              <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
             ) : m.role === "user" ? (
               <UserBubble><MentionText text={m.text} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble>
             ) : (
@@ -161,10 +176,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 {first && <SpeakerLine speaker={crew.speaker} bots={botNamesOf(calls)} pool={crew.pool} mood={moodOf(reply)} />}
                 {plan && <PlanCard items={plan} speaker={crew.speaker} working={working} pool={crew.pool} />}
                 {thoughts[m.id] && <ThoughtRow {...thoughts[m.id]!} />}
-                {replySegments(m).map((seg, i) => (seg.kind === "text" ? <Prose key={i} text={seg.text} /> : (
+                {replySegments(m).map((seg, i, all) => (seg.kind === "text" ? <Prose key={i} text={seg.text} /> : (
                   <Fragment key={i}>
-                    <ToolSummary tools={toolsOf(seg.ids).filter((t) => !delegationOf(t))} />
-                    <DelegatedCards calls={toolsOf(seg.ids).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} ctx={ctx} />
+                    <ToolGroup hidePaths={crew.hidePaths} tools={toolsOf(allIds(seg.ids, i === all.length - 1 ? liveRuns.extra.get(m.id) : undefined)).filter((t) => !delegationOf(t))} />
+                    <DelegatedCards calls={toolsOf(allIds(seg.ids, i === all.length - 1 ? liveRuns.extra.get(m.id) : undefined)).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} ctx={ctx} />
                   </Fragment>
                 )))}
                 {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}

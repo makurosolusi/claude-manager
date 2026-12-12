@@ -1,11 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { Brain, Check, ChevronRight, Copy, LoaderCircle, RotateCcw } from "lucide-react";
+import { Brain, Check, ChevronRight, Copy, RotateCcw } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
-import { ToolRow } from "@/components/manager.chat.tool.tsx";
-import type { ToolCall } from "@/lib/managers.model.ts";
-import { thoughtLabel, toolSentence } from "@/lib/workspace.model.ts";
+import { thoughtLabel } from "@/lib/workspace.model.ts";
 
 /** How long the Copy button shows "Copied", in ms. */
 const COPIED_MS = 1500;
@@ -28,17 +26,17 @@ export const UserBubble = ({ children }: { children: ReactNode }) => (
 /** A reply action button: always visible on touch and under the last reply, on hover or focus with a mouse elsewhere. */
 export const ACTION = "inline-flex size-8 items-center justify-center rounded-md text-muted-foreground opacity-100 outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/reply:opacity-100 [@media(hover:hover)]:group-hover/reply:opacity-100 [@media(hover:hover)]:group-data-[last]/reply:opacity-100";
 
-/** Copy of a whole reply; always visible on touch, on hover or focus with a mouse. */
-export function CopyReply({ text }: { text: string }) {
+/** Copy of a text (a whole reply, a system message); always visible on touch, on hover or focus with a mouse. */
+export function CopyText({ text, label = "Copy reply" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () =>
     navigator.clipboard.writeText(text).then(
       () => { setCopied(true); setTimeout(() => setCopied(false), COPIED_MS); },
-      (e: unknown) => console.warn(`copy reply failed: ${(e as Error).message}`),
+      (e: unknown) => console.warn(`copy failed: ${(e as Error).message}`),
     );
   return (
     <Tooltip side="bottom" content={copied ? "Copied" : "Copy"}>
-      <button type="button" onClick={copy} aria-label={copied ? "Copied" : "Copy reply"} className={ACTION}>
+      <button type="button" onClick={copy} aria-label={copied ? "Copied" : label} className={ACTION}>
         {copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}
       </button>
     </Tooltip>
@@ -61,29 +59,6 @@ export function ThoughtRow({ ms, text }: { ms: number; text: string }) {
     <details className="min-w-0">
       <summary className={DISCLOSURE}><Chevron /><Brain aria-hidden className="size-3.5 shrink-0" />{thoughtLabel(ms)}</summary>
       {text && <p className="ml-5 border-l pl-3 text-sm leading-6 whitespace-pre-wrap text-muted-foreground">{text}</p>}
-    </details>
-  );
-}
-
-/** Tool calls as one plain sentence ("Read 3 files, ran a command"); opens to the individual calls. */
-export function ToolSummary({ tools }: { tools: ToolCall[] }) {
-  if (tools.length === 0) return null;
-  const running = tools.some((t) => t.status === "running");
-  const failed = tools.some((t) => t.status === "error");
-  return (
-    <details className="min-w-0">
-      <summary className={DISCLOSURE}>
-        <Chevron />
-        <span className="truncate">{toolSentence(tools)}{failed && " (one failed)"}</span>
-        {running && <LoaderCircle aria-label="working" className="size-3.5 shrink-0 motion-safe:animate-spin" />}
-      </summary>
-      <ol aria-label="Steps" className="mt-1 ml-[7px] flex flex-col gap-1.5 border-l pl-4">
-        {tools.map((t) => (
-          <li key={t.id} className="relative min-w-0 before:absolute before:top-3 before:-left-[21px] before:size-2.5 before:rounded-full before:border-2 before:border-background before:bg-muted-foreground/50">
-            <ToolRow tool={t} />
-          </li>
-        ))}
-      </ol>
     </details>
   );
 }

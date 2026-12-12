@@ -3,6 +3,7 @@ import { CircleAlert, Pause } from "lucide-react";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
 import { ScrollPane } from "@/components/scroll.pane.tsx";
+import { approvalIdsInChat } from "@/lib/chat.system.ts";
 import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
 import { AnsweredCards, PinnedCards } from "@/components/manager.session.cards.tsx";
 import { HealthStrip } from "@/components/manager.session.health.tsx";
@@ -123,7 +124,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const startup = crashed && m.exit?.reason === "startup-failed" ? classifyProblem(m.exit.problem) : null;
   const usage = usageNote(chat.rateLimit);
   const paused = pausedNote(m, sending);
-  const cards = { approvals: s.approvals, requests, deviceNames, readOnly };
+  // An approval with its own card in the chat is answered there; the pinned and answered copies would only repeat it.
+  const inChat = approvalIdsInChat(chat.messages.map((x) => x.text));
+  const cards = { approvals: s.approvals.filter((x) => !inChat.has(x.id)), requests, deviceNames, readOnly };
   const team = teamData.divisions && teamOf(m.agent, teamData.divisions.items);
   const pool = teamData.divisions?.pool ?? [];
   const speaker = speakerOf(team);
@@ -167,7 +170,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <ScrollPane scroll={scroll} className="overscroll-contain">
         <div className={`${COLUMN} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
-            : <ChatThread crew={crew} connection={m.conn?.name} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => { setStopped(false); out.send(t); }} />}
+            : <ChatThread crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </ScrollPane>

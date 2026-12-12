@@ -89,9 +89,7 @@ describe("session view render", () => {
   test("user, assistant and tool rows, the code block and the turn footer", () => {
     const html = render();
     expect(html).toContain("run git status");
-    expect(html).toContain("Bash");
     expect(html).toContain("git status");
-    expect(html).toContain("On branch main");
     expect(html).toContain("<code");
     expect(html).toContain("git log --oneline");
     expect(html).toContain("$0.08 · 41 s");
