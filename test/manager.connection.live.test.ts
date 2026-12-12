@@ -23,7 +23,7 @@ afterEach(async () => {
 
 interface Seen { token: string; messages: string[] }
 
-function world(o: { port: (url: string) => MemPort; replay?: boolean; rejected: string[] }) {
+function world(o: { port: (url: string) => MemPort; replay?: boolean; rejected: string[]; env?: Record<string, string> }) {
   const seen: Seen[] = [];
   const server = Bun.serve({
     port: 0,
@@ -44,7 +44,7 @@ function world(o: { port: (url: string) => MemPort; replay?: boolean; rejected: 
   const reg = new ManagerRegistry({
     claudeBin: ["bun", FAKE], approvals: new Approvals({ timeoutMin: 0, audit: () => null }), settings: { ...MANAGERS_DEFAULTS },
     // The host's own env still holds an expired token and a base URL (the noc-1 case): a spawn must never use them.
-    env: { PATH: process.env.PATH ?? "", FAKE_CONN_DIR: store, FAKE_CONN_REPLAY: o.replay === false ? "0" : "1", ANTHROPIC_AUTH_TOKEN: TOKENS.x, ANTHROPIC_BASE_URL: url },
+    env: { PATH: process.env.PATH ?? "", FAKE_CONN_DIR: store, FAKE_CONN_REPLAY: o.replay === false ? "0" : "1", ANTHROPIC_AUTH_TOKEN: TOKENS.x, ANTHROPIC_BASE_URL: url, ...o.env },
     onEvent: (e) => (events.push(e), failover?.onEvent(e)), loadSnapshot: () => null, save: () => undefined, state: { version: 1, managers: [], pins: {} },
     log: (l) => void logs.push(l), findTranscript: (sid) => (existsSync(join(store, `${sid}.json`)) ? join(store, `${sid}.json`) : null),
   });
@@ -108,6 +108,13 @@ describe("the noc-1 case: the host env holds expired X, the saved list holds A",
     const m = await w.reg.start({ cwd: projectIn(ctx.home), prompt: "status?" });
     await okTurn(w, m.id);
     expect(w.seen.map((s) => s.token)).toEqual([TOKENS.a]);
+    expect(w.rec(m.id).conn).toMatchObject({ id: "a", source: "list" });
+  });
+
+  test("Bedrock routing kept from the host env is stamped honestly as env", async () => {
+    const w = world({ env: { CLAUDE_CODE_USE_BEDROCK: "1" }, port: (url) => memPort([tokenEntry("a", TOKENS.a, { baseUrl: url })]), rejected: [] });
+    const m = await w.reg.start({ cwd: projectIn(ctx.home), prompt: "hi" });
+    expect(w.rec(m.id).conn).toMatchObject({ id: "a", source: "env" });
   });
 
   test("a live session on the old token gets 401 after the owner saved A: it swaps to A and reruns the turn, nothing marked", async () => {

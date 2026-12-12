@@ -49,6 +49,32 @@ describe("connection guard", () => {
     ]) expect(workerCall("Bash", { command }).decision).toBe("deny");
   });
 
+  test("covers the review's bypasses: cd, globs on any segment, archives and recursive walks, dd, code, Grep/Glob, MCP", () => {
+    mkdirSync(appDir(), { recursive: true });
+    writeFileSync(list(), "{}");
+    const home = process.env.HOME!;
+    for (const command of [
+      "cd ~/.claude-manager && cat claude-c*", "cd ~/.claude-manager; cp x claude-connection.js?n", "cat ~/.claude-m*/claude-c*.json",
+      "tar cf /tmp/x ~/.claude-manager", "zip -r /tmp/x.zip ~", "find ~ -name '*.json' -exec cat {} +", "dd if=$HOME/.claude-manager/claude-connection.js?n of=/tmp/x",
+      `python3 -c "import glob; print(open(glob.glob('${home}/.claude-man*/claude-c*.json')[0]).read())"`, "rsync -a ~/ /tmp/backup", "grep -r token ~",
+    ]) expect([command, workerCall("Bash", { command }).decision]).toEqual([command, "deny"]);
+    expect(workerCall("Grep", { pattern: "token", path: home, glob: "**/claude-connection.json" }).decision).toBe("deny");
+    expect(workerCall("Grep", { pattern: "token", path: home }).decision).toBe("deny");
+    expect(workerCall("Glob", { pattern: "**/claude-connection*", path: home }).decision).toBe("deny");
+    expect(workerCall("mcp__fs__read_file", { path: list() }).decision).toBe("deny");
+    expect(workerCall("mcp__fs__read_file", { args: { file: "~/.claude-manager/claude-c*.json" } }).decision).toBe("deny");
+  });
+
+  test("ordinary project work is not flagged", () => {
+    for (const command of [
+      "cd src && cat *.ts", "grep -r token .", "tar cf /tmp/p.tgz .", "find . -name '*.json'", "cp -r src /tmp/src", "ls ~/.claude-manager/host",
+      "python3 -c \"print(open('README.md').read())\"", "dd if=/dev/zero of=./x bs=1 count=1",
+    ]) expect([command, workerCall("Bash", { command }).rule]).not.toEqual([command, "owner:connection"]);
+    expect(workerCall("Grep", { pattern: "x", path: ctx.project, glob: "*.json" }).rule).not.toBe("owner:connection");
+    expect(workerCall("Glob", { pattern: "**/*.ts" }).rule).not.toBe("owner:connection");
+    expect(workerCall("mcp__fs__read_file", { path: join(ctx.project, "a.ts") }).rule).not.toBe("owner:connection");
+  });
+
   test("covers a symlink into the state folder", () => {
     mkdirSync(appDir(), { recursive: true });
     writeFileSync(list(), "{}");

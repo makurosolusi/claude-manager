@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Breaking: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` inherited from the shell or the host's own environment are no longer used by claude-manager chats**, only registered connections are. If you relied on them, add the token as a connection: the Connections card shows a banner with **Add from host environment** (one click, the value is never shown). Bedrock, Vertex and custom headers are unaffected.
 - **Existing single connection migrates on first use**: a custom connection becomes an entry "Default", an account connection a Claude login entry; the old file is backed up and nothing is rewritten until you save. `/api/claude/connection*` is replaced by `/api/claude/connections*`.
 - **Ack is now "Mark done".** On the Remotes page the report buttons read "Mark done" and "Mark all done", with an info icon: it marks the report read and handled on this computer only (it leaves the list, stops counting as new and stops its reminder here); nothing runs on the remote. `nodes ack` and the API are unchanged.
 

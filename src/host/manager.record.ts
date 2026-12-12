@@ -1,0 +1,72 @@
+import type { ConnStamp } from "../claude/connections.types.ts";
+import type { PermissionMode } from "../policy/policy.types.ts";
+import type { TurnError } from "./connection.types.ts";
+import type { WaitingOn } from "./waiting.on.ts";
+
+// One manager session the host owns, as persisted in host/state.json; host.types.ts re-exports it with the verbs.
+
+/** Manager lifecycle status (PLAN/10 §4.2). */
+export type ManagerStatus = "starting" | "working" | "needs_you" | "waiting" | "suspended" | "stuck" | "exited";
+/**
+ * Why a manager's process ended (PLAN/10 §4.2). `missing-transcript` = a resume found no conversation (the UI offers
+ * Restore from the vault).
+ */
+export type ExitReason =
+  | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript"
+  /** Interrupted by the budget guard: spend reached the runaway ratio (PLAN/15). */
+  | "budget"
+  | "connection"; // stopped to move to another Claude connection after a real failure; never a crash
+
+/** One manager session the host owns (PLAN/10 §4.2). */
+export interface ManagerRecord {
+  /** Claude session UUID (also the URL id). A fork gets its own, passed as `--session-id` next to `--fork-session`. */
+  id: string;
+  cwd: string;
+  /** §7.4 key of the git root. */
+  projectKey: string;
+  /** Key of the project brain (`projectKeyOf(cwd)`, same as `projectKey`); the `brain.*` verbs take it. */
+  brainKey: string;
+  /** Main agent, default "manager". */
+  agent: string;
+  mode: "chat" | "terminal";
+  pinned: boolean;
+  /** Last status; kept in state.json so a restart knows who was `working`. */
+  status: ManagerStatus;
+  /** Found once after init. */
+  transcriptPath: string | null;
+  createdAt: string;
+  lastEventAt: string | null;
+  pid: number | null;
+  exit: { code: number | null; signal: string | null; at: string; reason: ExitReason; detail?: string; /** Set when the child could not start because Claude is not signed in. */ problem?: "signed-out" } | null;
+  /** ISO times of crashes, pruned to the crash window; each earlier one was followed by a resume (automatic or the owner's). */
+  restarts: string[];
+  /** When the pending automatic crash resume fires (§7.3), for the UI countdown; unset when none is pending. */
+  resumeAt?: string;
+  /** Session a `continue { mode: "fork" }` branched from. */
+  forkedFrom?: string;
+  /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */
+  note?: string;
+  /** `note` as it was when it held only the owner's own held turns; anything appended since makes the two differ. */
+  ownerNote?: string;
+  /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
+  model?: string;
+  /** A Workspace chat: the idle reaper pauses it after `workspaceIdleStopMin` instead of `hostIdleSuspendMin`. */
+  workspace?: true;
+  /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */
+  name?: string;
+  /** Owner-picked permission mode (`permissionMode` verb); wins over the policy preset at the next spawn. */
+  permissionMode?: PermissionMode;
+  /** The live Claude session when `/clear` replaced it (the record `id` stays); resume and transcript lookup use it. */
+  sessionId?: string;
+  /** A job run's own session: its child carries CLAUDE_MANAGER_UNATTENDED=1 (no push/deploy asks) and it is never pinned. */
+  unattended?: boolean;
+  /** Derived by the `list` and `status` verbs, never persisted: what a "waiting" manager waits on; null = unknown. */
+  waitingOn?: WaitingOn | null;
+  /** The Claude connection of the current (or last) child; whether its last turn ended without an error, else why. */
+  conn?: ConnStamp;
+  lastTurnOk?: boolean;
+  lastError?: TurnError;
+}
+
+/** Longest owner-given manager name (`rename`). */
+export const MANAGER_NAME_MAX = 60;

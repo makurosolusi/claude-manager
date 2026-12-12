@@ -74,6 +74,9 @@ export const connLabel = (c: ManagerRecord["conn"]): string | null => (c?.name ?
 export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
   if (m.cwdMissing) return row("folder-missing", "Folder missing", "danger", "Its folder no longer exists. Forget it.");
   if (m.outside) return row("working", "Running in a terminal", "info", "Reply in that terminal");
+  if (m.exit?.reason === "connection" && (m.status === "exited" || m.status === "suspended")) {
+    return row("paused", "Waiting — no usable connection", "warning", countdown(m.resumeAt, now) ?? "Add or fix a connection under Settings › Claude › Connections");
+  }
   if (m.lastError?.retrying) return row("working", "Switching connection…", "info", "The connection failed; the host is moving to the next one and will run the turn again.");
   if (m.lastError && m.lastTurnOk === false && m.status === "waiting") return row("stuck", m.lastError.class === "auth" ? "Sign-in failed" : "Turn failed", "danger", errorLine(m.lastError));
   switch (m.status) {

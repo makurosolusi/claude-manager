@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { resetAuthCache, type StatusRun } from "../src/claude/claude.auth.ts";
 import { cancelLogin, resetLogin, type LoginChild } from "../src/claude/claude.auth.login.ts";
-import { saveConnection } from "../src/claude/connection.store.ts";
+import { LOGIN_ENTRY, saveEntries, TOKEN_ENTRY } from "./connections.fixture.ts";
 import { makeClaudeAuthModule } from "../src/server/claude.auth.api.ts";
 import { BASE, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -119,11 +119,11 @@ describe("POST /api/claude/auth/login", () => {
 
   test("409 connection in custom mode and 409 claude-missing without the binary", async () => {
     const s = setup();
-    saveConnection({ mode: "custom", baseUrl: "https://proxy.example.test", token: "sk-test-secret-token-abcd" }, "none");
+    saveEntries(TOKEN_ENTRY);
     const c = await post(s.mod, "/api/claude/auth/login");
     expect([c.status, (await c.json() as { code: string }).code]).toEqual([409, "connection"]);
     expect(s.spawned).toEqual([]);
-    saveConnection({ mode: "account" }, (await import("../src/claude/connection.store.ts")).connectionView().etag);
+    saveEntries(TOKEN_ENTRY, LOGIN_ENTRY); // a login entry set up in advance: sign-in applies while a token is current
     const missing = makeClaudeAuthModule({ login: { env: {}, bin: "nope", spawn: () => { throw Object.assign(new Error("x"), { code: "ENOENT" }); } } });
     const m = await post(missing, "/api/claude/auth/login");
     expect([m.status, (await m.json() as { code: string }).code]).toEqual([409, "claude-missing"]);

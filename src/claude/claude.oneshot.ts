@@ -1,4 +1,4 @@
-import { withConnection } from "./connection.env.ts";
+import { spawnEnv } from "./connections.spawn.ts";
 import { ownGroup, signalGroup } from "../machine/process.group.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -117,7 +117,7 @@ function jsonFromText(text: string): unknown {
 
 /** One isolated `claude -p` call that returns the schema-shaped JSON value. Throws `OneshotError`. */
 export async function oneshot(inp: OneshotInput): Promise<{ value: unknown; costUsd: number; model: string }> {
-  const src = withConnection(inp.env ?? process.env);
+  const src = spawnEnv(inp.env ?? process.env);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(src)) if (v !== undefined) env[k] = v;
   env[ONESHOT_ENV] = "1";

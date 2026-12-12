@@ -3,9 +3,11 @@ import { mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSy
 import { dirname, join } from "node:path";
 import { backupsDir, CONNECTION_BACKUPS } from "../src/claude/connection.backup.ts";
 import { explain, resetTestGate, testConnection, TEST_COOLDOWN_MS } from "../src/claude/connection.check.ts";
-import { entryEnv, withConnection } from "../src/claude/connection.env.ts";
+import { entryEnv } from "../src/claude/connection.env.ts";
 import { fingerprint } from "../src/claude/connection.fingerprint.ts";
-import { connectionPath, loadList, readConnection, readList, saveConnection, StaleConnectionError, writeList } from "../src/claude/connection.store.ts";
+import { connectionPath, loadList, readConnection, readList, StaleConnectionError, writeList } from "../src/claude/connection.store.ts";
+import { markFailure } from "../src/claude/connections.state.ts";
+import { spawnEnv } from "../src/claude/connections.spawn.ts";
 import type { ConnEntry, ConnList } from "../src/claude/connections.types.ts";
 import { backupsView, restoreBackup } from "../src/claude/connections.view.ts";
 import { useTempHome } from "./test.home.ts";
@@ -123,21 +125,24 @@ describe("store, backups and restore", () => {
 describe("env builder", () => {
   const base = { PATH: "/bin", ANTHROPIC_API_KEY: "k", ANTHROPIC_AUTH_TOKEN: "t", ANTHROPIC_BASE_URL: "https://old", ANTHROPIC_CUSTOM_HEADERS: "x: y", CLAUDE_CODE_USE_BEDROCK: "1" };
 
-  test("a token entry sets only its URL and token; a login entry keeps ANTHROPIC_API_KEY; the input is not modified", () => {
-    expect(entryEnv(base, tok("a", SECRET))).toEqual({ PATH: "/bin", ANTHROPIC_BASE_URL: URL_OK, ANTHROPIC_AUTH_TOKEN: SECRET });
-    expect(entryEnv(base, { id: "l", name: "L", kind: "login", tokenSetAt: "" })).toEqual({ PATH: "/bin", ANTHROPIC_API_KEY: "k" });
+  test("inherited credentials go, other settings stay; a token entry sets its URL and token; the input is not modified", () => {
+    const kept = { PATH: "/bin", ANTHROPIC_CUSTOM_HEADERS: "x: y", CLAUDE_CODE_USE_BEDROCK: "1" };
+    expect(entryEnv(base, tok("a", SECRET))).toEqual({ ...kept, ANTHROPIC_BASE_URL: URL_OK, ANTHROPIC_AUTH_TOKEN: SECRET });
+    expect(entryEnv(base, { id: "l", name: "L", kind: "login", tokenSetAt: "" })).toEqual(kept);
     expect(base.ANTHROPIC_AUTH_TOKEN).toBe("t");
   });
 
-  test("compat: an empty list passes the env through; withConnection reads the saved list at every call", () => {
-    expect(withConnection(base)).toBe(base);
+  test("spawnEnv (one-shot, auth): empty list = bare env; the picked entry; a dead entry is never used", () => {
+    expect(spawnEnv(base)).toEqual(entryEnv(base, { id: "l", name: "L", kind: "login", tokenSetAt: "" }));
     expect(readConnection()).toBeNull();
-    const v = saveConnection({ mode: "custom", baseUrl: URL_OK, token: SECRET }, "none");
-    expect(withConnection(base)).toMatchObject({ ANTHROPIC_BASE_URL: URL_OK, ANTHROPIC_AUTH_TOKEN: SECRET });
-    expect(withConnection(base).ANTHROPIC_API_KEY).toBeUndefined();
-    expect(JSON.stringify(v)).not.toContain(SECRET);
-    saveConnection({ mode: "account" }, v.etag);
-    expect(withConnection(base).ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+    const e = writeList(listOf(tok("a", SECRET), tok("b", "sk-second-token-wxyz")), "none");
+    expect(spawnEnv(base)).toMatchObject({ ANTHROPIC_BASE_URL: URL_OK, ANTHROPIC_AUTH_TOKEN: SECRET });
+    markFailure(tok("a", SECRET), { kind: "rejected" });
+    expect(spawnEnv(base).ANTHROPIC_AUTH_TOKEN).toBe("sk-second-token-wxyz");
+    markFailure(tok("b", "sk-second-token-wxyz"), { kind: "rejected" });
+    expect(() => spawnEnv(base)).toThrow(/no Claude connection is usable/);
+    expect(() => readConnection()).toThrow(/no Claude connection is usable/);
+    expect(e).not.toBe("none");
   });
 });
 

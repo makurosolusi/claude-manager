@@ -36,3 +36,10 @@ test("the connection restart health action calls its handler and reports each ou
   expect(restartText("pending")).toContain("as soon as its turn ends");
   expect(restartText("none")).toContain("Nothing to restart");
 });
+
+test("a manager waiting for a usable connection says so, with the resume time or where to fix it", () => {
+  const ex = { status: "exited" as const, exit: { reason: "connection" as const, at: "2026-12-12T10:00:00Z" }, lastEventAt: null, createdAt: "2026-12-12T09:00:00Z" };
+  expect(managerStatus(ex as never, NOW)).toMatchObject({ key: "paused", label: "Waiting — no usable connection", tone: "warning" });
+  expect(managerStatus(ex as never, NOW).reason).toContain("Connections");
+  expect(managerStatus({ ...ex, resumeAt: "2026-12-12T10:20:00Z" } as never, NOW).reason).toStartWith("resuming in");
+});

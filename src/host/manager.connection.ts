@@ -48,10 +48,10 @@ export abstract class RegistryConnection extends TerminalLedger {
   }
 
   /**
-   * The child env for `rec`'s next spawn, and `rec.conn` stamped. Only a listed entry is ever used: a routing variable or
-   * token inherited from the host's own env is dropped (the noc-1 case: an expired shell token outlived the saved one), so
-   * an empty list means the Claude login. A settings.json env override still wins inside Claude Code, so the stamp says so
-   * (`settings:<scope>`) and health reports it. 409 when no entry is usable now. Read at every spawn: never cached.
+   * The child env for `rec`'s next spawn, and `rec.conn` stamped. Only a listed entry is ever used: a base URL, token or
+   * API key inherited from the host's own env is dropped (the noc-1 case: an expired shell token outlived the saved one), so
+   * an empty list means the Claude login. A settings.json env override (or Bedrock/Vertex from the host env) still wins inside
+   * Claude Code, so the stamp says so (`settings:<scope>` / `env`) and health reports it. 409 when no entry is usable now. Read at every spawn: never cached.
    */
   protected connEnv(rec: ManagerRecord, env: Env): Env {
     const at = this.now().toISOString();
@@ -61,15 +61,16 @@ export abstract class RegistryConnection extends TerminalLedger {
       stamp({ id: null, name: null, fp: null, source: "env" });
       return env;
     }
+    // Honest source: a settings override or Bedrock/Vertex from the host env win over what the list sets.
+    const outside = () => this.settingsOverride(rec) ?? (port.cloudRouted(env) ? "env" : null);
     if (!port.list().entries.length) {
-      stamp({ id: null, name: null, fp: null, source: this.settingsOverride(rec) ?? "login" });
+      stamp({ id: null, name: null, fp: null, source: outside() ?? "login" });
       return port.bare(env);
     }
     const pick = port.pick(this.now());
     if (!pick.entry) throw new CliError(noConnectionMessage(pick.waitUntil), 1, "conflict");
     const e = pick.entry;
-    const override = this.settingsOverride(rec);
-    stamp({ id: e.id, name: e.name, fp: port.fp(e), source: override ?? (e.kind === "login" ? "login" : "list") });
+    stamp({ id: e.id, name: e.name, fp: port.fp(e), source: outside() ?? (e.kind === "login" ? "login" : "list") });
     return port.env(env, e);
   }
 

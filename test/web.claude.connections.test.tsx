@@ -147,6 +147,10 @@ describe("form dialog and banners", () => {
     expect(out).toContain("ANTHROPIC_AUTH_TOKEN");
     expect(out).toContain("Move to Connections");
     expect(out).not.toContain("/h/.claude");
+    const host = renderToStaticMarkup(createElement(ConnectionBanners, { view: view([entry()]), canWrite: true, busy: false, onMove: noop, hostEnv: [{ name: "ANTHROPIC_AUTH_TOKEN", fp: "…7890·1a2b3c4d", baseUrlHost: "p.example.test" }], onAddHostEnv: noop }));
+    expect(host).toContain("ANTHROPIC_AUTH_TOKEN …7890·1a2b3c4d (p.example.test)");
+    expect(host).toContain("Add from host environment");
+    expect(host).not.toContain("sk-");
     const quiet = renderToStaticMarkup(createElement(ConnectionBanners, { view: view([entry()]), canWrite: false, busy: false, onMove: noop }));
     expect(quiet).toBe("");
   });
@@ -162,5 +166,28 @@ describe("failover history text", () => {
     expect(movedText(ev({ managers: [], workers: ["w1"] }))).toBe("1 worker moved");
     expect(movedText(ev({ managers: [], workers: 0 }))).toBe("");
     expect(switchText(ev({ kind: "all-exhausted", to: null }))).toBe("All exhausted: A …7890·1a2b3c4d → none");
+  });
+});
+
+describe("import-host-env request", () => {
+  test("sends a JSON body of {} with If-Match, as the write guard needs", async () => {
+    const real = globalThis.fetch;
+    const seen: { url: string; init: RequestInit }[] = [];
+    globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+      seen.push({ url, init });
+      return Response.json(url === "/api/session" ? { token: "t" } : {});
+    }) as typeof fetch;
+    try {
+      const { importHostEnv } = await import("../src/web/lib/claude.connection.ts");
+      const { resetSession } = await import("../src/web/lib/api.write.ts");
+      resetSession();
+      await importHostEnv("e1");
+      const post = seen.find((r) => r.url.endsWith("/import-host-env"))!;
+      expect(post.init.body).toBe("{}");
+      expect((post.init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+      expect((post.init.headers as Record<string, string>)["If-Match"]).toBe("e1");
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

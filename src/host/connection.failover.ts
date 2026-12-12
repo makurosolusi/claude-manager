@@ -1,12 +1,14 @@
-import type { ConnEntry, ConnErrorClass, ConnRef, ConnSwitchCause, ConnSwitchEvent } from "../claude/connections.types.ts";
+import type { ConnEntry, ConnRef, ConnSwitchCause, ConnSwitchEvent } from "../claude/connections.types.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { hostLabel } from "../claude/connections.history.ts";
 import { announce } from "./connection.announce.ts";
 import { failureOf, type SeenFailure } from "./connection.failure.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
-import type { HostEvent, TurnError } from "./host.types.ts";
+import type { HostEvent } from "./host.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
+import { TurnResults } from "./connection.turns.ts";
+import { runningWorkers } from "./connection.views.ts";
 import type { WorkerView } from "./workers.types.ts";
 
 // Session failover (design "Session failover"): a chat child whose connection fails for real (401/403/billing, 429) is
@@ -42,11 +44,10 @@ interface Job { id: string; from: string; why: "rate-limited" | "rejected" }
 
 const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const RUNNING = new Set(["running", "stopping"]);
 const HTTP_SERVER_ERROR = 500;
 
 export class ConnectionFailover {
-  /** Latest `rate_limit` reset time per manager (Claude Code sends it before the 429). */
+  /** Latest `rate_limit` reset time per connection id (Claude Code sends it before the 429); dropped once used. */
   private readonly resets = new Map<string, string>();
   /** The last turn uuid whose user replay each manager's child printed. */
   private readonly accepted = new Map<string, string>();
@@ -54,8 +55,6 @@ export class ConnectionFailover {
   private readonly resent = new Map<string, string>();
   /** Switches since the manager's last good turn (capped at the entry count). */
   private readonly switches = new Map<string, number>();
-  /** The worst failure seen during each manager's running turn, for `lastError` at its end. */
-  private readonly turnFail = new Map<string, Omit<TurnError, "at">>();
   /** Managers stopped for a switch and not resumed yet. */
   private readonly handling = new Set<string>();
   private readonly queue: Job[] = [];
@@ -64,8 +63,7 @@ export class ConnectionFailover {
   private readonly waiting = new Map<string, Job>();
   private waitTimer: unknown = null;
   private allOutAnnounced = false;
-  /** Entries whose last recorded result is ok (this host run): later good turns write nothing. */
-  private readonly okRecorded = new Set<string>();
+  private readonly turns: TurnResults;
   private readonly timers: ResumeTimers;
   private readonly now: () => number;
   private disposed = false;
@@ -73,6 +71,7 @@ export class ConnectionFailover {
   constructor(private readonly d: FailoverDeps) {
     this.timers = d.timers ?? REAL_TIMERS;
     this.now = d.now ?? Date.now;
+    this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log });
   }
 
   /** Every host event goes through here (host.wiring.ts `onEvent`); only chat events of a manager matter. */
@@ -80,43 +79,67 @@ export class ConnectionFailover {
     if (e.type !== "ev" || this.disposed) return;
     const id = e.managerId;
     const ev = e.ev as UiEvent;
-    if (ev.type === "rate_limit" && ev.resetsAt) this.resets.set(id, ev.resetsAt);
-    else if (ev.type === "user" && ev.uuid && ev.uuid === this.d.registry.lastTurnUuid(id)) this.accepted.set(id, ev.uuid);
+    if (this.waiting.delete(id)) this.d.log(`manager ${id}: running again (resumed by hand); no longer waiting for a connection`);
+    if (ev.type === "rate_limit" && ev.resetsAt) {
+      const connId = this.connIdOf(id);
+      if (connId) this.resets.set(connId, ev.resetsAt);
+    } else if (ev.type === "user" && ev.uuid && ev.uuid === this.d.registry.lastTurnUuid(id)) this.accepted.set(id, ev.uuid);
     else if (ev.type === "turn_end") this.guard(id, "recording the turn result", () => this.onTurnEnd(id, ev.isError));
-    else if (ev.type === "retry" && (ev.status ?? 0) >= HTTP_SERVER_ERROR && !this.turnFail.has(id)) {
-      this.turnFail.set(id, { class: "server", message: `Claude API answered ${ev.status} (${ev.error}); Claude Code retries by itself` });
-    }
-    const seen = failureOf(ev, this.resets.get(id));
+    else if (ev.type === "retry" && (ev.status ?? 0) >= HTTP_SERVER_ERROR) this.turns.server(id, ev.status!, ev.error);
+    if (ev.type !== "retry" && !(ev.type === "message" && ev.error)) return;
+    const connId = this.connIdOf(id);
+    const seen = failureOf(ev, connId ? this.resets.get(connId) : undefined);
     if (seen) this.guard(id, "failing over", () => this.onFailure(id, seen));
+  }
+
+  private connIdOf(id: string): string | null {
+    return this.d.registry.list().find((m) => m.id === id)?.conn?.id ?? null;
+  }
+
+  /**
+   * Host start: chats a previous run stopped for a switch (exit reason "connection", still no child) are taken up again,
+   * resumed now when an entry is usable, else when the earliest one frees up.
+   */
+  boot(): void {
+    for (const m of this.d.registry.list()) {
+      if (m.pid !== null || m.exit?.reason !== "connection") continue;
+      this.waiting.set(m.id, { id: m.id, from: m.conn?.name ?? "the previous connection", why: m.lastError?.class === "rate_limit" ? "rate-limited" : "rejected" });
+    }
+    if (this.waiting.size) this.release(false);
+  }
+
+  /**
+   * Resumes the chats waiting for a usable connection. `owner`: after the owner fixed the list or picked (connections.apply,
+   * connections.use), with the pick as it stands; else (timer, boot) the top usable entry becomes current. Returns how many.
+   */
+  release(owner: boolean): number {
+    if (this.waitTimer !== null) this.timers.clear(this.waitTimer);
+    this.waitTimer = null;
+    if (this.disposed || !this.waiting.size) return 0;
+    const pick = this.d.port.pick(new Date(this.now()), { fromTop: !owner });
+    if (!pick.entry) {
+      if (pick.waitUntil) this.armWait(pick.waitUntil);
+      return 0;
+    }
+    this.allOutAnnounced = false;
+    const jobs = [...this.waiting.values()];
+    this.waiting.clear();
+    if (!owner) {
+      this.guard("-", "saving the current connection", () => this.d.port.setCurrent(pick.entry!.id));
+      this.emit({ kind: this.toTop(pick.entry, null) ? "back-to-primary" : "switch", cause: "429", from: null, to: this.ref(pick.entry), managers: jobs.map((j) => j.id), workers: [] });
+    }
+    for (const job of jobs) {
+      this.handling.add(job.id);
+      this.enqueue(job);
+    }
+    return jobs.length;
   }
 
   /** `lastTurnOk` / `lastError` from a finished turn; a turn the failover is switching reports itself. */
   private onTurnEnd(id: string, isError: boolean): void {
-    const fail = this.turnFail.get(id);
-    this.turnFail.delete(id);
-    if (this.handling.has(id) || this.waiting.has(id)) return;
-    const connId = this.d.registry.list().find((m) => m.id === id)?.conn?.id;
-    if (!isError) {
-      this.switches.delete(id);
-      if (connId) this.recordResult(connId, { ok: true });
-      return this.d.registry.noteTurn(id, { ok: true });
-    }
-    if (connId && fail?.class === "server") this.recordResult(connId, { ok: false, errorClass: "server" });
-    this.d.registry.noteTurn(id, { ok: false, error: { ...(fail ?? { class: "unknown", message: "the turn ended with an error" }), at: new Date(this.now()).toISOString() } });
-  }
-
-  /** The latest real call result of an entry (state file); a run of good turns writes once. */
-  private recordResult(entryId: string, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }): void {
-    if (outcome.ok && this.okRecorded.has(entryId)) return;
-    const entry = this.d.port.list().entries.find((e) => e.id === entryId);
-    if (!entry) return;
-    this.guard("-", "recording the connection result", () => this.d.port.result(entry, outcome, new Date(this.now())));
-    if (outcome.ok) this.okRecorded.add(entryId);
-    else this.okRecorded.delete(entryId);
-  }
-
-  private turnError(id: string, e: Omit<TurnError, "at">): void {
-    this.guard(id, "recording the turn error", () => this.d.registry.noteTurn(id, { ok: false, error: { ...e, at: new Date(this.now()).toISOString() } }));
+    const connId = this.connIdOf(id);
+    const entry = connId ? this.d.port.list().entries.find((e) => e.id === connId) : undefined;
+    if (this.turns.end(id, isError, entry, this.handling.has(id) || this.waiting.has(id))) this.switches.delete(id);
   }
 
   /** Clears the timers; later events and fires are ignored (host shutdown). */
@@ -149,15 +172,16 @@ export class ConnectionFailover {
     if (replaced) this.emit({ kind: "switch", cause: seen.cause, from, to: this.ref(saved!), ...this.moved(conn.id) });
     else {
       const entry = conn.id ? port.list().entries.find((e) => e.id === conn.id) : undefined;
-      if (!entry) return void this.turnFail.set(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
-      this.recordResult(entry.id, { ok: false, errorClass: cls });
+      if (!entry) return this.turns.seen(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
+      this.turns.result(entry, { ok: false, errorClass: cls });
       const marked = port.mark(entry, seen.failure, at);
+      this.resets.delete(entry.id); // used: a later 429 on this entry needs a fresh reading
       const pick = port.pick(at, { fromTop: true });
       [to, waitUntil] = [pick.entry, pick.waitUntil];
       if (marked) this.emit({ kind: auth ? "dead" : this.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: seen.cause, from, to: to ? this.ref(to) : null, ...this.moved(entry.id) });
       if (!to) this.announceAllOut(from, seen.cause, entry.id);
     }
-    this.turnFail.set(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
+    this.turns.seen(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
     if (rec.mode === "terminal") return; // the owner restarts it (health: "Restart with <next>")
     const n = (this.switches.get(id) ?? 0) + 1;
     if (n > Math.max(1, port.list().entries.length)) return this.d.log(`manager ${id}: ${n - 1} connection switches this turn; leaving the error to the owner`);
@@ -165,7 +189,7 @@ export class ConnectionFailover {
     this.handling.add(id);
     if (to && !replaced) this.guard(id, "saving the current connection", () => port.setCurrent(to!.id));
     const job: Job = { id, from: from.name, why };
-    this.turnError(id, to
+    this.turns.error(id, to
       ? { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause}); switching to ${to.name}`, retrying: true }
       : { class: cls, message: waitUntil ? `Every Claude connection is exhausted; this chat resumes at ${waitUntil}` : "Every Claude connection was rejected; replace a token in Settings › Claude › Connections" });
     this.d.log(`manager ${id}: connection ${job.from} ${why}; stopping to switch`);
@@ -228,23 +252,7 @@ export class ConnectionFailover {
 
   private armWait(until: string): void {
     if (this.waitTimer !== null) this.timers.clear(this.waitTimer);
-    this.waitTimer = this.timers.set(() => this.fireWait(), Math.max(0, Date.parse(until) - this.now()));
-  }
-
-  private fireWait(): void {
-    this.waitTimer = null;
-    if (this.disposed) return;
-    const pick = this.d.port.pick(new Date(this.now()), { fromTop: true });
-    if (!pick.entry) return void (pick.waitUntil && this.armWait(pick.waitUntil));
-    this.allOutAnnounced = false;
-    this.guard("-", "saving the current connection", () => this.d.port.setCurrent(pick.entry!.id));
-    const to = this.ref(pick.entry);
-    this.emit({ kind: this.toTop(pick.entry, null) ? "back-to-primary" : "switch", cause: "429", from: null, to, managers: [...this.waiting.keys()], workers: [] });
-    for (const job of this.waiting.values()) {
-      this.handling.add(job.id);
-      this.enqueue(job);
-    }
-    this.waiting.clear();
+    this.waitTimer = this.timers.set(() => (this.waitTimer = null, this.release(false)), Math.max(0, Date.parse(until) - this.now()));
   }
 
   /** True when `to` is the top of the try order (manual: the preferred entry) and `fromId` is not. */
@@ -275,14 +283,8 @@ export class ConnectionFailover {
     return { managers, workers: managers.flatMap((m) => this.runningWorkers(m).map((w) => w.taskId)) };
   }
 
-  /** Running workers of a manager (an unknown list is logged and empty). */
   runningWorkers(managerId: string): WorkerView[] {
-    try {
-      return this.d.registry.workerControl(managerId).workers.list().filter((w) => RUNNING.has(w.status));
-    } catch (err) {
-      this.d.log(`manager ${managerId}: workers unknown for the connection view: ${msg(err)}`);
-      return [];
-    }
+    return runningWorkers(this.d.registry, managerId, this.d.log);
   }
 
   private guard(id: string, what: string, fn: () => unknown): void {

@@ -14,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.t
 import type { ApiState } from "@/lib/api.client.ts";
 import { claudeError } from "@/lib/claude.api.ts";
 import {
-  APPLIES_NEW, bodyOf, CONN_NOTE, HELP, importEnv, inputsOf, loadConnections, nudge, reorder, restoreBackup, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
+  APPLIES_NEW, bodyOf, CONN_NOTE, HELP, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, reorder, restoreBackup, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
 } from "@/lib/claude.connection.ts";
 
 type Notice = { tone: "success" | "danger"; text: string; reload?: boolean };
@@ -22,9 +22,19 @@ type Edit = { entry: ConnEntryView | null } | null;
 const EDGE_MID = 0.5;
 
 /** Banners above the list: every connection unusable, and settings env values that override the list. */
-export function ConnectionBanners({ view, canWrite, busy, onMove }: { view: ConnectionsView; canWrite: boolean; busy: boolean; onMove: (scope: "user" | "project" | "local") => void }) {
+export function ConnectionBanners({ view, canWrite, busy, onMove, hostEnv = [], hostEnvError = null, onAddHostEnv }: {
+  view: ConnectionsView; canWrite: boolean; busy: boolean; onMove: (scope: "user" | "project" | "local") => void;
+  hostEnv?: HostEnvFinding[]; hostEnvError?: string | null; onAddHostEnv?: () => void;
+}) {
   return (
     <>
+      {hostEnv.length > 0 && (
+        <p role="note" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-info-border bg-tone-info-bg px-3 py-2 text-sm text-tone-info-fg">
+          <span>claude-manager's own environment has {hostEnv.map(hostEnvText).join(", ")}. Chats do not use it; add it as a connection to use it.</span>
+          {canWrite && onAddHostEnv && <Button size="xs" variant="outline" disabled={busy} className={TAP} onClick={onAddHostEnv}>Add from host environment</Button>}
+        </p>
+      )}
+      {hostEnvError && <p role="status" className="text-xs text-muted-foreground">{hostEnvError}</p>}
       {view.allUnusable && view.entries.length > 0 && (
         <p role="alert" className="rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
           Every connection is exhausted or rejected. Chats wait for the earliest reset. Replace a rejected token below to continue now.
@@ -68,6 +78,15 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
   const [over, setOver] = useState<RowDrag["over"]>(null);
   const [tests, setTests] = useState<Record<string, { ok: boolean; text: string }>>({});
   const view = state.data;
+  const [hostEnv, setHostEnv] = useState<{ found: HostEnvFinding[]; error: string | null }>({ found: [], error: null });
+  useEffect(() => {
+    let live = true;
+    loadHostEnv().then(
+      (found) => live && setHostEnv({ found, error: null }),
+      (e: unknown) => live && setHostEnv({ found: [], error: `Couldn't check the host environment. ${(e as Error).message}` }),
+    );
+    return () => { live = false; };
+  }, [state.data?.etag]);
 
   const run = async (text: string, fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -145,7 +164,8 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
         <Async state={state} what="the connections" reload={reload}>
           {(v) => (
             <>
-              <ConnectionBanners view={v} canWrite={canWrite} busy={busy} onMove={(scope) => void run("Moved to Connections.", () => importEnv(scope, cwd, v.etag))} />
+              <ConnectionBanners view={v} canWrite={canWrite} busy={busy} onMove={(scope) => void run("Moved to Connections.", () => importEnv(scope, cwd, v.etag))}
+                hostEnv={hostEnv.found} hostEnvError={hostEnv.error} onAddHostEnv={() => void run("Added from the host environment.", () => importHostEnv(v.etag))} />
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium">Mode</span>
                 <FieldHint label="Auto and Manual" text={HELP.mode} />

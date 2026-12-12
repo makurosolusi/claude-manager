@@ -21,8 +21,8 @@ function stale(rec: ManagerRecord, list: ConnList): boolean {
 
 /** Counts live sessions (not exited) whose connection differs from the saved one. Empty list: nothing to compare. */
 export function checkConnectionSessions(managers: ManagerRecord[] = loadState().managers, list: ConnList = readList()): DoctorCheck {
-  if (!list.entries.length) return { ok: true, label: "connections: none saved; chats use the environment" };
+  if (!list.entries.length) return { ok: true, label: "connections: none saved; chats use the Claude login" };
   const n = managers.filter((m) => m.status !== "exited" && stale(m, list)).length;
-  if (!n) return { ok: true, label: "connections: every running session uses a saved connection" };
+  if (!n) return { ok: true, label: "connections: running chats use the saved connection" };
   return { ok: "warn", label: `sessions running on a token different from the saved one: ${n}. ${HOT_SWAP_FIX}` };
 }

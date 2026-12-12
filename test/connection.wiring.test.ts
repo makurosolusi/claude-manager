@@ -2,6 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { ConnSwitchEvent } from "../src/claude/connections.types.ts";
 import { reportOnNode } from "../src/host/connection.announce.ts";
+import { cloudRouted, entryEnv, stripInherited } from "../src/claude/connection.env.ts";
+import { readList } from "../src/claude/connection.store.ts";
+import { hostEnvFound, hostEnvIgnored, importHostEnv } from "../src/host/connection.hostenv.ts";
+import { connectionFacts } from "../src/host/connection.views.ts";
+import { connectionHealth } from "../src/host/health.ts";
 import { expiryTick, fileReminded, useConnection } from "../src/host/connection.wiring.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
@@ -105,5 +110,32 @@ describe("node report and nodes status", () => {
     expect(turns.map((t) => [t.id, t.lastTurnOk, t.lastError?.class ?? null])).toEqual([["m1", false, "auth"], ["m2", true, null]]);
     expect(managersLine(turns)).toBe("Managers: 2 · last turn failed: noc (auth)");
     expect(managersLine(null)).toBe("Managers: unknown (host not answering)");
+  });
+});
+
+describe("the host's own env", () => {
+  const HOST = { PATH: "/bin", ANTHROPIC_AUTH_TOKEN: "sk-host-env-token-HH", ANTHROPIC_BASE_URL: "https://proxy.example:8443/v1", ANTHROPIC_API_KEY: "sk-host-api-key-KK", CLAUDE_CODE_USE_BEDROCK: "1", ANTHROPIC_CUSTOM_HEADERS: "x: y" }; // test-only
+
+  test("only credentials are stripped; Bedrock/Vertex and custom headers stay, and a cloud route is detected", () => {
+    expect(stripInherited(HOST)).toEqual({ PATH: "/bin", CLAUDE_CODE_USE_BEDROCK: "1", ANTHROPIC_CUSTOM_HEADERS: "x: y" });
+    expect(entryEnv(HOST, tokenEntry("a", TOKENS.a))).toMatchObject({ ANTHROPIC_AUTH_TOKEN: TOKENS.a, CLAUDE_CODE_USE_BEDROCK: "1" });
+    expect(entryEnv(HOST, tokenEntry("a", TOKENS.a)).ANTHROPIC_API_KEY).toBeUndefined();
+    expect(cloudRouted(HOST)).toBe(true);
+    expect(cloudRouted({ CLAUDE_CODE_USE_VERTEX: "0" })).toBe(false);
+  });
+
+  test("found by fingerprint only; unlisted ones raise a health hint; Move to Connections lists the token once", () => {
+    const found = hostEnvFound(HOST);
+    expect(found.map((f) => [f.name, f.baseUrlHost])).toEqual([["ANTHROPIC_AUTH_TOKEN", "proxy.example:8443"], ["ANTHROPIC_API_KEY", "proxy.example:8443"]]);
+    expect(JSON.stringify(found)).not.toContain("sk-host");
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const ignored = hostEnvIgnored(HOST, port);
+    expect(ignored).toEqual(["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"]);
+    const w = connectionHealth(rec("m1", "a", null), connectionFacts(port, rec("m1", "a", null), new Date(), ignored));
+    expect(w.map((x) => [x.code, x.primaryAction.verb])).toEqual([["connection-host-env-ignored", "connections.importHostEnv"]]);
+    const made = importHostEnv(HOST);
+    expect(readList().entries.map((e) => [e.id, e.baseUrl, e.token === HOST.ANTHROPIC_AUTH_TOKEN])).toEqual([[made.id, HOST.ANTHROPIC_BASE_URL, true]]);
+    expect(() => importHostEnv(HOST)).toThrow("already listed as Host environment");
+    expect(() => importHostEnv({ ANTHROPIC_API_KEY: "sk-host-api-key-KK" })).toThrow("an API key can't become a token connection");
   });
 });

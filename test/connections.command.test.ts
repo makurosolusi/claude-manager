@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { appDir } from "../src/app.paths.ts";
 import { resetTestGate } from "../src/claude/connection.check.ts";
 import { fingerprint } from "../src/claude/connection.fingerprint.ts";
 import { writeList } from "../src/claude/connection.store.ts";
@@ -85,5 +88,16 @@ describe("settings env block", () => {
       }
       expect(parseEnvPatch({ name: "ANTHROPIC_AUTH_TOKEN", value: null }, scope)).toEqual({ name: "ANTHROPIC_AUTH_TOKEN", value: null });
     }
+  });
+});
+
+describe("connection test from the CLI", () => {
+  test("owner only, and throttled per host by a stamp another process sees", async () => {
+    writeList(LIST, "none");
+    process.env.CLAUDE_MANAGER_HOST_SESSION = "m1";
+    await expect(run(["test", "a"])).rejects.toThrow(/Only the owner/);
+    delete process.env.CLAUDE_MANAGER_HOST_SESSION;
+    writeFileSync(join(appDir(), "connection-test.stamp"), String(Date.now())); // a test just ran in the dashboard
+    await expect(run(["test", "a"])).rejects.toThrow(/just ran/);
   });
 });

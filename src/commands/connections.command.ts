@@ -8,7 +8,7 @@ import { connectionsView } from "../claude/connections.view.ts";
 import type { ConnectionsView, ConnEntryView, ConnTestResult } from "../claude/connections.types.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
-import { useConnection } from "../server/claude.connection.api.ts";
+import { useConnection } from "../server/claude.connections.host.ts";
 import type { Command } from "./command.types.ts";
 
 const USAGE = `Usage: claude-manager connection [list] [--json]
@@ -18,7 +18,7 @@ const USAGE = `Usage: claude-manager connection [list] [--json]
 This machine's Claude connections in failover order. Never shows a token; the owner edits the list in
 Settings › Claude › Connections.
   list   name, fingerprint, state, until and expiry
-  test   one real request through <name>: fingerprint, latency and error class (spends a few tokens)
+  test   owner only: one real request through <name>: fingerprint, latency, error class (spends a few tokens)
   use    owner only: make <name> the current connection; new chats use it at once, running ones at their next turn`;
 
 /** "active", "ok", "exhausted until <time>", "rejected", "billing". */
@@ -73,6 +73,7 @@ export async function runConnection(args: string[], out: (text: string) => void 
     out(`Current connection: ${entry.name} ${entryFp(entry) ?? ""}`.trimEnd() + ". New chats use it now; running chats move at their next turn.");
     return 0;
   }
+  ownerOnly(callerOf(), "connection test"); // it spends the owner's tokens
   const entry = findEntry(readList(), positionals[0]);
   const r = await testConnection({ id: entry.id });
   out(json ? JSON.stringify(r, null, 2) : renderTest(entry.name, r));

@@ -9,7 +9,8 @@ import { announce } from "./connection.announce.ts";
 import { ConnectionFailover } from "./connection.failover.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
-import { fileConnections, type ConnectionsPort } from "./connections.port.ts";
+import { fileConnections, type ConnectionsPort, type Env } from "./connections.port.ts";
+import { hostEnvFound, hostEnvIgnored, importHostEnv } from "./connection.hostenv.ts";
 import { connectionHealth, type Warning } from "./health.ts";
 import { hostDir } from "./host.paths.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
@@ -58,7 +59,7 @@ type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnection
  * one history line ("back-to-primary" when the pick is the top entry again, else "owner-pick") naming the sessions that
  * moved, and a notification. 404 unknown entry, 409 a rejected one.
  */
-export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idOrName: string, o: { notify: (t: string) => void; log: (l: string) => void; now?: Date; history?: (ev: ConnSwitchEvent) => void }) {
+export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idOrName: string, o: { notify: (t: string) => void; log: (l: string) => void; release?: () => number; now?: Date; history?: (ev: ConnSwitchEvent) => void }) {
   const now = o.now ?? new Date();
   const list = port.list();
   const to = findEntry(list, idOrName);
@@ -67,6 +68,8 @@ export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idO
   port.setCurrent(to.id);
   const moved = reg.list().filter((m) => m.pid !== null && reg.connStale(m)).map((m) => m.id);
   const applied = await reg.applyConnections();
+  const released = o.release?.() ?? 0; // chats parked with no usable connection go now
+  if (released) o.log(`connections: ${released} waiting chat(s) resume on ${to.name}`);
   const ref = (e: ConnEntry): ConnRef => ({ id: e.id, name: e.name, fp: port.fp(e) });
   const top = (list.mode === "manual" && list.entries.find((e) => e.id === list.preferred)) || list.entries[0];
   const back = to.id === top?.id && from !== null && from.id !== to.id;
@@ -84,11 +87,13 @@ export interface ConnectionWiring {
 }
 
 /** Hooks the owner's connection list into the registry and builds the failover, health and verbs. */
-export function wireConnections(reg: ManagerRegistry, o: { notify: (title: string) => void; log: (line: string) => void; port?: ConnectionsPort; reminded?: RemindedStore }): ConnectionWiring {
+export function wireConnections(reg: ManagerRegistry, o: { notify: (title: string) => void; log: (line: string) => void; port?: ConnectionsPort; reminded?: RemindedStore; env?: Env }): ConnectionWiring {
   const port = o.port ?? fileConnections();
   const reminded = o.reminded ?? fileReminded();
+  const env = o.env ?? process.env;
   reg.useConnections(port);
   const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify });
+  failover.boot(); // chats a previous host run stopped for a switch
   const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
     try {
       return fn();
@@ -98,13 +103,19 @@ export function wireConnections(reg: ManagerRegistry, o: { notify: (title: strin
   };
   return {
     onEvent: (e) => failover.onEvent(e),
-    health: (rec) => guarded(`health of manager ${rec.id}`, [], () => connectionHealth(rec, connectionFacts(port, rec, new Date()))),
+    health: (rec) => guarded(`health of manager ${rec.id}`, [], () => connectionHealth(rec, connectionFacts(port, rec, new Date(), hostEnvIgnored(env, port)))),
     expiryTick: () => guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify)),
     dispose: () => failover.dispose(),
     handlers: {
       "connection.restart": async ({ managerId }) => ({ outcome: await reg.restartWhenIdle(managerId) }),
-      "connections.apply": () => reg.applyConnections(),
-      "connections.use": ({ id }) => useConnection(port, reg, id, { notify: o.notify, log: o.log }),
+      "connections.apply": async () => {
+        const applied = await reg.applyConnections();
+        failover.release(true); // the owner fixed the list: chats parked with no usable connection go now
+        return applied;
+      },
+      "connections.use": ({ id }) => useConnection(port, reg, id, { notify: o.notify, log: o.log, release: () => failover.release(true) }),
+      "connections.hostEnv": () => ({ found: hostEnvFound(env) }),
+      "connections.importHostEnv": () => importHostEnv(env),
       "connections.usedBy": () => ({ usedBy: connectionsUsedBy(port, reg.list(), (id) => failover.runningWorkers(id), new Date()) }),
     },
   };

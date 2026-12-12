@@ -102,5 +102,5 @@ export function writeList(next: ConnList, etag: string): string {
   return sha256(out);
 }
 
-export { connectionView, readConnection, saveConnection } from "./connection.compat.ts";
-export type { ConnectionInput, ConnectionMode, ConnectionView, StoredConnection } from "./connection.compat.ts";
+export { readConnection } from "./connection.compat.ts";
+export type { ConnectionMode, StoredConnection } from "./connection.compat.ts";

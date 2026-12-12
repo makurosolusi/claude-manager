@@ -1,7 +1,7 @@
 import type {
   ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnList, ConnPick, ExpiryWarning, Fingerprint, SettingsEnvFinding,
 } from "../claude/connections.types.ts";
-import { entryEnv, ROUTING_ENV_NAMES } from "../claude/connection.env.ts";
+import { cloudRouted, entryEnv, stripInherited } from "../claude/connection.env.ts";
 import { entryFp } from "../claude/connection.fingerprint.ts";
 import { readList } from "../claude/connection.store.ts";
 import { expiryWarnings, pickConnection } from "../claude/connections.pick.ts";
@@ -28,8 +28,10 @@ export interface ConnectionsPort {
   setCurrent(id: string | null): void;
   /** The child env for `entry`: routing variables dropped, then its base URL and token (none for a login entry). */
   env(base: Env, entry: ConnEntry): Env;
-  /** `base` without any routing variable or token inherited from the host's own env (no list entry to apply). */
+  /** `base` without the credentials inherited from the host's own env (ANTHROPIC_BASE_URL, _AUTH_TOKEN, _API_KEY). */
   bare(base: Env): Env;
+  /** The env routes Claude Code to Bedrock or Vertex (kept from the host env): the list does not decide then. */
+  cloudRouted(base: Env): boolean;
   /** Claude settings files under `cwd` (and the user's) that set a connection variable under `env`. */
   settingsEnv(cwd: string): SettingsEnvFinding[];
   /** Entries whose expiry date is near or past. */
@@ -52,7 +54,8 @@ export function fileConnections(): ConnectionsPort {
     setCurrent,
     result: (entry, outcome, now) => recordResult(byId(entry.id) ?? entry, outcome, now),
     env: entryEnv,
-    bare: (base) => Object.fromEntries(Object.entries(base).filter(([k]) => !(ROUTING_ENV_NAMES as readonly string[]).includes(k))),
+    bare: stripInherited,
+    cloudRouted,
     settingsEnv: settingsEnvFindings,
     expiry: (now) => expiryWarnings(readList(), now),
     fp: entryFp,

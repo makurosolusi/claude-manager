@@ -219,4 +219,51 @@ describe("session failover", () => {
     expect(s.announced.map((e) => e.kind)).toEqual(["switch", "all-exhausted", "back-to-primary"]);
     expect(s.announced[2]!.managers).toEqual(["m0"]);
   });
+
+  test("all rejected (no reset time): the chat waits, health says why, and the owner's fix releases it", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const s = scene(port, 1);
+    s.ev("m0", r401);
+    await s.flush();
+    expect(s.timers.filter((t) => t.live)).toEqual([]); // nothing to wait for by time
+    expect(connectionHealth(s.recs[0]!, connectionFacts(port, s.recs[0]!, new Date(T0))).map((w) => w.code)).toEqual(["connection-none-usable"]);
+    expect(s.f.release(true)).toBe(0); // still none usable
+    port.replaceToken("a", "sk-unit-token-CC"); // the owner replaces the token
+    expect(s.f.release(true)).toBe(1);
+    await s.advance(3000);
+    expect(s.calls).toEqual(["stop m0 connection", "resend m0"]);
+  });
+
+  test("a waiting chat the owner resumes by hand leaves the wait, and its turn result is recorded", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const s = scene(port, 1);
+    s.ev("m0", r401);
+    await s.flush();
+    s.ev("m0", { type: "lifecycle", commandUuid: "x", state: "started" }); // its own child runs again
+    s.ev("m0", { type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null });
+    expect(s.turns.get("m0")).toEqual({ ok: true });
+    port.replaceToken("a", "sk-unit-token-CC");
+    expect(s.f.release(true)).toBe(0);
+  });
+
+  test("host restart: chats the previous run stopped for a switch are resumed on a usable entry", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const s = scene(port, 2);
+    Object.assign(s.recs[0]!, { pid: null, exit: { code: 0, signal: null, at: "x", reason: "connection" } });
+    Object.assign(s.recs[1]!, { pid: null, exit: { code: 0, signal: null, at: "x", reason: "owner" } });
+    s.f.boot();
+    await s.advance(3000);
+    expect(s.calls).toEqual(["resend m0"]);
+  });
+
+  test("a rate-limit reading is per connection and used once", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const s = scene(port, 2);
+    Object.assign(s.recs[1]!, { conn: { id: "b", name: "B", fp: port.fp(port.entries[1]!), source: "list", at: "x" } });
+    s.ev("m1", { type: "rate_limit", window: "five_hour", resetsAt: "2026-12-12T13:00:00.000Z" }); // on B
+    s.ev("m0", r429); // A: no reading of its own
+    expect(port.marks[0]).toEqual({ id: "a", failure: { kind: "rate_limit", retryDelayMs: 30_000 } });
+    s.ev("m1", r429);
+    expect(port.marks[1]).toEqual({ id: "b", failure: { kind: "rate_limit", resetsAt: "2026-12-12T13:00:00.000Z", retryDelayMs: 30_000 } });
+  });
 });

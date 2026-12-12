@@ -1,4 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appDir } from "../app.paths.ts";
+import { writeSecretFile } from "./connection.file.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAIN_RUN_ENV, defaultRun, ONESHOT_ENV, OneshotError, type OneshotRun } from "./claude.oneshot.ts";
@@ -22,9 +24,22 @@ export class TestThrottledError extends Error {
   }
 }
 let running = false;
-let lastEndAt = 0;
+/** Per host, across processes (dashboard and `connection test`): the last test's start or end time, ms. No secret. */
+const stampPath = () => join(appDir(), "connection-test.stamp");
+function lastTestAt(): number {
+  try {
+    return Number(readFileSync(stampPath(), "utf8")) || 0;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw new Error(`read ${stampPath()}: ${(err as Error).message}`, { cause: err });
+  }
+}
+const stamp = () => writeSecretFile(stampPath(), String(Date.now()));
 /** Test hook: forgets the running flag and the cooldown. */
-export const resetTestGate = (): void => { running = false; lastEndAt = 0; };
+export const resetTestGate = (): void => {
+  running = false;
+  rmSync(stampPath(), { force: true });
+};
 /** Compatibility name for ConnTestResult. */
 export type TestResult = ConnTestResult;
 export interface TestInput { id?: unknown }
@@ -67,7 +82,7 @@ export async function testConnection(input: TestInput, o: { claudeBin?: string; 
   const entry = readList().entries.find((e) => e.id === input.id);
   if (!entry) throw new CliError(`connection ${input.id} not found; reload the list`, 1, "not_found");
   if (entry.kind !== "token") throw new CliError("only token connections can be tested here; the Claude login is checked on the Claude page");
-  if (running || Date.now() - lastEndAt < TEST_COOLDOWN_MS) throw new TestThrottledError();
+  if (running || Date.now() - lastTestAt() < TEST_COOLDOWN_MS) throw new TestThrottledError();
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(entryEnv(process.env, entry))) if (v !== undefined) env[k] = v;
   env[ONESHOT_ENV] = "1";
@@ -80,6 +95,7 @@ export async function testConnection(input: TestInput, o: { claudeBin?: string; 
     ok, message: ok ? "Connected. Claude Code answered through this endpoint." : explain(detail), fp,
     latencyMs: Math.round(performance.now() - started), errorClass: ok ? null : classify(detail),
   });
+  stamp(); // another process starting a test now sees this one
   running = true;
   try {
     const res = await (o.run ?? defaultRun)(argv, { cwd, env, stdin: "ping", timeoutMs: TEST_TIMEOUT_MS });
@@ -95,7 +111,7 @@ export async function testConnection(input: TestInput, o: { claudeBin?: string; 
     return done(false, err instanceof OneshotError ? err.cause : (err as Error).message);
   } finally {
     running = false;
-    lastEndAt = Date.now();
+    stamp();
     rmSync(cwd, { recursive: true, force: true });
   }
 }

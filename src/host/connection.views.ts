@@ -3,12 +3,13 @@ import type { ConnUsedBy } from "../claude/connections.types.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
 import type { ConnectionFacts } from "./health.ts";
 import type { ManagerRecord } from "./host.types.ts";
+import type { ManagerRegistry } from "./manager.registry.ts";
 import type { WorkerView } from "./workers.types.ts";
 
 // What the host shows about connections per manager (health facts) and per entry (`connections.usedBy`). Read only.
 
 /** Facts for `connectionHealth`: the stamped entry's health, whether the stamp is stale, the next pick. */
-export function connectionFacts(port: ConnectionsPort, rec: ManagerRecord, now: Date): ConnectionFacts {
+export function connectionFacts(port: ConnectionsPort, rec: ManagerRecord, now: Date, hostEnvIgnored: string[] = []): ConnectionFacts {
   const conn = rec.conn;
   const entry = conn?.id ? port.list().entries.find((e) => e.id === conn.id) ?? null : null;
   const listed = conn?.source === "list" || conn?.source === "login";
@@ -18,6 +19,7 @@ export function connectionFacts(port: ConnectionsPort, rec: ManagerRecord, now: 
     stale: !!conn?.id && listed && (!entry || port.fp(entry) !== conn.fp),
     next: pick.entry?.name ?? null,
     waitUntil: pick.entry ? null : pick.waitUntil,
+    hostEnvIgnored,
   };
 }
 
@@ -35,4 +37,16 @@ export function connectionsUsedBy(port: ConnectionsPort, managers: ManagerRecord
     };
   }
   return out;
+}
+
+const RUNNING = new Set(["running", "stopping"]);
+
+/** Running workers of a manager (an unknown list is logged and empty). */
+export function runningWorkers(reg: Pick<ManagerRegistry, "workerControl">, managerId: string, log: (line: string) => void): WorkerView[] {
+  try {
+    return reg.workerControl(managerId).workers.list().filter((w) => RUNNING.has(w.status));
+  } catch (err) {
+    log(`manager ${managerId}: workers unknown for the connection view: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
 }

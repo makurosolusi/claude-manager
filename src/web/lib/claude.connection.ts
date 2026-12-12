@@ -43,6 +43,12 @@ export const saveConnections = (body: ConnectionsInput, etag: string) => sendJso
 export const testConnection = (id: string, etag: string) => sendJson<ConnTestResult>("POST", `${CONN_PATH}/test`, { id }, etag);
 /** Owner pick: the entry becomes the sticky current one. */
 export const switchNow = (id: string, etag: string) => sendJson<ConnectionsView>("POST", `${CONN_PATH}/use`, { id }, etag);
+/** A connection variable found in claude-manager's own environment that is not in the list (name and masked fingerprint only). */
+export interface HostEnvFinding { name: string; fp: string; baseUrlHost?: string }
+export const loadHostEnv = () => read<{ found: HostEnvFinding[] }>(`${CONN_PATH}/host-env`).then((r) => r.found);
+export const importHostEnv = (etag: string) => sendJson<ConnectionsView>("POST", `${CONN_PATH}/import-host-env`, {}, etag);
+/** "ANTHROPIC_AUTH_TOKEN …abcd·1a2b3c4d (proxy.example.com)" for the banner. */
+export const hostEnvText = (f: HostEnvFinding): string => `${f.name} ${f.fp}${f.baseUrlHost ? ` (${f.baseUrlHost})` : ""}`;
 export const restoreBackup = (id: string, etag: string) => sendJson<ConnectionsView>("POST", `${CONN_PATH}/restore`, { id }, etag);
 export const importEnv = (scope: "user" | "project" | "local", cwd: string | undefined, etag: string) =>
   sendJson<ConnectionsView>("POST", `${CONN_PATH}/import-env`, { scope, ...(cwd ? { cwd } : {}) }, etag);

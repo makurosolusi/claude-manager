@@ -1,4 +1,5 @@
-import type { ConnErrorClass, ConnSwitchEvent, ConnUsedBy } from "../claude/connections.types.ts";
+import type { ConnErrorClass, ConnSwitchEvent, ConnUsedBy, Fingerprint } from "../claude/connections.types.ts";
+import type { HostEnvFound } from "./connection.hostenv.ts";
 
 // Host-side shapes of the Claude connections (connection.failover.ts, manager.connection.ts): the turn result a manager
 // record carries and the connection verbs. `HostVerbs` extends `ConnectionVerbs`, so they are in `HOST_VERBS` like the rest.
@@ -15,4 +16,8 @@ export interface ConnectionVerbs {
   "connections.apply": { args: Record<string, never>; result: { restarted: number; pending: number } };
   /** The owner's pick by id or name: sticky current, hot swap, history line and notification. 404 unknown, 409 rejected. */
   "connections.use": { args: { id: string }; result: { event: ConnSwitchEvent; restarted: number; pending: number } };
+  /** Credentials in the host's own env (chats ignore them): name, fingerprint, base URL host. Never a value. */
+  "connections.hostEnv": { args: Record<string, never>; result: { found: HostEnvFound[] } };
+  /** The owner's "Move to Connections": a list entry from the host env's token. 409 none, API key only, or already listed. */
+  "connections.importHostEnv": { args: Record<string, never>; result: { id: string; name: string; fp: Fingerprint } };
 }
