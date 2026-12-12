@@ -6,8 +6,8 @@ import type { EvalTask } from "./eval.types.ts";
 export const ESTIMATE_CONFIRM_USD = 3;
 /** With no past run of a task: this share of its budget cap is assumed spent per trial. */
 const UNKNOWN_BUDGET_SHARE = 0.25;
-/** A full run is more than one role and more than one trial per task. */
-const MIN_FULL_TRIALS = 2;
+/** From this many trials per task a run prints its estimate before it starts. */
+export const MIN_ESTIMATE_TRIALS = 2;
 
 export interface Estimate {
   runs: number;
@@ -42,9 +42,6 @@ export function estimateRun(tasks: EvalTask[], trials: number, concurrency: numb
   e.wallS = Math.round(wallMs / 1000 / Math.max(1, concurrency));
   return e;
 }
-
-/** Whether a run is big enough to show an estimate and, past the threshold, to need `--yes`. */
-export const isFullRun = (tasks: EvalTask[], trials: number): boolean => trials >= MIN_FULL_TRIALS && new Set(tasks.map((t) => t.role)).size > 1;
 
 export function renderEstimate(e: Estimate): string {
   const note = e.unknown.length ? ` (no past run of ${e.unknown.join(", ")}: a share of the budget cap assumed)` : "";

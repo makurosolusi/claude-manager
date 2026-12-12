@@ -3,7 +3,7 @@ import { cpSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { evalCommand } from "../src/commands/eval.command.ts";
 import { compareRuns } from "../src/eval/eval.compare.ts";
-import { ESTIMATE_CONFIRM_USD, estimateRun, etaSeconds, isFullRun, renderEstimate } from "../src/eval/eval.estimate.ts";
+import { ESTIMATE_CONFIRM_USD, estimateRun, etaSeconds, renderEstimate } from "../src/eval/eval.estimate.ts";
 import { runEval } from "../src/eval/eval.run.ts";
 import { startRun, writeSummary } from "../src/eval/eval.store.ts";
 import { loadTasks, selectTasks } from "../src/eval/eval.tasks.ts";
@@ -108,9 +108,6 @@ test("the estimate comes from the newest past run of each task, over the concurr
   expect(e.unknown).toEqual([`${id}-y`]);
   expect(e.wallS).toBe((60 * 3 + 60 * 3) / 2);
   expect(renderEstimate(e)).toContain("no past run of");
-  expect(isFullRun(tasks, 3)).toBe(true);
-  expect(isFullRun(tasks, 1)).toBe(false);
-  expect(isFullRun(tasks.slice(0, 1), 3)).toBe(false);
 });
 
 test("--estimate prints and stops; a full run over the threshold needs --yes", async () => {
@@ -128,4 +125,13 @@ test("--estimate prints and stops; a full run over the threshold needs --yes", a
 test("--quick refuses a conflicting --trials", async () => {
   const dir = evalsWith([{ id: "z1", role: "coder" }]);
   await expect(capture(["run", "--quick", "--trials", "3", "--dir", dir])).rejects.toThrow(/--quick runs 1 trial/);
+});
+
+test("a single-role run with many trials is gated on its estimate too", async () => {
+  const id = `solo${Date.now()}`;
+  seed(`${id}-a`, `${id}-x`, "coder", 1);
+  const dir = evalsWith([{ id: `${id}-x`, role: "coder" }]);
+  await expect(capture(["run", "--dir", dir, "--trials", "5"])).rejects.toThrow(/over \$3.*--yes/);
+  const cheap = await capture(["run", "--dir", dir, "--trials", "2", "--estimate"]);
+  expect(cheap.lines[0]).toMatch(/^estimate: 2 trials/);
 });

@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { compareRuns, renderComparison, type Comparison } from "../eval/eval.compare.ts";
-import { ESTIMATE_CONFIRM_USD, estimateRun, isFullRun, renderEstimate } from "../eval/eval.estimate.ts";
+import { ESTIMATE_CONFIRM_USD, estimateRun, MIN_ESTIMATE_TRIALS, renderEstimate } from "../eval/eval.estimate.ts";
 import { DEFAULT_MODEL, runEval } from "../eval/eval.run.ts";
 import { findRun, listRuns } from "../eval/eval.store.ts";
 import { DEFAULT_EVALS_DIR, loadTasks, selectTasks } from "../eval/eval.tasks.ts";
@@ -22,8 +22,8 @@ independent); wall time is only compared between runs at concurrency 1.
 --quick is the routine check: one trial of the one most telling task per role. It is indicative only and is only
 compared with another quick run. For a number you rely on, run the full set with --trials 3 or more, and a repeat of an
 unchanged run with --aa-of <id> to get the noise floor shown in compare.
-A full run (2+ trials, more than one role) prints its estimate (tokens, cost and time from past runs) first and needs
---yes when the estimate passes $${ESTIMATE_CONFIRM_USD}; --estimate prints it and stops. While running it prints
+A run of 2+ trials prints its estimate (tokens, cost and time from past runs) first; any run needs
+--yes when its estimate passes $${ESTIMATE_CONFIRM_USD}; --estimate prints it and stops. While running it prints
 [expect] <seconds>s once and [progress] <done>/<total> eta <seconds>s <task>#<trial> after each trial.
 Runs call the real model and cost money. Results are in ~/.claude-manager/evals/<run>/ (trials.jsonl, summary.json, reports/).
 
@@ -55,11 +55,10 @@ async function run(values: ReturnType<typeof parse>["values"]): Promise<number> 
   const concurrency = count("concurrency", values.concurrency);
   const tasks = selectTasks(loadTasks(values.dir), { role: values.role, task: values.task, quick: values.quick });
   const est = estimateRun(tasks, trials, concurrency);
-  const full = !values.quick && isFullRun(tasks, trials);
-  if (values.estimate || full) console.log(renderEstimate(est));
+  if (values.estimate || trials >= MIN_ESTIMATE_TRIALS) console.log(renderEstimate(est));
   if (values.estimate) return 0;
-  if (full && est.costUsd > ESTIMATE_CONFIRM_USD && !values.yes) {
-    throw new CliError(`eval run: the estimate is over $${ESTIMATE_CONFIRM_USD}; rerun with --yes to go ahead, or use --quick for a routine check.`);
+  if (est.costUsd > ESTIMATE_CONFIRM_USD && !values.yes) {
+    throw new CliError(`eval run: the estimate is over $${ESTIMATE_CONFIRM_USD}; rerun with --yes to go ahead, or use --quick or fewer trials.`);
   }
   const aaOf = values["aa-of"] ? findRun(values["aa-of"]).runId : undefined;
   console.log(`[expect] ${est.wallS}s`);
