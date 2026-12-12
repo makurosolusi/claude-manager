@@ -88,6 +88,13 @@ describe("card state", () => {
     expect(cardOf(input({ tasks: [task(1, "todo"), task(2, "blocked"), task(3, "done", { doneAt: NOW })], workers: [row()], shells: [row({ kind: "shell" })] })).open).toBe(4);
     expect(cardOf(input({ git: debtGit, workers: [row()] })).open).toBe(1);
   });
+  test("a running worker and the step of its task count once; a run with no open step adds one", () => {
+    const linked = row({ task: "T-1 task 1" });
+    expect(cardOf(input({ tasks: [task(1, "in_progress")], workers: [linked] })).open).toBe(1);
+    expect(cardOf(input({ tasks: [task(1, "in_progress"), task(2, "todo")], workers: [linked] })).open).toBe(2);
+    expect(cardOf(input({ tasks: [task(1, "in_progress")], workers: [row({ task: "T-9 other" })] })).open).toBe(2);
+    expect(cardOf(input({ tasks: [task(1, "in_progress")], workers: [linked] })).state).toBe("open");
+  });
   test("done lists finished tasks and records, else Reply only", () => {
     const prevCard = { at: new Date(NOW - 1000).toISOString(), state: "done" as const, done: [], debt: [], next: [], open: 0 };
     const c = cardOf(input({ prevCard, tasks: [task(2, "done", { doneAt: NOW - 1 })], doneRecords: ["fixed login"] }));

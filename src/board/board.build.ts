@@ -59,8 +59,11 @@ export function buildBoard(i: BoardInput): Board {
 /** The closing card for board `b`: any debt → done-debt; else running work or unfinished steps → open; else done. */
 export function buildCard(i: BoardInput, b: Board): Card {
   const done = [...i.tasks.filter((t) => doneSince(t, i)).sort(byOrder).map(label), ...i.doneRecords];
-  const running = b.now.filter((r) => r.kind !== "manager").length;
-  const unfinished = b.steps.filter((s) => s.state !== "done").length;
+  const open = b.steps.filter((s) => s.state !== "done");
+  const stepIds = new Set(open.map((s) => s.id));
+  // A worker running a task is that task's step: count the step once. Only runs with no open step add to the count.
+  const running = b.now.filter((r) => r.kind !== "manager" && !stepIds.has(r.task.match(/^T-\d+/)?.[0] ?? "")).length;
+  const unfinished = open.length;
   const state: Card["state"] = b.debt.length > 0 ? "done-debt" : running > 0 || unfinished > 0 ? "open" : "done";
   const todo = i.tasks.filter((t) => t.status === "todo").sort(byOrder).map(label);
   const next = (todo.length > 0 ? todo : i.brainNext).slice(0, CARD_NEXT_MAX);

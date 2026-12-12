@@ -46,19 +46,20 @@ test("an old or silent node shows a dash row, a node with no managers shows none
   expect(progressOf(sum({ total: 0 }))).toBe(NO_BOARD);
 });
 
-test("a card is stale only when a turn ended and the card is missing or older than it", () => {
+test("a card is stale only when a turn ended and the board shows no card or the one it showed before, never by the browser clock", () => {
   expect(cardIsStale(board(), null)).toBe(false);
-  expect(cardIsStale(board(), T0)).toBe(true);
-  expect(cardIsStale(board({ card: card() }), T0)).toBe(false);
-  expect(cardIsStale(board({ card: card() }), T0 + 1)).toBe(true);
-  expect(cardIsStale(board({ card: card({ at: "nope" }) }), T0)).toBe(true);
+  expect(cardIsStale(board({ card: card() }), null)).toBe(false);
+  expect(cardIsStale(board(), { cardAt: null })).toBe(true);
+  expect(cardIsStale(board({ card: card() }), { cardAt: card().at })).toBe(true);
+  expect(cardIsStale(board({ card: card() }), { cardAt: null })).toBe(false);
+  expect(cardIsStale(board({ card: card({ at: "2026-12-12T10:00:05Z" }) }), { cardAt: card().at })).toBe(false);
 });
 
-test("loadBoard retries once after 2 s when the card is older than the turn end, and returns the second answer", async () => {
+test("loadBoard retries once after 2 s when the card did not change since the turn ended, and returns the second answer", async () => {
   const waits: number[] = [];
   const answers = [board(), board({ card: card() })];
   let calls = 0;
-  const got = await loadBoard(async () => answers[calls++]!, T0, async (ms) => { waits.push(ms); });
+  const got = await loadBoard(async () => answers[calls++]!, { cardAt: null }, async (ms) => { waits.push(ms); });
   expect(calls).toBe(2);
   expect(waits).toEqual([CARD_RETRY_MS]);
   expect(got.card?.state).toBe("done");
@@ -66,12 +67,14 @@ test("loadBoard retries once after 2 s when the card is older than the turn end,
 
 test("loadBoard does not retry a fresh card, nor a read with no turn end, and retries only once", async () => {
   let calls = 0;
-  await loadBoard(async () => { calls++; return board({ card: card() }); }, T0, async () => { throw new Error("must not wait"); });
-  await loadBoard(async () => { calls++; return board(); }, null, async () => { throw new Error("must not wait"); });
-  expect(calls).toBe(2);
+  const never = async () => { throw new Error("must not wait"); };
+  await loadBoard(async () => { calls++; return board({ card: card() }); }, { cardAt: null }, never);
+  await loadBoard(async () => { calls++; return board({ card: card({ at: "2026-12-12T10:00:05Z" }) }); }, { cardAt: card().at }, never);
+  await loadBoard(async () => { calls++; return board(); }, null, never);
+  expect(calls).toBe(3);
   calls = 0;
   const waits: number[] = [];
-  const got = await loadBoard(async () => { calls++; return board(); }, T0, async (ms) => { waits.push(ms); });
+  const got = await loadBoard(async () => { calls++; return board(); }, { cardAt: null }, async (ms) => { waits.push(ms); });
   expect(calls).toBe(2);
   expect(waits).toHaveLength(1);
   expect(got.card).toBeNull();
