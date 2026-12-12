@@ -34,7 +34,8 @@ export interface LadderDeps {
   alert(managerId: string, agentId: string, text: string): string;
   idle(managerId: string): boolean;
   note(managerId: string, text: string): Promise<unknown>;
-  drain(managerId: string, agentId: string, kind: WatchKind): void;
+  /** `kind` is a WatchKind, or `loop:1`/`loop:2` for the one-shot re-plan deny. */
+  drain(managerId: string, agentId: string, kind: WatchKind | `loop:${1 | 2}`): void;
   undrain(managerId: string, agentId: string): void;
   stopTask(managerId: string, taskId: string): Promise<unknown>;
   notifyOwner(managerId: string, title: string): Promise<unknown>;
@@ -53,6 +54,8 @@ interface Ep {
 
 export class WatchLadder {
   private readonly eps = new Map<string, Map<WatchKind, Ep>>(); // by `${managerId}/${agentId}`
+  /** Sessions given a one-shot re-plan deny: their drain entry is removed when they end. */
+  private readonly replanned = new Set<string>();
 
   constructor(private readonly d: LadderDeps) {}
 
@@ -68,6 +71,7 @@ export class WatchLadder {
     const key = `${t.managerId}/${t.agentId}`;
     const eps = this.eps.get(key) ?? new Map<WatchKind, Ep>();
     this.eps.set(key, eps);
+    findings = this.replan(t, findings, now);
     const live = new Set(findings.map((f) => f.kind));
     for (const [kind, ep] of eps) {
       if (live.has(kind) || ep.drainAt !== undefined) continue; // a drain holds until the session ends
@@ -94,6 +98,7 @@ export class WatchLadder {
   /** The session ended (or vanished): its episodes close and its drain entry goes. */
   close(managerId: string, agentId: string, now: number): void {
     const key = `${managerId}/${agentId}`;
+    if (this.replanned.delete(key)) this.guard(`undrain ${agentId} of manager ${managerId}`, () => this.d.undrain(managerId, agentId));
     const eps = this.eps.get(key);
     if (!eps) return;
     this.eps.delete(key);
@@ -102,6 +107,28 @@ export class WatchLadder {
       this.write({ at: new Date(now).toISOString(), key: managerId, agentId, role: ep.role, kind: ep.kind, step: "alert", tokens: 0, id: ep.id, endedAt: new Date(now).toISOString(), acted });
       if (ep.drainAt !== undefined) this.guard(`undrain ${agentId} of manager ${managerId}`, () => this.d.undrain(managerId, agentId));
     }
+  }
+
+  /**
+   * Loop 1 and 2 (`replan`): a one-shot deny (`loop:N`) the hook gives once. It never sets `drainAt`, so the hard stop of a
+   * drain never follows it; loop 2 also goes on as an ordinary alert. Never on an unsafe worker or with auto-act off.
+   */
+  private replan(t: WatchTarget, findings: Finding[], now: number): Finding[] {
+    const out: Finding[] = [];
+    for (const f of findings) {
+      if (!f.replan) {
+        out.push(f);
+        continue;
+      }
+      const level = f.replan;
+      if ((this.d.autoAct ?? AUTO_ACT) && !t.unsafe) {
+        const key = `${t.managerId}/${t.agentId}`;
+        if (this.guard(`replan deny ${t.rid} of manager ${t.managerId}`, () => (this.d.drain(t.managerId, t.agentId, `loop:${level}`), true))) this.replanned.add(key);
+        this.write({ at: new Date(now).toISOString(), key: t.managerId, agentId: t.agentId, role: t.role, kind: "loop", step: "auto-stop", tokens: t.tokens, id: `loop-${t.rid}-${level}`, acted: "host" });
+      }
+      if (level >= 2) out.push(f);
+    }
+    return out;
   }
 
   private async open(t: WatchTarget, f: Finding, now: number): Promise<Ep | null> {

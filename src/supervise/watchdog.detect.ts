@@ -5,16 +5,21 @@ import {
   HANG_NO_PROGRESS_MS, OVERTIME_AUTO, SHELL_LIVE_MS, SHELLS_MAX, OVERTIME_STALL_MS, POLL_ALERT, POLL_AUTO, POLL_WINDOW_MS, PSEUDO_TOKENS, PSEUDO_WINDOW_MS, SEEN_MAX,
   SHELL_POLL_AUTO, SLEEP_MIN_S, SLEEP_POLL_ALERT,
 } from "./watchdog.rules.ts";
+import { failureChanged } from "./loop.guard.ts";
 import type { TraceRead } from "./worker.trace.ts";
 
 // The watchdog's pure detectors: a per-session state fed incrementally from the transcript trace (`observe`), and the
 // findings it shows at a given time (`detect`). No I/O; every time comes from the caller or the transcript, so tests
 // run on a fake clock.
 
-export type WatchKind = Extract<Episode["kind"], "hang" | "polling" | "overtime" | "long-cmd" | "pseudo-work" | "wait-dead" | "over-budget">;
+export type WatchKind = Extract<Episode["kind"], "hang" | "polling" | "overtime" | "long-cmd" | "pseudo-work" | "wait-dead" | "over-budget" | "loop">;
 
 /** One detection. `clear` = the host may act on it on its own (drain, or a hard stop for a hang or a dead wait). */
-export interface Finding { kind: WatchKind; clear: boolean; detail: string; suggest: string }
+export interface Finding {
+  kind: WatchKind; clear: boolean; detail: string; suggest: string;
+  /** A loop finding of level 1 or 2: the ladder gives a one-shot re-plan deny (never a drain) instead of acting on `clear`. */
+  replan?: 1 | 2;
+}
 
 interface Call { at: number; name: string; cmd?: string; edit: boolean }
 
@@ -34,6 +39,9 @@ export interface WatchState {
   /** Background shells it started, by shell id: command, start, output file, its last size and when that last grew. */
   shells: Map<string, { cmd: string; at: number; path: string; size: number; grewAt: number }>;
   seen: Set<string>;
+  /** Loop guard: the failing Bash commands (normalized) with their last failure signature and its repeat count; loops seen so far. */
+  fails: Map<string, { sig: string; n: number }>;
+  loops: number;
   /** No read yet: the first one only sets the baseline (old entries are no evidence of silence). */
   fresh: boolean;
 }
@@ -49,7 +57,7 @@ const short = (s: string, max = 40) => (s.length > max ? `${s.slice(0, max - 1)}
 const mins = (ms: number) => Math.floor(ms / 60_000);
 
 export const newWatchState = (now: number): WatchState => ({
-  offset: 0, seq: 0, lastGrowthAt: now, lastProgressAt: now, steps: 0, calls: [], usage: new Map(), open: new Map(), shells: new Map(), seen: new Set(), fresh: true,
+  offset: 0, seq: 0, lastGrowthAt: now, lastProgressAt: now, steps: 0, calls: [], usage: new Map(), open: new Map(), shells: new Map(), seen: new Set(), fails: new Map(), loops: 0, fresh: true,
 });
 
 /** A command as polling compares it: whitespace collapsed, a leading `cd x &&` and `sleep N &&`/`;` dropped. */
@@ -89,12 +97,13 @@ export function observe(s: WatchState, read: TraceRead, now: number): void {
     if (e.kind === "call") {
       s.calls.push({ at, name: e.name, edit: e.edit, ...(e.cmd ? { cmd: e.cmd } : {}) });
       s.open.set(e.id, { name: e.name, at, ...(e.cmd ? { cmd: e.cmd } : {}) });
-      const key = SHELL_POLL_TOOLS.has(e.name) ? e.name : `${e.name}:${e.cmd ? normCmd(e.cmd) : (e.path ?? "")}`;
+      const key = SHELL_POLL_TOOLS.has(e.name) ? e.name : `${e.name}:${e.cmd ? normCmd(e.cmd) : `${e.path ?? ""}|${e.q ?? ""}`}`;
       if (e.edit || isNew(s, key)) progress(s, at);
       else s.steps++;
     } else if (e.kind === "result") {
       const c = s.open.get(e.id);
       s.open.delete(e.id);
+      if (c?.cmd && failureChanged(s, normCmd(c.cmd), e)) progress(s, e.ts ?? now); // a check that now fails differently is progress
       const id = BG_ID_RE.exec(e.text)?.[1];
       const path = BG_OUT_RE.exec(e.text)?.[1];
       if (c?.name === "Bash" && c.cmd && id && path) {
@@ -103,7 +112,8 @@ export function observe(s: WatchState, read: TraceRead, now: number): void {
       }
     }
     else if (e.kind === "text") {
-      if (isNew(s, `text:${e.text.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").slice(0, 200)}`)) progress(s, at);
+      // Text alone is no loop progress (`steps` stays), but it still shows the worker is alive for the time detectors.
+      if (isNew(s, `text:${e.text.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").slice(0, 200)}`)) s.lastProgressAt = Math.max(s.lastProgressAt, at);
     } else if (e.kind === "usage") s.usage.set(e.id, { work: Math.max(s.usage.get(e.id)?.work ?? 0, e.work), at });
   }
   const since = now - PSEUDO_WINDOW_MS;

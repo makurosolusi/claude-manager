@@ -95,7 +95,7 @@ export interface Episode {
   key: string;
   agentId: string;
   role: string;
-  kind: "hang" | "polling" | "overtime" | "pseudo-work" | "wait-dead" | "wait-cycle" | "long-cmd" | "over-budget" | "reread" | "fulltest";
+  kind: "hang" | "polling" | "overtime" | "pseudo-work" | "wait-dead" | "wait-cycle" | "long-cmd" | "over-budget" | "reread" | "fulltest" | "loop";
   step: "alert" | "auto-stop" | "owner";
   tokens: number;
   endedAt?: string;

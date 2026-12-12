@@ -10,6 +10,8 @@ import { BEAT_SWEEP_MS, beatSessions, readBeats, workerHealth, type Beat } from 
 import { ridOf } from "../verify/verify.types.ts";
 import { BudgetMonitor } from "./budget.monitor.ts";
 import { appendEpisode } from "./episodes.log.ts";
+import { resetLoopAck } from "../policy/policy.drain.ts";
+import { loopFindings } from "./loop.guard.ts";
 import { declarePlan } from "./plan.declare.ts";
 import { appendWaste, dailyReport, type WasteLine } from "./waste.report.ts";
 import { waitGraph } from "./wait.graph.ts";
@@ -120,7 +122,8 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
       const found: Finding[] = gone
         ? [{ kind: "wait-dead", clear: true, detail: `wait-dead: ended ${Math.floor((now - gone.endedAt) / MIN)}m ago, still listed running`, suggest: "TaskStop it and read its transcript" }]
         : health === "done" || health === "ended" ? [] : detect(st, { now, startedAt, expectedMs: expected, beat: health, waiting: g.waitsOn.has(w.agentId) });
-      const findings = bud.finding && !gone && health !== "done" && health !== "ended" ? [...found, bud.finding] : found;
+      const live = !gone && health !== "done" && health !== "ended";
+      const findings = [...found, ...(bud.finding && live ? [bud.finding] : []), ...(live ? loopFindings(st) : [])];
       const rid = ridOf(w.agentId);
       const target: WatchTarget = {
         managerId: m.id, agentId: w.agentId, taskId: w.taskId, role: w.type, rid, unsafe: w.unsafe, tokens: bud.used,
@@ -244,7 +247,7 @@ export function hostWatchDeps(reg: WatchHost, notifyCommand: string[] | null, lo
     alert: (id, agentId, text) => appendAlert(id, { kind: "watch", agentId, text }).id,
     idle: (id) => reg.managerIdle(id),
     note: (id, text) => reg.workerControl(id).note(text),
-    drain: (id, agentId, kind) => (drains.set(id, (drains.get(id) ?? new Map()).set(agentId, kind)), writeDrains(id)),
+    drain: (id, agentId, kind) => (resetLoopAck(id, agentId, kind), drains.set(id, (drains.get(id) ?? new Map()).set(agentId, kind)), writeDrains(id)),
     undrain: (id, agentId) => void (drains.get(id)?.delete(agentId) && writeDrains(id)),
     // Marked as the host's stop (not the owner's) so the dashboard and list_workers say who stopped it.
     stopTask: (id, taskId) => {

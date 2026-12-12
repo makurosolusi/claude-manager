@@ -15,6 +15,8 @@ export const TRACE_RESULT_MAX = 2000;
 export const TRACE_TEXT_MAX = 8000;
 /** Longest tool input kept on a call event, as JSON characters; a longer input is dropped. */
 export const TRACE_INPUT_MAX = 2048;
+/** Longest query kept on a call event (Grep/Glob pattern, search query, fetched URL). */
+export const TRACE_Q_MAX = 200;
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 /** Tools whose input the task mirror reads. */
 const INPUT_TOOLS = new Set(["TaskCreate", "TaskUpdate"]);
@@ -22,8 +24,8 @@ const INPUT_TOOLS = new Set(["TaskCreate", "TaskUpdate"]);
 export type TraceEvent =
   /** The worker's brief (its first user message). */
   | { kind: "brief"; text: string; ts: number | null }
-  /** A tool call; `seq` orders calls across reads. `cmd` is the Bash command, `path` the file an edit or read names, `input` the TaskCreate/TaskUpdate input (≤ TRACE_INPUT_MAX). */
-  | { kind: "call"; seq: number; id: string; name: string; cmd?: string; path?: string; input?: Record<string, unknown>; edit: boolean; ts: number | null }
+  /** A tool call; `seq` orders calls across reads. `cmd` is the Bash command, `path` the file an edit or read names, `q` the Grep/Glob/Web query, `input` the TaskCreate/TaskUpdate input (≤ TRACE_INPUT_MAX). */
+  | { kind: "call"; seq: number; id: string; name: string; cmd?: string; path?: string; q?: string; input?: Record<string, unknown>; edit: boolean; ts: number | null }
   /** A tool result; `exit` is 0 on success, N from "Exit code N" on a failure, null when unknown (interrupted, rejected). */
   | { kind: "result"; id: string; isError: boolean; exit: number | null; text: string; tests?: Evidence["tests"]; ts: number | null }
   | { kind: "text"; text: string; ts: number | null }
@@ -73,11 +75,13 @@ function callEvent(b: Json, seq: number, ts: number | null): TraceEvent {
   const input = (b.input && typeof b.input === "object" ? b.input : {}) as Json;
   const name = String(b.name ?? "tool");
   const path = [input.file_path, input.notebook_path, input.path].find((p) => typeof p === "string" && p);
+  const q = [input.pattern, input.query, input.url].find((v) => typeof v === "string" && v);
   const keep = INPUT_TOOLS.has(name) && JSON.stringify(input).length <= TRACE_INPUT_MAX;
   return {
     kind: "call", seq, id: String(b.id), name, edit: EDIT_TOOLS.has(name), ts,
     ...(name === "Bash" && typeof input.command === "string" ? { cmd: cut(input.command, TRACE_CMD_MAX) } : {}),
     ...(path ? { path: String(path) } : {}),
+    ...(q ? { q: cut(String(q), TRACE_Q_MAX) } : {}),
     ...(keep ? { input } : {}),
   };
 }

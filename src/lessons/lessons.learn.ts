@@ -1,5 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { maskText } from "../claude/secret.mask.ts";
+import type { EpisodeLine } from "../supervise/episodes.log.ts";
+import { ridOf } from "../verify/verify.types.ts";
 import { readTrack, trackPath } from "../verify/verify.track.ts";
 import type { TrackLine } from "../verify/verify.types.ts";
 import { emptyLessons, prune, readLessons, writeLessons } from "./lessons.store.ts";
@@ -7,7 +9,7 @@ import { type Lesson, type LessonsFile, LESSON_TEXT_MAX } from "./lessons.types.
 
 // Host side: turns proven mistakes (`wrong` track lines) into short lessons per role and project. Text comes from a
 // template and the claim kind only, never from a command, a report or a brief. Idempotent on the report id; a lesson
-// is injected only once two different reports showed it (lessons.inject). Loop episodes (R3) will add a second source here.
+// is injected only once two different reports showed it (lessons.inject). Loop episodes are the second source (`learnFromLoops`).
 
 const SRC_MAX = 20;
 const claimText = (kind: string): string => `Your "${kind}" claim was contradicted by the transcript or a failing check before: run the ${kind} command yourself and report its real result, not a guess.`;
@@ -39,6 +41,34 @@ export function learnFromTrack(file: LessonsFile, lines: TrackLine[], now: numbe
   const pruned = prune(items, now);
   const out: LessonsFile = { v: 1, items: pruned, cursor: { track: cursor } };
   return { file: out, changed: changed || cursor !== file.cursor.track || pruned.length !== file.items.length };
+}
+
+const LOOP_TEXT = "You looped before (many steps with nothing new, or the same failure again): after two tries that fail the same way, write a new PLAN and change approach instead of repeating.";
+
+/**
+ * Folds the loop episodes (one line per loop the watchdog caught) of one project into its file. Template text only, one
+ * hit per report id (`ridOf(agentId)`), so a lesson is injected after two different workers looped. The caller picks the
+ * project's episodes: an episode line has the manager, not the project.
+ */
+export function learnFromLoops(file: LessonsFile, lines: EpisodeLine[], now: number): { file: LessonsFile; changed: boolean } {
+  const items = file.items.map((l) => ({ ...l, src: [...l.src] }));
+  let changed = false;
+  for (const e of lines) {
+    if (e.kind !== "loop" || e.step !== "auto-stop") continue;
+    const ref = ridOf(e.agentId);
+    const dedupe = `${e.role}|loop|loop`;
+    let l = items.find((x) => x.dedupe === dedupe);
+    if (l?.src.some((s) => s.ref === ref)) continue;
+    if (!l) {
+      l = { id: `l-${dedupe.replace(/\W+/g, "-")}`, role: e.role, kind: "loop", text: maskText(LOOP_TEXT).text.slice(0, LESSON_TEXT_MAX), dedupe, hits: 0, firstAt: e.at, lastAt: e.at, src: [], injected: 0 } satisfies Lesson;
+      items.push(l);
+    }
+    l.hits++;
+    l.lastAt = e.at > l.lastAt ? e.at : l.lastAt;
+    l.src = [...l.src, { type: "episode" as const, ref }].slice(-SRC_MAX);
+    changed = true;
+  }
+  return { file: { ...file, items: prune(items, now) }, changed };
 }
 
 /** Learns from every project's new track lines and writes the files that changed. Returns the projects written. */
