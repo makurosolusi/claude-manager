@@ -34,6 +34,8 @@ export function mapTask(m: Json, phase: TaskPhase): UiEvent | null {
   if (!taskId) return null;
   const agentId = str(m.agent_id) || (phase === "started" ? taskId : "");
   const status = TASK_STATUS[str(m.status) || str(m.patch?.status)];
+  // A background shell (any task type but an Agent's) names what it runs; an Agent's events stay as they were.
+  const shell = str(m.task_type) && m.task_type !== "local_agent" ? { kind: str(m.task_type), ...(str(m.description) ? { description: cap(m.description, TASK_SUMMARY_MAX) } : {}) } : {};
   return {
     type: "task", phase, taskId,
     ...(str(m.run_id) ? { runId: m.run_id } : {}),
@@ -41,6 +43,7 @@ export function mapTask(m: Json, phase: TaskPhase): UiEvent | null {
     ...(agentId ? { agentId } : {}),
     ...(status ? { status } : {}),
     ...(str(m.summary) ? { summary: cap(m.summary, TASK_SUMMARY_MAX) } : {}),
+    ...shell,
   };
 }
 

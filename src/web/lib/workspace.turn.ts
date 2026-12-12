@@ -116,16 +116,21 @@ export function summaryOf(bots: number, ms: number | undefined, costUsd: number 
 /** The worker's own change entry (the host files it as `task:<taskId>`). */
 export const changesOfWorker = (w: Pick<WorkerView, "taskId">, entries: readonly ChangeEntry[]): ChangeEntry | undefined => entries.find((e) => e.id === `task:${w.taskId}`);
 
-/** The end-of-turn recap: "Cody wrote 2 files · Tess reported back ✓". Bots still working are left out; empty when none finished. */
+/**
+ * The end-of-turn recap: "Cody wrote 2 files · Tess reported back ✓". Bots still working are left out; empty when none finished.
+ * One line per worker (a worker listed twice counts once), and identical lines collapse with a count ("Cody wrote 61 files ×3"):
+ * three coders that ran side by side each see the same project-wide changes, and saying it three times reads as three jobs.
+ */
 export function recapOf(turnWorkers: readonly WorkerView[], entries: readonly ChangeEntry[], pool: readonly PoolAgent[] = []): string {
-  return turnWorkers.flatMap((w) => {
+  const lines = new Map<string, number>();
+  for (const w of new Map(turnWorkers.map((x) => [x.taskId, x])).values()) {
     const nick = personaFor(w.type, pool).nickname;
     const state = botStateOf(w.status);
     const files = changesOfWorker(w, entries)?.files.length ?? 0;
-    if (state === "done") return [files ? `${nick} wrote ${plural(files, "file")}` : `${nick} reported back ✓`];
-    if (state === "failed") return [`${nick} hit a problem`];
-    return state === "stopped" ? [`${nick} was stopped`] : [];
-  }).join(" · ");
+    const line = state === "done" ? (files ? `${nick} wrote ${plural(files, "file")}` : `${nick} reported back ✓`) : state === "failed" ? `${nick} hit a problem` : state === "stopped" ? `${nick} was stopped` : null;
+    if (line) lines.set(line, (lines.get(line) ?? 0) + 1);
+  }
+  return [...lines].map(([line, n]) => (n > 1 ? `${line} ×${n}` : line)).join(" · ");
 }
 
 /** Tool names a reply used with their counts, most used first (the footer's icons). Delegations are counted as Agent. */

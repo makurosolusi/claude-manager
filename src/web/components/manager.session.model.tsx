@@ -4,6 +4,7 @@ import type { WorkerView } from "../../host/workers.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { applyEvent, emptyChat, type ChatState, type WireEvent } from "@/lib/managers.model.ts";
 import { isSyntheticTurnEnd } from "@/lib/managers.turn.ts";
+import { reduceShells, type ShellRun } from "@/lib/workspace.background.ts";
 
 // Session-view state on top of the shared chat reducer: turn footers and worker groups, which `ChatState` does not keep.
 
@@ -30,9 +31,11 @@ export interface ChatView {
   workers: WorkerGroup[];
   /** Real worker state from the host status view; null from an older host, which leaves the Agent-call derivation as the fallback. */
   workerViews: WorkerView[] | null;
+  /** Background commands running now (from the `task` events), so the chat can say what keeps it busy. */
+  shells: readonly ShellRun[];
 }
 
-export const emptyView = (): ChatView => ({ chat: emptyChat(), footers: [], workers: [], workerViews: null });
+export const emptyView = (): ChatView => ({ chat: emptyChat(), footers: [], workers: [], workerViews: null, shells: [] });
 
 /** Takes `workers` from a status view or frame when it carries them (an array), else keeps what the view had. */
 export const withWorkerViews = (v: ChatView, src: object): ChatView => {
@@ -63,6 +66,12 @@ function addWorker(groups: WorkerGroup[], ev: Extract<WireEvent, { type: "worker
 
 /** Applies one live event; returns the same object when the chat reducer dropped it (a duplicate), so no footer is added twice. */
 export function reduceView(v: ChatView, ev: WireEvent): ChatView {
+  const next = reduceChat(v, ev);
+  const shells = reduceShells(next.shells, ev);
+  return shells === next.shells ? next : { ...next, shells };
+}
+
+function reduceChat(v: ChatView, ev: WireEvent): ChatView {
   if (ev.type === "worker") return { ...v, workers: addWorker(v.workers, ev) };
   const chat = applyEvent(v.chat, ev);
   if (chat === v.chat) return v;
