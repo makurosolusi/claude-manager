@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
-import { classify, packsDir } from "./pack.cmds.ts";
+import { classify, packsDir, SIG_RE } from "./pack.cmds.ts";
 import { type CmdKind, type CmdTimeLine, type PackFile, CMD_MAX_CHARS } from "./pack.types.ts";
 
 // Host-side pack build (roles plan R1): the project's own scripts plus what workers actually ran, with p50 times and flakes.
@@ -38,10 +38,15 @@ export function buildPack(lines: CmdTimeLine[], cwd: string): PackFile {
   const times = new Map<string, number[]>();
   const flaky = new Map<string, { cmd: string; sig: string; n: number; lastAt: string }>();
   for (const l of lines) {
-    for (const r of l.runs) times.set(r.cmd, [...(times.get(r.cmd) ?? []), r.ms]);
+    for (const r of l.runs) {
+      const c = classify(r.cmd)?.cmd; // the normalized known shape, never the stored text
+      if (c) times.set(c, [...(times.get(c) ?? []), r.ms]);
+    }
     for (const f of l.flakes ?? []) {
-      const k = `${f.cmd}\u0000${f.sig}`;
-      flaky.set(k, { cmd: f.cmd, sig: f.sig, n: (flaky.get(k)?.n ?? 0) + 1, lastAt: l.at });
+      const cmd = classify(f.cmd)?.cmd;
+      if (!cmd || !SIG_RE.test(f.sig)) continue; // the file is plain disk data: only known shapes reach a worker
+      const k = `${cmd}\u0000${f.sig}`;
+      flaky.set(k, { cmd, sig: f.sig, n: (flaky.get(k)?.n ?? 0) + 1, lastAt: l.at });
     }
   }
   const best = new Map<CmdKind, { cmd: string; p50Ms: number; n: number }>();

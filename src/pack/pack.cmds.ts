@@ -1,37 +1,37 @@
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
-import { masked } from "../verify/verify.label.ts";
 import type { TraceEvent } from "../supervise/worker.trace.ts";
-import { type CmdKind, type CmdTimeLine, CMD_MAX_CHARS, SIG_MAX_CHARS } from "./pack.types.ts";
+import { type CmdKind, type CmdTimeLine, CMD_MAX_CHARS } from "./pack.types.ts";
 
 // Command times and flakes out of a worker trace the verify hook already holds (pack plan R1). Pure except `appendCmds`.
 
 const KINDS: [CmdKind, RegExp][] = [
-  ["test", /\b(?:(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?test|vitest|jest|pytest|go\s+test|cargo\s+test)\b/],
-  ["typecheck", /\b(?:tsc|typecheck|type-check)\b/],
-  ["build", /\b(?:(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?build|cargo\s+build|go\s+build)\b/],
-  ["lint", /\b(?:lint|eslint|biome)\b/],
+  ["test", /^(?:(?:bun|npm|pnpm|yarn)(?: run)? test|bun test --[a-z-]+)$/],
+  ["typecheck", /^(?:(?:bun|npm|pnpm|yarn)(?: run)? (?:typecheck|type-check)|bunx tsc(?: --noEmit)?(?: -p [A-Za-z0-9_./-]{1,40})?)$/],
+  ["build", /^(?:bun|npm|pnpm|yarn)(?: run)? build$/],
+  ["lint", /^(?:bun|npm|pnpm|yarn)(?: run)? lint$/],
 ];
-/** A path or a source file argument: a targeted run, not the project's own verify command. */
-const TARGETED = /\/|\S\.(?:ts|tsx|js|py|go|rs)\b/;
+/** Flake signatures are a closed vocabulary, never raw output (worker text must not reach another worker's context). */
+export const SIG_RE = /^(?:timeout|EADDRINUSE|ECONNREFUSED|ENOENT|test failed|exit -?\d{1,3})$/;
+const SIGS: [RegExp, string][] = [[/timeout|timed out/i, "timeout"], [/EADDRINUSE/, "EADDRINUSE"], [/ECONNREFUSED/, "ECONNREFUSED"], [/ENOENT/, "ENOENT"], [/\bfail/i, "test failed"]];
 const MAX_RUNS = 20;
 const MAX_FLAKES = 5;
 const LINE_KEEP = 200;
 const FILE_MAX_BYTES = 128 * 1024;
 
-/** The kind of a project verify command, or null (a targeted run, or not a verify command). */
+/**
+ * The kind of a project verify command, or null. Only whole commands of a known shape pass (a package script, `bunx tsc`,
+ * a bare `bun test`); a targeted run, free text or anything else is dropped. Any leading `cd <dir> &&` and a trailing pipe are stripped first.
+ */
 export function classify(raw: string): { kind: CmdKind; cmd: string } | null {
   const cmd = raw.replace(/^\s*cd\s+\S+\s*&&\s*/, "").split(/\s*(?:\||;|&&|2>&1)\s*/)[0]!.trim();
-  if (!cmd || TARGETED.test(cmd)) return null;
+  if (cmd.length > CMD_MAX_CHARS) return null;
   const kind = KINDS.find(([, re]) => re.test(cmd))?.[0];
-  return kind ? { kind, cmd: masked(cmd).slice(0, CMD_MAX_CHARS) } : null;
+  return kind ? { kind, cmd } : null;
 }
 
-const sigOf = (text: string, exit: number | null): string => {
-  const line = text.split("\n").find((l) => /fail|error|✗|✘/i.test(l)) ?? `exit ${exit}`;
-  return masked(line.trim()).slice(0, SIG_MAX_CHARS);
-};
+const sigOf = (text: string, exit: number | null): string => SIGS.find(([re]) => re.test(text))?.[1] ?? `exit ${exit ?? -1}`;
 
 /** The command runs of one worker and the ones that failed then passed with no edit between: null when there are none. */
 export function cmdsOfTrace(events: TraceEvent[], role: string, cwd: string, now: Date): CmdTimeLine | null {

@@ -25,5 +25,3 @@ export interface CmdTimeLine {
 export const PACK_CAP_CHARS = 500;
 /** Longest command text kept in a pack or a line. */
 export const CMD_MAX_CHARS = 80;
-/** Longest flake signature kept. */
-export const SIG_MAX_CHARS = 60;
