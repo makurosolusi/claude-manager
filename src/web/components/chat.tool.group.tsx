@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, ChevronRight, CircleAlert, LoaderCircle } from "lucide-react";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { groupSummary } from "@/lib/chat.tool.line.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
+import { groupHolds, REVEAL_TOOL_EVENT } from "@/lib/shells.view.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 
 /**
@@ -13,6 +14,12 @@ import { fmtSpan } from "@/lib/workspace.turn.ts";
  */
 export function ToolGroup({ tools, hidePaths, defaultOpen = false }: { tools: ToolCall[]; hidePaths?: boolean; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
+  // A shell drawer's "show the call" asks the group holding the call to open, so its row exists to scroll to.
+  useEffect(() => {
+    const reveal = (e: Event) => { if (groupHolds(tools, (e as CustomEvent<string>).detail)) setOpen(true); };
+    window.addEventListener(REVEAL_TOOL_EVENT, reveal);
+    return () => window.removeEventListener(REVEAL_TOOL_EVENT, reveal);
+  }, [tools]);
   if (tools.length === 0) return null;
   if (tools.length === 1) return <ToolRow tool={tools[0]!} hidePaths={hidePaths} defaultOpen={defaultOpen} />;
   const s = groupSummary(tools);

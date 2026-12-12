@@ -101,7 +101,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
       ...(w.alert ? { alert: w.alert } : {}), stalled: w.stalled === true,
     }));
     const work = d.reg.workNow(rec.id);
-    const shells: NowRow[] = [...work.shells.map((s) => ({ kind: "shell" as const, who: "shell", task: "", last: s.cmd, elapsedMin: Math.max(0, Math.floor((t - s.startedAt) / MIN_MS)), stalled: false })), ...extraShells];
+    const shells: NowRow[] = [...work.shells.map((s) => ({ kind: "shell" as const, who: "shell", task: "", last: s.cmd, taskId: s.taskId, elapsedMin: Math.max(0, Math.floor((t - s.startedAt) / MIN_MS)), stalled: false })), ...extraShells];
     const records = listRecords(rec.id);
     const linked = new Set<string>(db ? db.query<{ rid: string }, [string]>("SELECT rid FROM task_runs WHERE manager_id = ? AND rid IS NOT NULL").all(rec.id).map((r) => r.rid) : []);
     const facts = recordFacts(records, linked, since);

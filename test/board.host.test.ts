@@ -55,6 +55,7 @@ describe("board verb", () => {
     const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
     expect(b.steps.map((x) => [x.id, x.state])).toEqual([[`T-${a.id}`, "doing"], [`T-${a.id + 1}`, "next"]]);
     expect(b.now.map((r) => [r.kind, r.who])).toEqual([["manager", "manager"], ["worker", "coder"], ["shell", "shell"]]);
+    expect(b.now.find((r) => r.kind === "shell")?.taskId).toBe("sh1"); // the row names its shell
     expect(b.now[0]).toMatchObject({ last: "Edit" });
     expect(b.now[1]).toMatchObject({ task: `T-${a.id} Add login`, last: "Bash", elapsedMin: 12, expectedMin: 45 });
     expect(b.now[2]).toMatchObject({ last: "bun test", elapsedMin: 3 });

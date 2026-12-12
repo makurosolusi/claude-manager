@@ -19,6 +19,8 @@ export interface NowRow {
   elapsedMin?: number;
   expectedMin?: number;
   last: string;
+  /** A shell row: the shell's task id, which names its ShellInfo (two runs of one command are two shells). */
+  taskId?: string;
   alert?: string;
   stalled: boolean;
 }

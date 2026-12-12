@@ -8,7 +8,8 @@ import type { WorkerView } from "./workers.types.ts";
 import { expectedMs } from "../supervise/watchdog.expect.ts";
 import { watchOf } from "../supervise/watchdog.tick.ts";
 import type { Approval } from "./approvals.ts";
-import type { ShellRow } from "./workers.shells.ts";
+import type { ShellRow, ShellTracker } from "./workers.shells.ts";
+import type { ShellInfo } from "./shells.types.ts";
 
 const MIN_MS = 60_000;
 
@@ -81,6 +82,17 @@ export abstract class RegistryWorkers extends RegistryDelivery {
     const last = live?.child.openToolCalls().at(-1)?.name ?? "thinking";
     const shells = (live?.workers ?? this.lastWorkers.get(id))?.shells.list(this.now().getTime(), workerBusyMaxMs(this.d.settings)) ?? [];
     return { working, last, shells };
+  }
+
+  /** The manager's background shell tracker (chat mode: the live child's, else the last one's). */
+  shellsOf(id: string): ShellTracker | undefined {
+    return (this.live.get(id)?.workers ?? this.lastWorkers.get(id))?.shells;
+  }
+
+  /** Running background shells of manager `id` in full detail (the task link is the host's to add). */
+  shellInfos(id: string): ShellInfo[] {
+    const cwd = this.get(id).cwd;
+    return this.shellsOf(id)?.info(this.now().getTime(), workerBusyMaxMs(this.d.settings), { managerId: id, cwd }) ?? [];
   }
 
   /** The manager is between turns (its chat turn or terminal work is not running), so a note goes out now. */

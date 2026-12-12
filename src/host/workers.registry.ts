@@ -9,7 +9,6 @@ import { subagentTranscripts, transcriptTokens } from "./workers.ledger.ts";
 import { ShellTracker } from "./workers.shells.ts";
 import type { CarriedWorker, WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
 import { WorkersFileSync, writeUnsafeFile, type WorkersFile } from "./workers.unsafe.ts";
-
 // The workers (subagents) of one manager, built from its chat events (tool_use/tool_result alone also work), plus the
 // workers file the hooks read (`workers.unsafe.ts`): unsafe workers for the stop guard, `stopping` ones to drain.
 export { workersUnsafePath, writeUnsafeFile } from "./workers.unsafe.ts"; // for manager.lifecycle.ts
@@ -107,6 +106,7 @@ export class WorkerRegistry {
         if (target?.status === "stopping") this.stopCalls.set(t.id, target);
       }
     } else if (ev.type === "tool_result") {
+      this.shells.noteResult(ev);
       const stop = this.stopCalls.get(ev.toolUseId);
       if (stop) {
         this.stopCalls.delete(ev.toolUseId);

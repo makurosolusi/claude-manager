@@ -46,6 +46,7 @@ import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
 import { startBoard } from "../board/board.host.ts";
+import { shellHandlers } from "./shells.host.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
@@ -53,7 +54,6 @@ import { copyIncremental, restore as vaultRestore } from "./vault.ts";
 /** Worktree cleanup of the project list: a minute after start, then daily. */
 const PROJECTS_CLEAN_BOOT_DELAY_MS = 60_000;
 const PROJECTS_CLEAN_INTERVAL_MS = 24 * 60 * 60_000;
-
 // `host serve` wiring: the registry, subscribers, brain, crash resumer, timers and verbs behind the daemon's socket.
 
 /** Idle-reap check and vault copy of running managers (PLAN/10 §5.4, §7.2). */
@@ -274,7 +274,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     stopping: () => shuttingDown, log,
   });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
     managers: () => reg.list(),
     health: () => hostWarnings,
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,

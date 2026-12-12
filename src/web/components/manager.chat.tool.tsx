@@ -6,6 +6,7 @@ import { copyOf, toolLine, toolMs } from "@/lib/chat.tool.line.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
+import { toolAnchor } from "@/lib/shells.view.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 
 /** How long the row's Copy button shows "Copied", in ms. */
@@ -44,7 +45,7 @@ export function ToolRow({ tool, hidePaths, bare = false, defaultOpen = false }: 
   const took = toolMs(tool);
   const wait = tool.status === "running" ? (tool.input as { description?: unknown } | null)?.description : undefined;
   return (
-    <div className={cn("group/tool min-w-0 text-[13px]", !bare && "rounded-lg border bg-card")}>
+    <div id={toolAnchor(tool.id)} className={cn("group/tool min-w-0 scroll-mt-24 text-[13px]", !bare && "rounded-lg border bg-card")}>
       <div className="flex items-center hover:bg-surface-hover">
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={line.title} className={`flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 pl-3 text-left max-sm:min-h-11 ${FOCUS} focus-visible:-outline-offset-2`}>
           <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
