@@ -4,6 +4,7 @@ import { KINDS, REF_MAX, REFS_MAX, TITLE_MAX, BODY_MAX } from "./nodes.types.ts"
 import { openNodesDb } from "./nodes.db.ts";
 import { appendReport } from "./nodes.outbox.ts";
 import { readRole } from "./nodes.role.ts";
+import { doneGate } from "../verify/verify.gate.ts";
 
 const optStr = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
 
@@ -33,6 +34,8 @@ export function nodeTools(d: ToolDeps): McpTool[] {
       const kind = KINDS.find((k) => k === args.kind);
       const title = optStr(args.title);
       if (!kind || !title) return toolError(`kind must be one of ${KINDS.join(", ")} and title is required.`);
+      const refusal = kind === "done" ? doneGate(d.managerId, `${title}\n${optStr(args.body) ?? ""}`) : null;
+      if (refusal) return toolError(refusal);
       const refs = Array.isArray(args.refs) ? args.refs.filter((r): r is string => typeof r === "string") : [];
       try {
         const db = openNodesDb();

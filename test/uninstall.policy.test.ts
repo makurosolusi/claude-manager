@@ -72,7 +72,7 @@ describe("uninstall reverts the policy first", () => {
     const target = resolveTarget("user");
     await setUp(target, settingsFile(), WITH_EXTRAS);
     expect(Object.keys(JSON.parse(readFileSync(settingsFile(), "utf8")).hooks).sort()).toEqual(
-      ["PermissionRequest", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"], // install's brain lifecycle + heartbeat groups
+      ["PermissionRequest", "PostToolUse", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"], // install's brain lifecycle, heartbeat and verification groups
     );
     const ops = await uninstall(target);
     expect(ops.filter((o) => o.path === settingsFile()).map((o) => o.op)).toEqual(["restore", "restore"]);

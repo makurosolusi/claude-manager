@@ -99,7 +99,7 @@ const RETIRED = ["handback"];
 
 /**
  * Entry for `claude-manager hook <event>`: `pre-tool-use`, `sleep` (sleep mode), a brain lifecycle event, `term` (PTY
- * ledger), `sound` (notification sounds), `subagent-beat` / `subagent-stop` (worker heartbeats), `permission-request` (PTY approval relay) or `user-prompt-submit` (owner orders).
+ * ledger), `sound` (notification sounds), `subagent-beat` / `subagent-stop` (worker heartbeats), `verify-subagent` / `verify-post` / `verify-stop` (claim checks and the done gate), `permission-request` (PTY approval relay) or `user-prompt-submit` (owner orders).
  */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "pre-tool-use") return runPreToolUse();
@@ -110,9 +110,10 @@ export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "subagent-stop") return (await import("./hook.subagent.ts")).runSubagentStopHook();
   if (args[0] === "sound") return (await import("../sounds/sounds.hook.ts")).runSoundHook(args.slice(1));
   if (args[0] === "term") return (await import("./hook.term.ts")).runTermHook();
+  if (args[0] === "verify-subagent" || args[0] === "verify-post" || args[0] === "verify-stop") return (await import("./hook.verify.ts")).runVerifyHook(args[0], args.slice(1));
   if (args[0] === "permission-request") return (await import("./hook.permission.ts")).runPermissionHook(args.slice(1));
   const lifecycle = LIFECYCLE_EVENTS.find((e) => e === args[0]);
   if (lifecycle) return (await import("./hook.lifecycle.ts")).runLifecycleHook(lifecycle, args.slice(1));
   if (RETIRED.includes(args[0] ?? "")) return 0;
-  throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, sound, subagent-beat, subagent-stop, permission-request, user-prompt-submit, prompt-context, ${LIFECYCLE_EVENTS.join(", ")}.`);
+  throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, sound, subagent-beat, subagent-stop, verify-subagent, verify-post, verify-stop, permission-request, user-prompt-submit, prompt-context, ${LIFECYCLE_EVENTS.join(", ")}.`);
 }

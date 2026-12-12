@@ -136,21 +136,33 @@ describe("install / uninstall", () => {
     const target = resolveTarget("user");
     await install(target, await loadConfig(), { mainAgent: "manager" });
     const hooks = readSettings().hooks;
-    expect(Object.keys(hooks).sort()).toEqual(["PermissionRequest", "PreCompact", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"]);
+    expect(Object.keys(hooks).sort()).toEqual(["PermissionRequest", "PostToolUse", "PreCompact", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"]);
     expect(hooks.SessionStart).toHaveLength(2);
     expect(hooks.SessionStart[0].hooks[0].command).toBe("/usr/bin/true");
     const ours = (e: string) => hooks[e].at(-1).hooks[0];
     expect(ours("SessionStart").args.slice(-4)).toEqual(["hook", "session-start", "--main", "manager"]);
-    expect(ours("Stop").async).toBe(true); // brain stop: background
+    expect(hooks.Stop[0].hooks[0].async).toBe(true); // brain stop: background
     expect(ours("SessionEnd").async).toBeUndefined();
     const [identity, watch] = hooks.SubagentStart.map((g: { hooks: { args: string[] }[] }) => g.hooks[0]);
     expect(identity.args.slice(-2)).toEqual(["hook", "subagent-start"]);
     expect(watch.args.slice(-2)).toEqual(["hook", "subagent-beat"]); // start beat: its own group, beside identity
     expect(watch.asyncRewake).toBeUndefined(); // spike S1: asyncRewake did not wake the main session
-    expect(ours("SubagentStop")).toMatchObject({ async: true, args: expect.arrayContaining(["hook", "subagent-stop"]) });
+    // Verification (critic item 5): new sync groups beside the async beat and brain groups, which stay.
+    const [beatStop, verifyStop] = hooks.SubagentStop.map((g: { hooks: { args: string[]; async?: boolean }[] }) => g.hooks[0]);
+    expect(beatStop).toMatchObject({ async: true, args: expect.arrayContaining(["hook", "subagent-stop"]) });
+    expect(verifyStop.args.slice(-2)).toEqual(["hook", "verify-subagent"]);
+    expect(verifyStop.async).toBeUndefined();
+    const [brainStop, gate] = hooks.Stop.map((g: { hooks: { args: string[]; async?: boolean }[] }) => g.hooks[0]);
+    expect(brainStop.args).toContain("stop");
+    expect(gate).toMatchObject({ args: expect.arrayContaining(["hook", "verify-stop", "--main", "manager"]) });
+    expect(gate.async).toBeUndefined();
+    expect(hooks.PostToolUse).toHaveLength(1);
+    expect(hooks.PostToolUse[0].matcher).toBe("Agent|Task");
+    expect(hooks.PostToolUse[0].hooks[0].args).toEqual(expect.arrayContaining(["hook", "verify-post"]));
+    expect(hooks.PostToolUse[0].hooks[0].async).toBeUndefined();
     expect(ours("UserPromptSubmit")).toMatchObject({ args: expect.arrayContaining(["hook", "prompt-context"]) });
     expect(ours("UserPromptSubmit").async).toBeUndefined(); // sync: its context must reach the prompt
-    expect(Object.values((await loadManifest()).installs)[0]!.hooks).toHaveLength(10); // eight brain lifecycle groups + two notification-sound groups (sounds.install.test.ts)
+    expect(Object.values((await loadManifest()).installs)[0]!.hooks).toHaveLength(13); // eleven brain lifecycle and verification groups + two notification-sound groups (sounds.install.test.ts)
     await install(target, await loadConfig(), { mainAgent: "manager" }); // idempotent: no duplicates
     expect(readSettings().hooks.SessionStart).toHaveLength(2);
     await uninstall(target);

@@ -14,6 +14,7 @@ import { appendReport, listedAck, readSince } from "./nodes.outbox.ts";
 import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
 import { LABEL_USAGE, runLabel } from "./nodes.label.command.ts";
+import { doneGate } from "../verify/verify.gate.ts";
 import { localDashboard } from "./remotes.service.ts";
 import { managersLine, nodeManagers } from "./nodes.managers.ts";
 
@@ -49,6 +50,7 @@ function report(v: Values): number {
   const db = openNodesDb();
   try {
     const caller = callerOf();
+    if (v.kind === "done") { const refusal = doneGate(caller.id, `${v.title ?? ""}\n${v.body ?? ""}`); if (refusal) throw new CliError(refusal, 1, "conflict"); }
     const item = appendReport(db, { kind: need(v.kind, "kind"), title: need(v.title, "title"), body: v.body, refs: v.ref, managerId: caller.id ?? undefined, project: projectRootOf(process.cwd()) });
     out(v, item, `Reported ${item.kind} ${item.id}`);
   } finally {
