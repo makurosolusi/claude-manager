@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { median, parseStream, summarizeRows } from "../src/eval/eval.metrics.ts";
+import { declaredVsActual, median, parseStream, summarizeRows } from "../src/eval/eval.metrics.ts";
 import type { TrialRow } from "../src/eval/eval.types.ts";
 
 const ev = (o: object) => JSON.stringify(o);
@@ -67,4 +67,17 @@ test("full-suite detection: redirects, flag values, bun run test, newlines; a fi
 test("a poll is a command that sleeps or watches, not one that mentions it", () => {
   const n = (cmd: string) => parseStream(asst("m", {}, [bash("x", cmd)])).polls;
   expect([n("sleep 5"), n("cd x && sleep 2 && ls"), n("grep 'sleep 2' src/a.ts"), n("cat watch.txt")]).toEqual([1, 1, 0, 0]);
+});
+
+test("declared PLAN/EXPECT of the first text is reported against actual minutes and tokens", () => {
+  const raw = [
+    asst("m1", { input_tokens: 10, output_tokens: 5 }, [{ type: "text", text: "PLAN: a; b\nEXPECT: 8 min, 120k tokens" }]),
+    asst("m2", { input_tokens: 100, output_tokens: 0 }, [{ type: "text", text: "EXPECT: 99 min" }]), // only the first text counts
+  ].join("\n");
+  const m = parseStream(raw);
+  m.wallMs = 12 * 60_000;
+  expect(m.declared).toEqual({ expectedMin: 8, tokens: 120_000 });
+  expect(declaredVsActual(m)).toEqual({ declaredMin: 8, declaredTokens: 120_000, actualMin: 12, actualTokens: 115 });
+  expect(parseStream(asst("m1", {}, [{ type: "text", text: "no plan" }])).declared).toBeUndefined();
+  expect(declaredVsActual(parseStream(""))).toBeUndefined();
 });

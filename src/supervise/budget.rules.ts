@@ -15,9 +15,9 @@ export const budgetFor = (role: string): number => ROLE_BUDGET_TOKENS[role] ?? D
 
 export interface BudgetVerdict { level: "ok" | "alert" | "drain"; used: number; budget: number }
 
-/** Where `used` stands against the role's budget. */
-export function budgetVerdict(role: string, used: number): BudgetVerdict {
-  const budget = budgetFor(role);
+/** Where `used` stands against the worker's declared token budget, else its role's. */
+export function budgetVerdict(role: string, used: number, declared?: number): BudgetVerdict {
+  const budget = declared && declared > 0 ? declared : budgetFor(role);
   const level = used >= budget * BUDGET_DRAIN_FACTOR ? "drain" : used >= budget * BUDGET_ALERT_FACTOR ? "alert" : "ok";
   return { level, used, budget };
 }

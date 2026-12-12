@@ -29,8 +29,8 @@ export function budgetFinding(v: BudgetVerdict): Finding | null {
 export class BudgetMonitor {
   private readonly entries = new Map<string, Entry>();
 
-  /** Reads the next chunk of the transcript (`path` null = none yet) and returns where `role` stands against its budget. */
-  step(key: string, path: string | null, role: string): BudgetStep {
+  /** Reads the next chunk of the transcript (`path` null = none yet) and returns where `role` stands against its budget (the declared one when given). */
+  step(key: string, path: string | null, role: string, declaredTokens?: number): BudgetStep {
     const e = this.entries.get(key) ?? { role, offset: 0, seq: 0, used: 0, seen: new Map(), waste: newWasteState() };
     this.entries.set(key, e);
     if (path) {
@@ -47,7 +47,7 @@ export class BudgetMonitor {
       observeWaste(e.waste, r.events);
       [e.offset, e.seq] = [r.offset, r.seq];
     }
-    const v = budgetVerdict(role, e.used);
+    const v = budgetVerdict(role, e.used, declaredTokens);
     return { ...v, finding: budgetFinding(v) };
   }
 

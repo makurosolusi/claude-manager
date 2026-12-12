@@ -1,3 +1,4 @@
+import { parseDeclared } from "../supervise/plan.declare.ts";
 import type { TaskSummary, TrialMetrics, TrialRow } from "./eval.types.ts";
 
 const SEPARATORS = /&&|\|\||[;|\n]/;
@@ -14,15 +15,26 @@ const isFullSuite = (seg: string) => {
 
 type Json = Record<string, any>;
 
+/** What a trial's worker declared (PLAN/EXPECT, unclamped) next to what it did. */
+export interface DeclaredVsActual { declaredMin?: number; declaredTokens?: number; actualMin: number; actualTokens: number }
+const textOf = (e: Json): string => (Array.isArray(e.message?.content) ? e.message.content.filter((b: Json) => b?.type === "text").map((b: Json) => String(b.text ?? "")).join("\n") : "");
+
+/** Declared vs actual minutes and tokens of a measured trial; undefined when the worker declared nothing. */
+export function declaredVsActual(m: Pick<TrialMetrics, "workTokens" | "wallMs"> & { declared?: { expectedMin?: number; tokens?: number } }): DeclaredVsActual | undefined {
+  if (!m.declared) return undefined;
+  return { declaredMin: m.declared.expectedMin, declaredTokens: m.declared.tokens, actualMin: Math.round((m.wallMs / 60_000) * 10) / 10, actualTokens: m.workTokens };
+}
+
 /**
  * Metrics of one `claude -p --output-format stream-json` run. Work tokens count each message id once (the last chunk
  * wins, as chunks repeat the usage) and leave cache reads out, so a longer context does not look like more work.
  * `wallMs` is set by the caller.
  */
-export function parseStream(raw: string): TrialMetrics {
+export function parseStream(raw: string): TrialMetrics & { declared?: { expectedMin?: number; tokens?: number } } {
   const byId = new Map<string, number>();
-  const m: TrialMetrics = { workTokens: 0, costUsd: null, wallMs: 0, turns: 0, fullSuiteRuns: 0, polls: 0, resultText: "", isError: false, subtype: "" };
+  const m: TrialMetrics & { declared?: { expectedMin?: number; tokens?: number } } = { workTokens: 0, costUsd: null, wallMs: 0, turns: 0, fullSuiteRuns: 0, polls: 0, resultText: "", isError: false, subtype: "" };
   const seenTools = new Set<string>();
+  let firstText: string | null = null;
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
     let e: Json;
@@ -33,6 +45,11 @@ export function parseStream(raw: string): TrialMetrics {
     }
     if (e.type === "assistant" && e.message?.id) {
       const u = e.message.usage ?? {};
+      if (firstText === null && textOf(e).trim()) {
+        firstText = textOf(e);
+        const d = parseDeclared(firstText);
+        if (d) m.declared = { ...(d.expectedMin ? { expectedMin: d.expectedMin } : {}), ...(d.tokens ? { tokens: d.tokens } : {}) };
+      }
       byId.set(e.message.id, (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0));
       for (const b of Array.isArray(e.message.content) ? e.message.content : []) {
         if (b?.type !== "tool_use" || b.name !== "Bash" || seenTools.has(b.id)) continue;
