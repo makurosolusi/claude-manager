@@ -1,0 +1,105 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveClaudeBin } from "../claude/claude.bin.ts";
+import { BRAIN_RUN_ENV, defaultRun, ONESHOT_ENV, type OneshotRun } from "../claude/claude.oneshot.ts";
+import { spawnEnv } from "../claude/connections.spawn.ts";
+import { summarizeRows, parseStream } from "./eval.metrics.ts";
+import { prepareTrial } from "./eval.sandbox.ts";
+import { appendTrial, newRunId, startRun, writeSummary } from "./eval.store.ts";
+import { loadTasks, selectTasks } from "./eval.tasks.ts";
+import type { EvalTask, RunSummary, TrialRow } from "./eval.types.ts";
+
+export const DEFAULT_MODEL = "sonnet";
+const VERSION_TIMEOUT_MS = 15_000;
+const CHECK_TIMEOUT_MS = 300_000;
+
+export interface EvalRunOptions {
+  dir: string;
+  role?: string;
+  task?: string;
+  trials: number;
+  concurrency: number;
+  label: string;
+  model: string;
+  aaOf?: string;
+  /** Test seams: the claude binary, the process runner and the child env. */
+  claudeBin?: string;
+  run?: OneshotRun;
+  env?: Record<string, string | undefined>;
+  onTrial?: (row: TrialRow) => void;
+}
+
+/** The argv after the binary for one trial (the S0 working command; never a bypass mode). */
+export function trialArgs(task: EvalTask, o: { model: string; settingsFile: string; agentsFile: string }): string[] {
+  return [
+    "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--model", o.model,
+    "--permission-mode", "acceptEdits", "--settings", o.settingsFile, "--setting-sources", "project",
+    "--agents", o.agentsFile, "--agent", task.role, "--disallowedTools", "WebSearch,WebFetch",
+    "--max-turns", String(task.maxTurns), "--max-budget-usd", String(task.budgetUsd),
+  ];
+}
+
+function childEnv(base: Record<string, string | undefined>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(spawnEnv(base))) if (v !== undefined) env[k] = v;
+  env[ONESHOT_ENV] = "1"; // no claude-manager hook acts in an eval run
+  env[BRAIN_RUN_ENV] = "1";
+  return env;
+}
+
+/** One trial: sandbox copy, claude, checker, metrics; the temp dir is always deleted. */
+export async function runTrial(o: EvalRunOptions, runId: string, task: EvalTask, trial: number): Promise<TrialRow> {
+  const bin = o.claudeBin ?? resolveClaudeBin().path;
+  const run = o.run ?? defaultRun;
+  const env = childEnv(o.env ?? process.env);
+  const t = await prepareTrial(o.dir, task);
+  try {
+    const t0 = Date.now();
+    let note = "";
+    let metrics = parseStream("");
+    try {
+      const res = await run([bin, ...trialArgs(task, { model: o.model, settingsFile: t.settingsFile, agentsFile: t.agentsFile })], { cwd: t.repo, env, stdin: task.prompt, timeoutMs: task.timeoutMs });
+      metrics = parseStream(res.stdout);
+      if (res.code !== 0 && !metrics.resultText) note = `claude exited ${res.code}: ${res.stderr.trim().slice(0, 200)}`;
+    } catch (err) {
+      note = err instanceof Error ? err.message.slice(0, 200) : String(err);
+    }
+    metrics.wallMs = Date.now() - t0;
+    writeFileSync(t.resultFile, metrics.resultText);
+    const check = await run([process.execPath, join(task.dir, "check.ts"), t.repo, t.resultFile], { cwd: t.repo, env: process.env as Record<string, string>, stdin: "", timeoutMs: CHECK_TIMEOUT_MS }).catch((err: Error) => ({ code: 1, stdout: "", stderr: err.message }));
+    const { resultText: _result, ...rest } = metrics;
+    const last = check.stdout.trim().split("\n").pop() || check.stderr.trim().slice(0, 200);
+    return { ...rest, runId, task: task.id, role: task.role, trial, pass: check.code === 0 && !note, note: note || last };
+  } finally {
+    rmSync(t.root, { recursive: true, force: true });
+  }
+}
+
+/** Runs the selected tasks `trials` times each, `concurrency` at a time; saves trials.jsonl and summary.json. */
+export async function runEval(o: EvalRunOptions): Promise<RunSummary> {
+  const tasks = selectTasks(loadTasks(o.dir), o);
+  const runId = newRunId(o.label);
+  startRun(runId);
+  const bin = o.claudeBin ?? resolveClaudeBin().path;
+  const ver = await (o.run ?? defaultRun)([bin, "--version"], { cwd: process.cwd(), env: childEnv(o.env ?? process.env), stdin: "", timeoutMs: VERSION_TIMEOUT_MS }).catch(() => ({ stdout: "unknown" }));
+  const jobs = Array.from({ length: o.trials }, (_, i) => tasks.map((t) => ({ t, trial: i + 1 }))).flat();
+  const rows: TrialRow[] = [];
+  let next = 0;
+  const worker = async () => {
+    for (let j = next++; j < jobs.length; j = next++) {
+      const row = await runTrial(o, runId, jobs[j]!.t, jobs[j]!.trial);
+      rows.push(row);
+      appendTrial(row);
+      o.onTrial?.(row);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, o.concurrency), jobs.length) }, worker));
+  const order = new Map(tasks.map((t, i) => [t.id, i]));
+  rows.sort((a, b) => order.get(a.task)! - order.get(b.task)! || a.trial - b.trial);
+  const summary: RunSummary = {
+    runId, label: o.label, at: new Date().toISOString(), cli: ver.stdout.trim().split("\n")[0] || "unknown", model: o.model, trials: o.trials,
+    concurrency: o.concurrency, smoke: o.trials < 2, ...(o.aaOf ? { aaOf: o.aaOf } : {}), tasks: summarizeRows(rows),
+  };
+  writeSummary(summary);
+  return summary;
+}

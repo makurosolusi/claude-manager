@@ -10,6 +10,7 @@ import type { Command } from "./command.types.ts";
 import { dashboardCommand } from "./dashboard.command.ts";
 import { decisionsCommand } from "./decisions.command.ts";
 import { devicesCommand } from "./devices.command.ts";
+import { evalCommand } from "./eval.command.ts";
 import { doctorCommand } from "./doctor.command.ts";
 import { grantCommand } from "./grant.command.ts";
 import { guideCommand } from "./guide.command.ts";
@@ -54,7 +55,7 @@ export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand, secretCommand] },
   { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, remindCommand, jobsCommand, nodesCommand, remotesCommand]},
   { title: "Feedback", commands: [feedbackCommand] },
-  { title: "Analytics", commands: [dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
+  { title: "Analytics", commands: [evalCommand, dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, housekeepCommand, setupCommand] },
 ];
 
