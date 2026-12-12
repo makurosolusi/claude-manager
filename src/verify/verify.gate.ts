@@ -3,7 +3,8 @@ import { basename, dirname, join, relative } from "node:path";
 import { readBeats, validBeatId, workerHealth } from "../policy/heartbeat.ts";
 import { readTrace, type TraceEvent } from "../supervise/worker.trace.ts";
 import { uncheckedLabel } from "./verify.label.ts";
-import { type CheckClass, evidenceOf, inClass, passed } from "./verify.match.ts";
+import { type CheckClass, evidenceOf, failed, inClass, passed } from "./verify.match.ts";
+import { noteOutcome } from "./verify.track.ts";
 import { listRecords, readManagerTranscript, verifyDir, writeRecord } from "./verify.store.ts";
 import { ridOf, type ReportRecord, type ResolveHow, UNVERIFIED_RE } from "./verify.types.ts";
 
@@ -82,6 +83,12 @@ export function resolutionOf(r: ReportRecord, events: TraceEvent[], reply: strin
   return null;
 }
 
+/** True when the manager's own check of a class the report claimed failed: the report was wrong (P2-D). */
+export function failedCheckOf(r: ReportRecord, events: TraceEvent[]): boolean {
+  const classes = new Set(r.checks.flatMap((c) => CLAIM_CLASSES[c.claim.kind] ?? []));
+  return evidenceOf(events).some((e) => failed(e) && [...classes].some((c) => inClass(e, c)));
+}
+
 /** A record for a worker that stopped with no record: unchecked, so it needs verification (critic item 21). */
 function uncheckedRecord(key: string, agentId: string, beat: { ts: number; type: string; cwd?: string }, mgrOffset: number): ReportRecord {
   const rid = ridOf(agentId);
@@ -149,8 +156,12 @@ export function openRecords(key: string, o: { transcript: string | null; reply: 
   // Newest first (largest offset = shortest read), so the read budget covers as many records as it can.
   const cleared = new Set<string>();
   for (const r of [...open].sort((a, b) => b.mgrOffset - a.mgrOffset)) {
-    const res = resolutionOf(r, eventsFrom(r.mgrOffset), o.reply);
-    if (!res) continue;
+    const events = eventsFrom(r.mgrOffset);
+    const res = resolutionOf(r, events, o.reply);
+    if (!res) {
+      if (failedCheckOf(r, events)) noteOutcome(r, "wrong", "check", new Date(now).toISOString());
+      continue;
+    }
     writeRecord({ ...r, resolved: { ...res, at: new Date(now).toISOString() } });
     cleared.add(r.rid);
   }

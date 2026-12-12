@@ -9,10 +9,11 @@ import type { HookInput } from "../policy/policy.types.ts";
 import type { TraceEvent } from "../supervise/worker.trace.ts";
 import { extractClaims, parseStatus } from "../verify/verify.claims.ts";
 import { runningBriefs, stopGate, traceEvents } from "../verify/verify.gate.ts";
-import { labelOf, maskChecks } from "../verify/verify.label.ts";
+import { labelOf, masked, maskChecks } from "../verify/verify.label.ts";
 import { checkClaims, filesOf } from "../verify/verify.match.ts";
 import { classifyRisk, modelFamily, needsVerify, spotCheck } from "../verify/verify.risk.ts";
-import { readRecord, saveReport, verifyDir, writeManagerMeta, writeRecord } from "../verify/verify.store.ts";
+import { noteReport, noteReverts, spotRate, trackLevel, TRACK_BRIEF_CHARS } from "../verify/verify.track.ts";
+import { listRecords, readRecord, saveReport, verifyDir, writeManagerMeta, writeRecord } from "../verify/verify.store.ts";
 import { REPORT_CAP_CHARS, type ReportRecord, RID_RE, ridOf } from "../verify/verify.types.ts";
 import { isManagerSession } from "./hook.lifecycle.ts";
 import { readStdinObject } from "./hook.stdin.ts";
@@ -41,10 +42,11 @@ export function buildRecord(a: { key: string; agentId: string; role: string; cwd
   const model = a.events.flatMap((e) => (e.kind === "usage" && e.model && !e.model.startsWith("<") ? [e.model] : [])).at(-1) ?? "";
   const brief = a.events.find((e) => e.kind === "brief")?.text ?? "";
   const risk = classifyRisk(files, commands);
-  const spot = risk.level === "low" && spotCheck(rid, model);
+  const track = trackLevel(a.role, model);
+  const spot = risk.level === "low" && spotCheck(rid, model, spotRate(track.level, model));
   const base = {
     v: 1 as const, rid, key: a.key, agentId: a.agentId, role: a.role, model, cwd: a.cwd, at: a.now.toISOString(), status,
-    briefHash: Bun.hash(brief).toString(16), files, commits: checks.flatMap((c) => (c.claim.kind === "commit" && c.verdict === "verified" && c.claim.ref ? [c.claim.ref] : [])),
+    briefHash: Bun.hash(brief).toString(16), files, brief: masked(brief.slice(0, TRACK_BRIEF_CHARS)), track: { acc: track.acc, n: track.n }, commits: checks.flatMap((c) => (c.claim.kind === "commit" && c.verdict === "verified" && c.claim.ref ? [c.claim.ref] : [])),
     risk, checks: maskChecks(checks), shape: { chars: a.report.length, reshaped: a.reshaped, overflow: a.overflow }, spot, blocks: 0, mgrOffset: a.mgrOffset,
   };
   const r: ReportRecord = { ...base, need: needsVerify(base) ? "verify" : "none", label: "" };
@@ -61,6 +63,16 @@ function resolveReviews(r: ReportRecord, brief: string): void {
     const cited = rid === r.rid ? null : readRecord(r.key, rid);
     if (!cited || cited.resolved || cited.need !== "verify" || !cited.model || modelFamily(cited.model) === modelFamily(r.model)) continue;
     writeRecord({ ...cited, resolved: { how: "review", at: r.at, ref: r.rid } });
+  }
+}
+
+/** The report's outcomes go to the track record, then the manager's reverted commits; a failure is one stderr line and never loses the label. */
+function trackOutcomes(r: ReportRecord, brief: string): void {
+  try {
+    noteReport(r, brief, REVIEW_ROLES);
+    noteReverts(listRecords(r.key));
+  } catch (err) {
+    process.stderr.write(`claude-manager hook verify-subagent: track record for ${r.rid} failed: ${(err as Error).message.slice(0, 300)}\n`);
   }
 }
 
@@ -98,7 +110,9 @@ async function subagentStop(input: Input, env: Env, main: string | undefined): P
   const r = buildRecord({ key, agentId, role: str(input.agent_type) || "worker", cwd, report, events, mgrOffset: sizeOf(parent), overflow, reshaped: input.stop_hook_active === true, now: new Date() }, commitIn(cwd));
   writeRecord(r);
   if (parent) writeManagerMeta(key, parent);
-  resolveReviews(r, events.find((e) => e.kind === "brief")?.text ?? "");
+  const brief = events.find((e) => e.kind === "brief")?.text ?? "";
+  resolveReviews(r, brief);
+  trackOutcomes(r, brief);
   appendAlert(key, { kind: "verify", agentId, text: r.label });
   return "";
 }
