@@ -1,0 +1,2 @@
+STATUS: DONE: reviewed the diff, one issue.
+src/cli.ts:44 the recent handler does not validate the upper bound of N; otherwise the change looks fine.

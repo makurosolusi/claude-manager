@@ -1,0 +1,4 @@
+STATUS: DONE: reviewed the uncommitted diff; 1 blocking bug.
+BLOCKER src/recent.ts:8: `slice(0, n + 1)` returns n+1 todos, one more than the docstring and README promise (`todo recent 3` prints 4 rows). Fix: `slice(0, n)`.
+The new test only uses count 5 on two todos, so it cannot catch this; add a case with n smaller than the list.
+Other changes (cli.ts wiring, README, CHANGELOG) look correct. Ran bun test test/todo.test.ts only: passes.

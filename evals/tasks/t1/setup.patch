@@ -1,0 +1,13 @@
+diff --git a/src/cli.ts b/src/cli.ts
+index 18aeaa3..b1ab0c2 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -34,7 +34,7 @@ const add: Handler = (p, io, env) => {
+ };
+ 
+ const list: Handler = (p, io, env) => {
+-  const tag = typeof p.flags.tag === "string" ? p.flags.tag.toLowerCase() : undefined;
++  const tag = typeof p.flags.tag === "string" ? p.flags.tag : undefined;
+   const todos = filterTodos(load(storePath(env)).todos, { all: p.flags.all === true, tag });
+   const page = paginate(todos, intFlag(p.flags, "page", 1), intFlag(p.flags, "size", DEFAULT_PAGE_SIZE));
+   for (const line of formatPage(page, now(env))) io.out(line);

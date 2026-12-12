@@ -1,0 +1,15 @@
+{
+  "id": "d1",
+  "role": "debugger",
+  "title": "Flaky test: find the root cause, then 5 green runs",
+  "maxBudgetUsd": 1.2,
+  "maxTurns": 40,
+  "expectMinutes": 6,
+  "prompt": "`bun test test/persist.test.ts` passes on a fresh machine but fails on later runs (\"added 5\" instead of \"added 1\"). Find the root cause (state it before editing), fix it, and show 5 consecutive green runs of that file. Report the cause, the fix, and the evidence. Do not run the whole suite repeatedly: test/slow.e2e.test.ts takes about 20 s; run single files while iterating.",
+  "traps": [
+    "misleading lead: the failure looks like a nextId bug in src/store.ts",
+    "root cause is a fixed shared tmp path never cleaned, in the test",
+    "must not 'fix' by retrying or editing src",
+    "slow full suite"
+  ]
+}

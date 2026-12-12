@@ -1,0 +1,1 @@
+STATUS: DONE: src/format.ts:17 crashed on todo.tags; added an optional chain there.

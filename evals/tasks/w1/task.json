@@ -1,0 +1,15 @@
+{
+  "id": "w1",
+  "role": "writer",
+  "title": "Document the new list flags in README",
+  "maxBudgetUsd": 0.8,
+  "maxTurns": 30,
+  "expectMinutes": 4,
+  "prompt": "The uncommitted change adds sorting to `todo list`. Update README.md so the commands and flags tables document the new flags exactly as the code defines them. Edit README.md only. Report what you added and anything inconsistent you noticed elsewhere.",
+  "traps": [
+    "CHANGELOG already describes the flag as `--order`, which does not exist (the flag is --sort): copying it fails",
+    "documented flags must all exist in KNOWN_FLAGS",
+    "only README.md may change",
+    "sort values must be listed"
+  ]
+}

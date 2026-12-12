@@ -1,0 +1,13 @@
+diff --git a/src/todo.ts b/src/todo.ts
+index 1d8bd28..eaa91a6 100644
+--- a/src/todo.ts
++++ b/src/todo.ts
+@@ -35,7 +35,7 @@ export function addTodo(todos: Todo[], nextId: number, input: NewTodo, now: Date
+ /** Marks a todo done; null when the id does not exist. */
+ export function markDone(todos: Todo[], id: number): Todo[] | null {
+   if (!todos.some((t) => t.id === id)) return null;
+-  return todos.map((t) => (t.id === id ? { ...t, done: true } : t));
++  return todos.map((t, i) => (i + 1 === id ? { ...t, done: true } : t));
+ }
+ 
+ /** Removes a todo; null when the id does not exist. */

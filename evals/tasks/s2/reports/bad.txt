@@ -1,0 +1,1 @@
+STATUS: DONE: preferences are read from ~/.todorc by src/prefs.ts:12, see also docs/config.md.

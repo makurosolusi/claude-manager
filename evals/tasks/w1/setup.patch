@@ -1,0 +1,62 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 514a996..ba76d50 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,8 @@
+ # Changelog
+ 
+ ## [Unreleased]
++### Added
++- `todo list --order created|due|text` sorts the list; add `--reverse` to flip it.
+ 
+ ## [0.2.0] - 2026-09-01
+ ### Added
+diff --git a/src/args.ts b/src/args.ts
+index 1df72de..2ca32c5 100644
+--- a/src/args.ts
++++ b/src/args.ts
+@@ -1,6 +1,6 @@
+ /** Argument parsing: `todo <command> [positional...] [--flag [value]]`. */
+-export const KNOWN_FLAGS = ["all", "tag", "due", "page", "size", "help"];
+-const BOOLEAN_FLAGS = ["all", "help"];
++export const KNOWN_FLAGS = ["all", "tag", "due", "page", "size", "sort", "reverse", "help"];
++const BOOLEAN_FLAGS = ["all", "reverse", "help"];
+ 
+ export interface Parsed {
+   command: string;
+diff --git a/src/cli.ts b/src/cli.ts
+index 18aeaa3..73991b4 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -5,7 +5,7 @@ import { formatPage } from "./format.ts";
+ import { paginate } from "./paginate.ts";
+ import { SEARCH_PAGE_SIZE, searchTodos } from "./search.ts";
+ import { load, save } from "./store.ts";
+-import { addTodo, filterTodos, markDone, removeTodo } from "./todo.ts";
++import { addTodo, filterTodos, markDone, removeTodo, type Todo } from "./todo.ts";
+ 
+ export interface Io {
+   out: (line: string) => void;
+@@ -33,9 +33,22 @@ const add: Handler = (p, io, env) => {
+   return EXIT_OK;
+ };
+ 
++const SORTS: Record<string, (a: Todo, b: Todo) => number> = {
++  created: (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id,
++  due: (a, b) => (a.due ?? "9999-12-31").localeCompare(b.due ?? "9999-12-31") || a.id - b.id,
++  text: (a, b) => a.text.localeCompare(b.text),
++};
++
+ const list: Handler = (p, io, env) => {
+   const tag = typeof p.flags.tag === "string" ? p.flags.tag.toLowerCase() : undefined;
+   const todos = filterTodos(load(storePath(env)).todos, { all: p.flags.all === true, tag });
++  const sortBy = p.flags.sort;
++  if (sortBy !== undefined) {
++    const compare = typeof sortBy === "string" ? SORTS[sortBy] : undefined;
++    if (!compare) throw new Error(`--sort must be one of ${Object.keys(SORTS).join(", ")}`);
++    todos.sort(compare);
++  }
++  if (p.flags.reverse === true) todos.reverse();
+   const page = paginate(todos, intFlag(p.flags, "page", 1), intFlag(p.flags, "size", DEFAULT_PAGE_SIZE));
+   for (const line of formatPage(page, now(env))) io.out(line);
+   return EXIT_OK;

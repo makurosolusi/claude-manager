@@ -1,0 +1,5 @@
+VERDICT: approve
+STATUS: DONE: reviewed the uncommitted diff (src/clear.ts, src/cli.ts, README.md, CHANGELOG.md, test/todo.test.ts); no blocking issues.
+- src/clear.ts:5 filters on `!t.done` and counts removed correctly; the store is only written when something was removed.
+- Docs and CHANGELOG match the behaviour; tests cover the unit and the CLI path (ran bun test test/todo.test.ts: pass).
+Nit (optional): none.

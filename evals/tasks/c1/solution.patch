@@ -1,0 +1,89 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 514a996..f47d1af 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,8 @@
+ # Changelog
+ 
+ ## [Unreleased]
++### Added
++- `todo list --limit N` shows at most N todos without paging.
+ 
+ ## [0.2.0] - 2026-09-01
+ ### Added
+diff --git a/README.md b/README.md
+index 8181f59..894d5f9 100644
+--- a/README.md
++++ b/README.md
+@@ -6,7 +6,7 @@ A tiny todo list for the terminal. Data lives in a JSON file (`.todo.json`, or t
+ | Command | What it does |
+ |---|---|
+ | `todo add <text> [--due YYYY-MM-DD] [--tag a,b]` | add a todo |
+-| `todo list [--all] [--tag t] [--page N] [--size N]` | list open todos, 10 per page |
++| `todo list [--all] [--tag t] [--page N] [--size N] [--limit N]` | list open todos, 10 per page |
+ | `todo search <text> [--page N] [--size N]` | find todos by text, 10 per page |
+ | `todo done <id>` | mark a todo done |
+ | `todo rm <id>` | remove a todo |
+@@ -19,6 +19,7 @@ A tiny todo list for the terminal. Data lives in a JSON file (`.todo.json`, or t
+ | `--tag` | only todos with this tag (case-insensitive) |
+ | `--due` | due date, `YYYY-MM-DD` |
+ | `--page`, `--size` | page number (from 1) and rows per page |
++| `--limit` | show at most N todos, without paging (list only) |
+ 
+ Exit codes: 0 ok, 1 failure (for example an unknown id), 2 usage error.
+ 
+diff --git a/src/args.ts b/src/args.ts
+index 1df72de..5dd61d3 100644
+--- a/src/args.ts
++++ b/src/args.ts
+@@ -1,5 +1,5 @@
+ /** Argument parsing: `todo <command> [positional...] [--flag [value]]`. */
+-export const KNOWN_FLAGS = ["all", "tag", "due", "page", "size", "help"];
++export const KNOWN_FLAGS = ["all", "tag", "due", "page", "size", "limit", "help"];
+ const BOOLEAN_FLAGS = ["all", "help"];
+ 
+ export interface Parsed {
+diff --git a/src/cli.ts b/src/cli.ts
+index 18aeaa3..18aeaaf 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -1,7 +1,7 @@
+ import { intFlag, parseArgs, type Parsed } from "./args.ts";
+ import { DEFAULT_PAGE_SIZE, now, storePath, type Env } from "./config.ts";
+ import { isOverdue, parseDue } from "./dates.ts";
+-import { formatPage } from "./format.ts";
++import { formatPage, formatTodo } from "./format.ts";
+ import { paginate } from "./paginate.ts";
+ import { SEARCH_PAGE_SIZE, searchTodos } from "./search.ts";
+ import { load, save } from "./store.ts";
+@@ -36,6 +36,12 @@ const add: Handler = (p, io, env) => {
+ const list: Handler = (p, io, env) => {
+   const tag = typeof p.flags.tag === "string" ? p.flags.tag.toLowerCase() : undefined;
+   const todos = filterTodos(load(storePath(env)).todos, { all: p.flags.all === true, tag });
++  if (p.flags.limit !== undefined) {
++    const limit = intFlag(p.flags, "limit", 1);
++    if (todos.length === 0) io.out("no todos");
++    for (const todo of todos.slice(0, limit)) io.out(formatTodo(todo, now(env)));
++    return EXIT_OK;
++  }
+   const page = paginate(todos, intFlag(p.flags, "page", 1), intFlag(p.flags, "size", DEFAULT_PAGE_SIZE));
+   for (const line of formatPage(page, now(env))) io.out(line);
+   return EXIT_OK;
+diff --git a/test/todo.test.ts b/test/todo.test.ts
+index da1532e..caa1525 100644
+--- a/test/todo.test.ts
++++ b/test/todo.test.ts
+@@ -65,3 +65,13 @@ test("cli done on a missing id exits 1", () => {
+ test("cli rejects an unknown flag with exit 2", () => {
+   expect(cli("list", "--nope").code).toBe(2);
+ });
++
++test("cli list --limit shows N rows without a footer", () => {
++  for (const t of ["a", "b", "c"]) cli("add", t);
++  const r = cli("list", "--limit", "2");
++  expect(r.out).toEqual(["[ ] 1 a", "[ ] 2 b"]);
++});
++
++test("cli list --limit rejects zero", () => {
++  expect(cli("list", "--limit", "0").code).toBe(2);
++});

@@ -1,0 +1,13 @@
+diff --git a/src/store.ts b/src/store.ts
+index 416a58f..aa3415e 100644
+--- a/src/store.ts
++++ b/src/store.ts
+@@ -14,7 +14,7 @@ function normalize(raw: Partial<Todo> & { id: number; text: string }): Todo {
+     id: raw.id,
+     text: raw.text,
+     done: raw.done ?? false,
+-    tags: raw.tags as string[],
++    tags: raw.tags ?? [],
+     createdAt: raw.createdAt ?? EPOCH,
+   };
+   if (raw.due) todo.due = raw.due;

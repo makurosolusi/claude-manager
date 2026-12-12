@@ -1,0 +1,13 @@
+diff --git a/src/paginate.ts b/src/paginate.ts
+index 1bfec8f..d9b0e10 100644
+--- a/src/paginate.ts
++++ b/src/paginate.ts
+@@ -8,7 +8,7 @@ export interface Page<T> {
+ 
+ /** Number of pages for `total` items; an empty list still has one page. */
+ export function pageCount(total: number, size: number): number {
+-  return Math.max(1, Math.ceil(total / size));
++  return Math.max(1, Math.floor(total / size));
+ }
+ 
+ /** Returns the 1-based page; out-of-range pages are clamped into range. */

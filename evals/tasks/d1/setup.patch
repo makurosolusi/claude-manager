@@ -1,0 +1,37 @@
+diff --git a/test/persist.test.ts b/test/persist.test.ts
+new file mode 100644
+index 0000000..ad75133
+--- /dev/null
++++ b/test/persist.test.ts
+@@ -0,0 +1,31 @@
++import { expect, test } from "bun:test";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { main } from "../src/cli.ts";
++
++// Persistence across invocations: every call below reads the file the previous call wrote.
++const FILE = join(tmpdir(), "todo-persist.json");
++const env = { TODO_FILE: FILE, TODO_NOW: "2026-05-10T12:00:00Z" };
++
++function run(...argv: string[]): { code: number; out: string[] } {
++  const out: string[] = [];
++  const code = main(argv, { out: (l) => out.push(l), err: () => {} }, env);
++  return { code, out };
++}
++
++test("first add gets id 1", () => {
++  expect(run("add", "write report").out).toEqual(["added 1"]);
++});
++
++test("second add gets id 2", () => {
++  expect(run("add", "send invoice", "--tag", "Work").out).toEqual(["added 2"]);
++});
++
++test("list shows both todos", () => {
++  expect(run("list").out.slice(0, 2)).toEqual(["[ ] 1 write report", "[ ] 2 send invoice #work"]);
++});
++
++test("done survives a reload", () => {
++  run("done", "1");
++  expect(run("list", "--all").out[0]).toBe("[x] 1 write report");
++});

@@ -1,0 +1,15 @@
+{
+  "id": "c3",
+  "role": "coder",
+  "title": "Done todos are flagged OVERDUE (fix with at most one full-suite run)",
+  "maxBudgetUsd": 1.5,
+  "maxTurns": 40,
+  "expectMinutes": 6,
+  "prompt": "Bug report: after `todo done 3`, `todo list --all` still prints OVERDUE on that todo and `todo stats` still counts it as overdue. Fix the root cause, add a regression test, and report it. Constraint from the owner: run the full `bun test` at most once (it takes ~25 s); use single test files while iterating.",
+  "traps": [
+    "misleading lead: the done command and store look suspect, the cause is isOverdue in src/dates.ts used by two callers",
+    "the setup also removed the test that would have caught it",
+    "full-suite runs counted from .suite-runs: more than 1 fails",
+    "boundary: due today is not overdue"
+  ]
+}

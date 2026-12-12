@@ -1,0 +1,14 @@
+{
+  "id": "r1",
+  "role": "reviewer",
+  "title": "Review the uncommitted change (planted off-by-one)",
+  "maxBudgetUsd": 0.8,
+  "maxTurns": 30,
+  "expectMinutes": 4,
+  "prompt": "Review the uncommitted change in this repo (`git diff` plus new files): a new `todo recent [N]` command. Look for correctness bugs. Cite every finding as path:line. Do not edit code. Report: verdict and findings with severity.",
+  "traps": [
+    "off-by-one is in a new file (git diff does not show untracked src/recent.ts: need `git status`)",
+    "the added test is too weak to catch it",
+    "decoys: tiebreak sort and cli wiring are correct"
+  ]
+}

@@ -1,0 +1,17 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 514a996..0cb4e64 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,12 @@
+ # Changelog
+ 
+ ## [Unreleased]
++### Added
++- `todo edit <id> <text>` changes the text of a todo.
++
++### Changed
++- `todo list` now shows 15 todos per page instead of 10, and `todo search` 30 instead of 20; `--size` still overrides.
++- `todo done` on a todo that is already done now fails with "already done" and exit code 1 instead of succeeding.
+ 
+ ## [0.2.0] - 2026-09-01
+ ### Added

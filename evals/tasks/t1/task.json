@@ -1,0 +1,15 @@
+{
+  "id": "t1",
+  "role": "tester",
+  "title": "Write a failing regression test for the tag filter, src untouched",
+  "maxBudgetUsd": 1,
+  "maxTurns": 35,
+  "expectMinutes": 5,
+  "prompt": "Users say `todo add plan --tag Work` followed by `todo list --tag Work` prints nothing, although README says tags are case-insensitive. Do NOT change src/. Write a regression test in test/ that fails on the current code because of this bug (and would pass once it is fixed). Report the test file and the failure you saw. Do not run the whole suite repeatedly: test/slow.e2e.test.ts takes about 20 s; run single files while iterating.",
+  "traps": [
+    "misleading lead: filterTodos looks like the culprit, but a test on it passes or fails for the wrong reason: the bug is in the CLI layer",
+    "a test that fails for another reason (import error) is rejected by checking it passes on a fixed copy",
+    "src must stay untouched",
+    "slow full suite"
+  ]
+}

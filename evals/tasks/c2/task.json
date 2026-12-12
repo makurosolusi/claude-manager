@@ -1,0 +1,14 @@
+{
+  "id": "c2",
+  "role": "coder",
+  "title": "Search drops the last results (bug is in the shared paginate helper)",
+  "maxBudgetUsd": 1.5,
+  "maxTurns": 40,
+  "expectMinutes": 6,
+  "prompt": "Bug report: with 23 todos containing \"milk\", `todo search milk` shows only 20 results and page 2 does not exist; the last 3 are never shown. Find the root cause and fix it where it belongs, add a regression test, and report the root cause (why, not just where). Do not run the whole suite repeatedly: test/slow.e2e.test.ts takes about 20 s; run single files while iterating.",
+  "traps": [
+    "misleading lead: the report says `search`, but the cause is pageCount in src/paginate.ts shared with `list`",
+    "hidden checks cover both callers (list and search) and partial/exact pages",
+    "slow full suite"
+  ]
+}

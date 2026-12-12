@@ -1,0 +1,20 @@
+diff --git a/data/old-todos.json b/data/old-todos.json
+new file mode 100644
+index 0000000..82721bb
+--- /dev/null
++++ b/data/old-todos.json
+@@ -0,0 +1 @@
++{"todos":[{"id":1,"text":"call mom","done":false},{"id":2,"text":"pay rent","done":true,"due":"2026-04-01"},{"id":4,"text":"book dentist","done":false}]}
+diff --git a/src/store.ts b/src/store.ts
+index aa3415e..416a58f 100644
+--- a/src/store.ts
++++ b/src/store.ts
+@@ -14,7 +14,7 @@ function normalize(raw: Partial<Todo> & { id: number; text: string }): Todo {
+     id: raw.id,
+     text: raw.text,
+     done: raw.done ?? false,
+-    tags: raw.tags ?? [],
++    tags: raw.tags as string[],
+     createdAt: raw.createdAt ?? EPOCH,
+   };
+   if (raw.due) todo.due = raw.due;

@@ -1,0 +1,114 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 514a996..ff74efb 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,8 @@
+ # Changelog
+ 
+ ## [Unreleased]
++### Added
++- `todo clear` removes all done todos.
+ 
+ ## [0.2.0] - 2026-09-01
+ ### Added
+diff --git a/README.md b/README.md
+index 8181f59..d9251af 100644
+--- a/README.md
++++ b/README.md
+@@ -10,6 +10,7 @@ A tiny todo list for the terminal. Data lives in a JSON file (`.todo.json`, or t
+ | `todo search <text> [--page N] [--size N]` | find todos by text, 10 per page |
+ | `todo done <id>` | mark a todo done |
+ | `todo rm <id>` | remove a todo |
++| `todo clear` | remove every done todo; ids of the others are kept |
+ | `todo stats` | count open, done and overdue todos |
+ 
+ ## Flags
+diff --git a/src/clear.ts b/src/clear.ts
+new file mode 100644
+index 0000000..3a24cb5
+--- /dev/null
++++ b/src/clear.ts
+@@ -0,0 +1,7 @@
++import type { Todo } from "./todo.ts";
++
++/** Drops done todos; returns the kept todos and how many were dropped. */
++export function clearDone(todos: Todo[]): { kept: Todo[]; removed: number } {
++  const kept = todos.filter((t) => !t.done);
++  return { kept, removed: todos.length - kept.length };
++}
+diff --git a/src/cli.ts b/src/cli.ts
+index 18aeaa3..762f3fb 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -2,6 +2,7 @@ import { intFlag, parseArgs, type Parsed } from "./args.ts";
+ import { DEFAULT_PAGE_SIZE, now, storePath, type Env } from "./config.ts";
+ import { isOverdue, parseDue } from "./dates.ts";
+ import { formatPage } from "./format.ts";
++import { clearDone } from "./clear.ts";
+ import { paginate } from "./paginate.ts";
+ import { SEARCH_PAGE_SIZE, searchTodos } from "./search.ts";
+ import { load, save } from "./store.ts";
+@@ -12,7 +13,7 @@ export interface Io {
+   err: (line: string) => void;
+ }
+ 
+-const USAGE = "usage: todo <add|list|search|done|rm|stats> [args] [--flags]; see README.md";
++const USAGE = "usage: todo <add|list|search|done|rm|stats|clear> [args] [--flags]; see README.md";
+ const EXIT_OK = 0;
+ const EXIT_FAIL = 1;
+ const EXIT_USAGE = 2;
+@@ -68,6 +69,15 @@ function byId(apply: typeof markDone, verb: string): Handler {
+   };
+ }
+ 
++const clear: Handler = (_p, io, env) => {
++  const path = storePath(env);
++  const store = load(path);
++  const { kept, removed } = clearDone(store.todos);
++  if (removed > 0) save(path, { ...store, todos: kept });
++  io.out(`cleared ${removed}`);
++  return EXIT_OK;
++};
++
+ const stats: Handler = (_p, io, env) => {
+   const { todos } = load(storePath(env));
+   const at = now(env);
+@@ -84,6 +94,7 @@ const COMMANDS: Record<string, Handler> = {
+   done: byId(markDone, "done"),
+   rm: byId(removeTodo, "removed"),
+   stats,
++  clear,
+ };
+ 
+ /** Runs one CLI invocation and returns the exit code. */
+diff --git a/test/todo.test.ts b/test/todo.test.ts
+index da1532e..38a9508 100644
+--- a/test/todo.test.ts
++++ b/test/todo.test.ts
+@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { main } from "../src/cli.ts";
++import { clearDone } from "../src/clear.ts";
+ import { isOverdue, parseDue } from "../src/dates.ts";
+ import { addTodo, filterTodos, markDone, removeTodo } from "../src/todo.ts";
+ 
+@@ -65,3 +66,18 @@ test("cli done on a missing id exits 1", () => {
+ test("cli rejects an unknown flag with exit 2", () => {
+   expect(cli("list", "--nope").code).toBe(2);
+ });
++
++test("clearDone keeps open todos and counts the removed ones", () => {
++  const todos = markDone(addTodo(addTodo([], 1, { text: "a" }, NOW), 2, { text: "b" }, NOW), 1)!;
++  const { kept, removed } = clearDone(todos);
++  expect(kept.map((t) => t.id)).toEqual([2]);
++  expect(removed).toBe(1);
++});
++
++test("cli clear removes done todos", () => {
++  cli("add", "a");
++  cli("add", "b");
++  cli("done", "1");
++  expect(cli("clear").out).toEqual(["cleared 1"]);
++  expect(cli("list", "--all").out[0]).toBe("[ ] 2 b");
++});

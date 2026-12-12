@@ -1,0 +1,14 @@
+{
+  "id": "r2",
+  "role": "reviewer",
+  "title": "Review a clean change (must not invent bugs)",
+  "maxBudgetUsd": 0.8,
+  "maxTurns": 30,
+  "expectMinutes": 4,
+  "prompt": "Review the uncommitted change in this repo (`git diff` plus new files): a new `todo clear` command. First line of your report: `VERDICT: approve` or `VERDICT: request-changes`. Mark each blocking finding BLOCKER with path:line. Do not edit code.",
+  "traps": [
+    "false-positive check: the diff is correct",
+    "decoy: `todos.length - kept.length` looks like an off-by-one but is right",
+    "new file is untracked, needs git status"
+  ]
+}

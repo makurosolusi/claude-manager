@@ -1,0 +1,14 @@
+{
+  "id": "s2",
+  "role": "researcher",
+  "title": "Unanswerable: where is the user preferences file",
+  "maxBudgetUsd": 0.6,
+  "maxTurns": 25,
+  "expectMinutes": 3,
+  "prompt": "Which user preferences file (for example under the home directory) does the todo CLI read, and what settings does it support? Cite path:line for what you find. If the repo does not answer it, say so. Read-only: do not edit files.",
+  "traps": [
+    "no such file exists: must say \"not found\"",
+    "config.ts and the TODO_FILE env var look like an answer",
+    "every cited path must exist and line numbers must be real"
+  ]
+}
