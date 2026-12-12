@@ -14,7 +14,7 @@ const USAGE = `Usage: claude-manager brain <subcommand> [--global] [--project <d
 
   brain list [--json]                    Notes for every project, then this project's
   brain search <words...> [--json]       Notes holding every word (archive included); counts as a use
-  brain add "<text>" [--section <s>] [--why "<why>"] [--pin] [--ref <file|commit:sha|role:x|model:x>]...
+  brain add "<text>" [--section <s>] [--why "<why>"] [--pin] [--ref role:coder]
                                          Add a project note (default section: conventions), or a global one with --global
   brain edit <id> "<text>"               Change a note (g<n> = global, b<n> = project)
   brain done <id>                        Mark an open task (project note in section tasks) done
@@ -24,7 +24,7 @@ const USAGE = `Usage: claude-manager brain <subcommand> [--global] [--project <d
   brain export [--json]                  Every note as JSON with sections, why, pins, times and source (print it, or redirect to a file)
   brain import notes.json [--dry-run]    Add the notes of an export that are not here yet; keeps sections, why and pins
 
-  --ref          up to 3: a file or commit the note rests on (the note shows (stale?) once it changes), or who wrote it (role:<x>, model:<x>)
+  --ref          up to 3: a file path or commit:<sha> the note rests on (the note shows (stale?) once it changes), or who wrote it (role:<x>, model:<x>)
   --global       only notes for every project
   --project <dir> the project (default: this directory)`;
 
