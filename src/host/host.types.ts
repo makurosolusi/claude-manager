@@ -12,6 +12,7 @@ import type { BudgetState } from "./host.smart.types.ts";
 import type { ChangesVerbs } from "./host.verbs.types.ts";
 import type { RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
+import type { TasksVerbs } from "../tasks/tasks.verbs.types.ts";
 
 export type { TurnError } from "./connection.types.ts";
 
@@ -61,7 +62,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs {
+export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -211,12 +212,13 @@ export const HOST_VERBS = [
   "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.auth", "workers.list", "workers.control", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
-  "remotes.subscribe", "remotes.kick", "remotes.state",
+  "remotes.subscribe", "remotes.kick", "remotes.state", "tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "connections.usedBy", "connections.hostEnv",
   "workers.list", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
+  "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */

@@ -1,0 +1,102 @@
+import { afterEach, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TasksBoard } from "../src/web/components/tasks.board.tsx";
+import { historyText } from "../src/web/components/tasks.drawer.tsx";
+import { RemoteTasks, TasksList } from "../src/web/components/tasks.list.tsx";
+import { createTask, fetchTasks, setPriority, addComment } from "../src/web/lib/tasks.client.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { emptyCounts, REVIEW_STALE_MS, type TaskHistory, type TaskListItem } from "../src/tasks/tasks.types.ts";
+
+const NOW = 100 * REVIEW_STALE_MS;
+const item = (id: number, over: Partial<TaskListItem> = {}): TaskListItem => ({
+  id, parentId: null, project: "/p", cwd: "/p", managerId: "m1", scope: "m1:0", title: `Task ${id}`, body: "", status: "todo", why: null, priority: 2, source: "manager", extId: null,
+  assigneeName: null, assigneeRole: null, assigneeModel: null, estMin: null, estTokens: null, branch: null, unverified: false, createdAt: 0, updatedAt: NOW - 60_000, startedAt: null, doneAt: null,
+  runs: 0, tokens: null, subtasks: 0, ...over,
+});
+const href = (id: number) => `#/workspace?view=tasks&task=T-${id}`;
+const render = (el: React.ReactElement) => renderToStaticMarkup(el);
+
+test("the board has a column per status, cards with chips, and Cancelled folded", () => {
+  const html = render(createElement(TasksBoard, { now: NOW, href, counts: { ...emptyCounts(), todo: 1, review: 1, blocked: 1, cancelled: 1 }, items: [
+    item(1), item(2, { status: "review", updatedAt: NOW - REVIEW_STALE_MS - 1, unverified: true, assigneeName: "ann", priority: 0 }),
+    item(3, { status: "blocked", why: "worker lost" }), item(4, { status: "cancelled" }),
+  ] }));
+  for (const col of ["Backlog", "To do", "In progress", "Review", "Blocked", "Done"]) expect(html).toContain(`aria-label="${col}"`);
+  expect(html).toContain("merge not detected");
+  expect(html).toContain("unverified");
+  expect(html).toContain("urgent");
+  expect(html).toContain("ann");
+  expect(html).toContain("worker lost");
+  expect(html).toContain("Cancelled (1)");
+  expect(html).toContain('href="#/workspace?view=tasks&amp;task=T-1"');
+});
+
+test("a fresh Review task shows no merge chip", () => {
+  expect(render(createElement(TasksBoard, { now: NOW, href, items: [item(1, { status: "review" })] }))).not.toContain("merge not detected");
+});
+
+test("the list shows id, status and a Load more only when there is a next page", () => {
+  const props = { items: [item(7, { status: "in_progress", tokens: 12_000 })], href, now: NOW, onMore: () => {} };
+  const html = render(createElement(TasksList, { ...props, more: true }));
+  expect(html).toContain("T-7");
+  expect(html).toContain("In progress");
+  expect(html).toContain("Load more");
+  expect(render(createElement(TasksList, { ...props, more: false }))).not.toContain("Load more");
+});
+
+test("remote rows say open only, name the machine and link out; none renders nothing", () => {
+  const row = { machine: "office", href: "http://office.localhost:5858/#/workspace?view=tasks&task=5", task: { id: 5, title: "Ship it", status: "review" as const, priority: 1 as const, project: "/x", managerId: null, assigneeName: null, why: null, updatedAt: NOW } };
+  const html = render(createElement(RemoteTasks, { rows: [row], now: NOW }));
+  expect(html).toContain("open tasks only");
+  expect(html).toContain("office");
+  expect(html).toContain('target="_blank"');
+  expect(render(createElement(RemoteTasks, { rows: [], now: NOW }))).toBe("");
+});
+
+test("history rows read in words, and a bounce says so", () => {
+  const h = (over: Partial<TaskHistory>): TaskHistory => ({ id: 1, taskId: 1, at: 0, by: "host", kind: "status", field: null, old: "review", new: "in_progress", why: null, ref: null, ...over });
+  expect(historyText(h({}))).toBe("Status: review → in_progress");
+  expect(historyText(h({ why: "bounce" }))).toContain("bounced back");
+  expect(historyText(h({ kind: "comment", new: "hello" }))).toBe("Comment: hello");
+  expect(historyText(h({ kind: "created" }))).toBe("Created");
+});
+
+const realFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
+function stub(): { calls: { url: string; method: string; body: unknown }[] } {
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (String(url) === "/api/session") return Response.json({ write: true, token: "tok" });
+    calls.push({ url: String(url), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return Response.json({ items: [], next: null, counts: emptyCounts(), task: item(9), ok: true });
+  }) as unknown as typeof fetch;
+  return { calls };
+}
+
+test("reads put the filters in the query; empty values are dropped", async () => {
+  const { calls } = stub();
+  await fetchTasks({ project: "/p", status: "todo,review", q: "", limit: 50 });
+  expect(calls[0]!.url).toBe("/api/tasks?project=%2Fp&status=todo%2Creview&limit=50");
+});
+
+test("writes post to the three task routes with the owner's input", async () => {
+  const { calls } = stub();
+  await createTask({ title: "A", body: "", priority: 1, cwd: "/p", managerId: "m1" });
+  await setPriority(9, 0);
+  await addComment(9, "please hurry");
+  expect(calls.map((c) => [c.method, c.url])).toEqual([["POST", "/api/tasks"], ["POST", "/api/tasks/9/priority"], ["POST", "/api/tasks/9/comments"]]);
+  expect(calls[0]!.body).toMatchObject({ title: "A", priority: 1, cwd: "/p", managerId: "m1" });
+  expect(calls[2]!.body).toEqual({ text: "please hurry" });
+});
+
+test("the tab renders its controls with accessible names, and hides New task when read-only", async () => {
+  const { TasksView } = await import("../src/web/components/tasks.view.tsx");
+  const recents = { live: [], past: [], loaded: true, more: false, loadMore: () => {} };
+  const root = { id: "/p", name: "proj", path_display: "/p" };
+  const html = (readOnly: boolean) => render(createElement(TasksView, { params: new URLSearchParams("view=tasks"), root, recents, readOnly }));
+  const rw = html(false);
+  for (const label of ["Search tasks", "Project", "Manager", "Agent"]) expect(rw).toContain(`aria-label="${label}"`);
+  for (const text of ["Board", "List", "This machine", "All machines", "New task", "Backlog"]) expect(rw).toContain(text);
+  expect(html(true)).not.toContain("New task");
+});

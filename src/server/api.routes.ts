@@ -38,6 +38,7 @@ import { isProjectsPath, isProjectsWriteRoute, routeProjectsRead, routeProjectsW
 import { isSessionsPath, isSessionsWriteRoute, routeSessionsRead, routeSessionsWrite } from "./sessions.api.ts";
 import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from "./tiers.api.ts";
 import { jobsModule } from "./jobs.api.ts";
+import { tasksModule } from "./tasks.api.ts";
 import { remindersModule } from "./reminders.api.ts";
 import { selfWorkModule } from "./selfwork.api.ts";
 import { serviceModule } from "./service.api.ts";
@@ -99,6 +100,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   decisionsModule, ///api/decisions (exact path, read-only)
   remindersModule, // /api/reminders (own prefix, no overlap)
   jobsModule, // /api/jobs (own prefix, no overlap)
+  tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/comments] (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
   remotesModule, // /api/remotes and /api/remotes/{events,:name/tunnel} (own prefix, no overlap)
   serviceModule, // /api/service and /api/service/{install,uninstall,restart} (exact paths)

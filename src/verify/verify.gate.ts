@@ -92,14 +92,28 @@ function uncheckedRecord(key: string, agentId: string, beat: { ts: number; type:
   };
 }
 
-/** Records for stop beats newer than this manager's first record that have none (older workers predate the hook). */
+/**
+ * `<project>/<session>/subagents` beside a main transcript `<project>/<session>.jsonl`: where Claude Code writes each
+ * Agent/Task worker's own transcript. Internal agents (the compaction summarizer, which can carry the main agent's type)
+ * fire SubagentStop and get a stop beat but have no file there.
+ */
+export const subagentsDir = (transcript: string): string => join(dirname(transcript), basename(transcript, ".jsonl"), "subagents");
+
+/** True when `agentId` is a real worker of the session whose main transcript is `transcript` (its own transcript exists). */
+export const isWorkerOf = (transcript: string, agentId: string): boolean => existsSync(join(subagentsDir(transcript), `agent-${agentId}.jsonl`));
+
+/**
+ * Records for stop beats newer than this manager's first record that have none (older workers predate the hook). Only
+ * real workers count: a stop beat with no worker transcript (an internal agent), or no manager transcript to find it
+ * from, never becomes an unchecked record.
+ */
 function addUnchecked(key: string, records: ReportRecord[], transcript: string | null, now: number): ReportRecord[] {
-  if (!records.length) return [];
+  if (!records.length || !transcript) return [];
   const since = Date.parse(records[0]!.at);
   const known = new Set(records.map((r) => r.agentId));
   const added: ReportRecord[] = [];
   for (const [id, b] of readBeats(key)) {
-    if (b.ev !== "stop" || known.has(id) || b.ts < since || now - b.ts < UNCHECKED_GRACE_MS) continue;
+    if (b.ev !== "stop" || known.has(id) || b.ts < since || now - b.ts < UNCHECKED_GRACE_MS || !isWorkerOf(transcript, id)) continue;
     const r = uncheckedRecord(key, id, b, fileSize(transcript));
     writeRecord(r);
     added.push(r);

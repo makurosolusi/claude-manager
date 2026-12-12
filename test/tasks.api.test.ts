@@ -1,0 +1,158 @@
+import { describe, expect, test } from "bun:test";
+import { HostCallError, HostDownError } from "../src/host/host.client.ts";
+import { hostDownOk } from "../src/server/api.routes.ts";
+import { makeTasksModule, type TasksHostCaller } from "../src/server/tasks.api.ts";
+import { privatePath, setPrivacy } from "../src/server/privacy.state.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
+import { afterEach } from "bun:test";
+import type { WriteSession } from "../src/server/write.guard.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+const PORT = 5759;
+const BASE = `http://127.0.0.1:${PORT}`;
+const TOKEN = "t".repeat(64); // test-only token
+const RW: WriteSession = { readOnly: false, token: TOKEN };
+const RO: WriteSession = { readOnly: true, token: null };
+const MID = "aaaaaaaa-0000-4000-8000-000000000001"; // test-only
+const db = undefined as never; // the module never touches the database
+
+type Sent = { verb: string; args: Record<string, unknown> };
+function fakeHost(reply: (req: Sent) => unknown = () => ({ ok: true })) {
+  const sent: Sent[] = [];
+  const call: TasksHostCaller = async (req) => {
+    sent.push(req as Sent);
+    const out = reply(req as Sent);
+    if (out instanceof Error) throw out;
+    return out;
+  };
+  return { sent, mod: makeTasksModule(call) };
+}
+type Mod = ReturnType<typeof fakeHost>["mod"];
+
+const headers = { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" };
+const post = (mod: Mod, path: string, body: unknown, session: WriteSession = RW, h: Record<string, string> = headers) =>
+  mod.write(new Request(`${BASE}${path}`, { method: "POST", headers: h, body: JSON.stringify(body) }), db, path, session, PORT);
+const get = (mod: Mod, path: string, session: WriteSession = RW, h: Record<string, string> = { "x-cm-token": TOKEN }) =>
+  mod.read(db, new URL(`${BASE}${path}`), new Request(`${BASE}${path}`, { headers: h }), session)!;
+
+describe("GET /api/tasks", () => {
+  test("list maps the query to tasks.list, defaults the page size and splits status", async () => {
+    const { sent, mod } = fakeHost(() => ({ items: [], next: null, counts: {} }));
+    const res = await get(mod, `/api/tasks?project=p&manager=${MID}&agent=coder&status=review,blocked&q=x&cursor=10:3`);
+    expect(res.status).toBe(200);
+    expect(sent[0]).toEqual({ verb: "tasks.list", args: { limit: 50, project: "p", managerId: MID, agent: "coder", status: ["review", "blocked"], q: "x", cursor: "10:3" } });
+  });
+  test("limit, status, cursor and manager are validated before the host", async () => {
+    const { sent, mod } = fakeHost();
+    for (const q of ["limit=0", "limit=201", "limit=x", "status=bogus", "cursor=abc", "manager=..%2Fx"]) expect([q, (await get(mod, `/api/tasks?${q}`)).status]).toEqual([q, 400]);
+    expect(sent).toEqual([]);
+  });
+  test("get passes the id and historyBefore; an unknown subpath is 404", async () => {
+    const { sent, mod } = fakeHost();
+    await get(mod, "/api/tasks/42?historyBefore=7");
+    expect(sent[0]).toEqual({ verb: "tasks.get", args: { id: 42, historyBefore: 7 } });
+    expect((await get(mod, "/api/tasks/abc")).status).toBe(404);
+  });
+  test("analytics takes since and project", async () => {
+    const { sent, mod } = fakeHost();
+    await get(mod, "/api/tasks/analytics?since=1000&project=p");
+    expect(sent[0]).toEqual({ verb: "tasks.analytics", args: { since: 1000, project: "p" } });
+    expect((await get(mod, "/api/tasks/analytics?since=x")).status).toBe(400);
+  });
+  test("403 without a token or on a read-only dashboard, and the host is never asked", async () => {
+    const { sent, mod } = fakeHost();
+    expect((await get(mod, "/api/tasks", RW, {})).status).toBe(403);
+    expect((await get(mod, "/api/tasks", RO)).status).toBe(403);
+    expect(sent).toEqual([]);
+  });
+  test("host 404 passes through; host down is 503, and 200 + hostDown through the API wrapper", async () => {
+    expect((await get(fakeHost(() => new HostCallError("no such task", 404)).mod, "/api/tasks/1")).status).toBe(404);
+    const { mod } = fakeHost(() => new HostDownError("claude-manager host is not running"));
+    expect((await get(mod, "/api/tasks")).status).toBe(503);
+    const down = await get(hostDownOk(mod), "/api/tasks");
+    expect(down.status).toBe(200);
+    expect((await down.json()).hostDown).toBe(true);
+  });
+});
+
+describe("POST /api/tasks", () => {
+  test("create sends tasks.create with by = owner:loopback", async () => {
+    const { sent, mod } = fakeHost(() => ({ task: { id: 5 } }));
+    const res = await post(mod, "/api/tasks", { cwd: "/p", managerId: MID, title: "Fix it", body: "b", priority: 1, parentId: 2 });
+    expect(res.status).toBe(200);
+    expect(sent[0]).toEqual({ verb: "tasks.create", args: { cwd: "/p", managerId: MID, title: "Fix it", body: "b", priority: 1, parentId: 2, by: "owner:loopback" } });
+  });
+  test("priority and comments go to their verbs", async () => {
+    const { sent, mod } = fakeHost();
+    await post(mod, "/api/tasks/9/priority", { priority: 0 });
+    await post(mod, "/api/tasks/9/comments", { text: "hello" });
+    expect(sent).toEqual([
+      { verb: "tasks.priority", args: { id: 9, priority: 0, by: "owner:loopback" } },
+      { verb: "tasks.comment", args: { id: 9, text: "hello", by: "owner:loopback" } },
+    ]);
+  });
+  test("bad shapes are 400 and never reach the host", async () => {
+    const { sent, mod } = fakeHost();
+    const cases: [string, unknown][] = [
+      ["/api/tasks", { cwd: "/p", managerId: MID }], ["/api/tasks", { cwd: "/p", managerId: "../x", title: "t" }],
+      ["/api/tasks", { cwd: "/p", managerId: MID, title: "t", priority: 7 }], ["/api/tasks", { cwd: "/p", managerId: MID, title: "t", parentId: "1" }],
+      ["/api/tasks/9/priority", {}], ["/api/tasks/9/priority", { priority: 4 }], ["/api/tasks/9/comments", { text: "" }],
+    ];
+    for (const [p, b] of cases) expect([p, JSON.stringify(b), (await post(mod, p, b)).status]).toEqual([p, JSON.stringify(b), 400]);
+    expect(sent).toEqual([]);
+  });
+  test("writes need the token and a writable dashboard; host errors map", async () => {
+    const { sent, mod } = fakeHost();
+    const ok = { cwd: "/p", managerId: MID, title: "t" };
+    expect((await post(mod, "/api/tasks", ok, RW, { origin: BASE, "content-type": "application/json" })).status).toBe(403);
+    expect((await post(mod, "/api/tasks", ok, RO)).status).toBe(403);
+    expect(sent).toEqual([]);
+    expect((await post(fakeHost(() => new HostCallError("no such manager", 404)).mod, "/api/tasks", ok)).status).toBe(404);
+    expect((await post(fakeHost(() => new HostDownError("down")).mod, "/api/tasks", ok)).status).toBe(503);
+  });
+  test("routing: only POST on the three write paths is a write", () => {
+    const { mod } = fakeHost();
+    expect(mod.isWrite("POST", "/api/tasks")).toBe(true);
+    expect(mod.isWrite("POST", "/api/tasks/3/comments")).toBe(true);
+    expect(mod.isWrite("GET", "/api/tasks")).toBe(false);
+    expect(mod.isWrite("POST", "/api/tasks/3")).toBe(false);
+    expect(mod.matches("/api/tasks/analytics")).toBe(true);
+    expect(mod.matches("/api/taskset")).toBe(false);
+  });
+});
+
+describe("project ids and privacy", () => {
+  afterEach(() => setPrivacy(false));
+  test("a root path or a privacy-masked root id becomes the project key the DB stores; a key passes as it is", async () => {
+    const home = process.env.HOME!;
+    const { sent, mod } = fakeHost(() => ({ items: [], next: null, counts: {} }));
+    await get(mod, `/api/tasks?project=${encodeURIComponent(`${home}/proj`)}`);
+    await get(mod, `/api/tasks?project=${encodeURIComponent("~/proj")}`);
+    await get(mod, "/api/tasks?project=-already-a-key");
+    await get(mod, `/api/tasks/analytics?since=1&project=${encodeURIComponent("~/proj")}`);
+    const key = projectKeyOf(`${home}/proj`);
+    expect(sent.map((s) => s.args.project)).toEqual([key, key, "-already-a-key", key]);
+  });
+
+  test("create takes a privacy-masked cwd and sends the real folder", async () => {
+    setPrivacy(true);
+    const { sent, mod } = fakeHost(() => ({ task: { id: 1 } }));
+    const shown = privatePath(`${process.env.HOME}/proj`);
+    expect(shown).toBe("~/proj");
+    expect((await post(mod, "/api/tasks", { cwd: shown, title: "t" })).status).toBe(200);
+    expect(sent[0]!.args.cwd).toBe(`${process.env.HOME}/proj`);
+    expect((await post(mod, "/api/tasks", { cwd: "[path:nobody]", title: "t" })).status).toBe(400);
+  });
+
+  test("in privacy mode no absolute path leaves the API (cwd, branch, evidence files)", async () => {
+    setPrivacy(true);
+    const secret = "/Volumes/work/acme-secret";
+    const detail = { task: { id: 1, cwd: secret, branch: "feature/x" }, evidence: [{ rid: "r-1", files: [`${secret}/a.ts`] }] };
+    const { mod } = fakeHost(() => detail);
+    const text = await (await get(mod, "/api/tasks/1")).text();
+    expect(text).not.toContain(secret);
+    setPrivacy(false);
+    expect(await (await get(mod, "/api/tasks/1")).text()).toContain(secret);
+  });
+});

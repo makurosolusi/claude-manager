@@ -1,0 +1,108 @@
+import { hidden } from "../machine/process.group.ts";
+import { defaultBranch } from "../projects/projects.merged.ts";
+
+// Git facts the task guard needs (plan §3, §7, §18.2): is a commit merged, are a run's files clean and in the base, which
+// branch a worktree is on. Every call has a short timeout so the host stays responsive; a failure counts as "no".
+
+/** Longest one git call may run. */
+export const TASKS_GIT_TIMEOUT_MS = 2000;
+/** How long a repo's default branch is trusted before it is looked up again. */
+const BASE_TTL_MS = 10 * 60_000;
+
+export interface GitOut {
+  code: number;
+  out: string;
+  timedOut: boolean;
+}
+
+/** Runs `git -C cwd …` with a timeout; a timed-out call is killed and reports `timedOut`. A spawn failure throws. */
+export async function gitQuick(cwd: string, args: string[], timeoutMs = TASKS_GIT_TIMEOUT_MS): Promise<GitOut> {
+  const p = Bun.spawn(["git", "--no-optional-locks", "-C", cwd, ...args], { stdout: "pipe", stderr: "ignore", ...hidden() });
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; p.kill(); }, timeoutMs);
+  try {
+    const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+    return { code, out: out.trim(), timedOut };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The git checks of the task ticker, with their caches. */
+export interface GitCheck {
+  /** True when `sha` is in the repo's default branch (local or origin), by ancestry or by `git cherry` (a rebase). Cached when true. */
+  merged(root: string, sha: string): Promise<boolean>;
+  /**
+   * True when `files` are clean in `root` and base commits made after the run ended (`endedMs`) changed at least half of them
+   * (a squash merge, §18.2). Another commit that touches only some of the files does not count.
+   */
+  cleanInBase(root: string, files: readonly string[], endedMs: number): Promise<boolean>;
+  /** The branch `cwd` has out, or null (detached, not a repo, timeout). */
+  branch(cwd: string): Promise<string | null>;
+}
+
+/** The ticker's git checks; each failure or timeout logs one line and answers "no". */
+export function gitCheck(log: (line: string) => void, timeoutMs = TASKS_GIT_TIMEOUT_MS): GitCheck {
+  const mergedCache = new Set<string>();
+  const bases = new Map<string, { base: string | null; at: number }>();
+  const run = async (cwd: string, args: string[]): Promise<GitOut | null> => {
+    try {
+      const r = await gitQuick(cwd, args, timeoutMs);
+      if (r.timedOut) log(`tasks: git ${args[0]} in ${cwd} timed out after ${timeoutMs} ms`);
+      return r.timedOut ? null : r;
+    } catch (err) {
+      log(`tasks: git ${args[0]} in ${cwd} failed: ${(err as Error).message}`);
+      return null;
+    }
+  };
+  const baseOf = async (root: string): Promise<string | null> => {
+    const hit = bases.get(root);
+    if (hit && Date.now() - hit.at < BASE_TTL_MS) return hit.base;
+    let base: string | null;
+    try {
+      base = await defaultBranch(root);
+    } catch (err) {
+      log(`tasks: default branch of ${root} unknown: ${(err as Error).message}`);
+      base = null;
+    }
+    bases.set(root, { base, at: Date.now() });
+    return base;
+  };
+  return {
+    async merged(root, sha) {
+      const key = `${root}\0${sha}`;
+      if (mergedCache.has(key)) return true;
+      const base = await baseOf(root);
+      if (!base) return false;
+      // Merges are local before any push: try the base without `origin/` too.
+      for (const cand of new Set([base.replace(/^origin\//, ""), base])) {
+        const anc = await run(root, ["merge-base", "--is-ancestor", sha, cand]);
+        if (!anc) return false;
+        const cherry = anc.code === 0 ? null : await run(root, ["cherry", cand, sha]);
+        const lines = cherry?.code === 0 ? cherry.out.split("\n").filter(Boolean) : [];
+        if (anc.code === 0 || (lines.length > 0 && lines.every((l) => l.startsWith("-")))) {
+          mergedCache.add(key);
+          return true;
+        }
+      }
+      return false;
+    },
+    async cleanInBase(root, files, endedMs) {
+      if (!files.length) return false;
+      const st = await run(root, ["status", "--porcelain", "--", ...files]);
+      if (!st || st.code !== 0 || st.out) return false;
+      const base = await baseOf(root);
+      if (!base) return false;
+      const lg = await run(root, ["log", "--name-only", "--format=", `--since=${new Date(endedMs).toISOString()}`, base, "--", ...files]);
+      if (!lg || lg.code !== 0) return false;
+      // git prints repo-relative paths; a run's files may be absolute (an Edit's file_path).
+      const touched = new Set(lg.out.split("\n").filter(Boolean));
+      const hit = files.filter((f) => touched.has(f) || [...touched].some((t) => f.endsWith(`/${t}`))).length;
+      return hit * 2 >= files.length;
+    },
+    async branch(cwd) {
+      const r = await run(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);
+      return r && r.code === 0 && r.out && r.out !== "HEAD" ? r.out : null;
+    },
+  };
+}

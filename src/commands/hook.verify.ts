@@ -80,7 +80,8 @@ async function subagentStop(input: Input, env: Env, main: string | undefined): P
   const session = str(input.session_id);
   const parent = str(input.transcript_path);
   const path = str(input.agent_transcript_path) || (parent && join(dirname(parent), session, "subagents", `agent-${agentId}.jsonl`));
-  const events = path && existsSync(path) ? traceEvents(path, 0) : [];
+  if (!path || !existsSync(path)) return ""; // no worker transcript: an internal agent (e.g. the compaction summarizer), not a worker
+  const events = traceEvents(path, 0);
   const report = str(input.last_assistant_message) || (events.filter((e) => e.kind === "text").at(-1) as { text?: string } | undefined)?.text || "";
   const rid = ridOf(agentId);
   // The reshape pass (stop_hook_active) keeps the full first report; it is saved again only if the first pass saved nothing.

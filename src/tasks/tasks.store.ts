@@ -1,0 +1,185 @@
+import type { Database, SQLQueryBindings } from "bun:sqlite";
+import type { HistoryDraft, StepResult } from "./tasks.machine.ts";
+import {
+  emptyCounts, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
+  type RunEvidence, type Task, type TaskHistory, type TaskListItem, type TaskPage, type TaskRun, type TaskSource, type TaskStatus,
+} from "./tasks.types.ts";
+import type { TasksListArgs } from "./tasks.verbs.types.ts";
+
+// Reads and writes of tasks.db. The host is the only writer. Every status change is a compare-and-set, and a history row is
+// written only when a value changes.
+
+type Row = Record<string, any>; // sqlite rows, mapped by rowTask/rowRun below
+const TASK_COLS = `t.id, t.parent_id AS parentId, t.project, t.cwd, t.manager_id AS managerId, t.scope, t.title, t.body, t.status, t.why,
+  t.priority, t.source, t.ext_id AS extId, t.assignee_name AS assigneeName, t.assignee_role AS assigneeRole, t.assignee_model AS assigneeModel,
+  t.est_min AS estMin, t.est_tokens AS estTokens, t.branch, t.unverified, t.created_at AS createdAt, t.updated_at AS updatedAt,
+  t.started_at AS startedAt, t.done_at AS doneAt`;
+const RUN_COLS = `manager_id AS managerId, run_key AS runKey, task_id AS taskId, agent_id AS agentId, name, role, model, wstatus, link, rid,
+  outcome, commits, evidence, started_at AS startedAt, ended_at AS endedAt, tokens`;
+const HIST_COLS = "id, task_id AS taskId, at, by, kind, field, old, new, why, ref";
+
+const rowTask = (r: Row): Task => ({ ...r, unverified: r.unverified === 1 }) as Task;
+const rowRun = (r: Row): TaskRun => ({ ...r, commits: JSON.parse(r.commits), evidence: r.evidence ? JSON.parse(r.evidence) : null }) as TaskRun;
+
+/** Fields a new task needs; the rest default (status todo, priority 2). */
+export type NewTask = Pick<Task, "project" | "cwd" | "title" | "source"> & Partial<Pick<Task,
+  "parentId" | "managerId" | "scope" | "body" | "status" | "why" | "priority" | "extId" | "assigneeName" | "assigneeRole" | "assigneeModel" | "estMin" | "branch">>;
+/** Fields `updateFields` may change, each with its own history row. */
+export type TaskPatch = Partial<Pick<Task, "parentId" | "title" | "body" | "priority" | "extId" | "assigneeName" | "assigneeRole" | "assigneeModel" | "estMin" | "branch">>;
+const PATCH_COLS: Record<keyof TaskPatch, string> = {
+  parentId: "parent_id", title: "title", body: "body", priority: "priority", extId: "ext_id",
+  assigneeName: "assignee_name", assigneeRole: "assignee_role", assigneeModel: "assignee_model", estMin: "est_min", branch: "branch",
+};
+
+/** Appends one history row and returns it. */
+export function addHistory(db: Database, taskId: number, h: HistoryDraft, by: string, at: number): TaskHistory {
+  return db.query<TaskHistory, SQLQueryBindings[]>(`INSERT INTO task_history (task_id, at, by, kind, field, old, new, why, ref) VALUES (?,?,?,?,?,?,?,?,?) RETURNING ${HIST_COLS}`)
+    .get(taskId, at, by, h.kind, h.field ?? null, h.old ?? null, h.new ?? null, h.why ?? null, h.ref ?? null)!;
+}
+
+export function getTask(db: Database, id: number): Task | null {
+  const r = db.query<Row, [number]>(`SELECT ${TASK_COLS} FROM tasks t WHERE t.id = ?`).get(id);
+  return r ? rowTask(r) : null;
+}
+
+/** The mirrored or brain row with this external id in its scope, or null. */
+export function findByExt(db: Database, source: TaskSource, scope: string, extId: string): Task | null {
+  const r = db.query<Row, [string, string, string]>(`SELECT ${TASK_COLS} FROM tasks t WHERE t.source = ? AND t.scope = ? AND t.ext_id = ?`).get(source, scope, extId);
+  return r ? rowTask(r) : null;
+}
+
+/**
+ * Inserts a task with a `created` history row. A row with the same (source, scope, extId) is kept as it is: the result is that row
+ * with `created: false`.
+ */
+export function upsertTask(db: Database, t: NewTask, by: string, at: number): { task: Task; created: boolean } {
+  return db.transaction(() => {
+    const status = t.status ?? "todo";
+    // Look first: a conflicting INSERT would still burn an AUTOINCREMENT id and leave a gap in the T-n numbers.
+    const had = t.extId == null ? null : findByExt(db, t.source, t.scope ?? t.project, t.extId);
+    if (had) return { task: had, created: false };
+    const ins = db.query<{ id: number }, SQLQueryBindings[]>(`INSERT INTO tasks (parent_id, project, cwd, manager_id, scope, title, body, status, why, priority,
+      source, ext_id, assignee_name, assignee_role, assignee_model, est_min, branch, created_at, updated_at, started_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source, scope, ext_id) WHERE ext_id IS NOT NULL DO NOTHING RETURNING id`)
+      .get(t.parentId ?? null, t.project, t.cwd, t.managerId ?? null, t.scope ?? t.project, t.title, t.body ?? "", status, t.why ?? null, t.priority ?? 2,
+        t.source, t.extId ?? null, t.assigneeName ?? null, t.assigneeRole ?? null, t.assigneeModel ?? null, t.estMin ?? null, t.branch ?? null,
+        at, at, status === "in_progress" ? at : null);
+    if (!ins) return { task: findByExt(db, t.source, t.scope ?? t.project, t.extId!)!, created: false };
+    addHistory(db, ins.id, { kind: "created", new: status, why: t.why ?? null }, by, at);
+    return { task: getTask(db, ins.id)!, created: true };
+  }).immediate();
+}
+
+/** Sets the changed fields only, one `field` history row each; returns how many changed. Unknown id: 0. */
+export function updateFields(db: Database, id: number, patch: TaskPatch, by: string, at: number, why?: string): number {
+  return db.transaction(() => {
+    const cur = getTask(db, id);
+    if (!cur) return 0;
+    const keys = (Object.keys(patch) as (keyof TaskPatch)[]).filter((k) => patch[k] !== undefined && patch[k] !== cur[k]);
+    for (const k of keys) {
+      db.run(`UPDATE tasks SET ${PATCH_COLS[k]} = ?, updated_at = ? WHERE id = ?`, [patch[k] ?? null, at, id]);
+      addHistory(db, id, { kind: "field", field: k, old: cur[k] == null ? null : String(cur[k]), new: patch[k] == null ? null : String(patch[k]), why: why ?? null }, by, at);
+    }
+    return keys.length;
+  }).immediate();
+}
+
+/**
+ * Applies a machine step to `task` if its status is still `task.status` (compare-and-set). Writes the step's history rows.
+ * started_at is set on the first in_progress; done_at on done (cleared when it leaves done). Returns false when the row moved.
+ */
+export function applyStep(db: Database, task: Task, step: StepResult, by: string, at: number): boolean {
+  return db.transaction(() => {
+    const unv = step.unverified === undefined ? (step.status === "done" ? task.unverified : false) : step.unverified;
+    const res = db.run(`UPDATE tasks SET status = ?, why = ?, unverified = ?, updated_at = ?,
+        started_at = CASE WHEN ? = 'in_progress' THEN COALESCE(started_at, ?) ELSE started_at END,
+        done_at = CASE WHEN ? = 'done' THEN COALESCE(done_at, ?) ELSE NULL END
+      WHERE id = ? AND status = ?`, [step.status, step.why, unv ? 1 : 0, at, step.status, at, step.status, at, task.id, task.status]);
+    if (res.changes === 0) return false;
+    for (const h of step.history) addHistory(db, task.id, h, by, at);
+    return true;
+  }).immediate();
+}
+
+/** A history page of one task, newest first; `next` is the `before` of the following page. */
+export function listHistory(db: Database, taskId: number, before?: number, limit = HISTORY_PAGE): { items: TaskHistory[]; next: number | null } {
+  const items = db.query<TaskHistory, [number, number, number]>(`SELECT ${HIST_COLS} FROM task_history WHERE task_id = ? AND id < ? ORDER BY id DESC LIMIT ?`)
+    .all(taskId, before ?? Number.MAX_SAFE_INTEGER, limit + 1);
+  const more = items.length > limit;
+  return { items: items.slice(0, limit), next: more ? items[limit - 1]!.id : null };
+}
+
+export function subtasksOf(db: Database, id: number): Task[] {
+  return db.query<Row, [number]>(`SELECT ${TASK_COLS} FROM tasks t WHERE t.parent_id = ? ORDER BY t.id`).all(id).map(rowTask);
+}
+
+/** Parses a `"<updatedAt>:<id>"` cursor; null when malformed. */
+export function parseCursor(c: string): { at: number; id: number } | null {
+  const m = /^(\d+):(\d+)$/.exec(c);
+  return m ? { at: Number(m[1]), id: Number(m[2]) } : null;
+}
+
+/** WHERE clause and binds of the list filters; `withStatus` false leaves out the status filter (for the per-status counts). */
+function filters(a: TasksListArgs, withStatus: boolean): { sql: string; binds: SQLQueryBindings[] } {
+  const w: string[] = [];
+  const binds: SQLQueryBindings[] = [];
+  if (a.project) { w.push("t.project = ?"); binds.push(a.project); }
+  if (a.managerId) { w.push("t.manager_id = ?"); binds.push(a.managerId); }
+  if (a.agent) { w.push("(t.assignee_name = ? OR t.assignee_role = ?)"); binds.push(a.agent, a.agent); }
+  if (a.q) { w.push("t.title LIKE ? ESCAPE '\\'"); binds.push(`%${a.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); }
+  if (withStatus && a.status?.length) { w.push(`t.status IN (${a.status.map(() => "?").join(",")})`); binds.push(...a.status); }
+  return { sql: w.length ? w.join(" AND ") : "1", binds };
+}
+
+/**
+ * One page of tasks, newest update first, keyset-paginated on (updated_at, id) so inserts never shift a page. Run and subtask
+ * aggregates come from one join over the page; counts per status ignore the status filter. A malformed cursor throws.
+ */
+export function listTasks(db: Database, a: TasksListArgs): TaskPage {
+  const limit = Math.min(TASKS_PAGE_MAX, Math.max(1, a.limit ?? TASKS_PAGE_DEFAULT));
+  const f = filters(a, true);
+  const cur = a.cursor ? parseCursor(a.cursor) : null;
+  if (a.cursor && !cur) throw new Error(`tasks.list: bad cursor "${a.cursor}"`);
+  const keyset = cur ? " AND (t.updated_at < ? OR (t.updated_at = ? AND t.id < ?))" : "";
+  const rows = db.query<Row, SQLQueryBindings[]>(`WITH page AS (SELECT ${TASK_COLS} FROM tasks t WHERE ${f.sql}${keyset} ORDER BY t.updated_at DESC, t.id DESC LIMIT ?)
+    SELECT p.*, COALESCE(r.n, 0) AS runs, r.tokens, COALESCE(s.n, 0) AS subtasks FROM page p
+    LEFT JOIN (SELECT task_id, COUNT(*) AS n, SUM(tokens) AS tokens FROM task_runs WHERE task_id IN (SELECT id FROM page) GROUP BY task_id) r ON r.task_id = p.id
+    LEFT JOIN (SELECT parent_id, COUNT(*) AS n FROM tasks WHERE parent_id IN (SELECT id FROM page) GROUP BY parent_id) s ON s.parent_id = p.id
+    ORDER BY p.updatedAt DESC, p.id DESC`).all(...f.binds, ...(cur ? [cur.at, cur.at, cur.id] : []), limit + 1);
+  const items = rows.slice(0, limit).map((r) => rowTask(r) as TaskListItem);
+  const last = items.at(-1);
+  const c = filters(a, false);
+  const counts = emptyCounts();
+  for (const r of db.query<{ status: TaskStatus; n: number }, SQLQueryBindings[]>(`SELECT t.status, COUNT(*) AS n FROM tasks t WHERE ${c.sql} GROUP BY t.status`).all(...c.binds)) counts[r.status] = r.n;
+  return { items, next: rows.length > limit && last ? `${last.updatedAt}:${last.id}` : null, counts };
+}
+
+/** Inserts a run, or refreshes its worker fields (a resume clears ended_at and outcome). */
+export function upsertRun(db: Database, r: Omit<TaskRun, "outcome" | "endedAt" | "tokens" | "evidence" | "commits"> & Partial<Pick<TaskRun, "evidence" | "commits">>): void {
+  db.run(`INSERT INTO task_runs (manager_id, run_key, task_id, agent_id, name, role, model, wstatus, link, rid, commits, evidence, started_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(manager_id, run_key) DO UPDATE SET agent_id = COALESCE(excluded.agent_id, agent_id),
+      name = COALESCE(excluded.name, name), model = COALESCE(excluded.model, model), wstatus = excluded.wstatus, rid = COALESCE(excluded.rid, rid),
+      ended_at = NULL, outcome = NULL`,
+  [r.managerId, r.runKey, r.taskId, r.agentId, r.name, r.role, r.model, r.wstatus, r.link, r.rid, JSON.stringify(r.commits ?? []), r.evidence ? JSON.stringify(r.evidence) : null, r.startedAt]);
+}
+
+/** Updates an open run's status and evidence snapshot; an ended run's evidence stays frozen. */
+export function refreshRun(db: Database, managerId: string, runKey: string, wstatus: string, evidence: RunEvidence | null): void {
+  db.run(`UPDATE task_runs SET wstatus = ?, evidence = COALESCE(?, evidence), commits = COALESCE(?, commits) WHERE manager_id = ? AND run_key = ? AND ended_at IS NULL`,
+    [wstatus, evidence ? JSON.stringify(evidence) : null, evidence ? JSON.stringify(evidence.commits) : null, managerId, runKey]);
+}
+
+/** Ends an open run with its outcome; returns false when it had already ended. */
+export function endRun(db: Database, managerId: string, runKey: string, end: Pick<TaskRun, "outcome" | "endedAt" | "tokens">): boolean {
+  return db.run("UPDATE task_runs SET outcome = ?, ended_at = ?, tokens = ? WHERE manager_id = ? AND run_key = ? AND ended_at IS NULL",
+    [end.outcome, end.endedAt, end.tokens, managerId, runKey]).changes > 0;
+}
+
+export function runsOf(db: Database, taskId: number): TaskRun[] {
+  return db.query<Row, [number]>(`SELECT ${RUN_COLS} FROM task_runs WHERE task_id = ? ORDER BY started_at, run_key`).all(taskId).map(rowRun);
+}
+
+/** A manager's runs that have not ended. */
+export function openRuns(db: Database, managerId: string): TaskRun[] {
+  return db.query<Row, [string]>(`SELECT ${RUN_COLS} FROM task_runs WHERE manager_id = ? AND ended_at IS NULL ORDER BY started_at`).all(managerId).map(rowRun);
+}

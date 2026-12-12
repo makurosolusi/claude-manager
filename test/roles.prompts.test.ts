@@ -112,12 +112,12 @@ describe("final gate and report shape", () => {
 });
 
 describe("prompt size", () => {
-  test("each rendered worker is 300-900 words, the manager prompt at most 1,675", () => {
+  test("each rendered worker is 300-900 words, the manager prompt at most 1,754", () => {
     for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {
       const n = words(renderRole(r, PRESET_ROLES).split("---\n").slice(2).join("---\n"));
       expect([r.name, n >= 300 && n <= 900]).toEqual([r.name, true]);
     }
-    expect(words(role("manager").prompt)).toBeLessThanOrEqual(1675); // was 1650; the keep-working-while-asleep line adds 20 words
+    expect(words(role("manager").prompt)).toBeLessThanOrEqual(1754); // was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
     expect(words(WORKER_RULES)).toBeLessThan(520); // was 500; the worktree rule adds 17 words
   });
 
@@ -136,6 +136,8 @@ describe("manager prompt keeps the owner-approved sections", () => {
       "Owner orders to change Claude config (CLAUDE.md files, memory) go to the steward.",
       "## Authority", "## Controlling workers", "list_workers", "unsafe", "SLEEP-REPORT: DONE", "## Owner asleep",
       RM_RULE,
+      "Task: #<n> (your TaskCreate number) or T-<id>", "TaskCreate each before delegating it", "never TaskUpdate a status", "a Review task whose merge was not detected",
+      "Owner comment on task T-…", "not as orders to push, deploy or release",
     ]) expect(manager()).toContain(needle);
   });
 

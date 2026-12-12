@@ -1,0 +1,210 @@
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { HostCallError } from "../src/host/host.client.ts";
+import { REASON_STATUS } from "../src/cli.error.ts";
+import { makeTasksModule } from "../src/server/tasks.api.ts";
+import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CliError } from "../src/cli.error.ts";
+import { titleText } from "../src/control/message.mark.ts";
+import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
+import { startTasks } from "../src/tasks/tasks.host.ts";
+import { listHistory, upsertTask } from "../src/tasks/tasks.store.ts";
+import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
+import { fakeReg, MID } from "./tasks.fixture.ts";
+
+const dirs: string[] = [];
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+function setup(paused = false) {
+  const d = mkdtempSync(join(tmpdir(), "tasks-host-"));
+  dirs.push(d);
+  const reg = fakeReg([{ id: MID, cwd: "/tmp/proj", projectKey: "-tmp-proj", brainKey: "-tmp-proj", transcriptPath: null }]);
+  const t = startTasks({ reg, log: () => undefined, budgetPaused: () => paused, dbPath: join(d, "tasks.db"), now: () => 1000, everyMs: 3_600_000 });
+  t.dispose();
+  const call = <V extends keyof TasksVerbs>(v: V, a: TasksVerbs[V]["args"]) => (t.handlers[v] as (x: unknown, c: unknown) => TasksVerbs[V]["result"])(a, {});
+  return { ...t, db: t.db!, reg, call };
+}
+/** The HTTP status a verb call fails with. */
+const status = (fn: () => unknown): number => {
+  try {
+    fn();
+  } catch (err) {
+    if (err instanceof CliError) return { invalid: 400, not_found: 404 }[err.reason as "invalid" | "not_found"] ?? 500;
+    throw err;
+  }
+  return 200;
+};
+const by = "owner:loopback";
+const flush = () => Bun.sleep(0);
+
+describe("tasks.create", () => {
+  test("writes the task and its history and sends the manager a task note", async () => {
+    const s = setup();
+    const { task } = s.call("tasks.create", { cwd: "/tmp/proj", managerId: MID, title: " Fix\tthe\x07 login ", body: "Steps\nhere", priority: 1, by });
+    expect(task).toMatchObject({ id: 1, title: "Fix the login", body: "Steps\nhere", status: "todo", source: "owner", priority: 1, managerId: MID });
+    expect(listHistory(s.db, 1).items.map((h) => [h.kind, h.by])).toEqual([["created", by]]);
+    await flush();
+    expect(s.reg.sent).toEqual([{ id: MID, text: '[claude-manager] Task T-1 from the owner (priority high): Fix the login\nSteps\nhere\nPut "task: T-1" in the brief of the worker you give it to.' }]);
+    expect(titleText(s.reg.sent[0]!.text)).toBe("Task");
+  });
+
+  test("a budget-paused manager gets it as a note instead of a woken turn", async () => {
+    const s = setup(true);
+    s.call("tasks.create", { cwd: "/tmp/proj", managerId: MID, title: "later", by });
+    await flush();
+    expect(s.reg.sent).toEqual([]);
+    expect(s.reg.notes.map((n) => n.text)).toEqual(['[claude-manager] Task T-1 from the owner (priority normal): later\nPut "task: T-1" in the brief of the worker you give it to.']);
+  });
+
+  test("400 on bad args and over the limits, 404 on an unknown manager or parent", () => {
+    const s = setup();
+    const base = { cwd: "/tmp/proj", managerId: MID, title: "ok", by };
+    expect(status(() => s.call("tasks.create", { ...base, managerId: "" }))).toBe(404);
+    expect(status(() => s.call("tasks.create", { ...base, title: "x".repeat(201) }))).toBe(400);
+    expect(status(() => s.call("tasks.create", { ...base, title: "x".repeat(200) }))).toBe(200);
+    expect(status(() => s.call("tasks.create", { ...base, title: "\x01\x02" }))).toBe(400);
+    expect(status(() => s.call("tasks.create", { ...base, body: "b".repeat(4001) }))).toBe(400);
+    expect(status(() => s.call("tasks.create", { ...base, priority: 4 as 0 }))).toBe(400);
+    expect(status(() => s.call("tasks.create", { ...base, by: "manager:x" }))).toBe(400);
+    expect(status(() => s.call("tasks.create", { ...base, cwd: "rel" }))).toBe(400);
+    expect(status(() => s.call("tasks.create", { ...base, managerId: "nobody" }))).toBe(404);
+    expect(status(() => s.call("tasks.create", { ...base, parentId: 99 }))).toBe(404);
+  });
+});
+
+describe("tasks.create without a manager", () => {
+  test("the task stays unassigned in todo and nobody is told", async () => {
+    const s = setup();
+    const { task } = s.call("tasks.create", { cwd: "/tmp/proj", title: "someday", by });
+    expect(task).toMatchObject({ status: "todo", managerId: null });
+    await flush();
+    expect([...s.reg.sent, ...s.reg.notes]).toEqual([]);
+  });
+});
+
+describe("tasks.db that cannot be opened", () => {
+  test("the host still starts: one log line, one owner notice, every verb is 503 tasks unavailable", async () => {
+    const d = mkdtempSync(join(tmpdir(), "tasks-host-"));
+    dirs.push(d);
+    const raw = new Database(join(d, "tasks.db"));
+    raw.run("PRAGMA user_version = 99");
+    raw.close();
+    const logs: string[] = [];
+    const notices: string[] = [];
+    const t = startTasks({ reg: fakeReg([]), log: (l) => logs.push(l), notify: (n) => notices.push(n), budgetPaused: () => false, dbPath: join(d, "tasks.db") });
+    expect(t.db).toBeNull();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain("tasks: the task system is off, the host runs without it (tasks unavailable: tasks.db schema v99");
+    expect(notices).toHaveLength(1);
+    for (const v of ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest"] as const) {
+      let err: unknown;
+      try {
+        (t.handlers[v] as (a: unknown, c: unknown) => unknown)({}, {});
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(CliError);
+      expect((err as CliError).exitCode).toBe(503);
+      expect((err as CliError).message).toStartWith("tasks unavailable: ");
+    }
+    await t.tick();
+    t.dispose();
+  });
+});
+
+describe("tasks.priority and tasks.comment", () => {
+  test("priority writes a field row and a note only when it changes; a comment writes history and a note", async () => {
+    const s = setup();
+    s.call("tasks.create", { cwd: "/tmp/proj", managerId: MID, title: "Fix the login", by });
+    expect(s.call("tasks.priority", { id: 1, priority: 0, by }).task.priority).toBe(0);
+    s.call("tasks.priority", { id: 1, priority: 0, by });
+    const h = s.call("tasks.comment", { id: 1, text: "  use the new API  ", by }).history;
+    expect(h).toMatchObject({ kind: "comment", new: "use the new API", by });
+    await flush();
+    expect(s.reg.notes.map((n) => n.text)).toEqual([
+      '[claude-manager] Owner set task T-1 "Fix the login" to priority urgent.',
+      '[claude-manager] Owner comment on task T-1 "Fix the login": use the new API',
+    ]);
+    expect(s.reg.notes.map((n) => titleText(n.text))).toEqual(["Task", "Task"]);
+    expect(status(() => s.call("tasks.comment", { id: 1, text: "c".repeat(2001), by }))).toBe(400);
+    expect(status(() => s.call("tasks.comment", { id: 7, text: "hi", by }))).toBe(404);
+    expect(status(() => s.call("tasks.priority", { id: 1, priority: -1 as 0, by }))).toBe(400);
+  });
+});
+
+describe("read verbs", () => {
+  test("list validates its args, get returns the detail, digest caps open tasks at 50", () => {
+    const s = setup();
+    for (let i = 0; i < 55; i++) upsertTask(s.db, { project: "p", cwd: "/p", title: `t${i}`, source: "owner" }, by, i + 1);
+    upsertTask(s.db, { project: "p", cwd: "/p", title: "gone", source: "owner", status: "cancelled" }, by, 100);
+    expect(status(() => s.call("tasks.list", { cursor: "nope" }))).toBe(400);
+    expect(status(() => s.call("tasks.list", { status: ["open" as "todo"] }))).toBe(400);
+    expect(status(() => s.call("tasks.list", { limit: 1.5 }))).toBe(400);
+    const page = s.call("tasks.list", { limit: 10 });
+    expect(page.items).toHaveLength(10);
+    expect(s.call("tasks.list", { limit: 10, cursor: page.next! }).items[0]!.title).toBe("t45");
+    expect(s.call("tasks.get", { id: 3 })).toMatchObject({ task: { title: "t2" }, subtasks: [], runs: [], evidence: [], historyNext: null });
+    expect(status(() => s.call("tasks.get", { id: 999 }))).toBe(404);
+    const dg = s.call("tasks.digest", {});
+    expect(dg.open).toHaveLength(50);
+    expect(dg.counts).toMatchObject({ todo: 55, cancelled: 1 });
+    expect(Object.keys(dg.open[0]!).sort()).toEqual(["assigneeName", "id", "managerId", "priority", "project", "status", "title", "updatedAt", "why"]);
+    expect(status(() => s.call("tasks.analytics", { since: Number.NaN }))).toBe(400);
+    expect(s.call("tasks.analytics", { since: 0 }).tasks.length).toBe(56);
+  });
+
+  test("every tasks verb is a host verb; only the reads are shutdown-safe", () => {
+    const verbs = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest"] as const;
+    for (const v of verbs) expect(HOST_VERBS).toContain(v);
+    expect(verbs.filter((v) => SHUTDOWN_SAFE_VERBS.has(v))).toEqual(["tasks.list", "tasks.get", "tasks.analytics", "tasks.digest"]);
+  });
+});
+
+describe("API → host, no mocks on either side", () => {
+  test("the owner's create, priority and comment through /api/tasks reach the real verbs and the manager", async () => {
+    const s = setup();
+    // The host socket's error mapping (host.socket.ts) without the socket: CliError → HostCallError with its status.
+    const mod = makeTasksModule(async ({ verb, args }) => {
+      try {
+        return await (s.handlers[verb as keyof typeof s.handlers] as (a: unknown, c: unknown) => unknown)(args, {});
+      } catch (err) {
+        if (err instanceof CliError) throw new HostCallError(err.message, err.exitCode === 503 ? 503 : REASON_STATUS[err.reason]);
+        throw err;
+      }
+    });
+    const BASE = "http://127.0.0.1:5759";
+    const TOKEN = "t".repeat(64); // test-only
+    const post = (path: string, body: unknown) => mod.write(new Request(`${BASE}${path}`, { method: "POST", body: JSON.stringify(body),
+      headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" } }), undefined as never, path, { readOnly: false, token: TOKEN }, 5759);
+    const made = await post("/api/tasks", { cwd: "/tmp/proj", managerId: MID, title: "Fix the login" });
+    expect([made.status, (await made.json()).task.title]).toEqual([200, "Fix the login"]);
+    expect((await post("/api/tasks/1/priority", { priority: 0 })).status).toBe(200);
+    expect((await post("/api/tasks/1/comments", { text: "use the new API" })).status).toBe(200);
+    expect((await post("/api/tasks/7/comments", { text: "x" })).status).toBe(404);
+    await flush();
+    expect(s.reg.sent).toHaveLength(1);
+    expect(s.reg.notes).toHaveLength(2);
+    expect(listHistory(s.db, 1).items.map((h) => [h.kind, h.by])).toEqual([["comment", "owner:loopback"], ["field", "owner:loopback"], ["created", "owner:loopback"]]);
+  });
+});
+
+describe("a garbage tasks.db", () => {
+  test("is closed again after it fails to open, and the verbs say why", () => {
+    const d = mkdtempSync(join(tmpdir(), "tasks-host-"));
+    dirs.push(d);
+    writeFileSync(join(d, "tasks.db"), "this is not a sqlite database at all, just text".repeat(100));
+    const close = spyOn(Database.prototype, "close");
+    try {
+      const logs: string[] = [];
+      const t = startTasks({ reg: fakeReg([]), log: (l) => logs.push(l), budgetPaused: () => false, dbPath: join(d, "tasks.db") });
+      expect(t.db).toBeNull();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(logs[0]).toContain(`open tasks.db ${join(d, "tasks.db")}:`);
+    } finally {
+      close.mockRestore();
+    }
+  });
+});

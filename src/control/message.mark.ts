@@ -16,7 +16,7 @@ export const unmarkMessage = (text: string): string => text.replace(MARK_RE, "")
 const NOTE_LABELS: readonly (readonly [RegExp, string])[] = [
   [/^Approval /, "Approval request"], [/^Reminder /, "Reminder"], [/^Connection /, "Connection switched"],
   [/^(The host restarted|You were restarted)/, "Restarted"], [/^Owner (allowed|approved|denied)/, "Policy answer"],
-  [/^Job /, "Scheduled job"], [/^You are taking over/, "Taking over"],
+  [/^Job /, "Scheduled job"], [/^You are taking over/, "Taking over"], [/^(Task T-|Owner (comment|set) )/, "Task"],
 ];
 const HOST_PREFIX = "[claude-manager] ";
 

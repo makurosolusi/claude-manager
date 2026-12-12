@@ -75,9 +75,20 @@ describe("resolutions", () => {
     rec({ need: "none" });
     writeBeat(KEY, "cccc3333dd", { v: 1, ts: T0 + 1000, ev: "stop", type: "tester" });
     writeBeat(KEY, "eeee4444ff", { v: 1, ts: T0 - 1000, ev: "stop", type: "tester" }); // older than the first record: predates the hook
-    expect(open(null)).toEqual(["r-cccc3333"]);
+    const path = mgr([{ text: "launching" }]);
+    writeTranscript(join(ctx.app, "mgr", "subagents", "agent-cccc3333dd.jsonl"), [{ brief: "x" }]);
+    writeTranscript(join(ctx.app, "mgr", "subagents", "agent-eeee4444ff.jsonl"), [{ brief: "x" }]);
+    expect(open(path)).toEqual(["r-cccc3333"]);
     expect(readRecord(KEY, "r-cccc3333")).toMatchObject({ role: "tester", need: "verify", risk: { reasons: ["unchecked"] } });
-    expect(open(mgr([{ bash: "bun test", out: bunOut(2) }]))).toEqual([]); // unchecked: nothing to match, any passing check counts
+    expect(open(mgr([{ bash: "bun test", out: bunOut(2) }], true))).toEqual([]); // unchecked: nothing to match, any passing check counts
+  });
+
+  test("regression r-a27a4dc5: a stop beat with no worker transcript (an internal agent typed as the main agent) is never unchecked", () => {
+    rec({ need: "none" });
+    writeBeat(KEY, "a27a4dc5301e62afe", { v: 1, ts: T0 + 1000, ev: "stop", type: "manager" });
+    expect(open(mgr([{ text: "launching" }]))).toEqual([]);
+    expect(open(null)).toEqual([]); // no manager transcript: no way to tell a worker, so nothing is created
+    expect(readRecord(KEY, "r-a27a4dc5")).toBeNull();
   });
 });
 

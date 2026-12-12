@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Archive, BrushCleaning, ChevronDown, ChevronRight, House, Search, SquarePen } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Archive, BrushCleaning, ChevronDown, ChevronRight, House, ListChecks, Search, SquarePen } from "lucide-react";
 import { ArchivedList } from "@/components/workspace.archived.tsx";
 import { CleanupDialog } from "@/components/workspace.cleanup.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -12,7 +12,7 @@ import type { Auth } from "@/components/workspace.signin.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
-import { hashHref } from "@/lib/hash.route.ts";
+import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { runContinue } from "@/lib/continue.session.ts";
 import { rename, whyOf } from "@/lib/managers.client.ts";
 import { plural } from "@/lib/format.ts";
@@ -92,6 +92,8 @@ export const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.m.id, 
 interface Ask { op: "archive" | "delete"; title: string; body: string; label: string; picks: ChatPick[] }
 
 const DELETE_BODY = `They leave the list and Claude stops working on any that are open. ${KEPT_NOTE}`;
+const onHash = (fn: () => void) => (addEventListener("hashchange", fn), () => removeEventListener("hashchange", fn));
+const hashNow = () => location.hash;
 /** A sidebar sub-row chat (always an open one) as a pick. */
 const chatPick = (c: ChatLine): ChatPick => ({ id: c.id, live: true, sessionId: c.sessionId, title: c.title });
 
@@ -106,6 +108,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   const [failure, setFailure] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [archived, setArchived] = useState(false);
+  const tasksOpen = parseHash(useSyncExternalStore(onHash, hashNow, () => "")).params.get("view") === "tasks"; // follows hashchange; "" when server-rendered
   useEffect(() => setArchived(false), [root?.id]); // another project opens on its chats, never on the previous project's archive
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -220,6 +223,9 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
         <button type="button" aria-pressed={archived} onClick={() => { setArchived((a) => !a); clearPicks(); }} className={cn(ROW, "text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground")}>
           <Archive aria-hidden className="size-4 flex-none" />{archived ? "Back to chats" : "Archived"}
         </button>
+        <a href={workspaceHref(root?.id, undefined, { view: "tasks" })} aria-current={tasksOpen ? "page" : undefined} onClick={onNavigate} className={cn(ROW, "text-xs aria-[current=page]:bg-accent aria-[current=page]:text-foreground", tasksOpen ? "" : "text-muted-foreground")}>
+          <ListChecks aria-hidden className="size-4 flex-none" />Tasks
+        </a>
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
         <a href="#/" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 flex-none" />Back to dashboard</a>
       </div>

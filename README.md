@@ -86,6 +86,14 @@ The manager can pick a cheaper or stronger model for a single task. It does quic
 - **Own-work meter.** The Managers page flags a manager that does the work itself instead of delegating.
 - **Sleep mode.** `claude-manager sleep on --until 07:00 --yes` tells managers you are away. They finish what they can and leave a report. It does not stop your computer from sleeping.
 
+## Tasks
+
+Every job is a task with a status (Backlog, Todo, In progress, Review, Done, Blocked, Cancelled), a priority, an assignee, estimate against actual time and tokens, links to the worker chat and its verification evidence, and an append-only history. The manager creates and splits tasks; the host moves the status from real events (worker launched, worker reported, evidence verified and merged, worker failed or stalled), so no tokens go to bookkeeping. A worker launched without a task gets one made from its description. Manager TaskCreate/TaskUpdate calls and brain tasks are mirrored into the same list.
+
+- **Tasks tab** in Workspace (the Tasks link in the left rail): a Board with status columns or a List, filters by project, manager, agent and status, and This machine or All machines (remote tasks are read-only, open tasks only). Open a task for its history, evidence (verify label, commits, branch), cost and a link to the chat; change its priority, comment, or create a task (with or without a manager). A task reaches Done only with verification evidence and a merge, or when its manager marks it completed (then it shows as unverified if a run had no evidence).
+- `GET /api/tasks` (paginated: `project`, `manager`, `agent`, `status=a,b`, `q`, `limit` 1-200, `cursor`), `GET /api/tasks/:id`, `GET /api/tasks/analytics?since=`. `POST /api/tasks`, `/api/tasks/:id/priority` and `/api/tasks/:id/comments` are the owner's writes; they reach the manager as notes, not as orders to push or deploy.
+- `claude-manager nodes status` also reports each machine's open tasks (at most 50, read-only; an older node shows none).
+
 ## Hire, divisions, jobs and market
 
 **Hire.** Copy an agent from a plugin, a project or your user folder into your team. The original is not touched. `hooks`, `mcpServers`, `permissionMode` and `initialPrompt` are not copied; the preview lists them. When the source changes, choose Take upstream or Keep mine. `fire` removes the agent.

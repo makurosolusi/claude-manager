@@ -1,0 +1,110 @@
+import type { Database } from "bun:sqlite";
+import { CliError } from "../cli.error.ts";
+import { projectKeyOf } from "../host/pins.ts";
+import type { TasksHost } from "./tasks.sync.ts";
+import { addHistory, getTask, updateFields, upsertTask } from "./tasks.store.ts";
+import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_TITLE_MAX, taskRef, type Task, type TaskPriority } from "./tasks.types.ts";
+import type { TasksVerbs } from "./tasks.verbs.types.ts";
+
+// The owner's writes from the Tasks page (plan §9 as changed by §18.16): create, priority and comment. Each writes history and
+// reaches the manager as a host note; they are not owner orders, so they never unlock push, deploy or release.
+
+/** Longest body or comment text a note to the manager carries; the full text stays in the task. */
+const NOTE_TEXT_MAX = 1000;
+/** Longest task title a comment or priority note quotes. */
+const NOTE_TITLE_MAX = 80;
+const BY_RE = /^owner:[^\s]{1,80}$/;
+// eslint-disable-next-line no-control-regex -- stripping control characters is the point
+const CONTROLS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
+
+export interface OwnerDeps {
+  db: Database;
+  host: TasksHost;
+  log: (line: string) => void;
+  now: () => number;
+  /** The manager's budget is paused: a new task waits as a note instead of waking it. */
+  budgetPaused: (managerId: string) => boolean;
+}
+
+type Args<V extends keyof TasksVerbs> = TasksVerbs[V]["args"];
+type Result<V extends keyof TasksVerbs> = TasksVerbs[V]["result"];
+
+/** `v` without control characters (newlines kept unless `oneLine`), trimmed; 400 when empty or longer than `max`. */
+export function cleanText(v: unknown, what: string, max: number, oneLine = false): string {
+  if (typeof v !== "string") throw new CliError(`${what} must be a string`);
+  const s = (oneLine ? v.replace(/[\r\n\t]+/g, " ") : v.replace(/\r\n?/g, "\n")).replace(CONTROLS, "").trim();
+  if (!s) throw new CliError(`${what} must not be empty`);
+  if (s.length > max) throw new CliError(`${what} is longer than ${max} characters`);
+  return s;
+}
+
+const byOf = (by: unknown): string => {
+  if (typeof by !== "string" || !BY_RE.test(by)) throw new CliError('by must be "owner:<device id|loopback>"');
+  return by;
+};
+const priorityOf = (p: unknown): TaskPriority => {
+  if (p !== 0 && p !== 1 && p !== 2 && p !== 3) throw new CliError("priority must be 0 (urgent), 1 (high), 2 (normal) or 3 (low)");
+  return p;
+};
+const taskOf = (db: Database, id: unknown): Task => {
+  if (typeof id !== "number" || !Number.isInteger(id) || id < 1) throw new CliError("id must be a task number");
+  const t = getTask(db, id);
+  if (!t) throw new CliError(`no task ${taskRef(id)}`, 1, "not_found");
+  return t;
+};
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+export const createNote = (t: Task): string =>
+  `[claude-manager] Task ${taskRef(t.id)} from the owner (priority ${PRIORITY_LABELS[t.priority]}): ${t.title}\n${t.body ? `${cut(t.body, NOTE_TEXT_MAX)}\n` : ""}` +
+  `Put "task: ${taskRef(t.id)}" in the brief of the worker you give it to.`;
+export const commentNote = (t: Task, text: string): string =>
+  `[claude-manager] Owner comment on task ${taskRef(t.id)} "${cut(t.title, NOTE_TITLE_MAX)}": ${cut(text, NOTE_TEXT_MAX)}`;
+export const priorityNote = (t: Task): string =>
+  `[claude-manager] Owner set task ${taskRef(t.id)} "${cut(t.title, NOTE_TITLE_MAX)}" to priority ${PRIORITY_LABELS[t.priority]}.`;
+
+/** The create, priority and comment verbs. Delivery to the manager runs after the reply; a failure is logged with the task. */
+export function ownerHandlers(d: OwnerDeps) {
+  const deliver = (managerId: string, t: Task, text: string, wake: boolean) => {
+    const sent = wake && !d.budgetPaused(managerId)
+      ? d.host.send(managerId, text, crypto.randomUUID())
+      : d.host.workerControl(managerId).note(text);
+    void sent.catch((err: unknown) => d.log(`tasks: note on ${taskRef(t.id)} to manager ${managerId} failed: ${(err as Error).message}`));
+  };
+  const hasManager = (id: string | null) => !!id && d.host.list().some((m) => m.id === id);
+
+  const create = (a: Args<"tasks.create">): Result<"tasks.create"> => {
+    const by = byOf(a.by);
+    if (typeof a.cwd !== "string" || !a.cwd.startsWith("/")) throw new CliError("cwd must be an absolute path");
+    if (a.managerId !== undefined && (typeof a.managerId !== "string" || !hasManager(a.managerId))) throw new CliError(`no manager ${String(a.managerId).slice(0, 60)}`, 1, "not_found");
+    const title = cleanText(a.title, "title", TASK_TITLE_MAX, true);
+    const body = a.body === undefined || a.body === "" ? "" : cleanText(a.body, "body", TASK_BODY_MAX);
+    const priority = a.priority === undefined ? undefined : priorityOf(a.priority);
+    const parentId = a.parentId === undefined ? null : taskOf(d.db, a.parentId).id;
+    const project = projectKeyOf(a.cwd);
+    const { task } = upsertTask(d.db, { project, cwd: a.cwd, managerId: a.managerId ?? null, scope: project, title, body, source: "owner", status: "todo", parentId,
+      ...(priority === undefined ? {} : { priority }) }, by, d.now());
+    if (a.managerId) deliver(a.managerId, task, createNote(task), true);
+    return { task };
+  };
+
+  const priority = (a: Args<"tasks.priority">): Result<"tasks.priority"> => {
+    const by = byOf(a.by);
+    const t = taskOf(d.db, a.id);
+    const p = priorityOf(a.priority);
+    if (!updateFields(d.db, t.id, { priority: p }, by, d.now())) return { task: t };
+    const task = getTask(d.db, t.id)!;
+    if (hasManager(task.managerId)) deliver(task.managerId!, task, priorityNote(task), false);
+    return { task };
+  };
+
+  const comment = (a: Args<"tasks.comment">): Result<"tasks.comment"> => {
+    const by = byOf(a.by);
+    const t = taskOf(d.db, a.id);
+    const text = cleanText(a.text, "comment", TASK_COMMENT_MAX);
+    const history = addHistory(d.db, t.id, { kind: "comment", new: text }, by, d.now());
+    if (hasManager(t.managerId)) deliver(t.managerId!, t, commentNote(t, text), false);
+    return { history };
+  };
+
+  return { "tasks.create": create, "tasks.priority": priority, "tasks.comment": comment };
+}
