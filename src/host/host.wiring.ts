@@ -44,6 +44,7 @@ import { changesHandlers } from "./host.changes.verbs.ts";
 import { startNodes } from "../nodes/nodes.host.ts";
 import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
+import { startTasks } from "../tasks/tasks.host.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
@@ -216,6 +217,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw });
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = startFeedback({ log });
+  const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   // `claude agents` is the first answer; the process-table scan (what the dashboard trusts) is the second, so a session nobody holds is
@@ -272,7 +274,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     stopping: () => shuttingDown, log,
   });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
     managers: () => reg.list(),
     health: () => hostWarnings,
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
@@ -284,9 +286,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       resumer.dispose(); conn.dispose();
       wake.dispose();
       brain.beginClose();
-      nodes.dispose();
-      remotes.dispose();
-      feedback.dispose();
+      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();

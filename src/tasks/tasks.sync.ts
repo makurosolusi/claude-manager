@@ -1,0 +1,241 @@
+import type { Database } from "bun:sqlite";
+import type { ManagerRecord } from "../host/manager.record.ts";
+import type { WorkerView } from "../host/workers.types.ts";
+import { expectedMs } from "../supervise/watchdog.expect.ts";
+import { ridOf, type ReportRecord } from "../verify/verify.types.ts";
+import type { GitCheck } from "./tasks.git.ts";
+import { linkLaunch } from "./tasks.link.ts";
+import { step, type GuardRun, type TaskEvent } from "./tasks.machine.ts";
+import { addHistory, applyStep, endRun, getTask, listTasks, openRuns, refreshRun, runsOf, updateFields, upsertRun, upsertTask } from "./tasks.store.ts";
+import { OPEN_STATUSES, type RunEvidence, type RunOutcome, type Task, type TaskRun } from "./tasks.types.ts";
+
+// The run side of the task ticker (plan §1, §7, §18): folds each manager's workerList and verify records into task runs and
+// status moves, resolves lost runs and removed managers, and completes Review tasks whose guard passes. Every status change
+// goes through the pure machine and a compare-and-set (`applyStep`).
+
+/** What the ticker needs of the manager registry (`ManagerRegistry`); tests pass a fake. */
+export interface TasksHost {
+  list(): Pick<ManagerRecord, "id" | "cwd" | "projectKey" | "brainKey" | "transcriptPath">[];
+  workerList(id: string): WorkerView[];
+  workerControl(id: string): { workers: { brief(taskId: string): { prompt: string } | null | undefined }; note(text: string): Promise<void> };
+  send(id: string, text: string, uuid: string): Promise<void>;
+}
+
+/** A finished run whose token sum is still to do (one per tick, §18.8). */
+export interface TokenJob { managerId: string; runKey: string; path: string }
+
+export interface SyncCtx {
+  db: Database;
+  host: TasksHost;
+  git: GitCheck;
+  log: (line: string) => void;
+  now: () => number;
+  /** The verify record of a run (`readRecord`); null when there is none. */
+  record: (key: string, rid: string) => ReportRecord | null;
+  /** Marks a brain task item done (the `brain.item` verb's write, by "tasks"). */
+  brainDone: (key: string, id: string) => void;
+  /** Workers that started before this and have already ended are history, not launches. */
+  since: number;
+  reviewChecked: Map<number, number>;
+  tokens: TokenJob[];
+}
+
+/** A Review task is checked for completion at most this often. */
+export const REVIEW_CHECK_MS = 60_000;
+const MIN_MS = 60_000;
+const LIVE = new Set(["running", "stopping", "paused"]);
+const VERIFIED_HOW = new Set(["diff", "check", "review"]);
+
+export const evidenceOf = (r: ReportRecord): RunEvidence => ({
+  label: r.label, status: r.status, need: r.need, ...(r.resolved ? { resolved: r.resolved } : {}), commits: r.commits, files: r.files,
+});
+
+/** A run's outcome from its evidence: PARTIAL → partial; nothing to verify or resolved by diff/check/review → verified; else unverified. */
+export function outcomeOf(e: RunEvidence | null): RunOutcome {
+  if (e?.status === "PARTIAL") return "partial";
+  return e && (e.need === "none" || (e.resolved && VERIFIED_HOW.has(e.resolved.how))) ? "verified" : "unverified";
+}
+
+/** The run's verify record, or null (no agent id yet, or an unreadable record: logged). */
+function recordOf(s: SyncCtx, managerId: string, rid: string | null): ReportRecord | null {
+  if (!rid) return null;
+  try {
+    return s.record(managerId, rid);
+  } catch (err) {
+    s.log(`tasks: verify record ${rid} of ${managerId} unreadable: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+/** The guard's view of a task's runs; git is asked only when the event can complete the task. */
+async function guardRuns(s: SyncCtx, t: Task, withGit: boolean): Promise<GuardRun[]> {
+  const out: GuardRun[] = [];
+  for (const r of runsOf(s.db, t.id)) {
+    const e = r.evidence;
+    let merged = false;
+    let cleanInBase = false;
+    if (withGit && e && r.endedAt !== null) {
+      merged = true;
+      for (const sha of e.commits) if (!(merged = await s.git.merged(t.cwd, sha))) break;
+      if (!merged || !e.commits.length) cleanInBase = await s.git.cleanInBase(t.cwd, e.files, r.startedAt);
+    }
+    out.push({ runKey: r.runKey, role: r.role, live: r.endedAt === null, evidence: e, merged, cleanInBase });
+  }
+  return out;
+}
+
+/** Applies `ev` to task `taskId` (compare-and-set); on done, fixes the runs' outcomes and writes a brain item back. True when it moved. */
+export async function fire(s: SyncCtx, taskId: number, ev: TaskEvent, by: string): Promise<boolean> {
+  const t = getTask(s.db, taskId);
+  if (!t) return false;
+  const runs = await guardRuns(s, t, ev.kind === "complete" || ev.kind === "completed");
+  const r = step(t, ev, { runs });
+  const at = s.now();
+  if (!r || !applyStep(s.db, t, r, by, at)) return false;
+  if (r.status !== "done" || t.status === "done") return r.status !== t.status;
+  // "unverified" is final only now (§7 run outcomes): a run still unresolved when its task completes stays unverified.
+  for (const run of runsOf(s.db, t.id)) {
+    if (run.outcome === "verified" || run.outcome === "unverified") {
+      s.db.run("UPDATE task_runs SET outcome = ? WHERE manager_id = ? AND run_key = ?", [outcomeOf(run.evidence), run.managerId, run.runKey]);
+    }
+  }
+  if (t.source === "brain" && t.extId) {
+    try {
+      s.brainDone(t.scope, t.extId);
+    } catch (err) {
+      s.log(`tasks: brain item ${t.extId} of ${t.scope} not marked done: ${(err as Error).message}`);
+    }
+  }
+  return true;
+}
+
+const runRow = (db: Database, managerId: string, runKey: string) =>
+  db.query<{ taskId: number; endedAt: number | null }, [string, string]>("SELECT task_id AS taskId, ended_at AS endedAt FROM task_runs WHERE manager_id = ? AND run_key = ?").get(managerId, runKey);
+
+/** Open tasks of this manager or project: the link candidates. */
+function candidates(db: Database, m: Pick<ManagerRecord, "id" | "projectKey">): Task[] {
+  const seen = new Map<number, Task>();
+  for (const f of [{ managerId: m.id }, { project: m.projectKey }]) for (const t of listTasks(db, { ...f, status: [...OPEN_STATUSES], limit: 200 }).items) seen.set(t.id, t);
+  return [...seen.values()];
+}
+
+/** Links a new launch to a task (or makes one), records the run, and moves a linked task to in_progress. */
+async function launch(s: SyncCtx, m: Pick<ManagerRecord, "id" | "cwd" | "projectKey">, scope: string, w: WorkerView, runKey: string): Promise<void> {
+  const now = s.now();
+  const brief = s.host.workerControl(m.id).workers.brief(w.taskId)?.prompt ?? "";
+  const res = linkLaunch({ managerId: m.id, project: m.projectKey, scope, description: w.description, brief, name: w.name ?? null, now },
+    { byId: (id) => getTask(s.db, id), byExt: (sc, ext) => mirrored(s.db, sc, ext), open: candidates(s.db, m) });
+  const assignee = { assigneeName: w.name ?? null, assigneeRole: w.type, estMin: Math.round(expectedMs(w.type, brief) / MIN_MS) };
+  const taskId = "create" in res
+    ? upsertTask(s.db, { project: m.projectKey, cwd: m.cwd, managerId: m.id, scope, title: res.create.title, source: "auto", status: "in_progress", ...assignee }, "host", now).task.id
+    : res.taskId;
+  if (!("create" in res)) updateFields(s.db, taskId, assignee, "host", now);
+  upsertRun(s.db, { managerId: m.id, runKey, taskId, agentId: w.agentId, name: w.name ?? null, role: w.type, model: null, wstatus: w.status, link: res.link,
+    rid: w.agentId ? ridOf(w.agentId) : null, startedAt: Date.parse(w.startedAt) || now });
+  addHistory(s.db, taskId, { kind: "run", new: runKey, why: res.link, ref: w.name ?? w.type }, "host", now);
+  if (!("create" in res)) await fire(s, taskId, { kind: "launch", runKey, role: w.type }, "host");
+}
+
+/** A mirrored row (manager TaskCreate, or an auto row that took its number, §18.11) by scope and number. */
+export const mirrored = (db: Database, scope: string, extId: string): Task | null => {
+  const r = db.query<{ id: number }, [string, string]>("SELECT id FROM tasks WHERE source IN ('manager','auto') AND scope = ? AND ext_id = ? ORDER BY source DESC").get(scope, extId);
+  return r ? getTask(db, r.id) : null;
+};
+
+/** Ends a run with its outcome, queues its token sum and records the branch its worker was on. */
+async function finish(s: SyncCtx, run: TaskRun, outcome: RunOutcome, endedAt: number, w: WorkerView | null, rec: ReportRecord | null): Promise<void> {
+  if (!endRun(s.db, run.managerId, run.runKey, { outcome, endedAt, tokens: null })) return;
+  if (w?.transcriptPath) s.tokens.push({ managerId: run.managerId, runKey: run.runKey, path: w.transcriptPath });
+  const branch = rec ? await s.git.branch(rec.cwd) : null;
+  if (branch) updateFields(s.db, run.taskId, { branch }, "host", s.now());
+}
+
+/** The end of a run from its verify record: BLOCKED/FAILED → failed; DONE/PARTIAL (or a completed worker) → reported; else lost. */
+async function endFromRecord(s: SyncCtx, run: TaskRun, rec: ReportRecord | null, completed: boolean, endedAt: number, w: WorkerView | null): Promise<void> {
+  const ev = rec ? evidenceOf(rec) : null;
+  if (rec?.status === "BLOCKED" || rec?.status === "FAILED") {
+    await finish(s, run, "failed", endedAt, w, rec);
+    await fire(s, run.taskId, { kind: "failed", runKey: run.runKey, why: rec.label }, "host");
+  } else if (completed || rec?.status === "DONE" || rec?.status === "PARTIAL") {
+    await finish(s, run, outcomeOf(ev), endedAt, w, rec);
+    await fire(s, run.taskId, { kind: "reported", runKey: run.runKey, partial: rec?.status === "PARTIAL" }, "host");
+  } else {
+    await finish(s, run, "stopped", endedAt, w, rec);
+    await fire(s, run.taskId, { kind: "lost", runKey: run.runKey }, "host");
+  }
+}
+
+/** One open run against what workerList says of its worker now. */
+async function track(s: SyncCtx, run: TaskRun, w: WorkerView): Promise<void> {
+  const rec = recordOf(s, run.managerId, run.rid);
+  refreshRun(s.db, run.managerId, run.runKey, w.status, rec ? evidenceOf(rec) : null);
+  if (rec?.model) s.db.run("UPDATE task_runs SET model = COALESCE(model, ?) WHERE manager_id = ? AND run_key = ?", [rec.model, run.managerId, run.runKey]);
+  const endedAt = (w.endedAt && Date.parse(w.endedAt)) || s.now();
+  if (LIVE.has(w.status)) {
+    if (w.escalated) await fire(s, run.taskId, { kind: "stalled", runKey: run.runKey, why: w.alert ?? "watchdog escalated" }, "host");
+  } else if (w.status === "completed") {
+    await endFromRecord(s, run, rec, true, endedAt, w);
+  } else if (w.status === "failed") {
+    await finish(s, run, "failed", endedAt, w, rec);
+    await fire(s, run.taskId, { kind: "failed", runKey: run.runKey, why: rec?.label ?? "worker failed" }, "host");
+  } else if (w.by === "host") {
+    await finish(s, run, "stalled", endedAt, w, rec);
+    await fire(s, run.taskId, { kind: "stalled", runKey: run.runKey, why: "stopped by the watchdog" }, "host");
+  } else {
+    await finish(s, run, "stopped", endedAt, w, rec);
+    await fire(s, run.taskId, { kind: "stopped", runKey: run.runKey, by: w.by ?? "manager" }, "host");
+  }
+}
+
+/** Folds one manager's workers: new launches, resumes, status changes, and open runs its list no longer has (host restart, §18.5). */
+export async function syncRuns(s: SyncCtx, m: Pick<ManagerRecord, "id" | "cwd" | "projectKey">, scope: string): Promise<void> {
+  const open = new Map(openRuns(s.db, m.id).map((r) => [r.runKey, r]));
+  for (const w of s.host.workerList(m.id)) {
+    if (w.parentToolUseId) continue; // a nested worker is not a task (§2)
+    const runKey = w.toolUseId ?? w.taskId;
+    const run = open.get(runKey);
+    open.delete(runKey);
+    if (!run) {
+      const known = runRow(s.db, m.id, runKey);
+      if (known?.endedAt != null && LIVE.has(w.status)) { // a resume (SendMessage) of an ended run, §18.12
+        upsertRun(s.db, { managerId: m.id, runKey, taskId: known.taskId, agentId: w.agentId, name: w.name ?? null, role: w.type, model: null, wstatus: w.status,
+          link: "explicit", rid: w.agentId ? ridOf(w.agentId) : null, startedAt: s.now() });
+        await fire(s, known.taskId, { kind: "launch", runKey, role: w.type }, "host");
+      } else if (!known && (LIVE.has(w.status) || Date.parse(w.startedAt) >= s.since)) {
+        await launch(s, m, scope, w, runKey);
+      }
+      const fresh = openRuns(s.db, m.id).find((r) => r.runKey === runKey);
+      if (fresh && !LIVE.has(w.status)) await track(s, fresh, w);
+      continue;
+    }
+    await track(s, run, w);
+  }
+  for (const run of open.values()) await endFromRecord(s, run, recordOf(s, m.id, run.rid), false, s.now(), null);
+}
+
+/** Open runs of managers the registry no longer has: stopped, and their tasks blocked with "manager removed" (§18.7). */
+export async function syncRemoved(s: SyncCtx, known: ReadonlySet<string>): Promise<void> {
+  const gone = s.db.query<{ managerId: string }, []>("SELECT DISTINCT manager_id AS managerId FROM task_runs WHERE ended_at IS NULL").all()
+    .map((r) => r.managerId).filter((id) => !known.has(id));
+  for (const id of gone) {
+    for (const run of openRuns(s.db, id)) {
+      endRun(s.db, id, run.runKey, { outcome: "stopped", endedAt: s.now(), tokens: null });
+      await fire(s, run.taskId, { kind: "removed" }, "host");
+    }
+  }
+}
+
+/** Review tasks: refresh their ended runs' evidence (a manager verifies after the report) and complete them when the guard passes. */
+export async function syncReview(s: SyncCtx): Promise<void> {
+  const now = s.now();
+  for (const t of listTasks(s.db, { status: ["review"], limit: 200 }).items) {
+    if (now - (s.reviewChecked.get(t.id) ?? 0) < REVIEW_CHECK_MS) continue;
+    s.reviewChecked.set(t.id, now);
+    for (const run of runsOf(s.db, t.id)) {
+      const rec = run.endedAt === null ? null : recordOf(s, run.managerId, run.rid);
+      if (rec) s.db.run("UPDATE task_runs SET evidence = ?, commits = ? WHERE manager_id = ? AND run_key = ?",
+        [JSON.stringify(evidenceOf(rec)), JSON.stringify(rec.commits), run.managerId, run.runKey]);
+    }
+    await fire(s, t.id, { kind: "complete" }, "host");
+  }
+}

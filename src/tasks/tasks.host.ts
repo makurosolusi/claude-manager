@@ -1,0 +1,170 @@
+import type { Database } from "bun:sqlite";
+import { CliError } from "../cli.error.ts";
+import type { HostHandlers } from "../host/host.socket.ts";
+import { readTrace, workTokens, type TraceEvent } from "../supervise/worker.trace.ts";
+import { readRecord } from "../verify/verify.store.ts";
+import { taskAnalytics } from "./tasks.analytics.ts";
+import { brainItemDone, syncBrain } from "./tasks.brain.ts";
+import { openTasksDb } from "./tasks.db.ts";
+import { gitCheck } from "./tasks.git.ts";
+import { autoTaskFor } from "./tasks.link.ts";
+import { mirrorOps, nextEpoch, scopeOf, type MirrorOp, type MirrorState } from "./tasks.mirror.ts";
+import { ownerHandlers } from "./tasks.owner.ts";
+import { fire, mirrored, syncRemoved, syncReview, syncRuns, type SyncCtx, type TasksHost } from "./tasks.sync.ts";
+import { getTask, listHistory, listTasks, runsOf, subtasksOf, updateFields, upsertTask } from "./tasks.store.ts";
+import { DIGEST_OPEN_MAX, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
+import type { TasksListArgs, TasksVerbs } from "./tasks.verbs.types.ts";
+
+// The task system inside the host (plan §1, §9): one ticker every TASKS_TICK_MS folds the managers' TaskCreate/TaskUpdate calls,
+// worker runs, verify records, merges and brain tasks into tasks.db, and the `tasks.*` verbs read and write it.
+
+/** A worker transcript longer than this gets no token sum (null), §7. */
+const TOKENS_READ_MAX = 64 * 1024 * 1024;
+/** An auto task made this recently is "the same turn" as a TaskCreate that matches it (§18.11). */
+const AUTO_DEDUPE_MS = 15 * 60_000;
+/** Distinct failure lines remembered so a lasting failure is logged once, not every tick. */
+const LOGGED_MAX = 500;
+
+export interface TasksDeps {
+  reg: TasksHost;
+  log: (line: string) => void;
+  budgetPaused: (managerId: string) => boolean;
+  /** Test seams: the DB path, the clock and the interval. */
+  dbPath?: string;
+  now?: () => number;
+  everyMs?: number;
+}
+
+type Cursor = { transcript: string; epoch: number; offset: number; seq: number; createdN: number; pending: string };
+type Mgr = ReturnType<TasksHost["list"]>[number];
+
+/** Applies one mirror op as the manager; returns false for a TaskUpdate of a number the DB does not have. */
+async function applyOp(s: SyncCtx, m: Mgr, op: MirrorOp): Promise<boolean> {
+  const by = `manager:${m.id.slice(0, 8)}`;
+  const now = s.now();
+  if (op.op === "create") {
+    const parentId = op.parent ? (("id" in op.parent ? getTask(s.db, op.parent.id) : mirrored(s.db, op.scope, op.parent.ext))?.id ?? null) : null;
+    const recent = listTasks(s.db, { managerId: m.id, status: [...OPEN_STATUSES], limit: 50 }).items.filter((t) => t.scope === op.scope && now - t.createdAt <= AUTO_DEDUPE_MS);
+    const auto = autoTaskFor(op.title, recent);
+    if (auto) updateFields(s.db, auto.id, { extId: op.extId, ...(parentId ? { parentId } : {}) }, by, now);
+    else upsertTask(s.db, { project: m.projectKey, cwd: m.cwd, managerId: m.id, scope: op.scope, title: op.title, body: op.body, source: "manager", extId: op.extId, parentId }, by, now);
+    return true;
+  }
+  const t = mirrored(s.db, op.scope, op.extId);
+  if (!t) return false;
+  if (op.op === "fields") updateFields(s.db, t.id, op.patch, by, now);
+  else await fire(s, t.id, op.to === "completed" ? { kind: "completed" } : op.to === "deleted" ? { kind: "deleted" } : { kind: "mirror", status: op.to }, by);
+  return true;
+}
+
+/** Folds the manager transcript's new TaskCreate/TaskUpdate calls (cursor in task_cursors); returns the current mirror scope. */
+async function syncMirror(s: SyncCtx, m: Mgr): Promise<string> {
+  const c = s.db.query<Cursor, [string]>("SELECT transcript, epoch, offset, seq, created_n AS createdN, pending FROM task_cursors WHERE manager_id = ?").get(m.id);
+  if (!m.transcriptPath) return scopeOf(m.id, c?.epoch ?? 0);
+  let state: MirrorState = { managerId: m.id, epoch: c?.epoch ?? 0, createdN: c?.createdN ?? 0, pending: c ? JSON.parse(c.pending) : {} };
+  let [offset, seq] = [c?.offset ?? 0, c?.seq ?? 0];
+  if (c && c.transcript !== m.transcriptPath) [state, offset, seq] = [nextEpoch(state), 0, 0]; // /clear or a new session: numbers restart
+  const read = readTrace(m.transcriptPath, offset, seq);
+  const { ops, state: next } = mirrorOps(read.events, state, (scope, ext) => mirrored(s.db, scope, ext) !== null);
+  let unknown = 0;
+  for (const op of ops) if (!(await applyOp(s, m, op))) unknown++;
+  if (unknown) s.log(`tasks: manager ${m.id} updated ${unknown} task number(s) the mirror does not know; ignored`);
+  s.db.run(`INSERT INTO task_cursors (manager_id, transcript, epoch, offset, seq, created_n, pending) VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(manager_id) DO UPDATE SET transcript = excluded.transcript, epoch = excluded.epoch, offset = excluded.offset, seq = excluded.seq,
+    created_n = excluded.created_n, pending = excluded.pending`, [m.id, m.transcriptPath, next.epoch, read.offset, read.seq, next.createdN, JSON.stringify(next.pending)]);
+  return scopeOf(m.id, next.epoch);
+}
+
+/** Work tokens of a whole transcript, read in chunks with a yield between them so the host socket stays served; null past TOKENS_READ_MAX. */
+export async function sumTokens(path: string): Promise<number | null> {
+  const usage: TraceEvent[] = [];
+  let [offset, seq] = [0, 0];
+  for (;;) {
+    const r = readTrace(path, offset, seq);
+    usage.push(...r.events.filter((e) => e.kind === "usage"));
+    if (r.offset === offset) return workTokens(usage);
+    if (r.offset > TOKENS_READ_MAX) return null;
+    [offset, seq] = [r.offset, r.seq];
+    await Bun.sleep(0);
+  }
+}
+
+/** One tick: each manager's mirror and runs, removed managers, Review completion, brains, then at most one token sum. */
+export async function tasksTick(s: SyncCtx): Promise<void> {
+  const managers = s.host.list();
+  const step = async (what: string, fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (err) {
+      s.log(`tasks: ${what} failed: ${(err as Error).message}`);
+    }
+  };
+  for (const m of managers) await step(`sync of manager ${m.id}`, async () => syncRuns(s, m, await syncMirror(s, m)));
+  await step("removed managers", () => syncRemoved(s, new Set(managers.map((m) => m.id))));
+  await step("review check", () => syncReview(s));
+  const brains = new Map(managers.map((m) => [m.brainKey, m.cwd]));
+  for (const [key, cwd] of brains) await step(`brain ${key}`, () => syncBrain(s, key, cwd));
+  const job = s.tokens.shift();
+  if (job) await step(`token sum of run ${job.runKey}`, async () => {
+    s.db.run("UPDATE task_runs SET tokens = ? WHERE manager_id = ? AND run_key = ?", [await sumTokens(job.path), job.managerId, job.runKey]);
+  });
+}
+
+const listArgs = (a: TasksListArgs): TasksListArgs => {
+  for (const k of ["project", "managerId", "agent", "q", "cursor"] as const) if (a[k] !== undefined && typeof a[k] !== "string") throw new CliError(`${k} must be a string`);
+  if (a.limit !== undefined && (typeof a.limit !== "number" || !Number.isInteger(a.limit))) throw new CliError("limit must be a whole number");
+  if (a.status !== undefined && (!Array.isArray(a.status) || a.status.some((x) => !TASK_STATUSES.includes(x as TaskStatus)))) throw new CliError(`status must be a list of ${TASK_STATUSES.join(", ")}`);
+  return a;
+};
+
+/** Starts the ticker (re-entry guarded) and returns the `tasks.*` handlers, `dispose` (stops the ticker) and the DB. */
+export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database; tick(): Promise<void> } {
+  const db = openTasksDb(d.dbPath);
+  const now = d.now ?? Date.now;
+  const logged = new Set<string>();
+  const log = (line: string) => {
+    if (logged.has(line)) return;
+    if (logged.size >= LOGGED_MAX) logged.clear();
+    logged.add(line);
+    d.log(line);
+  };
+  const s: SyncCtx = { db, host: d.reg, git: gitCheck(log), log, now, record: readRecord, brainDone: brainItemDone, since: now() - TASKS_TICK_MS, reviewChecked: new Map(), tokens: [] };
+  let running: Promise<void> | null = null;
+  const tick = () => (running ??= tasksTick(s).finally(() => { running = null; }));
+  const timer = setInterval(() => void tick(), d.everyMs ?? TASKS_TICK_MS);
+  timer.unref();
+  const taskOf = (id: unknown) => {
+    const t = typeof id === "number" ? getTask(db, id) : null;
+    if (!t) throw new CliError(`no task ${typeof id === "number" ? taskRef(id) : String(id).slice(0, 20)}`, 1, "not_found");
+    return t;
+  };
+  const verbs: { [V in keyof TasksVerbs]: (a: TasksVerbs[V]["args"]) => TasksVerbs[V]["result"] } = {
+    "tasks.list": (a) => {
+      try {
+        return listTasks(db, listArgs(a ?? {}));
+      } catch (err) {
+        if (err instanceof CliError || !/bad cursor/.test((err as Error).message)) throw err;
+        throw new CliError((err as Error).message);
+      }
+    },
+    "tasks.get": (a) => {
+      const task = taskOf(a?.id);
+      const h = listHistory(db, task.id, typeof a.historyBefore === "number" ? a.historyBefore : undefined);
+      const runs = runsOf(db, task.id);
+      return { task, subtasks: subtasksOf(db, task.id), history: h.items, historyNext: h.next, runs,
+        evidence: runs.flatMap((r) => (r.rid && r.evidence ? [{ rid: r.rid, ...r.evidence }] : [])) };
+    },
+    "tasks.analytics": (a) => {
+      if (typeof a?.since !== "number" || !Number.isFinite(a.since)) throw new CliError("since must be epoch milliseconds");
+      if (a.project !== undefined && typeof a.project !== "string") throw new CliError("project must be a string");
+      return taskAnalytics(db, a.since, now(), a.project);
+    },
+    "tasks.digest": () => {
+      const page = listTasks(db, { status: [...OPEN_STATUSES], limit: DIGEST_OPEN_MAX });
+      return { at: now(), counts: page.counts, open: page.items.map(({ id, title, status, priority, project, managerId, assigneeName, why, updatedAt }) =>
+        ({ id, title, status, priority, project, managerId, assigneeName, why, updatedAt })) };
+    },
+    ...ownerHandlers({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused }),
+  };
+  return { handlers: verbs as HostHandlers, dispose: () => clearInterval(timer), db, tick };
+}
