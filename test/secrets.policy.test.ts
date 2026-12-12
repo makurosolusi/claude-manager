@@ -43,6 +43,13 @@ describe("direct reads of the vault count as touching a secret", () => {
   });
 });
 
+describe("lessons add and rm are a worker's no, the manager's yes", () => {
+  const changes = (command: string, worker: boolean) => shellCalls(command, "sh").some((c) => changesProtection(c, worker, undefined));
+  test.each(["claude-manager lessons add --role coder x", "claude-manager lessons rm l-1"])("worker: %s", (command) => expect(changes(command, true)).toBe(true));
+  test.each(["claude-manager lessons add --role coder x", "claude-manager lessons rm l-1", "claude-manager lessons list"])("manager: %s is free", (command) => expect(changes(command, false)).toBe(false));
+  test("a worker may still list", () => expect(changes("claude-manager lessons list", true)).toBe(false));
+});
+
 describe("secret set and rm from an agent session need the owner", () => {
   const changes = (command: string) => shellCalls(command, "sh").some((c) => changesProtection(c, false, undefined));
   test.each(["claude-manager secret set tok", "claude-manager secret rm tok"])("%s", (command) => expect(changes(command)).toBe(true));

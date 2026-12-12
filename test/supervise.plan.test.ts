@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beatDir } from "../src/policy/heartbeat.ts";
 import { BudgetMonitor } from "../src/supervise/budget.monitor.ts";
+import { budgetFinding } from "../src/supervise/budget.monitor.ts";
 import { budgetVerdict } from "../src/supervise/budget.rules.ts";
 import { clampPlan, declarePlan, parseDeclared } from "../src/supervise/plan.declare.ts";
 import { expectedMs } from "../src/supervise/watchdog.expect.ts";
@@ -62,7 +63,8 @@ describe("declared values drive the judgement", () => {
   test("the budget verdict and the monitor use the declared tokens", () => {
     expect(budgetVerdict("coder", 150_000).level).toBe("ok");
     expect(budgetVerdict("coder", 150_000, 100_000)).toMatchObject({ level: "alert", budget: 100_000 });
-    expect(budgetVerdict("coder", 200_000, 100_000).level).toBe("drain");
+    expect(budgetVerdict("coder", 200_000, 100_000).level).toBe("alert"); // its own estimate only alerts
+    expect(budgetVerdict("coder", 2_000_000, 100_000).level).toBe("drain"); // 2x the role budget drains as before
     const path = transcript(JSON.stringify({ type: "assistant", message: { id: "u1", content: [], usage: { input_tokens: 150_000, output_tokens: 0 } } }) + "\n");
     const mon = new BudgetMonitor();
     expect(mon.step("k1", path, "coder").level).toBe("ok");
@@ -74,6 +76,7 @@ test("a declared 10M tokens still drains at 2x the role budget, never later", ()
   const declared = clampPlan({ steps: [], tokens: 10_000_000 }, "reviewer", null, "2026-12-12T10:00:00Z").tokens;
   expect(declared).toBe(250_000);
   expect(budgetVerdict("reviewer", 499_999, declared).level).toBe("alert");
+  expect(budgetFinding(budgetVerdict("reviewer", 300_000, 30_000))?.detail).toContain("over its own estimate");
   expect(budgetVerdict("reviewer", 500_000, declared).level).toBe("drain");
 });
 

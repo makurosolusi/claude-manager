@@ -248,7 +248,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     setInterval(() => void cleanProjectsTick(log), PROJECTS_CLEAN_INTERVAL_MS),
     setInterval(() => sweepUploads(log), UPLOAD_SWEEP_MS),
     setInterval(() => (lessonsTick(log, (id) => reg.list().find((m) => m.id === id)?.projectKey), void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`))), WATCH_INTERVAL_MS),
-    setInterval(() => (refreshPacks(log), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
+    setInterval(() => (void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
     setInterval(() => (conn.expiryTick(), void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
     setInterval(() => void jobTick({

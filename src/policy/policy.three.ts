@@ -162,6 +162,7 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   if (cmd === "nodes") return args[0] === "attended";
   if (cmd === "uninstall") return !args.includes("--dry-run");
   if (cmd === "secret") return args[0] === "set" || args[0] === "rm"; // owner-only; env can be cleared, so the hook asks too
+  if (cmd === "lessons") return worker && (args[0] === "add" || args[0] === "rm"); // a worker must not pin a lesson into every later worker; the manager records owner complaints
   return cmd === "grant" && worker && args[0] !== "list"; // a main session's grant is its job
 }
 

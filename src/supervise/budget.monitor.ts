@@ -21,7 +21,7 @@ export function budgetFinding(v: BudgetVerdict): Finding | null {
   if (v.level === "ok") return null;
   return {
     kind: "over-budget", clear: v.level === "drain",
-    detail: `over-budget: ${kTokens(v.used)}/${kTokens(v.budget)} work tokens`,
+    detail: `over-budget: ${kTokens(v.used)}/${kTokens(v.budget)} work tokens${v.own ? " (over its own estimate)" : ""}`,
     suggest: "wrap up with STATUS PARTIAL, or TaskStop it and relaunch with a smaller brief",
   };
 }
