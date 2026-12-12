@@ -44,7 +44,7 @@ async function run(values: ReturnType<typeof parse>["values"]): Promise<number> 
   const s = await runEval({
     dir: values.dir, role: values.role, task: values.task, trials: count("trials", values.trials), concurrency: count("concurrency", values.concurrency),
     label: values.label, model: values.model, aaOf,
-    onTrial: (r) => console.log(`${r.task} #${r.trial} ${r.pass ? "pass" : "FAIL"} ${r.workTokens} tokens ${(r.wallMs / 1000).toFixed(0)}s ${r.note.slice(0, 80)}`),
+    onTrial: (r) => console.log(`${r.task} #${r.trial} ${r.pass ? "pass" : "FAIL"} ${r.workTokens} tokens ${(r.wallMs / 1000).toFixed(0)}s ${r.reasons.join('; ').slice(0, 80)}`),
   });
   console.log(`run ${s.runId}: ${rate(s)} passed, ${s.cli}, model ${s.model}${s.smoke ? " (smoke: 1 trial per task, cannot be compared)" : ""}`);
   return 0;
@@ -52,7 +52,7 @@ async function run(values: ReturnType<typeof parse>["values"]): Promise<number> 
 
 function list(dir: string): number {
   const tasks = loadTasks(dir);
-  console.log([...tasks.map((t) => `${t.id.padEnd(8)} ${t.role.padEnd(12)} ${t.prompt.split("\n")[0]!.slice(0, 70)}`), "", ...listRuns().map((r) => `${r.runId}  ${rate(r)} passed  ${r.trials} trial(s)${r.smoke ? " smoke" : ""}${r.aaOf ? ` A/A of ${r.aaOf}` : ""}  ${r.cli}  ${r.model}`)].join("\n").trimEnd());
+  console.log([...tasks.map((t) => `${t.id.padEnd(8)} ${t.role.padEnd(12)} ${t.title.slice(0, 70)}`), "", ...listRuns().map((r) => `${r.runId}  ${rate(r)} passed  ${r.trials} trial(s)${r.smoke ? " smoke" : ""}${r.aaOf ? ` A/A of ${r.aaOf}` : ""}  ${r.cli}  ${r.model}`)].join("\n").trimEnd());
   return 0;
 }
 

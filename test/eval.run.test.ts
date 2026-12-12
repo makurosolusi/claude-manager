@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
-import { runEval } from "../src/eval/eval.run.ts";
+import { checkReasons, runEval } from "../src/eval/eval.run.ts";
 import { evalsRoot, findRun, listRuns } from "../src/eval/eval.store.ts";
-import { loadTasks } from "../src/eval/eval.tasks.ts";
+import { loadTasks, MAX_TRIAL_TIMEOUT_MS } from "../src/eval/eval.tasks.ts";
 import { FAKE_CLAUDE, makeEvals } from "./eval.fixture.ts";
 
 const cleanup: string[] = [];
@@ -68,7 +68,7 @@ test("a task the role did not fix fails; trials.jsonl and summary.json are 0600 
   expect(statSync(dir).mode & 0o777).toBe(0o700);
   const rows = readFileSync(join(dir, "trials.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   expect(rows).toHaveLength(2);
-  expect(rows[0]).toMatchObject({ task: "f1", pass: false, note: "FAIL a.txt not fixed" });
+  expect(rows[0]).toMatchObject({ task: "f1", pass: false, reasons: ["a.txt not fixed"] });
   expect(findRun(summary.runId).runId).toBe(summary.runId);
   expect(listRuns().some((r) => r.runId === summary.runId)).toBe(true);
 });
@@ -79,6 +79,21 @@ test("concurrency runs every trial once and aaOf is recorded", async () => {
   expect(calls).toHaveLength(3);
   expect(summary).toMatchObject({ concurrency: 2, aaOf: base.summary.runId });
   expect(summary.tasks[0]!.trials).toBe(3);
+});
+
+test("the task.json fields are read, the timeout is expectMinutes times 3 and capped", () => {
+  const dir = makeEvals();
+  cleanup.push(dir);
+  const t = loadTasks(dir)[0]!;
+  expect(t).toMatchObject({ title: "Fix a.txt", maxBudgetUsd: 0.5, maxTurns: 7, expectMinutes: 2, traps: ["polling"], timeoutMs: 360_000 });
+  writeFileSync(join(dir, "tasks", "f1", "task.json"), JSON.stringify({ role: "coder", prompt: "p", expectMinutes: 60 }));
+  expect(loadTasks(dir)[0]!.timeoutMs).toBe(MAX_TRIAL_TIMEOUT_MS);
+});
+
+test("checkReasons reads the JSON verdict line, and falls back to the exit code", () => {
+  expect(checkReasons({ code: 1, stdout: 'noise\n{"pass":false,"reasons":["a","b"]}\n', stderr: "" })).toEqual(["a", "b"]);
+  expect(checkReasons({ code: 0, stdout: '{"pass":true,"reasons":[]}', stderr: "" })).toEqual([]);
+  expect(checkReasons({ code: 2, stdout: "boom", stderr: "bad" })[0]).toContain("without a verdict");
 });
 
 test("task loading reports a missing folder and selection by role", () => {

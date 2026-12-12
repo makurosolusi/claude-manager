@@ -40,7 +40,7 @@ test("median handles odd, even and empty", () => {
 });
 
 const row = (task: string, trial: number, pass: boolean, workTokens: number): TrialRow => ({
-  runId: "r", task, role: "coder", trial, pass, note: "", workTokens, costUsd: 0.1 * trial, wallMs: 1000 * trial, turns: 3, fullSuiteRuns: trial, polls: 0, isError: false, subtype: "success",
+  runId: "r", task, role: "coder", trial, pass, reasons: [], workTokens, costUsd: 0.1 * trial, wallMs: 1000 * trial, turns: 3, fullSuiteRuns: trial, polls: 0, isError: false, subtype: "success",
 });
 
 test("summary per task: pass rate, pass^k and medians", () => {

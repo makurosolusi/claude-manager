@@ -15,7 +15,7 @@ const SETUP_PATCH = `diff --git a/a.txt b/a.txt
 const CHECK = `// test-only checker: passes when the role left "fixed" in a.txt
 import { readFileSync } from "node:fs";
 const ok = readFileSync(process.argv[2] + "/a.txt", "utf8").trim() === "fixed";
-console.log(ok ? "PASS" : "FAIL a.txt not fixed");
+console.log(JSON.stringify({ pass: ok, reasons: ok ? [] : ["a.txt not fixed"] }));
 process.exit(ok ? 0 : 1);
 `;
 
@@ -26,7 +26,7 @@ export function makeEvals(): string {
   writeFileSync(join(dir, "sandbox", "a.txt"), "ok\n");
   const t = join(dir, "tasks", "f1");
   mkdirSync(t, { recursive: true });
-  writeFileSync(join(t, "task.json"), JSON.stringify({ id: "f1", role: "coder", prompt: "Fix a.txt.\nThen stop.", budgetUsd: 0.5, maxTurns: 7 }));
+  writeFileSync(join(t, "task.json"), JSON.stringify({ id: "f1", role: "coder", title: "Fix a.txt", prompt: "Fix a.txt.\nThen stop.", maxBudgetUsd: 0.5, maxTurns: 7, expectMinutes: 2, traps: ["polling"] }));
   writeFileSync(join(t, "setup.patch"), SETUP_PATCH);
   writeFileSync(join(t, "check.ts"), CHECK);
   return dir;

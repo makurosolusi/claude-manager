@@ -58,6 +58,19 @@ claude-manager dashboard --privacy                        # hide machine details
 - `--project` matches projects whose path contains the text.
 - `stats` syncs first, so a separate `sync` is optional.
 
+## Role evals
+
+```bash
+claude-manager eval run --role coder --trials 3 --label base   # calls the real model; costs money
+claude-manager eval list
+claude-manager eval compare base prompts-v2
+```
+
+- Each trial runs one role on a sandbox copy in a temp folder, runs the task's checker and measures success, work tokens, wall time, turns, full-suite runs and polls.
+- One trial per task is a smoke run: saved, never compared. Use `--trials 3` or more and `--concurrency 1` (default) for wall time.
+- `--aa-of <id>` marks a repeat of an unchanged run; `compare` then shows the noise floor.
+- Results: `~/.claude-manager/evals/<run>/{trials.jsonl,summary.json}`.
+
 ## Projects and sessions
 
 ```bash

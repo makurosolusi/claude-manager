@@ -2,11 +2,16 @@
 export interface EvalTask {
   id: string;
   role: string;
+  title: string;
   /** Sent to the role on stdin. */
   prompt: string;
   /** `--max-budget-usd` for one trial. */
-  budgetUsd: number;
+  maxBudgetUsd: number;
   maxTurns: number;
+  /** How long a good run takes; the trial timeout is a multiple of it. */
+  expectMinutes: number;
+  /** The anti-patterns the task sets (polling, repeated full-suite runs...). */
+  traps: string[];
   timeoutMs: number;
   /** Absolute path of the task folder. */
   dir: string;
@@ -34,8 +39,8 @@ export interface TrialRow extends Omit<TrialMetrics, "resultText"> {
   role: string;
   trial: number;
   pass: boolean;
-  /** Last line the checker printed, or why the trial did not finish. */
-  note: string;
+  /** Why the checker failed the trial, or why it did not finish; empty on a pass. */
+  reasons: string[];
 }
 
 export interface TaskSummary {

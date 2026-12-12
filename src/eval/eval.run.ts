@@ -35,7 +35,7 @@ export function trialArgs(task: EvalTask, o: { model: string; settingsFile: stri
     "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--model", o.model,
     "--permission-mode", "acceptEdits", "--settings", o.settingsFile, "--setting-sources", "project",
     "--agents", o.agentsFile, "--agent", task.role, "--disallowedTools", "WebSearch,WebFetch",
-    "--max-turns", String(task.maxTurns), "--max-budget-usd", String(task.budgetUsd),
+    "--max-turns", String(task.maxTurns), "--max-budget-usd", String(task.maxBudgetUsd),
   ];
 }
 
@@ -45,6 +45,19 @@ function childEnv(base: Record<string, string | undefined>): Record<string, stri
   env[ONESHOT_ENV] = "1"; // no claude-manager hook acts in an eval run
   env[BRAIN_RUN_ENV] = "1";
   return env;
+}
+
+/** The checker prints one JSON line {pass, reasons[]}; with no such line the failure is its exit code and stderr. */
+export function checkReasons(c: { code: number | null; stdout: string; stderr: string }): string[] {
+  for (const line of c.stdout.trim().split("\n").reverse()) {
+    try {
+      const v = JSON.parse(line) as { pass?: boolean; reasons?: unknown };
+      if (typeof v.pass === "boolean") return Array.isArray(v.reasons) ? v.reasons.map(String) : [];
+    } catch {
+      continue; // not the verdict line
+    }
+  }
+  return c.code === 0 ? [] : [`checker exited ${c.code} without a verdict: ${c.stderr.trim().slice(0, 200)}`];
 }
 
 /** One trial: sandbox copy, claude, checker, metrics; the temp dir is always deleted. */
@@ -68,8 +81,8 @@ export async function runTrial(o: EvalRunOptions, runId: string, task: EvalTask,
     writeFileSync(t.resultFile, metrics.resultText);
     const check = await run([process.execPath, join(task.dir, "check.ts"), t.repo, t.resultFile], { cwd: t.repo, env: process.env as Record<string, string>, stdin: "", timeoutMs: CHECK_TIMEOUT_MS }).catch((err: Error) => ({ code: 1, stdout: "", stderr: err.message }));
     const { resultText: _result, ...rest } = metrics;
-    const last = check.stdout.trim().split("\n").pop() || check.stderr.trim().slice(0, 200);
-    return { ...rest, runId, task: task.id, role: task.role, trial, pass: check.code === 0 && !note, note: note || last };
+    const reasons = note ? [note] : checkReasons(check);
+    return { ...rest, runId, task: task.id, role: task.role, trial, pass: check.code === 0 && !note, reasons };
   } finally {
     rmSync(t.root, { recursive: true, force: true });
   }

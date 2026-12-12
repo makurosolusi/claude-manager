@@ -6,7 +6,10 @@ import type { EvalTask } from "./eval.types.ts";
 export const DEFAULT_EVALS_DIR = "./evals";
 export const DEFAULT_BUDGET_USD = 2;
 export const DEFAULT_MAX_TURNS = 40;
-export const DEFAULT_TRIAL_TIMEOUT_MS = 600_000;
+export const DEFAULT_EXPECT_MINUTES = 5;
+/** A trial may take this many times the expected minutes, up to the cap. */
+export const TIMEOUT_FACTOR = 3;
+export const MAX_TRIAL_TIMEOUT_MS = 30 * 60_000;
 const TASK_FILES = ["task.json", "setup.patch", "check.ts"];
 
 /** The task folders of `<dir>/tasks`, validated, sorted by id. */
@@ -29,7 +32,10 @@ function loadTask(dir: string, id: string): EvalTask {
   const role = text("role");
   const prompt = text("prompt") ?? (existsSync(join(dir, "prompt.txt")) ? readFileSync(join(dir, "prompt.txt"), "utf8") : undefined);
   if (!role || !prompt) throw new CliError(`eval task ${id}: task.json needs "role" and "prompt" (or a prompt.txt)`);
-  return { id: text("id") ?? id, role, prompt, budgetUsd: num("budgetUsd", DEFAULT_BUDGET_USD), maxTurns: num("maxTurns", DEFAULT_MAX_TURNS), timeoutMs: num("timeoutMs", DEFAULT_TRIAL_TIMEOUT_MS), dir };
+  const expectMinutes = num("expectMinutes", DEFAULT_EXPECT_MINUTES);
+  const traps = Array.isArray(raw.traps) ? raw.traps.filter((x): x is string => typeof x === "string") : [];
+  const timeoutMs = Math.min(expectMinutes * 60_000 * TIMEOUT_FACTOR, MAX_TRIAL_TIMEOUT_MS);
+  return { id: text("id") ?? id, role, title: text("title") ?? id, prompt, maxBudgetUsd: num("maxBudgetUsd", DEFAULT_BUDGET_USD), maxTurns: num("maxTurns", DEFAULT_MAX_TURNS), expectMinutes, traps, timeoutMs, dir };
 }
 
 /** Tasks matching the filters: `task` is a comma list of ids. */
