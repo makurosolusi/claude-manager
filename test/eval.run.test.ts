@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, sta
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
+import { TRIAL_ALLOW, trialDeny } from "../src/eval/eval.sandbox.ts";
 import { checkReasons, runEval } from "../src/eval/eval.run.ts";
 import { evalsRoot, findRun, listRuns } from "../src/eval/eval.store.ts";
 import { loadTasks, MAX_TRIAL_TIMEOUT_MS } from "../src/eval/eval.tasks.ts";
@@ -135,7 +136,7 @@ test("a timed-out claude is a failed trial and its temp dir is removed", async (
   writeFileSync(join(dir, "tasks", "f1", "task.json"), JSON.stringify({ role: "coder", prompt: "p", expectMinutes: 0.001 }));
   const before = readdirSync(tmpdir()).filter((n) => n.startsWith("cm-eval-")).length;
   const s = await runEval({ dir, trials: 1, concurrency: 1, label: "slow", model: "sonnet", claudeBin: sleeper });
-  expect(s.tasks[0]).toMatchObject({ passes: 0 });
+  expect(s.tasks[0]).toMatchObject({ passes: 0, ran: 0 });
   expect(readdirSync(tmpdir()).filter((n) => n.startsWith("cm-eval-")).length).toBe(before);
 });
 
@@ -144,4 +145,19 @@ test("task loading reports a missing folder and selection by role", () => {
   const dir = makeEvals();
   cleanup.push(dir);
   expect(loadTasks(dir).map((t) => t.id)).toEqual(["f1"]);
+});
+
+test("the allow-list has no open bun, sed or git output; the deny list hides the task folder", () => {
+  expect(TRIAL_ALLOW).not.toContain("Bash(bun:*)");
+  expect(TRIAL_ALLOW.join(" ")).not.toContain("sed");
+  const deny = trialDeny("/x/evals");
+  expect(deny).toContain("Read(/x/evals/tasks/**)");
+  expect(deny).toContain("Bash(*/x/evals/tasks*)");
+  expect(deny).toContain("Bash(git * --output*)");
+});
+
+test("each trial gets its own TMPDIR inside the trial dir", async () => {
+  const { calls } = await fakeRun(true, { trials: 2, label: "tmpdir" });
+  expect(calls[0].tmpdir).toMatch(/cm-eval-[^/]+\/tmp$/);
+  expect(calls[0].tmpdir).not.toBe(calls[1].tmpdir);
 });

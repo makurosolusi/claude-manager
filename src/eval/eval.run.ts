@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { resolveClaudeBin } from "../claude/claude.bin.ts";
 import { BRAIN_RUN_ENV, defaultRun, ONESHOT_ENV, type OneshotRun } from "../claude/claude.oneshot.ts";
 import { spawnEnv } from "../claude/connections.spawn.ts";
-import { summarizeRows, parseStream } from "./eval.metrics.ts";
+import { parseStream, summarizeRows } from "./eval.metrics.ts";
 import { prepareTrial } from "./eval.sandbox.ts";
 import { appendTrial, newRunId, startRun, writeSummary } from "./eval.store.ts";
 import { loadTasks, selectTasks } from "./eval.tasks.ts";
-import type { EvalTask, RunSummary, TrialRow } from "./eval.types.ts";
+import { MIN_COMPARE_TRIALS, type EvalTask, type RunSummary, type TrialRow } from "./eval.types.ts";
 
 export const DEFAULT_MODEL = "sonnet";
 const VERSION_TIMEOUT_MS = 15_000;
@@ -27,6 +27,8 @@ export interface EvalRunOptions {
   run?: OneshotRun;
   env?: Record<string, string | undefined>;
   onTrial?: (row: TrialRow) => void;
+  /** Aborted (Ctrl-C): running claudes are killed, no new trial starts. */
+  signal?: AbortSignal;
 }
 
 /** The argv after the binary for one trial (the S0 working command; never a bypass mode). */
@@ -39,11 +41,12 @@ export function trialArgs(task: EvalTask, o: { model: string; settingsFile: stri
   ];
 }
 
-function childEnv(base: Record<string, string | undefined>): Record<string, string> {
+function childEnv(base: Record<string, string | undefined>, tmp?: string): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(spawnEnv(base))) if (v !== undefined) env[k] = v;
   env[ONESHOT_ENV] = "1"; // no claude-manager hook acts in an eval run
   env[BRAIN_RUN_ENV] = "1";
+  if (tmp) env.TMPDIR = tmp;
   return env;
 }
 
@@ -64,14 +67,14 @@ export function checkReasons(c: { code: number | null; stdout: string; stderr: s
 async function trialBody(o: EvalRunOptions, runId: string, task: EvalTask, trial: number): Promise<TrialRow> {
   const bin = o.claudeBin ?? resolveClaudeBin().path;
   const run = o.run ?? defaultRun;
-  const env = childEnv(o.env ?? process.env);
   const t = await prepareTrial(o.dir, task);
+  const env = childEnv(o.env ?? process.env, t.tmp);
   try {
     const t0 = Date.now();
     let note = "";
     let metrics = parseStream("");
     try {
-      const res = await run([bin, ...trialArgs(task, { model: o.model, settingsFile: t.settingsFile, agentsFile: t.agentsFile })], { cwd: t.repo, env, stdin: task.prompt, timeoutMs: task.timeoutMs });
+      const res = await run([bin, ...trialArgs(task, { model: o.model, settingsFile: t.settingsFile, agentsFile: t.agentsFile })], { cwd: t.repo, env, stdin: task.prompt, timeoutMs: task.timeoutMs, signal: o.signal });
       metrics = parseStream(res.stdout);
       if (res.code !== 0 && !metrics.resultText) note = `claude exited ${res.code}: ${res.stderr.trim().slice(0, 200)}`;
     } catch (err) {
@@ -79,10 +82,10 @@ async function trialBody(o: EvalRunOptions, runId: string, task: EvalTask, trial
     }
     metrics.wallMs = Date.now() - t0;
     writeFileSync(t.resultFile, metrics.resultText);
-    const check = await run([process.execPath, join(task.dir, "check.ts"), t.repo, t.resultFile], { cwd: t.repo, env: process.env as Record<string, string>, stdin: "", timeoutMs: CHECK_TIMEOUT_MS }).catch((err: Error) => ({ code: 1, stdout: "", stderr: err.message }));
+    const check = await run([Bun.which("bun") ?? "bun", join(task.dir, "check.ts"), t.repo, t.resultFile], { cwd: t.repo, env: { ...(process.env as Record<string, string>), TMPDIR: t.tmp }, stdin: "", timeoutMs: CHECK_TIMEOUT_MS, signal: o.signal }).catch((err: Error) => ({ code: 1, stdout: "", stderr: err.message }));
     const { resultText: _result, ...rest } = metrics;
     const reasons = note ? [note] : checkReasons(check);
-    return { ...rest, runId, task: task.id, role: task.role, trial, pass: check.code === 0 && !note, reasons };
+    return { ...rest, runId, task: task.id, role: task.role, trial, pass: check.code === 0 && !note, ran: !note, reasons };
   } finally {
     rmSync(t.root, { recursive: true, force: true });
   }
@@ -94,7 +97,7 @@ export async function runTrial(o: EvalRunOptions, runId: string, task: EvalTask,
     return await trialBody(o, runId, task, trial);
   } catch (err) {
     const { resultText: _result, ...zero } = parseStream("");
-    return { ...zero, runId, task: task.id, role: task.role, trial, pass: false, reasons: [`harness: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300)] };
+    return { ...zero, runId, task: task.id, role: task.role, trial, pass: false, ran: false, reasons: [`harness: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300)] };
   }
 }
 
@@ -109,8 +112,9 @@ export async function runEval(o: EvalRunOptions): Promise<RunSummary> {
   const rows: TrialRow[] = [];
   let next = 0;
   const worker = async () => {
-    for (let j = next++; j < jobs.length; j = next++) {
+    for (let j = next++; j < jobs.length && !o.signal?.aborted; j = next++) {
       const row = await runTrial(o, runId, jobs[j]!.t, jobs[j]!.trial);
+      if (o.signal?.aborted) break; // a cancelled trial is not a measurement
       rows.push(row);
       appendTrial(row);
       o.onTrial?.(row);
@@ -121,7 +125,7 @@ export async function runEval(o: EvalRunOptions): Promise<RunSummary> {
   rows.sort((a, b) => order.get(a.task)! - order.get(b.task)! || a.trial - b.trial);
   const summary: RunSummary = {
     runId, label: o.label, at: new Date().toISOString(), cli: ver.stdout.trim().split("\n")[0] || "unknown", model: o.model, trials: o.trials,
-    concurrency: o.concurrency, smoke: o.trials < 2, ...(o.aaOf ? { aaOf: o.aaOf } : {}), tasks: summarizeRows(rows),
+    concurrency: o.concurrency, smoke: o.trials < MIN_COMPARE_TRIALS, ...(o.aaOf ? { aaOf: o.aaOf } : {}), tasks: summarizeRows(rows),
   };
   writeSummary(summary);
   return summary;

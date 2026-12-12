@@ -11,7 +11,7 @@ if (argv[0] === "--version") {
 }
 const stdin = await Bun.stdin.text();
 if (process.env.FAKE_EVAL_LOG) {
-  appendFileSync(process.env.FAKE_EVAL_LOG, `${JSON.stringify({ argv, stdin, oneshot: process.env.CLAUDE_MANAGER_ONESHOT, brainRun: process.env.CLAUDE_MANAGER_BRAIN_RUN, cwd: process.cwd() })}\n`);
+  appendFileSync(process.env.FAKE_EVAL_LOG, `${JSON.stringify({ argv, stdin, oneshot: process.env.CLAUDE_MANAGER_ONESHOT, brainRun: process.env.CLAUDE_MANAGER_BRAIN_RUN, cwd: process.cwd(), tmpdir: process.env.TMPDIR })}\n`);
 }
 if (process.env.FAKE_EVAL_FIX === "1") writeFileSync("a.txt", "fixed\n");
 const out = Number(process.env.FAKE_EVAL_TOKENS ?? 40);

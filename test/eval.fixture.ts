@@ -33,11 +33,11 @@ export function makeEvals(): string {
 }
 
 /** A summary with one task, for compare tests. */
-export function summaryOf(runId: string, o: { tokens: number; trials?: number; concurrency?: number; aaOf?: string; wallMs?: number; passes?: number }): RunSummary {
+export function summaryOf(runId: string, o: { tokens: number; trials?: number; concurrency?: number; aaOf?: string; wallMs?: number; passes?: number; fullSuiteRuns?: number; model?: string; cli?: string }): RunSummary {
   const trials = o.trials ?? 3;
   const passes = o.passes ?? trials;
   return {
-    runId, label: runId, at: "2026-12-12T00:00:00Z", cli: "9.9.9", model: "sonnet", trials, concurrency: o.concurrency ?? 1, smoke: trials < 2, ...(o.aaOf ? { aaOf: o.aaOf } : {}),
-    tasks: [{ task: "f1", role: "coder", trials, passes, passRate: passes / trials, passAll: passes === trials, median: { workTokens: o.tokens, costUsd: 0.1, wallMs: o.wallMs ?? 1000, turns: 5, fullSuiteRuns: 1, polls: 0 } }],
+    runId, label: runId, at: "2026-12-12T00:00:00Z", cli: o.cli ?? "9.9.9", model: o.model ?? "sonnet", trials, concurrency: o.concurrency ?? 1, smoke: trials < 2, ...(o.aaOf ? { aaOf: o.aaOf } : {}),
+    tasks: [{ task: "f1", role: "coder", trials, passes, ran: trials, passRate: passes / trials, passAll: passes === trials, median: { workTokens: o.tokens, costUsd: 0.1, wallMs: o.wallMs ?? 1000, turns: 5, fullSuiteRuns: o.fullSuiteRuns ?? 1, polls: 0 } }],
   };
 }

@@ -17,6 +17,9 @@ export interface EvalTask {
   dir: string;
 }
 
+/** Below this many trials per task a run is a smoke run and is never compared. */
+export const MIN_COMPARE_TRIALS = 2;
+
 /** What one trial measured; `workTokens` is input + cache creation + output once per message id (no cache reads). */
 export interface TrialMetrics {
   workTokens: number;
@@ -39,6 +42,8 @@ export interface TrialRow extends Omit<TrialMetrics, "resultText"> {
   role: string;
   trial: number;
   pass: boolean;
+  /** False when claude never produced a result (timeout, crash, harness error): its metrics are zeros, not measurements. */
+  ran: boolean;
   /** Why the checker failed the trial, or why it did not finish; empty on a pass. */
   reasons: string[];
 }
@@ -48,6 +53,8 @@ export interface TaskSummary {
   role: string;
   trials: number;
   passes: number;
+  /** Trials whose metrics are real; the medians use only these. */
+  ran: number;
   passRate: number;
   /** Every trial passed. */
   passAll: boolean;

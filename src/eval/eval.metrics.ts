@@ -1,8 +1,16 @@
 import type { TaskSummary, TrialMetrics, TrialRow } from "./eval.types.ts";
 
-/** `bun test` with no file or name filter: only flags and redirects follow it. */
-const FULL_SUITE = /\bbun\s+test(?:\s+(?:--?[\w-]+(?:=\S+)?|\d*>&?\S+))*\s*(?:$|[;&|)])/;
-const POLL = /\bsleep\s+\d|\bwatch\s|\btail\s+-\w*f/;
+const SEPARATORS = /&&|\|\||[;|\n]/;
+const REDIRECT = /\d*>>?\s*&?\S+/g;
+const TEST_RUN = /^(?:bun\s+(?:run\s+)?test|npm\s+(?:run\s+)?test)\b(.*)$/;
+const POLL = /^(?:sleep\s+\d|watch\s|tail\s+-\w*f)/;
+
+const segments = (cmd: string) => cmd.split(SEPARATORS).map((s) => s.replace(REDIRECT, " ").trim());
+/** A whole-suite run: `bun test` / `bun run test` / `npm test` whose arguments are only flags and their numeric values. */
+const isFullSuite = (seg: string) => {
+  const rest = TEST_RUN.exec(seg)?.[1];
+  return rest !== undefined && rest.split(/\s+/).filter(Boolean).every((w) => w.startsWith("-") || /^\d+$/.test(w));
+};
 
 type Json = Record<string, any>;
 
@@ -30,8 +38,9 @@ export function parseStream(raw: string): TrialMetrics {
         if (b?.type !== "tool_use" || b.name !== "Bash" || seenTools.has(b.id)) continue;
         seenTools.add(b.id);
         const cmd = String(b.input?.command ?? "");
-        if (FULL_SUITE.test(cmd)) m.fullSuiteRuns++;
-        if (POLL.test(cmd)) m.polls++;
+        const segs = segments(cmd);
+        m.fullSuiteRuns += segs.filter(isFullSuite).length;
+        m.polls += segs.filter((x) => POLL.test(x)).length;
       }
     } else if (e.type === "result") {
       m.costUsd = typeof e.total_cost_usd === "number" ? e.total_cost_usd : null;
@@ -55,9 +64,11 @@ export function median(xs: number[]): number {
 /** Per-task summary of its trials: pass rate, pass^k (all passed) and medians. */
 export function summarizeTask(rows: TrialRow[]): TaskSummary {
   const passes = rows.filter((r) => r.pass).length;
-  const med = (f: (r: TrialRow) => number) => median(rows.map(f));
+  // A timeout or harness error has zero tokens and cost: counting it would make a failure look cheap.
+  const measured = rows.filter((r) => r.ran);
+  const med = (f: (r: TrialRow) => number) => median(measured.map(f));
   return {
-    task: rows[0]!.task, role: rows[0]!.role, trials: rows.length, passes, passRate: passes / rows.length, passAll: passes === rows.length,
+    task: rows[0]!.task, role: rows[0]!.role, trials: rows.length, passes, ran: measured.length, passRate: passes / rows.length, passAll: passes === rows.length,
     median: { workTokens: med((r) => r.workTokens), costUsd: med((r) => r.costUsd ?? 0), wallMs: med((r) => r.wallMs), turns: med((r) => r.turns), fullSuiteRuns: med((r) => r.fullSuiteRuns), polls: med((r) => r.polls) },
   };
 }

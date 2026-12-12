@@ -41,10 +41,18 @@ const rate = (s: RunSummary) => `${s.tasks.reduce((a, t) => a + t.passes, 0)}/${
 
 async function run(values: ReturnType<typeof parse>["values"]): Promise<number> {
   const aaOf = values["aa-of"] ? findRun(values["aa-of"]).runId : undefined;
+  // Ctrl-C kills the running claudes (their own process groups) and lets each trial delete its temp dir.
+  const stop = new AbortController();
+  const onSignal = () => stop.abort();
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
   const s = await runEval({
     dir: values.dir, role: values.role, task: values.task, trials: count("trials", values.trials), concurrency: count("concurrency", values.concurrency),
-    label: values.label, model: values.model, aaOf,
+    label: values.label, model: values.model, aaOf, signal: stop.signal,
     onTrial: (r) => console.log(`${r.task} #${r.trial} ${r.pass ? "pass" : "FAIL"} ${r.workTokens} tokens ${(r.wallMs / 1000).toFixed(0)}s ${r.reasons.join('; ').slice(0, 80)}`),
+  }).finally(() => {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
   });
   console.log(`run ${s.runId}: ${rate(s)} passed, ${s.cli}, model ${s.model}${s.smoke ? " (smoke: 1 trial per task, cannot be compared)" : ""}`);
   return 0;

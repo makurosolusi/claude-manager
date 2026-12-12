@@ -39,8 +39,8 @@ test("median handles odd, even and empty", () => {
   expect([median([5, 1, 3]), median([4, 1, 3, 2]), median([])]).toEqual([3, 2.5, 0]);
 });
 
-const row = (task: string, trial: number, pass: boolean, workTokens: number): TrialRow => ({
-  runId: "r", task, role: "coder", trial, pass, reasons: [], workTokens, costUsd: 0.1 * trial, wallMs: 1000 * trial, turns: 3, fullSuiteRuns: trial, polls: 0, isError: false, subtype: "success",
+const row = (task: string, trial: number, pass: boolean, workTokens: number, ran = true): TrialRow => ({
+  runId: "r", task, role: "coder", trial, pass, ran, reasons: [], workTokens, costUsd: 0.1 * trial, wallMs: 1000 * trial, turns: 3, fullSuiteRuns: trial, polls: 0, isError: false, subtype: "success",
 });
 
 test("summary per task: pass rate, pass^k and medians", () => {
@@ -49,4 +49,22 @@ test("summary per task: pass rate, pass^k and medians", () => {
   expect(a!.median).toMatchObject({ workTokens: 200, wallMs: 2000, fullSuiteRuns: 2 });
   expect(b).toMatchObject({ task: "t2", passes: 2, trials: 3, passAll: false });
   expect(b!.passRate).toBeCloseTo(2 / 3);
+});
+
+test("trials that never ran (timeout, harness error) fail but stay out of the medians", () => {
+  const [t] = summarizeRows([row("t1", 1, true, 100), row("t1", 2, true, 300), row("t1", 3, false, 0, false)]);
+  expect(t).toMatchObject({ passes: 2, trials: 3, ran: 2 });
+  expect(t!.median.workTokens).toBe(200);
+  expect(t!.passRate).toBeCloseTo(2 / 3);
+});
+
+test("full-suite detection: redirects, flag values, bun run test, newlines; a file or name filter is not a full run", () => {
+  const n = (cmd: string) => parseStream(asst("m", {}, [bash("x", cmd)])).fullSuiteRuns;
+  expect([n("bun test > out.txt"), n("bun test --timeout 5000"), n("bun run test"), n("bun test\nls"), n("bun test 2>&1 | tail")]).toEqual([1, 1, 1, 1, 1]);
+  expect([n("bun test test/a.test.ts"), n("bun test -t name"), n("bun test src/")]).toEqual([0, 0, 0]);
+});
+
+test("a poll is a command that sleeps or watches, not one that mentions it", () => {
+  const n = (cmd: string) => parseStream(asst("m", {}, [bash("x", cmd)])).polls;
+  expect([n("sleep 5"), n("cd x && sleep 2 && ls"), n("grep 'sleep 2' src/a.ts"), n("cat watch.txt")]).toEqual([1, 1, 0, 0]);
 });

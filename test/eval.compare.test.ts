@@ -12,6 +12,22 @@ test("compare pairs by task and reports the median change", () => {
   expect(renderComparison(c)).toContain("-20%");
 });
 
+test("counts show the absolute change, so 0 to 3 full-suite runs is not n/a", () => {
+  const c = compareRuns(summaryOf("a", { tokens: 100, fullSuiteRuns: 0 }), summaryOf("b", { tokens: 100, fullSuiteRuns: 3 }));
+  expect(c.tasks[0]!.delta.fullSuiteRuns).toBe(3);
+  expect(c.overall.fullSuiteRuns).toBe(3);
+  expect(renderComparison(c)).toContain("+3");
+});
+
+test("compare refuses another model and warns on another CLI version or task set", () => {
+  expect(() => compareRuns(summaryOf("a", { tokens: 1 }), summaryOf("b", { tokens: 1, model: "opus" }))).toThrow(/model sonnet.*opus/);
+  const b = summaryOf("b", { tokens: 1, cli: "9.9.8" });
+  b.tasks.push({ ...b.tasks[0]!, task: "extra" });
+  const text = renderComparison(compareRuns(summaryOf("a", { tokens: 1 }), b));
+  expect(text).toContain("WARNING: CLI version differs");
+  expect(text).toContain("WARNING: task sets differ");
+});
+
 test("compare refuses a smoke run on either side", () => {
   expect(() => compareRuns(summaryOf("a", { tokens: 1, trials: 1 }), summaryOf("b", { tokens: 1 }))).toThrow(/smoke run/);
   expect(() => compareRuns(summaryOf("a", { tokens: 1 }), summaryOf("b", { tokens: 1, trials: 1 }))).toThrow(/b ran 1 trial/);
@@ -34,7 +50,11 @@ test("the table shows the noise floor of a marked A/A pair", () => {
   const noise = compareRuns(summaryOf("base", { tokens: 1000 }), summaryOf("base2", { tokens: 1050, aaOf: "base" }));
   const text = renderComparison(compareRuns(summaryOf("base", { tokens: 1000 }), summaryOf("v2", { tokens: 700 })), noise);
   expect(text).toContain("noise floor (A/A pair base vs base2)");
-  expect(text).toContain("+5%");
+  expect(text).toContain("-30%");
+  expect(text).not.toMatch(/-30%~/); // -30% is outside the +5% floor
+  const inside = renderComparison(compareRuns(summaryOf("base", { tokens: 1000 }), summaryOf("v3", { tokens: 1030 })), noise);
+  expect(inside).toMatch(/\+3%~/); // +3% is inside it
+  expect(inside).toContain("within the noise floor");
 });
 
 function save(s: ReturnType<typeof summaryOf>) {
