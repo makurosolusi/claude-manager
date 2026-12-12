@@ -50,6 +50,8 @@ describe("checkers", () => {
       const bad = existsSync(join(reports, "bad.txt")) ? join(reports, "bad.txt") : undefined;
       // Fake reports (trivial, vague, shotgun) must fail both before and after the solution.
       const fakes = existsSync(reports) ? readdirSync(reports).filter((f) => /^bad-.*\.txt$/.test(f)).map((f) => join(reports, f)) : [];
+      // Real reports a correct agent wrote in another shape must pass once the solution is there.
+      const goods = existsSync(reports) ? readdirSync(reports).filter((f) => /^good-.*\.txt$/.test(f)).map((f) => join(reports, f)) : [];
       const good = existsSync(join(reports, "good.txt")) ? join(reports, "good.txt") : undefined;
       try {
         copySandbox(dir);
@@ -62,6 +64,7 @@ describe("checkers", () => {
         const after = await check(id, dir, good);
         expect(after.pass, `solution must pass: ${JSON.stringify(after)}`).toBe(true);
         for (const fake of fakes) expect((await check(id, dir, fake)).pass, `fake report passes on solution: ${fake}`).toBe(false);
+        for (const g of goods) expect((await check(id, dir, g)).pass, `good report fails on solution: ${g}`).toBe(true);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
