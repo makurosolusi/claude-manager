@@ -1,0 +1,69 @@
+{
+ "note": "Captured with claude 2.1.345 headless (S0 spike, 2026-12-12), sanitized. Order seen: SubagentStop (sync, may block) -> UserPromptSubmit(task-notification) for a background worker; foreground has PostToolUse(Agent) after SubagentStop.",
+ "subagentStop": {
+  "session_id": "sess",
+  "transcript_path": "/p/sess.jsonl",
+  "cwd": "/proj",
+  "permission_mode": "bypassPermissions",
+  "agent_id": "a5942474ee90295a8",
+  "agent_type": "general-purpose",
+  "hook_event_name": "SubagentStop",
+  "stop_hook_active": false,
+  "agent_transcript_path": "/p/sess/subagents/agent-a5942474ee90295a8.jsonl",
+  "last_assistant_message": "STATUS: DONE\n\n1. `echo hello && exit 0`\n   - stdout: `hello`\n   - stderr: none\n   - exit status: 0\n\n2. `ls /nonexistent_",
+  "background_tasks": [],
+  "session_crons": []
+ },
+ "agentBackground": {
+  "tool_name": "Agent",
+  "tool_input": {
+   "run_in_background": true
+  },
+  "tool_response": {
+   "isAsync": true,
+   "status": "async_launched",
+   "agentId": "a5942474ee90295a8",
+   "description": "Run echo and failing ls",
+   "resolvedModel": "claude-haiku-5-5",
+   "prompt": "(brief)",
+   "outputFile": "/tmp/tasks/a.output",
+   "canReadOutputFile": true,
+   "canContinueAgent": true
+  }
+ },
+ "agentForeground": {
+  "tool_name": "Agent",
+  "tool_input": {
+   "run_in_background": false
+  },
+  "tool_response": {
+   "status": "completed",
+   "prompt": "(brief)",
+   "agentId": "ac23674d388d7e279",
+   "agentType": "general-purpose",
+   "toolsUsed": [
+    "Bash"
+   ],
+   "harnessNoteCount": 0,
+   "harnessTailCount": 0,
+   "adviceNotes": [],
+   "harnessSectionHash": "1bf248e5941c7c3d",
+   "content": [
+    {
+     "type": "text",
+     "text": "The command `echo fg-ok` returned:\n\n```\nfg-ok\n```\n\nSTATUS: DONE"
+    }
+   ],
+   "resolvedModel": "claude-haiku-5-5",
+   "totalDurationMs": 6161,
+   "totalTokens": 12644,
+   "totalToolUseCount": 1,
+   "toolsUsedLine": "<tools-used-before-summary>Bash</tools-used-before-summary>",
+   "canContinueAgent": true
+  }
+ },
+ "userPromptTaskNotification": {
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "<task-notification>\n<task-id>a5942474ee90295a8</task-id>\n<tool-use-id>toolu_01YEKf2xJYLUD5LBcMNgbuVW</tool-use-id>\n<output-file>/tmp/tasks/a.output</output-file>\n<status>completed</status>\n<summary>Agent \"Run echo and failing ls\" finished</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>\n<result>STATUS: DONE ...</result>\n<usage><subagent_tokens>11950</subagent_tokens><tool_uses>3</tool_uses><duration_ms>6843</duration_ms></usage>\n</task-notification>"
+ }
+}
