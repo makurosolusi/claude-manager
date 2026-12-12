@@ -10,6 +10,7 @@ import { drainResult } from "../policy/policy.drain.ts";
 import { decideInProcess } from "../policy/policy.eval.process.ts";
 import { type AuditDetail, auditDetail, readLogDetail } from "../policy/audit.detail.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
+import { escalationResult } from "./hook.escalate.ts";
 import { appendAudit, auditLine, safe } from "./hook.audit.ts";
 import { loadSnapshot } from "./hook.snapshot.blocks.ts";
 import { readStdin } from "./hook.stdin.ts";
@@ -86,7 +87,7 @@ export async function runPreToolUse(): Promise<number> {
   if (!input || typeof input !== "object" || Array.isArray(input)) return 0;
   attempt("heartbeat", () => beat(input));
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
-  const result = attempt("drain check", () => drainResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
+  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
   process.stdout.write(await withEvents(input, result));
   if (result) attempt("audit", () => record(input, result, (row) => attempt("audit detail", () => auditDetail(input, row, readLogDetail(), process.env))));

@@ -15,13 +15,17 @@ interface ViewProps {
   brainKey: string | null;
 }
 
+/** " · 2 stale · 1 contradicting" after the budget line; "" when every note is fine. */
+const brainFlags = (b: { stale?: number; contradictions?: number }) =>
+  [b.stale ? `${b.stale} stale (file changed)` : "", b.contradictions ? `${b.contradictions} contradicting` : ""].filter(Boolean).map((t) => ` · ${t}`).join("");
+
 /** The Global tab: budget line, Saved · Undo, notes, add, and the summarizer's suggestions with Promote / Dismiss. */
 export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
   const [adding, setAdding] = useState(false);
   const v = s.view;
   return (
     <div className="flex flex-col gap-4">
-      {v?.budget && <p className="text-[13px] text-muted-foreground tabular-nums">Start-of-session notes: {budgetLine(v.budget)}</p>}
+      {v?.budget && <p className="text-[13px] text-muted-foreground tabular-nums">Start-of-session notes: {budgetLine(v.budget)}{brainFlags(v.budget)}</p>}
       {s.notice && (
         <NoticeBar tone="success" onClose={s.closeNotice}>
           <span className="inline-flex flex-wrap items-center gap-2">

@@ -55,6 +55,10 @@ export interface ReportRecord {
   blocks: number;
   mgrOffset: number;
   label: string;
+  /** Masked head of the brief (TRACK_BRIEF_CHARS), kept for the track record. */
+  brief?: string;
+  /** The worker's track record when this report was made (accuracy percent over `n` samples; null while n is below TRACK_MIN_SAMPLES). */
+  track?: { acc: number | null; n: number };
 }
 
 /** One line of the track record (P2): how a report turned out, per role and model. */
@@ -66,6 +70,10 @@ export interface TrackLine {
   briefHash: string;
   outcome: "ok" | "wrong" | "format";
   source: "claims" | "review" | "check" | "revert" | "status";
+  /** Manager, masked brief head and edited files of the report: what "the same task" (escalation) is matched on. */
+  key?: string;
+  brief?: string;
+  files?: string[];
 }
 
 /** One line queued for a manager (`heartbeat/<key>/_alerts.jsonl`). */

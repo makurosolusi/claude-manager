@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { globalCandidates, readGlobal, readUsage, suggestGlobal, usageFile } from "../src/brain/brain.global.store.ts";
-import { budgetWarning, layersFor, summaryFor } from "../src/brain/brain.inject.ts";
+import { budgetUse, layersFor, summaryFor } from "../src/brain/brain.inject.ts";
 import { addNote, decideCandidate, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes } from "../src/brain/brain.memory.ts";
 import { BRAIN_BUDGET, emptyGlobal, type GlobalBrain, type MemoryItem } from "../src/brain/brain.memory.types.ts";
 import { nearDuplicate } from "../src/brain/brain.score.ts";
@@ -114,10 +114,10 @@ describe("injection budget", () => {
     expect(s).toContain("1 more notes in the archive");
   });
 
-  test("budgetWarning names the overflow; null when everything fits", async () => {
-    expect(budgetWarning(readBrain(KEY), NOW)).toBeNull();
+  test("budgetUse counts the notes left out once the global layer overflows", async () => {
+    expect(budgetUse(readBrain(KEY), NOW).global.archived).toBe(0);
     for (let i = 0; i < 12; i++) await addNote({ scope: "global", text: `${i} ${long(i * 7)} distinct ${i * 13}`, actor: "owner" });
-    expect(budgetWarning(readBrain(KEY))).toMatch(/notes don't fit the start-of-session budget \(Global \d+\/1000/);
+    expect(budgetUse(readBrain(KEY)).global.archived).toBeGreaterThan(0);
   });
 });
 

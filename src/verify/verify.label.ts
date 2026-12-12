@@ -1,5 +1,6 @@
 import { maskText } from "../claude/secret.mask.ts";
 import { modelFamily } from "./verify.risk.ts";
+import { levelText } from "./verify.track.ts";
 import { ALERT_TEXT_MAX, type ClaimCheck, REPORT_CAP_CHARS, type ReportRecord, VERIFY_LABEL_PREFIX } from "./verify.types.ts";
 
 // The one line a manager sees per worker report (plan §3 "Label line"), at most ALERT_TEXT_MAX characters. The detail
@@ -39,7 +40,7 @@ export const maskChecks = (checks: ClaimCheck[]): ClaimCheck[] =>
 export function labelOf(r: ReportRecord): string {
   const verified = r.checks.filter((c) => c.verdict === "verified").length;
   const head = [
-    r.rid, who(r),
+    r.rid, who(r), ...levelText(r.track),
     r.risk.level === "high" ? `risk high: ${r.risk.reasons.join(", ")}` : "risk low",
     ...(r.status ? [] : ["no STATUS"]),
     `claims ${verified}/${r.checks.length} verified`,

@@ -24,6 +24,7 @@ export function housekeepLines(r: HousekeepResult): string[] {
     `Backups: ${w === "Would" ? "would move" : "moved"} ${r.backups.moved} to trash, kept ${r.backups.kept}`,
     `Leftovers: ${w === "Would" ? "would move" : "moved"} ${r.cleanup.moved} entries to trash`,
     `Event cursors: ${w === "Would" ? "would delete" : "deleted"} ${r.cursors.removed}`,
+    `Brain notes: ${w === "Would" ? "would archive" : "archived"} ${r.brain.archived} stale, ${w === "Would" ? "would merge" : "merged"} ${r.brain.merged} duplicates`,
   ];
 }
 

@@ -58,9 +58,8 @@ export const modelFamily = (model: string): string => /\b(opus|sonnet|haiku)\b/i
 /** Default spot rate (percent) for a model outside the known families. */
 const SPOT_RATE_OTHER = SPOT_RATE.sonnet;
 
-/** Deterministic spot check: a stable hash of the rid below the model family's rate. */
-export function spotCheck(rid: string, model: string): boolean {
-  const rate = (SPOT_RATE as Record<string, number>)[modelFamily(model)] ?? SPOT_RATE_OTHER;
+/** Deterministic spot check: a stable hash of the rid below the rate (percent; default the model family's, P2-D raises it for unreliable workers). */
+export function spotCheck(rid: string, model: string, rate: number = (SPOT_RATE as Record<string, number>)[modelFamily(model)] ?? SPOT_RATE_OTHER): boolean {
   let h = 0;
   for (const ch of rid) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return h % 100 < rate;

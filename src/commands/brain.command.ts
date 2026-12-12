@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { actorOfBy, addNote, doneNote, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
 import type { MemoryItem, MemoryScope } from "../brain/brain.memory.types.ts";
+import { splitRefArgs } from "../brain/brain.refs.ts";
 import { exportNotes, importNotes, parseExport, withStructure } from "../brain/brain.transfer.ts";
 import { toSectionId } from "../brain/brain.update.ts";
 import { CliError } from "../cli.error.ts";
@@ -13,7 +14,7 @@ const USAGE = `Usage: claude-manager brain <subcommand> [--global] [--project <d
 
   brain list [--json]                    Notes for every project, then this project's
   brain search <words...> [--json]       Notes holding every word (archive included); counts as a use
-  brain add "<text>" [--section <s>] [--why "<why>"] [--pin]
+  brain add "<text>" [--section <s>] [--why "<why>"] [--pin] [--ref role:coder]
                                          Add a project note (default section: conventions), or a global one with --global
   brain edit <id> "<text>"               Change a note (g<n> = global, b<n> = project)
   brain done <id>                        Mark an open task (project note in section tasks) done
@@ -23,12 +24,13 @@ const USAGE = `Usage: claude-manager brain <subcommand> [--global] [--project <d
   brain export [--json]                  Every note as JSON with sections, why, pins, times and source (print it, or redirect to a file)
   brain import notes.json [--dry-run]    Add the notes of an export that are not here yet; keeps sections, why and pins
 
+  --ref          up to 3: a file path or commit:<sha> the note rests on (the note shows (stale?) once it changes), or who wrote it (role:<x>, model:<x>)
   --global       only notes for every project
   --project <dir> the project (default: this directory)`;
 
 const OPTIONS = {
   global: { type: "boolean", default: false }, project: { type: "string" }, json: { type: "boolean", default: false },
-  "dry-run": { type: "boolean", default: false }, section: { type: "string" }, why: { type: "string" }, pin: { type: "boolean", default: false }, off: { type: "boolean", default: false },
+  "dry-run": { type: "boolean", default: false }, section: { type: "string" }, why: { type: "string" }, pin: { type: "boolean", default: false }, ref: { type: "string", multiple: true }, off: { type: "boolean", default: false },
 } as const;
 
 /** The writer, as every control command sees it. */
@@ -75,7 +77,8 @@ async function run(args: string[]): Promise<number> {
     case "search":
       return print(await searchNotes(pos.join(" "), { scope, key }), v.json, "No notes match.");
     case "add": {
-      const r = await addNote({ scope: scope ?? "project", text: pos.join(" "), actor, key, section: sectionOf(v.section), why: v.why, pinned: v.pin });
+      const { by, refs } = splitRefArgs(v.ref);
+      const r = await addNote({ scope: scope ?? "project", text: pos.join(" "), actor, key, cwd: resolve(v.project ?? process.cwd()), section: sectionOf(v.section), why: v.why, pinned: v.pin, ...(by ? { by } : {}), refs });
       const sec = r.item.section ? ` (${r.item.section})` : "";
       said(r.merged ? `already noted as ${r.item.id}${sec} — ${clip(r.item.text)}` : `added ${r.item.id}${sec} — ${clip(r.item.text)}${r.saved === "Saved" ? "" : ` [${r.saved}]`}`);
       return 0;

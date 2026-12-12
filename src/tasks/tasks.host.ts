@@ -10,6 +10,7 @@ import { gitCheck } from "./tasks.git.ts";
 import { autoTaskFor } from "./tasks.link.ts";
 import { mirrorOps, nextEpoch, scopeOf, type MirrorOp, type MirrorState } from "./tasks.mirror.ts";
 import { ownerHandlers } from "./tasks.owner.ts";
+import { writeOpenSnapshot } from "./tasks.open.ts";
 import { fire, mirrored, syncRemoved, syncReview, syncRuns, type SyncCtx, type TasksHost } from "./tasks.sync.ts";
 import { getTask, listHistory, listTasks, runsOf, subtasksOf, updateFields, upsertTask } from "./tasks.store.ts";
 import { DIGEST_OPEN_MAX, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
@@ -91,6 +92,9 @@ export async function sumTokens(path: string): Promise<number | null> {
   }
 }
 
+/** What the open-tasks snapshot last said, per database, so an unchanged snapshot is not rewritten. */
+const openWritten = new WeakMap<Database, string>();
+
 /** One tick: each manager's mirror and runs, removed managers, Review completion, brains, then at most one token sum. */
 export async function tasksTick(s: SyncCtx): Promise<void> {
   const managers = s.host.list();
@@ -106,6 +110,7 @@ export async function tasksTick(s: SyncCtx): Promise<void> {
   await step("review check", () => syncReview(s));
   const brains = new Map(managers.map((m) => [m.brainKey, m.cwd]));
   for (const [key, cwd] of brains) await step(`brain ${key}`, () => syncBrain(s, key, cwd));
+  await step("open tasks snapshot", async () => void openWritten.set(s.db, writeOpenSnapshot(s.db, openWritten.get(s.db) ?? null)));
   const job = s.db.query<{ managerId: string; runKey: string; path: string }, []>(`SELECT manager_id AS managerId, run_key AS runKey, transcript AS path
     FROM task_runs WHERE tokens IS NULL AND transcript IS NOT NULL AND ended_at IS NOT NULL ORDER BY ended_at LIMIT 1`).get();
   if (!job) return;

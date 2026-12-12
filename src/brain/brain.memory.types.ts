@@ -1,4 +1,5 @@
 // Global memory and the unified note view over both brain layers (v2.2.0). Node-free: shared by host, server and web.
+import type { BrainRef } from "./brain.types.ts";
 
 export type MemoryScope = "global" | "project";
 
@@ -22,6 +23,13 @@ export interface MemoryItem {
   uses: number;
   /** Project notes only: the brain section the item sits in. */
   section?: string;
+  /** Project notes: checked by the owner or a resolved record. */
+  ver?: true;
+  refs?: BrainRef[];
+  /** Set at injection time only: a ref's file changed since the note was written. */
+  stale?: true;
+  /** Set at injection time only: overlap with the current task, 0-1. */
+  rel?: number;
   /** Set on a search hit that sits in the archive. */
   archived?: true;
 }
@@ -50,6 +58,9 @@ export const GLOBAL_ITEMS_MAX = 200;
 export interface BudgetUse {
   global: { used: number; max: number; archived: number };
   project: { used: number; max: number; archived: number };
+  /** Notes whose refs changed, and pairs of notes that contradict (project key given). */
+  stale?: number;
+  contradictions?: number;
 }
 
 export const emptyGlobal = (): GlobalBrain => ({ version: 1, seq: 0, items: [], candidates: [] });

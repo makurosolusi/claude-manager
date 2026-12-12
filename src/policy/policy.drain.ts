@@ -15,6 +15,7 @@ export const DRAIN_PAUSE_REASON = "claude-manager: the owner paused you; end now
 export const WATCH_DRAIN_REASONS: Readonly<Record<string, string>> = {
   polling: "stop polling",
   overtime: "you are far past your time cap with no progress",
+  "over-budget": "you are past twice your token budget",
 };
 const watchReason = (kind: string) =>
   `The claude-manager watchdog says: ${WATCH_DRAIN_REASONS[kind] ?? "you look stuck"}. End now: report STATUS PARTIAL with what you finished and what is left.`;

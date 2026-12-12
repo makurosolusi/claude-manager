@@ -1,4 +1,5 @@
-import { budgetWarning } from "../brain/brain.inject.ts";
+import { readGlobal } from "../brain/brain.global.store.ts";
+import { brainWarnings, globalPinnedWarning } from "../brain/brain.health.ts";
 import { listBrains, readBrain } from "../brain/brain.store.ts";
 import type { BrainView } from "../brain/brain.types.ts";
 import { type DoctorCheck, fixRun } from "./doctor.types.ts";
@@ -7,20 +8,21 @@ import { type DoctorCheck, fixRun } from "./doctor.types.ts";
 export interface BrainCheckDeps {
   keys?: () => string[];
   read?: (key: string) => BrainView;
-  warning?: (view: BrainView) => string | null;
+  warnings?: (view: BrainView) => string[];
+  /** The global pinned-overflow line; null when fine. */
+  globalWarning?: () => string | null;
 }
 
-/** The Brain section of `doctor`: one warn per project whose notes no longer fit the start-of-session budget (never a FAIL). */
+/** The Brain section of `doctor`: a warn for pinned notes over budget, more than 10 stale notes and contradicting notes (never a FAIL). Notes that merely don't fit the budget are not a warning: they stay searchable. */
 export function checkBrain(deps: BrainCheckDeps = {}): DoctorCheck[] {
   try {
     const read = deps.read ?? readBrain;
-    const warning = deps.warning ?? budgetWarning;
-    const warns = (deps.keys ?? (() => listBrains().map((b) => b.key)))().flatMap((key) => {
-      const w = warning(read(key));
-      return w ? [{ ok: "warn" as const, label: `${w} ${fixRun("claude-manager brain list --project <dir>")}` }] : [];
-    });
-    return warns.length ? warns : [{ ok: true, label: "brain: every project's notes fit the start-of-session budget" }];
+    const warnings = deps.warnings ?? brainWarnings;
+    const global = (deps.globalWarning ?? (() => globalPinnedWarning(readGlobal().brain)))();
+    const lines = [...(global ? [global] : []), ...(deps.keys ?? (() => listBrains().map((b) => b.key)))().flatMap((key) => warnings(read(key)))];
+    const warns = lines.map((w) => ({ ok: "warn" as const, label: `${w} ${fixRun("claude-manager brain list --project <dir>")}` }));
+    return warns.length ? warns : [{ ok: true, label: "brain: no stale or contradicting notes, pinned notes fit" }];
   } catch (err) {
-    return [{ ok: "warn", label: `brain: could not check the budget: ${err instanceof Error ? err.message : String(err)}. ${fixRun("claude-manager brain list")}` }];
+    return [{ ok: "warn", label: `brain: could not check the notes: ${err instanceof Error ? err.message : String(err)}. ${fixRun("claude-manager brain list")}` }];
   }
 }
