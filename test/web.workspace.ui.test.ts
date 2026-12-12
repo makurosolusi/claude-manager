@@ -104,8 +104,10 @@ describe("messages", () => {
     expect(thread({})).not.toContain('aria-label="Retry"');
   });
 
-  test("tool steps open into a timeline list", () => {
-    expect(thread({})).toContain('aria-label="Steps"');
+  test("a tool call is one compact row that says what it did", () => {
+    const html = thread({});
+    expect(html).toContain("Read a.ts");
+    expect(html).toContain('aria-label="done"');
   });
 });
 

@@ -1,8 +1,41 @@
-import { ToolSummary } from "@/components/workspace.message.tsx";
+import { useState } from "react";
+import { Check, ChevronRight, CircleAlert, LoaderCircle } from "lucide-react";
+import { ToolRow } from "@/components/manager.chat.tool.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { groupSummary } from "@/lib/chat.tool.line.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
+import { fmtSpan } from "@/lib/workspace.turn.ts";
+
+const HEADER = "flex min-h-9 max-sm:min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-1 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring [&::-webkit-details-marker]:hidden";
 
 /**
- * Consecutive tool calls as one block. Groundwork: it still shows the one-sentence summary that opens to the calls; the compact
- * group with one-line rows comes in with the next change (task B), which replaces this body and keeps the props.
+ * Consecutive tool calls as one compact block: "Ran 4 commands, used brain_add · 12s", collapsed by default.
+ * While collapsed, running and failed calls stay visible under the header. One call is just its row.
  */
-export const ToolGroup = ({ tools }: { tools: ToolCall[]; hidePaths?: boolean }) => <ToolSummary tools={tools} />;
+export function ToolGroup({ tools, hidePaths, defaultOpen = false }: { tools: ToolCall[]; hidePaths?: boolean; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  if (tools.length === 0) return null;
+  if (tools.length === 1) return <ToolRow tool={tools[0]!} hidePaths={hidePaths} />;
+  const s = groupSummary(tools);
+  const pinned = tools.filter((t) => t.status !== "done");
+  const Status = s.running > 0 ? <LoaderCircle aria-label="running" className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin" />
+    : s.failed > 0 ? <CircleAlert aria-label="failed" className="size-3.5 shrink-0 text-tone-danger-fg" />
+    : <Check aria-label="done" className="size-3.5 shrink-0 text-tone-success-fg" />;
+  return (
+    <div className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
+      <details className="group" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary className={HEADER}>
+          <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
+          <span className="min-w-0 truncate">{s.text}</span>
+          {s.failed > 0 && <ToneBadge tone="danger">{s.failed} failed</ToneBadge>}
+          <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
+            {s.ms !== null && <span>{fmtSpan(s.ms)}</span>}
+            {Status}
+          </span>
+        </summary>
+        {open && <div className="flex flex-col divide-y border-t">{tools.map((t) => <ToolRow key={t.id} tool={t} hidePaths={hidePaths} bare />)}</div>}
+      </details>
+      {!open && pinned.length > 0 && <div className="flex flex-col divide-y border-t">{pinned.map((t) => <ToolRow key={t.id} tool={t} hidePaths={hidePaths} bare />)}</div>}
+    </div>
+  );
+}

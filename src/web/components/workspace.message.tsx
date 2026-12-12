@@ -1,11 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { Brain, Check, ChevronRight, Copy, LoaderCircle, RotateCcw } from "lucide-react";
+import { Brain, Check, ChevronRight, Copy, RotateCcw } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
-import { ToolRow } from "@/components/manager.chat.tool.tsx";
-import type { ToolCall } from "@/lib/managers.model.ts";
-import { thoughtLabel, toolSentence } from "@/lib/workspace.model.ts";
+import { thoughtLabel } from "@/lib/workspace.model.ts";
 
 /** How long the Copy button shows "Copied", in ms. */
 const COPIED_MS = 1500;
@@ -61,29 +59,6 @@ export function ThoughtRow({ ms, text }: { ms: number; text: string }) {
     <details className="min-w-0">
       <summary className={DISCLOSURE}><Chevron /><Brain aria-hidden className="size-3.5 shrink-0" />{thoughtLabel(ms)}</summary>
       {text && <p className="ml-5 border-l pl-3 text-sm leading-6 whitespace-pre-wrap text-muted-foreground">{text}</p>}
-    </details>
-  );
-}
-
-/** Tool calls as one plain sentence ("Read 3 files, ran a command"); opens to the individual calls. */
-export function ToolSummary({ tools }: { tools: ToolCall[] }) {
-  if (tools.length === 0) return null;
-  const running = tools.some((t) => t.status === "running");
-  const failed = tools.some((t) => t.status === "error");
-  return (
-    <details className="min-w-0">
-      <summary className={DISCLOSURE}>
-        <Chevron />
-        <span className="truncate">{toolSentence(tools)}{failed && " (one failed)"}</span>
-        {running && <LoaderCircle aria-label="working" className="size-3.5 shrink-0 motion-safe:animate-spin" />}
-      </summary>
-      <ol aria-label="Steps" className="mt-1 ml-[7px] flex flex-col gap-1.5 border-l pl-4">
-        {tools.map((t) => (
-          <li key={t.id} className="relative min-w-0 before:absolute before:top-3 before:-left-[21px] before:size-2.5 before:rounded-full before:border-2 before:border-background before:bg-muted-foreground/50">
-            <ToolRow tool={t} />
-          </li>
-        ))}
-      </ol>
     </details>
   );
 }
