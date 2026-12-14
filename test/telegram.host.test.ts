@@ -1,0 +1,158 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { HandlerContext } from "../src/host/host.socket.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
+import type { PairedOwner, TgStateKey } from "../src/telegram/telegram.contracts.ts";
+import { startTelegram, type ServiceWiring, type TelegramHost, type TelegramServices } from "../src/telegram/telegram.host.ts";
+import type { OutItem, TelegramSettings, TgApi } from "../src/telegram/telegram.types.ts";
+
+const CTX = {} as HandlerContext;
+const FAKE_TOKEN = `123456789:${"A".repeat(35)}`; // test-only, not a real token
+const owner: PairedOwner = { userId: 42, chatId: 42, name: "Owner", username: null, pairedAt: 1 };
+
+/** In-memory services; `token` = what the store holds. */
+function fakes(o: { token?: string | null; paired?: boolean } = {}) {
+  const state = new Map<TgStateKey, string>();
+  const pushed: OutItem[] = [];
+  const bound: { nonces: string[]; messageId: number }[] = [];
+  const loops = { poller: 0, outbox: 0, stopped: 0 };
+  let wiring: ServiceWiring | undefined;
+  let paired = o.paired ?? true;
+  let token = o.token === undefined ? FAKE_TOKEN : o.token;
+  const services = (w: ServiceWiring): TelegramServices => {
+    wiring = w;
+    return {
+      store: { get: (k) => state.get(k) ?? null, set: (k, v) => void (v === null ? state.delete(k) : state.set(k, v)), offset: () => 0, setOffset: () => undefined,
+        enqueue: () => 1, due: () => [], retry: () => undefined, finish: () => undefined, sent: () => null, size: () => 0, prune: () => undefined, close: () => undefined },
+      pairing: { open: (bot) => ({ code: "c", link: `https://t.me/${bot}?start=c`, expiresAt: 5 }), offer: () => null, claim: () => null, candidate: () => null,
+        confirm: () => owner, owner: () => (paired ? owner : null), unpair: () => ((paired = false), owner), isOwner: (f) => paired && f?.id === owner.userId },
+      callbacks: { issue: (a, t) => `${a}:${t}`, bind: (nonces, _c, messageId) => void bound.push({ nonces, messageId }), redeem: () => null },
+      token: { state: () => (token ? "ok" : "missing"), read: async () => token, set: async () => ((token = FAKE_TOKEN), { id: 1, username: "my_bot", name: "Bot" }),
+        remove: async () => ((token = null), true), markDead: () => state.set("tokenState", "dead") },
+      outbox: { push: (i) => (pushed.push(i), true), start: () => void loops.outbox++, stop: async () => void loops.stopped++, size: () => pushed.length },
+      poller: { start: () => void loops.poller++, stop: async () => void loops.stopped++, lastPollAt: () => null, conflict: () => false },
+    };
+  };
+  return { services, state, pushed, bound, loops, wiring: () => wiring! };
+}
+
+const rec = (p: Partial<ManagerRecord>): ManagerRecord => ({ id: "x", cwd: "/p/app", mode: "chat", createdAt: "2026-12-01T00:00:00.000Z", lastEventAt: null, status: "waiting", ...p } as ManagerRecord);
+
+let host: TelegramHost | undefined;
+afterEach(() => host?.dispose());
+
+function start(o: { token?: string | null; paired?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean } = {}) {
+  const f = fakes(o);
+  const apiCalls: { method: string; params: unknown }[] = [];
+  const api: TgApi = { call: async <T,>(method: string, params: unknown) => (apiCalls.push({ method, params }), { message_id: 77 } as T) };
+  const sent: { id: string; text: string; from?: string }[] = [];
+  const os: string[] = [];
+  host = startTelegram({
+    reg: { list: () => o.managers ?? [], send: async (id, text, _uuid, from) => void sent.push({ id, text, from }) },
+    handlers: () => ({}), watching: () => o.watching ?? false, log: () => undefined, osNotify: (t) => void os.push(t),
+    settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"],
+  });
+  return { ...f, host, apiCalls, sent, os };
+}
+
+describe("telegram host: start and verbs", () => {
+  test("with a stored token the poller and outbox start; without one nothing runs", async () => {
+    const on = start();
+    await on.host.ready;
+    expect(on.loops).toMatchObject({ poller: 1, outbox: 1 });
+    const off = start({ token: null });
+    await off.host.ready;
+    expect(off.loops).toMatchObject({ poller: 0, outbox: 0 });
+    expect((await off.host.handlers["telegram.status"]!({}, CTX)).tokenState).toBe("missing");
+  });
+
+  test("the channel switched off keeps the loops stopped", async () => {
+    const s = start({ settings: { enabled: false } });
+    await s.host.ready;
+    expect(s.loops).toMatchObject({ poller: 0, outbox: 0 });
+  });
+
+  test("status reports the bot, owner, AFK and the resolved target", async () => {
+    const s = start({ managers: [rec({ id: "old", lastEventAt: "2026-12-10T00:00:00.000Z" }), rec({ id: "new", lastEventAt: "2026-12-12T00:00:00.000Z", name: "Main" })] });
+    await s.host.ready;
+    s.state.set("botId", "1").set("botUsername", "my_bot").set("botName", "Bot");
+    await s.host.handlers["telegram.afk"]!({ on: true }, CTX);
+    const st = await s.host.handlers["telegram.status"]!({}, CTX);
+    expect(st).toMatchObject({ tokenState: "ok", bot: { id: 1, username: "my_bot", name: "Bot" }, owner: { id: 42, name: "Owner" }, afk: true, target: { pinned: null, resolved: "new" } });
+  });
+
+  test("Messages go to: a pinned manager wins; terminal managers and job runs are never the default", async () => {
+    const managers = [rec({ id: "a", lastEventAt: "2026-12-10T00:00:00.000Z" }), rec({ id: "t", mode: "terminal", lastEventAt: "2026-12-13T00:00:00.000Z" }),
+      rec({ id: "j", unattended: true, lastEventAt: "2026-12-14T00:00:00.000Z" })];
+    const s = start({ managers });
+    expect((await s.host.handlers["telegram.status"]!({}, CTX)).target.resolved).toBe("a");
+    const pinned = start({ managers, settings: { managerId: "t" } });
+    expect((await pinned.host.handlers["telegram.status"]!({}, CTX)).target).toEqual({ pinned: "t", resolved: "t" });
+  });
+
+  test("pair needs a bot; test sends through the API and records testAt; afk validates its arg", async () => {
+    const s = start();
+    await s.host.ready;
+    await expect(Promise.resolve().then(() => s.host.handlers["telegram.pair"]!({}, CTX))).rejects.toThrow("set the bot token first");
+    s.state.set("botUsername", "my_bot");
+    await s.host.handlers["telegram.pair"]!({}, CTX);
+    expect(await s.host.handlers["telegram.test"]!({}, CTX)).toEqual({ messageId: 77 });
+    expect(s.apiCalls).toEqual([{ method: "sendMessage", params: { chat_id: 42, text: "claude-manager: test message. Telegram works." } }]);
+    expect(s.state.get("testAt")).toBeString();
+    await expect(Promise.resolve().then(() => s.host.handlers["telegram.afk"]!({ on: "yes" as unknown as boolean }, CTX))).rejects.toThrow("on must be true or false");
+  });
+
+  test("token.set restarts the loops; token.remove stops them", async () => {
+    const s = start({ token: null });
+    await s.host.ready;
+    expect(await s.host.handlers["telegram.token.set"]!({ token: FAKE_TOKEN }, CTX)).toEqual({ bot: { id: 1, username: "my_bot", name: "Bot" } });
+    expect(s.loops).toMatchObject({ poller: 1, outbox: 1 });
+    expect(await s.host.handlers["telegram.token.remove"]!({}, CTX)).toEqual({ removed: true });
+    expect(s.loops.stopped).toBe(2);
+  });
+
+  test("services that fail to open leave every verb answering 500 and the host running", () => {
+    host = startTelegram({ reg: { list: () => [], send: async () => undefined }, handlers: () => ({}), watching: () => false, log: () => undefined, osNotify: () => undefined,
+      services: () => { throw new Error("telegram.db locked"); } });
+    expect(() => host!.handlers["telegram.status"]!({}, CTX)).toThrow("Telegram is unavailable on this host: telegram.db locked");
+    expect(() => host!.onEvent({ type: "inbox", count: 1 })).not.toThrow();
+  });
+});
+
+describe("telegram host: wiring", () => {
+  test("an approval event becomes an outbox item; the sent message binds its button nonces", async () => {
+    const s = start({ managers: [rec({ id: "m1" })] });
+    await s.host.ready;
+    s.host.onEvent({ type: "approval", managerId: "m1", approval: { id: "ap1", managerId: "m1", tool: "Bash", kind: "tool", input: { command: "ls" }, expiresAt: null } });
+    expect(s.pushed[0]).toMatchObject({ kind: "approvals", text: "Approval needed: app asks to use Bash.\nls" });
+    s.wiring().outbox.onSent!(s.pushed[0]!, [5, 6]);
+    expect(s.bound).toEqual([{ nonces: ["approval.allow:ap1", "approval.deny:ap1"], messageId: 6 }]);
+  });
+
+  test("owner messages from the poller reach the manager as an app turn with the Telegram label", async () => {
+    const s = start({ managers: [rec({ id: "m1" })] });
+    await s.host.ready;
+    await s.wiring().poller.onUpdate({ update_id: 1, message: { message_id: 1, from: { id: 42, is_bot: false, first_name: "O" }, chat: { id: 42, type: "private" }, date: Date.now() / 1000, text: "status?" } });
+    expect(s.sent).toHaveLength(1);
+    expect(s.sent[0]).toMatchObject({ id: "m1", from: "app" });
+    expect(s.sent[0]!.text).toStartWith("[claude-manager] Message from the owner via Telegram");
+  });
+
+  test("outbound text is redacted: vault values, token patterns and known secret shapes", async () => {
+    const s = start();
+    await s.host.ready;
+    const out = s.wiring().outbox.redact(`token ${FAKE_TOKEN} and vault-secret-value`);
+    expect(out).not.toContain(FAKE_TOKEN);
+    expect(out).not.toContain("vault-secret-value");
+  });
+
+  test("a dead token is marked and raises an OS notification; skipped stale updates tell the owner", async () => {
+    const s = start();
+    await s.host.ready;
+    s.wiring().poller.onDead();
+    s.wiring().onSkipped({ stale: 2, notPrivate: 0 });
+    expect(s.state.get("tokenState")).toBe("dead");
+    expect(s.os[0]).toContain("revoked");
+    expect(s.pushed.map((p) => p.text)).toEqual(["2 message(s) older than 10 minutes were skipped. Send them again if they still matter."]);
+  });
+});

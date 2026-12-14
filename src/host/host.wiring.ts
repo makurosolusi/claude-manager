@@ -43,6 +43,7 @@ import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
 import { startBoard } from "../board/board.host.ts";
+import { startTelegram, type TelegramHost } from "../telegram/telegram.host.ts";
 import { shellHandlers } from "./shells.host.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
@@ -142,14 +143,14 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       log(`vault copy of ${id} failed: ${msg(err)}`);
     }
   };
-  let budget: HostBudget | undefined, conns: ConnectionWiring | undefined;
+  let budget: HostBudget | undefined, conns: ConnectionWiring | undefined, tg: TelegramHost | undefined;
   const projects = new Projects({ log });
   const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
   const onEvent = (e: HostEvent) => {
     subscribers.emit(e);
     tracker.onEvent(e);
     brain.onEvent(e);
-    budget?.onEvent(e); conns?.onEvent(e);
+    budget?.onEvent(e); conns?.onEvent(e); tg?.onEvent(e);
     if (e.type === "approval") notify("approval", e.managerId);
     if (e.type === "ev" && (e.ev as UiEvent).type === "turn_end") {
       vaultCopy(e.managerId);
@@ -209,7 +210,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = startFeedback({ log });
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
-  const board = startBoard({ reg, db: tasks.db, log });
+  const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => tg?.onCard(id, card) });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   // `claude agents` is the first answer; the process-table scan (what the dashboard trusts) is the second, so a session nobody holds is
@@ -243,8 +244,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     board, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log,
   });
+  tg = startTelegram({ reg, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
     managers: () => reg.list(),
     health: () => hostWarnings,
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
@@ -256,7 +258,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       resumer.dispose(); conn.dispose();
       wake.dispose();
       brain.beginClose();
-      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose();
+      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); tg?.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();

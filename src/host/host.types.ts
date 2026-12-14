@@ -1,4 +1,3 @@
-import type { BrainHistoryLine, BrainView } from "../brain/brain.types.ts";
 import type { Overlay } from "../policy/policy.overlays.ts";
 import type { Capability, PolicyRequest } from "../policy/policy.types.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
@@ -10,6 +9,8 @@ import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
 import type { ChangesVerbs } from "./host.verbs.types.ts";
+import type { BrainVerbs } from "./brain.verbs.types.ts";
+export type { BrainVerbs } from "./brain.verbs.types.ts";
 import type { ForwardView, RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import type { TasksVerbs } from "../tasks/tasks.verbs.types.ts";
@@ -65,7 +66,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, TelegramVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, TelegramVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -122,19 +123,6 @@ export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs, 
     args: { id: string; decision: "approve" | "temporary" | "deny"; by: string; note?: string };
     result: { status: "approved" | "denied"; request: PolicyRequest };
   };
-  /** 404 for an invalid key; a project without a brain reads as empty sections. */
-  "brain.get": { args: { key: string }; result: BrainView };
-  /** Newest first; `limit` defaults to 50. */
-  "brain.history": { args: { key: string; limit?: number }; result: { items: BrainHistoryLine[] } };
-  /** Replaces every section, as the owner unless `by` names a manager. 412 stale etag, 400 over the caps. */
-  "brain.put": { args: { key: string; sections: unknown; etag: string; by?: string }; result: BrainView };
-  /**
-   * Moves every note of worker worktree brain `from` into project `key`, keeping author, time, session and pin (new ids;
-   * a near-repeat of a note already there is skipped). Two history lines; their `ts` undo each side.
-   */
-  "brain.merge": { args: { key: string; from: string; by?: string }; result: { moved: number; skipped: number; ts: { key: string | null; from: string | null } } };
-  /** `pin`/`unpin`/`done` (open tasks only) take `id`; `undo` takes the history line's `ts`. 404 unknown id or ts, 409 nothing to undo. */
-  "brain.item": { args: { key: string; id?: string; action: "pin" | "unpin" | "done" | "undo"; ts?: string; by?: string }; result: BrainView };
   /**
    * Continue an outside session here (§6.5). `resume` adopts it under its own id; `fork` branches it under a new id
    * (`forkedFrom` = `sessionId`). `cwd` defaults to the transcript's. 404 unknown session; 409 alive in `claude agents`,

@@ -45,6 +45,8 @@ export interface BoardDeps {
   db: Database | null;
   log: (line: string) => void;
   now?: () => number;
+  /** Called with each saved closing card (the Telegram done report). */
+  onCard?: (managerId: string, card: Card) => void;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -171,6 +173,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
         const card: Card = buildCard(input, b);
         saveCard(rec.id, card);
         memo.delete(rec.id);
+        d.onCard?.(rec.id, card);
         return { card };
       },
     },

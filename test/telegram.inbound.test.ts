@@ -1,0 +1,199 @@
+import { describe, expect, test } from "bun:test";
+import type { HostArgs, HostResult, HostVerb, ManagerRecord } from "../src/host/host.types.ts";
+import type { CallbackAction, CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing } from "../src/telegram/telegram.contracts.ts";
+import { createInbound, HELP_TEXT, INBOUND_PER_MIN, TELEGRAM_LABEL } from "../src/telegram/telegram.inbound.ts";
+import type { OutItem, TgApi, TgCallbackQuery, TgMessage } from "../src/telegram/telegram.types.ts";
+
+const OWNER = 42; // test-only ids
+const STRANGER = 7;
+const NOW = 1_800_000_000_000;
+
+function setup(o: { target?: string | null } = {}) {
+  const pushed: OutItem[] = [];
+  const apiCalls: { method: string; params: unknown }[] = [];
+  const delivered: { id: string; text: string; uuid: string }[] = [];
+  const orders: { session: string; text: string; by: string }[] = [];
+  const calls: { verb: string; args: unknown }[] = [];
+  const tracked: string[] = [];
+  const candidates: PairCandidate[] = [];
+  const claims: TgMessage[] = [];
+  const issued = new Map<string, { action: CallbackAction; target: string; used: boolean }>();
+  let afk: boolean | null = null;
+  const pairing = {
+    isOwner: (f, c) => f?.id === OWNER && c.type === "private",
+    claim: (m) => (claims.push(m), m.text === "/start good" ? { userId: m.from!.id, chatId: m.chat.id, name: "Eve", username: null, at: NOW } : null),
+    owner: () => ({ userId: OWNER, chatId: OWNER, name: "Owner", username: null, pairedAt: 1 }),
+  } as Pick<TelegramPairing, "isOwner" | "claim" | "owner"> as TelegramPairing;
+  const callbacks: TelegramCallbacks = {
+    issue: (action, target) => { const n = `n${issued.size + 1}`; issued.set(n, { action, target, used: false }); return n; },
+    bind: () => undefined,
+    redeem: (q) => {
+      const g = q.data ? issued.get(q.data) : undefined;
+      if (!g || g.used) return null;
+      g.used = true;
+      return { nonce: q.data!, action: g.action, target: g.target, chatId: OWNER, messageId: 9 } satisfies CallbackGrant;
+    },
+  };
+  const api: TgApi = { call: async <T,>(method: string, params: unknown) => (apiCalls.push({ method, params }), true as T) };
+  const results: Record<string, unknown> = {
+    "tasks.digest": { at: NOW, counts: { open: 2, running: 1, done: 0 }, open: [{ id: 1, title: "Login", status: "open" }, { id: 2, title: "Logout", status: "running" }] },
+    "workers.control": { results: [{ taskId: "w1", outcome: "paused" }, { taskId: "w2", outcome: "refused" }] },
+    approvals: { items: [{ id: "ap1", input: { questions: [{ question: "Which DB?", options: [{ label: "Postgres" }, { label: "SQLite" }] }] } }] },
+    "approval.answer": {}, interrupt: { accepted: true },
+  };
+  const inbound = createInbound({
+    pairing, callbacks, api: () => api, push: (i) => void pushed.push(i), target: () => (o.target === undefined ? "m1" : o.target),
+    managers: () => [{ id: "m1", mode: "chat", status: "working" } as ManagerRecord], nameOf: (id) => `chat-${id}`, sessionOf: (id) => `s-${id}`,
+    deliver: async (id, text, uuid) => void delivered.push({ id, text, uuid }),
+    call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => (calls.push({ verb, args }), results[verb] as HostResult<V>),
+    recordOrder: (session, text, by) => void orders.push({ session, text, by }), track: (_id, uuid) => void tracked.push(uuid),
+    setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined,
+  });
+  const msg = (text: string, p: Partial<TgMessage> = {}): TgMessage => ({ message_id: 1, from: { id: OWNER, is_bot: false, first_name: "Owner" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p });
+  const say = (text: string, p: Partial<TgMessage> = {}) => inbound.onUpdate({ update_id: 1, message: msg(text, p) });
+  const press = (nonce: string, from = OWNER) => inbound.onUpdate({ update_id: 2, callback_query: { id: "cq", from: { id: from, is_bot: false, first_name: "x" }, data: nonce } satisfies TgCallbackQuery });
+  const nonceOf = (text: string) => pushed.flatMap((p) => p.buttons ?? []).flat().find((b) => b.text === text)!.callback_data;
+  return { say, press, nonceOf, issue: callbacks.issue, pushed, apiCalls, delivered, orders, calls, tracked, candidates, claims, afk: () => afk };
+}
+
+describe("telegram inbound: who is answered", () => {
+  test("a stranger is only matched against the pairing code: no API call, no reply, nothing delivered", async () => {
+    const s = setup();
+    const stranger = { from: { id: STRANGER, is_bot: false, first_name: "Eve" }, chat: { id: STRANGER, type: "private" as const } };
+    await s.say("hello", stranger);
+    await s.say("/start good", stranger);
+    await s.press("n1", STRANGER);
+    expect(s.claims).toHaveLength(2);
+    expect(s.candidates.map((c) => c.name)).toEqual(["Eve"]);
+    expect([s.apiCalls, s.pushed, s.delivered]).toEqual([[], [], []]);
+  });
+
+  test("a group chat is ignored even from the owner", async () => {
+    const s = setup();
+    await s.say("hi", { chat: { id: -5, type: "group" } });
+    expect([s.claims, s.pushed, s.delivered]).toEqual([[], [], []]);
+  });
+});
+
+describe("telegram inbound: owner messages", () => {
+  test("owner text reaches the manager chat as labelled data and its turn is tracked", async () => {
+    const s = setup();
+    await s.say("how is it going?");
+    expect(s.delivered).toHaveLength(1);
+    expect(s.delivered[0]!.id).toBe("m1");
+    expect(s.delivered[0]!.text).toBe(`${TELEGRAM_LABEL}\nhow is it going?`);
+    expect(s.tracked).toEqual([s.delivered[0]!.uuid]);
+    expect(s.orders).toEqual([]);
+  });
+
+  test("no manager chat: the owner is told, nothing is delivered", async () => {
+    const s = setup({ target: null });
+    await s.say("hello");
+    expect(s.delivered).toEqual([]);
+    expect(s.pushed[0]!.text).toContain("No manager chat");
+  });
+
+  test("a push order waits for the inline Confirm (M10); Confirm records it and then delivers", async () => {
+    const s = setup();
+    await s.say("push to origin");
+    expect(s.delivered).toEqual([]);
+    expect(s.orders).toEqual([]);
+    expect(s.pushed[0]!.text).toContain("push or release order");
+    await s.press(s.nonceOf("Confirm push"));
+    expect(s.orders).toEqual([{ session: "s-m1", text: "push to origin", by: `telegram:${OWNER}` }]);
+    expect(s.delivered.map((x) => x.text)).toEqual([`${TELEGRAM_LABEL}\npush to origin`]);
+    expect(s.apiCalls.map((c) => c.method)).toEqual(["answerCallbackQuery", "editMessageReplyMarkup"]);
+  });
+
+  test("Cancel drops the held order; a replayed button is refused", async () => {
+    const s = setup();
+    await s.say("push to origin");
+    const cancel = s.nonceOf("Cancel");
+    await s.press(cancel);
+    await s.press(cancel);
+    expect([s.orders, s.delivered]).toEqual([[], []]);
+    expect(s.apiCalls.map((c) => (c.params as { text?: string }).text).filter(Boolean)).toEqual(["Cancelled; nothing was sent.", "This button expired or was already used."]);
+  });
+
+  test("\"jangan push\" revokes at once and is delivered", async () => {
+    const s = setup();
+    await s.say("jangan push dulu");
+    expect(s.orders).toEqual([{ session: "s-m1", text: "jangan push dulu", by: `telegram:${OWNER}` }]);
+    expect(s.delivered).toHaveLength(1);
+  });
+
+  test("a forwarded message is data: no command, no order", async () => {
+    const s = setup();
+    await s.say("push to origin", { forward_origin: { type: "user" } });
+    await s.say("/stop", { forward_origin: { type: "user" } });
+    expect(s.orders).toEqual([]);
+    expect(s.delivered.map((x) => x.text)).toEqual([`${TELEGRAM_LABEL} (forwarded)\npush to origin`, `${TELEGRAM_LABEL} (forwarded)\n/stop`]);
+  });
+
+  test(`more than ${INBOUND_PER_MIN} messages a minute are ignored with one notice (M11)`, async () => {
+    const s = setup();
+    for (let i = 0; i < INBOUND_PER_MIN + 3; i++) await s.say(`m${i}`);
+    expect(s.delivered).toHaveLength(INBOUND_PER_MIN);
+    expect(s.pushed.filter((p) => p.text.startsWith("Too many messages"))).toHaveLength(1);
+  });
+});
+
+describe("telegram inbound: commands and buttons", () => {
+  test("/status and /tasks read the task digest", async () => {
+    const s = setup();
+    await s.say("/status");
+    await s.say("/tasks@my_bot");
+    expect(s.calls.map((c) => c.verb)).toEqual(["tasks.digest", "tasks.digest"]);
+    expect(s.pushed[0]!.text).toBe("Managers: 1 (1 working)\nMessages go to: chat-m1\nTasks: open 2, running 1");
+    expect(s.pushed[1]!.text).toBe("T-1 [open] Login\nT-2 [running] Logout");
+    expect(s.delivered).toEqual([]);
+  });
+
+  test("/pause and /continue control every worker of the target; /afk switches AFK; unknown shows help", async () => {
+    const s = setup();
+    await s.say("/pause");
+    await s.say("/continue");
+    await s.say("/afk on");
+    await s.say("/nope");
+    expect(s.calls).toEqual([
+      { verb: "workers.control", args: { managerId: "m1", all: true, action: "pause", by: `telegram:${OWNER}` } },
+      { verb: "workers.control", args: { managerId: "m1", all: true, action: "resume", by: `telegram:${OWNER}` } },
+    ]);
+    expect(s.pushed[0]!.text).toBe("Paused 1 of 2 worker(s).");
+    expect(s.afk()).toBe(true);
+    expect(s.pushed.at(-1)!.text).toBe(HELP_TEXT);
+  });
+
+  test("/stop interrupts only after its confirm button", async () => {
+    const s = setup();
+    await s.say("/stop");
+    expect(s.calls).toEqual([]);
+    await s.press(s.nonceOf("Stop it"));
+    expect(s.calls).toEqual([{ verb: "interrupt", args: { managerId: "m1" } }]);
+  });
+
+  test("an approval button answers once through approval.answer as telegram:<id>, never with always", async () => {
+    const s = setup();
+    await s.press(s.issue("approval.allow", "ap0", 1000));
+    await s.press(s.issue("approval.deny", "ap0", 1000));
+    expect(s.calls).toEqual([
+      { verb: "approvals", args: {} }, { verb: "approval.answer", args: { approvalId: "ap0", decision: "allow", by: `telegram:${OWNER}` } },
+      { verb: "approvals", args: {} }, { verb: "approval.answer", args: { approvalId: "ap0", decision: "deny", by: `telegram:${OWNER}` } },
+    ]);
+    expect(s.pushed.map((p) => p.text)).toEqual(["Allowed once.", "Denied."]);
+  });
+
+  test("a question option button answers with that option's label", async () => {
+    const s = setup();
+    await s.press(s.issue("approval.allow", "ap1#1", 1000));
+    expect(s.calls[1]).toEqual({ verb: "approval.answer", args: { approvalId: "ap1", decision: "allow", by: `telegram:${OWNER}`, answers: { "Which DB?": "SQLite" } } });
+    expect(s.pushed[0]!.text).toBe("Answered: SQLite");
+  });
+
+  test("policy buttons are refused: policy changes are dashboard-only (M11)", async () => {
+    const s = setup();
+    await s.press(s.issue("policy.approve", "req1", 1000));
+    expect(s.calls).toEqual([]);
+    expect(s.pushed[0]!.text).toBe("Policy changes are answered in the dashboard only.");
+  });
+});
