@@ -11,7 +11,7 @@ import { CliError } from "../src/cli.error.ts";
 import { titleText } from "../src/control/message.mark.ts";
 import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
-import { listHistory, upsertTask } from "../src/tasks/tasks.store.ts";
+import { getTask, listHistory, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
 
@@ -157,7 +157,7 @@ describe("read verbs", () => {
   });
 
   test("every tasks verb is a host verb; only the reads are shutdown-safe", () => {
-    const verbs = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest"] as const;
+    const verbs = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest"] as const;
     for (const v of verbs) expect(HOST_VERBS).toContain(v);
     expect(verbs.filter((v) => SHUTDOWN_SAFE_VERBS.has(v))).toEqual(["tasks.list", "tasks.get", "tasks.analytics", "tasks.digest"]);
   });
@@ -188,6 +188,24 @@ describe("API → host, no mocks on either side", () => {
     expect(s.reg.sent).toHaveLength(1);
     expect(s.reg.notes).toHaveLength(2);
     expect(listHistory(s.db, 1).items.map((h) => [h.kind, h.by])).toEqual([["comment", "owner:loopback"], ["field", "owner:loopback"], ["created", "owner:loopback"]]);
+
+    // The owner's board move: recorded as the owner, the manager gets a note, Done stamps done_at; a same-status move writes nothing.
+    const moved = await post("/api/tasks/1/status", { status: "done" });
+    expect([moved.status, (await moved.json()).task.status]).toEqual([200, "done"]);
+    expect(getTask(s.db, 1)!.doneAt).not.toBeNull();
+    expect((await post("/api/tasks/1/status", { status: "done" })).status).toBe(200);
+    expect((await post("/api/tasks/1/status", { status: "bogus" })).status).toBe(400);
+    expect((await post("/api/tasks/9/status", { status: "todo" })).status).toBe(404);
+    await flush();
+    expect(s.reg.notes).toHaveLength(3);
+    expect(s.reg.notes.at(-1)!.text).toContain("Owner moved task T-1 \"Fix the login\" from todo to done");
+    const h = listHistory(s.db, 1).items[0]!;
+    expect([h.kind, h.old, h.new, h.by]).toEqual(["status", "todo", "done", "owner:loopback"]);
+    // Without the dashboard key (an agent's curl) the move is refused before the host.
+    const agent = await mod.write(new Request(`${BASE}/api/tasks/1/status`, { method: "POST", body: JSON.stringify({ status: "cancelled" }),
+      headers: { origin: BASE, "content-type": "application/json" } }), undefined as never, "/api/tasks/1/status", { readOnly: false, token: TOKEN }, 5759);
+    expect(agent.status).toBe(403);
+    expect(getTask(s.db, 1)!.status).toBe("done");
   });
 });
 

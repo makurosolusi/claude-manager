@@ -11,11 +11,11 @@ import { isPrivacy, maskDeep, pathFilter, pathOfId } from "./privacy.state.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 
 // /api/tasks: the task system over the host (it owns the database). GET list (paginated, keyset cursor), /analytics,
-// /:id; POST create, /:id/priority, /:id/comments. The host validates lengths; this boundary checks shapes only.
+// /:id; POST create, /:id/priority, /:id/status, /:id/comments. The host validates lengths; this boundary checks shapes only.
 
 const BASE = "/api/tasks";
 const ITEM = /^\/api\/tasks\/(\d{1,9})$/;
-const WRITE = /^\/api\/tasks(\/\d{1,9}\/(priority|comments))?$/;
+const WRITE = /^\/api\/tasks(\/\d{1,9}\/(priority|status|comments))?$/;
 const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
 const ID_MAX = 128;
@@ -90,6 +90,7 @@ function writePlan(path: string, body: unknown, by: string): { verb: string; arg
   if (priority !== undefined && (typeof priority !== "number" || !PRIORITIES.includes(priority))) return fail("priority: expected 0 (urgent) to 3 (low)");
   const id = Number(/^\/api\/tasks\/(\d+)/.exec(path)?.[1]);
   if (path.endsWith("/priority")) return priority === undefined ? fail("priority: required") : { verb: "tasks.priority", args: { id, priority: priority as TaskPriority, by } };
+  if (path.endsWith("/status")) return TASK_STATUSES.includes(b.status as TaskStatus) ? { verb: "tasks.status", args: { id, status: b.status, by } } : fail(`status: expected one of ${TASK_STATUSES.join(", ")}`);
   if (path.endsWith("/comments")) return str(b.text, 100_000) ? { verb: "tasks.comment", args: { id, text: b.text, by } } : fail("text: expected a non-empty string");
   if (!str(b.cwd, 4096)) return fail("cwd is required");
   let cwd: string;

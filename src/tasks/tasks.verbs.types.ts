@@ -22,6 +22,8 @@ export interface TasksVerbs {
   "tasks.get": { args: { id: number; historyBefore?: number }; result: TaskDetail };
   "tasks.create": { args: { cwd: string; /** Absent: the task stays unassigned in todo and no manager is told. */ managerId?: string; title: string; body?: string; priority?: TaskPriority; parentId?: number; by: string }; result: { task: Task } };
   "tasks.priority": { args: { id: number; priority: TaskPriority; by: string }; result: { task: Task } };
+  /** The owner moves a task to any status (board drag or Alt+←/→); 409 when the ticker moved it first. */
+  "tasks.status": { args: { id: number; status: TaskStatus; by: string }; result: { task: Task } };
   "tasks.comment": { args: { id: number; text: string; by: string }; result: { history: TaskHistory } };
   /** `since` in epoch ms. */
   "tasks.analytics": { args: { since: number; project?: string }; result: TaskAnalytics };

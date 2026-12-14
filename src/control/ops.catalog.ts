@@ -73,6 +73,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/remotes/_test", reason: "dashboard only: the add-remote wizard's ssh check before saving; on a terminal, remotes add --ssh runs the same nodes status check over ssh before it saves the node" },
   { method: "POST", path: "/api/tasks", reason: "dashboard only: the owner adds a task on the Tasks page and it reaches the manager as a note; the manager creates its own tasks with TaskCreate, which the host mirrors" },
   { method: "POST", path: "/api/tasks/:id/priority", reason: "dashboard only: the owner's own priority change on the Tasks page, sent to the manager as a note; the manager sets priority through TaskCreate/TaskUpdate" },
+  { method: "POST", path: "/api/tasks/:id/status", reason: "dashboard only: the owner's own board move (drag or Alt+arrow), recorded as the owner and sent to the manager as a note; the manager moves its tasks through TaskUpdate and its workers' runs" },
   { method: "POST", path: "/api/managers/:id/shells/:taskId/stop", reason: "dashboard only: the owner's Stop on a background shell drawer ends that one command (the session keeps running); a manager stops its own shell with TaskStop" },
   { method: "POST", path: "/api/tasks/:id/comments", reason: "dashboard only: the owner's own comment on a task, sent to the manager as a note; a manager's notes live in the task's history through its worker reports" },
   { method: "POST", path: "/api/policy/requests/:id", reason: CONSENT },

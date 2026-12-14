@@ -127,7 +127,7 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
   return a;
 };
 
-const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest"] as const satisfies readonly (keyof TasksVerbs)[];
+const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest"] as const satisfies readonly (keyof TasksVerbs)[];
 /** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
 const UNAVAILABLE = 503;
 

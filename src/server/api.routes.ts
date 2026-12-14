@@ -108,7 +108,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   decisionsModule, ///api/decisions (exact path, read-only)
   remindersModule, // /api/reminders (own prefix, no overlap)
   jobsModule, // /api/jobs (own prefix, no overlap)
-  tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/comments] (own prefix, no overlap)
+  tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
   remotesForwardsModule, // /api/remotes/:name/forwards[/:local] and /api/remotes/_ports/:port; before remotesModule, whose :name route would match first
   remotesTestModule, // /api/remotes/_test; same reason

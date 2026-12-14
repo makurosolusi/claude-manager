@@ -2,11 +2,11 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import type { TasksHost } from "./tasks.sync.ts";
-import { addHistory, getTask, updateFields, upsertTask } from "./tasks.store.ts";
-import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_TITLE_MAX, taskRef, type Task, type TaskPriority } from "./tasks.types.ts";
+import { addHistory, applyStep, getTask, updateFields, upsertTask } from "./tasks.store.ts";
+import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_STATUSES, TASK_TITLE_MAX, taskRef, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
-// The owner's writes from the Tasks page (plan §9 as changed by §18.16): create, priority and comment. Each writes history and
+// The owner's writes from the Tasks page (plan §9 as changed by §18.16): create, priority, status and comment. Each writes history and
 // reaches the manager as a host note; they are not owner orders, so they never unlock push, deploy or release.
 
 /** Longest body or comment text a note to the manager carries; the full text stays in the task. */
@@ -46,6 +46,10 @@ const priorityOf = (p: unknown): TaskPriority => {
   if (p !== 0 && p !== 1 && p !== 2 && p !== 3) throw new CliError("priority must be 0 (urgent), 1 (high), 2 (normal) or 3 (low)");
   return p;
 };
+const statusOf = (s: unknown): TaskStatus => {
+  if (!TASK_STATUSES.includes(s as TaskStatus)) throw new CliError(`status must be one of: ${TASK_STATUSES.join(", ")}`);
+  return s as TaskStatus;
+};
 const taskOf = (db: Database, id: unknown): Task => {
   if (typeof id !== "number" || !Number.isInteger(id) || id < 1) throw new CliError("id must be a task number");
   const t = getTask(db, id);
@@ -62,7 +66,10 @@ export const commentNote = (t: Task, text: string): string =>
 export const priorityNote = (t: Task): string =>
   `[claude-manager] Owner set task ${taskRef(t.id)} "${cut(t.title, NOTE_TITLE_MAX)}" to priority ${PRIORITY_LABELS[t.priority]}.`;
 
-/** The create, priority and comment verbs. Delivery to the manager runs after the reply; a failure is logged with the task. */
+export const statusNote = (t: Task, from: TaskStatus): string =>
+  `[claude-manager] Owner moved task ${taskRef(t.id)} "${cut(t.title, NOTE_TITLE_MAX)}" from ${from} to ${t.status}.`;
+
+/** The create, priority, status and comment verbs. Delivery to the manager runs after the reply; a failure is logged with the task. */
 export function ownerHandlers(d: OwnerDeps) {
   const deliver = (managerId: string, t: Task, text: string, wake: boolean) => {
     const sent = wake && !d.budgetPaused(managerId)
@@ -97,6 +104,19 @@ export function ownerHandlers(d: OwnerDeps) {
     return { task };
   };
 
+  /** The owner's board move: any status, the owner's choice (no guard), a compare-and-set so a move racing the ticker fails as 409. */
+  const status = (a: Args<"tasks.status">): Result<"tasks.status"> => {
+    const by = byOf(a.by);
+    const t = taskOf(d.db, a.id);
+    const to = statusOf(a.status);
+    if (t.status === to) return { task: t };
+    const step = { status: to, why: null, history: [{ kind: "status" as const, field: "status", old: t.status, new: to }] };
+    if (!applyStep(d.db, t, step, by, d.now())) throw new CliError(`task ${taskRef(t.id)} changed meanwhile; reload and try again`, 1, "conflict");
+    const task = getTask(d.db, t.id)!;
+    if (hasManager(task.managerId)) deliver(task.managerId!, task, statusNote(task, t.status), false);
+    return { task };
+  };
+
   const comment = (a: Args<"tasks.comment">): Result<"tasks.comment"> => {
     const by = byOf(a.by);
     const t = taskOf(d.db, a.id);
@@ -106,5 +126,5 @@ export function ownerHandlers(d: OwnerDeps) {
     return { history };
   };
 
-  return { "tasks.create": create, "tasks.priority": priority, "tasks.comment": comment };
+  return { "tasks.create": create, "tasks.priority": priority, "tasks.status": status, "tasks.comment": comment };
 }
