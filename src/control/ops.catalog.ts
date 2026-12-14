@@ -117,5 +117,12 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/telegram/test", reason: "dashboard only: the setup wizard's Send test to the owner's own phone; agents have no path to send on Telegram" },
   { method: "POST", path: "/api/telegram/afk", reason: "owner only: the owner says they are away and messages go to Telegram; from Telegram itself the owner uses /afk" },
   { method: "PUT", path: "/api/telegram/settings", reason: "owner only: the telegram.* keys are owner-only; from Terminal the owner runs `claude-manager config set telegram.enabled false` (refused in an agent session)" },
+  { method: "PUT", path: "/api/feedback/token", reason: "owner only: a feedback device or admin token, which an agent must neither set nor read; the owner pastes it in Settings › Feedback or runs `claude-manager secret set cm-feedback-token` in their own terminal" },
+  { method: "DELETE", path: "/api/feedback/token", reason: "owner only: the owner's own removal of a feedback token (Settings › Feedback); from Terminal `claude-manager secret rm cm-feedback-token`" },
+  { method: "POST", path: "/api/feedback/test", reason: "owner only, dashboard only: Test sends the stored or pasted token to the feedback server, so an agent must not trigger it" },
+  { method: "POST", path: "/api/feedback/send", reason: "owner only, dashboard only: Send now on Settings › Feedback; the host retries the queue by itself, and every `claude-manager feedback` call already sends what waits" },
+  { method: "POST", path: "/api/feedback/notice/seen", reason: "dashboard only: hides the owner's one-time \"waiting reports delivered\" banner; nothing to do from a terminal" },
+  { method: "POST", path: "/api/feedback/generate", reason: "owner only, dashboard only: makes and shows the server tokens once; an agent must never see them" },
+  { method: "POST", path: "/api/feedback/remotes/apply", reason: "owner only, dashboard only: pushes a device token to every remote over ssh; an agent must neither start it nor see the tokens" },
   { method: "POST", path: "/api/managers/host/claude-update", reason: "dashboard only, this computer only: it installs software for the owner; from Terminal the owner runs `claude update`" },
 ];
