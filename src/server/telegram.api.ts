@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { loadConfig } from "../config/config.store.ts";
-import type { Caller } from "../control/control.caller.ts";
-import { HostCallError, HostDownError, hostCall, type CallOptions } from "../host/host.client.ts";
+import { HostDownError, hostCall, type CallOptions } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
 import { telegramSettings } from "../telegram/telegram.config.ts";
@@ -9,12 +8,11 @@ import type { TelegramSettings } from "../telegram/telegram.types.ts";
 import type { TelegramStatus } from "../telegram/telegram.verbs.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
-import { isLocal } from "./claude.auth.api.ts";
-import { hostDownResponse } from "./host.down.ts";
-import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
+import { fail, STATUS, trim } from "./policy.api.ts";
+import { hostFailure, localOnly, OWNER_PAGE, ownerPlace, TELEGRAM_CALL_TIMEOUT_MS } from "./telegram.api.guard.ts";
 import { cleanTokenPaste, tokenSeenInPrompts } from "./telegram.leak.ts";
 import { readDashboardKey } from "../telegram/telegram.dashkey.ts";
-import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
+import { checkRead, checkWrite } from "./write.guard.ts";
 
 // Settings › Telegram (the owner channel). Every route is the owner's alone: an agent caller gets 409, and only this computer
 // or the owner's own ssh tunnel may use it (a phone or LAN browser may not). Pairing and token changes are dashboard-only (H3, M11).
@@ -32,14 +30,6 @@ const UNPAIR_PATH = "/api/telegram/unpair";
 const TEST_PATH = "/api/telegram/test";
 const AFK_PATH = "/api/telegram/afk";
 const SETTINGS_PATH = "/api/telegram/settings";
-const FORBIDDEN = 403;
-/**
- * getMe and sendMessage run inside the host with their own 10 s timeout, and pairing or token changes first warn the paired
- * owner (up to CHANGE_NOTICE_MS); the socket call waits longer than either, so the page never reports a failure for a change
- * the host still makes.
- */
-const TELEGRAM_CALL_TIMEOUT_MS = 15_000;
-const OWNER_PAGE: Caller = { agent: false, id: null, by: "dashboard" };
 
 /** GET /api/telegram. `status` is null while the host is down; settings come from config.json either way. */
 export interface TelegramView { status: TelegramStatus | null; hostDown?: true; settings: TelegramSettings }
@@ -58,19 +48,8 @@ const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)
 const isWrite = (method: string, p: string) => routeOf(method, p) !== undefined;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** This computer, or the owner's browser through their own ssh tunnel. */
-export const ownerPlace = (req: Request, port: number) => isLocal(req, new URL(req.url), port) || isTunnelRequest(req);
-const localOnly = () => Response.json({ error: "Set up Telegram on the computer that runs claude-manager (or through your own ssh tunnel)", code: "local-only" }, { status: FORBIDDEN });
-
-/** Host errors as HTTP; `secret` (the pasted token) is cut out of any message before it is answered. */
-function hostFailure(err: unknown, what: string, secret?: string): Response {
-  if (err instanceof HostDownError) return hostDownResponse(err.message);
-  if (err instanceof HostCallError) {
-    const msg = secret ? err.message.replaceAll(secret, "[token]") : err.message;
-    return Response.json({ error: msg, ...(err.code ? { code: err.code } : {}) }, { status: err.status });
-  }
-  return errorResponse(err, what);
-}
+/** Kept here for the feedback and Claude routes that import it from this module. */
+export { ownerPlace };
 
 /** The module, with the host caller injectable for tests. */
 export function makeTelegramModule(call: TelegramHostCaller, readKey: () => Promise<string | null> = readDashboardKey): ApiModule {
