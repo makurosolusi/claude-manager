@@ -85,6 +85,8 @@ interface Props {
   onBrowse?: () => void;
   /** Words on Send ("Send to team"); shown next to the arrow from 640 px. Default: an arrow labelled "Send message". */
   sendLabel?: string;
+  /** Told the box's text on every change (the new-chat page carries it into the folder Open folder lands on). */
+  onDraft?: (text: string) => void;
 }
 
 /** Text a fill takes over or goes in front of. */
@@ -93,7 +95,7 @@ export interface ComposerFill { text: string; n: number; prefix?: boolean }
 export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix">): string => (fill.prefix && cur.trim() ? `${fill.text}${cur.trimStart()}` : fill.text);
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
-export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel }: Props) {
+export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft }: Props) {
   const [text, setText] = useState("");
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
@@ -114,6 +116,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewCha
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
   }, [text]);
+  useEffect(() => onDraft?.(text), [text]);
   useEffect(() => {
     if (!fill) return;
     setText((cur) => withFill(cur, fill));

@@ -1,4 +1,3 @@
-import { maskText } from "../claude/secret.mask.ts";
 import { readBeats, workerHealth } from "../policy/heartbeat.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
@@ -7,6 +6,8 @@ import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, capBytes } from "./workers.
 import { STOP_NOT_CONFIRMED, StopTimeouts, canResume } from "./workers.control.ts";
 import { subagentTranscripts, transcriptTokens } from "./workers.ledger.ts";
 import { ShellTracker } from "./workers.shells.ts";
+import { fresh, idOf, workerResult, type Rec, type WorkersSaved } from "./workers.rec.ts";
+export { WORKER_RESULT_MAX, workerResult } from "./workers.rec.ts";
 import type { CarriedWorker, WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
 import { WorkersFileSync, writeUnsafeFile, type WorkersFile } from "./workers.unsafe.ts";
 // The workers (subagents) of one manager, built from its chat events (tool_use/tool_result alone also work), plus the
@@ -15,16 +16,6 @@ export { workersUnsafePath, writeUnsafeFile } from "./workers.unsafe.ts"; // for
 
 /** Finished workers kept per manager; older finished ones drop. */
 export const WORKERS_KEEP_FINISHED = 50;
-/** Longest worker result a view carries, in characters. */
-export const WORKER_RESULT_MAX = 500;
-/** A worker's report as clients may see it, or null when it says nothing. Masked whole before the cut: half a secret no longer looks like one. */
-export function workerResult(text: string): string | null {
-  // Claude Code's own trailer (agent id, usage) is not part of the report, and neither is its "launched" receipt.
-  const report = text.replace(/(?:^|\n)agentId: [\s\S]*$/, "").trim();
-  if (!report || /^Async agent launched|async_launched/.test(report)) return null;
-  return maskText(report).text.slice(0, WORKER_RESULT_MAX);
-}
-
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
 const AGENT_ID_TEXT = /agentId:\s*([\w-]+)/;
 /**
@@ -43,24 +34,6 @@ function stopTarget(input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
   return [i.task_id, i.shell_id, i.id].find((id): id is string => typeof id === "string" && !!id) ?? "";
 }
-
-interface Rec {
-  toolUseId: string; taskId: string | null; agentId: string | null; type: string; description: string; prompt: string;
-  background: boolean; status: WorkerStatus; by: WorkerView["by"]; startedAt: string; lastTool: string | null;
-  openBash: ToolUse | null; // latest Bash call of the worker without a result
-  activeAt: number; // its launch, or its last task or worker event (ms)
-  stopTo: "stopped" | "paused" | null; // what a `stopping` worker becomes once a task event or TaskStop result confirms it
-  resumed: boolean; // the host resumed it: a later stop of it is not carried to the next child
-  lastNote: string | null; // why the host put it back to `running` (an unconfirmed stop)
-  runId: string | null; // a SendMessage revival keeps the task id and starts a new run (spike W-F6)
-  callId: string | null; // the real Agent call (a carried worker's `toolUseId` is its task id)
-  endedAt: string | null; result: string | null; // both of the latest run
-  parent: string | null; // the Agent call of the worker that started it (a nested worker); null for the manager's own calls
-  name: string; // the worker's own name from the call input ("wkr-coder-01"), or ""
-}
-
-const idOf = (r: Rec) => r.taskId ?? r.agentId ?? r.toolUseId;
-const fresh = (now: number) => ({ openBash: null, activeAt: now, stopTo: null, resumed: false, lastNote: null, runId: null, callId: null, endedAt: null, result: null, parent: null, name: "" });
 
 export interface WorkerRegistryOptions {
   managerId: string;
@@ -187,13 +160,32 @@ export class WorkerRegistry {
     if (status === "stopped") Object.assign(r, { openBash: null, endedAt: r.endedAt ?? this.nowIso() });
     if (status === "running") Object.assign(r, { endedAt: null, result: null });
     this.timeouts.disarm(r.toolUseId);
+    if (status === "stopping") this.armStop(r);
+    this.sync(`marking ${taskId} ${status}`);
+    return true;
+  }
+
+  /** Everything known about this child's workers, as JSON, for a host handoff (`restore` loads it in the next host). */
+  save(): WorkersSaved {
+    return { recs: [...this.recs.values()].map((r) => ({ ...r })), stopCalls: [...this.stopCalls].map(([call, r]) => [call, r.toolUseId]), shells: this.shells.save() };
+  }
+
+  /** Loads `save()`'s output: running workers keep counting as busy, a `stopping` one gets its timeout again. */
+  restore(saved: WorkersSaved): void {
+    for (const r of saved.recs) this.recs.set(r.toolUseId, { ...r });
+    for (const [call, id] of saved.stopCalls) if (this.recs.has(id)) this.stopCalls.set(call, this.recs.get(id)!);
+    this.shells.restore(saved.shells);
+    for (const r of this.recs.values()) if (r.status === "stopping") this.armStop(r);
+    this.sync("restoring handed-off workers");
+  }
+
+  /** Arms the `stopping` timeout: a retry, then back to running with a note when no confirmation came. */
+  private armStop(r: Rec): void {
     const giveUp = () => {
       Object.assign(r, { status: "running", stopTo: null, lastNote: STOP_NOT_CONFIRMED });
       this.sync("an unconfirmed stop");
     };
-    if (status === "stopping") this.timeouts.arm(r.toolUseId, () => idOf(r), () => r.status === "stopping", giveUp);
-    this.sync(`marking ${taskId} ${status}`);
-    return true;
+    this.timeouts.arm(r.toolUseId, () => idOf(r), () => r.status === "stopping", giveUp);
   }
 
   /** Marks every unfinished worker stopped by the host (reap, crash or host restart: the CLI that ran them is gone). Returns how many. */

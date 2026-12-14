@@ -1,0 +1,32 @@
+import type { ForwardView, TunnelView } from "../nodes/nodes.view.types.ts";
+import type { Warning } from "./health.ts";
+import type { BudgetState } from "./host.smart.types.ts";
+import type { ManagerRecord, ManagerStatus } from "./manager.record.ts";
+
+// The events the host pushes to subscribers (split from host.types.ts, which re-exports them).
+
+/** Pushed to subscribers (mirrors the WebSocket frames of PLAN/10 §12). `ev` payloads come from `chat.events.ts`. */
+export type HostEvent =
+  | { type: "snapshot"; managerId: string; events: unknown[] }
+  | { type: "ev"; managerId: string; ev: unknown }
+  | { type: "status"; managerId: string; status: ManagerStatus; manager: ManagerRecord }
+  | { type: "approval"; managerId: string; approval: unknown }
+  /** `kind: "policy"` = a policy request was answered (`approvalId` is the request id). */
+  | { type: "resolved"; managerId: string; approvalId: string; decision: string; by: string; kind?: "approval" | "policy" }
+  /** Broadcast to every subscriber: pending policy requests. */
+  | { type: "inbox"; count: number }
+  | { type: "health"; managerId: string; health: Warning[] }
+  /** Terminal output (base64), from `terminal(id).onData`; never sent through `RegistryDeps.onEvent`. */
+  | { type: "pty"; managerId: string; data: string }
+  /** Scrollback (base64) for a new terminal viewer: `{ type, managerId, ...terminal(id).snapshot() }`. */
+  | { type: "pty.snapshot"; managerId: string; data: string; cols: number; rows: number; keyboard: string | null }
+  /** The terminal child ended (`ExitReason`), from `terminal(id).onExit`; never sent through `RegistryDeps.onEvent`. */
+  | { type: "pty.exit"; managerId: string; reason: string }
+  /** The keyboard holder changed; the registry sends it through `RegistryDeps.onEvent` (the manager's subscribers). */
+  | { type: "pty.keyboard"; managerId: string; holder: string | null }
+  /** Broadcast to every subscriber after each `budget.state`. */
+  | { type: "budget"; state: BudgetState }
+  /** Broadcast to every subscriber: a manager's grants changed (set, revoke, forget). Expiry sends none: an expired grant just stops applying. */
+  | { type: "grants"; managerId: string }
+  /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
+  | { type: "remotes"; remotes: TunnelView[]; forwards?: ForwardView[] };

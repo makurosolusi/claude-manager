@@ -123,14 +123,18 @@ export class Approvals {
     this.audit = deps.audit ?? ((line) => appendApprovalAudit(line));
   }
 
-  /** A new pending approval; arms the timeout when `approvalTimeoutMin` > 0. */
+  /**
+   * A new pending approval; arms the timeout when `approvalTimeoutMin` > 0. `id` is only for an approval restored after a
+   * host handoff: it keeps the id its Telegram and dashboard buttons carry. A taken id is a programming error (throws).
+   */
   createApproval(
-    a: { managerId: string; requestId: string; tool: string; input: Record<string, unknown>; agentId?: string; kind: ApprovalKind; suggestions?: PermissionUpdate[] },
+    a: { managerId: string; requestId: string; tool: string; input: Record<string, unknown>; agentId?: string; kind: ApprovalKind; suggestions?: PermissionUpdate[]; id?: string },
     now: Date,
   ): Approval {
+    if (a.id !== undefined && this.items.has(a.id)) throw new Error(`approval ${a.id} already exists (manager ${a.managerId}, request ${a.requestId})`);
     const ms = a.kind === "terminal" ? 0 : this.timeoutMin * MINUTE_MS;
     const approval: Approval = {
-      id: crypto.randomUUID(), managerId: a.managerId, requestId: a.requestId, tool: a.tool, kind: a.kind, input: a.input,
+      id: a.id ?? crypto.randomUUID(), managerId: a.managerId, requestId: a.requestId, tool: a.tool, kind: a.kind, input: a.input,
       createdAt: now.toISOString(), expiresAt: ms > 0 ? new Date(now.getTime() + ms).toISOString() : null, status: "pending",
       ...(a.agentId ? { agentId: a.agentId } : {}),
       ...(a.suggestions?.length ? { suggestions: a.suggestions } : {}),

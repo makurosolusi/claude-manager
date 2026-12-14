@@ -16,10 +16,46 @@
 // the way claude 2.1.335 does when settings disable it (error_code bypass_disabled).
 // Env: FAKE_CLAUDE_FIXTURE = fixture name or path (required); FAKE_CLAUDE_CRASH_AFTER = N exits 1 after N printed lines.
 // Stdin EOF while waiting for a user turn (idle) exits 0; EOF while waiting on anything else exits 1.
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
 type Msg = Record<string, any>;
+
+// Safety net against leaked test processes (children outlive the host by design): exit once the test process that
+// started the run is gone (CLAUDE_MANAGER_TEST_PID, set by useTempHome), and in any case after FAKE_CLAUDE_MAX_MS.
+const FAKE_CLAUDE_MAX_MS = Number(process.env.FAKE_CLAUDE_MAX_MS ?? 5 * 60_000);
+const TEST_PID_POLL_MS = 1000;
+setTimeout(() => process.exit(70), FAKE_CLAUDE_MAX_MS).unref();
+const testPid = Number(process.env.CLAUDE_MANAGER_TEST_PID ?? 0);
+if (testPid > 0) {
+  setInterval(() => {
+    try {
+      process.kill(testPid, 0);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ESRCH") process.exit(71);
+    }
+  }, TEST_PID_POLL_MS).unref();
+}
+
+// FAKE_CLAUDE_ECHO=1 (no fixture): echoes each stdin user message as a `--replay-user-messages` line and prints an
+// assistant "tick" every FAKE_CLAUDE_TICK_MS (default 20), so a handoff test can count every line written and published.
+// FAKE_CLAUDE_LOG gets `tick <n>` for each tick written and `got <uuid>` for each user message read. SIGTERM prints a final message.
+if (process.env.FAKE_CLAUDE_ECHO === "1") {
+  const log = (s: string) => process.env.FAKE_CLAUDE_LOG && appendFileSync(process.env.FAKE_CLAUDE_LOG, `${s}\n`);
+  const out = (m: Msg) => writeSync(1, `${JSON.stringify(m)}\n`);
+  const say = (id: string, text: string) => out({ type: "assistant", message: { id, role: "assistant", content: [{ type: "text", text }] } });
+  let tick = 0;
+  setInterval(() => (say(`tick-${++tick}`, `tick ${tick}`), log(`tick ${tick}`)), Number(process.env.FAKE_CLAUDE_TICK_MS ?? 20));
+  process.on("SIGINT", () => process.exit(0));
+  process.on("SIGTERM", () => (say("final", "final"), log("final"), process.exit(3)));
+  for await (const line of console) {
+    const m = JSON.parse(line) as Msg;
+    if (m.type !== "user") continue;
+    log(`got ${m.uuid}`);
+    out({ type: "user", isReplay: true, uuid: m.uuid, message: m.message });
+  }
+  await new Promise(() => {}); // a FIFO stdin never ends
+}
 
 const fixture = process.env.FAKE_CLAUDE_FIXTURE;
 if (!fixture) {

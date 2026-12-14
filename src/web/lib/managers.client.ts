@@ -5,7 +5,7 @@ import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { TranscriptPage } from "../../managers/transcript.read.ts";
 import type { PolicyRequest } from "../../policy/policy.types.ts";
 import type { DeviceView } from "../../server/devices.store.ts";
-import type { RestartStatus } from "../../server/host.restart.api.ts";
+import type { RestartStatus, RestartView } from "../../server/host.restart.api.ts";
 import type { DivisionChoices, ManagerDetail, ManagersList } from "../../server/managers.types.ts";
 import { withQuery } from "./api.client.ts";
 import { getSession, loadSession } from "./api.write.ts";
@@ -91,10 +91,10 @@ export const forget = (id: string) => call<{ forgotten: true }>("DELETE", `${BAS
 export const fetchTranscript = (id: string, before?: number | null, limit?: number) =>
   call<TranscriptPage>("GET", withQuery(`${BASE}/${enc(id)}/transcript`, { before: before ?? undefined, limit }));
 export const startHost = () => call("POST", `${BASE}/host`, {});
-/** Starts an engine restart in the background (managers are suspended and resume on their next message); answers at once. 409 `busy` while chats are working, unless `force`. */
-export const restartHost = (force = false) => call<RestartStatus>("POST", `${BASE}/host/restart`, force ? { force: true } : {});
-/** Where the last engine restart stands; polled after `restartHost`. */
-export const getRestartStatus = () => call<RestartStatus>("GET", `${BASE}/host/restart`);
+/** Starts an engine restart in the background (running chats keep going); answers at once. */
+export const restartHost = () => call<RestartStatus>("POST", `${BASE}/host/restart`, {});
+/** Where the last engine restart stands (with its report), whether one is in flight, and a waiting dashboard update. */
+export const getRestartStatus = () => call<RestartView>("GET", `${BASE}/host/restart`);
 /** Dismisses one host-level warning (`state-corrupt`, `orphans-stopped`); `dismissed: false` when it was already gone. */
 export const dismissHostWarning = (code: string) => call<{ dismissed: boolean }>("POST", `${BASE}/host/dismiss`, { code });
 /** Runs `claude update` on the binary the host uses and re-reads its version (this computer only). */

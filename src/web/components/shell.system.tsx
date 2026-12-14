@@ -1,19 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronsUpDown } from "lucide-react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { SystemDetails, type EngineInfo, type SystemAction } from "@/components/shell.system.details.tsx";
+import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
-import { getRestartStatus, listManagers, ManagersApiError, restartHost, startHost, whyOf } from "@/lib/managers.client.ts";
+import type { RestartStatus, RestartView } from "../../server/host.restart.api.ts";
+import { getRestartStatus, listManagers, restartHost, startHost, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
+import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { pollService, runService, settled } from "@/lib/service.client.ts";
 import { refreshMeta } from "@/lib/sync.meta.ts";
 import { hostState, syncState, syncSummary, systemStatus } from "@/lib/system.status.ts";
-import { refreshInbox, useInbox } from "@/lib/use.managers.ts";
+import { refreshInbox, useInbox, useManagersSocket } from "@/lib/use.managers.ts";
 
 /** "Checking the sync…" goes away on its own; the result shows in the card. */
 const INFO_TOAST_MS = 4000;
@@ -22,33 +26,75 @@ const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-off
 /** How often the card asks how a restart is going, and how long it waits before giving up on it. */
 export const RESTART_POLL_MS = 1000;
 export const RESTART_WAIT_MS = 120_000;
+/** How often the card reads the restart view (a restart started elsewhere, a waiting update), and while one runs. */
+export const RESTART_VIEW_POLL_MS = 15_000;
+export const RESTART_VIEW_FAST_MS = 500;
+/** After the managers feed re-syncs (the socket reconnects, or a host restart re-sends a chat's snapshot), the card polls fast this long. */
+export const RESTART_BURST_MS = 10_000;
+
+/** Wait before the next read of the restart view: fast while a restart runs (here or from the terminal) or during a burst. */
+export const restartViewDelay = (running: boolean, fastUntil: number, now: number): number => (running || now < fastUntil ? RESTART_VIEW_FAST_MS : RESTART_VIEW_POLL_MS);
+/** The calm card install leaves when it did not restart the dashboard for the owner's open terminals. */
+export const UPDATE_READY_TEXT = "Update ready: restart the dashboard when your open terminals are done";
 /** Above this many characters the status word is dropped from the row (the age stays; the tooltip has both). */
 const ROW_TEXT_MAX = 24;
 
 /** The client calls an action may make; tests pass fakes. */
 export const SYSTEM_CALLS = { startHost, restartHost, getRestartStatus, refreshMeta, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
 
-/** Starts a restart (answered at once) and polls it until the engine is back or the restart failed. */
-async function restartAndWait(calls: typeof SYSTEM_CALLS, force = false): Promise<void> {
-  if ((await calls.restartHost(force)).state === "done") return;
+/** Starts a restart (answered at once) and polls it until the engine is back or the restart failed; returns the final status. */
+async function restartAndWait(calls: typeof SYSTEM_CALLS): Promise<RestartStatus> {
+  const first = await calls.restartHost();
+  if (first.state === "done") return first;
   for (let waited = 0; waited < RESTART_WAIT_MS; waited += RESTART_POLL_MS) {
     await calls.sleep(RESTART_POLL_MS);
     const s = await calls.getRestartStatus();
-    if (s.state === "done") return;
+    if (s.state === "done") return s;
     if (s.state === "failed") throw new Error(s.error ?? "the engine did not come back");
   }
   throw new Error(`still restarting after ${RESTART_WAIT_MS / 1000}s; check it on Machine`);
 }
 
-/** Runs a popover action's call; resolves to the toast text. */
-export async function runSystemAction(a: SystemAction, calls: typeof SYSTEM_CALLS = SYSTEM_CALLS): Promise<string> {
-  if (a.run === "startHost") { await calls.startHost(); return "Engine started"; }
-  if (a.run === "restartHost") { await restartAndWait(calls, a.force); return "Engine restarted. Managers resume on their next message."; }
-  calls.refreshMeta();
-  return "Checking the sync…";
+type Note = { tone: "success" | "warning" | "danger" | "info"; text: string };
+
+/** A finished restart in the owner's words: its report line; any work lost turns it into a warning, never hidden. */
+export function restartNote(s: RestartStatus): Note {
+  if (!s.report) return { tone: "success", text: "Engine started" }; // none was running
+  return { tone: s.report.workLost > 0 ? "warning" : "success", text: s.line ?? `Restarted · work lost ${s.report.workLost}` };
 }
 
-type Note = { tone: "success" | "danger" | "info"; text: string };
+/** Runs a popover action's call; resolves to the toast. */
+export async function runSystemAction(a: SystemAction, calls: typeof SYSTEM_CALLS = SYSTEM_CALLS): Promise<Note> {
+  if (a.run === "startHost") { await calls.startHost(); return { tone: "success", text: "Engine started" }; }
+  if (a.run === "restartHost") return restartNote(await restartAndWait(calls));
+  calls.refreshMeta();
+  return { tone: "info", text: "Checking the sync…" };
+}
+
+/**
+ * The restart view, read on mount and polled while the tab is visible: fast while a restart runs and for a burst after the
+ * managers feed re-syncs, so a restart from the terminal shows its line within a second, else every 15 s.
+ */
+function useRestartView(): RestartView | null {
+  const socket = useManagersSocket();
+  const [view, setView] = useState<RestartView | null>(null);
+  const running = useRef(false);
+  const fastUntil = useRef(0);
+  useEffect(() => {
+    const load = () => getRestartStatus().then(
+      (v) => { running.current = v.hostRestarting || v.state === "restarting"; setView(v); },
+      (e: unknown) => console.warn(`system card: restart status unavailable: ${whyOf(e)}`),
+    );
+    let stop = () => {};
+    const poll = () => { stop(); stop = startVisiblePoll(load, () => restartViewDelay(running.current, fastUntil.current, Date.now())); };
+    const burst = () => { fastUntil.current = Date.now() + RESTART_BURST_MS; void load(); poll(); };
+    void load();
+    poll();
+    const offs = (["connection", "snapshot"] as const).map((e) => socket.on(e, burst));
+    return () => { stop(); for (const off of offs) off(); };
+  }, [socket]);
+  return view;
+}
 
 /**
  * Sidebar and drawer System card: one status for the managers engine and the background sync (dot pulses while healthy),
@@ -59,13 +105,13 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
   const now = useNow(SECOND_TICK_MS);
   const host = hostState(error, loaded);
   const [restarting, setRestarting] = useState(false);
+  const view = useRestartView();
   const health = systemStatus(host, syncState(meta, now), !!meta?.warnings.length);
-  const st = restarting ? { key: "starting" as const, label: "Restarting…", tone: "info" as const, live: false } : health;
+  const st = restarting || view?.hostRestarting ? { key: "starting" as const, label: "Restarting…", tone: "info" as const, live: false } : health;
   const summary = syncSummary(meta, now);
   const [engine, setEngine] = useState<EngineInfo | null>(null);
   const [opened, setOpened] = useState(0);
-  const [confirm, setConfirm] = useState(false);
-  const [busyChats, setBusyChats] = useState<string | null>(null); // the server's "chats are busy" text, while the owner decides to restart anyway
+  const [confirm, setConfirm] = useState<"engine" | "dashboard" | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
   const closeNote = useCallback(() => setNote(null), []);
@@ -85,23 +131,37 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
     setBusy(true);
     setRestarting(a.run === "restartHost");
     try {
-      const text = await runSystemAction(a);
-      setNote({ tone: a.run === "refreshMeta" ? "info" : "success", text });
+      setNote(await runSystemAction(a));
       refreshInbox();
     } catch (e) {
-      if (e instanceof ManagersApiError && e.code === "busy") { setBusyChats(e.serverMessage); setConfirm(true); return; }
       setNote({ tone: "danger", text: `${a.label.replace("…", "")} failed: ${whyOf(e)}` });
     } finally {
       setBusy(false);
       setRestarting(false);
     }
   };
-  const onAction = (a: SystemAction) => (a.confirm ? setConfirm(true) : void run(a));
+  const onAction = (a: SystemAction) => (a.confirm ? setConfirm("engine") : void run(a));
+  // The service restart closes this page's server: say so, wait until it answers again, then load the new build.
+  const restartDash = async () => {
+    setBusy(true);
+    setNote({ tone: "info", text: "Restarting the dashboard… this page reloads when it is back." });
+    try {
+      await runService("restart");
+      if (await pollService(settled.restart)) location.reload();
+      else setNote({ tone: "danger", text: "The dashboard did not come back within 30 s. Check Machine › Background, or reload this page." });
+    } catch (e) {
+      setNote({ tone: "danger", text: `Restart dashboard failed: ${whyOf(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const update = view?.update ? <UpdateReady hostLine={view.update.hostLine} busy={busy} onRestart={() => setConfirm("dashboard")} /> : null;
 
   const dot = <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[st.tone].dot, st.live && "motion-safe:animate-pulse")} />;
   const label = `System: ${st.label}. ${summary}. Show details`;
   return (
     <>
+      {!rail && update}
       {/* Announces the status word only when it changes, never the ticking age. */}
       <span role="status" className="sr-only">{`System ${st.label}`}</span>
       <Popover label="System status" trigger={(p) => {
@@ -131,16 +191,51 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
         return <Tooltip side={rail ? "right" : "top"} className={rail ? undefined : "w-full"} content={`${st.label} · ${summary}`}>{button}</Tooltip>;
       }}>
         <SystemDetails status={st} host={host} meta={meta} now={now} engine={engine} busy={busy} onAction={onAction} />
+        {view?.line && <LastRestart line={view.line} lost={view.report?.workLost ?? 0} />}
+        {rail && update}
       </Popover>
       <ConfirmDialog
-        open={confirm} destructive busy={busy}
+        open={confirm === "engine"} busy={busy}
         title="Restart the managers engine?"
-        body={busyChats ?? "Every running manager is suspended and resumes on its next message. Use this when the engine or the sync is stuck."}
-        confirmLabel={busyChats ? "Restart anyway" : "Restart engine"}
-        onConfirm={() => { setConfirm(false); void run({ id: "restart", label: "Restart engine", run: "restartHost", force: !!busyChats }); setBusyChats(null); }}
-        onCancel={() => { setConfirm(false); setBusyChats(null); }}
+        body="Running chats and their workers keep going; the engine is back in a few seconds. Use this when the engine or the sync is stuck."
+        confirmLabel="Restart engine"
+        onConfirm={() => { setConfirm(null); void run({ id: "restart", label: "Restart engine", run: "restartHost" }); }}
+        onCancel={() => setConfirm(null)}
       />
-      {note && <Toast tone={note.tone} onClose={closeNote} autoDismissMs={note.tone === "info" ? INFO_TOAST_MS : undefined}>{note.text}</Toast>}
+      <ConfirmDialog
+        open={confirm === "dashboard"} destructive busy={busy}
+        title="Restart the dashboard?"
+        body={`${dashboardShellsText(view?.openShells ?? 0)} Managers and their chats keep running.`}
+        confirmLabel="Restart dashboard"
+        onConfirm={() => { setConfirm(null); void restartDash(); }}
+        onCancel={() => setConfirm(null)}
+      />
+      {/* Beside the card, not in the bottom-right toast stack, where it covered the chat's Send button; the icon rail has no room. */}
+      {note && (rail
+        ? <Toast tone={note.tone} onClose={closeNote} autoDismissMs={note.tone === "info" ? INFO_TOAST_MS : undefined}>{note.text}</Toast>
+        : <div className="mt-1"><NoticeBar tone={note.tone} onClose={closeNote} autoDismissMs={note.tone === "info" ? INFO_TOAST_MS : undefined}>{note.text}</NoticeBar></div>)}
     </>
+  );
+}
+
+/** What the dashboard restart does to the owner's terminals. */
+export const dashboardShellsText = (n: number): string =>
+  n === 0 ? "No terminals are open in the dashboard." : `${n} open terminal${n === 1 ? "" : "s"} in the dashboard will close.`;
+
+/** The last engine restart's report; work lost above 0 is shown in the warning colour, never hidden. */
+export function LastRestart({ line, lost }: { line: string; lost: number }) {
+  return <p className={cn("border-t border-border px-3 py-2 text-xs tabular-nums", lost > 0 ? TONE_CLASSES.warning.text : "text-muted-foreground")}>{line}</p>;
+}
+
+/** Install updated the engine but left the dashboard running for the owner's open terminals: a calm card, a button. */
+export function UpdateReady({ hostLine, busy, onRestart }: { hostLine: string | null; busy: boolean; onRestart: () => void }) {
+  return (
+    <div role="note" className="mb-1 rounded-md border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+      <p className="text-foreground">{UPDATE_READY_TEXT}</p>
+      {hostLine && <p className="mt-0.5 tabular-nums">{hostLine}</p>}
+      <button type="button" disabled={busy} onClick={onRestart} className={cn("mt-1.5 rounded-md border border-border px-2 py-1 font-medium text-foreground hover:bg-surface-hover disabled:opacity-60", FOCUS)}>
+        Restart dashboard
+      </button>
+    </div>
   );
 }

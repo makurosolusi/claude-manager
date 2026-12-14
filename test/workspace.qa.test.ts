@@ -17,9 +17,8 @@ describe("QA-1 starting a chat while the host is down", () => {
   // Repro: stop the host, open #/workspace, type a message, Enter. The page shows "Something went wrong ... claude-manager host is not
   // running (/…/host.sock): ENOENT" with a Try again button, instead of the "Claude is not running / Start Claude" card the chat view uses.
   test("NewChat recognises the host-down error (ManagersApiError.startHost) and shows HostDownCard", () => {
-    const src = web("components/workspace.new.tsx");
-    expect(src).toContain("startHost");
-    expect(src).toContain("HostDownCard");
+    expect(web("lib/workspace.new.start.ts")).toContain("startHost"); // the start helper keeps the host-down flag
+    expect(web("components/workspace.new.tsx")).toContain("HostDownCard");
   });
 });
 
@@ -44,7 +43,8 @@ describe("QA-3 signed-out / startup failure in a chat that already has messages"
   // no "This chat is stopped" line (sending a message resumes the chat).
   test("a startup problem drops the startup-failed health item, the Working row and the stopped line", () => {
     const src = web("components/workspace.active.tsx");
-    expect(src).toContain('s.health.filter((h) => h.code !== "startup-failed")');
+    expect(web("components/workspace.active.strips.tsx")).toContain('health.filter((h) => h.code !== "startup-failed")'); // the strips moved out
+    expect(src).toContain("startupFailed={!!startup}");
     expect(src).toContain('running={!crashed && chat.turn === "running"}');
     expect(src).toContain('m.status === "exited" && !startup ?');
     expect(web("components/workspace.chat.tsx")).not.toContain('chat.turn === "running" && streaming');

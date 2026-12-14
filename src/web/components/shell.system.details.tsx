@@ -12,7 +12,7 @@ import { syncExplain, syncState, type HostState, type SystemStatus } from "@/lib
 export interface EngineInfo { managers: number; running: number; startedAt?: string }
 
 /** One popover action: a link (`href`) or a call (`run`); `confirm` asks first. */
-export interface SystemAction { id: "start" | "restart" | "check" | "logs" | "machine"; label: string; href?: string; run?: "startHost" | "restartHost" | "refreshMeta"; confirm?: boolean; force?: boolean }
+export interface SystemAction { id: "start" | "restart" | "check" | "logs" | "machine"; label: string; href?: string; run?: "startHost" | "restartHost" | "refreshMeta"; confirm?: boolean }
 
 /** The actions for this state: start a stopped engine or restart a running one (restart only on the laptop: `local` false drops it), re-check the sync, open Logs and Machine. */
 export function systemActions(host: HostState, sync: ReturnType<typeof syncState>, local = true): SystemAction[] {

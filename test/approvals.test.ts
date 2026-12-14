@@ -48,6 +48,14 @@ describe("create and answer", () => {
     expect(s.t.pending.size).toBe(0);
   });
 
+  test("a restored approval keeps the id it is given and is answered by it; a taken id throws", () => {
+    const { book } = setup();
+    const a = book.createApproval({ managerId: "m1", requestId: "r1", tool: "Bash", input: {}, kind: "tool", id: "appr-kept" }, NOW);
+    expect(a.id).toBe("appr-kept");
+    expect(book.answer("appr-kept", "phone-1", "allow").status).not.toBe("pending");
+    expect(() => book.createApproval({ managerId: "m1", requestId: "r2", tool: "Bash", input: {}, kind: "tool", id: "appr-kept" }, NOW)).toThrow("approval appr-kept already exists");
+  });
+
   test("two concurrent answers: the first wins, the second throws 409 naming the first", async () => {
     const { book, make } = setup();
     const a = make();

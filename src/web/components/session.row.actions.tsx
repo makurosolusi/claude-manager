@@ -19,7 +19,9 @@ export function useSessionActions() {
   const resume = async (r: Pick<SessionListRow, "id" | "project_cwd" | "main_agent">) => {
     setBusy(r.id);
     setSay(null);
-    const res = await runContinue({ sessionId: r.id, cwd: r.project_cwd, continueOptions: ["resume", "fork"], agent: r.main_agent ?? undefined, workspace: true });
+    // A session with no recorded agent was a plain Claude chat (the transcript records every `--agent`): it resumes as one, as the Workspace's
+    // own history does, instead of the host's default manager.
+    const res = await runContinue({ sessionId: r.id, cwd: r.project_cwd, continueOptions: ["resume", "fork"], agent: r.main_agent ?? "claude", workspace: true });
     setBusy(null);
     if (res.ok) location.hash = workspaceHref(r.project_cwd ?? undefined, res.id);
     else setSay({ tone: "danger", text: `Couldn't continue session ${r.id.slice(0, 8)} in Workspace: ${res.fail.text}` });

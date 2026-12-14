@@ -1,29 +1,31 @@
 import type { ImageBlock } from "./chat.attachments.ts";
 import { CliError } from "../cli.error.ts";
 import type { ManagersSettings } from "../config/config.managers.ts";
-import type { Approval } from "./approvals.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { UNATTENDED_ENV } from "../policy/policy.unattended.ts";
-import { recordDelivered } from "../policy/policy.orders.delivered.ts";
-import { reapOrphans } from "./crash.recovery.ts";
-import { writeOwned } from "./host.owned.ts";
-import { flushState, hostLog, loadBootState, saveStateDebounced } from "./host.state.ts";
-import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host.types.ts";
-import { WriterLocks } from "./host.writer.ts";
+import { HOST_RESTART_NOTE, reapOrphans } from "./crash.recovery.ts";
+import { loadBootState } from "./host.state.ts";
+import type { ExitReason, ManagerRecord } from "./host.types.ts";
 import { bridgePermission } from "./manager.permission.ts";
+import type { Approvals } from "./approvals.ts";
+import type { PermissionRequest } from "./chat.permission.ts";
+import type { BootReport, HandoffFile, HandoffSummary } from "./host.handoff.types.ts";
+import { handoffChildren, loadHandoffs, reattachChildren, requeueNote, type HandoffOptions } from "./manager.reattach.ts";
+import { signalGroup, within } from "./chat.lines.ts";
+import { OUT_FILE_CAP_BYTES } from "./chat.stdio.ts";
 import { sleepSpawnSettings } from "./host.sleep.ts";
 import { adoptTranscript, applyEvent, bypassFallback, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
-import type { ChildExitHook, ExitInfo, LiveChild as Live, ModLaunch, RegistryDeps, TermLive } from "./manager.types.ts";
+import type { LiveChild as Live, ModLaunch, RegistryDeps } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
 import { nameSession } from "./session.name.ts";
-import { loadCarried, saveCarried } from "./workers.carry.ts";
-import { WorkerRegistry, writeUnsafeFile } from "./workers.registry.ts";
+import { loadCarried } from "./workers.carry.ts";
+import { writeUnsafeFile } from "./workers.registry.ts";
+import { RegistryBase } from "./manager.base.ts";
 
 /** Deny text for approvals still pending when the child exits. */
 export const STOPPED_MESSAGE = "manager stopped";
 export const SHUTTING_DOWN_MESSAGE = "host is shutting down";
-const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
  * How many idle windows (`hostIdleSuspendMin`) a running worker may stay silent and still keep its manager
@@ -39,46 +41,29 @@ export const workerBusyMaxMs = (s: ManagersSettings) => WORKER_BUSY_IDLE_WINDOWS
  * The registry's child lifecycle (PLAN/10 §4, §5): boot, the cap, spawning a child, its events and exit, status and
  * persistence. `ManagerRegistry` adds the verbs on top; every spawn and stop of one manager runs under its writer lock.
  */
-export abstract class RegistryCore {
-  /** Delivers one app message to a manager (the delivery `managers message` uses). */
-  abstract send(id: string, text: string, uuid: string): Promise<void>;
-
-  readonly locks = new WriterLocks();
-  /** Status each record had when the previous host run ended (crash recovery reads `working` ones). */
-  readonly bootStatus = new Map<string, ManagerStatus>();
+export abstract class RegistryCore extends RegistryBase {
   /** Managers whose child from the previous host run was still alive at boot and was killed. */
   readonly bootOrphans: string[];
-  protected state: HostState;
-  protected readonly live = new Map<string, Live>();
-  /** Terminal-mode (PTY) children; they count toward the cap with `live`. */
-  protected readonly terms = new Map<string, TermLive>();
-  protected readonly exitHooks = new Set<ChildExitHook>();
-  protected readonly cancelHooks = new Set<(id: string) => void>();
-  /**
-   * Workers of each manager's latest child; kept after it exits (all stopped then) so they still list. A new child's
-   * registry carries over the resumable ones (`carryFrom`).
-   */
-  protected readonly lastWorkers = new Map<string, WorkerRegistry>();
-  protected readonly now: () => Date;
-  protected readonly log: (line: string) => void;
-  /** Set by `stopAll`: no new child may start. */
-  protected closing = false;
+  /** Children the previous host handed off (`handoff.json`), adopted by `reattachAll`; they are neither reaped nor marked as host restarts. */
+  readonly bootHandoffs: ReadonlyMap<string, HandoffFile>;
+  private booted?: Promise<BootReport>;
   /** Cap slots taken by spawns still in flight (counted with `live`, so concurrent starts can't pass the cap). */
   private reserved = 0;
   /** Managers suspended to make room at the cap, until `takeRoomNote` reports them. */
   private readonly madeRoom: string[] = [];
 
-  constructor(protected readonly d: RegistryDeps) {
-    this.now = d.now ?? (() => new Date());
-    this.log = d.log ?? hostLog;
+  constructor(d: RegistryDeps) {
+    super(d);
     this.state = d.state ?? loadBootState();
-    this.bootOrphans = reapOrphans(this.state.managers, { log: this.log, waitMs: d.orphanWaitMs });
+    this.bootHandoffs = loadHandoffs(this.state.managers, this.log);
+    this.bootOrphans = reapOrphans(this.state.managers.filter((m) => !this.bootHandoffs.has(m.id)), { log: this.log, waitMs: d.orphanWaitMs });
     for (const m of this.state.managers) {
       this.bootStatus.set(m.id, m.status ?? "suspended");
-      Object.assign(m, { status: "suspended", pid: null });
+      Object.assign(m, { status: "suspended", pid: this.bootHandoffs.get(m.id)?.pid ?? null });
       m.brainKey ??= m.projectKey; // records saved before v0.6.1
       // ponytail: a resume timer dies with the host; the crash keeps its Resume button. Re-arm at boot if that matters.
       delete m.resumeAt;
+      if (this.bootHandoffs.has(m.id)) continue; // its child lives on: the unsafe file and its workers are still current
       // The previous run's children are gone: a leftover unsafe-workers file would block stops for nothing.
       this.guard(m.id, "clearing the unsafe workers file", () => writeUnsafeFile(m.id, null));
       // Resumable workers saved by the previous run stay listed and resumable (the next child carries them on).
@@ -95,14 +80,50 @@ export abstract class RegistryCore {
     this.persist();
   }
 
-  protected get(id: string): ManagerRecord {
-    const rec = this.state.managers.find((m) => m.id === id);
-    if (!rec) throw new CliError(`manager ${id} not found`, 1, "not_found");
-    return rec;
+  /** Adopts the children the previous host handed off; call once at boot, after the exit hooks are wired. Idempotent. */
+  reattachAll(): Promise<BootReport> {
+    return (this.booted ??= reattachChildren({ handoffs: this.bootHandoffs, locks: this.locks, find: (id) => this.state.managers.find((m) => m.id === id) ?? null,
+      adopt: (rec, child, f) => this.adoptHandedOff(rec, child, f), fail: (id, f, rec) => this.adoptFailed(id, f, rec), log: this.log, timeouts: this.d.timeouts }));
   }
 
-  protected pendingFor(id: string): Approval[] {
-    return this.d.approvals.pending().filter((a) => a.managerId === id);
+  /**
+   * Host restart: refuses new spawns and hands every chat child to the next host (`handoff.json`, never a signal; see
+   * manager.reattach.ts), giving busy terminal children up to `PTY_DRAIN_MAX_MS` to go quiet. Workers are saved.
+   */
+  async handoffAll(o: HandoffOptions = {}): Promise<HandoffSummary> {
+    this.closing = true;
+    const sum = await handoffChildren({ live: this.live, terms: () => [...this.terms.keys()], stopWhenQuiet: (id) => this.stopWhenQuiet(id, "host-restart"),
+      approvalIds: (id) => Object.fromEntries(this.pendingFor(id).map((a) => [a.requestId, a.id])), log: this.log }, o);
+    for (const m of this.state.managers) this.saveWorkers(m.id);
+    for (const id of sum.handedOff) this.live.delete(id); // the next host's now: a forced stop (killAll) must never reach them
+    return sum;
+  }
+
+  /** Forced stop: SIGKILL to every child's group (Windows: taskkill /T), up to `waitMs` for their exits to be recorded, then workers saved. */
+  async killAll(waitMs = 2000): Promise<void> {
+    this.closing = true;
+    const exits: Promise<unknown>[] = [];
+    for (const [id, l] of this.live) this.guard(id, "killing the chat child", () => (signalGroup(l.child.pid, "SIGKILL"), exits.push(l.child.stop())));
+    for (const [id, t] of this.terms) this.guard(id, "killing the terminal child", () => (signalGroup(t.pty.pid, "SIGKILL"), exits.push(t.pty.stop())));
+    await within(Promise.allSettled(exits), waitMs);
+    for (const m of this.state.managers) this.saveWorkers(m.id);
+  }
+
+  /** A handed-off child becomes this manager's live child with its workers; approvals the previous host announced are bridged silently. */
+  private adoptHandedOff(rec: ManagerRecord, child: ChatProcess, f: HandoffFile): void {
+    const workers = this.newWorkers(rec.id);
+    if (f.workers) workers.restore(f.workers);
+    this.wire(rec, { child, turnOpen: f.turnOpen, activeAt: f.activeAt, agents: new Set(), stopReason: null, sent: true, workers }, child.pendingPermissions(), new Set(f.notified), f.approvalIds);
+  }
+
+  /** An adoption that failed: the child is stopped (never left running unsupervised) and resumed like a host-restart cut. */
+  private adoptFailed(id: string, f: HandoffFile, rec: ManagerRecord | null): void {
+    reapOrphans([{ id, pid: f.pid }], { log: this.log, waitMs: this.d.orphanWaitMs });
+    if (!rec) return;
+    const note = rec.note ? `${rec.note}\n\n${HOST_RESTART_NOTE}` : HOST_RESTART_NOTE;
+    Object.assign(rec, { pid: null, note: f.unechoed.length ? requeueNote(note, f.unechoed.map((u) => u.text)) : note,
+      exit: { code: null, signal: null, at: this.now().toISOString(), reason: "host-restart", detail: "the new host could not take the child over" } });
+    this.setStatus(rec, "suspended", true);
   }
 
   /**
@@ -164,16 +185,6 @@ export abstract class RegistryCore {
     return ids.length ? `suspended ${ids.join(", ")} to make room` : null;
   }
 
-  /** The mod for the next spawn of `id` (`RegistryDeps.mod`); a failure is logged and the child starts without it. */
-  protected async modFor(id: string): Promise<ModLaunch | null> {
-    try {
-      return (await this.d.mod?.()) ?? null;
-    } catch (err) {
-      this.log(`manager ${id}: starting without the claude-manager mod: ${msg(err)}`);
-      return null;
-    }
-  }
-
   /** The picked Claude connection applied to a child env, stamping `rec.conn` (manager.connection.ts). */
   protected abstract connEnv(rec: ManagerRecord, env: Record<string, string | undefined>): Record<string, string | undefined>;
   /** Call under the writer lock with the resolved `mod` (`modFor`). 409 once the host is shutting down. */
@@ -185,38 +196,36 @@ export abstract class RegistryCore {
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: rec.unattended ? { ...(this.d.env ?? process.env), [UNATTENDED_ENV]: "1" } : this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
       connEnv: (e) => this.connEnv(rec, e), permissionMode: rec.permissionMode ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, name: nameSession(rec, mode, this.state.managers), mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
     });
-    const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
+    const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts, id: rec.id });
     const workers = this.newWorkers(rec.id);
     const prev = this.lastWorkers.get(rec.id);
     if (prev) this.guard(rec.id, "carrying over stopped workers", () => workers.carryFrom(prev));
     const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false, workers };
-    this.live.set(rec.id, live);
-    this.lastWorkers.set(rec.id, workers);
     // A resumed session already has its transcript; the CLI prints `init` only after the first turn, and until then clients would show an empty chat.
     if (mode === "resume") adoptTranscript(rec, this.d.findTranscript);
+    return this.wire(rec, live);
+  }
+
+  /** Makes `live` the manager's child: events, approvals (`restored` ones were notified by the previous host, so no second notice) and exit. */
+  private wire(rec: ManagerRecord, live: Live, restored: readonly PermissionRequest[] = [], announced = new Set<string>(), ids: Readonly<Record<string, string>> = {}): Live {
+    const { child } = live;
+    this.live.set(rec.id, live);
+    this.lastWorkers.set(rec.id, live.workers);
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
-    child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d, notify: (text) => this.send(rec.id, text, crypto.randomUUID()) }));
+    const bridge = (req: PermissionRequest, d: RegistryDeps, notify?: (text: string) => Promise<void>) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d, ...(notify ? { notify } : {}) });
+    child.onPermission((req) => bridge(req, this.d, (text) => this.send(rec.id, text, crypto.randomUUID())));
+    // Announced before the handoff: no second `approval` fan-out (Telegram, notifications) and no second notice to the manager.
+    const silent: RegistryDeps = { ...this.d, onEvent: (e) => e.type !== "approval" && this.d.onEvent(e) };
+    // A restored approval keeps its id, so Telegram and dashboard buttons sent before the handoff still answer it.
+    const keepId = (d: RegistryDeps, id?: string): RegistryDeps => (id ? { ...d, approvals: Object.assign(Object.create(d.approvals) as Approvals, {
+      createApproval: (a: Parameters<Approvals["createApproval"]>[0], now: Date) => d.approvals.createApproval({ ...a, id }, now) }) } : d);
+    for (const req of restored) bridge(req, keepId(announced.has(req.requestId) ? silent : this.d, ids[req.requestId]), announced.has(req.requestId) ? undefined : (text) => this.send(rec.id, text, crypto.randomUUID()));
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
     this.persistNow(rec.id);
     return live;
-  }
-
-  /** An empty worker registry for manager `id`. */
-  protected newWorkers(id: string): WorkerRegistry {
-    const retryStop = async (taskId: string) => {
-      const live = this.live.get(id);
-      if (!live) throw new Error(`manager ${id} has no child to stop ${taskId} on`);
-      return live.child.stopTask(taskId);
-    };
-    return new WorkerRegistry({ managerId: id, now: () => this.now().getTime(), retryStop, log: this.log, ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });
-  }
-
-  /** Records a turn the host (not the owner) wrote, before it is delivered: the prompt hook ignores it. */
-  protected recordApp(rec: ManagerRecord, text: string): void {
-    this.guard(rec.id, "recording a delivered turn", () => recordDelivered(rec.id, text));
   }
 
   /** Writes one user turn (`app` = not the owner's own words alone); the first one to a new child goes through `firstTurn` (brain injection). */
@@ -237,53 +246,6 @@ export abstract class RegistryCore {
     if (term) await Object.assign(term, { stopReason: reason }).pty.stop();
   }
 
-  /** Saves the manager's resumable workers (`host/workers/<id>.carried.json`) for the next host run. */
-  protected saveWorkers(id: string): void {
-    const w = this.lastWorkers.get(id);
-    if (w) this.guard(id, "saving carried workers", () => saveCarried(id, w.exportCarried()));
-  }
-
-  /** The child-exit hooks (crash recovery, vault copy, brain), each one guarded. */
-  protected runExitHooks(rec: ManagerRecord, exit: Exit, info: ExitInfo): void {
-    for (const cb of this.exitHooks) {
-      try {
-        cb({ ...rec }, exit, info);
-      } catch (err) {
-        this.log(`manager ${rec.id}: exit hook failed: ${msg(err)}`);
-      }
-    }
-  }
-
-  protected setStatus(rec: ManagerRecord, status: ManagerStatus, force = false): void {
-    if (rec.status === status && !force) return;
-    rec.status = status;
-    this.persist();
-    this.d.onEvent({ type: "status", managerId: rec.id, status, manager: { ...rec } });
-  }
-
-  protected syncOwned(): void {
-    writeOwned(Object.fromEntries(this.state.managers.map((m) => [m.id, process.pid])));
-  }
-
-  protected persist(): void {
-    (this.d.save ?? saveStateDebounced)({ version: 1, managers: this.state.managers, pins: this.state.pins });
-  }
-
-  /** `persist`, then writes now: a new child's pid must be on disk before a host crash, so boot can reap the orphan. */
-  protected persistNow(id: string): void {
-    this.persist();
-    if (!this.d.save) this.guard(id, "saving state", flushState); // the debounced save retries on the next change
-  }
-
-  /** Runs a side job whose failure must not stop event fan-out or exit handling; logs it with the manager id. */
-  protected guard(id: string, what: string, fn: () => unknown): void {
-    try {
-      fn();
-    } catch (err) {
-      this.log(`manager ${id}: ${what} failed: ${msg(err)}`);
-    }
-  }
-
   private refresh(rec: ManagerRecord, live: Live, force = false): void {
     this.setStatus(rec, this.pendingFor(rec.id).length ? "needs_you" : live.turnOpen ? "working" : "waiting", force);
   }
@@ -300,6 +262,8 @@ export abstract class RegistryCore {
       this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "mode", permissionMode: "default" } });
     }
     this.refresh(rec, live);
+    // A child's out file holds its whole conversation: past the cap it is suspended when quiet, the next turn resumes it.
+    if (!live.turnOpen && live.child.outBytes() > OUT_FILE_CAP_BYTES) void this.stopWhenQuiet(rec.id, "reaped");
   }
 
   private onExit(rec: ManagerRecord, live: Live, exit: Exit, open: ToolUse[]): void {
@@ -313,7 +277,8 @@ export abstract class RegistryCore {
     for (const a of pending) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
     if (!this.state.managers.includes(rec)) return; // forgotten: no status, no crash recovery
     const { status, record } = exitRecord(exit, live.stopReason, this.now());
-    Object.assign(rec, { exit: record, pid: null });
+    const unread = live.child.unechoedTurns();
+    Object.assign(rec, { exit: record, pid: null, ...(unread.length ? { note: requeueNote(rec.note, unread) } : {}) });
     this.setStatus(rec, status, true);
     this.runExitHooks(rec, exit, { openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent, first: live.first });
   }

@@ -32,6 +32,8 @@ export interface ShellRow {
 
 interface Call { cmd: string; why?: string; timeoutMs?: number }
 interface Shell extends Call { taskId: string; toolUseId?: string; startedAt: number; at: number; expect: Expectation | null }
+/** A tracker's state as JSON, for a host handoff. */
+export interface ShellsSaved { calls: [string, Call][]; shells: Shell[]; outputs: [string, string][]; launches: string[] }
 
 type Task = Extract<UiEvent, { type: "task" }>;
 const cap = (s: string) => (s.length > SHELL_CMD_MAX ? `${s.slice(0, SHELL_CMD_MAX - 1)}…` : s);
@@ -93,6 +95,19 @@ export class ShellTracker {
     shell.expect ??= expectation(shell.cmd, shell.timeoutMs, this.history());
     this.shells.set(ev.taskId, shell);
     if (ev.toolUseId) this.calls.delete(ev.toolUseId);
+  }
+
+  /** Everything this tracker knows, for a host handoff. */
+  save(): ShellsSaved {
+    return { calls: [...this.calls], shells: [...this.shells.values()], outputs: [...this.outputs], launches: [...this.launches] };
+  }
+
+  /** Loads `save()`'s output in the next host. */
+  restore(s: ShellsSaved): void {
+    for (const [id, c] of s.calls) this.calls.set(id, c);
+    for (const sh of s.shells) this.shells.set(sh.taskId, sh);
+    for (const [id, f] of s.outputs) this.outputs.set(id, f);
+    for (const id of s.launches) this.launches.add(id);
   }
 
   /** A shell had an event within `maxMs` (its end event may be missed). */

@@ -14,7 +14,7 @@ import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 
 // test-only fixtures
 const outside = (over: Partial<OutsideSession> = {}): OutsideSession => ({
-  sessionId: "s1", title: "Fix tests", cwd: "/Users/me/acme/web", source: "live", alive: false, status: "idle", agentId: null, lastTs: null, continueOptions: ["resume", "fork"], mainAgent: null, kind: "session", workers: 0, ...over,
+  sessionId: "s1", title: "Fix tests", cwd: "/Users/me/acme/web", source: "live", alive: false, status: "idle", agentId: null, lastTs: null, continueOptions: ["resume", "fork"], mainAgent: null, recorded: true, kind: "session", workers: 0, ...over,
 });
 const api409 = (msg: string) => new ManagersApiError("POST", "/api/managers/continue", 409, msg);
 const noop = () => {};
@@ -50,8 +50,21 @@ describe("continue here", () => {
     const deps = { continueSession: async (...a: unknown[]) => (calls.push(a), { id: "new1" }), stop: async () => ({}) } as never;
     expect(await runContinue(outside(), {}, deps)).toEqual({ ok: true, id: "new1" });
     await runContinue(outside({ continueOptions: ["fork"] }), {}, deps);
-    expect(calls).toEqual([["s1", "resume", "/Users/me/acme/web"], ["s1", "fork", "/Users/me/acme/web"]]);
+    expect(calls).toEqual([["s1", "resume", "/Users/me/acme/web", "claude"], ["s1", "fork", "/Users/me/acme/web", "claude"]]);
     expect(renderToStaticMarkup(createElement(OtherSessions, { others: [outside(), outside({ sessionId: "s2", continueOptions: ["fork"] })], canWrite: true, busyId: null, fail: null, onContinue: noop }))).toContain("Copy to a new manager");
+  });
+
+  test("an outside session continues as its recorded agent: plain stays plain, a manager stays a manager, an unindexed one is the host's call", async () => {
+    const agents: unknown[] = [];
+    const deps = { continueSession: async (_s: string, _h: string, _c: string, agent: unknown) => (agents.push(agent), { id: "n" }), stop: async () => ({}) } as never;
+    await runContinue(outside({ mainAgent: null }), {}, deps);
+    await runContinue(outside({ mainAgent: "manager" }), {}, deps);
+    await runContinue(outside({ mainAgent: "web-manager" }), { forceFork: true }, deps);
+    await runContinue({ sessionId: "s1", cwd: null, continueOptions: ["resume"] }, {}, deps); // nothing known about it: the host decides
+    await runContinue({ ...outside({ mainAgent: "manager" }), agent: "claude" }, {}, deps); // an explicit agent wins
+    await runContinue(outside({ source: "agents", recorded: undefined }), {}, deps); // running but not in the db yet: agent unknown, not plain
+    await runContinue(outside({ source: "agents", recorded: undefined, mainAgent: "manager" }), {}, deps); // the process scan knows it
+    expect(agents).toEqual(["claude", "manager", "web-manager", undefined, "claude", undefined, "manager"]);
   });
 
   test("a 409 use Fork shows the message next to Fork here, which forks", async () => {

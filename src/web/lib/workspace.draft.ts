@@ -1,0 +1,24 @@
+/**
+ * The new-chat draft across an Open folder. Open folder replaces the new-chat screen with a loading state until the folder is known,
+ * then mounts a new one for it: the text typed just before travels with it. Text left on a new-chat screen that went away (another
+ * project, a chat opened, a send) is dropped, so it never shows up in a folder opened later.
+ */
+export class DraftCarry {
+  private draft = "";
+  private carried: string | undefined;
+
+  /** The new-chat box's text changed. */
+  typed(text: string): void { this.draft = text; }
+
+  /** The new-chat screen unmounted: its draft is abandoned, unless an Open folder already took it. */
+  left(): void { this.draft = ""; }
+
+  /** Called on every render with whether an Open folder is pending: returns the text the next new-chat screen starts with. */
+  carry(openPending: boolean): string | undefined {
+    if (openPending && this.carried === undefined) this.carried = this.draft;
+    return this.carried || undefined;
+  }
+
+  /** The opened folder's screen took the text: later screens start empty. */
+  settled(): void { this.carried = undefined; }
+}

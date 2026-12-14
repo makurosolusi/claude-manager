@@ -39,13 +39,13 @@ describe("agent choice survives the start (owner bug: a hired division ran as pl
     expect(agentKeyOf({ agent: "x", division: "pencari data" }, DIVISIONS)).toBe("division:pencari-data"); // list rows carry the name
   });
 
-  test("the pick is remembered per project, like the model; Claude is the default and is forgotten", () => {
+  test("the pick is remembered per project, like the model; an explicit plain Claude pick is remembered too", () => {
     const store = memStore();
     rememberAgent("r1", "division:pencari-data", store);
     expect(readLastAgent("r1", store)).toBe("division:pencari-data");
     expect(readLastAgent("r2", store)).toBeUndefined();
     rememberAgent("r1", "claude", store);
-    expect(readLastAgent("r1", store)).toBeUndefined();
+    expect(readLastAgent("r1", store)).toBe("claude");
     expect(["claude", "manager", "division:a-b", "division:", "division:A", "x"].map(isAgentKey)).toEqual([true, true, true, false, false, false]);
   });
 });
