@@ -24,7 +24,7 @@ describe("settings registry", () => {
   });
 
   test("section ids are the contract", () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "claude-code", "protection", "budget", "managers", "market", "access", "service"]);
+    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "claude-code", "protection", "budget", "managers", "feedback", "market", "access", "service"]);
     expect(isSettingsSection("budget")).toBe(true);
     expect(isSettingsSection("nope")).toBe(false);
     expect(isSettingsSection(null)).toBe(false);
@@ -56,5 +56,17 @@ describe("settings registry", () => {
     expect(visibleValues("terminalInput", ["loopback", "paired"], "loopback")).toEqual(["loopback"]);
     expect(visibleValues("terminalInput", ["loopback", "paired"], "paired")).toEqual(["loopback", "paired"]); // the saved value stays visible
     expect(visibleValues("other", ["a", "paired"], "a")).toEqual(["a", "paired"]);
+  });
+
+  test("Feedback has its own section: the server address moved there, and search finds it without exposing a token", () => {
+    expect(ENTRIES.find((e) => e.configKey === "feedbackUrl")?.section).toBe("feedback");
+    expect(ENTRIES.filter((e) => e.section === "managers").map((e) => e.id)).not.toContain("feedbackUrl");
+    expect(searchSettings("feedback token").map((e) => e.id)).toEqual(expect.arrayContaining(["feedback-device", "feedback-admin", "feedback-guide"]));
+    expect(searchSettings("send now").map((e) => e.id)).toEqual(["feedback-queue"]);
+    // Keywords are plain words: nothing token-shaped (long runs of letters and digits) or an env line with a value.
+    for (const e of ENTRIES.filter((x) => x.section === "feedback")) {
+      const hay = [e.label, e.help, ...(e.keywords ?? [])].join(" ");
+      expect({ id: e.id, tokenLike: /[A-Za-z0-9_-]{24,}|=\S/.test(hay) }).toEqual({ id: e.id, tokenLike: false });
+    }
   });
 });

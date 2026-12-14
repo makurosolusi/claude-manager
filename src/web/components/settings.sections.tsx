@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { PrivacyToggle } from "@/components/privacy.control.tsx";
 import { ServiceCard } from "@/components/service.card.tsx";
 import { AboutBlock } from "@/components/settings.about.tsx";
+import { FeedbackSettings } from "@/components/settings.feedback.tsx";
 import { GenericSettingRow, REMOTE_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
@@ -188,6 +189,7 @@ export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) 
     case "protection": return <><Whole id="protection"><PolicyPage {...p.ctx} /></Whole><SettingGroup title="Logs"><ConfigRows entries={entriesOf("protection")} config={p.config} write={p.write} /></SettingGroup></>;
     case "budget": return <><Whole id="budget"><BudgetPage /></Whole><ModelsPanel write={p.write} /></>;
     case "managers": return <Managers {...p} />;
+    case "feedback": return <><Header id="feedback" /><FeedbackSettings write={p.write} urlRow={<ConfigRows entries={entriesOf("feedback")} config={p.config} write={p.write} />} /></>;
     case "market": return <Market {...p} />;
     case "access": return <Access {...p} />;
     case "service": return <><Header id="service" /><Whole id="service"><ServiceCard readOnly={!p.write} /></Whole></>;

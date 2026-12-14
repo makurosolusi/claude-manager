@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Bot, Search, Server, Shield, SlidersHorizontal, Smartphone, Sparkles, Store, Wallet, X, type LucideIcon } from "lucide-react";
+import { Bot, MessageSquareWarning, Search, Server, Shield, SlidersHorizontal, Smartphone, Sparkles, Store, Wallet, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { SECTIONS, searchSettings, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
 
 const ICON: Record<SectionId, LucideIcon> = {
-  general: SlidersHorizontal, "claude-code": Sparkles, protection: Shield, budget: Wallet, managers: Bot, market: Store, access: Smartphone, service: Server,
+  general: SlidersHorizontal, "claude-code": Sparkles, protection: Shield, budget: Wallet, managers: Bot, feedback: MessageSquareWarning, market: Store, access: Smartphone, service: Server,
 };
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
 

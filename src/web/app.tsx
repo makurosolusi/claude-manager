@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { AgentFileHost } from "@/components/agentfile.dialog.tsx";
 import { CommandPalette } from "@/components/command.palette.tsx";
 import { COST_NOTE } from "@/components/cost.cell.tsx";
+import { FeedbackBanner } from "@/components/feedback.banner.tsx";
 import { Drawer } from "@/components/shell.drawer.tsx";
 import { Sidebar } from "@/components/shell.sidebar.tsx";
 import { Topbar } from "@/components/shell.topbar.tsx";
@@ -18,6 +19,9 @@ import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { useTabStatus } from "@/lib/tab.status.use.ts";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
+
+/** Settings › Feedback shows the queue itself, so the feedback banner stays off there. */
+const FEEDBACK_SETTINGS_PATH = "/settings/feedback";
 
 /** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, presence, range, status), page switch, footer (the cost note only on cost pages). The page scrolls on the window. */
 export function App() {
@@ -58,6 +62,7 @@ export function App() {
       <div className={full ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={() => dispatchPalette({ type: "open" })} />}
         <main id="main" tabIndex={-1} className={full ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
+          {!full && path !== FEEDBACK_SETTINGS_PATH && <FeedbackBanner />}
           {renderPage(route, { since, range, dataVersion, tiers, roles })}
         </main>
         {!full && <footer className="mt-auto border-t">
