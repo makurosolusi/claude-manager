@@ -32,6 +32,31 @@ const DENIED = [
   "security find-generic-password -s claude-manager -a telegram-bot-token -w",
   "cat ~/.claude-manager/secrets/telegram-bot-token",
 ];
+/** Bypasses from security review r-a80fc451, plus variants: URL tricks, wrappers, `cd` first, runtime code and heredocs. */
+const BYPASSES = [
+  "curl -X POST http://127.0.0.1:5757/api/x/../telegram/pair/confirm",
+  "curl -X POST http://127.0.0.1:5757/api/./telegram/pair/confirm",
+  "curl http://127.0.0.1:5757/api/%2e%2e/api/telegram/status",
+  "curl http://127.0.0.1:5757/api%2Ftelegram/status",
+  "curl http://127.0.0.1:5757/api/%252e/telegram/status",
+  "curl http://127.0.0.1:5757//api//telegram/status",
+  `f() { curl -X POST "$1"; }; f http://127.0.0.1:5757/api/telegram/pair/confirm`,
+  `function g { wget -qO- "$1"; }; g http://127.0.0.1:5757/api/telegram/status`,
+  "alias c='curl -X POST'; c http://127.0.0.1:5757/api/telegram/pair",
+  "C=curl; $C http://127.0.0.1:5757/api/telegram/pair",
+  "cd ~/.claude-manager && sqlite3 telegram/telegram.db",
+  "pushd ~/.claude-manager; cat telegram/dashboard.key; popd",
+  "cd ~/.claude-manager/telegram && cat dashboard.key",
+  "cd ~ && cd .claude-manager && cp telegram/telegram.db /tmp/x",
+  "cat ~/.claude-manager/./telegram/dashboard.key",
+  "cat ~/.claude-manager/x/../telegram/telegram.db",
+  `bun -e 'await hostCall({ verb: "telegram.pair.confirm" })'`,
+  `node -e "call('telegram.unpair')"`,
+  `python3 -c "send('telegram.token.remove')"`,
+  "bun - <<'EOF'\nawait fetch('http://127.0.0.1:5757/api/telegram/pair/confirm', { method: 'POST' })\nEOF",
+  "python3 - <<EOF\nimport sqlite3; sqlite3.connect('/h/.claude-manager/telegram/telegram.db')\nEOF",
+  "node <<'EOF'\nrequire('x').hostCall({ verb: 'telegram.status' })\nEOF",
+];
 const FREE = [
   "grep -rn /api/telegram src",
   "bun test test/telegram.token.test.ts",
@@ -39,6 +64,10 @@ const FREE = [
   "claude-manager secret exec gh-token --env GH_TOKEN -- gh pr list",
   "claude-manager secret list",
   "git commit -m 'feat(telegram): pair'",
+  "cd ~/.claude-manager && ls",
+  "cd src/telegram && cat telegram.token.ts",
+  "bun test test/telegram.server.test.ts",
+  "curl -s http://127.0.0.1:5757/api/tasks",
 ];
 
 describe("the owner channel is denied to agents", () => {
@@ -51,6 +80,17 @@ describe("the owner channel is denied to agents", () => {
         }
       });
     }
+  }
+
+  for (const protect of ["off", "ask"] as const) {
+    test(`protection ${protect}: the review's bypasses and their variants are denied too`, () => {
+      for (const command of BYPASSES) {
+        for (const input of [MAIN, WORKER]) {
+          const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
+          expect([command, r.decision, r.rule]).toEqual([command, "deny", RULE]);
+        }
+      }
+    });
   }
 
   test("the cm MCP tools: a telegram op or tool is denied, other ops are not", () => {
