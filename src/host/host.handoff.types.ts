@@ -31,6 +31,8 @@ export interface BootReport {
   resumed: number;
   /** Time spent loading snapshots and handling the gap's output. */
   replayMs: number;
+  /** Measured loss: stdin lines never echoed that could not be re-queued, plus output lines never published. */
+  lost: number;
 }
 
 /** Files of one chat child under `host/chat/<id>/` (dir 0700, files 0600). */
