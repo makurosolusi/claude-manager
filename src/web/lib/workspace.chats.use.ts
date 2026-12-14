@@ -16,6 +16,13 @@ const worded = <T,>(verb: "archive" | "delete", run: () => Promise<T>) => async 
   try { return await run(); } catch (e) { throw new Error(actionFailure(verb, e), { cause: e }); }
 };
 
+/** The picks a delete may start (none already in flight), now marked in flight; empty for a repeat click. */
+export function claimPicks(all: readonly ChatPick[], inFlight: Set<string>): ChatPick[] {
+  const picks = all.filter((p) => !inFlight.has(p.sessionId));
+  for (const p of picks) inFlight.add(p.sessionId);
+  return picks;
+}
+
 export function useChatCleanup(act: Act, o: { root: string | undefined; chatId: string | undefined; onChanged?: () => void; /** Leaves the open chat when it was removed. */ leave: () => void; /** After any change (clear the selection). */ after: () => void; fail: (text: string) => void }) {
   const [toast, setToast] = useState<Toast | null>(null);
   /** Bumped when the Archived view's list is stale (a chat left it). */
@@ -31,9 +38,8 @@ export function useChatCleanup(act: Act, o: { root: string | undefined; chatId: 
     setToast({ text: `Archived ${plural(ids.length, "chat")}.`, undo: () => restoreChats(ids) });
   });
   const del = (all: ChatPick[]) => {
-    const picks = all.filter((p) => !deleting.current.has(p.sessionId));
+    const picks = claimPicks(all, deleting.current);
     if (!picks.length) { if (!all.length) setToast({ text: "Nothing to delete." }); return; } // no request for an empty set or a repeat click
-    for (const p of picks) deleting.current.add(p.sessionId);
     let answer: TrashAnswer | undefined;
     const titles = new Map(picks.map((p) => [p.sessionId, p.title]));
     act("delete the chats", worded("delete", async () => {
@@ -41,7 +47,7 @@ export function useChatCleanup(act: Act, o: { root: string | undefined; chatId: 
     }), () => {
       left(picks.filter((p) => answer?.trashed.includes(p.sessionId)));
       bump();
-      if (answer) setToast({ text: deletedText(answer, (id) => titles.get(id)), undo: answer.trashed.length ? () => undoDelete(answer!.batch) : undefined });
+      if (answer) setToast({ text: deletedText(answer, (id) => titles.get(id)), undo: answer.batch ? () => undoDelete(answer!.batch) : undefined });
     });
   };
   const undo = () => {

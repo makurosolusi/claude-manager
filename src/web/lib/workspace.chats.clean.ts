@@ -15,8 +15,8 @@ export const CLEANUP_DAYS = [7, 30] as const;
 
 export interface Skipped { id: string; reason: string }
 export interface TrashAnswer { batch: string; trashed: string[]; skipped: Skipped[]; /** More archived chats than one call takes. */ more: boolean }
-/** The dry run's answer: the ids that would go, and the ones that would be skipped with why. */
-export interface TrashCheck { ids: string[]; skipped: Skipped[] }
+/** The dry run's answer: the ids that would go, the ones that would be skipped with why, and those with no transcript yet. */
+export interface TrashCheck { ids: string[]; skipped: Skipped[]; empty?: string[] }
 /** What a delete with nothing to delete answers: no request is sent. */
 export const NOTHING: TrashAnswer = { batch: "", trashed: [], skipped: [], more: false };
 export interface CleanupPreview { stale: Record<string, number>; archived: number }
@@ -30,8 +30,9 @@ export function deleteBlock(c: { status: ManagerRow["status"] }): string | null 
 
 /**
  * Deletes chats: the server's checks run first, so a running chat is skipped (with its reason) and never stopped; the open
- * chats that will go are stopped, then the transcripts move to the trash (the answer's `batch` is the Undo). Nothing picked,
- * or nothing deletable, sends no delete at all.
+ * chats that will go are stopped, then the transcripts move to the trash (the answer's `batch` is the Undo). An open chat
+ * with no transcript yet (no message saved) is deleted by stopping it: there is nothing to trash or undo. Nothing picked, or
+ * nothing deletable, sends no delete at all.
  */
 export async function deleteChats(picks: readonly ChatPick[], d: { forget: (id: string) => Promise<unknown>; trash: (ids: string[]) => Promise<TrashAnswer>; check: (ids: string[]) => Promise<TrashCheck> } = { forget, trash: trashChats, check: checkTrash }): Promise<TrashAnswer> {
   if (!picks.length) return NOTHING;
@@ -39,8 +40,13 @@ export async function deleteChats(picks: readonly ChatPick[], d: { forget: (id: 
   const go = new Set(plan.ids);
   const run = picks.filter((p) => go.has(p.sessionId));
   if (!run.length) return { ...NOTHING, skipped: plan.skipped };
-  const done = await stopThen(run, d.forget, d.trash);
-  return { ...done, skipped: [...plan.skipped, ...done.skipped] };
+  const empty = new Set(plan.empty ?? []);
+  const stopOnly = new Set(run.filter((p) => p.live && empty.has(p.sessionId)).map((p) => p.sessionId));
+  const done = await stopThen(run, d.forget, (ids) => {
+    const rest = ids.filter((id) => !stopOnly.has(id));
+    return rest.length ? d.trash(rest) : Promise.resolve(NOTHING);
+  });
+  return { ...done, trashed: [...stopOnly, ...done.trashed], skipped: [...plan.skipped, ...done.skipped] };
 }
 
 export const trashChats = (ids: string[]): Promise<TrashAnswer> => apiJson<TrashAnswer>("POST", `${BASE}/trash`, { json: { ids } });

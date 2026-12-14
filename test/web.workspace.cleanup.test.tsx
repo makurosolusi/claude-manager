@@ -6,6 +6,7 @@ import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx"
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { actionFailure, deleteBlock, deleteChats, deletedText, deleteSummary, type TrashCheck } from "../src/web/lib/workspace.chats.clean.ts";
 import { ChatActionError } from "../src/web/lib/workspace.recents.ts";
+import { claimPicks } from "../src/web/lib/workspace.chats.use.ts";
 import { buildSidebar, isAgentWorktree, NO_FILTERS, OLD_WORKTREE_DAYS, splitWorktrees } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar, hideRows, showRows } from "../src/web/lib/workspace.sidebar.ops.ts";
 
@@ -116,6 +117,25 @@ describe("deleting a chat", () => {
     const busy = await deleteChats([picks[0]!], { check: async () => ({ ids: [], skipped: [{ id: "s1", reason: "it is working" }] }), forget: never, trash: never });
     expect(deletedText(busy, () => "One")).toBe('Nothing was deleted. Kept: "One" (it is working).');
     expect(deletedText({ batch: "", trashed: [], skipped: [], more: false })).toBe("Nothing to delete.");
+  });
+
+  test("an open chat with no transcript yet is deleted by stopping it (no trash call, no Undo batch); a past one with none is left to the server", async () => {
+    const calls: string[] = [];
+    const mix = [{ id: "m1", live: true, sessionId: "m1", title: "Empty open" }, { id: "s2", live: false, sessionId: "s2", title: "Saved" }];
+    const answer = await deleteChats(mix, { check: async (ids) => ({ ids, skipped: [], empty: ["m1"] }), forget: async (id) => void calls.push(`stop ${id}`),
+      trash: async (ids) => (calls.push(`trash ${ids}`), { batch: "b", trashed: ids, skipped: [], more: false }) });
+    expect(calls).toEqual(["stop m1", "trash s2"]);
+    expect(answer.trashed).toEqual(["m1", "s2"]);
+    const only = await deleteChats([mix[0]!], { check: async (ids) => ({ ids, skipped: [], empty: ids }), forget: async () => {}, trash: async () => { throw new Error("no trash call expected"); } });
+    expect(only).toEqual({ batch: "", trashed: ["m1"], skipped: [], more: false });
+    expect(deletedText(only)).toBe("Deleted 1 chat.");
+  });
+
+  test("double click: a delete already in flight claims its chats, so a repeat claims nothing; others still go", () => {
+    const inFlight = new Set<string>();
+    expect(claimPicks(picks, inFlight).map((p) => p.id)).toEqual(["m1", "s2"]);
+    expect(claimPicks(picks, inFlight)).toEqual([]);
+    expect(claimPicks([...picks, { id: "s9", live: false, sessionId: "s9" }], inFlight).map((p) => p.id)).toEqual(["s9"]);
   });
 
   test("a failed trash is worded for the owner, never the raw API text; the confirm counts the kinds", async () => {
