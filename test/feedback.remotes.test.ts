@@ -62,7 +62,7 @@ describe("Apply to all remotes", () => {
     const r = await applyToRemotes({ db, ssh }, "laptop");
     const by = Object.fromEntries(r.results.map((x) => [x.node, x]));
     expect(by.fine).toEqual({ node: "fine", ok: true });
-    expect(by.old!.reason).toContain("update claude-manager there");
+    expect(by.old!.reason).toContain("too old for this; update it there");
     expect(by.deny!.reason).toContain("ssh authentication failed");
     expect(by.echo!.reason).toContain("[token]");
     const map = await readDeviceMap();

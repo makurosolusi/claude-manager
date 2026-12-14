@@ -42,7 +42,7 @@ export async function remoteTokens(db: Database | null): Promise<{ name: string;
 
 /** The reason one remote's call failed, as the owner reads it; the token is cut out of anything the remote said. */
 function failure(alias: string, r: Awaited<ReturnType<NodesCtx["ssh"]>>, token: string): string {
-  const text = /unknown nodes subcommand/.test(r.stderr) ? `claude-manager on ${alias} is too old for this; update claude-manager there` : sshFail(`nodes feedback-token on ${alias}`, r).message;
+  const text = /unknown nodes subcommand/.test(r.stderr) ? `the claude-manager release on ${alias} is too old for this; update it there` : sshFail(`nodes feedback-token on ${alias}`, r).message;
   return cleanLine(text.replaceAll(token, "[token]"), ERR_MAX);
 }
 
