@@ -11,7 +11,8 @@ import type { ReportRecord, TrackLine } from "../src/verify/verify.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
-const NOW = Date.parse("2026-12-12T06:00:00.000Z");
+// Real clock: lessonsTick() prunes with Date.now() against LESSON_TTL_MS (45d), so a fixed date would age out of it.
+const NOW = Date.now();
 const DAY = 24 * 3600_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 

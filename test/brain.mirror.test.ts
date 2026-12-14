@@ -10,8 +10,10 @@ import { expectMode } from "./test.platform.ts";
 
 const home = useTempHome();
 const KEY = "-proj";
+// Real clock: writeMirror() reads Date.now() and drops notes older than 120d, so a fixed date would age out.
+const NOW = new Date().toISOString();
 const brain = () =>
-  applyOps(emptyBrain(), [{ op: "add", section: "goal", text: "ship v0.6.1" }, { op: "add", section: "tasks", text: "write tests" }], { source: "owner", now: "2026-11-28T10:00:00.000Z" }).brain;
+  applyOps(emptyBrain(), [{ op: "add", section: "goal", text: "ship v0.6.1" }, { op: "add", section: "tasks", text: "write tests" }], { source: "owner", now: NOW }).brain;
 const memDir = () => join(home.claude, "projects", KEY, "memory");
 
 describe("writeMirror", () => {
@@ -38,7 +40,7 @@ describe("writeMirror", () => {
 
   test("overwrites the mirror on every call", () => {
     writeMirror(memDir(), KEY, brain());
-    const b = applyOps(brain(), [{ op: "add", section: "state", text: "now at step 9" }], { source: "owner", now: "2026-11-28T11:00:00.000Z" }).brain;
+    const b = applyOps(brain(), [{ op: "add", section: "state", text: "now at step 9" }], { source: "owner", now: NOW }).brain;
     writeMirror(memDir(), KEY, b);
     expect(readFileSync(join(memDir(), MIRROR_FILE), "utf8")).toContain("now at step 9");
   });

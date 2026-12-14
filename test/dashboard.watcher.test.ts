@@ -10,7 +10,8 @@ import type { HostCaller } from "../src/server/policy.requests.api.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
-const NOW = new Date("2026-11-28T12:00:00.000Z"); // test-only
+// Real clock: writeRequests() prunes answered requests older than 30d against new Date(), so a fixed date would age out.
+const NOW = new Date();
 const shell: PolicyChange = { row: "coder", capability: "shell", decision: "allow", before: "ask" };
 
 function denies(n: number, role = "coder", cap = "shell", ageMs = 60_000) {

@@ -178,7 +178,7 @@ describe("contradictions and doctor", () => {
 
   test("session start carries one contradiction line", () => {
     const b = applyOps(emptyBrain(), [{ op: "add", section: "conventions", text: "The dev server runs on port 3000" }, { op: "add", section: "conventions", text: "The dev server runs on port 4000" }], owner).brain;
-    const s = summaryFor(b, { source: "startup", path: "p", global: null });
+    const s = summaryFor(b, { source: "startup", path: "p", global: null, now: Date.parse(T0) }); // inject now: on the real clock T0 items turn stale after 120d
     expect(s.match(/may contradict/g)).toHaveLength(1);
     expect(s).toContain("Notes b1 and b2 may contradict each other");
   });

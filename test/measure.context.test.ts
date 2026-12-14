@@ -48,7 +48,7 @@ describe("replay on transcripts", () => {
     transcript("a", "z".repeat(400));
     transcript("b", "z".repeat(REPORT_CAP_CHARS + 1000), "s2");
     const brain = emptyBrain();
-    brain.sections.goal = [{ id: "b1", text: "Ship it", src: "owner", at: "2026-11-28T00:00:00.000Z" }];
+    brain.sections.goal = [{ id: "b1", text: "Ship it", src: "owner", at: new Date().toISOString() }]; // real clock: summaryFor drops notes older than 120d
     writeBrain("proj-a", brain, readBrain("proj-a").etag);
     const r = replay(join(ctx.claude, "projects"), 10);
     expect(r.reports.before.count).toBe(2);

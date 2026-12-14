@@ -88,7 +88,10 @@ describe("rerouted detection", () => {
   });
 
   const seed = () => {
-    db.run("INSERT INTO sessions (id, project_cwd, first_ts, last_ts) VALUES ('s1', '/work/app', '2026-11-20T10:00:00Z', '2026-11-20T10:00:09Z')");
+    // Relative to the real clock: /api/sessions defaults to a 30d window (dashboard.params.ts), so a fixed date would age out of it.
+    const t0 = Date.now() - 3_600_000;
+    const at = (s: number) => new Date(t0 + s * 1000).toISOString();
+    db.run("INSERT INTO sessions (id, project_cwd, first_ts, last_ts) VALUES ('s1', '/work/app', ?, ?)", [at(0), at(9)]);
     db.run("INSERT INTO agents (id, session_id, agent_type) VALUES ('ag1', 's1', 'coder')");
     const rows: [string, string, string | null, string | null][] = [
       ["r1", "claude-opus-5-5", "claude-sonnet-5-5", "ag1"], // rerouted
@@ -100,7 +103,7 @@ describe("rerouted detection", () => {
       db.run(
         `INSERT INTO requests (message_id, session_id, agent_id, ts, model, requested_model, input, cache_5m, cache_1h, cache_read, output, thinking,
           web_search, cost_usd, pricing_version, is_sidechain) VALUES (?, 's1', ?, ?, ?, ?, 1, 0, 0, 0, 1, 0, 0, 1, 't', 0)`,
-        [id, agent, `2026-11-20T10:00:0${i}Z`, model, req],
+        [id, agent, at(i), model, req],
       ),
     );
   };
