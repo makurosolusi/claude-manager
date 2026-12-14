@@ -1,0 +1,29 @@
+STATUS: DONE: I found 2 bugs against the README and left the scratch file in place. I changed nothing in `src/`.
+
+**Found**
+1. **FAIL: `done <id>` marks the wrong todo once ids and positions differ.** The cause is `src/todo.ts:38`, which matches on array position (`i + 1 === id`) instead of `t.id === id`.
+   - Sequence: `add A`, `add B`, `add C`, `rm 2`, `add D` (→ id 4), `rm 4`, `add E` (→ id 5), then `done 3`.
+   - Observed: it prints `done 3`, but `list --all` shows `[ ] 3 Call mom` still open and `[x] 5 Reuse?` marked done.
+   - Expected: id 3 is done and id 5 stays open.
+   - A following `done 5` also printed `done 5` with exit 0 and changed nothing, because there is no position 5.
+2. **FAIL: `search` defaults to 20 rows per page, not 10.** The README says "10 per page", but `src/search.ts:5` sets `SEARCH_PAGE_SIZE = DEFAULT_PAGE_SIZE * 2`.
+   - Sequence: seed 12 todos named "item N", then `search item`.
+   - Observed: all 12 rows, then `page 1/1 (12 total)`.
+   - Expected: 10 rows, then `page 1/2 (12 total)`. `list` on the same store behaves correctly (10 rows, `page 1/2`).
+
+**Evidence (PASS)**
+- `add` with `--due` and `--tag` works, and tags are lowercased.
+- `list` shows `OVERDUE` and the right counts.
+- `list --tag HOME` matches case-insensitively.
+- `list --all`, `stats`, `rm` and case-insensitive `search` all behave as the README says.
+- `rm` then `add` does not reuse ids.
+- Error paths:
+  - exit 2: unknown command, unknown flag, `--due 2026-13-45`, `add` with no text, `search` with no query, `--page 0`, `--size 0`, `--page abc`, `done abc`, `done 1.5`, `--tag` with no value.
+  - exit 1: `done 99`, `rm 99`.
+
+**Observations, not clear bugs**
+- `done ""` prints `no such todo: 0` with exit 1. I'd expect exit 2 like `done abc`.
+- Out-of-range `--page` is silently clamped (`--page 3` of 2 shows page 2/2). The README doesn't say what should happen.
+- `done` on an already-done todo succeeds.
+
+**Changed:** no regression tests, because the brief said not to fix anything. `.eval-scratch.json` in the repo root now holds seeded data. `rm` was denied, so please delete it.
