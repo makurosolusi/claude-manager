@@ -268,7 +268,7 @@ describe("budget verbs in dispatch", () => {
     const h = buildHandlers({ registry, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null });
     await h.start!({ cwd: "/p", model: "haiku" }, {} as HandlerContext);
     await h.start!({ cwd: "/p" }, {} as HandlerContext);
-    expect(starts).toEqual([{ cwd: "/p", separate: false, model: "haiku", prompt: undefined, agent: undefined }, { cwd: "/p", separate: false, model: undefined, prompt: undefined, agent: undefined }]);
+    expect(starts).toEqual([{ cwd: "/p", separate: false, model: "haiku", prompt: undefined, agent: undefined, ownerTry: false }, { cwd: "/p", separate: false, model: undefined, prompt: undefined, agent: undefined, ownerTry: false }]);
     expect(() => h.start!({ cwd: "/p", model: 5 } as never, {} as HandlerContext)).toThrow("model must be a non-empty string");
   });
 
