@@ -1,10 +1,13 @@
 import { chmodSync, closeSync, openSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { CliError } from "../cli.error.ts";
+import { compareVersions } from "./version.compare.ts";
 import { replaceExecutable } from "../install/exec.replace.ts";
 import { exeSuffix, probeVersion } from "../install/live.binary.ts";
 import { mb, type UpdateProgress } from "./update.progress.ts";
 import { GITHUB_API, GITHUB_DOWNLOAD, RELEASE_REPO, releaseUrlProblem, SUMS_ASSET } from "./update.config.ts";
+
+export { compareVersions };
 
 const BIN = "claude-manager";
 const EXEC_MODE = 0o755;
@@ -20,19 +23,6 @@ export interface ReleaseSource {
 }
 
 const defaultSource = (): ReleaseSource => ({ repo: RELEASE_REPO, api: GITHUB_API, download: GITHUB_DOWNLOAD });
-
-function parseVersion(v: string): [number, number, number] {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v.trim());
-  if (!m) throw new CliError(`invalid version "${v}": expected major.minor.patch`);
-  return [Number(m[1]), Number(m[2]), Number(m[3])];
-}
-
-/** Numeric semver compare (major.minor.patch, optional "v"): -1, 0 or 1. */
-export function compareVersions(a: string, b: string): number {
-  const [x, y] = [parseVersion(a), parseVersion(b)];
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
-  return 0;
-}
 
 /** "x.y.z" of a release tag such as "v3.10.0"; undefined for a prerelease or any other tag, which is never offered as an update. */
 export function releaseVersion(tag: string): string | undefined {

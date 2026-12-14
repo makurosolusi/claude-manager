@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import type { NodeLive, NodeSummary, ReportView } from "./nodes.view.types.ts";
+import type { NodeLive, NodeReports, NodeSummary } from "./nodes.view.types.ts";
 import { principalId } from "./nodes.db.ts";
 import { ack } from "./nodes.inbox.ts";
 import { assertAlias, assertNodeName, type RunSsh, type SshResult } from "./nodes.ssh.ts";
@@ -8,6 +8,8 @@ import { SEEN_WRITE_MS } from "./nodes.supervisor.stream.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
 import { DIGEST_OPEN_MAX, TASK_STATUSES, TASK_TITLE_MAX, WHY_MAX, emptyCounts, isOpen, type TaskDigest, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
 import { BOARD_LINE_MAX, type BoardSummary } from "../board/board.types.ts";
+import pkg from "../../package.json" with { type: "json" };
+import { versionDrift } from "../update/version.compare.ts";
 import { BODY_MAX, REF_MAX, SUPPORTED_PROTOCOLS, TITLE_MAX } from "./nodes.types.ts";
 
 // What both the `nodes` CLI and the dashboard's Nodes page do to a node. Callers decide who may ask: nothing here checks the owner.
@@ -125,12 +127,12 @@ export async function addNode(c: NodesCtx, name: string, alias: string): Promise
   return { name, alias, warning: signInWarning(st, alias), status: st };
 }
 
-/** Forgets a node: tells it to leave (a failure only warns) and deletes its row, inbox, send log and tunnel. */
+/** Forgets a node: tells it to leave (a failure only warns) and deletes its row, inbox, send log, tunnel and forwards. */
 export async function removeNode(c: NodesCtx, name: string): Promise<{ removed: string; warning: string | null }> {
   const n = getNode(c.db, name);
   const r = await c.ssh(n.alias, ["nodes", "leave", "--principal", principalId(c.db)], { timeoutMs: ACTION_TIMEOUT_MS });
   const warning = r.code === 0 ? null : `could not tell ${n.alias} to leave (${sshFail("nodes leave", r).message}); removed locally anyway. Run \`claude-manager nodes leave\` there to clean up.`;
-  c.db.transaction(() => { c.db.run("DELETE FROM inbox WHERE node=?", [n.name]); c.db.run("DELETE FROM sends WHERE node=?", [n.name]); c.db.run("DELETE FROM remotes WHERE node=?", [n.name]); c.db.run("DELETE FROM nodes WHERE name=?", [n.name]); })();
+  c.db.transaction(() => { c.db.run("DELETE FROM inbox WHERE node=?", [n.name]); c.db.run("DELETE FROM sends WHERE node=?", [n.name]); c.db.run("DELETE FROM remotes WHERE node=?", [n.name]); c.db.run("DELETE FROM forwards WHERE node=?", [n.name]); c.db.run("DELETE FROM nodes WHERE name=?", [n.name]); })();
   return { removed: n.name, warning };
 }
 
@@ -162,32 +164,52 @@ export function ackReports(db: Database, node: string, target: { ids: string[] }
   return "all" in target ? ack(db, { all: true, node }, now) : ack(db, target.ids, now, node);
 }
 
-interface ReportRow { id: string; kind: string; title: string; body: string; refs: string; createdAt: number }
+interface ReportRow { id: string; kind: string; title: string; body: string; refs: string; createdAt: number; ackedAt: number | null }
+/** Which reports of a node to page through: `status` "unread" hides handled ones; `kind` keeps one kind. */
+export interface ReportQuery { limit: number; offset?: number; kind?: string; status?: "unread" | "all" }
+/** One page of a node's reports, with counts of the whole set. */
+export type ReportPage = Pick<NodeReports, "reports" | "total" | "unread" | "byKind" | "next">;
 
-/** A node's unacked reports, blockers and asks first, then newest first; text cleaned like the digest. `total` counts all unacked. */
-export function reportsOf(db: Database, node: string, limit: number): { reports: ReportView[]; total: number } {
+/**
+ * A page of a node's reports: unread before handled, then blockers and asks first, then newest first; text cleaned like the digest.
+ * `total` counts what the filters match, `unread` all unacked, `byKind` the status-filtered set by kind (ignoring `kind`, so a filter row shows every count).
+ */
+export function reportsOf(db: Database, node: string, q: ReportQuery): ReportPage {
   getNode(db, node);
-  const total = db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM inbox WHERE node=? AND ackedAt IS NULL").get(node)!.n;
+  const offset = q.offset ?? 0;
+  const unreadOnly = (q.status ?? "unread") === "unread";
   const rank = `CASE kind ${KIND_ORDER.map((k, i) => `WHEN '${k}' THEN ${i}`).join(" ")} ELSE ${KIND_ORDER.length} END`;
-  const rows = db.query<ReportRow, [string, number]>(`SELECT id, kind, title, body, refs, createdAt FROM inbox WHERE node=? AND ackedAt IS NULL ORDER BY ${rank}, createdAt DESC, rowid DESC LIMIT ?`).all(node, limit);
-  const reports = rows.map((r) => ({ id: r.id, kind: cleanKind(r.kind), title: cleanLine(r.title, TITLE_MAX), body: r.body.split("\n").map((l) => cleanLine(l, BODY_MAX)).join("\n"), refs: (JSON.parse(r.refs) as string[]).map((x) => cleanLine(x, REF_MAX)), createdAt: r.createdAt }));
-  return { reports, total };
+  const counts = db.query<{ kind: string; unread: number; n: number }, [string]>("SELECT kind, ackedAt IS NULL AS unread, COUNT(*) AS n FROM inbox WHERE node=? GROUP BY kind, unread").all(node);
+  let unread = 0; let total = 0;
+  const byKind: Record<string, number> = {};
+  for (const c of counts) {
+    if (c.unread) unread += c.n;
+    if (unreadOnly && !c.unread) continue;
+    byKind[cleanKind(c.kind)] = (byKind[cleanKind(c.kind)] ?? 0) + c.n;
+    if (q.kind === undefined || c.kind === q.kind) total += c.n;
+  }
+  const where = `node=?${unreadOnly ? " AND ackedAt IS NULL" : ""}${q.kind === undefined ? "" : " AND kind=?"}`;
+  const args = q.kind === undefined ? [node, q.limit, offset] : [node, q.kind, q.limit, offset];
+  const rows = db.query<ReportRow, (string | number)[]>(`SELECT id, kind, title, body, refs, createdAt, ackedAt FROM inbox WHERE ${where} ORDER BY ackedAt IS NOT NULL, ${rank}, createdAt DESC, rowid DESC LIMIT ? OFFSET ?`).all(...args);
+  const reports = rows.map((r) => ({ id: r.id, kind: cleanKind(r.kind), title: cleanLine(r.title, TITLE_MAX), body: r.body.split("\n").map((l) => cleanLine(l, BODY_MAX)).join("\n"), refs: (JSON.parse(r.refs) as string[]).map((x) => cleanLine(x, REF_MAX)), createdAt: r.createdAt, ackedAt: r.ackedAt }));
+  return { reports, total, unread, byKind, next: offset + reports.length < total ? offset + reports.length : null };
 }
 
-interface SummaryRow extends NodeRow { unacked: number; blockers: number; asks: number; localPort: number | null; remotePort: number | null; tunnelOn: number | null; localhostNames: number | null; label: string | null }
+interface SummaryRow extends NodeRow { forwards: number; unacked: number; blockers: number; asks: number; localPort: number | null; remotePort: number | null; tunnelOn: number | null; localhostNames: number | null; label: string | null }
 
 /** Every node with its report counts, as the Nodes page lists it. Online = the stream is up and was heard from recently. */
-export function nodeRows(db: Database, now: number): NodeSummary[] {
+export function nodeRows(db: Database, now: number, localVersion: string = pkg.version): NodeSummary[] {
   const sql = `SELECT n.*, r.localPort, r.remotePort, r.tunnelOn, r.localhostNames, r.label,
     (SELECT COUNT(*) FROM inbox i WHERE i.node=n.name AND i.ackedAt IS NULL) AS unacked,
     (SELECT COUNT(*) FROM inbox i WHERE i.node=n.name AND i.ackedAt IS NULL AND i.kind='blocker') AS blockers,
-    (SELECT COUNT(*) FROM inbox i WHERE i.node=n.name AND i.ackedAt IS NULL AND i.kind='ask') AS asks
+    (SELECT COUNT(*) FROM inbox i WHERE i.node=n.name AND i.ackedAt IS NULL AND i.kind='ask') AS asks,
+    (SELECT COUNT(*) FROM forwards f WHERE f.node=n.name) AS forwards
     FROM nodes n LEFT JOIN remotes r ON r.node=n.name ORDER BY n.name`;
   return db.query<SummaryRow, []>(sql).all().map((r) => ({
     name: r.name, alias: r.alias, state: r.state,
     online: ONLINE_STATES.includes(r.state) && r.lastSeenAt !== null && now - r.lastSeenAt <= SEEN_GRACE * SEEN_WRITE_MS,
     version: r.nodeVersion, protocol: r.protocol, mismatch: r.state === "incompatible" || isMismatch(r.protocol), lastSeenAt: r.lastSeenAt,
-    lastError: r.lastError === null ? null : cleanLine(r.lastError, ERR_MAX), unacked: r.unacked, blockers: r.blockers, asks: r.asks,
+    lastError: r.lastError === null ? null : cleanLine(r.lastError, ERR_MAX), unacked: r.unacked, blockers: r.blockers, asks: r.asks, drift: versionDrift(r.nodeVersion, localVersion), forwards: r.forwards,
     remote: r.localPort === null ? null : { localPort: r.localPort, remotePort: r.remotePort!, tunnelOn: r.tunnelOn === 1, localhostNames: r.localhostNames === 1, label: r.label },
   }));
 }
