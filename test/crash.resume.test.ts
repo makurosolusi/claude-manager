@@ -5,6 +5,7 @@ import { MANAGERS_DEFAULTS, type ManagersSettings } from "../src/config/config.m
 import { Approvals } from "../src/host/approvals.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
 import { CrashResumer } from "../src/host/crash.resume.ts";
+import { SuspendWatch } from "../src/host/suspend.watch.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry, NOTE_MAX_CHARS } from "../src/host/manager.registry.ts";
 import { useTempHome } from "./test.home.ts";
@@ -202,6 +203,11 @@ describe("automatic crash resume", () => {
     await s.reg.stop(m.id);
     expect(s.live()).toEqual([]);
     expect(s.notified).toEqual([]);
+    // The owner's Stop re-files the suspended manager's exit as the owner's: the watchdog never alerts on it, open tasks or not.
+    expect(s.rec(m.id)).toMatchObject({ status: "suspended", exit: { reason: "owner", cut: { by: "send-now" } } });
+    const alerts: string[] = [];
+    const watch = new SuspendWatch({ list: () => s.reg.list(), openTasks: () => 3, alert: (r) => void alerts.push(r.id), now: () => Date.now() + 60 * 60_000 });
+    expect([watch.tick(), alerts]).toEqual([[], []]);
   }, 20_000);
 
   test("budget paused: a crash schedules no resume, and a pause during the backoff skips the send", async () => {

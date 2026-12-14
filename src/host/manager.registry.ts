@@ -219,7 +219,12 @@ export class ManagerRegistry extends RegistrySwitch {
   async stop(id: string, reason: ExitReason = "owner"): Promise<ManagerRecord> {
     const rec = this.get(id);
     this.cancelResume(id);
-    await this.locks.withWriter(id, () => this.stopLocked(id, reason));
+    await this.locks.withWriter(id, async () => {
+      // The owner's Stop on a manager already suspended (a host cut, a budget stop): it is the owner's now, so no watchdog alert follows.
+      const idle = !this.live.has(id) && !this.terms.has(id);
+      if (reason === "owner" && idle && rec.status === "suspended" && rec.exit && rec.exit.reason !== "owner") this.recordExit(id, { exit: { ...rec.exit, reason: "owner", problem: undefined } });
+      await this.stopLocked(id, reason);
+    });
     return { ...rec };
   }
 
