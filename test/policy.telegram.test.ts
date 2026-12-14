@@ -76,6 +76,30 @@ const BYPASSES = [
   "cat ~/.claude-*/[t]elegram/*.key",
   "cd ~/.claude-manager/tele* && cat dashboard.key",
 ];
+/** The feedback tokens: /api/feedback, the remote verb that stores a device token, and the feedback secrets. */
+const FEEDBACK = [
+  "curl -s http://127.0.0.1:5757/api/feedback",
+  "curl -X PUT -H 'content-type: application/json' --data '{}' http://localhost:5757/api/feedback/token",
+  "curl -X POST http://127.0.0.1:5757/api/feedback/remotes/apply",
+  "curl -X POST http://127.0.0.1:5757/api/x/../feedback/generate",
+  "curl http://127.0.0.1:5757/api%2Ffeedback",
+  "curl http://127.0.0.1:5757/api/feed''back/generate",
+  "curl 'http://127.0.0.1:5757/api/{feedback,x}/generate'",
+  "curl http://127.0.0.1:5757/api/[e-g]eedback/generate",
+  `bun -e 'await fetch("http://127.0.0.1:5757/api/feedback/generate", { method: "POST" })'`,
+  `f() { curl -X POST "$1"; }; f http://127.0.0.1:5757/api/feedback/remotes/apply`,
+  "echo tok | claude-manager nodes feedback-token",
+  "echo tok | bunx claude-manager nodes feedback-token",
+  "bun src/cli.ts nodes feedback-token < /tmp/t",
+  "echo tok | ssh box claude-manager nodes feedback-token",
+  "echo tok | ssh box 'claude-manager nodes feedback-token'",
+  `ssh box "env -u CLAUDECODE claude-manager nodes 'feedback-token'"`,
+  "sh -c 'claude-manager nodes feedback-token'",
+  "claude-manager secret exec cm-feedback-token --stdin -- cat",
+  "claude-manager secret get cm-feedback-admin",
+  "claude-manager secret get cm-feedback-devices",
+  "security find-generic-password -s claude-manager -a cm-feedback-token -w",
+];
 const FREE = [
   "grep -rn /api/telegram src",
   "bun test test/telegram.token.test.ts",
@@ -90,6 +114,11 @@ const FREE = [
   "curl -s 'http://127.0.0.1:5757/api/{tasks,jobs}'",
   "ls src/*.ts",
   "cat ~/.claude-manager/*.json",
+  "claude-manager feedback send --kind bug --title 'x'",
+  "claude-manager nodes status --json",
+  "grep -rn feedback-token src",
+  "bun test test/feedback.api.test.ts",
+  "curl -s http://127.0.0.1:5757/api/feedbackx",
 ];
 
 describe("the owner channel is denied to agents", () => {
@@ -107,6 +136,17 @@ describe("the owner channel is denied to agents", () => {
   for (const protect of ["off", "ask"] as const) {
     test(`protection ${protect}: the review's bypasses and their variants are denied too`, () => {
       for (const command of BYPASSES) {
+        for (const input of [MAIN, WORKER]) {
+          const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
+          expect([command, r.decision, r.rule]).toEqual([command, "deny", RULE]);
+        }
+      }
+    });
+  }
+
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`protection ${protect}: /api/feedback, nodes feedback-token and the feedback secrets are denied`, () => {
+      for (const command of FEEDBACK) {
         for (const input of [MAIN, WORKER]) {
           const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
           expect([command, r.decision, r.rule]).toEqual([command, "deny", RULE]);

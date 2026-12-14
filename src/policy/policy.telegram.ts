@@ -16,11 +16,13 @@ import { cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
 // script file, is not seen; the host's own owner checks still hold. A worker's use of the host socket is already denied
 // (`worker:answer-approval`). The channel's state folder (~/.claude-manager/telegram: the paired owner, button nonces,
 // the dashboard key) is not theirs to read or write by any tool either. Not seen there: a walker started above it
-// (`find ~`), a link made earlier.
+// (`find ~`), a link made earlier. The feedback tokens are held the same way: /api/feedback, the remote verb
+// `nodes feedback-token` (also inside an ssh or `sh -c` string) and `secret exec|get` of the feedback secrets.
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const SHELLS = ["Bash", "Monitor", "PowerShell"];
-const API_RE = /\/api\/telegram(?![\w-])/i;
+/** The owner-only dashboard APIs: the Telegram channel and the feedback tokens. */
+const API_RE = /\/api\/(?:telegram|feedback)(?![\w-])/i;
 /** A network client or code that can make a request, anywhere in the command (an alias or function body included). */
 const NET_RE = /(?<![\w-])(?:curl|wget|https?|xh|xhs|iwr|irm|invoke-(?:webrequest|restmethod)|fetch|requests|urllib\d?|httpx|aiohttp|nc|ncat|socat|telnet|openssl|bun|deno|node|python[\d.]*|ruby|perl|php)(?![\w-])/i;
 const RUNTIMES = /^(?:bun|bunx|deno|node|npx|tsx|python[\d.]*|ruby|perl|php|osascript)$/i;
@@ -82,7 +84,7 @@ export function urlVariants(word: string): string[] | null {
   return out;
 }
 
-/** True when a de-quoted word, as curl expands it, is a path under /api/telegram. */
+/** True when a de-quoted word, as curl expands it, is a path under /api/telegram or /api/feedback. */
 function namesApi(word: string): boolean {
   const all = urlVariants(word);
   return all === null ? /\/api/i.test(word) : all.some((v) => API_RE.test(normalisePaths(v)));
@@ -106,11 +108,11 @@ export function inTelegramState(word: string, cwd: string | undefined, home = pr
   return !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-/** The CLI's own words name the channel: `telegram …`, or `secret exec|get` of a host-only secret. */
+/** The CLI's own words name the channel: `telegram …`, `nodes feedback-token` (stores a token), or `secret exec|get` of a host-only secret. */
 function channelCli(argv: string[]): boolean {
   const words = cliWords(argv);
   if (!words) return false;
-  if (words[0] === "telegram") return true;
+  if (words[0] === "telegram" || (words[0] === "nodes" && words[1] === "feedback-token")) return true;
   return words[0] === "secret" && (words[1] === "exec" || words[1] === "get") && words.slice(2).some((w) => HOST_ONLY_SECRETS.includes(w));
 }
 
@@ -122,6 +124,9 @@ function channelCall(call: Call, cwd: string | undefined, net: boolean): boolean
   if ([...raw, ...call.ins, ...call.outs].some((w) => inTelegramState(w, cwd))) return true;
   const at = raw.findIndex((w) => RUNNERS.has(baseName(w))); // `npx claude-manager telegram pair`, as answersApproval reads it
   if (at >= 0 && raw.slice(at + 1).some((_, i, tail) => channelCli(tail.slice(i)))) return true;
+  // The CLI later in the words (`ssh box claude-manager nodes feedback-token`), or a word that is a command line of its own
+  // (`ssh box 'claude-manager nodes feedback-token'`, `sh -c '…'`).
+  if (argv.some((w, i) => (i > 0 && channelCli(argv.slice(i))) || (/\s/.test(w) && shellCalls(w, "sh").some((c) => channelCli(c.argv))))) return true;
   return touchesSecret(call) && raw.some((w) => HOST_ONLY_SECRETS.some((s) => w.includes(s)));
 }
 
@@ -153,7 +158,7 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
   return VERB_RE.test(text) && calls.some((c) => RUNTIMES.test(baseName(c.argv[0] ?? "")));
 }
 
-/** True when the tool call would drive the Telegram owner channel, touch its state folder or read its token. */
+/** True when the tool call would drive the Telegram owner channel, touch its state folder or read its token, or reach the feedback tokens. */
 export function usesOwnerChannel(input: HookInput): boolean {
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
@@ -171,5 +176,5 @@ export function usesOwnerChannel(input: HookInput): boolean {
 /** The deny for `usesOwnerChannel`, on every protection level; nothing lifts it. */
 export const ownerChannelDeny = (row: string): PolicyResult => ({
   decision: "deny", row, cap: null, rule: "agent:owner-channel",
-  reason: "claude-manager: the Telegram owner channel and its bot token are the owner's alone; only the owner changes them, on the Settings page. Stop this step and report it to your manager or the owner.",
+  reason: "claude-manager: this is the owner's alone (the Telegram channel, the feedback tokens and their settings); only the owner changes them, on the Settings page. Stop this step and report it to your manager or the owner.",
 });
