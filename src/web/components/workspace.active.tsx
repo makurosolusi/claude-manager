@@ -96,8 +96,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const [openShell, setOpenShell] = useState<string | null>(null);
   // The Work board docks beside the chat when the chat area is wide (remembered), else it is an overlay; `?board=1` opens it.
   // It reads on mount, at every turn end and when a worker changes (the closing card needs it too).
-  const layoutRef = useRef<HTMLDivElement>(null);
-  const dock = useWorkDock(layoutRef);
+  const dock = useWorkDock();
   const boardOpen = dock.open;
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
   // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
@@ -166,7 +165,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     </>
   );
   return (
-    <div ref={layoutRef} className="flex min-h-0 flex-1">
+    <div ref={dock.layoutRef} className="flex min-h-0 flex-1">
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <LiveAnnouncer name={speaker.nickname} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
       <HeaderSlot>

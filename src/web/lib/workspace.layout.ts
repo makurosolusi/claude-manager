@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { parseHash } from "@/lib/hash.route.ts";
 
 /** Chat column: fluid up to 1120 px, centered in the free width (docked board or not). Wide blocks (tool groups, code, diffs, cards) use all of it. */
@@ -32,24 +32,28 @@ export const boardVisible = (fits: boolean, pref: boolean, overlay: boolean) => 
 
 const wantsBoard = () => parseHash(location.hash).params.get("board") === "1";
 
+/** Reports the element's width now and at every resize; returns the stop function. No observer support: only the first reading. */
+export function watchWidth(el: Pick<HTMLElement, "clientWidth">, onWidth: (px: number) => void, Observer: typeof ResizeObserver | undefined = globalThis.ResizeObserver): () => void {
+  const measure = () => onWidth(el.clientWidth);
+  measure();
+  if (!Observer) return () => {};
+  const ro = new Observer(measure);
+  ro.observe(el as Element);
+  return () => ro.disconnect();
+}
+
 /**
- * The Work board's place: docked beside the chat when the observed element is wide enough (open/closed remembered),
+ * The Work board's place: docked beside the chat when the measured element is wide enough (open/closed remembered),
  * otherwise an overlay that starts closed. `?board=1` always opens it, also on a hash change within the same chat.
+ * Put the returned `layoutRef` on the element: a callback ref, because that element mounts only after the chat has
+ * loaded (earlier renders return a skeleton), so a ref object read in a mount effect would measure nothing, once.
  */
-export function useWorkDock(ref: RefObject<HTMLElement | null>) {
+export function useWorkDock() {
+  const [layout, layoutRef] = useState<HTMLElement | null>(null);
   const [fits, setFits] = useState(false);
   const [pref, setPref] = useState(readDockPref);
   const [overlay, setOverlay] = useState(wantsBoard);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setFits(dockFits(el.clientWidth));
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref]);
+  useEffect(() => (layout ? watchWidth(layout, (px) => setFits(dockFits(px))) : undefined), [layout]);
   const show = useCallback(() => { setOverlay(true); setPref(true); writeDockPref(true); }, []);
   useEffect(() => {
     const onHash = () => { if (wantsBoard()) show(); };
@@ -60,5 +64,5 @@ export function useWorkDock(ref: RefObject<HTMLElement | null>) {
   const set = useCallback((next: boolean) => {
     if (fits) { setPref(next); writeDockPref(next); } else setOverlay(next);
   }, [fits]);
-  return { docked: fits, open, toggle: () => set(!open), close: () => set(false), show };
+  return { layoutRef, docked: fits, open, toggle: () => set(!open), close: () => set(false), show };
 }

@@ -5,7 +5,7 @@ import type { Board } from "../src/board/board.types.ts";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { ChatMenu, EditableTitle } from "../src/web/components/workspace.header.tsx";
 import { UserBubble } from "../src/web/components/workspace.message.tsx";
-import { boardVisible, CHAT_COLUMN, DOCK_KEY, DOCK_MIN_AREA, dockFits, PROSE_MAX, readDockPref, writeDockPref } from "../src/web/lib/workspace.layout.ts";
+import { boardVisible, CHAT_COLUMN, DOCK_KEY, DOCK_MIN_AREA, dockFits, PROSE_MAX, readDockPref, watchWidth, writeDockPref } from "../src/web/lib/workspace.layout.ts";
 
 // test-only fixtures
 const board: Board = { managerId: "m1", at: "2026-12-14T10:00:00Z", now: [], steps: [], debt: [], card: null };
@@ -50,6 +50,41 @@ describe("remembered dock choice", () => {
     expect(readDockPref()).toBe(false);
     writeDockPref(true);
     expect(readDockPref()).toBe(true);
+  });
+});
+
+describe("measuring the layout element", () => {
+  // test-only: a ResizeObserver stand-in that records its callback, and an element whose width we move
+  const watched: { cb: () => void; disconnected: boolean }[] = [];
+  class FakeObserver { rec = { cb: () => {}, disconnected: false }; constructor(cb: () => void) { this.rec.cb = cb; watched.push(this.rec); } observe() {} disconnect() { this.rec.disconnected = true; } }
+  const Fake = FakeObserver as unknown as typeof ResizeObserver;
+
+  test("reads the width at once, again on every resize, and stops on cleanup", () => {
+    watched.length = 0;
+    const el = { clientWidth: 1700 };
+    const seen: number[] = [];
+    const stop = watchWidth(el, (px) => seen.push(px), Fake);
+    expect(seen).toEqual([1700]);
+    el.clientWidth = 900;
+    watched[0]!.cb();
+    expect(seen).toEqual([1700, 900]);
+    stop();
+    expect(watched[0]!.disconnected).toBe(true);
+  });
+  test("without ResizeObserver it still reads once", () => {
+    const seen: number[] = [];
+    watchWidth({ clientWidth: 1500 }, (px) => seen.push(px), undefined)();
+    expect(seen).toEqual([1500]);
+  });
+  test("a wide chat area with nothing saved docks open; a saved close stays closed; narrow is the overlay", () => {
+    g.localStorage = fake;
+    const shows = (area: number, overlay = false) => boardVisible(dockFits(area), readDockPref(), overlay);
+    expect(shows(1700)).toBe(true);
+    expect(shows(1100)).toBe(true);
+    expect(shows(700)).toBe(false);
+    expect(shows(700, true)).toBe(true);
+    writeDockPref(false);
+    expect(shows(1700)).toBe(false);
   });
 });
 
