@@ -20,7 +20,7 @@ import type { Warning } from "../host/health.ts";
 import type { HostCall, PingResult } from "../host/host.types.ts";
 import { hostDownResponse, stoppedFlag } from "./host.down.ts";
 import type { HealthItem, HealthLink, ManagerRow } from "./managers.types.ts";
-import { isPrivacy, maskTitle, privatePath } from "./privacy.state.ts";
+import { isPrivacy, maskPaths, maskTitle, privatePath } from "./privacy.state.ts";
 import type { ClaudeUpdateResult } from "../host/claude.update.ts";
 
 // Shared by managers.api.ts and approvals.api.ts: host error mapping, body helpers, and the outside-sessions list.
@@ -62,11 +62,16 @@ const HEALTH_LINKS: Record<string, HealthLink> = {
   "claude.update": { cli: "claude update" },
   "budget.page": { href: "#/settings/budget" },
   "connections.page": { href: "#/settings/claude-code" },
+  "claude.page": { href: "#/settings/claude-code" },
 };
 
 /** Adds `link` to warnings whose primary action is not a host verb. */
 export const withHealthLinks = (warnings: Warning[]): HealthItem[] =>
-  warnings.map((w) => (HEALTH_LINKS[w.primaryAction.verb] ? { ...w, link: HEALTH_LINKS[w.primaryAction.verb] } : w));
+  warnings.map(privateWarning).map((w) => (HEALTH_LINKS[w.primaryAction.verb] ? { ...w, link: HEALTH_LINKS[w.primaryAction.verb] } : w));
+
+/** In privacy mode a Claude Code warning names its binaries in their `~` form only. */
+const privateWarning = (w: Warning): Warning =>
+  !w.claude || !isPrivacy() ? w : { ...w, message: maskPaths(w.message), claude: { ...w.claude, path: w.claude.path && privatePath(w.claude.path) } };
 
 /** The host's own warnings from `ping` (corrupt state file, leftover processes; empty when none) and when it started. */
 export async function hostPingNow(): Promise<{ health: Warning[]; startedAt: string }> {

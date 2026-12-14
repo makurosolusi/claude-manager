@@ -17,6 +17,7 @@ import { gatedFetch, serveDashboard, startupLines } from "../server/dashboard.se
 import { MANAGERS_WS_PATH } from "../server/managers.api.ts";
 import { NODES_IDLE_S, NODES_PATH } from "../server/nodes.api.ts";
 import { FEEDBACK_IDLE_S, FEEDBACK_PATH } from "../server/feedback.api.ts";
+import { CLAUDE_API_IDLE_S, CLAUDE_LONG_PATHS } from "../server/claude.version.api.ts";
 import { REMOTES_EVENTS_PATH, REMOTES_PATH } from "../server/remotes.api.ts";
 import { UNDO_PATH } from "../server/workspace.changes.api.ts";
 import { rootById } from "../server/workspace.api.ts";
@@ -53,6 +54,7 @@ function serve(db: Database, port: number, meta: MetaProvider, session: WriteSes
     else if (path.startsWith(REMOTES_PATH)) server.timeout(req, NODES_IDLE_S); // an add runs the same ssh calls as a node add
     if (path.startsWith(NODES_PATH)) server.timeout(req, NODES_IDLE_S); // an add runs two ssh calls (up to 75 s)
     if (path.startsWith(FEEDBACK_PATH)) server.timeout(req, FEEDBACK_IDLE_S); // Apply runs ssh calls to every remote, Test waits on the server
+    if (CLAUDE_LONG_PATHS.has(path)) server.timeout(req, CLAUDE_API_IDLE_S); // Update and Re-check wait on the updater and version reads
     return handleRequest(req, db, port, meta, session) ?? new Response("Not Found", { status: 404 });
   };
   return serveDashboard({ hostname: session.access.bind, port, routes: { "/": index }, fetch: gatedFetch(inner, session.access), websocket: hub.websocket });

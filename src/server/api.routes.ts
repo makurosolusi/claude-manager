@@ -11,6 +11,7 @@ import { brainModule } from "./brain.api.ts";
 import { globalBrainModule } from "./brain.global.api.ts";
 import { claudeAuthModule } from "./claude.auth.api.ts";
 import { claudeBinModule } from "./claude.bin.api.ts";
+import { claudeVersionModule } from "./claude.version.api.ts";
 import { claudeConnectionModule } from "./claude.connection.api.ts";
 import { claudeExtModule } from "./claude.ext.api.ts";
 import { claudeMemoryModule } from "./claude.memory.api.ts";
@@ -119,6 +120,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   claudeAuthModule, // exact paths /api/claude/auth{,/login,/login/cancel}
   claudeConnectionModule, // exact paths /api/claude/connections{,/test,/backups,/restore,/import-env,/history}
   claudeBinModule, // exact path /api/claude/binary
+  claudeVersionModule, // exact paths /api/claude/version{,/recheck} and /api/claude/remotes/update
   claudeExtModule,
   claudePluginsModule,
   claudeMemoryModule,
