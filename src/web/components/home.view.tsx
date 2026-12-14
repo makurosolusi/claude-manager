@@ -25,7 +25,7 @@ import { NAV_ICON } from "@/lib/icon.map.ts";
 import { needsYou } from "@/lib/managers.inbox.ts";
 import type { OtherRow } from "@/lib/managers.attention.ts";
 import { ManagersApiError } from "@/lib/managers.client.ts";
-import { homeFromCwds, sortManagers } from "@/lib/managers.list.ts";
+import { homeCards, homeFromCwds, sortManagers } from "@/lib/managers.list.ts";
 import type { ManagersLive } from "@/lib/managers.live.ts";
 import { useRowActions } from "@/lib/managers.row.use.ts";
 import { unifiedRows } from "@/lib/managers.unified.ts";
@@ -109,7 +109,7 @@ export function HomeView(p: HomeProps) {
                 </span>
               </div>
               <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {rows.slice(0, CARDS_MAX).map((m) => (
+                {homeCards(rows, CARDS_MAX).map((m) => (
                   <HomeCard key={m.id} m={m} name={names[m.id]!} detail={p.detail[m.id]} activity={live.activity[m.id]} health={live.health[m.id]}
                     spentUsd={p.budget?.perManager[m.id]?.spentTodayUsd} canWrite={canWrite} ctl={ctl} ask={ask} teams={teams} />
                 ))}

@@ -11,7 +11,7 @@ import { OtherSessions } from "../src/web/components/managers.others.tsx";
 import { HostDownPanel } from "../src/web/components/managers.states.tsx";
 import { ManagersView, type ManagersViewState } from "../src/web/components/managers.view.tsx";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
-import { continueOf, homeFromCwds, outsideWhere, parseCap, sortManagers, withManager } from "../src/web/lib/managers.list.ts";
+import { continueOf, homeCards, homeFromCwds, outsideWhere, parseCap, sortManagers, withManager } from "../src/web/lib/managers.list.ts";
 import { summaryOf, worstOf } from "../src/web/lib/managers.live.ts";
 import { applyEvent, emptyChat } from "../src/web/lib/managers.model.ts";
 import { modelChange, pinChange, renameChange } from "../src/web/lib/managers.row.use.ts";
@@ -39,6 +39,18 @@ describe("managers list model", () => {
     expect(rows.map((m) => m.id)).toEqual(["pin", "new", "old"]);
     const busy = sortManagers([rec("old", { createdAt: "2026-11-28T09:00:00.000Z", lastEventAt: "2026-12-01T00:00:00.000Z", status: "working" }), rec("new")]);
     expect(busy.map((m) => m.id)).toEqual(["new", "old"]);
+  });
+
+  test("Home's cards: picked by need (needs you, busy, open, stopped), shown in the stable order; a state change moves nothing", () => {
+    const at = (h: number) => `2026-11-28T${String(h).padStart(2, "0")}:00:00.000Z`;
+    const rows = [
+      rec("n1", { createdAt: at(1), status: "needs_you" }), rec("w2", { createdAt: at(2), status: "working" }), rec("s3", { createdAt: at(3), status: "suspended" }),
+      rec("i4", { createdAt: at(4) }), rec("i5", { createdAt: at(5) }), rec("s6", { createdAt: at(6), status: "exited" }), rec("i7", { createdAt: at(7) }), { ...rec("b8", { createdAt: at(8) }), workers: 2 },
+    ];
+    const ids = (r: typeof rows) => homeCards(r, 6).map((m) => m.id);
+    expect(ids(rows)).toEqual(["b8", "i7", "i5", "i4", "w2", "n1"]); // the old busy ones stay in; the stopped ones give way
+    expect(ids(rows.map((m) => (m.id === "i5" ? { ...m, status: "working" as const } : m)))).toEqual(["b8", "i7", "i5", "i4", "w2", "n1"]);
+    expect(homeCards(rows.slice(0, 3), 6).map((m) => m.id)).toEqual(["s3", "w2", "n1"]);
   });
 
   test("a status frame replaces the row, an unknown manager is appended", () => {
