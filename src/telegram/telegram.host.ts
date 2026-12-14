@@ -51,6 +51,8 @@ export interface ServiceWiring {
   onSkipped: (n: { stale: number; notPrivate: number }) => void;
   notify: PairingNotify;
   apiFor: (token: string) => TgApi;
+  /** The owner's quiet hours are on at `now`: the outbox sends silently. */
+  quiet: (now: number) => boolean;
   now: Clock;
   log: (line: string) => void;
 }
@@ -94,7 +96,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
   return {
     store, pairing, callbacks: createCallbacks({ db, now: w.now }),
     token: createTokenService({ store, apiFor: w.apiFor, now: w.now, pairing, notify: w.notify }),
-    outbox: createOutbox({ store, ...w.outbox }, { log: w.log }),
+    outbox: createOutbox({ store, ...w.outbox }, { log: w.log, quiet: w.quiet }),
     poller: createPoller({ store, ...w.poller }, { log: w.log, onSkipped: w.onSkipped }),
   };
 }
@@ -125,7 +127,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   const owner = () => svc.pairing.owner();
   const push = (item: OutItem) => svc.outbox.push(item);
   const wiring: ServiceWiring = {
-    now, log: d.log, apiFor,
+    now, log: d.log, apiFor, quiet: (t) => inQuietHours(settings(), new Date(t)),
     notify: { chat: (chatId, text) => (api ? api.call("sendMessage", { chat_id: chatId, text: redact(text) }) : Promise.reject(new Error("no usable bot token"))), os: (title, body) => d.osNotify(`${title}: ${body}`) },
     onSkipped: ({ stale }) => void (stale && push({ kind: "other", urgent: true, text: `${stale} message(s) older than 10 minutes were skipped. Send them again if they still matter.` })),
     outbox: {

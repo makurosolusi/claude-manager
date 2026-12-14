@@ -28,18 +28,20 @@ export interface OutboxOptions {
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
   log?: (line: string) => void;
+  /** True in the owner's quiet hours: what still goes out then (urgent items) is sent silently. */
+  quiet?: (now: number) => boolean;
 }
 
 /** A 4xx the item itself causes (bad request, bot blocked); network, 5xx and a dead token (401) are worth waiting out. */
 const permanent = (err: unknown): boolean => err instanceof TgApiError && err.code >= 400 && err.code < 500 && err.code !== 401;
 
 /** Sends `text` as HTML parts (buttons on the last part); a part Telegram cannot parse is resent as plain text. */
-async function sendParts(api: TgApi, chatId: number, item: OutItem, paceBefore: () => Promise<void>): Promise<number[]> {
+async function sendParts(api: TgApi, chatId: number, item: OutItem, paceBefore: () => Promise<void>, silent: boolean): Promise<number[]> {
   let parts = splitText(item.text);
   if (parts.length > OUTBOX_MAX_PARTS) parts = [...parts.slice(0, OUTBOX_MAX_PARTS - 1), clipText(parts[OUTBOX_MAX_PARTS - 1]!, TG_TEXT_MAX - CUT_NOTE.length) + CUT_NOTE];
   const ids: number[] = [];
   for (const [i, part] of parts.entries()) {
-    const markup = i === parts.length - 1 && item.buttons?.length ? { reply_markup: { inline_keyboard: item.buttons } } : {};
+    const markup = { ...(i === parts.length - 1 && item.buttons?.length ? { reply_markup: { inline_keyboard: item.buttons } } : {}), ...(silent ? { disable_notification: true } : {}) };
     await paceBefore();
     let msg: TgMessage;
     try {
@@ -99,7 +101,7 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
     }
     const item: OutItem = { kind: row.kind, text: deps.redact(row.text), urgent: row.urgent, ...(row.buttons ? { buttons: row.buttons } : {}), ...(row.dedupe ? { dedupe: row.dedupe } : {}) };
     try {
-      const ids = await sendParts(api, chatId, item, pace);
+      const ids = await sendParts(api, chatId, item, pace, opts.quiet?.(deps.now()) ?? false);
       deps.store.finish(row.id, { chatId, messageId: ids[ids.length - 1]! }, deps.now());
       deps.onSent?.(item, ids);
     } catch (err) {

@@ -95,6 +95,20 @@ describe("telegram outbox", () => {
     expect(s.store.size()).toBe(0);
   });
 
+  test("in quiet hours an item goes out silently (disable_notification); outside them it notifies", async () => {
+    fake = startFakeTelegram();
+    const s = setup();
+    let quiet = true;
+    outbox = createOutbox(s.deps, { sleep: s.sleep, quiet: () => quiet });
+    outbox.push({ kind: "approvals", text: "at night", urgent: true });
+    outbox.start();
+    await until(() => s.sent.length === 1);
+    quiet = false;
+    outbox.push({ kind: "approvals", text: "by day", urgent: true });
+    await until(() => s.sent.length === 2);
+    expect(fake.callsTo("sendMessage").map((c) => c.params.disable_notification)).toEqual([true, undefined]);
+  });
+
   test("sends at most one message per second to the chat", async () => {
     fake = startFakeTelegram();
     const s = setup();

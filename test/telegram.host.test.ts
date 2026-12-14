@@ -138,6 +138,11 @@ describe("telegram host: wiring", () => {
     expect(s.sent[0]!.text).toStartWith("[claude-manager] Message from the owner via Telegram");
   });
 
+  test("the outbox is told the quiet hours from settings", () => {
+    expect(start({ settings: { quietHours: "00:00-23:59" } }).wiring().quiet(new Date(2026, 0, 1, 12).getTime())).toBe(true);
+    expect(start().wiring().quiet(new Date(2026, 0, 1, 12).getTime())).toBe(false);
+  });
+
   test("outbound text is redacted: vault values, token patterns and known secret shapes", async () => {
     const s = start();
     await s.host.ready;
