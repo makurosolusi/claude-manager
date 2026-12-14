@@ -11,7 +11,7 @@ import { HostDownError } from "../host/host.client.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { requestInfo } from "./access.guard.ts";
-import { beginRestart, refuseBusy, refuseRestart, restartStatus } from "./host.restart.api.ts";
+import { beginRestart, refuseRestart, restartView, waitRestartedHost } from "./host.restart.api.ts";
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { connRestart, isConnRestart } from "./managers.connection.api.ts";
@@ -51,7 +51,7 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
   const path = trim(url.pathname);
   try {
     if (path === OUTSIDE_PATH) return Response.json({ items: await outsideNow(db) });
-    if (path === RESTART_PATH) return Response.json(restartStatus(), { headers: { "Cache-Control": "no-store" } });
+    if (path === RESTART_PATH) return Response.json(restartView(), { headers: { "Cache-Control": "no-store" } });
     if (path === BASE) {
       const [{ managers }, others, config, ping] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig(), hostPingNow()]);
       const now = Date.now();
@@ -112,16 +112,16 @@ function continueArgs(body: Record<string, unknown>) {
 const NOT_SENT = ["ENOENT", "ECONNREFUSED"];
 
 /**
- * Starting a chat is the owner using the host: when it is not running, start it and ask once more, so a fresh install
- * (or a host that never came up) needs no Start click. Only a failed connect is retried: after a timeout or a dropped
- * connection the host may have started the chat already. A host the owner stopped stays stopped: the second answer is host-down.
+ * Only a failed connect is retried once (on a timeout or a dropped connection the host may have acted). In a host restart
+ * it waits for the new host (a message resend is deduped by its uuid); else `start` starts a host not stopped by the owner.
  */
-export async function withHost<T>(fn: () => Promise<T>, ensure: typeof ensureHost = ensureHost): Promise<T> {
+export async function withHost<T>(fn: () => Promise<T>, ensure: typeof ensureHost = ensureHost, start = true): Promise<T> {
   try {
     return await fn();
   } catch (err) {
     if (!(err instanceof HostDownError) || !NOT_SENT.includes((err.cause as NodeJS.ErrnoException | undefined)?.code ?? "")) throw err;
-    if ((await ensure({ allowStart: true, explicit: false })).stoppedByOwner) throw err;
+    if (await waitRestartedHost()) return fn();
+    if (!start || (await ensure({ allowStart: true, explicit: false })).stoppedByOwner) throw err;
     return fn();
   }
 }
@@ -133,8 +133,7 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
   const path = trim(pathname);
   try {
     if (path === HOST_PATH) return Response.json(await ensureHost({ allowStart: true, explicit: true }));
-    // Restart suspends every manager (each resumes on its next message): answered 202 at once, GET the same path for the outcome.
-    if (path === RESTART_PATH) return refuseRestart(req, port) ?? (await refuseBusy(checked.body)) ?? Response.json(beginRestart(), { status: HTTP_ACCEPTED });
+    if (path === RESTART_PATH) return refuseRestart(req, port) ?? Response.json(beginRestart(), { status: HTTP_ACCEPTED });
     if (req.method === "DELETE") return Response.json(await call({ verb: "forget", args: { managerId: idPath(path)!.id } }));
     const body = checked.body ?? {};
     if (!isObject(body)) return bad("body must be a JSON object");
@@ -143,7 +142,8 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
     if (path === CLAUDE_UPDATE_PATH) return requestInfo(req).loopback ? Response.json(await updateClaudeCode()) : fail(FORBIDDEN, "update Claude Code from the computer running the dashboard");
     if (path === BASE) return Response.json(await withHost(() => callRecord({ verb: "start", args: startArgs(body) })), { status: HTTP.created });
     if (path === CONTINUE_PATH) return Response.json(await withHost(() => callRecord({ verb: "continue", args: continueArgs(body) })), { status: HTTP.created });
-    return await (isConnRestart(req.method, path) ? connRestart(req, path) : routeIdAction(path, body, actedBy(req)));
+    const act = () => routeIdAction(path, body, actedBy(req));
+    return await (isConnRestart(req.method, path) ? connRestart(req, path) : idPath(path)?.sub === "messages" ? withHost(act, ensureHost, false) : act());
   } catch (err) {
     return hostErrorResponse(err, `${req.method} ${path}`);
   }

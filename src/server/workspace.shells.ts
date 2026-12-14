@@ -124,6 +124,8 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
       return () => void listeners.delete(cb);
     },
     stopAll: () => Promise.all([...shells.keys()].map(close)).then(() => undefined),
+    /** Shells still running, over every root: a dashboard restart would close them. */
+    openCount: () => [...shells.values()].filter((s) => s.info.state === "running").length,
   };
 }
 

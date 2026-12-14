@@ -16,7 +16,7 @@ import { addSshPath } from "../install/ssh.path.ts";
 import { ensurePolicy } from "../policy/policy.apply.ts";
 import { canApplyHook } from "../policy/policy.hook.ts";
 import { assertAwake } from "../policy/policy.service.ts";
-import { restartServiceIfInstalled } from "../service/service.manager.ts";
+import { restartDashboardOrDefer } from "../server/dashboard.update.ts";
 import { autoStatusLine } from "../statusline/statusline.service.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
@@ -30,12 +30,13 @@ See what happens: claude-manager open`;
  * consistency): (1) promote `src` to the live binary and re-render every recorded install so all hooks point at the live
  * path; (2) create, migrate or re-apply the policy (off unless the owner chose otherwise; stamped with this binary's version); (3)
  * restart a running host at once (chats keep running, restart.ts) so it runs the live binary, and an installed dashboard
- * service, so it doesn't serve a stale build; run from inside a host chat, a detached helper does both (`restartViaHelper`);
+ * service, so it doesn't serve a stale build, unless terminals are open in it (then the dashboard offers the restart,
+ * dashboard.update.ts); run from inside a host chat, a detached helper does both (`restartViaHelper`);
  * (4) unless `link` is false, link `claude-manager` on PATH to the live binary (live.link.ts), so the terminal runs the hooks' binary. An install written before this binary was live has its lifecycle
  * hooks on the downloaded file; the manifest holds the old hook groups, so they are replaced, not duplicated. Only
  * install and update call this: builds never go live. Must run in the binary being promoted (see update.command.ts).
  */
-export async function goLive(src: string, opts: { link?: boolean } = {}, env: NodeJS.ProcessEnv = process.env): Promise<LiveInfo & { protection: string; statusLine: string | null; hostPid: number | null; hostLine: string | null; serviceRestarted: boolean; linkLines: string[] }> {
+export async function goLive(src: string, opts: { link?: boolean } = {}, env: NodeJS.ProcessEnv = process.env): Promise<LiveInfo & { protection: string; statusLine: string | null; hostPid: number | null; hostLine: string | null; serviceRestarted: boolean; dashboardLine: string | null; linkLines: string[] }> {
   const info = await promoteBinary(src);
   await withConfigLock(async () => {
     try {
@@ -49,10 +50,15 @@ export async function goLive(src: string, opts: { link?: boolean } = {}, env: No
   const statusLine = await autoStatusLine(src);
   const engine = env[HOST_SESSION_ENV] ? await restartViaHelper(env) : null;
   const host = engine ?? (await restartHostReport());
-  const serviceRestarted = engine ? engine.serviceRestarted : await restartServiceIfInstalled();
   const hostLine = host ? restartLine(host.report) : null;
-  return { ...info, protection, statusLine, hostPid: host?.pid ?? null, hostLine, serviceRestarted, linkLines: opts.link === false ? [] : await linkWithSsh() };
+  const dash = engine ? { serviceRestarted: engine.serviceRestarted, openShells: 0 } : await restartDashboardOrDefer(hostLine);
+  const dashboardLine = dash.openShells ? deferredDashboardLine(dash.openShells) : null;
+  return { ...info, protection, statusLine, hostPid: host?.pid ?? null, hostLine, serviceRestarted: dash.serviceRestarted, dashboardLine, linkLines: opts.link === false ? [] : await linkWithSsh() };
 }
+
+/** Install's note when the dashboard restart waits for the owner's open terminals. */
+export const deferredDashboardLine = (n: number) =>
+  `Dashboard not restarted: ${n} terminal${n === 1 ? " is" : "s are"} open in it. Use Restart dashboard in the app when they are done.`;
 
 /** The PATH link, plus the marked block that lets `ssh host claude-manager` find it (ssh.path.ts). */
 async function linkWithSsh(): Promise<string[]> {
@@ -110,6 +116,8 @@ Everything written is recorded so "uninstall" can revert it exactly.
 A compiled binary also copies itself to ~/.claude-manager/bin/claude-manager,
 the live binary every hook runs, re-applies the policy to point at it, and links
 the binary on PATH to it. A file there that is not claude-manager is never touched.
+It then restarts the engine at once (running chats keep going) and the dashboard
+service; with terminals open in the dashboard, that restart waits for your click.
 
 Options:
   --scope <user|project>  user = ~/.claude (default), project = ./.claude
@@ -145,6 +153,7 @@ Options:
       ...(kept.length ? [`Kept ${kept.length} of your own file(s) as they are: ${kept.map((o) => o.path).join(", ")}`] : []),
       ...(live?.linkLines.length ? [live.linkLines.join(" ")] : []),
       ...(live?.hostLine ? [live.hostLine] : []),
+      ...(live?.dashboardLine ? [live.dashboardLine] : []),
       ...(protection || statusLine ? [[statusLine, protection].filter(Boolean).join(" ")] : []),
       INSTALL_NEXT_STEPS,
     ].join("\n"));
