@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Settings › Feedback.** Test the feedback server, save the device and admin tokens (hidden, never shown again), generate all tokens with the exact server env lines shown once, give every remote its own token with Apply to all remotes, and see waiting reports with Send now. A dashboard banner says why reports wait and how to fix it, then "X waiting reports delivered" once.
 - **Telegram owner channel.** Talk to your manager from your phone: set it up in Settings › Managers › Telegram (paste the bot token from BotFather, scan the pairing code, confirm on the dashboard). You get approvals, questions and done/failed reports with buttons; your messages reach the main manager chat and replies come back. Push or release from Telegram always asks for a Confirm button; policy changes stay dashboard-only, and agents can never use the channel or see the token.
 
 ### Changed

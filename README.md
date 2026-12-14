@@ -238,6 +238,10 @@ Settings › Managers › Telegram connects one Telegram bot as your own channel
 You also choose which manager gets your messages, which kinds are sent, quiet hours and an away (AFK) mode. Only you, on this computer or through your own ssh tunnel, can change these; agents cannot.
 Limit: pairing and token changes are guarded by a per-boot dashboard key that agents are blocked from reading; any other program running as your user can read it.
 
+## Feedback
+
+Managers send bug reports and ideas to a feedback server. Set it up in Settings › Feedback: test the server address, press Generate to make the tokens (shown once, with the exact lines for the server env), and press Apply to all remotes so every remote gets its own token. While reports wait because of a missing token or an unreachable server, the dashboard shows a banner with the fix. Agents never see the tokens. See [docs/feedback.md](docs/feedback.md).
+
 ## Usage analytics
 
 `sync` imports Claude Code transcripts into a local SQLite database. `stats` prints tokens and estimated cost by model, role, project or day. The Usage page shows the same data with cost per day, top projects, top sessions and cost by tier. Costs are estimates at public list prices, not your bill.
@@ -274,6 +278,7 @@ Limit: pairing and token changes are guarded by a per-boot dashboard key that ag
 - [macOS app](docs/native.md)
 - [Service mode](docs/service.md)
 - [Configuration](docs/configuration.md)
+- [Feedback](docs/feedback.md)
 - [Usage analytics and privacy](docs/privacy.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Development and releasing](docs/development.md)
