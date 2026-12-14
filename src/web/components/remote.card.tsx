@@ -29,7 +29,7 @@ export function RemoteCard(p: { node: NodeSummary; tunnel: TunnelView | undefine
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:ml-auto">
         <span title="Last seen">{seenText(node.lastSeenAt, now)}</span>
         {badge && <Badge variant="outline" className={TONE_CLASSES[badge.tone].badge}>Tunnel: {badge.text}</Badge>}
-        {count > 0 && <span className="inline-flex items-center gap-1" title={`${count} port forwards`}><Cable aria-hidden className="size-3.5" />{count}<span className="sr-only"> port forwards</span></span>}
+        {count > 0 && <span className="inline-flex items-center gap-1"><Cable aria-hidden className="size-3.5" />{count === 1 ? "1 forward" : `${count} forwards`}</span>}
         {node.unacked > 0 && <Badge variant="outline" className={TONE_CLASSES[node.blockers > 0 ? "danger" : "info"].badge}>{node.unacked} unread</Badge>}
       </span>
     </span>

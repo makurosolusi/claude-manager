@@ -67,3 +67,29 @@ export function usePortCheck(text: string, delayMs = PORT_CHECK_DEBOUNCE_MS): Po
   }, [text, delayMs]);
   return state;
 }
+
+/** The stored forwards of a remote with the host's state when it runs (what GET /forwards answers). */
+export const fetchStoredForwards = (node: string) => apiJson<{ forwards: ForwardView[]; hostRunning: boolean }>("GET", base(node));
+
+/** Live rows merged with stored ones by laptop port: a live row wins but takes the stored label when it has none; stored-only rows (host stopped, push without forwards) are kept. */
+export function mergeForwards(live: ForwardView[] | null, stored: ForwardView[]): ForwardView[] {
+  const byPort = new Map(stored.map((f) => [f.localPort, f]));
+  const out = (live ?? []).map((f) => ({ ...f, label: f.label ?? byPort.get(f.localPort)?.label ?? null }));
+  const seen = new Set(out.map((f) => f.localPort));
+  for (const f of stored) if (!seen.has(f.localPort)) out.push(f);
+  return out.sort((a, b) => a.localPort - b.localPort);
+}
+
+/** The stored forwards of `node`, read on mount and whenever `key` changes (a push changed the live set); a failed read keeps the last rows and is reported through `onError`. */
+export function useStoredForwards(node: string, key: string, onError: (e: unknown) => void): { stored: ForwardView[]; reload: () => void } {
+  const [stored, setStored] = useState<ForwardView[]>([]);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    fetchStoredForwards(node).then((r) => alive && setStored(r.forwards), (e: unknown) => alive && onError(e));
+    return () => { alive = false; };
+    // onError is a fresh closure each render; only the node, key and tick reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [node, key, tick]);
+  return { stored, reload: () => setTick((n) => n + 1) };
+}

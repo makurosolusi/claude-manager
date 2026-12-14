@@ -10,7 +10,7 @@ import { RemoteSkeleton } from "../src/web/components/remote.skeleton.tsx";
 import { RemotesEmpty } from "../src/web/components/remotes.empty.tsx";
 import { RemotesFilterBar, RemotesSummaryStrip } from "../src/web/components/remotes.summary.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { addForward, checkPort, forwardState, forwardUrl, parsePortText, removeForward } from "../src/web/lib/remotes.forwards.ts";
+import { addForward, checkPort, mergeForwards, forwardState, forwardUrl, parsePortText, removeForward } from "../src/web/lib/remotes.forwards.ts";
 import { withHome } from "../src/web/lib/remotes.address.ts";
 
 const node = (over: Partial<NodeSummary> = {}): NodeSummary => ({ name: "build-box", alias: "bb", state: "ok", online: true, version: "1.4.0", protocol: 1, mismatch: false, lastSeenAt: Date.now() - 120_000, lastError: null, unacked: 0, blockers: 0, asks: 0, remote: null, ...over });
@@ -26,7 +26,9 @@ describe("remote card", () => {
     expect(out).toContain("2m ago");
     expect(out).toContain('aria-label="Blocked"');
     expect(out).toContain("3 unread");
-    expect(out).toContain("2<span class=\"sr-only\"> port forwards");
+    expect(out).toContain("2 forwards");
+    expect(html(node(), [fwd()])).toContain("1 forward<");
+    expect(html(node(), [])).not.toContain("0 forwards");
     expect(out).toContain('aria-expanded="false"');
   });
   test("a version behind this laptop carries a drift warning, and healthy remotes do not", () => {
@@ -95,6 +97,37 @@ describe("forwards client", () => {
   });
 });
 
+describe("merged forwards and the add form", () => {
+  test("live rows win but take the stored label; stored-only rows stay, sorted by port", () => {
+    const live = [fwd({ localPort: 3001, label: null }), fwd({ localPort: 3005, label: "live" })];
+    const stored = [fwd({ localPort: 3001, label: "api", state: "stopped" }), fwd({ localPort: 3000, state: "stopped" }), fwd({ localPort: 3005, label: "old" })];
+    const m = mergeForwards(live, stored);
+    expect(m.map((f) => [f.localPort, f.label, f.state])).toEqual([[3000, null, "stopped"], [3001, "api", "connected"], [3005, "live", "connected"]]);
+    expect(mergeForwards(null, stored)).toHaveLength(3);
+    expect(mergeForwards(null, [])).toEqual([]);
+  });
+  test("the add form has labelled optional Remote host and Label inputs", () => {
+    const o = renderToStaticMarkup(<RemoteForwards node="build-box" forwards={[]} notify={notify} />);
+    expect(o).toContain("Remote host (optional)");
+    expect(o).toContain('placeholder="127.0.0.1"');
+    expect(o).toContain("Label (optional)");
+  });
+  test("add sends the remote host and label only when given", async () => {
+    const real = globalThis.fetch;
+    const bodies: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === "/api/session") return Response.json({ token: "t" });
+      bodies.push(String(init?.body));
+      return Response.json({ forward: fwd() });
+    }) as typeof fetch;
+    try {
+      resetSession();
+      await addForward("n", { localPort: 3000, remotePort: 80, remoteHost: "db", label: "database" });
+      expect(bodies[0]).toBe(JSON.stringify({ localPort: 3000, remotePort: 80, remoteHost: "db", label: "database" }));
+    } finally { globalThis.fetch = real; resetSession(); }
+  });
+});
+
 describe("reports, wizard, summary and the rest", () => {
   test("reports start by loading, with a filter row and Mark all done", () => {
     const o = renderToStaticMarkup(<RemoteReports name="build-box" unread={2} now={Date.now()} notify={notify} onChanged={notify} />);
@@ -128,5 +161,12 @@ describe("reports, wizard, summary and the rest", () => {
     expect(renderToStaticMarkup(<LatencySpark history={[]} />)).toBe("");
     expect(withHome("http://a.localhost:5858/", 5757)).toBe("http://a.localhost:5858/?home=5757");
     expect(withHome("http://a.localhost:5858/", "")).toBe("http://a.localhost:5858/");
+  });
+});
+
+describe("reports mark-done label", () => {
+  test("unfiltered it says Mark all done", () => {
+    const o = renderToStaticMarkup(<RemoteReports name="build-box" unread={2} now={Date.now()} notify={notify} onChanged={notify} />);
+    expect(o).toContain("Mark all done");
   });
 });

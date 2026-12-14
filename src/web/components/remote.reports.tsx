@@ -15,6 +15,8 @@ import { REMOTE_HELP } from "@/lib/remotes.help.ts";
 
 /** Reports shown at first and added per Show more. */
 export const REPORTS_PAGE = 5;
+/** The most ids one ack call takes (as the server allows). */
+export const MAX_ACK_IDS = 500;
 const KIND_TONE: Record<string, ToneKey> = { blocker: "danger", ask: "warning", approval: "warning", alert: "warning", done: "success" };
 /** The tone of a report kind's badge; unknown kinds are neutral. */
 export const kindTone = (kind: string): ToneKey => KIND_TONE[kind] ?? "neutral";
@@ -53,26 +55,30 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
   const [rows, setRows] = useState<ReportView[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const loading = useRef(false);
+  const latest = useRef(0);
   const status = unreadOnly ? "unread" : "all";
 
   const load = useCallback(async (offset: number) => {
-    if (loading.current) return;
-    loading.current = true;
+    // Only the newest request may write: a slower answer for an older filter is dropped.
+    const id = ++latest.current;
     try {
       const page = await fetchNodeReports(name, { limit: REPORTS_PAGE, offset, kind, status });
+      if (id !== latest.current) return;
       setData(page);
       setRows((old) => (offset === 0 ? page.reports : [...old, ...page.reports]));
       setProblem(null);
     } catch (e) {
-      setProblem(couldnt("load reports", e instanceof Error ? e.message : String(e)));
-    } finally {
-      loading.current = false;
+      if (id === latest.current) setProblem(couldnt("load reports", e instanceof Error ? e.message : String(e)));
     }
   }, [name, kind, status]);
   // A new filter, or a changed unread count (a push, or an ack), starts again from the newest page.
   useEffect(() => { void load(0); }, [load, unread]);
 
+  const shownUnread = rows.filter((r) => !r.ackedAt).map((r) => r.id);
+  const filtered = kind !== undefined || unreadOnly;
+  // Filtered: only the unread rows loaded under the filter (at most MAX_ACK_IDS); unfiltered: everything.
+  const markIds = shownUnread.slice(0, MAX_ACK_IDS);
+  const markLabel = filtered ? `Mark ${markIds.length} shown as done` : "Mark all done";
   const ack = async (target: { ids: string[] } | { all: true }) => {
     setBusy(true);
     try {
@@ -98,8 +104,8 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
         {kinds.length > 1 && <>{chip(undefined, "All")}{kinds.map(([k, n]) => chip(k, `${k} ${n}`))}</>}
         <label className="ml-1 flex min-h-6 items-center gap-1.5 text-xs max-sm:min-h-11"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />Unread only</label>
         <span className="ml-auto flex items-center gap-1">
-          <Button size="xs" variant="outline" disabled={busy || !data?.unread} onClick={() => void ack({ all: true })}>Mark all done</Button>
-          <FieldHint text={REMOTE_HELP.markDone} label="Mark all done" />
+          <Button size="xs" variant="outline" disabled={busy || (filtered ? markIds.length === 0 : !data?.unread)} onClick={() => void ack(filtered ? { ids: markIds } : { all: true })}>{markLabel}</Button>
+          <FieldHint text={REMOTE_HELP.markDone} label={markLabel} />
         </span>
       </div>
       {data && <p className="text-xs text-muted-foreground">{data.notice}</p>}
