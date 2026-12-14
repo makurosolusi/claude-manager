@@ -7,6 +7,7 @@ import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostCall, pingHost } from "./host.client.ts";
 import { ensureHost, isHostProcess } from "./host.ensure.ts";
 import { HANDOFF_TIMEOUT_MS, SHUTDOWN_STOP_TIMEOUT_MS } from "./host.daemon.ts";
+import { within } from "./chat.lines.ts";
 import { chatRoot, childPaths, sameProcess } from "./chat.stdio.ts";
 import type { BootReport, ChildMeta, RestartReport } from "./host.handoff.types.ts";
 import { mcpConfigPath } from "./manager.spawn.ts";
@@ -202,7 +203,8 @@ export async function restartViaHelper(env: NodeJS.ProcessEnv = process.env, wai
     closeSync(e);
   }
   hostLog(`restart: running from helper pid ${proc.pid} (asked from inside a host chat)`);
-  const code = await Promise.race([proc.exited, Bun.sleep(waitMs).then(() => "timeout" as const)]);
+  // `within` clears its timer once the helper exits: a bare sleep in the race kept this CLI alive for the whole wait.
+  const code = await within(proc.exited, waitMs);
   try {
     if (code === "timeout") throw new CliError(`host restart: the helper (pid ${proc.pid}) is still running after ${waitMs / 1000} s; check claude-manager host status`, 1, "conflict");
     const text = readFileSync(out, "utf8").trim().split("\n").at(-1) ?? "";
