@@ -109,10 +109,10 @@ export function workSummary(board: Pick<Board, "steps" | "debt">) {
   const count = (state: Step["state"]) => board.steps.filter((s) => s.state === state).length;
   const rank: Record<Step["state"], number> = { doing: 0, blocked: 1, next: 2, done: 3 };
   const top = board.steps.filter((s) => s.state !== "done").sort((a, b) => rank[a.state] - rank[b.state]).slice(0, WORK_TOP);
-  // One chip per kind: a single debt says its own plain words ("177 unreleased changes"), several say how many.
+  // One chip per kind with its short label ("Not pushed", "Skipped checks 2"); the plain words of a single debt ride in its tooltip.
   const debt = new Map<DebtKind, { n: number; text: string }>();
   for (const d of board.debt) debt.set(d.kind, { n: (debt.get(d.kind)?.n ?? 0) + 1, text: d.text });
-  const chips = [...debt].map(([kind, { n, text }]) => ({ kind, n, label: kind !== "unverified" && n === 1 ? debtLine(text) ?? DEBT_LABEL[kind] : `${DEBT_LABEL[kind]} ${n}` }));
+  const chips = [...debt].map(([kind, { n, text }]) => ({ kind, n, label: n > 1 ? `${DEBT_LABEL[kind]} ${n}` : DEBT_LABEL[kind], tip: n === 1 ? debtLine(text) ?? undefined : undefined }));
   return { doing: count("doing"), next: count("next"), blocked: count("blocked"), top, debt: chips };
 }
 
@@ -135,7 +135,7 @@ export function WorkBody({ board, onOpenBoard }: { board: Board | null; onOpenBo
             <ToneBadge tone="info">Doing {w.doing}</ToneBadge><ToneBadge>Next {w.next}</ToneBadge><ToneBadge tone={w.blocked ? "danger" : "neutral"}>Blocked {w.blocked}</ToneBadge>
           </p>
           {w.top.length > 0 && <ul aria-label="Open tasks" className="-mx-2 flex flex-col">{w.top.map((s) => <StepItem key={s.id} step={s} />)}</ul>}
-          {w.debt.length > 0 && <ul aria-label="Debt" className="flex flex-wrap gap-1">{w.debt.map((d) => <li key={d.kind} className="max-w-full"><ToneBadge tone={d.kind === "unverified" ? "warning" : "neutral"}>{d.label}</ToneBadge></li>)}</ul>}
+          {w.debt.length > 0 && <ul aria-label="Debt" className="flex flex-wrap gap-1">{w.debt.map((d) => <li key={d.kind} title={d.tip} className="max-w-full"><ToneBadge tone={d.kind === "unverified" ? "warning" : "neutral"}>{d.label}</ToneBadge></li>)}</ul>}
         </>
       )}
       <button type="button" onClick={onOpenBoard} className={`flex min-h-8 items-center justify-center rounded-md border text-sm hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 ${FOCUS}`}>Open board</button>

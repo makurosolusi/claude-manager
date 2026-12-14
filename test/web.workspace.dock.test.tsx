@@ -51,7 +51,7 @@ describe("the dock", () => {
     const raw = "[verify r-a0ffe33c · researcher/opus · track new · key=1 claims 0/0 verified]";
     const out = dock(true, { board: board([step("T-1", "doing")], [{ kind: "unverified", text: raw, ref: "r-a0ffe33c" }]) });
     for (const bad of ["[verify", "r-a0ffe33c", "key=", "claims 0/0"]) expect(out).not.toContain(bad);
-    expect(out).toContain("Unverified 1");
+    expect(out).toContain(">Unverified<");
     expect(out).toContain("Open board");
   });
   test("a team chat adds the Team card, with its bot count in the title row", () => {
@@ -96,10 +96,12 @@ describe("no ids for the owner", () => {
       expect(out).toContain("Add login");
     }
   });
-  test("a single debt says its plain words in the dock, as on the board", () => {
+  test("debt chips use the short label, with a single debt's plain words in the tooltip", () => {
     const out = dock(true, { board: board([], debt) });
-    expect(out).toContain("177 unreleased changes");
-    expect(out).not.toContain("Not released");
+    expect(out).toContain("Not released");
+    expect(out).toContain('title="177 unreleased changes"');
+    const many = dock(true, { board: board([], [{ kind: "todo", text: "a" }, { kind: "todo", text: "b" }]) });
+    expect(many).toContain("TODO left 2");
   });
 });
 
@@ -133,7 +135,7 @@ describe("work summary", () => {
   });
   test("debt is counted per kind", () => {
     const w = workSummary(board([], [{ kind: "todo", text: "a" }, { kind: "todo", text: "b" }, { kind: "question", text: "c" }]));
-    expect(w.debt.map((d) => [d.kind, d.n, d.label])).toEqual([["todo", 2, "TODO left 2"], ["question", 1, "c"]]);
+    expect(w.debt.map((d) => [d.kind, d.n, d.label])).toEqual([["todo", 2, "TODO left 2"], ["question", 1, "Waits on you"]]);
   });
 });
 
