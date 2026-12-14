@@ -37,18 +37,25 @@ afterEach(async () => {
 });
 
 unix.test(`${RESTARTS} quick restarts of a real host: a host answers after each, and none counts toward the crash-loop cap`, async () => {
+  // Restored after: every test file shares this process, and a later one would resolve claude to this removed stub.
+  const savedBin = process.env.CLAUDE_MANAGER_CLAUDE_BIN;
   process.env.CLAUDE_MANAGER_CLAUDE_BIN = probeOnlyClaude();
-  let pid = (await ensureHost({ allowStart: true })).pid;
-  for (let i = 1; i <= RESTARTS; i++) {
-    const r = await restartHostReport().catch((err: unknown) => err);
-    expect(r instanceof Error ? `restart ${i}: ${r.message}` : `restart ${i}: ok`).toBe(`restart ${i}: ok`);
-    const live = await pingHost();
-    expect(live?.pid).toBe((r as { pid: number }).pid);
-    expect(live?.pid).not.toBe(pid);
-    pid = live!.pid;
+  try {
+    let pid = (await ensureHost({ allowStart: true })).pid;
+    for (let i = 1; i <= RESTARTS; i++) {
+      const r = await restartHostReport().catch((err: unknown) => err);
+      expect(r instanceof Error ? `restart ${i}: ${r.message}` : `restart ${i}: ok`).toBe(`restart ${i}: ok`);
+      const live = await pingHost();
+      expect(live?.pid).toBe((r as { pid: number }).pid);
+      expect(live?.pid).not.toBe(pid);
+      pid = live!.pid;
+    }
+    // Only the first start counts; the crash-loop cap itself is covered in host.daemon.test.ts ("restart cap: a 4th start…").
+    expect(readStarts()).toHaveLength(1);
+  } finally {
+    if (savedBin === undefined) delete process.env.CLAUDE_MANAGER_CLAUDE_BIN;
+    else process.env.CLAUDE_MANAGER_CLAUDE_BIN = savedBin;
   }
-  // Only the first start counts; the crash-loop cap itself is covered in host.daemon.test.ts ("restart cap: a 4th start…").
-  expect(readStarts()).toHaveLength(1);
 }, 120_000);
 
 /** test-only: restartHostReport fakes around a live old host (pid 4242) whose clock reads `now`. */
