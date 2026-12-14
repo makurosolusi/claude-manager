@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { cleanTokenPaste } from "../src/server/telegram.leak.ts";
 import { Checklist, PairStep, TestStep } from "../src/web/components/telegram.pair.tsx";
 import { TelegramPrefs } from "../src/web/components/telegram.prefs.tsx";
-import { BotFatherStep, BotStep, TokenStep } from "../src/web/components/telegram.steps.tsx";
+import { BotFatherStep, BotStep, saveTokenField, TokenStep } from "../src/web/components/telegram.steps.tsx";
 import { qrPath } from "../src/web/components/telegram.qr.tsx";
 import { Stepper } from "../src/web/components/telegram.wizard.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
@@ -91,6 +91,18 @@ describe("wizard render", () => {
     expect(out).toMatch(new RegExp(`<input type="password"[^>]*id="${id}"[^>]*autoComplete="off"`));
     expect(out).toContain("claude-manager secret set telegram-bot-token");
     expect(out).not.toMatch(/<input[^>]*value=/); // uncontrolled: a typed token never lands in the value attribute
+  });
+
+  test("the token field: never in the value attribute, emptied after a save, kept after a failure", async () => {
+    expect(html(createElement(TokenStep, { disabled: false, onSaved: noop }))).not.toContain(TOKEN);
+    const field = { value: TOKEN };
+    const sent: string[] = [];
+    expect(await saveTokenField(field, TOKEN, async (t) => (sent.push(t), "saved"))).toBe("saved");
+    expect(sent).toEqual([TOKEN]);
+    expect(field.value).toBe("");
+    const kept = { value: TOKEN };
+    await expect(saveTokenField(kept, TOKEN, async () => { throw new Error("refused"); })).rejects.toThrow("refused");
+    expect(kept.value).toBe(TOKEN);
   });
 
   test("step 3 shows the bot from getMe and, when leaked, the /revoke advice", () => {

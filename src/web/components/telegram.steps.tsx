@@ -35,6 +35,13 @@ function ShapeHint({ id, raw }: { id: string; raw: string }) {
   return <p id={id} role="status" className="text-xs text-tone-success-fg">Looks like a bot token{shape.trimmed ? " (spaces and quotes removed)" : ""}.</p>;
 }
 
+/** Saves `token` with `put`, then empties `field`, so the secret never stays in the page; on a failure the field keeps it for a retry. */
+export async function saveTokenField<R>(field: { value: string } | null, token: string, put: (token: string) => Promise<R>): Promise<R> {
+  const r = await put(token);
+  if (field) field.value = "";
+  return r;
+}
+
 /** Step 2: the masked token field; on success Telegram's answer moves the wizard on. */
 export function TokenStep({ disabled, onSaved, onBack }: { disabled: boolean; onSaved: (bot: BotInfo, leaked: boolean) => void; onBack?: () => void }) {
   // Uncontrolled: React would mirror a controlled value into the `value` attribute, putting the token in the DOM.
@@ -50,8 +57,7 @@ export function TokenStep({ disabled, onSaved, onBack }: { disabled: boolean; on
     setBusy(true);
     setError(null);
     try {
-      const r = await putToken(shape.token);
-      if (input.current) input.current.value = ""; // the secret never stays in the page
+      const r = await saveTokenField(input.current, shape.token, putToken);
       setRaw("");
       onSaved(r.bot, r.leaked);
     } catch (err) {
