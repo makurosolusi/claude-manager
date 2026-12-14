@@ -6,8 +6,11 @@ export const PROBE_TIMEOUT_MS = 3_000;
 export const LATENCY_PUSH_MS = 50;
 export const LATENCY_PUSH_RATIO = 0.2;
 
-/** Probe answer: the dashboard behind the tunnel replied (with latency) or not. */
-export type ProbeResult = { ok: true; latencyMs: number } | { ok: false; error: string };
+/**
+ * Probe answer: the tunnel's far end replied (with latency) or not. `listening: false` (forwards only) means the tunnel
+ * itself is up but nothing answers behind it; it never fails the tunnel.
+ */
+export type ProbeResult = { ok: true; latencyMs: number; listening?: boolean } | { ok: false; error: string };
 
 /** GET /favicon.ico through the tunnel: served before the dashboard's Host check, so any HTTP answer means it is reachable. */
 export async function probeDashboard(port: number): Promise<ProbeResult> {

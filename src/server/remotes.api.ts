@@ -37,22 +37,22 @@ const localOnly = () => Response.json({ error: "Manage remotes on the computer t
 const obj = (b: unknown): Record<string, unknown> => (b !== null && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 const view = (r: RemoteRow | null) => (r ? { name: r.name, localPort: r.localPort, remotePort: r.remotePort, tunnelOn: r.tunnelOn } : null);
 
-/** Pushes `{type:"remotes",remotes,hostRunning}` lines: the host's states at once and on change; a stopped host is one line with hostRunning false, then the end. */
+/** Pushes `{type:"remotes",remotes,forwards,hostRunning}` lines (`forwards` is absent while the host still runs code from before port forwards): the host's states at once and on change; a stopped host is one line with hostRunning false, then the end. */
 function events(): Response {
   let close: (() => void) | undefined;
+  let ended = false;
   const enc = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     start(ctl) {
-      let ended = false;
       const end = () => { if (!ended) { ended = true; ctl.close(); } };
-      const send = (remotes: unknown, hostRunning: boolean) => { if (!ended) ctl.enqueue(enc.encode(`${JSON.stringify({ type: "remotes", remotes, hostRunning })}\n`)); };
+      const send = (remotes: unknown, hostRunning: boolean, forwards?: unknown) => { if (!ended) ctl.enqueue(enc.encode(`${JSON.stringify({ type: "remotes", remotes, forwards, hostRunning })}\n`)); };
       close = hostStream({ verb: "remotes.subscribe", args: {} }, {
-        onEvent: (e) => { if (e.type === "remotes") send(e.remotes, true); },
+        onEvent: (e) => { if (e.type === "remotes") send(e.remotes, true, e.forwards); },
         onError: () => { send([], false); end(); }, // the page reads hostRunning false and reconnects with its backoff
         onClose: end,
       });
     },
-    cancel() { close?.(); },
+    cancel() { ended = true; close?.(); }, // the reader left: the host's close that follows must not close the stream again
   });
   return new Response(body, { headers: NDJSON });
 }
