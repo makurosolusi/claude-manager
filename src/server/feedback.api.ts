@@ -52,6 +52,9 @@ async function withNodes<T>(fn: (db: Database | null) => Promise<T>): Promise<T>
   }
 }
 
+/** This computer's device name: its node name when it is a node, else its host name. */
+const selfName = (): string => readRole()?.nodeName ?? hostname();
+
 /** The full page view: this machine plus which remotes have a token in the device map. */
 export async function feedbackView(): Promise<FeedbackView> {
   const [local, remotes] = await Promise.all([localView(), withNodes(remoteTokens)]);
@@ -81,9 +84,9 @@ async function run(route: Route, url: URL, body: Record<string, unknown>): Promi
     case "POST generate": {
       if (body.replace !== undefined && typeof body.replace !== "boolean") return fail(STATUS.badRequest, "replace: expected true or false");
       const remotes = await withNodes(async (db) => (db ? allNodes(db).map((n) => n.name) : []));
-      return Response.json(await generateTokens({ self: readRole()?.nodeName ?? hostname(), remotes, replace: body.replace === true }), noStore);
+      return Response.json(await generateTokens({ self: selfName(), remotes, replace: body.replace === true }), noStore);
     }
-    case "POST apply": return Response.json(await withNodes(async (db) => (db ? applyToRemotes({ db, ssh: nodesApiDeps.runSsh }) : { results: [], line: null })), noStore);
+    case "POST apply": return Response.json(await withNodes(async (db) => (db ? applyToRemotes({ db, ssh: nodesApiDeps.runSsh }, selfName()) : { results: [], line: null })), noStore);
   }
 }
 

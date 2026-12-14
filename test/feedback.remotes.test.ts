@@ -32,7 +32,7 @@ describe("Apply to all remotes", () => {
     restore = setupFeedbackEnv("http://127.0.0.1:1", {}).restore;
     const db = seed("noc", "lab box"); // a name with a space becomes the device name "lab-box"
     const { ssh, calls } = fakeSsh(() => ok('{"stored":true}\n'));
-    const r = await applyToRemotes({ db, ssh });
+    const r = await applyToRemotes({ db, ssh }, "laptop");
     const map = await readDeviceMap();
     expect(Object.keys(map).sort()).toEqual(["lab-box", "noc"]);
     expect(r.results).toEqual([{ node: "lab box", ok: true }, { node: "noc", ok: true }]);
@@ -43,7 +43,7 @@ describe("Apply to all remotes", () => {
     expect(map.noc).not.toBe(map["lab-box"]);
     expect(JSON.stringify(r.results)).not.toContain(map.noc!);
     // A second Apply reuses the tokens: no new server line.
-    const again = await applyToRemotes({ db, ssh });
+    const again = await applyToRemotes({ db, ssh }, "laptop");
     expect(again.line).toBeNull();
     expect(calls.at(-1)!.opts.stdin).toBe(map.noc);
     expect(await remoteTokens(db)).toEqual([{ name: "lab box", hasToken: true }, { name: "noc", hasToken: true }]);
@@ -59,7 +59,7 @@ describe("Apply to all remotes", () => {
       if (alias === "echo-ssh") return { ...ok(""), code: 1, stderr: `vault said no to ${opts.stdin}` };
       return ok('{"stored":true}');
     });
-    const r = await applyToRemotes({ db, ssh });
+    const r = await applyToRemotes({ db, ssh }, "laptop");
     const by = Object.fromEntries(r.results.map((x) => [x.node, x]));
     expect(by.fine).toEqual({ node: "fine", ok: true });
     expect(by.old!.reason).toContain("update claude-manager there");
@@ -70,11 +70,21 @@ describe("Apply to all remotes", () => {
     db.close();
   });
 
+  test("a remote that becomes this computer's device name is refused before anything is generated or sent", async () => {
+    restore = setupFeedbackEnv("http://127.0.0.1:1", {}).restore;
+    const db = seed("noc", "Laptop!");
+    const { ssh, calls } = fakeSsh(() => ok('{"stored":true}'));
+    await expect(applyToRemotes({ db, ssh }, "Laptop")).rejects.toThrow(/this computer and the remote "Laptop!" both become device "Laptop"; rename/);
+    expect(calls).toEqual([]);
+    expect(await readDeviceMap()).toEqual({});
+    db.close();
+  });
+
   test("no remotes: nothing is generated and no ssh runs", async () => {
     restore = setupFeedbackEnv("http://127.0.0.1:1", {}).restore;
     const db = openNodesDb();
     const { ssh, calls } = fakeSsh(() => ok(""));
-    expect(await applyToRemotes({ db, ssh })).toEqual({ results: [], line: null });
+    expect(await applyToRemotes({ db, ssh }, "laptop")).toEqual({ results: [], line: null });
     expect(calls).toEqual([]);
     expect(await remoteTokens(db)).toEqual([]);
     db.close();

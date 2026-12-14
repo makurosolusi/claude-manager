@@ -59,12 +59,13 @@ async function pushOne(c: Pick<NodesCtx, "ssh">, node: string, alias: string, to
 
 /**
  * Gives every registered remote its own device token: a remote missing from the map gets a new one first (the answer's
- * `line` then holds the full server line), then each is pushed over ssh in parallel. Results are per remote.
+ * `line` then holds the full server line), then each is pushed over ssh in parallel. Results are per remote. `self` is this
+ * computer's device name: a remote that would share it is refused before anything is generated or sent.
  */
-export async function applyToRemotes(c: Pick<NodesCtx, "db" | "ssh">): Promise<ApplyAnswer> {
+export async function applyToRemotes(c: Pick<NodesCtx, "db" | "ssh">, self: string): Promise<ApplyAnswer> {
   const nodes = allNodes(c.db);
   if (!nodes.length) return { results: [], line: null };
-  const { line } = await ensureDeviceTokens(nodes.map((n) => n.name));
+  const { line } = await ensureDeviceTokens(nodes.map((n) => n.name), self);
   const map = await readDeviceMap();
   const results = await Promise.all(nodes.map((n) => {
     const token = map[deviceName(n.name)];

@@ -62,6 +62,15 @@ test("two remotes that sanitise to the same device name are refused", async () =
   await expect(generateTokens({ self: "laptop", remotes: ["a b", "a-b"], replace: false })).rejects.toThrow('two device names become "a-b"');
 });
 
+test("a remote that becomes this computer's device name is refused, so no two devices share a token", async () => {
+  for (const remote of ["laptop", "laptop "]) {
+    await expect(generateTokens({ self: "laptop", remotes: ["office", remote], replace: false })).rejects.toThrow(/this computer and the remote .* both become device "laptop"; rename/);
+  }
+  expect(await readDeviceMap()).toEqual({});
+  await generateTokens({ self: "laptop", remotes: ["office"], replace: false });
+  await expect(ensureDeviceTokens(["office", "laptop"], "laptop")).rejects.toThrow(/both become device "laptop"/);
+});
+
 test("saveToken checks the shape and never echoes the value", async () => {
   const bad = "short secret";
   const err = await saveToken("device", bad).catch((e: Error) => e);

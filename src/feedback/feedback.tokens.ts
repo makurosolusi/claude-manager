@@ -65,6 +65,15 @@ function deviceNames(names: string[]): string[] {
   return [...out.keys()];
 }
 
+/** Refuses a remote whose device name is this computer's: both would share one token and the server would see one device. */
+function refuseSelfClash(self: string, remotes: string[]): void {
+  const mine = deviceName(self);
+  const clash = remotes.find((r) => deviceName(r) === mine);
+  if (clash !== undefined) {
+    throw new CliError(`this computer and the remote "${clash.slice(0, DEVICE_NAME_MAX)}" both become device "${mine}"; rename the remote (Nodes page) or this computer's node name, so each device gets its own token`);
+  }
+}
+
 /**
  * Makes a device token for this machine (`self`) and each remote, plus an admin token; stores this machine's device token,
  * the admin token and the full map, and returns the two server env lines once. Existing tokens are replaced only with `replace`.
@@ -74,6 +83,7 @@ export async function generateTokens(opts: { self: string; remotes: string[]; re
   if (!opts.replace && [DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, DEVICE_MAP_NAME].some((n) => Object.hasOwn(names, n))) {
     throw new CliError("feedback tokens already exist; confirm replacing them (the server env must then be updated)", 1, "conflict");
   }
+  refuseSelfClash(opts.self, opts.remotes);
   const self = deviceName(opts.self);
   const map: Record<string, string> = {};
   for (const d of deviceNames([self, ...opts.remotes])) map[d] = newToken();
@@ -84,8 +94,12 @@ export async function generateTokens(opts: { self: string; remotes: string[]; re
   return { lines: { admin: adminLine(admin), devices: devicesLine(map) }, restart: RESTART_HINT };
 }
 
-/** Adds a token for each name missing from the map; `line` is the full new device line, only when something was added. */
-export async function ensureDeviceTokens(names: string[]): Promise<DeviceTokensAdded> {
+/**
+ * Adds a token for each name missing from the map; `line` is the full new device line, only when something was added.
+ * With `self` (this computer), a name that becomes this computer's device name is refused instead of sharing its token.
+ */
+export async function ensureDeviceTokens(names: string[], self?: string): Promise<DeviceTokensAdded> {
+  if (self !== undefined) refuseSelfClash(self, names);
   const map = await readDeviceMap();
   const added = deviceNames(names).filter((d) => !Object.hasOwn(map, d));
   if (!added.length) return { added, line: null };

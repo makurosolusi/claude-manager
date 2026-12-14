@@ -120,7 +120,7 @@ export function failureText(err: unknown): string {
   if (!(err instanceof ApiWriteError)) return "The dashboard couldn't be reached. Check that claude-manager is running, then try again.";
   if (err.code === "local-only") return "Set up feedback on the computer that runs claude-manager, or through your own ssh tunnel.";
   if (err.status === CONFLICT && !err.path.endsWith("/generate")) return "Only you can change feedback tokens, from this page. An agent can't do it for you.";
-  if (err.status === BAD_REQUEST && err.path.endsWith("/generate")) return "Two remotes have names that become the same device name. Rename one on the Remotes page, then press Generate again.";
+  if (err.status === BAD_REQUEST && err.path.endsWith("/generate")) return "Two devices (this computer or remotes) have names that become the same device name. Rename one remote, then press Generate again.";
   if (err.status === BAD_REQUEST && err.path.includes("/token")) return "That doesn't look like a feedback token: 16 or more letters, digits or - _ . with no spaces, commas or colons.";
   if (err.status === FORBIDDEN) return "This dashboard can't change feedback settings. Open it on the computer that runs claude-manager.";
   return "Something went wrong on this computer. Try again; if it keeps failing, run claude-manager doctor.";
