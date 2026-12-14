@@ -128,22 +128,23 @@ describe("delete to the trash and undo", () => {
     expect(ids(db!)).toEqual(["aaaa", "bbbb"]);
   });
 
-  test("a chat active in the last two minutes is refused (it may be open in a terminal)", async () => {
+  test("a chat active in the last two minutes is skipped with the reason (it may be open in a terminal)", async () => {
     const p = await setup([["aaaa", 1]]);
     db!.run("UPDATE sessions SET last_ts = ? WHERE id = 'aaaa'", [new Date().toISOString()]);
     const del = await post(mod(), T, { ids: ["aaaa"] });
-    expect(del.status).toBe(409);
-    expect(del.body.error).toContain("terminal");
+    expect(del.status).toBe(200);
+    expect(del.body.trashed).toEqual([]);
+    expect(del.body.skipped[0].reason).toContain("terminal");
     expect(existsSync(logPath("aaaa"))).toBe(true);
     expect(p.cwd).toBeTruthy();
   });
 
-  test("dryRun runs the same checks but deletes nothing: 409 when refused, 200 and no move when it would pass", async () => {
+  test("dryRun runs the same checks but deletes nothing: it names what would go and what would be skipped", async () => {
     await setup([["aaaa", 1]]);
     db!.run("UPDATE sessions SET last_ts = ? WHERE id = 'aaaa'", [new Date().toISOString()]);
-    expect((await post(mod(), T, { ids: ["aaaa"], dryRun: true })).status).toBe(409);
+    expect((await post(mod(), T, { ids: ["aaaa"], dryRun: true })).body).toMatchObject({ dryRun: true, ids: [], skipped: [{ id: "aaaa" }] });
     db!.run("UPDATE sessions SET last_ts = ? WHERE id = 'aaaa'", [new Date(Date.now() - DAY).toISOString()]);
-    expect((await post(mod(), T, { ids: ["aaaa"], dryRun: true })).body).toMatchObject({ dryRun: true });
+    expect((await post(mod(), T, { ids: ["aaaa"], dryRun: true })).body).toMatchObject({ dryRun: true, ids: ["aaaa"], skipped: [] });
     expect(ids(db!)).toEqual(["aaaa"]);
     expect(existsSync(logPath("aaaa"))).toBe(true);
   });
@@ -157,18 +158,39 @@ describe("delete to the trash and undo", () => {
     expect(db!.query("SELECT id FROM sessions WHERE id = 'ghost'").all()).toHaveLength(1);
   });
 
-  test("a chat with a running turn is refused with the reason and nothing moves; an idle manager does not block", async () => {
-    await setup([["aaaa", 1], ["bbbb", 1]]);
+  test("a chat with a running turn is skipped with the reason and stays; the others still go; an idle manager does not block", async () => {
+    await setup([["aaaa", 1], ["bbbb", 1], ["cccc", 1]]);
     const busy = await post(mod([manager("aaaa", "working")]), T, { ids: ["aaaa", "bbbb"] });
-    expect(busy.status).toBe(409);
-    expect(busy.body.ids).toEqual(["aaaa"]);
-    expect(busy.body.error).toContain("it is working");
-    expect(existsSync(logPath("bbbb"))).toBe(true);
-    const waiting = await post(mod([manager("x", "needs_you", { sessionId: "bbbb" })]), T, { ids: ["bbbb"] });
-    expect(waiting.status).toBe(409); // a /clear-replaced session is found by its live id too
-    expect(waiting.body.error).toContain("waiting for you");
+    expect(busy.status).toBe(200);
+    expect(busy.body.trashed).toEqual(["bbbb"]);
+    expect(busy.body.skipped).toEqual([{ id: "aaaa", reason: "it is working" }]);
+    expect(existsSync(logPath("aaaa"))).toBe(true);
+    const waiting = await post(mod([manager("x", "needs_you", { sessionId: "cccc" })]), T, { ids: ["cccc"] });
+    expect(waiting.body.skipped).toEqual([{ id: "cccc", reason: "it is waiting for you" }]); // a /clear-replaced session is found by its live id too
     expect((await post(mod([manager("aaaa", "suspended")]), T, { ids: ["aaaa"] })).status).toBe(200);
     expect(runningReasons([manager("c", "exited")], ["c"]).size).toBe(0);
+  });
+
+  test("tolerant: an empty list and an empty archive are a no-op answer; a repeated delete (double click) counts the ids as already deleted", async () => {
+    const p = await setup([["aaaa", 1]]);
+    expect(await post(mod(), T, { ids: [] })).toEqual({ status: 200, body: { batch: "", trashed: [], skipped: [], more: false } });
+    expect((await post(mod(), T, { root: p.cwd, archived: true })).body).toMatchObject({ trashed: [], skipped: [] });
+    const [first, second] = await Promise.all([post(mod(), T, { ids: ["aaaa"] }), post(mod(), T, { ids: ["aaaa"] })]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect([...first.body.trashed, ...second.body.trashed]).toEqual(["aaaa"]);
+    expect([...first.body.skipped, ...second.body.skipped]).toEqual([{ id: "aaaa", reason: "already deleted, or not on this computer" }]);
+  });
+
+  test("a chat whose transcript sync has not read yet is still deleted (no 409 'only archived sessions'), and Undo brings it back", async () => {
+    const p = await setup([["aaaa", 1]]);
+    writeFileSync(logPath("fresh"), `${line("fresh", p.cwd, Date.now() - DAY)}\n`); // on disk, not in the database yet
+    const del = await post(mod(), T, { ids: ["fresh"] });
+    expect(del.status).toBe(200);
+    expect(del.body.trashed).toEqual(["fresh"]);
+    expect(existsSync(logPath("fresh"))).toBe(false);
+    expect(db!.query("SELECT id FROM forgotten_sessions WHERE id = 'fresh'").all()).toHaveLength(1);
+    expect((await post(mod(), "/api/workspace/chats/untrash", { batch: del.body.batch })).status).toBe(200);
+    expect(existsSync(logPath("fresh"))).toBe(true);
   });
 
   test("only the owner deletes: an agent and a read-only page are refused", async () => {

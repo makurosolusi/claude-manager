@@ -17,7 +17,8 @@ import { loadSidebar } from "./workspace.sidebar.store.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 // /api/workspace/chats/*: Delete (to the trash, with Undo) and the clean-up of old chats. Writes are the owner's only; an agent's
-// in-process request is refused. A chat with a running turn or running workers is never deleted.
+// in-process request is refused. A chat with a running turn or running workers is never deleted: it is skipped with its reason,
+// as are ids already removed, so a delete is tolerant (a double click, a stale list) and the rest still goes.
 
 const BASE = "/api/workspace/chats";
 const CLEANUP = `${BASE}/cleanup`;
@@ -25,7 +26,7 @@ const TRASH = `${BASE}/trash`;
 const UNTRASH = `${BASE}/untrash`;
 const ARCHIVE_STALE = `${BASE}/archive-stale`;
 const WRITES = [TRASH, UNTRASH, ARCHIVE_STALE];
-const STATUS = { forbidden: 403, conflict: 409 } as const;
+const STATUS = { forbidden: 403 } as const;
 const MAX_DAYS = 3650;
 const DAY_MS = 86_400_000;
 /** A chat active within this long may still be open in a terminal, so it is not deleted. */
@@ -93,21 +94,25 @@ async function cleanup(db: Database, url: URL, call: HostCaller): Promise<Respon
   return Response.json({ stale: Object.fromEntries(PREVIEW_DAYS.map((n) => [n, staleIds(db, paths, n, live, now).length])), archived: archivedIds(db, paths).length });
 }
 
+/**
+ * Deletes what can go and skips the rest with a reason each: running chats, chats active a moment ago, ids already removed.
+ * Nothing to delete (an empty list, an empty archive) is a no-op answer, never an error. `dryRun` answers what would go
+ * (`ids`) and what would be skipped, so the page stops only chats that will be deleted.
+ */
 async function trash(db: Database, body: Record<string, unknown>, call: HostCaller): Promise<Response> {
   const all = body.archived === true; // "Empty archive": every manually archived chat of the root
   const ids = all ? archivedIds(db, rootPaths(db, body.root)) : sessionIds(body.ids ?? [], "ids");
-  if (!ids.length) throw new CliError("ids: name at least one chat");
   const more = ids.length > MAX_SESSION_IDS;
   const batch = ids.slice(0, MAX_SESSION_IDS);
   assertIdCount(batch.length);
-  const busy = runningReasons(await liveManagers(call), batch);
+  const busy = batch.length ? runningReasons(await liveManagers(call), batch) : new Map<string, string>();
   const recent = db.query<{ id: string }, [string, string]>("SELECT s.id FROM sessions s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.last_ts > ?").all(JSON.stringify(batch), new Date(Date.now() - RECENT_MS).toISOString());
   for (const r of recent) if (!busy.has(r.id)) busy.set(r.id, "it was active a moment ago and may be open in a terminal");
-  if (busy.size) return fail(STATUS.conflict, `Not deleted: ${[...busy].map(([id, why]) => `${id.slice(0, 8)} (${why})`).join(", ")}`, { ids: [...busy.keys()] });
-  if (body.dryRun === true) return Response.json({ dryRun: true, ids: batch }); // the client checks first, so it stops no chat that would not be deleted
-  const archiveEmpty = ARCHIVE_EMPTY_SESSIONS;
-  const result: TrashResult = trashSessions(db, batch, archiveEmpty);
-  return Response.json({ ...result, more });
+  const kept = [...busy].map(([id, reason]) => ({ id, reason }));
+  const go = batch.filter((id) => !busy.has(id));
+  if (body.dryRun === true) return Response.json({ dryRun: true, ids: go, skipped: kept });
+  const result: TrashResult = go.length ? trashSessions(db, go, ARCHIVE_EMPTY_SESSIONS) : { batch: "", trashed: [], skipped: [] };
+  return Response.json({ ...result, skipped: [...kept, ...result.skipped], more });
 }
 
 async function archiveStale(db: Database, body: Record<string, unknown>, call: HostCaller): Promise<Response> {
