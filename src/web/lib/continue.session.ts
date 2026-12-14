@@ -5,7 +5,17 @@ import { continueSession, stop } from "@/lib/managers.client.ts";
 import { continueOf } from "@/lib/managers.list.ts";
 
 export type ContinueOutcome = { ok: true; id: string } | { ok: false; fail: Failure };
-type Target = Pick<OutsideSession, "sessionId" | "cwd" | "continueOptions"> & { agent?: string; workspace?: boolean };
+type Target = Pick<OutsideSession, "sessionId" | "cwd" | "continueOptions"> & { agent?: string; workspace?: boolean; mainAgent?: string | null };
+
+/** Agent name of a plain Claude chat (the host's `claude`: no `--agent`). */
+const PLAIN = "claude";
+
+/**
+ * The agent a continued session runs as: the caller's, else the session's recorded agent, so nothing changes kind silently. A session
+ * listed with no recorded agent (`mainAgent: null`) was plain Claude and stays plain; a target with no record at all is left to the host.
+ */
+export const continueAgent = (o: Pick<Target, "agent" | "mainAgent">): string | undefined =>
+  o.agent ?? (o.mainAgent === undefined ? undefined : o.mainAgent ?? PLAIN);
 export interface ContinueOpts { forceFork?: boolean; suspend?: string | null }
 interface Deps { continueSession: typeof continueSession; stop: typeof stop }
 
@@ -17,7 +27,7 @@ export async function runContinue(o: Target, opts: ContinueOpts = {}, deps: Deps
   const how = opts.forceFork ? "fork" : continueOf(o).how;
   try {
     if (opts.suspend) await deps.stop(opts.suspend);
-    const m = await deps.continueSession(o.sessionId, how, o.cwd ?? undefined, o.agent, o.workspace);
+    const m = await deps.continueSession(o.sessionId, how, o.cwd ?? undefined, continueAgent(o), o.workspace);
     return { ok: true, id: m.id };
   } catch (err) {
     return { ok: false, fail: failureOf(err) };

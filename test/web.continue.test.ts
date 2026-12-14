@@ -50,8 +50,19 @@ describe("continue here", () => {
     const deps = { continueSession: async (...a: unknown[]) => (calls.push(a), { id: "new1" }), stop: async () => ({}) } as never;
     expect(await runContinue(outside(), {}, deps)).toEqual({ ok: true, id: "new1" });
     await runContinue(outside({ continueOptions: ["fork"] }), {}, deps);
-    expect(calls).toEqual([["s1", "resume", "/Users/me/acme/web"], ["s1", "fork", "/Users/me/acme/web"]]);
+    expect(calls).toEqual([["s1", "resume", "/Users/me/acme/web", "claude"], ["s1", "fork", "/Users/me/acme/web", "claude"]]);
     expect(renderToStaticMarkup(createElement(OtherSessions, { others: [outside(), outside({ sessionId: "s2", continueOptions: ["fork"] })], canWrite: true, busyId: null, fail: null, onContinue: noop }))).toContain("Copy to a new manager");
+  });
+
+  test("an outside session continues as its recorded agent: plain stays plain, a manager stays a manager", async () => {
+    const agents: unknown[] = [];
+    const deps = { continueSession: async (_s: string, _h: string, _c: string, agent: unknown) => (agents.push(agent), { id: "n" }), stop: async () => ({}) } as never;
+    await runContinue(outside({ mainAgent: null }), {}, deps);
+    await runContinue(outside({ mainAgent: "manager" }), {}, deps);
+    await runContinue(outside({ mainAgent: "web-manager" }), { forceFork: true }, deps);
+    await runContinue({ sessionId: "s1", cwd: null, continueOptions: ["resume"] }, {}, deps); // nothing known about it: the host decides
+    await runContinue({ ...outside({ mainAgent: "manager" }), agent: "claude" }, {}, deps); // an explicit agent wins
+    expect(agents).toEqual(["claude", "manager", "web-manager", undefined, "claude"]);
   });
 
   test("a 409 use Fork shows the message next to Fork here, which forks", async () => {
