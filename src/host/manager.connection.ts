@@ -206,7 +206,7 @@ export abstract class RegistryConnection extends TerminalLedger {
   /** Under the writer lock with the child quiet: stop it and start it again on the same session. */
   private async restartLocked(r: ManagerRecord, note?: string): Promise<void> {
     const restarted: UiEvent = { type: "system", kind: "restarted", text: note ?? RESTARTED_TEXT };
-    await this.stopLocked(r.id, "owner");
+    await this.stopLocked(r.id, "restart");
     const release = await this.reserve();
     try {
       const [launch, mod] = [this.hasTranscript(r) ? "resume" : "new", await this.modFor(r.id)] as const;

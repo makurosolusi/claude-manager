@@ -41,12 +41,17 @@ const row = (key: StatusKey, label: string, tone: ToneKey, reason?: string): Row
 
 function suspended(m: Source, now: number): RowStatus {
   const why = m.exit?.reason;
-  if (why === "budget") return row("paused", "Paused", "warning", "Daily budget reached");
+  // "since 10:42": how long it has been suspended shows on every suspended row.
+  const since = (text: string | undefined) => [text, m.exit ? `since ${clockOf(m.exit.at)}` : null].filter(Boolean).join(" · ");
+  if (m.exit?.problem === "interrupted") {
+    return row("stopped", "Interrupted", "danger", since([m.lastError?.message, countdown(m.resumeAt, now)].filter(Boolean).join(" · ") || "Suspended mid-work; no person rejected it"));
+  }
+  if (why === "budget") return row("paused", "Paused", "warning", since("Daily budget reached"));
   if (why === "reaped") {
     const n = minutesSince(m.lastEventAt, m.exit ? Date.parse(m.exit.at) : now);
-    return row("sleeping", "Sleeping", "neutral", `Stopped after ${n === null ? "being" : `${n} min`} idle. A message wakes it.`);
+    return row("sleeping", "Sleeping", "neutral", since(`Stopped after ${n === null ? "being" : `${n} min`} idle. A message wakes it.`));
   }
-  return row("stopped", "Stopped", "neutral", why === "host-restart" ? "Stopped by an engine restart · send a message to continue" : why === "owner" ? "Stopped by you" : undefined);
+  return row("stopped", "Stopped", "neutral", since(why === "host-restart" ? "Stopped by an engine restart · send a message to continue" : why === "owner" ? "Stopped by you" : undefined));
 }
 
 function exited(m: Source, now: number): RowStatus {

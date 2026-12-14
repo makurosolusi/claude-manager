@@ -166,16 +166,16 @@ describe("automatic crash resume", () => {
     expect(s.timers).toEqual([]);
   }, 20_000);
 
-  test("a budget stop keeps its reason and is never resumed, even mid-turn on a pinned manager", async () => {
+  test("a budget stop mid-turn keeps its reason, gets the no-person note and lastError, and is never resumed on an attended machine", async () => {
     const s = setup({ fixture: openTurnFixture() });
     const m = await s.reg.start({ cwd: project(), prompt: "write a long essay" });
     expect(m.pinned).toBe(true);
     await s.until(() => s.rec(m.id).status === "working", "an open turn");
     await s.reg.stop(m.id, "budget");
     await s.exits(1);
-    expect(s.rec(m.id)).toMatchObject({ status: "suspended", exit: { reason: "budget" } });
+    expect(s.rec(m.id)).toMatchObject({ status: "suspended", exit: { reason: "budget", problem: "interrupted" }, lastTurnOk: false, lastError: { class: "interrupted" } });
     expect(s.timers).toEqual([]);
-    expect(s.rec(m.id).note).toBeUndefined();
+    expect(s.rec(m.id).note).toContain("No person rejected this: the budget guard");
   }, 20_000);
 
   test("budget paused: a crash schedules no resume, and a pause during the backoff skips the send", async () => {

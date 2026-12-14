@@ -16,8 +16,10 @@ const idle: ClassifyContext = { turnRunning: false, openCalls: [], pendingApprov
 const bash = (id: string, command: string): ToolUse => ({ id, name: "Bash", input: { command } });
 
 describe("classify", () => {
-  test("owner-driven exits are owner", () => {
-    for (const reason of ["stopped", "interrupted", "ok"] as const) expect(classify({ reason }, idle)).toBe("owner");
+  test("owner-driven exits are owner; an interrupt only when the owner did it", () => {
+    for (const reason of ["stopped", "ok"] as const) expect(classify({ reason }, idle)).toBe("owner");
+    expect(classify({ reason: "interrupted" }, { ...idle, cut: { by: "owner" } })).toBe("owner");
+    expect(classify({ reason: "interrupted" }, idle)).toBe("cut"); // nobody recorded: never assumed to be a person
   });
   test("bg-session and missing transcript", () => {
     expect(classify({ reason: "bg-session" }, idle)).toBe("bg-session");

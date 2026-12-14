@@ -118,7 +118,9 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         inbox = e.count;
         return;
       }
-      if (e.type === "status" && e.status === "exited" && failedExit(e.manager)) {
+      // A suspend mid-work that was not the owner's (crash.resume.ts `onCut`) is a failure too.
+      const cut = e.type === "status" && e.status === "suspended" && e.manager.exit?.problem === "interrupted";
+      if (e.type === "status" && ((e.status === "exited" && failedExit(e.manager)) || cut)) {
         const exit = e.manager.exit!;
         send("failed", e.managerId, { text: `Failed: ${d.nameOf(e.managerId)} stopped (${exit.reason}${exit.detail ? `: ${exit.detail}` : ""}).`, urgent: false, dedupe: `failed:${e.managerId}:${exit.at}` });
       }

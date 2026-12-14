@@ -3,14 +3,14 @@ import { winProcess, winProcs, type WinProc } from "../machine/process.list.win.
 import { findTranscript } from "../managers/transcript.read.ts";
 import { shellCalls } from "../policy/policy.shell.ts";
 import { pushes } from "../policy/policy.three.ts";
-import type { ExitReason, ManagerRecord } from "./host.types.ts";
+import type { CutBy, ExitReason, ManagerRecord } from "./host.types.ts";
 import type { Exit } from "./chat.process.ts";
 import { signalGroup } from "./chat.lines.ts";
 import type { Ring } from "./chat.ring.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { readOwned, type OwnedMap } from "./host.owned.ts";
 import { transcriptCwd } from "./manager.continue.ts";
-import { DEFAULT_AGENT, mcpConfigPath, newRecord } from "./manager.spawn.ts";
+import { DEFAULT_AGENT, interruptReason, mcpConfigPath, newRecord } from "./manager.spawn.ts";
 import { safeTool } from "./workers.text.ts";
 
 // Crash recovery: classifying a child's exit and the note it gets (§7.3), and cleaning up after a host crash at boot.
@@ -32,6 +32,10 @@ export interface ClassifyContext {
   sent?: boolean;
   /** The last event was an api_retry with authentication_failed or billing_error. */
   authFailure?: boolean;
+  /** Who interrupted the turn (`ManagerRegistry.interrupt`); unset = nothing did. */
+  cut?: CutBy;
+  /** The host's own stop reason, when it stopped the child (`stopped`); unset reads as the owner's stop. */
+  stopReason?: ExitReason | null;
 }
 
 /**
@@ -53,8 +57,9 @@ export function classify(exit: Pick<Exit, "reason"> | null, ctx: ClassifyContext
   switch (exit.reason) {
     case "bg-session": return "bg-session";
     case "missing-transcript": return "missing-transcript";
-    case "stopped":
-    case "interrupted":
+    // Only a person's stop or interrupt is `owner`: a host stop keeps its reason, a host interrupt is `budget` or `cut`.
+    case "stopped": return ctx.stopReason ?? "owner";
+    case "interrupted": return interruptReason(ctx.cut);
     case "ok": return "owner";
     case "crash": break;
   }

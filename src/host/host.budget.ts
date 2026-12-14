@@ -241,7 +241,7 @@ export class HostBudget {
     this.halting.add(id);
     this.d.log(`budget: ${interrupt ? "interrupting and stopping" : "stopping"} manager ${id} (${why})`);
     void (async () => {
-      if (interrupt) await this.d.reg.interrupt(id);
+      if (interrupt) await this.d.reg.interrupt(id, { by: "budget", rule: `budget guard: ${why}` });
       await this.d.reg.stop(id, "budget");
     })()
       .catch((err: unknown) => this.d.log(`budget: stopping manager ${id} failed: ${msg(err)}`))

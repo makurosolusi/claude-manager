@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { dropRows } from "../attachments/attachments.store.ts";
 import { storeSent } from "./chat.images.ts";
 import { chatArgv } from "./chat.argv.ts";
-import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
+import { MANAGER_NAME_MAX, type CutBy, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
 import { appendNote, type TurnFrom } from "./manager.delivery.ts";
 import { cleanManagerName } from "./manager.name.ts";
@@ -118,7 +118,7 @@ export class ManagerRegistry extends RegistrySwitch {
       if (midTurn) r.note = appendNote(r.note, MODE_SWITCH_NOTE);
       for (const a of this.pendingFor(id)) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: SWITCHING_MODE_MESSAGE });
       const wasLive = this.live.has(id) || this.terms.has(id);
-      await this.stopLocked(id, "owner");
+      await this.stopLocked(id, "restart");
       r.mode = mode;
       this.persist();
       this.log(`manager ${id}: mode ${mode} (by ${by})`);
@@ -215,10 +215,13 @@ export class ManagerRegistry extends RegistrySwitch {
     this.cancelResume(id);
   }
 
-  /** Interrupts the running turn; no-op without a child. */
-  async interrupt(id: string): Promise<void> {
+  /** Interrupts the running turn, recording who did it (`by`, and the host rule when not the owner); no-op without a child. */
+  async interrupt(id: string, by: CutBy): Promise<void> {
     this.get(id);
-    await this.live.get(id)?.child.interrupt();
+    const live = this.live.get(id);
+    if (!live) return;
+    live.interruptBy = by;
+    await live.child.interrupt();
   }
 
   /** Suspends: stops the child (spec §5.3 sequence), keeps the record. */

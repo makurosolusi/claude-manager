@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import type { Approvals } from "./approvals.ts";
 import type { Warning } from "./health.ts";
 import type { HostHandler, HostHandlers } from "./host.socket.ts";
-import { SHUTDOWN_SAFE_VERBS, type HostEvent, type HostVerb, type ManagerRecord, type RecoverHow } from "./host.types.ts";
+import { SHUTDOWN_SAFE_VERBS, suspendedSince, type HostEvent, type HostVerb, type ManagerRecord, type RecoverHow } from "./host.types.ts";
 import { continueCwd, type ContinueDeps } from "./manager.continue.ts";
 import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
@@ -148,7 +148,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...permissionModeHandlers(reg),
     ...d.grants?.handlers(),
     ...d.changes?.handlers(),
-    list: () => ({ managers: reg.list().map((m) => ({ ...m, waitingOn: reg.waitingOn(m.id), board: d.board?.summary(m.id) })) }),
+    list: () => ({ managers: reg.list().map((m) => ({ ...m, suspendedSince: suspendedSince(m), waitingOn: reg.waitingOn(m.id), board: d.board?.summary(m.id) })) }),
     busy: () => ({ chats: reg.busyChats() }),
     start: async (args) => {
       const a = args as Record<string, unknown>;
@@ -176,12 +176,13 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const a = args as Record<string, unknown>;
       const imageIds = a.imageIds === undefined ? undefined : Array.isArray(a.imageIds) && a.imageIds.every((x) => typeof x === "string") ? (a.imageIds as string[]) : bad("imageIds must be an array of strings");
       if (a.now !== undefined && typeof a.now !== "boolean") bad("now must be true or false");
-      if (a.now) await reg.interrupt(id);
+      if (a.now) await reg.interrupt(id, { by: "send-now", rule: `a new message sent with "now"` });
       await reg.send(id, text, uuid, "owner", imageIds, by);
       const images = imageIds?.length ? (rowsFor([uuid]).get(uuid) ?? []).map(refOfRow) : [];
       return { accepted: true, ...(images.length ? { images } : {}) };
     },
-    interrupt: async (args) => (await reg.interrupt(str(args, "managerId")), { accepted: true }),
+    // Every caller of the verb is the owner's own action: the dashboard button, Telegram, Ctrl-C in `run`.
+    interrupt: async (args) => (await reg.interrupt(str(args, "managerId"), { by: "owner" }), { accepted: true }),
     stop: (args) => reg.stop(str(args, "managerId")),
     forget: async (args) => {
       const id = str(args, "managerId");
@@ -209,7 +210,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     pin: (args) => reg.pin(str(args, "managerId"), args.pinned !== false),
     status: (args) => {
       const view = reg.status(str(args, "managerId"));
-      return { ...view, health: d.health(view.manager), ...(d.brain ? { brain: d.brain.status(view.manager) } : {}) };
+      return { ...view, manager: { ...view.manager, suspendedSince: suspendedSince(view.manager) }, health: d.health(view.manager), ...(d.brain ? { brain: d.brain.status(view.manager) } : {}) };
     },
     recover,
     subscribe: (args, ctx) => {

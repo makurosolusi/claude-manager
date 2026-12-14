@@ -12,6 +12,8 @@ const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
 type Src = Parameters<typeof managerStatus>[0];
 const src = (status: ManagerStatus, over: Partial<Src> = {}): Src => ({ status, exit: null, lastEventAt: ago(5), createdAt: ago(60), ...over });
 const exit = (reason: ExitReason, over: { detail?: string; at?: string } = {}) => ({ code: 1, signal: null, at: ago(0), reason, ...over });
+/** The local "10:42" the row prints (managers.status.ts `clockOf`). */
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 describe("status vocabulary", () => {
   test("starting and working are info with no reason", () => {
@@ -29,14 +31,20 @@ describe("status vocabulary", () => {
   });
   test("reaped is Sleeping and a message wakes it", () => {
     const s = managerStatus(src("suspended", { lastEventAt: ago(40), exit: exit("reaped", { at: ago(10) }) }), NOW);
-    expect(s).toMatchObject({ key: "sleeping", label: "Sleeping", tone: "neutral", reason: "Stopped after 30 min idle. A message wakes it." });
+    expect(s).toMatchObject({ key: "sleeping", label: "Sleeping", tone: "neutral", reason: `Stopped after 30 min idle. A message wakes it. · since ${clock(ago(10))}` });
   });
-  test("owner and host restart are Stopped with their reason", () => {
-    expect(managerStatus(src("suspended", { exit: exit("owner") }), NOW)).toMatchObject({ label: "Stopped", tone: "neutral", reason: "Stopped by you" });
-    expect(managerStatus(src("suspended", { exit: exit("host-restart") }), NOW)).toMatchObject({ label: "Stopped", reason: "Stopped by an engine restart · send a message to continue" });
+  test("owner and host restart are Stopped with their reason and since when", () => {
+    expect(managerStatus(src("suspended", { exit: exit("owner") }), NOW)).toMatchObject({ label: "Stopped", tone: "neutral", reason: `Stopped by you · since ${clock(ago(0))}` });
+    expect(managerStatus(src("suspended", { exit: exit("host-restart") }), NOW)).toMatchObject({ label: "Stopped", reason: `Stopped by an engine restart · send a message to continue · since ${clock(ago(0))}` });
   });
   test("budget is Paused", () => {
-    expect(managerStatus(src("suspended", { exit: exit("budget") }), NOW)).toMatchObject({ label: "Paused", tone: "warning", reason: "Daily budget reached" });
+    expect(managerStatus(src("suspended", { exit: exit("budget") }), NOW)).toMatchObject({ label: "Paused", tone: "warning", reason: `Daily budget reached · since ${clock(ago(0))}` });
+  });
+  test("suspended mid-work, not by the owner, is Interrupted with the rule, the resume countdown and since when", () => {
+    const cut = { ...exit("budget", { at: ago(20) }), problem: "interrupted" as const };
+    const lastError = { class: "interrupted" as const, message: "suspended mid-work by budget guard: runaway; no person rejected it", at: ago(20) };
+    const s = managerStatus(src("suspended", { exit: cut, lastError, lastTurnOk: false, resumeAt: new Date(NOW + 10_000).toISOString() }), NOW);
+    expect(s).toMatchObject({ key: "stopped", label: "Interrupted", tone: "danger", reason: `${lastError.message} · resuming in 10s · since ${clock(ago(20))}` });
   });
   test("a crash shows its detail and the resume countdown", () => {
     const s = managerStatus(src("exited", { exit: exit("crash", { detail: "exit code 1" }), resumeAt: new Date(NOW + 45_000).toISOString() }), NOW);

@@ -7,8 +7,11 @@ import type { ManagerRegistry } from "./manager.registry.ts";
 // Host-side shapes of the Claude connections (connection.failover.ts, manager.connection.ts): the turn result a manager
 // record carries and the connection verbs. `HostVerbs` extends `ConnectionVerbs`, so they are in `HOST_VERBS` like the rest.
 
-/** Why a manager's last turn failed. `retrying`: the host is switching connection and runs the turn again by itself. */
-export interface TurnError { class: ConnErrorClass; message: string; at: string; retrying?: boolean }
+/**
+ * Why a manager's last turn failed. `retrying`: the host is switching connection and runs the turn again by itself.
+ * `interrupted`: the host cut the turn mid-work (budget, send-now, a host rule); no person rejected anything.
+ */
+export interface TurnError { class: ConnErrorClass | "interrupted"; message: string; at: string; retrying?: boolean }
 
 export interface ConnectionVerbs {
   /** Restarts the child on the same session once quiet, so it picks the connection again ("Restart when idle", "Restart with <next>"). */

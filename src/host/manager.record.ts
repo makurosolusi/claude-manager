@@ -15,7 +15,16 @@ export type ExitReason =
   | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript"
   /** Interrupted by the budget guard: spend reached the runaway ratio (PLAN/15). */
   | "budget"
-  | "connection"; // stopped to move to another Claude connection after a real failure; never a crash
+  | "connection" // stopped to move to another Claude connection after a real failure; never a crash
+  /** A restart of the session (connection, agent or mode switch) that starts the child again at once; never the owner's stop. */
+  | "restart"
+  /** The host interrupted a running turn (send-now, a host rule) and the child ended: not the owner's doing. */
+  | "cut";
+
+/** Who interrupted or stopped a turn. Only `owner` is a person (a dashboard, Telegram or CLI action by the owner). */
+export type StopSource = "owner" | "budget" | "send-now" | "host" | "restart";
+/** Who cut the turn and the rule that did it (`rule` is a short host text, never prompt or tool text). */
+export interface CutBy { by: StopSource; rule?: string }
 
 /** One manager session the host owns (PLAN/10 §4.2). */
 export interface ManagerRecord {
@@ -37,7 +46,13 @@ export interface ManagerRecord {
   createdAt: string;
   lastEventAt: string | null;
   pid: number | null;
-  exit: { code: number | null; signal: string | null; at: string; reason: ExitReason; detail?: string; /** Set when the child could not start because Claude is not signed in. */ problem?: "signed-out" } | null;
+  exit: {
+    code: number | null; signal: string | null; at: string; reason: ExitReason; detail?: string;
+    /** `signed-out`: the child could not start because Claude is not signed in. `interrupted`: suspended mid-work, not by the owner. */
+    problem?: "signed-out" | "interrupted";
+    /** Who interrupted the turn before the child ended, when something did: a rule of the host, or a person (`owner`). */
+    cut?: CutBy;
+  } | null;
   /** ISO times of crashes, pruned to the crash window; each earlier one was followed by a resume (automatic or the owner's). */
   restarts: string[];
   /** When the pending automatic crash resume fires (§7.3), for the UI countdown; unset when none is pending. */
@@ -64,6 +79,8 @@ export interface ManagerRecord {
   sessionId?: string;
   /** A job run's own session: its child carries CLAUDE_MANAGER_UNATTENDED=1 (no push/deploy asks) and it is never pinned. */
   unattended?: boolean;
+  /** Derived by the `list` and `status` verbs, never persisted: when a `suspended` manager stopped (its exit time); null otherwise. */
+  suspendedSince?: string | null;
   /** Derived by the `list` and `status` verbs, never persisted: what a "waiting" manager waits on; null = unknown. */
   waitingOn?: WaitingOn | null;
   /** The Claude connection of the current (or last) child; whether its last turn ended without an error, else why. */
@@ -76,3 +93,6 @@ export interface ManagerRecord {
 
 /** Longest owner-given manager name (`rename`). */
 export const MANAGER_NAME_MAX = 60;
+
+/** When a suspended manager stopped (its exit time), else null: the `suspendedSince` the list and status verbs add. */
+export const suspendedSince = (m: Pick<ManagerRecord, "status" | "exit">): string | null => (m.status === "suspended" && m.exit ? m.exit.at : null);

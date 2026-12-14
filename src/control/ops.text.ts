@@ -46,10 +46,11 @@ export function managersListText(result: unknown, now = Date.now()): string {
   ].join("\n");
 }
 
-/** `managers show`: what the manager waits on (when it does), then the usual key: value lines. */
+/** `managers show`: since when it is suspended and what the manager waits on (when it does), then the usual key: value lines. */
 export function managersShowText(result: unknown, now = Date.now()): string {
-  const why = waitingText((result as { manager?: { waitingOn?: WaitingOn | null } }).manager?.waitingOn, now);
-  return [why, plainText(result)].filter(Boolean).join("\n");
+  const m = (result as { manager?: { waitingOn?: WaitingOn | null; suspendedSince?: string | null; exit?: { reason?: string } | null } }).manager;
+  const suspended = m?.suspendedSince ? `Suspended since ${m.suspendedSince}${m.exit?.reason ? ` (${m.exit.reason})` : ""}` : null;
+  return [suspended, waitingText(m?.waitingOn, now), plainText(result)].filter(Boolean).join("\n");
 }
 
 /** One line per outside session: short id, status, project, folder, "title" and the SendMessage peer address when known. */

@@ -26,7 +26,7 @@ import type { HostEvent } from "./host.event.types.ts";
 
 export type { BudgetLevel, BudgetState } from "./host.smart.types.ts";
 
-export { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./manager.record.ts";
+export { MANAGER_NAME_MAX, suspendedSince, type CutBy, type ExitReason, type ManagerRecord, type ManagerStatus, type StopSource } from "./manager.record.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 
 /** `host/state.json` (PLAN/10 §4.2). */

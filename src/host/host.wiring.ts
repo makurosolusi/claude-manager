@@ -11,6 +11,8 @@ import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
 import { AutopilotWake } from "./autopilot.wake.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
+import { alertStillSuspended, openTaskCount } from "./crash.cut.ts";
+import { SuspendWatch } from "./suspend.watch.ts";
 import { rebaseDue } from "../jobs/job.store.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { wireConnections, type ConnectionWiring } from "./connection.wiring.ts";
@@ -240,7 +242,10 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // No catch-up: jobs that came due while the host was down wait for their next slot.
   void rebaseDue().catch((err: unknown) => log(`jobs: rebase after boot failed: ${msg(err)}`));
   // The watchdog (hang, polling, overtime, long-cmd, pseudo-work, wait-dead) and its ladder: alert, drain or stop, owner.
-  const watch = watchdogTicker(hostWatchDeps(reg, settings.notifyCommand, log));
+  // Plus a manager that stays suspended with open tasks: one alert per episode (suspend.watch.ts).
+  const suspends = new SuspendWatch({ list: () => reg.list(), openTasks: (id) => (tasks.db ? openTaskCount(tasks.db, id) : 0), alert: (rec, n) => alertStillSuspended(rec, n, { notify: (id) => notify("suspended", id), log }) });
+  const watchdog = watchdogTicker(hostWatchDeps(reg, settings.notifyCommand, log));
+  const watch = async () => (suspends.tick(), await watchdog());
   sweepUploads(log);
   sweepOrphanBlobs(log, UPLOAD_TTL_MS);
   const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, watch, vaultCopy, refreshInstalls });

@@ -240,7 +240,8 @@ export abstract class RegistryCore extends RegistryBase {
     if (app || body !== text) this.recordApp(rec, body);
     if (images?.length) this.guard(rec.id, "noting the turn's images", () => noteSentImages(live.child.mapState, uuid, images));
     live.child.send(body, uuid, images);
-    Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
+    // A new turn: an earlier interrupt no longer explains how this child ends.
+    Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime(), interruptBy: undefined });
     this.refresh(rec, live);
   }
 
@@ -283,7 +284,7 @@ export abstract class RegistryCore extends RegistryBase {
     const pending = this.pendingFor(rec.id);
     for (const a of pending) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
     if (!this.state.managers.includes(rec)) return; // forgotten: no status, no crash recovery
-    const { status, record } = exitRecord(exit, live.stopReason, this.now());
+    const { status, record } = exitRecord(exit, live.stopReason, this.now(), live.interruptBy);
     const unread = live.child.unechoedTurns();
     Object.assign(rec, { exit: record, pid: null });
     if (unread.length) requeueTurns(rec, rec.note, unread, this.log);

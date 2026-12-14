@@ -1,7 +1,8 @@
 import type { ManagersSettings } from "../config/config.managers.ts";
 import type { Exit } from "./chat.process.ts";
-import { classify, crashHistory, crashNote, HOST_RESTART_NOTE, ringFacts } from "./crash.recovery.ts";
-import type { ManagerRecord } from "./host.types.ts";
+import { cutError, cutNote, cutRule, cutTitle, nobodyAt, reportOnNode } from "./crash.cut.ts";
+import { classify, crashHistory, crashNote, HOST_RESTART_NOTE, RESUME_BACKOFF_MS, ringFacts } from "./crash.recovery.ts";
+import type { ExitReason, ManagerRecord } from "./host.types.ts";
 import type { ExitInfo, ManagerRegistry } from "./manager.registry.ts";
 import type { NotifyKind } from "./notify.ts";
 
@@ -23,11 +24,19 @@ export interface ResumerDeps {
   log: (line: string) => void;
   /** True while the budget pauses this manager: no automatic resume then (it would spend past the pause). */
   paused?: (managerId: string) => boolean;
+  /** Nobody sits at this machine for the manager (an unattended node, or sleep mode): a cut gets one automatic resume. Default `nobodyAt`. */
+  unattended?: (rec: ManagerRecord) => boolean;
+  /** Files the alert for the node's principal; default `reportOnNode` (false off a node). */
+  report?: (title: string, body: string, managerId: string) => boolean;
   now?: () => number;
   timers?: ResumeTimers;
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** How long after a cut the one automatic resume on an unattended machine waits. */
+export const CUT_RESUME_DELAY_MS = RESUME_BACKOFF_MS[0];
+/** Our own stops with nothing to report (a connection stop resumes through connection.failover.ts, a restart starts again at once). */
+const QUIET_STOPS: readonly ExitReason[] = ["owner", "reaped", "host-restart", "connection", "restart"];
 const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
 /** Marks the managers that were `working` when the previous host run ended: suspended, with the host-restart note. */
@@ -46,6 +55,8 @@ export function markHostRestarts(reg: ManagerRegistry, now = new Date()): void {
  */
 export class CrashResumer {
   private readonly pending = new Map<string, unknown>();
+  /** Managers that got their one automatic resume after a cut (`onCut`). */
+  private readonly cutResumed = new Set<string>();
   private readonly now: () => number;
   private readonly timers: ResumeTimers;
   /** Set by `dispose`: the children stopping at host shutdown are neither classified nor resumed. */
@@ -68,10 +79,10 @@ export class CrashResumer {
   private onExit(m: ManagerRecord, exit: Exit, info: ExitInfo): void {
     const reg = this.d.registry;
     const base = m.exit;
-    if (this.disposed || !base || base.reason === "owner" || base.reason === "reaped" || base.reason === "host-restart" || base.reason === "connection") return; // our own stops (a connection stop resumes through connection.failover.ts)
-    // A budget stop is never resumed, and keeps its reason (classify would read the clean stop as `owner`).
-    if (base.reason === "budget") return this.d.pushHealth(m);
-    const facts = { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, sent: info.sent };
+    if (this.disposed || !base || QUIET_STOPS.includes(base.reason)) return;
+    // A budget stop or a host interrupt keeps its reason (classify would read the clean stop as `owner`).
+    if (base.reason === "budget" || base.reason === "cut") return this.onCut(m, base, info);
+    const facts = { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, sent: info.sent, ...(base.cut ? { cut: base.cut } : {}) };
     const ring = ringFacts(info.ring.snapshot());
     let reason = classify(exit, { ...facts, ...ring, ...(info.initSeen ? { initSeen: true } : {}) });
     if (reason === "owner") return void reg.recordExit(m.id, { exit: { ...base, reason }, status: "suspended" });
@@ -97,13 +108,41 @@ export class CrashResumer {
     this.d.notify(reason === "crash-loop" ? "crash_loop" : "crash", m.id);
   }
 
-  private schedule(id: string, exitAt: string, delayMs: number): void {
+  /**
+   * A manager the budget or a host interrupt suspended. Quiet (no turn, no open call, no interrupt): only its health.
+   * Mid-work it is treated like a failed start: lastError, a host note naming the rule, the owner alert and the node
+   * report, and on an unattended machine one automatic resume; none again while no turn has ended well since.
+   */
+  private onCut(m: ManagerRecord, base: NonNullable<ManagerRecord["exit"]>, info: ExitInfo): void {
+    const reg = this.d.registry;
+    if (!info.turnOpen && !info.openCalls.length && !base.cut) return this.d.pushHealth(m);
+    const exit = { ...base, problem: "interrupted" as const };
+    const again = this.cutResumed.has(m.id) && m.lastTurnOk !== true;
+    const resume = !again && m.pinned && m.mode !== "terminal" && !this.d.paused?.(m.id) && (this.d.unattended ?? ((r) => nobodyAt(r.cwd, this.d.log)))(m);
+    const resumeAt = resume ? new Date(this.now() + CUT_RESUME_DELAY_MS).toISOString() : undefined;
+    reg.noteTurn(m.id, { ok: false, error: cutError(exit) });
+    const rec = reg.recordExit(m.id, { exit, status: "suspended", note: cutNote(exit), resumeAt });
+    const title = cutTitle(m, `suspended mid-work by ${cutRule(exit)}`);
+    this.d.log(`manager ${m.id}: ${title}${again ? "; not resumed again, the last automatic resume got no turn done" : ""}`);
+    this.d.pushHealth(rec);
+    this.d.notify("suspended", m.id);
+    try {
+      (this.d.report ?? reportOnNode)(title, `${exit.at}: ${cutError(exit).message}${resume ? "; resuming once automatically" : ""}`, m.id);
+    } catch (err) {
+      this.d.log(`manager ${m.id}: reporting the suspend to the principal failed: ${msg(err)}`);
+    }
+    if (!resume) return;
+    this.cutResumed.add(m.id);
+    this.schedule(m.id, base.at, CUT_RESUME_DELAY_MS, "it was suspended mid-work");
+  }
+
+  private schedule(id: string, exitAt: string, delayMs: number, why = "a crash"): void {
     this.clear(id);
-    this.pending.set(id, this.timers.set(() => this.fire(id, exitAt), delayMs));
+    this.pending.set(id, this.timers.set(() => this.fire(id, exitAt, why), delayMs));
   }
 
   /** Resumes only when nothing happened since the crash: still pinned, still no child, the same exit. */
-  private fire(id: string, exitAt: string): void {
+  private fire(id: string, exitAt: string, why: string): void {
     this.pending.delete(id);
     const reg = this.d.registry;
     const rec = reg.list().find((m) => m.id === id);
@@ -115,7 +154,7 @@ export class CrashResumer {
       reg.dropResume(id);
       return this.pushCurrent(id);
     }
-    this.d.log(`manager ${id}: resuming automatically after a crash (${rec.restarts.length}/${this.d.settings.crashMaxResumes})`);
+    this.d.log(`manager ${id}: resuming automatically after ${why} (${rec.restarts.length}/${this.d.settings.crashMaxResumes})`);
     void reg.sendNote(id, crypto.randomUUID())
       .catch((err: unknown) => this.d.log(`manager ${id}: automatic resume failed: ${msg(err)}`))
       .finally(() => this.pushCurrent(id));

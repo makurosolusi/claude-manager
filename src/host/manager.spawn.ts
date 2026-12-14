@@ -13,7 +13,7 @@ import type { UiEvent } from "./chat.events.ts";
 import { USER_MESSAGE_MAX_BYTES, type Exit } from "./chat.process.ts";
 import { HOST_AGENT_ENV, HOST_SESSION_ENV } from "./host.owned.ts";
 import { ensureHostDir, hostDir } from "./host.paths.ts";
-import type { ExitReason, ManagerRecord, ManagerStatus } from "./host.types.ts";
+import type { CutBy, ExitReason, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import type { LiveChild, ModLaunch } from "./manager.types.ts";
 import { projectKeyOf } from "./pins.ts";
 import { SESSION_NAME_ENV, SESSION_NAME_ID_ENV } from "./session.name.ts";
@@ -123,19 +123,24 @@ export function checkMessage(text: string, what: string): void {
 
 const DETAIL_MAX = 200;
 
+/** The stored reason of a child an interrupt's SIGINT ended: only the owner's own interrupt is `owner`; the budget's is `budget`, any other `cut`. */
+export const interruptReason = (cut: CutBy | undefined): ExitReason => (cut?.by === "owner" ? "owner" : cut?.by === "budget" ? "budget" : "cut");
+
 /**
  * The record's `exit` and next status after a child ended. Our own stop (or an interrupt's SIGINT) suspends; anything
- * else is `exited` as `crash` / `bg-session` / `missing-transcript` until crash recovery reclassifies it. Pure.
+ * else is `exited` as `crash` / `bg-session` / `missing-transcript` until crash recovery reclassifies it. `cut` = who
+ * interrupted the child's turn (kept on the record, so the marker says a rule or a person). Pure.
  */
-export function exitRecord(exit: Exit, stopReason: ExitReason | null, at: Date): { status: ManagerStatus; record: NonNullable<ManagerRecord["exit"]> } {
-  const owner = stopReason ?? (exit.reason === "interrupted" ? "owner" : null);
+export function exitRecord(exit: Exit, stopReason: ExitReason | null, at: Date, cut?: CutBy): { status: ManagerStatus; record: NonNullable<ManagerRecord["exit"]> } {
+  const stopped = stopReason ?? (exit.reason === "interrupted" ? interruptReason(cut) : null);
   const firstErr = exit.stderrTail.trim().split("\n")[0] ?? "";
   return {
-    status: owner ? "suspended" : "exited",
+    status: stopped ? "suspended" : "exited",
     record: {
       code: exit.code, signal: exit.signal, at: at.toISOString(),
-      reason: owner ?? (exit.reason === "bg-session" || exit.reason === "missing-transcript" ? exit.reason : "crash"),
+      reason: stopped ?? (exit.reason === "bg-session" || exit.reason === "missing-transcript" ? exit.reason : "crash"),
       detail: (firstErr ? `${exit.reason}: ${firstErr}` : exit.reason).slice(0, DETAIL_MAX),
+      ...(cut && stopped ? { cut } : {}),
     },
   };
 }

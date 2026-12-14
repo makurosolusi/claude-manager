@@ -11,7 +11,9 @@ export type NotifyKind = "approval" | "policy_request" | "crash" | "crash_loop" 
   /** A Claude connection switch, a rejected token, every connection exhausted, or a token expiring soon (connection.failover.ts). */
   | "connection"
   /** Verification (an unresolved high-risk report) and supervision (a stalled worker the manager did not act on) escalated to the owner. */
-  | "verify" | "supervise";
+  | "verify" | "supervise"
+  /** A manager suspended mid-work by something other than its owner (a budget halt, a host interrupt), or still suspended with open tasks. */
+  | "suspended";
 export interface NotifyEvent {
   kind: NotifyKind;
   managerId: string;
@@ -28,7 +30,7 @@ export const NO_OS_NOTIFY_ENV = "CLAUDE_MANAGER_NO_OS_NOTIFY";
  * Kinds the OS default notifier shows. `turn_end` is left out: whether the owner is away at the end of a whole run (not at
  * every continue) is not known cheaply, and a notification per turn is noise. An explicit `notifyCommand` still gets every kind.
  */
-export const OS_NOTIFY_KINDS: readonly NotifyKind[] = ["approval", "policy_request", "crash", "crash_loop", "job", "node", "sleep_idle", "reminder", "test", "connection", "verify", "supervise"];
+export const OS_NOTIFY_KINDS: readonly NotifyKind[] = ["approval", "policy_request", "crash", "crash_loop", "job", "node", "sleep_idle", "reminder", "test", "connection", "verify", "supervise", "suspended"];
 const OS_TITLE = "claude-manager";
 /** AppleScript that takes the text from argv, so event text is never parsed as script. */
 const MAC_SCRIPT = `on run argv\ndisplay notification (item 1 of argv) with title "${OS_TITLE}"\nend run`;

@@ -5,7 +5,7 @@ import type { ToolUse, UiEvent } from "./chat.events.ts";
 import type { Ring } from "./chat.ring.ts";
 import type { Warning } from "./health.ts";
 import type { ChatProcess, ChatSpawnOptions, ChatTimeouts, Exit } from "./chat.process.ts";
-import type { ExitReason, HostEvent, HostState, ManagerRecord } from "./host.types.ts";
+import type { CutBy, ExitReason, HostEvent, HostState, ManagerRecord } from "./host.types.ts";
 import type { PtyProcess, PtySpawnOptions } from "./pty.process.ts";
 import type { TerminalWorkers } from "./workers.ledger.ts";
 import type { WorkerRegistry } from "./workers.registry.ts";
@@ -156,6 +156,8 @@ export interface LiveChild {
   agents: Set<string>;
   /** Set by our own stop (owner, reaped); null = the child ended by itself. */
   stopReason: ExitReason | null;
+  /** Who interrupted this child's turn last (`ManagerRegistry.interrupt`); unset = nothing did. */
+  interruptBy?: CutBy;
   /** A user turn was written to this child (no `init` before the first one is normal). */
   sent: boolean;
   /** The first turn written to this child (before brain injection); a start that dies on a missing transcript hands it to the fresh one. */
