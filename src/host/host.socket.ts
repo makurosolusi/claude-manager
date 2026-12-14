@@ -104,8 +104,8 @@ export function serveHost(opts: ServeOptions): { stop(): void | Promise<void>; p
       reply(c, { type: "reply", id, ok: true, result } as HostWireMessage);
     } catch (err) {
       // A stale brain etag carries 412 as its exit code (brain.store BRAIN_STALE_CODE) and a terminal-mode manager 501 (not
-      // host-owned), the task system being off 503; every other CliError maps by reason.
-      const status = err instanceof CliError ? (err.exitCode === 412 || err.exitCode === 429 || err.exitCode === 501 || err.exitCode === 503 ? err.exitCode : REASON_STATUS[err.reason]) : 500;
+      // host-owned), the task system being off 503, a dashboard-only verb without the dashboard key 403; every other CliError maps by reason.
+      const status = err instanceof CliError ? (err.exitCode === 403 || err.exitCode === 412 || err.exitCode === 429 || err.exitCode === 501 || err.exitCode === 503 ? err.exitCode : REASON_STATUS[err.reason]) : 500;
       if (status === 500) log(`host socket: ${verb} failed: ${(err as Error).message}`);
       fail(c, id, status, (err as Error)?.message ?? String(err), err instanceof CliError ? err.code : undefined);
     }

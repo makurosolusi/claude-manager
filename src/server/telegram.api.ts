@@ -13,6 +13,7 @@ import { isLocal } from "./claude.auth.api.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { cleanTokenPaste, tokenSeenInPrompts } from "./telegram.leak.ts";
+import { readDashboardKey } from "../telegram/telegram.dashkey.ts";
 import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 
 // Settings › Telegram (the owner channel). Every route is the owner's alone: an agent caller gets 409, and only this computer
@@ -20,7 +21,7 @@ import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 //   GET    /api/telegram               { status | null, hostDown?, settings }  (the wizard resumes from this)
 //   PUT    /api/telegram/token         { token }  -> { bot, leaked }; the token goes in, never out, and is never logged
 //   DELETE /api/telegram/token         -> { removed }
-//   POST   /api/telegram/pair | /pair/confirm | /unpair -> status;  POST /api/telegram/test -> { messageId }
+//   POST   /api/telegram/pair | /pair/confirm { userId } | /unpair -> status;  POST /api/telegram/test -> { messageId }
 //   POST   /api/telegram/afk           { on } -> status;  PUT /api/telegram/settings { key, value } -> { settings }
 
 export const TELEGRAM_PATH = "/api/telegram";
@@ -68,8 +69,12 @@ function hostFailure(err: unknown, what: string, secret?: string): Response {
 }
 
 /** The module, with the host caller injectable for tests. */
-export function makeTelegramModule(call: TelegramHostCaller): ApiModule {
-  const verb = (v: HostCall["verb"], args: unknown = {}, opts?: CallOptions) => call({ verb: v, args } as HostCall, opts);
+export function makeTelegramModule(call: TelegramHostCaller, readKey: () => Promise<string | null> = readDashboardKey): ApiModule {
+  /** Every verb carries this boot's dashboard key (H3): the host refuses pairing and token changes without it. */
+  const verb = async (v: HostCall["verb"], args: Record<string, unknown> = {}, opts?: CallOptions) => {
+    const key = await readKey();
+    return call({ verb: v, args: { ...args, ...(key ? { key } : {}) } } as HostCall, opts);
+  };
 
   async function token(req: Request, db: Database, body: Record<string, unknown>): Promise<Response> {
     if (req.method === "DELETE") return Response.json(await verb("telegram.token.remove"));
@@ -99,7 +104,10 @@ export function makeTelegramModule(call: TelegramHostCaller): ApiModule {
       case "PUT token": case "DELETE token": return token(req, db, body);
       case "PUT settings": return settings(db, body);
       case "POST pair": return Response.json(await verb("telegram.pair"));
-      case "POST confirm": return Response.json(await verb("telegram.pair.confirm"));
+      case "POST confirm":
+        // The candidate the owner saw: the host refuses when another one has replaced it meanwhile.
+        if (typeof body.userId !== "number" || !Number.isSafeInteger(body.userId)) return fail(STATUS.badRequest, "userId: the candidate's Telegram user id is required");
+        return Response.json(await verb("telegram.pair.confirm", { userId: body.userId }));
       case "POST unpair": return Response.json(await verb("telegram.unpair"));
       case "POST test": return Response.json(await verb("telegram.test", {}, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
       case "POST afk":

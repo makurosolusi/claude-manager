@@ -6,7 +6,7 @@ export interface TelegramStatus {
   bot: BotInfo | null;
   owner: { id: number; name: string; username: string | null } | null;
   /** The open pairing offer; `candidate` = who sent the code and waits for the owner's confirmation (H3). */
-  pair: { link: string; expiresAt: string; candidate: { name: string; username: string | null } | null } | null;
+  pair: { link: string; expiresAt: string; candidate: { userId: number; name: string; username: string | null } | null } | null;
   lastPollAt: string | null;
   /** Another getUpdates client (or a webhook) holds the bot. */
   conflict: boolean;
@@ -17,21 +17,27 @@ export interface TelegramStatus {
 }
 
 type Empty = Record<string, never>;
+/** The per-boot dashboard key (`dashboard.key`, read by the dashboard server only): proof a call comes from the dashboard (H3). */
+type Keyed = { key?: string };
 
 /**
  * Telegram host verbs; `HostVerbs` extends this. Owner-only: agents and workers get a policy deny on every one (H3).
- * Errors: 400 bad token, 404 no candidate or no owner, 409 not paired or token missing, 502 Telegram unreachable.
+ * Errors: 400 bad token, 403 a dashboard-only verb without the dashboard key, 404 no candidate or no owner, 409 not paired,
+ * token missing or the candidate changed, 502 Telegram unreachable.
  */
 export interface TelegramVerbs {
-  "telegram.status": { args: Empty; result: TelegramStatus };
-  /** Validates with getMe and stores it; never echoes the token. */
-  "telegram.token.set": { args: { token: string }; result: { bot: BotInfo } };
-  "telegram.token.remove": { args: Empty; result: { removed: boolean } };
-  /** Opens a new pairing offer. */
-  "telegram.pair": { args: Empty; result: TelegramStatus };
-  /** The owner confirms the candidate in the dashboard. */
-  "telegram.pair.confirm": { args: Empty; result: TelegramStatus };
-  "telegram.unpair": { args: Empty; result: TelegramStatus };
+  /** Without the dashboard key `pair` is null (the pairing link is the dashboard's alone). */
+  "telegram.status": { args: Keyed; result: TelegramStatus };
+  /** Validates with getMe and stores it; never echoes the token. 403 without the dashboard key. */
+  "telegram.token.set": { args: Keyed & { token: string }; result: { bot: BotInfo } };
+  /** 403 without the dashboard key. */
+  "telegram.token.remove": { args: Keyed; result: { removed: boolean } };
+  /** Opens a new pairing offer. 403 without the dashboard key. */
+  "telegram.pair": { args: Keyed; result: TelegramStatus };
+  /** The owner confirms the candidate the dashboard showed (`userId`); 409 when the candidate changed meanwhile, 403 without the key. */
+  "telegram.pair.confirm": { args: Keyed & { userId: number }; result: TelegramStatus };
+  /** 403 without the dashboard key. */
+  "telegram.unpair": { args: Keyed; result: TelegramStatus };
   "telegram.test": { args: Empty; result: { messageId: number } };
   "telegram.afk": { args: { on: boolean }; result: TelegramStatus };
 }

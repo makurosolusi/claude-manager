@@ -12,6 +12,7 @@ import { createTgApi } from "./telegram.api.ts";
 import { inQuietHours, telegramSettings } from "./telegram.config.ts";
 import type { OutboxDeps, PollerDeps, TelegramCallbacks, TelegramOutbox, TelegramPairing, TelegramPoller, TelegramStore, TelegramToken } from "./telegram.contracts.ts";
 import { openTelegramDb } from "./telegram.db.ts";
+import { bootDashboardKey, telegramVerbs } from "./telegram.host.verbs.ts";
 import { createInbound, type TelegramInbound } from "./telegram.inbound.ts";
 import { createNotifier } from "./telegram.notify.ts";
 import { createOutbox } from "./telegram.outbox.ts";
@@ -20,8 +21,8 @@ import { createPoller } from "./telegram.poller.ts";
 import { createRelay } from "./telegram.relay.ts";
 import { createStore } from "./telegram.store.ts";
 import { createTokenService } from "./telegram.token.ts";
-import { TELEGRAM_TOKEN_RE, type Clock, type OutItem, type TelegramSettings, type TgApi, type TgMessage } from "./telegram.types.ts";
-import { TELEGRAM_VERBS, type TelegramStatus, type TelegramVerbs } from "./telegram.verbs.types.ts";
+import { TELEGRAM_TOKEN_RE, type Clock, type OutItem, type TelegramSettings, type TgApi } from "./telegram.types.ts";
+import { TELEGRAM_VERBS } from "./telegram.verbs.types.ts";
 
 // The Telegram owner channel inside the host: builds the services over telegram.db, runs the poller and the outbox while a
 // token is stored, routes updates (inbound), relays replies, turns host events into notifications and serves the
@@ -31,8 +32,6 @@ import { TELEGRAM_VERBS, type TelegramStatus, type TelegramVerbs } from "./teleg
 export const TELEGRAM_TICK_MS = 60_000;
 /** Shorter vault values are not masked by value: they would blank ordinary words. */
 const SECRET_MIN = 6;
-const TEST_TEXT = "claude-manager: test message. Telegram works.";
-const PAIRED_TEXT = "claude-manager: paired. Messages you send here go to your manager chat; /help lists the commands.";
 
 /** The services one host runs; tests pass their own through `TelegramHostDeps.services`. */
 export interface TelegramServices {
@@ -74,6 +73,8 @@ export interface TelegramHostDeps {
   apiFor?: (token: string) => TgApi;
   /** Vault values masked before anything leaves (M9). */
   secrets?: () => Promise<string[]>;
+  /** test-only: the dashboard key, instead of writing a fresh one to `dashboard.key`. */
+  dashboardKey?: string;
 }
 
 export interface TelegramHost {
@@ -153,6 +154,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     d.log(`telegram: the owner channel is off, the host runs without it: ${msg(err)}`);
     return offHost(msg(err));
   }
+  const dashKey = bootDashboardKey(d.log, d.dashboardKey);
 
   const nameOf = (id: string) => {
     const m = d.reg.list().find((r) => r.id === id);
@@ -217,61 +219,10 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   }, TELEGRAM_TICK_MS);
   timer.unref?.(); // never what keeps the host (or a test) alive
 
-  const iso = (ms: number | null) => (ms ? new Date(ms).toISOString() : null);
-  const status = (): TelegramStatus => {
-    const s = svc;
-    const botId = Number(s.store.get("botId"));
-    const o = s.pairing.owner(), offer = s.pairing.offer(), c = s.pairing.candidate();
-    return {
-      tokenState: s.token.state(),
-      bot: botId ? { id: botId, username: s.store.get("botUsername") ?? "", name: s.store.get("botName") ?? "" } : null,
-      owner: o ? { id: o.userId, name: o.name, username: o.username } : null,
-      pair: offer ? { link: offer.link, expiresAt: iso(offer.expiresAt)!, candidate: c ? { name: c.name, username: c.username } : null } : null,
-      lastPollAt: iso(s.poller.lastPollAt()), conflict: s.poller.conflict(), afk: afk(), testAt: s.store.get("testAt"),
-      target: { pinned: settings().managerId, resolved: target() },
-    };
-  };
-  const verbs: { [V in keyof TelegramVerbs]: HostHandler<V> } = {
-    "telegram.status": () => status(),
-    "telegram.token.set": async (a) => {
-      const bot = await svc.token.set(String(a?.token ?? ""));
-      await useToken();
-      return { bot };
-    },
-    "telegram.token.remove": async () => {
-      const removed = await svc.token.remove();
-      await useToken();
-      return { removed };
-    },
-    "telegram.pair": () => {
-      const bot = svc.store.get("botUsername");
-      if (!bot) throw new CliError("set the bot token first", 1, "conflict");
-      svc.pairing.open(bot);
-      return status();
-    },
-    "telegram.pair.confirm": () => {
-      if (!svc.pairing.candidate()) throw new CliError("nobody has sent the pairing code yet", 1, "not_found");
-      svc.pairing.confirm();
-      push({ kind: "other", text: PAIRED_TEXT, urgent: true });
-      return status();
-    },
-    "telegram.unpair": () => (svc.pairing.unpair(), status()),
-    "telegram.test": async () => {
-      const o = svc.pairing.owner();
-      if (!api || !o) throw new CliError(api ? "not paired yet" : "no usable bot token", 1, "conflict");
-      const m = await api.call<TgMessage>("sendMessage", { chat_id: o.chatId, text: TEST_TEXT });
-      svc.store.set("testAt", new Date(now()).toISOString());
-      return { messageId: m.message_id };
-    },
-    "telegram.afk": (a) => {
-      if (typeof a?.on !== "boolean") throw new CliError("on must be true or false");
-      svc.store.set("afk", a.on ? "1" : "0");
-      return status();
-    },
-  };
+  const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now });
 
   return {
-    handlers: verbs as HostHandlers,
+    handlers: verbs,
     onEvent(e) {
       try {
         relay.onEvent(e);

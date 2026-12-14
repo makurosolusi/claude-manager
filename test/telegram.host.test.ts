@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync, statSync } from "node:fs";
+import { CliError } from "../src/cli.error.ts";
+import { dashboardKeyPath, keyMatches, writeDashboardKey } from "../src/telegram/telegram.dashkey.ts";
+import { useTempHome } from "./test.home.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
@@ -8,24 +12,28 @@ import type { OutItem, TelegramSettings, TgApi } from "../src/telegram/telegram.
 
 const CTX = {} as HandlerContext;
 const FAKE_TOKEN = `123456789:${"A".repeat(35)}`; // test-only, not a real token
+const KEY = "dashboard-key-for-tests"; // test-only
+const OFFER = { code: "c", link: "https://t.me/my_bot?start=c", expiresAt: 5 };
+const CANDIDATE = { userId: 7, chatId: 7, name: "Eve", username: null, at: 1 };
 const owner: PairedOwner = { userId: 42, chatId: 42, name: "Owner", username: null, pairedAt: 1 };
 
 /** In-memory services; `token` = what the store holds. */
-function fakes(o: { token?: string | null; paired?: boolean } = {}) {
+function fakes(o: { token?: string | null; paired?: boolean; offer?: boolean } = {}) {
   const state = new Map<TgStateKey, string>();
   const pushed: OutItem[] = [];
   const bound: { nonces: string[]; messageId: number }[] = [];
   const loops = { poller: 0, outbox: 0, stopped: 0 };
   let wiring: ServiceWiring | undefined;
   let paired = o.paired ?? true;
+  let confirmed = false;
   let token = o.token === undefined ? FAKE_TOKEN : o.token;
   const services = (w: ServiceWiring): TelegramServices => {
     wiring = w;
     return {
       store: { get: (k) => state.get(k) ?? null, set: (k, v) => void (v === null ? state.delete(k) : state.set(k, v)), offset: () => 0, setOffset: () => undefined,
         enqueue: () => 1, due: () => [], retry: () => undefined, finish: () => undefined, sent: () => null, size: () => 0, prune: () => undefined, close: () => undefined },
-      pairing: { open: (bot) => ({ code: "c", link: `https://t.me/${bot}?start=c`, expiresAt: 5 }), offer: () => null, claim: () => null, candidate: () => null,
-        confirm: () => owner, owner: () => (paired ? owner : null), unpair: () => ((paired = false), owner), isOwner: (f) => paired && f?.id === owner.userId },
+      pairing: { open: (bot) => ({ code: "c", link: `https://t.me/${bot}?start=c`, expiresAt: 5 }), offer: () => (o.offer ? OFFER : null), claim: () => null,
+        candidate: () => (o.offer ? CANDIDATE : null), confirm: () => ((confirmed = true), owner), owner: () => (paired ? owner : null), unpair: () => ((paired = false), owner), isOwner: (f) => paired && f?.id === owner.userId },
       callbacks: { issue: (a, t) => `${a}:${t}`, bind: (nonces, _c, messageId) => void bound.push({ nonces, messageId }), redeem: () => null },
       token: { state: () => (token ? "ok" : "missing"), read: async () => token, set: async () => ((token = FAKE_TOKEN), { id: 1, username: "my_bot", name: "Bot" }),
         remove: async () => ((token = null), true), markDead: () => state.set("tokenState", "dead") },
@@ -33,15 +41,16 @@ function fakes(o: { token?: string | null; paired?: boolean } = {}) {
       poller: { start: () => void loops.poller++, stop: async () => void loops.stopped++, lastPollAt: () => null, conflict: () => false },
     };
   };
-  return { services, state, pushed, bound, loops, wiring: () => wiring! };
+  return { services, state, pushed, bound, loops, wiring: () => wiring!, confirmed: () => confirmed };
 }
 
 const rec = (p: Partial<ManagerRecord>): ManagerRecord => ({ id: "x", cwd: "/p/app", mode: "chat", createdAt: "2026-12-01T00:00:00.000Z", lastEventAt: null, status: "waiting", ...p } as ManagerRecord);
 
+useTempHome();
 let host: TelegramHost | undefined;
 afterEach(() => host?.dispose());
 
-function start(o: { token?: string | null; paired?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean } = {}) {
+function start(o: { token?: string | null; paired?: boolean; offer?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean } = {}) {
   const f = fakes(o);
   const apiCalls: { method: string; params: unknown }[] = [];
   const api: TgApi = { call: async <T,>(method: string, params: unknown) => (apiCalls.push({ method, params }), { message_id: 77 } as T) };
@@ -50,7 +59,7 @@ function start(o: { token?: string | null; paired?: boolean; managers?: ManagerR
   host = startTelegram({
     reg: { list: () => o.managers ?? [], send: async (id, text, _uuid, from) => void sent.push({ id, text, from }) },
     handlers: () => ({}), watching: () => o.watching ?? false, log: () => undefined, osNotify: (t) => void os.push(t),
-    settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"],
+    settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"], dashboardKey: KEY,
   });
   return { ...f, host, apiCalls, sent, os };
 }
@@ -93,9 +102,9 @@ describe("telegram host: start and verbs", () => {
   test("pair needs a bot; test sends through the API and records testAt; afk validates its arg", async () => {
     const s = start();
     await s.host.ready;
-    await expect(Promise.resolve().then(() => s.host.handlers["telegram.pair"]!({}, CTX))).rejects.toThrow("set the bot token first");
+    await expect(Promise.resolve().then(() => s.host.handlers["telegram.pair"]!({ key: KEY }, CTX))).rejects.toThrow("set the bot token first");
     s.state.set("botUsername", "my_bot");
-    await s.host.handlers["telegram.pair"]!({}, CTX);
+    await s.host.handlers["telegram.pair"]!({ key: KEY }, CTX);
     expect(await s.host.handlers["telegram.test"]!({}, CTX)).toEqual({ messageId: 77 });
     expect(s.apiCalls).toEqual([{ method: "sendMessage", params: { chat_id: 42, text: "claude-manager: test message. Telegram works." } }]);
     expect(s.state.get("testAt")).toBeString();
@@ -105,9 +114,9 @@ describe("telegram host: start and verbs", () => {
   test("token.set restarts the loops; token.remove stops them", async () => {
     const s = start({ token: null });
     await s.host.ready;
-    expect(await s.host.handlers["telegram.token.set"]!({ token: FAKE_TOKEN }, CTX)).toEqual({ bot: { id: 1, username: "my_bot", name: "Bot" } });
+    expect(await s.host.handlers["telegram.token.set"]!({ token: FAKE_TOKEN, key: KEY }, CTX)).toEqual({ bot: { id: 1, username: "my_bot", name: "Bot" } });
     expect(s.loops).toMatchObject({ poller: 1, outbox: 1 });
-    expect(await s.host.handlers["telegram.token.remove"]!({}, CTX)).toEqual({ removed: true });
+    expect(await s.host.handlers["telegram.token.remove"]!({ key: KEY }, CTX)).toEqual({ removed: true });
     expect(s.loops.stopped).toBe(2);
   });
 
@@ -116,6 +125,56 @@ describe("telegram host: start and verbs", () => {
       services: () => { throw new Error("telegram.db locked"); } });
     expect(() => host!.handlers["telegram.status"]!({}, CTX)).toThrow("Telegram is unavailable on this host: telegram.db locked");
     expect(() => host!.onEvent({ type: "inbox", count: 1 })).not.toThrow();
+  });
+});
+
+describe("telegram host: dashboard-only verbs (H3)", () => {
+  const forbidden = async (fn: () => unknown) => {
+    const err = await Promise.resolve().then(fn).then(() => null, (e: unknown) => e as CliError);
+    expect(err).toBeInstanceOf(CliError);
+    expect(err!.exitCode).toBe(403);
+    expect(err!.message).not.toContain(KEY);
+  };
+
+  test("without the dashboard key pair, confirm, unpair and token changes answer 403", async () => {
+    const s = start({ offer: true });
+    await s.host.ready;
+    s.state.set("botUsername", "my_bot");
+    const h = s.host.handlers;
+    for (const key of [undefined, "", "wrong-key", KEY.slice(0, -1)]) {
+      await forbidden(() => h["telegram.pair"]!({ key }, CTX));
+      await forbidden(() => h["telegram.pair.confirm"]!({ key, userId: 7 }, CTX));
+      await forbidden(() => h["telegram.unpair"]!({ key }, CTX));
+      await forbidden(() => h["telegram.token.set"]!({ key, token: FAKE_TOKEN }, CTX));
+      await forbidden(() => h["telegram.token.remove"]!({ key }, CTX));
+    }
+    expect(s.confirmed()).toBe(false);
+    expect(s.loops.stopped).toBe(0);
+  });
+
+  test("status shows the pairing link and candidate only with the key", async () => {
+    const s = start({ offer: true });
+    expect((await s.host.handlers["telegram.status"]!({}, CTX)).pair).toBeNull();
+    expect((await s.host.handlers["telegram.status"]!({ key: KEY }, CTX)).pair).toEqual({ link: OFFER.link, expiresAt: new Date(5).toISOString(), candidate: { userId: 7, name: "Eve", username: null } });
+  });
+
+  test("confirm binds only the candidate the dashboard showed", async () => {
+    const s = start({ offer: true });
+    const err = await Promise.resolve().then(() => s.host.handlers["telegram.pair.confirm"]!({ key: KEY, userId: 8 }, CTX)).then(() => null, (e: unknown) => e as CliError);
+    expect(err?.reason).toBe("conflict");
+    expect(s.confirmed()).toBe(false);
+    await s.host.handlers["telegram.pair.confirm"]!({ key: KEY, userId: 7 }, CTX);
+    expect(s.confirmed()).toBe(true);
+    expect(s.pushed.map((p) => p.text)).toEqual(["claude-manager: paired. Messages you send here go to your manager chat; /help lists the commands."]);
+  });
+
+  test("the host writes a random 0600 key per boot; keyMatches is exact", () => {
+    const path = dashboardKeyPath();
+    const a = writeDashboardKey(path), b = writeDashboardKey(path);
+    expect(a).not.toBe(b);
+    expect(readFileSync(path, "utf8")).toBe(b);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect([keyMatches(b, b), keyMatches(b, a), keyMatches(b, undefined), keyMatches(b, "")]).toEqual([true, false, false, false]);
   });
 });
 

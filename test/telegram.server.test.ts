@@ -17,6 +17,7 @@ const BOT = { id: 123456789, username: "my_test_bot", name: "My Test" };
 const STATUS = { tokenState: "ok", bot: BOT, owner: null, pair: null, lastPollAt: null, conflict: false, afk: false, testAt: null, target: { pinned: null, resolved: null } };
 
 let db: Database;
+const DASH_KEY = "dash-key-for-tests"; // test-only
 let calls: { verb: string; args: unknown; opts?: CallOptions }[];
 let reply: (req: HostCall) => unknown;
 let mod: ReturnType<typeof makeTelegramModule>;
@@ -46,7 +47,7 @@ beforeEach(() => {
   mod = makeTelegramModule(async (req, opts) => {
     calls.push({ verb: req.verb, args: req.args, opts });
     return reply(req);
-  });
+  }, async () => DASH_KEY);
 });
 afterEach(() => db.close());
 
@@ -56,7 +57,7 @@ describe("PUT /api/telegram/token", () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ bot: BOT, leaked: false });
     expect(r.text).not.toContain(TOKEN);
-    expect(calls).toEqual([{ verb: "telegram.token.set", args: { token: TOKEN }, opts: { timeoutMs: 15_000 } }]);
+    expect(calls).toEqual([{ verb: "telegram.token.set", args: { token: TOKEN, key: DASH_KEY }, opts: { timeoutMs: 15_000 } }]);
   });
 
   test("a paste without a token shape is refused before the host is asked", async () => {
@@ -90,17 +91,25 @@ describe("PUT /api/telegram/token", () => {
 describe("pairing, test, AFK", () => {
   test("each route reaches its own host verb", async () => {
     for (const [path, verb] of [["/api/telegram/pair", "telegram.pair"], ["/api/telegram/pair/confirm", "telegram.pair.confirm"], ["/api/telegram/unpair", "telegram.unpair"], ["/api/telegram/test", "telegram.test"]] as const) {
-      expect((await send("POST", path, {})).status).toBe(200);
+      expect((await send("POST", path, path.endsWith("/confirm") ? { userId: 5 } : {})).status).toBe(200);
       expect(calls.at(-1)!.verb).toBe(verb);
+      expect((calls.at(-1)!.args as { key?: string }).key).toBe(DASH_KEY);
     }
     expect((await send("POST", "/api/telegram/afk", { on: true })).status).toBe(200);
     expect(calls.at(-1)).toMatchObject({ verb: "telegram.afk", args: { on: true } });
     expect((await send("POST", "/api/telegram/afk", { on: "yes" })).status).toBe(400);
   });
 
+  test("confirm names the candidate the owner saw; without it the host is not asked (H3)", async () => {
+    expect((await send("POST", "/api/telegram/pair/confirm", {})).status).toBe(400);
+    expect(calls).toEqual([]);
+    await send("POST", "/api/telegram/pair/confirm", { userId: 5 });
+    expect(calls).toEqual([{ verb: "telegram.pair.confirm", args: { userId: 5, key: DASH_KEY }, opts: undefined }]);
+  });
+
   test("a host error keeps its status (no candidate = 404); a stopped host answers 503 start-host", async () => {
     reply = () => { throw new HostCallError("no one sent the code yet", 404); };
-    expect((await send("POST", "/api/telegram/pair/confirm", {})).status).toBe(404);
+    expect((await send("POST", "/api/telegram/pair/confirm", { userId: 5 })).status).toBe(404);
     reply = () => { throw new HostDownError("host is not running"); };
     const down = await send("POST", "/api/telegram/pair", {});
     expect(down.status).toBe(503);
@@ -111,7 +120,7 @@ describe("pairing, test, AFK", () => {
 describe("owner only, from this computer", () => {
   const WRITES: [string, string, unknown][] = [
     ["PUT", "/api/telegram/token", { token: TOKEN }], ["DELETE", "/api/telegram/token", undefined], ["POST", "/api/telegram/pair", {}],
-    ["POST", "/api/telegram/pair/confirm", {}], ["POST", "/api/telegram/unpair", {}], ["POST", "/api/telegram/test", {}],
+    ["POST", "/api/telegram/pair/confirm", { userId: 5 }], ["POST", "/api/telegram/unpair", {}], ["POST", "/api/telegram/test", {}],
     ["POST", "/api/telegram/afk", { on: true }], ["PUT", "/api/telegram/settings", { key: "enabled", value: false }],
   ];
   test("an agent caller gets 409 on every write and on the read, and the host is never asked", async () => {

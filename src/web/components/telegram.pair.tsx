@@ -57,7 +57,7 @@ export function PairStep({ status, disabled, onChange }: { status: TelegramStatu
           <p id="tg-confirm-title" className="text-sm font-medium text-foreground">Pair with {who(pair.candidate)}?</p>
           <p className="text-xs text-muted-foreground">Confirm only if this is your own Telegram account. That account will get your notifications and can talk to your manager.</p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={disabled || a.busy} onClick={() => a.run(confirmPair, onChange)}>Confirm</Button>
+            <Button type="button" disabled={disabled || a.busy} onClick={() => a.run(() => confirmPair(pair.candidate!.userId), onChange)}>Confirm</Button>
             <Button type="button" variant="outline" disabled={disabled || a.busy} onClick={fresh}>Not me, new link</Button>
           </div>
         </div>
