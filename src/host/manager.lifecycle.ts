@@ -16,7 +16,7 @@ import { sleepSpawnSettings } from "./host.sleep.ts";
 import { adoptTranscript, applyEvent, bypassFallback, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
 import type { ChildExitHook, ExitInfo, LiveChild as Live, ModLaunch, RegistryDeps, TermLive } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
-import { recordSessionName } from "./session.name.ts";
+import { nameSession } from "./session.name.ts";
 import { loadCarried, saveCarried } from "./workers.carry.ts";
 import { WorkerRegistry, writeUnsafeFile } from "./workers.registry.ts";
 
@@ -183,7 +183,7 @@ export abstract class RegistryCore {
     const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
     const { cmd, env } = childLaunch({
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: rec.unattended ? { ...(this.d.env ?? process.env), [UNATTENDED_ENV]: "1" } : this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
-      connEnv: (e) => this.connEnv(rec, e), permissionMode: rec.permissionMode ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, name: recordSessionName(rec, typeof mode === "object"), mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
+      connEnv: (e) => this.connEnv(rec, e), permissionMode: rec.permissionMode ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, name: nameSession(rec, mode, this.state.managers), mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
     const workers = this.newWorkers(rec.id);

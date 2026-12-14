@@ -14,7 +14,7 @@ import { RegistryConnection } from "./manager.connection.ts";
 import { TERMINAL_LEDGER_POLL_MS } from "./manager.terminal.ledger.ts";
 import type { ModLaunch, TerminalHandle, TermLive } from "./manager.types.ts";
 import { ptyArgv } from "./pty.argv.ts";
-import { recordSessionName, SESSION_NAME_ENV } from "./session.name.ts";
+import { nameSession, SESSION_NAME_ENV, SESSION_NAME_ID_ENV } from "./session.name.ts";
 import { PtyProcess } from "./pty.process.ts";
 import { termLedgerPath } from "./term.paths.ts";
 import { canResume } from "./workers.control.ts";
@@ -79,12 +79,12 @@ export abstract class TerminalChildren extends RegistryConnection {
     const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
     const settings = withSleepSettings(termSettings(process.execPath, rec.agent, { permissionRelay: true, approvalTimeoutMin: this.d.settings.approvalTimeoutMin }), sleep);
     // No --max-budget-usd here (print mode only): the mod's prompt.submit drop gates a terminal child.
-    const name = recordSessionName(rec);
+    const name = nameSession(rec, mode, []);
     const argv = ptyArgv({ id: rec.sessionId ?? rec.id, mode, ...(mode === "new" ? { name } : {}), agent: rec.agent, model: rec.model, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir, permissionMode: this.d.permissionMode?.(rec) });
     rmSync(termLedgerPath(rec.id), { force: true }); // a new child, a new ledger: earlier workers come from `carried`
     const bin = claudeArgv(this.d.claudeBin);
     // The connection last, so neither the base nor the mod env can override it (it also stamps `rec.conn`).
-    const env = withClaudeDir(bin[0]!, { ...this.connEnv(rec, { ...(this.d.env ?? process.env), ...mod?.env }), [HOST_SESSION_ENV]: rec.id, [HOST_AGENT_ENV]: rec.agent, [SESSION_NAME_ENV]: name });
+    const env = withClaudeDir(bin[0]!, { ...this.connEnv(rec, { ...(this.d.env ?? process.env), ...mod?.env }), [HOST_SESSION_ENV]: rec.id, [HOST_AGENT_ENV]: rec.agent, [SESSION_NAME_ENV]: name, [SESSION_NAME_ID_ENV]: rec.sessionId ?? rec.id });
     const pty = (this.d.ptySpawn ?? PtyProcess.spawn)([...bin, ...argv], { cwd: rec.cwd, env, cols: TERMINAL_COLS, rows: TERMINAL_ROWS });
     const carried = this.lastWorkers.get(rec.id) ?? this.newWorkers(rec.id);
     const workers = new TerminalWorkers({ managerId: rec.id, log: this.log, ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });

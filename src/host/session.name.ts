@@ -9,6 +9,8 @@ import { projectRootOf } from "./pins.ts";
 
 /** Env var set on every chat and terminal child: the SessionStart hook names a still-unnamed session (a resume) with it. */
 export const SESSION_NAME_ENV = "CLAUDE_MANAGER_SESSION_NAME";
+/** The session id that name is for: a `claude` started from the child's Bash tool inherits the env but runs another session. */
+export const SESSION_NAME_ID_ENV = "CLAUDE_MANAGER_SESSION_NAME_ID";
 /** Longest name claude-manager sets; longer ones end in "…". */
 export const SESSION_NAME_MAX = 48;
 
@@ -55,9 +57,18 @@ export function checkSessionName(v: string): void {
 export const recordSessionName = (rec: Pick<ManagerRecord, "agent" | "cwd" | "name">, fork = false): string =>
   sessionName({ role: rec.agent, project: projectLabel(projectRootOf(rec.cwd)), topic: rec.name, fork });
 
-// A generated name starts with a host role (`claude`, `manager`, `<division>-manager`) and the project. The transcript keeps
-// no marker of who set a title, so an owner's /rename of that same shape counts as generated (shown as Claude's title instead).
-const GENERATED_RE = /^(claude|manager|[A-Za-z0-9_.]+-manager) [^\s:]+/;
+/** A fork's name: the parent's name (without an earlier " (fork)") plus " (fork)", clamped. */
+export const forkSessionName = (parent: string): string => `${clamp(parent.replace(/( \(fork\))+$/, ""), SESSION_NAME_MAX - FORK_SUFFIX.length)}${FORK_SUFFIX}`;
 
-/** Whether a transcript `custom-title` looks like one claude-manager generated, rather than the owner's /rename. */
-export const isGeneratedSessionName = (title: string): boolean => GENERATED_RE.test(title);
+/**
+ * The name for this spawn of `rec`, recorded as `rec.sessionName` (the dashboard tells it from an owner's /rename by exact
+ * match). Kept once set, so a resume asks for the name the transcript already has. A fork takes its parent record's name
+ * (matched by session id) plus " (fork)"; a fork of an outside session is named from its own record.
+ */
+export function nameSession(rec: ManagerRecord, mode: "new" | "resume" | { fork: string }, managers: readonly ManagerRecord[]): string {
+  if (!rec.sessionName && typeof mode === "object") {
+    const parent = managers.find((m) => m !== rec && (m.sessionId ?? m.id) === mode.fork);
+    rec.sessionName = parent ? forkSessionName(parent.sessionName ?? recordSessionName(parent)) : recordSessionName(rec, true);
+  }
+  return (rec.sessionName ??= recordSessionName(rec));
+}

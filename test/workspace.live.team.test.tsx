@@ -88,7 +88,8 @@ describe("worker cards", () => {
   });
 
   test("done collapses to one line with its duration; failed says so", () => {
-    const done = renderToStaticMarkup(<DelegatedCard call={call("done")} worker={worker({ status: "completed", endedAt: new Date(Date.parse(worker().startedAt) + 125_000).toISOString(), result: "All green" })} />);
+    const startedAt = worker().startedAt; // one clock read: two `worker()` calls a millisecond apart made it 2m 04s
+    const done = renderToStaticMarkup(<DelegatedCard call={call("done")} worker={worker({ status: "completed", startedAt, endedAt: new Date(Date.parse(startedAt) + 125_000).toISOString(), result: "All green" })} />);
     expect(done).toContain("Finished and reported back to");
     expect(done).toContain("2m 05s");
     expect(done).not.toContain("<details open");

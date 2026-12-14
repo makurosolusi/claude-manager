@@ -5,10 +5,11 @@ import { join } from "node:path";
 import { handleLifecycle, startTitle } from "../src/commands/hook.lifecycle.ts";
 import { titleText } from "../src/control/message.mark.ts";
 import { chatArgv } from "../src/host/chat.argv.ts";
+import type { ManagerRecord } from "../src/host/manager.record.ts";
 import { childLaunch } from "../src/host/manager.spawn.ts";
 import { ptyArgv } from "../src/host/pty.argv.ts";
 import {
-  checkSessionName, isGeneratedSessionName, projectLabel, recordSessionName, SESSION_NAME_ENV, SESSION_NAME_MAX, sessionName, validSessionName,
+  checkSessionName, forkSessionName, nameSession, projectLabel, recordSessionName, SESSION_NAME_ENV, SESSION_NAME_ID_ENV, SESSION_NAME_MAX, sessionName, validSessionName,
 } from "../src/host/session.name.ts";
 import { parseEntry } from "../src/ingest/ingest.parser.ts";
 import { outsideSessions } from "../src/managers/outside.sessions.ts";
@@ -44,6 +45,32 @@ describe("sessionName", () => {
 
   test("strips a command's mark from the topic", () => {
     expect(sessionName({ role: "manager", project: "app", topic: `${CLI_MARK}\nFix the login` })).toBe("manager app: Fix the login");
+  });
+
+  test("a manager hand-over brief is no topic: the name falls back to role and project", () => {
+    const brief = `${CLI_MARK}\nYou are now the manager of the claude-manager project on this office iMac. Read the brain first.`;
+    expect(sessionName({ role: "manager", project: "claude-manager", topic: brief })).toBe("manager claude-manager");
+    expect(titleText(brief)).toBe("");
+    expect(titleText("[claude-manager] You are taking over as manager of app; the previous session ab12cd34 is unavailable.")).toBe("Taking over");
+  });
+
+  test("a fork is its parent's name plus (fork), clamped, never doubled", () => {
+    expect(forkSessionName("manager app: Remotes")).toBe("manager app: Remotes (fork)");
+    expect(forkSessionName("manager app (fork)")).toBe("manager app (fork)");
+    expect(Array.from(forkSessionName("x".repeat(60)))).toHaveLength(SESSION_NAME_MAX);
+  });
+
+  test("nameSession records the name once; a fork takes its parent record's name", () => {
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cm-sn-app-")));
+    const rec = (o: Partial<ManagerRecord>) => ({ id: SID, cwd, agent: "manager", ...o }) as ManagerRecord;
+    const parent = rec({ sessionName: "manager app: Remotes redesign" });
+    const fork = rec({ id: FORK });
+    expect(nameSession(fork, { fork: SID }, [parent, fork])).toBe("manager app: Remotes redesign (fork)");
+    expect(fork.sessionName).toBe("manager app: Remotes redesign (fork)");
+    const outside = rec({ id: FORK });
+    expect(nameSession(outside, { fork: "33333333-4444-4555-8666-777777777777" }, [outside])).toMatch(/^manager cm-sn-app-\S+ \(fork\)$/);
+    const kept = rec({ name: "New topic", sessionName: "manager app: Old" });
+    expect(nameSession(kept, "resume", [kept])).toBe("manager app: Old"); // the transcript already has this one
   });
 
   test("never starts with a dash", () => {
@@ -85,26 +112,34 @@ describe("--name argv", () => {
     const fresh = launch("new", "manager app");
     expect(valueOf(fresh.cmd, "--name")).toBe("manager app");
     expect(fresh.env[SESSION_NAME_ENV]).toBe("manager app");
+    expect(fresh.env[SESSION_NAME_ID_ENV]).toBe(FORK);
     const resumed = launch("resume", "manager app");
     expect(resumed.cmd).not.toContain("--name");
     expect(resumed.env[SESSION_NAME_ENV]).toBe("manager app");
     const fork = launch({ fork: SID }, "manager app (fork)");
     expect(valueOf(fork.cmd, "--name")).toBe("manager app (fork)");
     expect(valueOf(fork.cmd, "--session-id")).toBe(FORK);
+    expect(fork.env[SESSION_NAME_ID_ENV]).toBe(FORK); // the fork's own id, not the parent's
   });
 });
 
 describe("SessionStart sessionTitle", () => {
-  const env = { [SESSION_NAME_ENV]: "manager app" };
-  test("names a session that has no title yet", () => {
-    expect(startTitle({ session_title: "" }, env)).toBe("manager app");
-    expect(startTitle({}, env)).toBe("manager app");
+  const env = { [SESSION_NAME_ENV]: "manager app", [SESSION_NAME_ID_ENV]: SID };
+  test("names the session the host started while it has no title yet", () => {
+    expect(startTitle({ session_id: SID, session_title: "" }, env)).toBe("manager app");
+    expect(startTitle({ session_id: SID }, env)).toBe("manager app");
   });
 
   test("never overwrites a title (the owner's /rename), and ignores a missing or invalid env name", () => {
-    expect(startTitle({ session_title: "my own name" }, env)).toBeNull();
-    expect(startTitle({}, {})).toBeNull();
-    expect(startTitle({}, { [SESSION_NAME_ENV]: "-bad" })).toBeNull();
+    expect(startTitle({ session_id: SID, session_title: "my own name" }, env)).toBeNull();
+    expect(startTitle({ session_id: SID }, {})).toBeNull();
+    expect(startTitle({ session_id: SID }, { ...env, [SESSION_NAME_ENV]: "-bad" })).toBeNull();
+  });
+
+  test("a claude started from the child's Bash tool inherits the env but is not named", () => {
+    expect(startTitle({ session_id: FORK }, env)).toBeNull();
+    expect(startTitle({}, env)).toBeNull();
+    expect(startTitle({ session_id: SID }, { [SESSION_NAME_ENV]: "manager app" })).toBeNull();
   });
 
   test("the hook output carries sessionTitle next to the context", () => {
@@ -119,11 +154,12 @@ describe("SessionStart sessionTitle", () => {
 
 describe("dashboard titles", () => {
   const ctx = { agentId: null, storePromptText: true };
-  test("the transcript reader takes the owner's custom-title, not a generated one", () => {
-    expect(parseEntry({ type: "custom-title", customTitle: "Billing rewrite", sessionId: SID }, ctx)).toEqual({ session: { id: SID, title: "Billing rewrite" } });
-    expect(parseEntry({ type: "custom-title", customTitle: "manager claude-manager: Remotes", sessionId: SID }, ctx)).toEqual({});
-    expect(isGeneratedSessionName("backend-manager acme (fork)")).toBe(true);
-    expect(isGeneratedSessionName("Fix login")).toBe(false);
+  test("the transcript reader takes the owner's custom-title, not one claude-manager generated (exact match)", () => {
+    const named = { ...ctx, generatedNames: new Set(["manager claude-manager: Remotes"]) };
+    expect(parseEntry({ type: "custom-title", customTitle: "Billing rewrite", sessionId: SID }, named)).toEqual({ session: { id: SID, title: "Billing rewrite" } });
+    expect(parseEntry({ type: "custom-title", customTitle: "claude code review", sessionId: SID }, named)).toEqual({ session: { id: SID, title: "claude code review" } });
+    expect(parseEntry({ type: "custom-title", customTitle: "manager claude-manager: Remotes", sessionId: SID }, named)).toEqual({});
+    expect(parseEntry({ type: "custom-title", customTitle: "Billing rewrite", sessionId: SID }, { ...ctx, generatedNames: null })).toEqual({}); // host state unreadable
   });
 
   test("never shows the raw command-line mark, even collapsed to one line", () => {

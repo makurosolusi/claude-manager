@@ -4,7 +4,7 @@ import { INJECT_MAX_CHARS, ownerLanguageLine, summaryFor, type InjectSource } fr
 import { readBrain } from "../brain/brain.store.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
-import { SESSION_NAME_ENV, validSessionName } from "../host/session.name.ts";
+import { SESSION_NAME_ENV, SESSION_NAME_ID_ENV, validSessionName } from "../host/session.name.ts";
 import { isManagerAgent } from "../managers/manager.kind.ts";
 import { beatKey, readBeats, type Beat } from "../policy/heartbeat.ts";
 import { capsule, runningWorkers } from "../policy/resume.capsule.ts";
@@ -143,10 +143,13 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
   return startOutput(startTitle(input, env), [ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
 }
 
-/** The name the host asked for (SESSION_NAME_ENV), only while the session has none: an owner's /rename is never overwritten. */
+/**
+ * The name the host asked for (SESSION_NAME_ENV), only for the session it started (SESSION_NAME_ID_ENV; a `claude` run from
+ * that child's Bash tool inherits the env) and only while the session has none: an owner's /rename is never overwritten.
+ */
 export function startTitle(input: LifecycleInput, env: Env): string | null {
   const name = env[SESSION_NAME_ENV];
-  if (!name || !validSessionName(name)) return null;
+  if (!name || !validSessionName(name) || !input.session_id || input.session_id !== env[SESSION_NAME_ID_ENV]) return null;
   return typeof input.session_title === "string" && input.session_title.trim() ? null : name;
 }
 

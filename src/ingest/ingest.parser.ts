@@ -1,4 +1,3 @@
-import { isGeneratedSessionName } from "../host/session.name.ts";
 import type { Usage } from "./pricing.service.ts";
 
 export interface SessionPatch {
@@ -70,6 +69,8 @@ export interface ParseContext {
   /** Agent id from the subagent file name; null for a main session file. */
   agentId: string | null;
   storePromptText: boolean;
+  /** Session names claude-manager generated (`ManagerRecord.sessionName`); null when unknown, then no custom title is read. */
+  generatedNames?: ReadonlySet<string> | null;
 }
 
 // The transcript format is internal and grows new entry types each release, so only lines that can
@@ -96,7 +97,7 @@ export function parseEntry(e: Json, ctx: ParseContext): ParsedEntry {
     case "custom-title": {
       // The owner's /rename names the session; a name claude-manager generated never hides Claude's own title.
       const own = str(e.customTitle)?.trim();
-      return own && !isGeneratedSessionName(own) ? { session: { id: sessionId, title: own } } : {};
+      return own && ctx.generatedNames && !ctx.generatedNames.has(own) ? { session: { id: sessionId, title: own } } : {};
     }
     case "agent-setting":
       return { session: { id: sessionId, mainAgent: str(e.agentSetting) ?? undefined } };

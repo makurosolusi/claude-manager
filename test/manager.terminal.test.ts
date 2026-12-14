@@ -8,6 +8,7 @@ import { CrashResumer } from "../src/host/crash.resume.ts";
 import { policyHandlers } from "../src/host/host.policy.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
+import { SESSION_NAME_ENV, SESSION_NAME_ID_ENV } from "../src/host/session.name.ts";
 import { SWITCHING_MODE_MESSAGE, type ManagerRegistry } from "../src/host/manager.registry.ts";
 import { bracketedPaste } from "../src/host/manager.terminal.ts";
 import { canResume, workersHandlers } from "../src/host/workers.control.ts";
@@ -42,6 +43,8 @@ describe("terminal children", () => {
     const cmd = s.ptyCmds[0]!;
     expect(cmd.slice(0, 6)).toEqual(["bun", FAKE_CLAUDE, "--session-id", m.id, "--agent", "manager"]);
     expect(cmd.slice(6, 10)).toEqual(["--name", `manager ${basename(realpathSync(s.dir))}`, "--permission-mode", "default"]);
+    expect(s.ptyEnvs[0]).toMatchObject({ [SESSION_NAME_ENV]: `manager ${basename(realpathSync(s.dir))}`, [SESSION_NAME_ID_ENV]: m.id }); // for the SessionStart hook
+    expect(s.rec(m.id).sessionName).toBe(`manager ${basename(realpathSync(s.dir))}`);
     expect(JSON.parse(cmd[cmd.indexOf("--settings") + 1]!).hooks.PermissionRequest).toHaveLength(1); // the relay
     expect(s.rec(m.id).pid).toBe(s.ptys[0]!.pid);
     expect(s.reg.status(m.id).manager.pid).not.toBeNull();
@@ -105,6 +108,8 @@ describe("setMode", () => {
     const s = setup({ find: () => "/t/session.jsonl", state: { version: 1, managers: [rec], pins: {} } });
     await s.reg.resume(id);
     expect(s.ptyCmds[0]!.slice(2, 4)).toEqual(["--resume", cleared]);
+    expect(s.ptyCmds[0]).not.toContain("--name"); // a resume keeps its name; the hook names it only when it has none
+    expect(s.ptyEnvs[0]).toMatchObject({ [SESSION_NAME_ENV]: "manager proj", [SESSION_NAME_ID_ENV]: cleared });
   });
 
   test("with a transcript the terminal child resumes the session", async () => {

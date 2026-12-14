@@ -6,6 +6,8 @@ import { run } from "../src/cli.ts";
 import { parseSince } from "../src/commands/stats.command.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { usageBy, usageTotal } from "../src/db/stats.repository.ts";
+import { saveState } from "../src/host/host.state.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
 import { sync } from "../src/ingest/ingest.service.ts";
 import { DEFAULT_PRICING, ratesFor, requestCost, type Usage } from "../src/ingest/pricing.service.ts";
 import { useTempHome } from "./test.home.ts";
@@ -126,6 +128,16 @@ describe("sync", () => {
     const roles = usageBy(db!, "role", ALL, 10).map((r) => r.key).sort();
     expect(roles).toEqual(["coder", "manager", "subagent"]);
     expect(all("SELECT project_cwd, title, main_agent FROM sessions")).toEqual([{ project_cwd: "/work/app", title: "Refactor auth", main_agent: "manager" }]);
+  });
+
+  test("an owner's /rename becomes the title; the name the host generated (its record's sessionName) does not", async () => {
+    saveState({ version: 1, managers: [{ id: "m1", cwd: "/work/app", agent: "manager", sessionName: "manager app" } as ManagerRecord], pins: {} });
+    write(mainLog(), [entry({ type: "ai-title", aiTitle: "Refactor auth" }), entry({ type: "custom-title", customTitle: "manager app" })]);
+    await synced();
+    expect(all("SELECT title FROM sessions")).toEqual([{ title: "Refactor auth" }]);
+    appendFileSync(mainLog(), `${JSON.stringify(entry({ type: "custom-title", customTitle: "manager notes" }))}\n`);
+    await synced();
+    expect(all("SELECT title FROM sessions")).toEqual([{ title: "manager notes" }]);
   });
 
   test("defers a partial last line and reads only new bytes afterwards", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { ApiModule } from "../src/server/api.routes.ts";
 import { workspaceModule } from "../src/server/workspace.api.ts";
 import { cleanName, MAX_IMAGE_BYTES, sniffImage } from "../src/server/workspace.upload.ts";
@@ -125,7 +125,7 @@ describe("GET /api/workspace/history", () => {
     expect(all.map((i) => i.sessionId).filter((id) => id !== "s-proj")).toEqual(["new", "mid", "old"]); // newest first; the fixture's own session is dated now
     expect(all.find((i) => i.sessionId === "old")!.title).toBe("fix the login bug");
     expect(all.find((i) => i.sessionId === "mid")!.title).toBe("Named by Claude");
-    expect(all.find((i) => i.sessionId === "new")!.title).toBe("Untitled chat");
+    expect(all.find((i) => i.sessionId === "new")!.title).toBe(`claude ${basename(cwd)}`); // no title or prompt: "<role> <project>"
     expect(all.find((i) => i.sessionId === "mid")).toMatchObject({ agent: "manager" }); // resumed with the agent it ran as
     expect(all.find((i) => i.sessionId === "old")).toMatchObject({ agent: "claude" }); // no agent recorded: a plain chat
     expect(rest.next).toBeNull();

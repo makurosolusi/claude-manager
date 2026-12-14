@@ -54,6 +54,8 @@ export interface ManagerRecord {
   workspace?: true;
   /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */
   name?: string;
+  /** The Claude session name claude-manager generated for it (session.name.ts); the dashboard ignores a custom title equal to it. */
+  sessionName?: string;
   /** Owner-picked permission mode (`permissionMode` verb); wins over the policy preset at the next spawn. */
   permissionMode?: PermissionMode;
   /** The live Claude session when `/clear` replaced it (the record `id` stays); resume and transcript lookup use it. */
