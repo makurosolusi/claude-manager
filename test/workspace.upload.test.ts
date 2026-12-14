@@ -47,7 +47,8 @@ describe("POST /api/workspace/upload?chat=1", () => {
     const res = await post(workspaceModule, undefined as never, "?chat=1&name=notes.txt", PNG);
     expect(res.status).toBe(201);
     const { id } = (await res.json()) as { id: string };
-    expect(readdirSync(join(ctx.app, "workspace", "uploads"))).toEqual([id]);
+    expect(readdirSync(join(ctx.app, "workspace", "uploads")).sort()).toEqual([id, `${id}.name`]);
+    expect(readFileSync(join(ctx.app, "workspace", "uploads", `${id}.name`), "utf8")).toBe("notes.txt"); // the host's storeSent keeps it as the file name
   });
 
   test("rejects non-images, an svg, an empty body and over the image limit", async () => {
