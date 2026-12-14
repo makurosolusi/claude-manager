@@ -67,8 +67,8 @@ export function HomeView(p: HomeProps) {
   const others = (live.data?.others ?? []) as OtherRow[];
   // Same truth as the Managers page: running ones (host or terminal) first, saved host managers after them.
   const all = unifiedRows({ managers: live.data?.managers ?? [], others, now, home: homeFromCwds(others.flatMap((o) => (o.cwd ? [o.cwd] : []))) });
-  const runningIds = new Set(all.running.map((r) => r.key));
-  const rows = sortManagers(live.data?.managers ?? []).sort((a, b) => Number(runningIds.has(b.id)) - Number(runningIds.has(a.id)));
+  // Stable order (pinned, then newest created): starting or stopping a manager never moves its row; its status badge says it.
+  const rows = sortManagers(live.data?.managers ?? []);
   const terminal = all.running.filter((r) => r.source === "terminal");
   const names = targetNames(rows);
   const down = hostDownOf(live.error);
