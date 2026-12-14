@@ -18,7 +18,8 @@ import { cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
 // (`worker:answer-approval`). The channel's state folder (~/.claude-manager/telegram: the paired owner, button nonces,
 // the dashboard key) is not theirs to read or write by any tool either. Not seen there: a walker started above it
 // (`find ~`), a link made earlier. The feedback tokens are held the same way: /api/feedback, the remote verb
-// `nodes feedback-token` (also inside an ssh or `sh -c` string) and `secret exec|get` of the feedback secrets. Runtime code
+// `nodes feedback-token` (also inside an ssh or `sh -c` string) and `secret exec|get` of the feedback secrets. The owner-only
+// remote verb `nodes claude-update` (it installs software on a node and runs there without the agent guard) is held the same way. Runtime code
 // that names a secret-reading module or helper (SECRET_CODE_NAMES) is denied too, inline or in a script file it names.
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -114,11 +115,14 @@ export function inTelegramState(word: string, cwd: string | undefined, home = pr
   return !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-/** The CLI's own words name the channel: `telegram …`, `nodes feedback-token` (stores a token), or `secret exec|get` of a host-only secret. */
+/** Owner-only `nodes` verbs that run on a remote without the CLAUDECODE guard (nodes.ssh.ts OWNER_REMOTE). */
+const OWNER_NODE_VERBS = new Set(["feedback-token", "claude-update"]);
+
+/** The CLI's own words name the channel: `telegram …`, an owner-only `nodes` verb, or `secret exec|get` of a host-only secret. */
 function channelCli(argv: string[]): boolean {
   const words = cliWords(argv);
   if (!words) return false;
-  if (words[0] === "telegram" || (words[0] === "nodes" && words[1] === "feedback-token")) return true;
+  if (words[0] === "telegram" || (words[0] === "nodes" && OWNER_NODE_VERBS.has(words[1] ?? ""))) return true;
   return words[0] === "secret" && (words[1] === "exec" || words[1] === "get") && words.slice(2).some((w) => HOST_ONLY_SECRETS.includes(w));
 }
 
