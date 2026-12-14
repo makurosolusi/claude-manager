@@ -126,12 +126,12 @@ export function facesOf(agents: readonly string[], managers: readonly ManagerRow
   return out;
 }
 
-/** Links a project offers. `chat` opens its running manager's chat, else starts one with the manager agent; `memoryKey` = its brain key, when it has notes. */
+/** Links a project offers. `chat` opens its running manager's chat, else a new chat there, whose agent the Workspace resolves (saved pick, project default, Manager); `memoryKey` = its brain key, when it has notes. */
 export function projectLinks(project: string, managers: readonly ManagerRow[] = [], range?: string, memoryKey?: string) {
   const live = managers[0];
   return {
     workspace: hashHref("/workspace", { root: project }),
-    chat: hashHref("/workspace", live ? { root: project, chat: live.id } : { root: project, agent: "manager" }),
+    chat: hashHref("/workspace", live ? { root: project, chat: live.id } : { root: project }),
     sessions: hashHref("/sessions", { project, range }),
     memory: hashHref(memoryKey ? `/memory/${encodeURIComponent(memoryKey)}` : "/memory"),
   };

@@ -4,8 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SyncMeta } from "../src/server/dashboard.types.ts";
 import { Sidebar } from "../src/web/components/shell.sidebar.tsx";
 import { systemActions } from "../src/web/components/shell.system.details.tsx";
-import { RESTART_POLL_MS, RESTART_WAIT_MS, runSystemAction } from "../src/web/components/shell.system.tsx";
-import type { RestartStatus } from "../src/server/host.restart.api.ts";
+import { dashboardShellsText, LastRestart, RESTART_BURST_MS, RESTART_POLL_MS, RESTART_VIEW_FAST_MS, RESTART_VIEW_POLL_MS, restartViewDelay, RESTART_WAIT_MS, restartNote, runSystemAction, UPDATE_READY_TEXT, UpdateReady } from "../src/web/components/shell.system.tsx";
+import type { RestartStatus, RestartView } from "../src/server/host.restart.api.ts";
+import type { RestartReport } from "../src/host/host.handoff.types.ts";
 import { ThemeToggle } from "../src/web/components/theme.toggle.tsx";
 import { SYNC_IDLE_STALL_MS, SYNC_INGEST_STUCK_MS, SYNC_STEP_STUCK_MS, syncExplain, syncState, syncSummary, systemStatus } from "../src/web/lib/system.status.ts";
 import { closeManagersSocket, getInbox } from "../src/web/lib/use.managers.ts";
@@ -76,32 +77,36 @@ describe("popover actions", () => {
   });
 
   // test-only fakes of the client calls; a restart answers "restarting" and is then polled.
-  const fakes = (states: RestartStatus["state"][], error?: string) => {
+  const LIVE = { hostRestarting: false, openShells: 0, supervised: true, update: null };
+  const report = (o: Partial<RestartReport> = {}): RestartReport => ({ ms: 2400, reattached: 5, resumed: 1, cut: 0, workLost: 0, ...o });
+  const fakes = (states: RestartStatus["state"][], error?: string, done: Partial<RestartStatus> = {}) => {
     const calls: string[] = [];
     const fake = {
       startHost: async () => void calls.push("start"),
       restartHost: async (): Promise<RestartStatus> => (calls.push("restart"), { state: "restarting", at: null }),
-      getRestartStatus: async (): Promise<RestartStatus> => (calls.push("status"), { state: states.shift() ?? "restarting", at: null, ...(error ? { error } : {}) }),
+      getRestartStatus: async (): Promise<RestartView> => {
+        calls.push("status");
+        const state = states.shift() ?? "restarting";
+        return { state, at: null, ...LIVE, ...(error ? { error } : {}), ...(state === "done" ? done : {}) };
+      },
       refreshMeta: () => void calls.push("meta"),
       sleep: async () => {},
     };
     return { calls, fake };
   };
 
-  test("each action calls its API; Restart polls the status until the engine is back", async () => {
-    const { calls, fake } = fakes(["restarting", "done"]);
+  test("each action calls its API; Restart polls the status until the engine is back and shows its report", async () => {
+    const line = "Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0";
+    const { calls, fake } = fakes(["restarting", "done"], undefined, { report: report(), line });
     for (const a of systemActions("down", "ok").slice(0, 2)) await runSystemAction(a, fake);
-    expect(await runSystemAction(systemActions("up", "ok")[0]!, fake)).toContain("Managers resume");
+    expect(await runSystemAction(systemActions("up", "ok")[0]!, fake)).toEqual({ tone: "success", text: line });
     expect(calls).toEqual(["start", "meta", "restart", "status", "status"]);
   });
 
-  test("Restart anyway sends force to the restart call", async () => {
-    const seen: boolean[] = [];
-    const { fake } = fakes(["done"]);
-    const restart = systemActions("up", "ok")[0]!;
-    await runSystemAction({ ...restart, force: true }, { ...fake, restartHost: async (force?: boolean) => (seen.push(!!force), { state: "done", at: null } as RestartStatus) });
-    await runSystemAction(restart, { ...fake, restartHost: async (force?: boolean) => (seen.push(!!force), { state: "done", at: null } as RestartStatus) });
-    expect(seen).toEqual([true, false]);
+  test("work lost above 0 is a warning with the plain number; a started host (no report) says so", () => {
+    const line = "Restarted in 3.1 s · 4 kept running · 0 resumed · work lost 2";
+    expect(restartNote({ state: "done", at: null, report: report({ workLost: 2 }), line })).toEqual({ tone: "warning", text: line });
+    expect(restartNote({ state: "done", at: null, pid: 3 })).toEqual({ tone: "success", text: "Engine started" });
   });
 
   test("a failed restart throws its reason; one that never ends gives up with a pointer to Machine", async () => {
@@ -156,6 +161,33 @@ describe("footer rendering", () => {
     expect(html).toContain('aria-label="System status"');
     expect(html).not.toContain(">Synced 2s ago</span><svg");
     expect(html).toMatch(/role="tooltip"[^>]*>Settings \((⌘,|Ctrl\+,)\)</);
+  });
+
+  test("the card reads the restart view every 500 ms while a restart runs or for a burst after the feed re-syncs, else every 15 s", () => {
+    expect(RESTART_VIEW_FAST_MS).toBe(500);
+    expect(restartViewDelay(true, 0, NOW)).toBe(RESTART_VIEW_FAST_MS); // the marker: a restart from the terminal too
+    expect(restartViewDelay(false, NOW + RESTART_BURST_MS, NOW)).toBe(RESTART_VIEW_FAST_MS); // just reconnected
+    expect(restartViewDelay(false, NOW + RESTART_BURST_MS, NOW + RESTART_BURST_MS)).toBe(RESTART_VIEW_POLL_MS);
+    expect(restartViewDelay(false, 0, NOW)).toBe(RESTART_VIEW_POLL_MS);
+  });
+
+  test("the last restart's line shows work lost plainly, in the warning colour above 0", () => {
+    const ok = renderToStaticMarkup(createElement(LastRestart, { line: "Restarted in 2.4 s · work lost 0", lost: 0 }));
+    expect(ok).toContain("work lost 0");
+    expect(ok).toContain("text-muted-foreground");
+    expect(renderToStaticMarkup(createElement(LastRestart, { line: "Restarted in 2.4 s · work lost 1", lost: 1 }))).toContain("text-tone-warning-fg");
+  });
+
+  test("a deferred dashboard update is a calm card with a Restart dashboard button; the confirm counts the terminals", () => {
+    let clicked = 0;
+    const html = renderToStaticMarkup(createElement(UpdateReady, { hostLine: "Restarted in 1.0 s · 2 kept running · 0 resumed · work lost 0", busy: false, onRestart: () => void clicked++ }));
+    expect(html).toContain(UPDATE_READY_TEXT);
+    expect(UPDATE_READY_TEXT).toBe("Update ready: restart the dashboard when your open terminals are done");
+    expect(html).toContain("2 kept running");
+    expect(html).toMatch(/<button[^>]*>Restart dashboard<\/button>/);
+    expect(dashboardShellsText(1)).toBe("1 open terminal in the dashboard will close.");
+    expect(dashboardShellsText(3)).toBe("3 open terminals in the dashboard will close.");
+    expect(dashboardShellsText(0)).toBe("No terminals are open in the dashboard.");
   });
 
   test("the theme button cycles system, light, dark with a tooltip naming the next one", () => {

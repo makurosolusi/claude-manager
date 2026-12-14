@@ -26,7 +26,9 @@ import { buildHandlers, Subscribers } from "./host.dispatch.ts";
 import { HostGrants } from "./host.grants.ts";
 import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
 import type { HostHandler } from "./host.socket.ts";
-import { hostLog, loadStateOrRecover } from "./host.state.ts";
+import { flushState, hostLog, loadStateOrRecover } from "./host.state.ts";
+import type { BootReport } from "./host.handoff.types.ts";
+import { runHandoffHooks, writeHandoffSummary } from "./host.restart.files.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import { runAgents, type ContinueDeps } from "./manager.continue.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
@@ -77,6 +79,8 @@ export interface ManagerHostOptions {
   writeModState?: (s: ModState) => void;
   /** test-only: replaces SHUTDOWN_STOP_TIMEOUT_MS. */
   shutdownTimeoutMs?: number;
+  /** Awaited (up to HANDOFF_HOOK_TIMEOUT_MS) before a restart handoff, so work in flight (a poller's send) ends first. */
+  handoffHooks?: (() => Promise<void>)[];
 }
 
 /** The smart-settings warnings last logged by `modBase`; the same set is not logged again on every write. */
@@ -227,6 +231,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused });
   // Autopilot: the managers marked above are resumed 30 s after boot; crash loops retry after a cool-down; due project reminders wake their manager.
   const wake = new AutopilotWake({ registry: reg, resumer, log, paused });
+  // Once every exit hook is wired and before the socket serves: an adopted child that exits reaches them, and no send can spawn a second child.
+  const boot: BootReport | undefined = await reg.reattachAll().catch((err: unknown) => void log(`boot: adopting the previous host's children failed: ${msg(err)}`));
   wake.start();
   // No catch-up: jobs that came due while the host was down wait for their next slot.
   void rebaseDue().catch((err: unknown) => log(`jobs: rebase after boot failed: ${msg(err)}`));
@@ -237,7 +243,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
-  let shuttingDown = false;
+  let shuttingDown = false, handingOff = false;
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
@@ -264,8 +270,21 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       approvals.dispose();
       await reg.stopAll();
     },
+    // A restart: every chat child keeps running for the next host (pending approvals stay in its files); never signalled.
+    onHandoff: async () => {
+      handingOff = true;
+      approvals.dispose();
+      await runHandoffHooks(o.handoffHooks ?? [], log);
+      const summary = await reg.handoffAll();
+      flushState(); // the handed-off pids are on disk before the next host boots
+      writeHandoffSummary(summary);
+    },
+    boot: () => boot,
+    // A second stop request during a handoff (SIGTERM, Ctrl-C) exits at once but kills no child: the next host adopts
+    // the ones handed off and reaps the rest at boot, as after a crash.
     onForceStop: async () => {
       brain.beginClose();
+      if (handingOff) return void log("stopping now during a handoff: children are left for the next host");
       await reg.killAll();
     },
     ...(o.shutdownTimeoutMs === undefined ? {} : { shutdownTimeoutMs: o.shutdownTimeoutMs }),

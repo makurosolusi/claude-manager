@@ -3,9 +3,9 @@ import { CliError } from "../cli.error.ts";
 import { hostCall, pingHost } from "../host/host.client.ts";
 import { startManagerHost } from "../host/host.daemon.ts";
 import { ensureHost, markStoppedByOwner } from "../host/host.ensure.ts";
-import { HOST_STOP_WAIT_MS, restartHost, waitHostExit } from "../host/host.restart.ts";
-import { busyChats, busyText, waitIdle, WHEN_IDLE_MAX_MS, type BusyChat } from "../host/host.busy.ts";
-import { restartServiceIfInstalled } from "../service/service.manager.ts";
+import { HOST_STOP_WAIT_MS, restartHostReport, restartLine, restartViaHelper, stopLeftChildren, waitHostExit, type EngineRestart, type RestartOutcome } from "../host/host.restart.ts";
+import { restartDashboardOrDefer } from "../server/dashboard.update.ts";
+import { deferredDashboardLine } from "./install.command.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostLog } from "../host/host.state.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
@@ -14,11 +14,11 @@ import type { Command } from "./command.types.ts";
 const USAGE = `Usage: claude-manager host <subcommand>
 
   host start [--json]    Start the background host that owns manager sessions (no-op when running)
-  host stop [--json]     Suspend every manager and stop the host
+  host stop [--json]     Suspend every manager and stop the host (with no host running, stops the chats a restart left running)
   host status [--json]   pid, uptime and manager count, or "host not running"
-  host restart [--json] [--force] [--when-idle]
-                         Restart the host (managers suspend and resume on their next message) and the dashboard service.
-                         Refused while a chat is busy (a turn, worker or background shell): --when-idle waits up to 2 h, --force cuts them
+  host restart [--json]  Restart the host at once and the dashboard service. Chats keep running and the new host adopts
+                         them; a terminal chat gets up to 60 s to go quiet, then is cut and resumed with a note.
+                         --force and --when-idle are still accepted and do nothing
   host serve             Run the host in the foreground (what start runs detached)`;
 
 /** Liveness probe and wait limit of `stop`; tests replace them (an in-process host shares the test's pid). */
@@ -46,49 +46,56 @@ async function stop(json: boolean): Promise<number> {
   // Before the shutdown ask: the dashboard tick must see an owner stop, not a crash, and leave the host down.
   markStoppedByOwner();
   const live = await pingHost();
-  if (!live) return out(json, { stopped: false, running: false }, "host not running"), 0;
+  if (!live) {
+    // A restart whose new host never came up leaves its chats running unsupervised: stop them too.
+    const killed = await stopDeps.reapLeft();
+    const tail = killed.length ? `; stopped ${killed.length} chat${killed.length === 1 ? "" : "s"} left running` : "";
+    return out(json, { stopped: false, running: false, killed }, `host not running${tail}`), 0;
+  }
   await hostCall({ verb: "shutdown", args: {} });
   await waitHostExit(live.pid, stopWait.isAlive, stopWait.timeoutMs);
   out(json, { stopped: true, pid: live.pid }, `host stopped (pid ${live.pid}); managers suspended`);
   return 0;
 }
 
-/** What `host restart` runs; tests replace it (`busyChats`/`waitIdle` default to the host's answer). */
+/** What `host stop` with no host running stops: chat children a handoff left, proven ours (stopLeftChildren). Tests replace it. */
+export const stopDeps = { reapLeft: (): Promise<string[]> => stopLeftChildren() };
+
+/** What `host restart` runs; tests replace it. */
 export const restartDeps: {
-  restartHost: () => Promise<number | null>; startHost: () => Promise<{ pid: number }>; restartService: () => Promise<boolean>;
-  busyChats?: () => Promise<BusyChat[]>; waitIdle?: () => Promise<BusyChat[]>;
+  restartHost: () => Promise<RestartOutcome | null>; startHost: () => Promise<{ pid: number }>;
+  restartDashboard: (hostLine: string) => Promise<{ serviceRestarted: boolean; openShells: number | null }>;
+  viaHelper: () => Promise<EngineRestart>;
 } = {
-  restartHost,
+  restartHost: () => restartHostReport(),
   startHost: () => ensureHost({ allowStart: true, explicit: true }),
-  restartService: () => restartServiceIfInstalled(),
-  busyChats: () => busyChats(),
-  waitIdle: () => waitIdle(),
+  restartDashboard: (hostLine) => restartDashboardOrDefer(hostLine),
+  viaHelper: () => restartViaHelper(),
 };
 
+const EMPTY_REPORT = { ms: 0, reattached: 0, resumed: 0, cut: 0, workLost: 0 };
+
 /**
- * Restarts the engine the way `install`/`update` do (install.command.ts goLive): the host, then the dashboard when it runs
- * as the service. A host that was down is started. A dashboard started by hand keeps running; it reconnects to the new host.
+ * Restarts the engine the way `install`/`update` do (install.command.ts goLive): the host (chats keep running), then the
+ * dashboard when it runs as the service, unless terminals are open in it (restartDashboardOrDefer: it offers the restart). A host that was down is started. A dashboard started by hand keeps running; it
+ * reconnects to the new host. Asked from inside a host chat, a detached helper runs it (restartViaHelper).
  */
-export async function restartEngine(d = restartDeps, env: NodeJS.ProcessEnv = process.env, o: { force?: boolean; whenIdle?: boolean } = {}): Promise<{ pid: number; serviceRestarted: boolean }> {
-  // The host marks every chat it runs; a restart from inside one would stop the chat that asked for it.
-  if (env[HOST_SESSION_ENV]) throw new CliError("host restart: refused inside a chat the host runs, because it would stop this chat. Ask the owner to use Restart Engine in the app, or to run claude-manager host restart in a terminal", 1, "conflict");
-  // A restart kills every chat child and its workers: refused while any is busy, unless forced or waited out.
-  if (!o.force) {
-    const busy = o.whenIdle ? await (d.waitIdle ?? waitIdle)() : await (d.busyChats ?? busyChats)();
-    if (busy.length) {
-      const why = o.whenIdle ? `still busy after ${WHEN_IDLE_MAX_MS / 3600_000} h` : "a restart would kill them";
-      throw new CliError(`host restart: refused, ${busyText(busy)}; ${why}. Wait for them, use --when-idle, or --force`, 1, "conflict");
-    }
-  }
-  const pid = (await d.restartHost()) ?? (await d.startHost()).pid;
-  return { pid, serviceRestarted: await d.restartService() };
+export async function restartEngine(d = restartDeps, env: NodeJS.ProcessEnv = process.env): Promise<EngineRestart> {
+  if (env[HOST_SESSION_ENV]) return d.viaHelper();
+  const r = (await d.restartHost()) ?? { pid: (await d.startHost()).pid, report: EMPTY_REPORT };
+  return { ...r, ...(await d.restartDashboard(restartLine(r.report))) };
 }
+
+/** Said once when `--force` or `--when-idle` is passed: they no longer change anything. */
+export const NO_OP_FLAGS_NOTE = "note: --force and --when-idle are no longer needed; a restart keeps chats running";
 
 async function restart(args: string[]): Promise<number> {
   const { values } = parseArgs({ args, options: { json: { type: "boolean", default: false }, force: { type: "boolean", default: false }, "when-idle": { type: "boolean", default: false } }, allowPositionals: false });
   const json = values.json as boolean;
-  const r = await restartEngine(restartDeps, process.env, { force: values.force as boolean, whenIdle: values["when-idle"] as boolean });
-  out(json, { restarted: true, ...r }, `host restarted (pid ${r.pid})${r.serviceRestarted ? "; dashboard service restarted" : "; no dashboard service to restart"}`);
+  if (values.force || values["when-idle"]) console.error(NO_OP_FLAGS_NOTE);
+  const r = await restartEngine();
+  const dash = r.openShells !== 0 ? `\n${deferredDashboardLine(r.openShells)}` : r.serviceRestarted ? "; dashboard service restarted" : "";
+  out(json, { restarted: true, ...r }, `${restartLine(r.report)} (pid ${r.pid})${dash}`);
   return 0;
 }
 

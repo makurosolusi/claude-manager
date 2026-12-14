@@ -4,6 +4,8 @@ import { CliError } from "../cli.error.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import type { Warning } from "./health.ts";
 import { within } from "./chat.lines.ts";
+import { PTY_DRAIN_MAX_MS } from "./host.busy.ts";
+import { HANDOFF_HOOK_TIMEOUT_MS } from "./host.restart.files.ts";
 import { pingHost } from "./host.client.ts";
 import { guardHandlers } from "./host.dispatch.ts";
 import { ensureHostDir, hostPidPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
@@ -12,6 +14,7 @@ import { emptyState, flushState, hostLog, loadState, readPid, removePidIf, write
 import { isHostProcess } from "./host.ensure.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import type { ManagerRecord, PingResult } from "./host.types.ts";
+import type { BootReport } from "./host.handoff.types.ts";
 import { wireManagerHost, type ManagerHostOptions } from "./host.wiring.ts";
 
 export { REAP_INTERVAL_MS, VAULT_COPY_INTERVAL_MS, type ManagerHostOptions } from "./host.wiring.ts";
@@ -24,6 +27,8 @@ const PROBE_TIMEOUT_MS = 1000;
  * it, and it ends well inside the HOST_STOP_WAIT_MS a `stop` or `restart` waits for the process to exit.
  */
 export const SHUTDOWN_STOP_TIMEOUT_MS = 20_000;
+/** Deadline of `onHandoff`: the handoff hooks, then a busy terminal manager's quiet-wait (PTY_DRAIN_MAX_MS), plus a margin. */
+export const HANDOFF_TIMEOUT_MS = HANDOFF_HOOK_TIMEOUT_MS + PTY_DRAIN_MAX_MS + 10_000;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export interface DaemonOptions {
@@ -31,6 +36,10 @@ export interface DaemonOptions {
   handlers?: HostHandlers;
   /** Runs on graceful stop before the socket closes: stop children, mark them `suspended` (PLAN/10 §4.1). */
   onShutdown?: () => void | Promise<void>;
+  /** Runs instead of `onShutdown` on a restart handoff: leaves every child running for the next host. Its presence makes `ping` say `handoff: 1`. */
+  onHandoff?: () => void | Promise<void>;
+  /** What this host's boot adopted, for `ping.boot`. */
+  boot?: () => BootReport | undefined;
   /** Live managers for `ping` and the default `list`; defaults to the state loaded at boot. */
   managers?: () => ManagerRecord[];
   /** Host-level warnings for `ping`. */
@@ -48,8 +57,8 @@ export interface DaemonHandle {
   startedAt: string;
   /** Resolves once the daemon has fully stopped. */
   closed: Promise<void>;
-  /** Graceful stop (idempotent). */
-  shutdown(why: string): Promise<void>;
+  /** Graceful stop (idempotent); `handoff` leaves the children running for the next host (`onHandoff`). */
+  shutdown(why: string, o?: { handoff?: boolean }): Promise<void>;
   /** True once a stop began. */
   stopping(): boolean;
   /** Immediate stop (a second stop request): kills what is left, saves state, removes host.pid. The caller then exits. */
@@ -76,14 +85,19 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
   }
   let opts: DaemonOptions = typeof input === "function" ? {} : input;
   const managers = () => (opts.managers ?? (() => boot.managers))();
-  const ping = (): PingResult => ({
-    pid: process.pid,
-    startedAt: startedAt.toISOString(),
-    uptimeMs: Date.now() - startedAt.getTime(),
-    managers: managers().length,
-    version: pkg.version,
-    health: opts.health?.() ?? [],
-  });
+  const ping = (): PingResult => {
+    const boot = opts.boot?.();
+    return {
+      pid: process.pid,
+      startedAt: startedAt.toISOString(),
+      uptimeMs: Date.now() - startedAt.getTime(),
+      managers: managers().length,
+      version: pkg.version,
+      health: opts.health?.() ?? [],
+      ...(opts.onHandoff ? { handoff: 1 as const } : {}),
+      ...(boot ? { boot } : {}),
+    };
+  };
 
   let resolveClosed!: () => void;
   const closed = new Promise<void>((r) => (resolveClosed = r));
@@ -99,13 +113,19 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
     }
   };
   // The listener goes first, so no new request lands while the children stop; closed always resolves.
-  const shutdown = (why: string) =>
+  const shutdown = (why: string, o: { handoff?: boolean } = {}) =>
     (stopping ??= (async () => {
       try {
-        hostLog(`stopping: ${why}`);
+        const handoff = o.handoff === true && opts.onHandoff !== undefined;
+        hostLog(`stopping: ${why}${handoff ? " (handoff: children keep running)" : ""}`);
         await step("marking the host as stopping", () => opts.onStopping?.());
         await step("closing the socket", () => server?.stop());
-        await step("stopping managers", async () => {
+        // A handoff that runs late is logged, never escalated to a kill: the next host cuts and resumes what was not handed off.
+        if (handoff) await step("handing managers off", async () => {
+          const ms = opts.shutdownTimeoutMs ?? HANDOFF_TIMEOUT_MS;
+          if ((await within(Promise.resolve(opts.onHandoff?.()), ms)) === "timeout") throw new Error(`not done after ${ms} ms; exiting without signalling any child`);
+        });
+        else await step("stopping managers", async () => {
           const ms = opts.shutdownTimeoutMs ?? SHUTDOWN_STOP_TIMEOUT_MS;
           if ((await within(Promise.resolve(opts.onShutdown?.()), ms)) !== "timeout") return;
           await opts.onForceStop?.();
@@ -140,9 +160,10 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
     const handlers: HostHandlers = {
       ...guardHandlers({ list: () => ({ managers: managers() }), ...opts.handlers }, () => stopping !== null),
       ping,
-      shutdown: () => {
+      shutdown: (args: { handoff?: boolean }) => {
         // Reply first; the stop runs after the reply is written.
-        setTimeout(() => shutdown("stop requested").catch((err: unknown) => hostLog(`shutdown failed: ${msg(err)}`)), 0);
+        const handoff = args?.handoff === true;
+        setTimeout(() => shutdown(handoff ? "restart requested" : "stop requested", { handoff }).catch((err: unknown) => hostLog(`shutdown failed: ${msg(err)}`)), 0);
         return { stopping: true };
       },
     };

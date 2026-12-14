@@ -61,7 +61,7 @@ interface HeroProps {
   onAsk: (text: string) => void;
 }
 
-/** "Your team" on the new-chat screen: the manager large, the bots as a face row, live state, and the team switcher. Collapses to a bar on phones. */
+/** "Your team" on the new-chat screen: the manager large, the bots as a face row, live state, the team switcher, and plain Claude as a small opt-out. Collapses to a bar on phones. */
 export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroProps) {
   const m = hero.manager;
   const busyBots = hero.bots.filter((b) => busy.has(b.name)).length + (hero.agent && busy.has(hero.agent) ? 1 : 0);
@@ -97,6 +97,11 @@ export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroPro
             {busyBots ? `${busyBots} busy in other chats right now` : "Everyone is free"}
           </span>
           {spendUsd !== undefined && <span>{fmtUsd(spendUsd)} spent by this team today</span>}
+        </p>
+      )}
+      {m && (
+        <p className="text-xs text-muted-foreground">
+          Just a quick question? <button type="button" onClick={() => onPick("claude")} className={`rounded-sm underline underline-offset-2 hover:text-foreground max-sm:min-h-11 ${FOCUS}`}>Use plain Claude</button> (one Claude, no team).
         </p>
       )}
     </section>

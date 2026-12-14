@@ -78,9 +78,9 @@ export const lastAgentKey = (rootId: string): string => `cm-workspace-agent:${ro
 export function readLastAgent(rootId: string, store?: Pick<Storage, "getItem">): AgentKey | undefined {
   try { const v = (store ?? localStorage).getItem(lastAgentKey(rootId)); return isAgentKey(v) ? v : undefined; } catch { return undefined; }
 }
-/** Remembers the agent picked in a project (plain Claude is the default, so it is forgotten); storage failures only lose the memory. */
-export function rememberAgent(rootId: string, key: AgentKey, store?: Pick<Storage, "setItem" | "removeItem">): void {
-  try { if (key === "claude") (store ?? localStorage).removeItem(lastAgentKey(rootId)); else (store ?? localStorage).setItem(lastAgentKey(rootId), key); } catch { /* private mode or quota: the pick just is not remembered */ }
+/** Remembers the agent the owner explicitly picked in a project, plain Claude included (only a pick stores it); storage failures only lose the memory. */
+export function rememberAgent(rootId: string, key: AgentKey, store?: Pick<Storage, "setItem">): void {
+  try { (store ?? localStorage).setItem(lastAgentKey(rootId), key); } catch { /* private mode or quota: the pick just is not remembered */ }
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -169,7 +169,10 @@ export const isAgentKey = (v: string | null | undefined): v is AgentKey => v ===
  */
 export const agentKeyOf = (m: { agent: string; division?: string }, divisions: readonly { id: string; name: string }[]): AgentKey => {
   const d = divisions.find((x) => m.agent === `${x.id}${DIVISION_MANAGER_SUFFIX}`) ?? (m.division ? divisions.find((x) => x.name === m.division) : undefined);
-  return d ? `division:${d.id}` : m.agent === "manager" ? "manager" : "claude";
+  if (d) return `division:${d.id}`;
+  // Divisions not loaded yet: the agent name still says which team it is, so a team chat never reads as plain Claude.
+  const own = m.agent.endsWith(DIVISION_MANAGER_SUFFIX) ? `division:${m.agent.slice(0, -DIVISION_MANAGER_SUFFIX.length)}` : null;
+  return isAgentKey(own) ? own : m.agent === "manager" ? "manager" : "claude";
 };
 
 /** What a chat stopped by an engine restart (`host-restart`) says, here and on its status row. */

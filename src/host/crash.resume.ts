@@ -33,7 +33,7 @@ const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: 
 /** Marks the managers that were `working` when the previous host run ended: suspended, with the host-restart note. */
 export function markHostRestarts(reg: ManagerRegistry, now = new Date()): void {
   for (const [id, was] of reg.bootStatus) {
-    if (was !== "working") continue;
+    if (was !== "working" || reg.bootHandoffs.has(id)) continue; // a handed-off child carries on: nothing was cut
     const reason = classify(null, { turnRunning: true, openCalls: [], pendingApprovals: 0 });
     const exit = { code: null, signal: null, at: now.toISOString(), reason, detail: "the host stopped while it was working" };
     reg.recordExit(id, { exit, status: "suspended", note: HOST_RESTART_NOTE });

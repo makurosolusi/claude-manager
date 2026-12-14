@@ -1,13 +1,11 @@
-import type { Subprocess } from "bun";
 import { existsSync } from "node:fs";
 import { DEFAULT_CLAUDE_BIN, resolveClaudeBin } from "../claude/claude.bin.ts";
 import { CliError } from "../cli.error.ts";
-import { ownGroup } from "../machine/process.group.ts";
 
 /** Re-exported: chat and PTY children stop through it. */
 export { signalGroup } from "../machine/process.group.ts";
 
-// Helpers of the chat child: spawning, subscriber fan-out, stdout line splitting, exit classification, group signals
+// Helpers of the chat child: spawn failures, subscriber fan-out, stdout line splitting, exit classification, group signals
 // and timeouts.
 
 /** `CliError.code` of a start that failed because the Claude binary is not on PATH. */
@@ -25,16 +23,6 @@ export function spawnFailure(what: "chat" | "pty", cmd: string[], cwd: string, e
   const text = `${what}: failed to start ${cmd[0]} in ${cwd}: ${msg(err)}${hint ? `. ${hint}` : ""}`;
   // The folder exists, so the missing thing is the binary: the UI offers "install Claude Code" from this code.
   return errCode(err) === "ENOENT" ? new CliError(text, 1, "conflict", existsSync(cwd) ? CLAUDE_MISSING : undefined) : new Error(text);
-}
-
-/** Starts the child with piped stdio in its own process group; a spawn failure throws with the binary and cwd. */
-export function spawnChild(cmd: string[], cwd: string, env: Record<string, string | undefined>): Subprocess<"pipe", "pipe", "pipe"> {
-  try {
-    // Its own process group (Unix), so a stop reaches the tools it started, and the host's terminal signals don't.
-    return Bun.spawn(cmd, { cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe", ...ownGroup() });
-  } catch (err) {
-    throw spawnFailure("chat", cmd, cwd, err);
-  }
 }
 
 /** Calls every subscriber; one that throws is logged and the rest still run. */

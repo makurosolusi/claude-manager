@@ -185,6 +185,10 @@ Three things hold in every mode: a cell you set by hand (`policy set`), a worker
 
 A manager can use the same commands for you. Each change it makes is recorded. See [docs/control.md](docs/control.md).
 
+### Restarting the engine
+
+`claude-manager host restart` (or Restart engine in the dashboard's System card) takes a few seconds. Running chats, their workers and background commands keep going: the new engine takes them over where the old one stopped. A terminal chat gets up to 60 s to go quiet, then it is cut and resumed with a note. The System card shows "Restarting…", then the result, for example "Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0". Work lost above 0 is always shown. `install` and `update` restart the engine the same way, and the dashboard service too, unless terminals are open in the dashboard: then it shows "Update ready" with a Restart dashboard button for when they are done.
+
 ## Dashboard
 
 `claude-manager dashboard` serves a local web app. The sidebar has these groups: Work (Home, Workspace), Team (Managers, Agents, Divisions, Market), Activity (Logs, Reminders, Jobs, Memory), Analytics (Usage, Projects, Sessions) and System (Machine), with Settings (every setting in one place, ⌘,) pinned at the foot. A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).

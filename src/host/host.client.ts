@@ -5,6 +5,7 @@ import { hostSockPath } from "./host.paths.ts";
 import { hostKeyPath, IDENTITY_FAILED, readHostKey } from "./host.key.ts";
 import { connectPipe, type HostSock, type HostSockHandlers } from "./host.pipe.ts";
 import { lineReader, socketWriter } from "./host.socket.io.ts";
+import { restartingNow } from "./host.restart.files.ts";
 import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
 
 export const HOST_CALL_TIMEOUT_MS = 5000;
@@ -60,7 +61,14 @@ export interface CallOptions {
   timeoutMs?: number;
   /** Defaults to `hostSockPath()`. */
   path?: string;
+  /** Retry a refused connection for as long as a host restart is in flight (default true; probes like `ping` pass false). */
+  gapRetry?: boolean;
 }
+
+/** Pause between connection attempts during a restart gap. */
+const GAP_RETRY_POLL_MS = 250;
+/** Connection failures: the request never reached a host, so retrying it can't run it twice. */
+const refused = new WeakSet<Error>();
 
 /** A connection to the host: the unix socket, or on Windows the named pipe, after the key check (host.pipe.ts). */
 async function connectHost(path: string, socket: HostSockHandlers<undefined>): Promise<unknown> {
@@ -71,10 +79,12 @@ async function connectHost(path: string, socket: HostSockHandlers<undefined>): P
   return connectPipe(path, socket, key);
 }
 
-const connectFailed = (path: string, err: unknown) =>
-  (err as Error)?.message?.startsWith(IDENTITY_FAILED) // a pipe whose owner can't prove the key: not ours, so not "not running"
-    ? new HostDownError(`claude-manager ${(err as Error).message} (${path})`, { cause: err })
-    : new HostDownError(`claude-manager host is not running (${path}): ${(err as NodeJS.ErrnoException)?.code ?? (err as Error)?.message}`, { cause: err });
+const connectFailed = (path: string, err: unknown) => {
+  if ((err as Error)?.message?.startsWith(IDENTITY_FAILED)) return new HostDownError(`claude-manager ${(err as Error).message} (${path})`, { cause: err }); // a pipe whose owner can't prove the key: not ours, so not "not running"
+  const down = new HostDownError(`claude-manager host is not running (${path}): ${(err as NodeJS.ErrnoException)?.code ?? (err as Error)?.message}`, { cause: err });
+  refused.add(down);
+  return down;
+};
 
 function parse(line: string): HostWireMessage {
   try {
@@ -84,8 +94,23 @@ function parse(line: string): HostWireMessage {
   }
 }
 
-/** One request/reply over a fresh connection. Typed results: `hostCall<HostResult<"ping">>({ verb: "ping", args: {} })`. */
-export function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {}): Promise<T> {
+/**
+ * One request/reply over a fresh connection. Typed results: `hostCall<HostResult<"ping">>({ verb: "ping", args: {} })`.
+ * While a host restart is in flight (a fresh `restarting` marker, RESTARTING_STALE_MS), a refused connection is retried
+ * until the new host answers, so MCP tools and hooks ride out the whole gap, a terminal's quiet-wait included.
+ */
+export async function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {}): Promise<T> {
+  for (;;) {
+    try {
+      return await hostCallOnce<T>(req, opts);
+    } catch (err) {
+      if (opts.gapRetry === false || !refused.has(err as Error) || !restartingNow()) throw err;
+    }
+    await Bun.sleep(GAP_RETRY_POLL_MS);
+  }
+}
+
+function hostCallOnce<T>(req: HostCall, opts: CallOptions): Promise<T> {
   const path = opts.path ?? hostSockPath();
   const timeoutMs = opts.timeoutMs ?? HOST_VERB_TIMEOUT_MS[req.verb] ?? HOST_CALL_TIMEOUT_MS;
   const id = crypto.randomUUID();
@@ -136,7 +161,7 @@ export function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {}): Pr
 /** `ping`, or null when the host is down. Any other failure throws. */
 export async function pingHost(opts: CallOptions = {}): Promise<PingResult | null> {
   try {
-    return await hostCall<PingResult>({ verb: "ping", args: {} }, opts);
+    return await hostCall<PingResult>({ verb: "ping", args: {} }, { gapRetry: false, ...opts });
   } catch (err) {
     if (err instanceof HostDownError) return null;
     throw err;

@@ -15,17 +15,19 @@ import { ConnectingSkeleton, HostDownCard, ProblemCard, Strip } from "@/componen
 import { Button } from "@/components/ui/button.tsx";
 import { useAuth } from "@/lib/claude.auth.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { forget, getDivisionChoices, ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
+import { forget, ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
 import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
 import { mentionToken } from "@/lib/workspace.mention.ts";
 import { usePanelController } from "@/lib/workspace.panel.ts";
-import { classifyProblem, isAgentKey, readLastAgent, rememberAgent, type AgentKey } from "@/lib/workspace.model.ts";
+import { classifyProblem } from "@/lib/workspace.model.ts";
+import { useNewChatAgent } from "@/lib/workspace.agent.use.ts";
+import { DraftCarry } from "@/lib/workspace.draft.ts";
 import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
 import { terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.model.ts";
-import { pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot } from "@/lib/workspace.restore.ts";
+import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot } from "@/lib/workspace.restore.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 
@@ -58,12 +60,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const showPanel = !readOnly && !!root && !!roots;
   const changes = useChanges(root?.id, showPanel);
   const [mention, setMention] = useState<ComposerInsert>();
-  const [divisions, setDivisions] = useState<{ id: string; name: string }[]>([]);
-  const agentParam = params.get("agent");
-  // Who answers a new chat: the link's `agent`, else the one last picked in this project (remembered like the model), else Claude.
-  const [agent, setAgent] = useState<AgentKey>(isAgentKey(agentParam) ? agentParam : "claude");
-  const pickAgent = (k: AgentKey) => { setAgent(k); if (root) rememberAgent(root.id, k); };
-  useEffect(() => { if (isAgentKey(agentParam)) pickAgent(agentParam); else if (root) setAgent(readLastAgent(root.id) ?? "claude"); }, [agentParam, root?.id]);
+  // Who answers a new chat: the link's `agent`, the owner's pick for this project, its default team, else Manager (never plain by fallback).
+  const { agent, pick: pickAgent, divisions } = useNewChatAgent(root?.id, params.get("agent"));
   const auth = useAuth();
   // Sign-in sheet: offered once up front when Claude cannot answer (so a first message is never lost), and from a signed-out card.
   const [signIn, setSignIn] = useState<{ retry?: () => void } | null>(null);
@@ -89,22 +87,19 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // `?opened=<openedAt>` (Open Folder in the app): select that folder; read the roots once more if it is not listed yet.
   const opened = params.get("opened");
   const reloadedFor = useRef<string | null>(null);
+  const [unfound, setUnfound] = useState<string | null>(null);
   useEffect(() => {
     if (!opened || !roots) return;
     const r = rootForOpened(roots, opened);
     if (r) location.replace(workspaceHref(r.id));
     else if (reloadedFor.current !== opened) { reloadedFor.current = opened; reload(); }
+    else setUnfound(opened);
   }, [opened, roots, reload]);
-  useEffect(() => {
-    let alive = true;
-    getDivisionChoices(root?.id).then((d) => {
-      if (!alive) return;
-      setDivisions(d.divisions);
-      // A remembered division that was deleted since would fail the start: fall back to Claude.
-      setAgent((a) => (a.startsWith("division:") && !d.divisions.some((x) => `division:${x.id}` === a) ? "claude" : a));
-    }, (e: unknown) => console.warn(`divisions unavailable: ${(e as Error).message}`));
-    return () => { alive = false; };
-  }, [root?.id]);
+  // Until the opened folder is known the page still points at the previous project: wait instead of offering a chat there.
+  const awaitingOpen = openPending(opened, unfound, !!refreshError);
+  // The new-chat draft goes with an Open folder to the folder it lands on; an abandoned one is dropped (see DraftCarry).
+  const drafts = useRef(new DraftCarry()).current;
+  const carried = drafts.carry(awaitingOpen);
 
   const live = chat ? recents.live.find((m) => m.id === chat) : undefined;
   // A chat whose session the owner resumed in a terminal shows that terminal's live view until the host runs it again.
@@ -127,7 +122,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
-  else if (!roots || restoring) body = <ConnectingSkeleton />;
+  else if (!roots || restoring || awaitingOpen) body = <ConnectingSkeleton />;
   else if (tasksTab) body = <TasksView params={params} root={root} recents={recents} readOnly={readOnly} />;
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
@@ -145,14 +140,14 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       )}
     </div>
   );
-  else body = <NewChat key={root.id} root={root} agent={agent} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
+  else body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
 
   return (
     <WorkspaceFrame
       open={open}
       setOpen={setOpen}
       title={tasksTab ? "Tasks" : live ? chatTitle(live, recents.titles) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat"}
-      project={root?.name}
+      project={awaitingOpen ? undefined : root?.name}
       onRename={writable ? renameChat : undefined}
       onDelete={writable ? deleteChat : undefined}
       newChatHref={workspaceHref(root?.id)}
