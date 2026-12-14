@@ -3,6 +3,7 @@ import { ChevronsUpDown } from "lucide-react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { SystemDetails, type EngineInfo, type SystemAction } from "@/components/shell.system.details.tsx";
+import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -16,7 +17,7 @@ import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { pollService, runService, settled } from "@/lib/service.client.ts";
 import { refreshMeta } from "@/lib/sync.meta.ts";
 import { hostState, syncState, syncSummary, systemStatus } from "@/lib/system.status.ts";
-import { refreshInbox, useInbox } from "@/lib/use.managers.ts";
+import { refreshInbox, useInbox, useManagersSocket } from "@/lib/use.managers.ts";
 
 /** "Checking the sync…" goes away on its own; the result shows in the card. */
 const INFO_TOAST_MS = 4000;
@@ -27,7 +28,12 @@ export const RESTART_POLL_MS = 1000;
 export const RESTART_WAIT_MS = 120_000;
 /** How often the card reads the restart view (a restart started elsewhere, a waiting update), and while one runs. */
 export const RESTART_VIEW_POLL_MS = 15_000;
-const RESTART_VIEW_FAST_MS = 2000;
+export const RESTART_VIEW_FAST_MS = 500;
+/** After the managers feed re-syncs (the socket reconnects, or a host restart re-sends a chat's snapshot), the card polls fast this long. */
+export const RESTART_BURST_MS = 10_000;
+
+/** Wait before the next read of the restart view: fast while a restart runs (here or from the terminal) or during a burst. */
+export const restartViewDelay = (running: boolean, fastUntil: number, now: number): number => (running || now < fastUntil ? RESTART_VIEW_FAST_MS : RESTART_VIEW_POLL_MS);
 /** The calm card install leaves when it did not restart the dashboard for the owner's open terminals. */
 export const UPDATE_READY_TEXT = "Update ready: restart the dashboard when your open terminals are done";
 /** Above this many characters the status word is dropped from the row (the age stays; the tooltip has both). */
@@ -65,18 +71,28 @@ export async function runSystemAction(a: SystemAction, calls: typeof SYSTEM_CALL
   return { tone: "info", text: "Checking the sync…" };
 }
 
-/** The restart view, read on mount and polled while the tab is visible (faster while a restart runs). */
+/**
+ * The restart view, read on mount and polled while the tab is visible: fast while a restart runs and for a burst after the
+ * managers feed re-syncs, so a restart from the terminal shows its line within a second, else every 15 s.
+ */
 function useRestartView(): RestartView | null {
+  const socket = useManagersSocket();
   const [view, setView] = useState<RestartView | null>(null);
   const running = useRef(false);
+  const fastUntil = useRef(0);
   useEffect(() => {
     const load = () => getRestartStatus().then(
       (v) => { running.current = v.hostRestarting || v.state === "restarting"; setView(v); },
       (e: unknown) => console.warn(`system card: restart status unavailable: ${whyOf(e)}`),
     );
+    let stop = () => {};
+    const poll = () => { stop(); stop = startVisiblePoll(load, () => restartViewDelay(running.current, fastUntil.current, Date.now())); };
+    const burst = () => { fastUntil.current = Date.now() + RESTART_BURST_MS; void load(); poll(); };
     void load();
-    return startVisiblePoll(load, () => (running.current ? RESTART_VIEW_FAST_MS : RESTART_VIEW_POLL_MS));
-  }, []);
+    poll();
+    const offs = (["connection", "snapshot"] as const).map((e) => socket.on(e, burst));
+    return () => { stop(); for (const off of offs) off(); };
+  }, [socket]);
   return view;
 }
 
@@ -194,7 +210,10 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
         onConfirm={() => { setConfirm(null); void restartDash(); }}
         onCancel={() => setConfirm(null)}
       />
-      {note && <Toast tone={note.tone} onClose={closeNote} autoDismissMs={note.tone === "info" ? INFO_TOAST_MS : undefined}>{note.text}</Toast>}
+      {/* Beside the card, not in the bottom-right toast stack, where it covered the chat's Send button; the icon rail has no room. */}
+      {note && (rail
+        ? <Toast tone={note.tone} onClose={closeNote} autoDismissMs={note.tone === "info" ? INFO_TOAST_MS : undefined}>{note.text}</Toast>
+        : <div className="mt-1"><NoticeBar tone={note.tone} onClose={closeNote} autoDismissMs={note.tone === "info" ? INFO_TOAST_MS : undefined}>{note.text}</NoticeBar></div>)}
     </>
   );
 }

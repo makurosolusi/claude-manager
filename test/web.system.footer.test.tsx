@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SyncMeta } from "../src/server/dashboard.types.ts";
 import { Sidebar } from "../src/web/components/shell.sidebar.tsx";
 import { systemActions } from "../src/web/components/shell.system.details.tsx";
-import { dashboardShellsText, LastRestart, RESTART_POLL_MS, RESTART_WAIT_MS, restartNote, runSystemAction, UPDATE_READY_TEXT, UpdateReady } from "../src/web/components/shell.system.tsx";
+import { dashboardShellsText, LastRestart, RESTART_BURST_MS, RESTART_POLL_MS, RESTART_VIEW_FAST_MS, RESTART_VIEW_POLL_MS, restartViewDelay, RESTART_WAIT_MS, restartNote, runSystemAction, UPDATE_READY_TEXT, UpdateReady } from "../src/web/components/shell.system.tsx";
 import type { RestartStatus, RestartView } from "../src/server/host.restart.api.ts";
 import type { RestartReport } from "../src/host/host.handoff.types.ts";
 import { ThemeToggle } from "../src/web/components/theme.toggle.tsx";
@@ -161,6 +161,14 @@ describe("footer rendering", () => {
     expect(html).toContain('aria-label="System status"');
     expect(html).not.toContain(">Synced 2s ago</span><svg");
     expect(html).toMatch(/role="tooltip"[^>]*>Settings \((⌘,|Ctrl\+,)\)</);
+  });
+
+  test("the card reads the restart view every 500 ms while a restart runs or for a burst after the feed re-syncs, else every 15 s", () => {
+    expect(RESTART_VIEW_FAST_MS).toBe(500);
+    expect(restartViewDelay(true, 0, NOW)).toBe(RESTART_VIEW_FAST_MS); // the marker: a restart from the terminal too
+    expect(restartViewDelay(false, NOW + RESTART_BURST_MS, NOW)).toBe(RESTART_VIEW_FAST_MS); // just reconnected
+    expect(restartViewDelay(false, NOW + RESTART_BURST_MS, NOW + RESTART_BURST_MS)).toBe(RESTART_VIEW_POLL_MS);
+    expect(restartViewDelay(false, 0, NOW)).toBe(RESTART_VIEW_POLL_MS);
   });
 
   test("the last restart's line shows work lost plainly, in the warning colour above 0", () => {
