@@ -1,3 +1,4 @@
+import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { RateLimitEvent, ToolUse, TurnModel, UiEvent } from "../../host/chat.events.ts";
 import type { RetryInfo } from "./claude.retry.ts";
 import { applyLifecycle, applyTurnEnd } from "./managers.turn.ts";
@@ -22,6 +23,8 @@ export interface ChatMessage {
   at?: number;
   /** The compaction summary a `compact` row carries (capped by the host); unset for other messages. */
   summary?: string;
+  /** Images the owner attached (a user message); unset when none. */
+  images?: AttachmentRef[];
 }
 export interface ToolCall {
   id: string;
@@ -29,6 +32,8 @@ export interface ToolCall {
   input: unknown;
   status: "running" | "done" | "error";
   preview?: string;
+  /** Images its result returned (a screenshot); unset when none. */
+  images?: AttachmentRef[];
   /** When the call was opened and when its result arrived, in ms since the epoch; unset when the host sent no time. */
   startedAt?: number;
   endedAt?: number;
@@ -135,7 +140,7 @@ function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }> & 
 function applyResult(s: ChatState, ev: Extract<UiEvent, { type: "tool_result" }> & { at?: number }): ChatState {
   const t = s.tools[ev.toolUseId];
   if (!t) return s;
-  return { ...s, tools: { ...s.tools, [t.id]: { ...t, status: ev.isError ? "error" : "done", preview: ev.preview, ...(ev.at === undefined ? {} : { endedAt: ev.at }) } } };
+  return { ...s, tools: { ...s.tools, [t.id]: { ...t, status: ev.isError ? "error" : "done", preview: ev.preview, ...(ev.images?.length ? { images: ev.images } : {}), ...(ev.at === undefined ? {} : { endedAt: ev.at }) } } };
 }
 
 /**
@@ -169,7 +174,7 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "delta": return cap(addDelta(s, ev));
     case "message": return cap(applyMessage(s, ev));
     case "tool_result": return applyResult(s, ev);
-    case "user": return cap({ ...s, turn: "running", messages: [...s.messages, { id: ev.uuid, role: "user", text: ev.text, toolIds: [], ...atOf(ev.at) }] });
+    case "user": return cap({ ...s, turn: "running", messages: [...s.messages, { id: ev.uuid, role: "user", text: ev.text, toolIds: [], ...atOf(ev.at), ...(ev.images?.length ? { images: ev.images } : {}) }] });
     case "notice": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: ev.text, toolIds: [], ...atOf(ev.at) }] });
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `${BLOCKED_PREFIX}${ev.tool}`, toolIds: [], ...atOf(ev.at) }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max, status: ev.status ?? null, error: ev.error } };

@@ -1,0 +1,43 @@
+// Chat image references shared by the host, the server and the web page (no node imports: the web bundle uses this file).
+
+/** One image of a message or a tool result, as the chat shows it. Never carries the bytes: the page fetches `attachmentUrl(key)`. */
+export interface AttachmentRef {
+  /** The sha256 of a stored image, or a transcript key (`transcriptKey`) for an image only the transcript holds; absent when it cannot load. */
+  key?: string;
+  /** `image/png`, `image/jpeg`, `image/gif` or `image/webp`. */
+  mime: string;
+  /** File name the owner attached; absent for pasted images, tool screenshots and older messages. */
+  name?: string;
+  /** Size in bytes (estimated from the base64 length for transcript images). */
+  size?: number;
+  /** Why the image cannot be shown (the page shows this on a placeholder instead of dropping it). */
+  missing?: string;
+}
+
+/** One stored image in a chat's attachment list (newest first): who sent it and when. */
+export interface AttachmentItem extends AttachmentRef {
+  key: string;
+  /** Message uuid (an owner image) or tool call id (a tool's image). */
+  uuid: string;
+  kind: "user" | "tool";
+  /** "loopback", a paired device id, or "tool". */
+  by: string;
+  /** When it was stored, ms since the epoch. */
+  at: number;
+}
+
+export const ATTACHMENTS_API = "/api/attachments";
+/** Where the page loads an image. */
+export const attachmentUrl = (key: string): string => `${ATTACHMENTS_API}/${encodeURIComponent(key)}`;
+export const SHA256_KEY = /^[0-9a-f]{64}$/;
+/** `t.<session id>.<line byte offset>.<image index in the line>`: an image read straight from a transcript line. */
+export const TRANSCRIPT_KEY = /^t\.([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(\d+)\.(\d+)$/i;
+export const transcriptKey = (sessionId: string, offset: number, n: number): string => `t.${sessionId}.${offset}.${n}`;
+
+/** Placeholder reasons the page shows. */
+export const MISSING = {
+  removed: "This image was removed from this computer.",
+  tooLarge: "This image is too large to keep.",
+  unreadable: "This image could not be read.",
+  trashed: "This image is in the trash with its chat.",
+} as const;

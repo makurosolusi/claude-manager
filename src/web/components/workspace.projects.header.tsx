@@ -14,7 +14,7 @@ import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 
 const BADGE = "absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none";
 const STATUS: { id: StatusFilter; label: string }[] = [{ id: "working", label: "Working" }, { id: "needs", label: "Needs you" }, { id: "idle", label: "Idle" }];
-const SORTS: { id: SortMode; label: string }[] = [{ id: "manual", label: "Manual (drag)" }, { id: "recent", label: "Recent" }, { id: "name", label: "Name" }];
+const SORTS: { id: SortMode; label: string }[] = [{ id: "manual", label: "Manual (drag)" }, { id: "name", label: "Name" }];
 const IDLE_DAYS = [3, 7, 30];
 const CHECK_ROW = "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-sm px-2 text-sm hover:bg-surface-hover sm:min-h-8";
 
@@ -50,9 +50,9 @@ function Inbox({ items, now, onOpen }: { items: AttentionItem[]; now: number; on
 /** The last folder name of a project id (real or masked path), for a removed project that no longer has a row. */
 const folderOf = (id: string) => id.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || id;
 
-interface FilterProps { filters: Filters; sort: SortMode; groups: SidebarGroup[]; removed: string[]; editable: boolean; onFilters: (f: Filters) => void; onSort: (s: SortMode) => void; onRestore: (id: string) => void }
+interface FilterProps { filters: Filters; sort: SortMode; groups: SidebarGroup[]; removed: string[]; editable: boolean; onFilters: (f: Filters) => void; onSort: (s: SortMode) => void; onRestore: (id: string) => void; onSortRecent?: () => void }
 
-function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSort, onRestore }: FilterProps) {
+function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSort, onRestore, onSortRecent }: FilterProps) {
   const n = filterCount(filters);
   const toggle = (s: StatusFilter) => onFilters({ ...filters, status: filters.status.includes(s) ? filters.status.filter((x) => x !== s) : [...filters.status, s] });
   return (
@@ -80,6 +80,10 @@ function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSor
         </label>
         <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Sort</legend>
           {SORTS.map((s) => <label key={s.id} className={CHECK_ROW}><input type="radio" name="cm-sidebar-sort" checked={sort === s.id} onChange={() => onSort(s.id)} />{s.label}</label>)}
+          {editable && onSortRecent && (
+            <button type="button" onClick={(e) => { (e.currentTarget.closest("[popover]") as HTMLElement | null)?.hidePopover(); onSortRecent(); }}
+              title="Puts projects and chats in order of recent activity once; after that they stay where they are" className={cn(CHECK_ROW, "text-primary")}>Sort by recent activity</button>
+          )}
         </fieldset>
         {removed.length > 0 && (
           <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Removed projects</legend>
@@ -101,6 +105,7 @@ export interface HeaderProps {
   attention: AttentionItem[]; now: number; filters: Filters; sort: SortMode; groups: SidebarGroup[]; editable: boolean;
   /** Project ids the owner removed from the Workspace, listed under the filter menu with Restore. */ removed?: string[]; onRestore?: (id: string) => void;
   onFilters: (f: Filters) => void; onSort: (s: SortMode) => void; onOpenItem: (a: AttentionItem) => void;
+  /** "Sort by recent activity": writes the current activity order as the manual order, once. */ onSortRecent?: () => void;
   onCollapse?: () => void; onNewGroup: () => void; onFolder?: (kind: FolderDialogKind) => void; onNavigate: () => void;
 }
 
@@ -113,7 +118,7 @@ export function ProjectsHeader(p: HeaderProps) {
         : null}
       <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-muted-foreground max-sm:sr-only">Projects</h2><span aria-hidden className="flex-1 sm:hidden" />
       <Inbox items={p.attention} now={p.now} onOpen={p.onOpenItem} />
-      <FilterMenu filters={p.filters} sort={p.sort} groups={p.groups} removed={p.removed ?? []} editable={p.editable} onFilters={p.onFilters} onSort={p.onSort} onRestore={p.onRestore ?? (() => undefined)} />
+      <FilterMenu filters={p.filters} sort={p.sort} groups={p.groups} removed={p.removed ?? []} editable={p.editable} onFilters={p.onFilters} onSort={p.onSort} onRestore={p.onRestore ?? (() => undefined)} onSortRecent={p.onSortRecent} />
       {p.onFolder && (hasNativeBridge()
         ? <OpenFolderButton onDone={p.onNavigate} className={ICON_BTN}><FolderOpen aria-hidden className="size-4" /><span className="sr-only">Open folder…</span></OpenFolderButton>
         : <Tooltip side="bottom" content={tip("Open folder…", "⌘O")}><button type="button" aria-label="Open folder…" aria-keyshortcuts="Meta+O" onClick={() => { p.onNavigate(); p.onFolder!("open"); }} className={ICON_BTN}><FolderOpen aria-hidden className="size-4" /></button></Tooltip>)}

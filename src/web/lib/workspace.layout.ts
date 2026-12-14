@@ -16,7 +16,7 @@ export const DOCK_ID = "chat-dock";
 /** DOM id of the overlay Work board. */
 export const WORK_BOARD_ID = "work-board";
 /** The dock's cards, top to bottom. */
-export const DOCK_CARD_IDS = ["team", "running", "session", "work"] as const;
+export const DOCK_CARD_IDS = ["team", "running", "session", "work", "files"] as const;
 export type DockCardId = (typeof DOCK_CARD_IDS)[number];
 
 /** True when the chat area (px) is wide enough to put the dock beside the chat. */

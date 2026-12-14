@@ -10,7 +10,8 @@ import type { WorkspaceRoot } from "./workspace.client.ts";
 // The projects sidebar as rows: groups → projects (worktrees folded under their main checkout) → a few live chats, with the
 // state markers aggregated upward, plus the attention inbox. Pure, so the rail, the collapsed strip and tests share it.
 
-export type SortMode = "manual" | "recent" | "name";
+/** Manual: the owner's order (drag, Move up/down, "Sort by recent activity" once); Name: alphabetical. Never a live sort by activity. */
+export type SortMode = "manual" | "name";
 export type StatusFilter = "working" | "needs" | "idle";
 export interface Filters { status: StatusFilter[]; group: string | null; /** Hide projects idle longer than this many days; null = show all. */ idleDays: number | null }
 export const NO_FILTERS: Filters = { status: [], group: null, idleDays: null };
@@ -24,6 +25,7 @@ export const TEMP_IDLE_DAYS = 7;
 export interface Markers { working: boolean; needs: boolean; unread: boolean }
 export interface ChatLine {
   id: string; /** The Claude session the chat is stored under (differs from `id` after /clear). */ sessionId: string; title: string; status: ManagerRow["status"]; model?: string; at: string | null; unread: boolean; pinned: boolean;
+  /** When the chat was created (its stable sort key); null for a terminal session. */ created: string | null;
   /** A session running in the owner's own terminal (read-only here); `bots` are its running workers' types. */
   terminal?: true; bots?: string[];
   /** The main agent of the chat when a manager runs it (`manager`, `<division>-manager`); absent for plain Claude. */
@@ -46,7 +48,7 @@ export interface GroupNode { group: SidebarGroup | null; projects: ProjectNode[]
 export interface AttentionItem { chat: string; root: string; project: string; title: string; kind: "needs" | "done"; at: string | null }
 export interface SidebarModel {
   groups: GroupNode[]; flat: ProjectNode[]; attention: AttentionItem[]; total: number;
-  /** Temp and missing projects still worth listing (recent, or with a chat running), newest first; empty while searching. */
+  /** Temp and missing projects still worth listing (recent, or with a chat running), by name; empty while searching. */
   temp: ProjectNode[];
 }
 
@@ -84,17 +86,26 @@ export const TERMINAL_UNTITLED = "Terminal session";
 /** A terminal session as a sub-row: waiting for permission = needs you; a turn or a worker running = working; else idle with its time. */
 export function terminalLine(o: OutsideSession): ChatLine {
   const status: ChatLine["status"] = o.status === "waiting" ? "needs_you" : o.status === "busy" || o.workers > 0 ? "working" : "waiting";
-  return { id: terminalChatId(o.sessionId), sessionId: o.sessionId, title: o.title ?? TERMINAL_UNTITLED, status, at: o.lastTs, unread: false, pinned: false, terminal: true, bots: o.bots ?? [], ...(o.kind === "manager" ? { agent: isTeamAgent(o.mainAgent) ? o.mainAgent! : MANAGER_AGENT } : {}) };
+  return { id: terminalChatId(o.sessionId), sessionId: o.sessionId, title: o.title ?? TERMINAL_UNTITLED, status, at: o.lastTs, created: null, unread: false, pinned: false, terminal: true, bots: o.bots ?? [], ...(o.kind === "manager" ? { agent: isTeamAgent(o.mainAgent) ? o.mainAgent! : MANAGER_AGENT } : {}) };
 }
 
-const chatRank = (c: ChatLine) => (c.pinned ? 0 : c.status === "needs_you" ? 1 : WORKING.has(c.status) ? 2 : 3);
+/**
+ * Stable chat order, never by status or activity (those are markers): pinned first, then chats the owner has not placed
+ * yet, newest created first (a new chat shows on top), then the owner's order. Ties fall back to the id.
+ */
+function chatSorter(order: readonly string[] | undefined): (a: ChatLine, b: ChatLine) => number {
+  const rank = new Map((order ?? []).map((id, n) => [id, n]));
+  const placed = (c: ChatLine) => rank.get(c.id) ?? -1;
+  return (a, b) => Number(b.pinned) - Number(a.pinned) || placed(a) - placed(b)
+    || (placed(a) < 0 ? (b.created ?? "").localeCompare(a.created ?? "") : 0) || a.id.localeCompare(b.id);
+}
 const statusOf = (m: Markers): StatusFilter => (m.needs ? "needs" : m.working ? "working" : "idle");
 
 function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], terms: readonly OutsideSession[], i: ModelInput): ProjectNode {
   const lines = [...chats.map((m): ChatLine => ({
-    id: m.id, sessionId: m.sessionId ?? m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt,
+    id: m.id, sessionId: m.sessionId ?? m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt, created: m.createdAt,
     unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id), agent: m.agent,
-  })), ...terms.map(terminalLine)].sort((a, b) => chatRank(a) - chatRank(b) || (b.at ?? "").localeCompare(a.at ?? ""));
+  })), ...terms.map(terminalLine)].sort(chatSorter(i.doc.chatOrder[r.id]));
   const markers = { working: lines.some((c) => c.status === "working"), needs: lines.some((c) => c.status === "needs_you"), unread: lines.some((c) => c.unread) };
   const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);
   return {
@@ -103,12 +114,13 @@ function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], terms: read
   };
 }
 
+/** The stable key of rows the owner has not placed (projects, worktrees, temp folders): the name, then the path. */
+const byName = (a: ProjectNode, b: ProjectNode) => a.root.name.localeCompare(b.root.name) || a.root.id.localeCompare(b.root.id);
+
 function sorter(i: ModelInput): (a: ProjectNode, b: ProjectNode) => number {
   const rank = new Map(i.doc.order.map((p, n) => [p, n]));
-  const recent = (a: ProjectNode, b: ProjectNode) => (b.at ?? "").localeCompare(a.at ?? "");
-  const byMode = i.sort === "name" ? (a: ProjectNode, b: ProjectNode) => a.root.name.localeCompare(b.root.name)
-    : i.sort === "recent" ? recent
-    : (a: ProjectNode, b: ProjectNode) => (rank.get(a.root.id) ?? Infinity) - (rank.get(b.root.id) ?? Infinity) || recent(a, b);
+  const byMode = i.sort === "name" ? byName
+    : (a: ProjectNode, b: ProjectNode) => (rank.get(a.root.id) ?? Infinity) - (rank.get(b.root.id) ?? Infinity) || byName(a, b);
   return (a, b) => Number(b.pinned) - Number(a.pinned) || byMode(a, b);
 }
 
@@ -120,8 +132,9 @@ const familyOf = (n: ProjectNode): ProjectNode[] => [n, ...n.worktrees, ...n.hid
  * opened from an earlier render must look its row up by id: the object it was opened with is no longer in the model.
  */
 export const nodeById = (m: SidebarModel, id: string): ProjectNode | undefined => [...m.flat, ...m.temp].flatMap(familyOf).find((n) => n.root.id === id);
-/** The chat sub-rows to list: the first CHAT_LINES, or all of them once "+N more" was opened (the list is already newest first). */
-export const visibleChats = (chats: readonly ChatLine[], all: boolean): readonly ChatLine[] => (all ? chats : chats.slice(0, CHAT_LINES));
+/** The chat sub-rows to list: the first CHAT_LINES plus the open chat when it is further down, or all of them once "+N more" was opened. */
+export const visibleChats = (chats: readonly ChatLine[], all: boolean, open?: string): readonly ChatLine[] =>
+  all ? chats : chats.filter((c, n) => n < CHAT_LINES || c.id === open);
 
 /** Why a project cannot be removed from the Workspace right now (a chat or worker is running in it or its worktrees), else null. */
 export function removeProjectBlock(n: ProjectNode): string | null {
@@ -176,9 +189,9 @@ export function buildSidebar(input: ModelInput): SidebarModel {
   const aside = [...nodes.values()].filter((n) => n.root.kind === "temp" || n.root.kind === "missing");
   for (const n of aside) nodes.delete(n.root.id);
   const stale = (n: ProjectNode) => !n.live && !n.pinned && !familyOf(n).some((x) => x.markers.working || x.markers.needs) && (n.at ? i.now - Date.parse(n.at) > TEMP_IDLE_DAYS * DAY_MS : n.root.kind === "missing");
-  const temp = aside.filter((n) => !stale(n)).sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+  const temp = aside.filter((n) => !stale(n)).sort(byName);
   const sort = sorter(i);
-  for (const n of nodes.values()) n.worktrees.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+  for (const n of nodes.values()) n.worktrees.sort(byName);
   const shown = [...nodes.values()].filter((n) => keep(n, i));
   const known = new Set(i.doc.groups.map((g) => g.id));
   const lists: (SidebarGroup | null)[] = [...i.doc.groups, null];

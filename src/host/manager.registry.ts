@@ -1,6 +1,7 @@
 import type { PermissionMode } from "../policy/policy.types.ts";
 import { CliError } from "../cli.error.ts";
-import { imageBlocks } from "./chat.attachments.ts";
+import { dropRows } from "../attachments/attachments.store.ts";
+import { storeSent } from "./chat.images.ts";
 import { chatArgv } from "./chat.argv.ts";
 import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
@@ -62,12 +63,21 @@ export class ManagerRegistry extends RegistrySwitch {
     return { ...rec };
   }
 
-  /** Sends one user turn, the app's unless `from` is "owner"; a manager with no child is restored (vault) and resumed first. Never waits for `init`. */
-  async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = []): Promise<void> {
+  /**
+   * Sends one user turn, the app's unless `from` is "owner"; a manager with no child is restored (vault) and resumed first. Never
+   * waits for `init`. Staged images are copied into the durable store under `uuid` first (rows dropped again if the send fails).
+   */
+  async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = [], by = "owner"): Promise<void> {
     const rec = this.get(id);
     checkMessage(text, `message ${uuid}`);
     if (imageIds.length && rec.mode === "terminal") throw new CliError(`manager ${id} runs in a terminal; images need a chat manager`, 1, "invalid");
-    await this.deliver(id, uuid, text, from, imageIds.length ? await imageBlocks(imageIds) : undefined); // 400/404 before anything is spawned
+    const sent = imageIds.length ? await storeSent(imageIds, { uuid, managerId: id, sessionId: rec.sessionId ?? id, by }) : null; // 400 before anything is spawned
+    try {
+      await this.deliver(id, uuid, text, from, sent?.blocks);
+    } catch (err) {
+      if (sent) dropRows(uuid);
+      throw err;
+    }
   }
 
   /** Sends the pending note alone as a turn (the automatic crash resume); no-op when none is pending. */

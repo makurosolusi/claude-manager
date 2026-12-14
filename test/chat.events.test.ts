@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { chatArgv, CHAT_BASE_ARGV } from "../src/host/chat.argv.ts";
-import { mapLine, newMapState, TOOL_RESULT_PREVIEW_MAX, type UiEvent } from "../src/host/chat.events.ts";
+import { mapLine, newMapState, publicEvent, TOOL_RESULT_PREVIEW_MAX, type UiEvent } from "../src/host/chat.events.ts";
 import { parsePermissionRequest, permissionResponse } from "../src/host/chat.permission.ts";
 import { OpenCalls, Ring } from "../src/host/chat.ring.ts";
 
@@ -294,5 +294,39 @@ describe("mode events", () => {
     const st = newMapState();
     expect(mapLine(lines.find((m) => m.subtype === "status" && !m.permissionMode), st)).toBeNull();
     expect(st.unknown).toBe(0);
+  });
+});
+
+describe("images on user and tool_result events", () => {
+  const REAL = join(FIXTURES, "real", "approval-setmode.jsonl");
+  const realLine = async (n: number) => JSON.parse((await Bun.file(REAL).text()).split("\n")[n - 1]!);
+  const PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="; // test-only: the 1x1 PNG of that capture
+  const sha = new Bun.CryptoHasher("sha256").update(Buffer.from(PNG_B64, "base64")).digest("hex");
+
+  test("the replayed user turn keeps its image (real capture line 6), keyed by sha256; clients never get the base64", async () => {
+    const ev = mapLine(await realLine(6), newMapState());
+    expect(ev).toMatchObject({ type: "user", uuid: "fed1bb9f-7331-43e6-9a61-13bff93df5fd", text: expect.stringContaining("Name this image") });
+    const images = (ev as Extract<UiEvent, { type: "user" }>).images!;
+    expect(images).toEqual([{ key: sha, mime: "image/png", size: 70, data: PNG_B64 }]);
+    expect(publicEvent(ev!)).toMatchObject({ images: [{ key: sha, mime: "image/png", size: 70 }] });
+    const st = newMapState();
+    st.sent = { "fed1bb9f-7331-43e6-9a61-13bff93df5fd": [{ key: sha, mime: "image/png", size: 70, name: "shot.png" }] };
+    expect((mapLine(await realLine(6), st) as Extract<UiEvent, { type: "user" }>).images![0]!.name).toBe("shot.png"); // the owner's file name, noted at send
+    expect(JSON.stringify(publicEvent(ev!))).not.toContain(PNG_B64);
+  });
+
+  test("an echo without the images gets the refs noted at send, once", () => {
+    const st = newMapState();
+    st.sent = { "u-9": [{ key: sha, mime: "image/png", size: 70 }] };
+    const echo = { type: "user", isReplay: true, uuid: "u-9", message: { role: "user", content: "look" } };
+    expect(mapLine(echo, st)).toEqual({ type: "user", uuid: "u-9", text: "look", images: [{ key: sha, mime: "image/png", size: 70 }] });
+    expect(st.sent["u-9"]).toBeUndefined();
+    expect(mapLine(echo, st)).toEqual({ type: "user", uuid: "u-9", text: "look" });
+  });
+
+  test("a tool result's screenshot rides on the tool_result event", () => {
+    const line = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_s", content: [{ type: "text", text: "shot" }, { type: "image", source: { type: "base64", media_type: "image/png", data: PNG_B64 } }] }] } };
+    const ev = mapLine(line, newMapState());
+    expect(ev).toMatchObject({ type: "tool_result", toolUseId: "toolu_s", preview: "shot", images: [{ key: sha, mime: "image/png", size: 70 }] });
   });
 });

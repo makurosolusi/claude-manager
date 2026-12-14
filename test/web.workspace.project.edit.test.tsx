@@ -12,7 +12,7 @@ import { emptySidebar, moveProjectBy, removedChanged, removeProjects, restorePro
 // test-only fixtures
 const NOW = Date.parse("2026-12-06T12:00:00Z");
 const root = (id: string): WorkspaceRoot => ({ id, name: id.split("/").pop()!, path_display: id, manager: false }) as WorkspaceRoot;
-const mgr = (id: string, cwd: string, status: string, workers = 0) => ({ id, cwd, status, workers, createdAt: "2026-12-06T10:00:00Z", lastEventAt: `2026-12-06T11:0${id.slice(-1)}:00Z` }) as ManagerRow;
+const mgr = (id: string, cwd: string, status: string, workers = 0) => ({ id, cwd, status, workers, createdAt: `2026-12-06T10:0${id.slice(-1)}:00Z`, lastEventAt: `2026-12-06T11:0${id.slice(-1)}:00Z` }) as ManagerRow;
 const noop = () => {};
 const build = (over: Partial<Parameters<typeof buildSidebar>[0]> = {}) => buildSidebar({
   roots: [root("/p/api"), root("/p/web")], doc: emptySidebar(), titleOf: (m) => `chat ${m.id}`, sort: "manual", filters: NO_FILTERS, query: "", now: NOW, managers: [], ...over,
@@ -81,8 +81,8 @@ describe("a removed project leaves the sidebar at once (the roots list is read o
     expect(before.flat.map((n) => n.root.id)).toContain("/p/api");
     expect(before.attention.map((a) => a.root)).toEqual(["/p/api"]);
     const gone = build({ roots, managers, doc: removeProjects(["/p/api"])(emptySidebar()) });
-    expect(gone.groups.flatMap((g) => g.projects.map((n) => n.root.id))).toEqual(["/p/web", "/p/docs"]);
-    expect(gone.flat.map((n) => n.root.id)).toEqual(["/p/web", "/p/docs"]);
+    expect(gone.groups.flatMap((g) => g.projects.map((n) => n.root.id))).toEqual(["/p/docs", "/p/web"]); // unplaced: by name
+    expect(gone.flat.map((n) => n.root.id)).toEqual(["/p/docs", "/p/web"]);
     expect(gone.total).toBe(2);
     expect(gone.attention).toEqual([]);
   });
@@ -110,8 +110,8 @@ describe("a removed project leaves the sidebar at once (the roots list is read o
     expect(ids(togglePin("/p/docs")(d0))[0]).toBe("/p/docs");
     expect(build({ roots, doc: setGroup("/p/web", "g1")(d0) }).groups.find((g) => g.group?.id === "g1")!.projects.map((n) => n.root.id)).toEqual(["/p/web"]);
     expect(build({ roots, doc: setAlias("/p/web", "Site")(d0) }).flat.map((n) => n.root.name)).toContain("Site");
-    const order = moveProjectBy("/p/docs", -1, ids(d0), ids(d0))(d0);
-    expect(ids(order)).toEqual(["/p/api", "/p/docs", "/p/web"]);
+    const order = moveProjectBy("/p/web", -1, ids(d0), ids(d0))(d0);
+    expect(ids(order)).toEqual(["/p/api", "/p/web", "/p/docs"]);
   });
 });
 
@@ -120,7 +120,8 @@ describe("+N more expands the chat sub-rows", () => {
   const model = build({ managers });
   const node = model.flat.find((n) => n.root.id === "/p/api")!;
 
-  test("visibleChats lists two, or all of them newest first once opened", () => {
+  test("visibleChats lists two, or all of them newest created first once opened; the open chat always shows", () => {
+    expect(visibleChats(node.chats, false, "c1").map((c) => c.id)).toEqual(["c6", "c5", "c1"]);
     expect(visibleChats(node.chats, false).map((c) => c.id)).toEqual(["c6", "c5"]);
     expect(visibleChats(node.chats, true).map((c) => c.id)).toEqual(["c6", "c5", "c4", "c3", "c2", "c1"]);
   });

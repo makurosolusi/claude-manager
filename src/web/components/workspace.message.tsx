@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Brain, Check, ChevronRight, Copy, RotateCcw } from "lucide-react";
+import type { AttachmentRef } from "../../attachments/attachments.types.ts";
+import { ImageGrid } from "@/components/chat.images.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
@@ -16,12 +18,19 @@ export const Prose = ({ text, caret = false }: { text: string; caret?: boolean }
   </div>
 );
 
-/** What the owner said: a right-aligned bubble. */
-export const UserBubble = ({ children }: { children: ReactNode }) => (
-  <div className="flex w-full min-w-0 flex-col items-end">
+/** What the owner said: a right-aligned bubble, with the images attached to it above. */
+export const UserBubble = ({ children, images }: { children: ReactNode; images?: readonly AttachmentRef[] }) => (
+  <div className="flex w-full min-w-0 flex-col items-end gap-2">
+    {images && images.length > 0 && <div className="max-w-[85%]"><ImageGrid images={images} align="end" /></div>}
     <div className="max-w-[85%] rounded-[10px] bg-secondary px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-secondary-foreground">{children}</div>
   </div>
 );
+
+/** A live message's images with the names the send answer gave (an echo carries none); either side alone when the other has none. */
+export function withSentNames(live: readonly AttachmentRef[] | undefined, sent: readonly AttachmentRef[] | undefined): AttachmentRef[] | undefined {
+  if (!live?.length) return sent?.length ? [...sent] : undefined;
+  return live.map((r) => ({ ...r, ...(r.name ? {} : { name: sent?.find((x) => x.key === r.key)?.name }) })).map(({ name, ...r }) => (name ? { ...r, name } : r));
+}
 
 /** A reply action button: always visible on touch and under the last reply, on hover or focus with a mouse elsewhere. */
 export const ACTION = "inline-flex size-8 items-center justify-center rounded-md text-muted-foreground opacity-100 outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/reply:opacity-100 [@media(hover:hover)]:group-hover/reply:opacity-100 [@media(hover:hover)]:group-data-[last]/reply:opacity-100";

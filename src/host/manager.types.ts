@@ -168,6 +168,8 @@ export interface LiveChild {
 export interface UnansweredTurn {
   text: string;
   app: boolean;
+  /** The uuid it was written under: its stored images are looked up by it when the turn is sent again. */
+  uuid?: string;
 }
 
 /** What the child looked like when it ended (crash recovery classifies from it). */

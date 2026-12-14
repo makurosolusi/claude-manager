@@ -12,7 +12,7 @@ import { isHostNote, olderThanLive, type ChatView } from "@/components/manager.s
 import { isInjected, noteLine, noteWho, notesByCard } from "@/lib/workspace.notify.ts";
 import { DelegatedCard, DelegatedCards, type CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
-import { Prose, ThoughtRow, UserBubble } from "@/components/workspace.message.tsx";
+import { Prose, ThoughtRow, UserBubble, withSentNames } from "@/components/workspace.message.tsx";
 import { WorkCard } from "@/components/work.card.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
 import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
@@ -121,6 +121,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const olderRuns = toolRuns(older);
   const olderSteps = new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, t] as const));
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
+  const sentImages = new Map(pending.flatMap((p) => (p.uuid && p.images ? [[p.uuid, p.images] as const] : [])));
   const moodOf = (r: unknown) => (r === lastReply ? crew.mood ?? (running ? "planning" : undefined) : undefined);
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
@@ -144,7 +145,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const others = m.tools.length - (m.agents?.length ?? 0);
         return (
           <li key={`t:${m.id}`} className={ROW}>
-            {m.role === "user" ? <UserBubble><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : (
+            {m.role === "user" ? <UserBubble images={m.images}><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : (
               <div className="flex flex-col gap-2">
                 {m.text && <Prose text={m.text} />}
                 {steps.length ? <ToolGroup hidePaths={crew.hidePaths} tools={steps.map((t) => ({ ...t, status: "done" as const }))} />
@@ -174,7 +175,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
             ) : m.role === "user" ? (
-              <UserBubble><MentionText text={m.text} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble>
+              <UserBubble images={withSentNames(m.images, sentImages.get(m.id))}><MentionText text={m.text} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble>
             ) : (
               <>
                 {first && <SpeakerLine speaker={crew.speaker} bots={botNamesOf(calls)} pool={crew.pool} mood={moodOf(reply)} />}
@@ -214,15 +215,19 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {after && <li className="flex flex-col gap-2">{after}</li>}
       {shownPending.map((p) => (
         <li key={p.key}>
-          <UserBubble><MentionText text={p.text} known={crew.known} /></UserBubble>
+          <UserBubble images={p.images}><MentionText text={p.text} known={crew.known} /></UserBubble>
+          {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">With {p.imageCount === 1 ? "1 image" : `${p.imageCount} images`}</p>}
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
-            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, crew.speaker.nickname)}
+            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error}{p.imageCount ? ` ${unsentImages(p.imageCount)}` : ""} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, crew.speaker.nickname)}
           </p>
         </li>
       ))}
     </ol>
   );
 }
+
+/** What a failed send says about its images (they are back in the message box to send again). */
+export const unsentImages = (n: number): string => `${n === 1 ? "1 image was" : `${n} images were`} not sent; ${n === 1 ? "it is" : "they are"} back in the message box.`;
 
 /** True when nothing was said yet and nothing is on its way (the empty-state greeting shows). */
 export function isEmptyChat(view: ChatView, earlier: Earlier, hasTranscript: boolean, pendingCount: number): boolean {

@@ -48,6 +48,8 @@ export interface ManagerRecord {
   note?: string;
   /** `note` as it was when it held only the owner's own held turns; anything appended since makes the two differ. */
   ownerNote?: string;
+  /** Uuids of unread turns folded into `note` whose stored images go with it (the note's turn carries them again); cleared with `note`. */
+  noteImages?: string[];
   /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
   model?: string;
   /** A Workspace chat: the idle reaper pauses it after `workspaceIdleStopMin` instead of `hostIdleSuspendMin`. */

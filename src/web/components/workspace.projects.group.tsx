@@ -3,7 +3,7 @@ import { ChevronRight, Ellipsis } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { LIMITS } from "@/lib/workspace.sidebar.ops.ts";
 import type { GroupNode } from "@/lib/workspace.sidebar.model.ts";
-import { DropLine, StatusGlyph, SWATCH, TREE_ITEM, TREE_ROW, UnreadDot, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { DragHandle, DropLine, StatusGlyph, SWATCH, TREE_ITEM, TREE_ROW, UnreadDot, type RowHandlers } from "@/components/workspace.projects.row.tsx";
 
 // A group header of the sidebar tree: colour dot, bold name, count, aggregate markers; click or ←/→ folds it, double-click
 // or F2 renames it inline, and it is both a drag handle (reorder groups) and a drop target (move a project into it).
@@ -60,6 +60,7 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
         onContextMenu={g.group && editable ? (e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }); } : undefined}
         className={cn(TREE_ROW, "mt-1 font-semibold")}>
         <DropLine edge={st.edge} />
+        {drag?.draggable && g.group && !renaming && <DragHandle />}
         <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
         {g.group ? <span aria-hidden className={cn("size-2.5 flex-none rounded-full ring-2 ring-background", SWATCH[g.group.color])} /> : <span aria-hidden className="size-2.5 flex-none rounded-full border border-dashed border-muted-foreground" />}
         {renaming && g.group ? <GroupNameField name={name} label="Group name" onDone={onRename} /> : <span className={cn("min-w-0 truncate", !g.group && "text-muted-foreground")}>{name}</span>}

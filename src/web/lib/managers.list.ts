@@ -5,11 +5,31 @@ import { displayOf } from "./projects.tree.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import type { Tone } from "./managers.model.ts";
 
-const lastAt = (m: ManagerRecord) => Date.parse(m.lastEventAt ?? m.createdAt) || 0;
+const createdAt = (m: Pick<ManagerRecord, "createdAt">) => Date.parse(m.createdAt) || 0;
 
-/** Pinned managers first, then the most recently active. */
-export const sortManagers = <T extends ManagerRecord>(rows: readonly T[]): T[] =>
-  [...rows].sort((a, b) => Number(b.pinned) - Number(a.pinned) || lastAt(b) - lastAt(a));
+/**
+ * Stable manager order: pinned first, then newest created first, then the id. Never by activity or status: a live update
+ * must not move a row (status shows as a badge).
+ */
+export const byCreated = (a: Pick<ManagerRecord, "pinned" | "createdAt" | "id">, b: Pick<ManagerRecord, "pinned" | "createdAt" | "id">): number =>
+  Number(b.pinned) - Number(a.pinned) || createdAt(b) - createdAt(a) || a.id.localeCompare(b.id);
+
+/** Managers in their stable order (byCreated). */
+export const sortManagers = <T extends ManagerRecord>(rows: readonly T[]): T[] => [...rows].sort(byCreated);
+
+/** Which managers most need a card when only a few fit: waiting for the owner, then busy, then open, then stopped. */
+const cardRank = (m: Pick<ManagerRecord, "status"> & { workers?: number }): number =>
+  m.status === "needs_you" ? 0 : m.status === "working" || m.status === "starting" || (m.workers ?? 0) > 0 ? 1 : m.status === "suspended" || m.status === "exited" ? 3 : 2;
+
+/**
+ * The `max` cards Home shows: picked by need (cardRank, then the stable order), shown in the stable order. A busy manager is
+ * never hidden, and a card moves only when the set changes, not when its state does.
+ */
+export function homeCards<T extends ManagerRecord>(rows: readonly T[], max: number): T[] {
+  const stable = sortManagers(rows);
+  const picked = new Set([...stable].sort((a, b) => cardRank(a) - cardRank(b) || byCreated(a, b)).slice(0, max));
+  return stable.filter((m) => picked.has(m));
+}
 
 /** Swaps one manager's record into the list (a `status` frame, which carries no `cwdMissing`: the row keeps it until the next fetch); unknown ids are appended. */
 export function withManager(list: ManagersList, m: ManagerRecord): ManagersList {

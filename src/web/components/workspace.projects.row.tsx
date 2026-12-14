@@ -1,13 +1,13 @@
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, House, Loader2, Pin, Plug, Sparkles, SquarePen, SquareTerminal } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, GripVertical, House, Loader2, Pin, Plug, Sparkles, SquarePen, SquareTerminal } from "lucide-react";
 import { ManagerMarkFace } from "@/components/workspace.manager.mark.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtUsd, plural } from "@/lib/format.ts";
 import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
-import { CHAT_LINES, shortAgo, splitWorktrees, visibleChats, type ChatLine, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+import { shortAgo, splitWorktrees, visibleChats, type ChatLine, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 
 // One project of the sidebar tree, Orca-style: a status glyph, the name in bold, the git chip, a plug when a manager is
 // connected and the relative time; its live chats as sub-rows ("+N" for the rest) and its worktrees below.
@@ -35,6 +35,12 @@ export const UnreadDot = () => <span role="img" aria-label="Unread" className="s
 /** Drop line drawn above or below a row while dragging. */
 export const DropLine = ({ edge }: { edge: "before" | "after" | null }) =>
   edge && <span aria-hidden className={cn("pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-primary", edge === "before" ? "-top-px" : "-bottom-px")} />;
+
+/** The drag handle a draggable row shows on hover (the whole row drags; Alt+↑/↓ or the menu's Move up/down do the same by keyboard). */
+export const DragHandle = () => <GripVertical aria-hidden data-drag-handle="" className="pointer-events-none absolute -left-1 top-1/2 size-3 -translate-y-1/2 cursor-grab text-muted-foreground opacity-0 group-hover/row:opacity-100" />;
+
+/** A subtle fill for a chat row with activity: rows never move for it, so the row lights up instead. */
+const activityFill = (c: ChatLine) => (c.status === "needs_you" ? "bg-amber-500/[0.07]" : c.status === "working" ? "bg-primary/[0.05]" : undefined);
 
 /** "coder, tester working" when the bots are known, else "Working". */
 export const workingLabel = (who: readonly string[] = []): string => (who.length ? `${who.join(", ")} working` : "Working");
@@ -72,6 +78,13 @@ export interface RowHandlers {
   teams?: readonly DivisionView[];
   onNewChat: (root: string) => void;
   drag?: { draggable: boolean; onDragStart: (e: DragEvent, id: string) => void; onDragOver: (e: DragEvent, id: string) => void; onDrop: (e: DragEvent, id: string) => void; onDragEnd: () => void; edgeOf: (id: string) => "before" | "after" | null };
+  /** Chat rows drag within their project (same calls, keyed by project and chat). */
+  chatDrag?: {
+    onDragStart: (e: DragEvent, project: string, chat: string) => void; onDragOver: (e: DragEvent, project: string, chat: string) => void;
+    onDrop: (e: DragEvent, project: string, chat: string) => void; onDragEnd: () => void; edgeOf: (chat: string) => "before" | "after" | null;
+  };
+  /** Whether "+N more" is open for a project, and the toggle (kept in the prefs); absent: in memory. */
+  isExpanded?: (project: string) => boolean; onExpand?: (project: string, open: boolean) => void;
 }
 
 const menuAt = (e: MouseEvent | KeyboardEvent): { x: number; y: number } => {
@@ -105,8 +118,16 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const { root, markers, git } = node;
   const id = root.id;
   const isSel = selected === id;
-  const extraChats = Math.max(0, node.chats.length - CHAT_LINES);
-  const [allChats, setAllChats] = useState(false); // "+N more" shows every chat inline, per project, in memory only
+  const [localAll, setLocalAll] = useState(false);
+  const allChats = h.isExpanded?.(id) ?? localAll; // "+N more" shows every chat inline, per project
+  const setAllChats = (on: boolean) => (h.onExpand ? h.onExpand(id, on) : setLocalAll(on));
+  const shownChats = visibleChats(node.chats, allChats, chatId); // the open chat always shows, even past the cut
+  const extraChats = node.chats.length - shownChats.length;
+  const cd = h.chatDrag;
+  const chatDragProps = (c: ChatLine) => cd ? {
+    draggable: true, onDragStart: (e: DragEvent) => cd.onDragStart(e, id, c.id), onDragOver: (e: DragEvent) => cd.onDragOver(e, id, c.id),
+    onDrop: (e: DragEvent) => cd.onDrop(e, id, c.id), onDragEnd: cd.onDragEnd,
+  } : undefined;
   const [showOld, setShowOld] = useState(false); // old agent worktrees stay folded until asked
   const [wtOpen, setWtOpen] = useState(true); // the "N worktrees" row folds all of them (per project, in memory only)
   const { fresh, old } = splitWorktrees(node.worktrees, now);
@@ -118,12 +139,13 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   } : {};
   const name = worktree && git?.branch ? git.branch : root.name;
   // The open chat's sub-row carries the selection when it is shown; the project row then steps back to a lighter fill.
-  const chatShown = isSel && visibleChats(node.chats, allChats).some((c) => c.id === chatId);
+  const chatShown = isSel && shownChats.some((c) => c.id === chatId);
   const hasKids = node.chats.length > 0 || node.worktrees.length > 0;
   const kids = hasKids ? (
       <ul role="group" className="flex flex-col pb-0.5">
-        {visibleChats(node.chats, allChats).map((c) => (
-            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${managerMarkOf(c.agent, h.teams) ? `, ${managerMarkOf(c.agent, h.teams)!.label}` : ""}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} className={cn("h-7 pl-6 max-sm:h-11", c.id === chatId && "bg-accent/60")}>
+        {shownChats.map((c) => (
+            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${managerMarkOf(c.agent, h.teams) ? `, ${managerMarkOf(c.agent, h.teams)!.label}` : ""}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} extra={chatDragProps(c)} className={cn("h-7 pl-6 max-sm:h-11", c.id === chatId ? "bg-accent/60" : activityFill(c))}>
+              {cd && <><DropLine edge={cd.edgeOf(c.id)} /><DragHandle /></>}
               {chatGlyph(c, c.terminal ? c.bots : h.workingOf?.(c.id), c.terminal ? undefined : h.lineOf?.(c.id))}
               <ChatMark c={c} teams={h.teams} />
               {c.terminal && <SquareTerminal role="img" aria-label="In terminal" className="size-3 flex-none text-muted-foreground"><title>Runs in a terminal</title></SquareTerminal>}
@@ -136,7 +158,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
             </Item>
         ))}
         {extraChats > 0 && (
-          <Item id={`more:${id}`} level={level + 1} label={allChats ? `Show fewer chats in ${root.name}` : `${extraChats} more chats in ${root.name}`} expanded={allChats} h={h} onActivate={() => setAllChats((s) => !s)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">{allChats ? "Show less" : `+${extraChats} more`}</Item>
+          <Item id={`more:${id}`} level={level + 1} label={allChats ? `Show fewer chats in ${root.name}` : `${extraChats} more chats in ${root.name}`} expanded={allChats} h={h} onActivate={() => setAllChats(!allChats)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">{allChats ? "Show less" : `+${extraChats} more`}</Item>
         )}
         {node.worktrees.length > 0 && (
           <Item id={`wt:${id}`} level={level + 1} label={`${plural(node.worktrees.length, "worktree")} in ${root.name}, ${wtOpen ? "shown" : "folded"}`} expanded={wtOpen} h={h} onActivate={() => setWtOpen((s) => !s)}
@@ -155,6 +177,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
         expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={dragProps} group={kids}
         className={cn(worktree && "pl-6", isSel && (chatShown ? "bg-accent/25" : "bg-accent/60"))}>
         <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
+        {d?.draggable && !worktree && !node.synthetic && <DragHandle />}
         <StatusGlyph m={markers} live={node.live} repo={!!git} />
         <span title={root.path_display} className={cn("min-w-0 truncate", worktree && !isSel ? "font-medium" : "font-semibold text-foreground")}>{name}</span>
         {!worktree && git?.branch && (

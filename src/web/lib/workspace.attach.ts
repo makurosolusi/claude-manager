@@ -67,6 +67,12 @@ export function uploadFile(file: File, target: UploadTarget, token: string, onPr
   });
 }
 
+/** `items` plus the given staged images as finished image chips (one already there, by id, is not added twice). */
+export function restoredItems(items: readonly Attachment[], images: readonly { id: string; name?: string }[], nextKey: () => string): Attachment[] {
+  const fresh = images.filter((im) => !items.some((a) => a.id === im.id));
+  return [...items, ...fresh.map((im): Attachment => ({ key: nextKey(), name: im.name || "pasted image", image: true, status: "done", progress: 100, id: im.id }))];
+}
+
 /** Attachments of the message being written: validates, uploads in the background, and exposes progress, removal and errors. */
 export function useAttachments(rootId: string | undefined) {
   const [items, setItems] = useState<Attachment[]>([]);
@@ -98,6 +104,8 @@ export function useAttachments(rootId: string | undefined) {
     add,
     remove: (key: string) => setItems((l) => l.filter((x) => x.key !== key)),
     clear: () => { setItems([]); setNotice(null); },
+    /** Puts back the images of a send that failed (still staged), unless already there. */
+    restore: (images: readonly { id: string; name?: string }[]) => setItems((l) => restoredItems(l, images, () => `a${++count.current}`)),
     /** Sending waits while any file is still going up. */
     uploading: items.some((a) => a.status === "uploading"),
     failed: items.some((a) => a.status === "error"),

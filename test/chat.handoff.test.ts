@@ -120,7 +120,7 @@ describe("chat child handoff (real process)", () => {
     const exit = await b.exited;
     expect(exit.code).toBeNull();
     expect(ticks([...evA, ...evB]).length).toBe(written);
-    expect(b.unechoedTurns()).toEqual(["never read"]);
+    expect(b.unechoedTurns().map((t) => t.text)).toEqual(["never read"]);
   }, 20_000);
 
   test("files that vanish mean the child is lost: it is stopped and its exit reported once, and the poll stops", async () => {

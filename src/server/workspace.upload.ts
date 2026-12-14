@@ -29,8 +29,8 @@ const stagingDir = () => join(appDir(), "workspace", "uploads");
 /** The host reads staged images as `<dir>/<uuid>` (no extension) and sniffs the type itself. */
 const stagedPath = (id: string) => join(stagingDir(), id);
 
-/** Stages a chat image under the app dir and returns its id; 400 when it is too big or not png/jpeg/gif/webp. */
-export function stageImage(bytes: Uint8Array): string {
+/** Stages a chat image under the app dir (its cleaned `name`, if given, beside it as `<id>.name`) and returns its id; 400 when it is too big or not png/jpeg/gif/webp. */
+export function stageImage(bytes: Uint8Array, name?: string | null): string {
   if (bytes.byteLength === 0) throw new CliError("image: empty body");
   if (bytes.byteLength > MAX_IMAGE_BYTES) throw new CliError(`image: over ${MAX_IMAGE_BYTES} bytes`);
   const type = sniffImage(bytes);
@@ -38,6 +38,7 @@ export function stageImage(bytes: Uint8Array): string {
   const id = crypto.randomUUID();
   mkdirSync(stagingDir(), { recursive: true, mode: 0o700 });
   writeFileSync(stagedPath(id), bytes, { mode: 0o600 });
+  if (name) writeFileSync(`${stagedPath(id)}.name`, cleanName(name), { mode: 0o600 }); // read by the host's storeSent (stagedNamePath)
   return id;
 }
 

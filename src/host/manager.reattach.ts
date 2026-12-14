@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { withImages } from "./chat.images.ts";
 import { ChatProcess, type ChatTimeouts } from "./chat.process.ts";
 import { chatRoot, childIdentity, childPaths } from "./chat.stdio.ts";
 import { HANDOFF_VERSION, type BootReport, type ChildMeta, type HandoffFile, type HandoffSummary } from "./host.handoff.types.ts";
@@ -33,6 +34,17 @@ export function requeueNote(note: string | undefined, texts: string[]): string {
   const all = note ? `${note}\n\n${add}` : add;
   // Over the cap the end goes, never the start: the header says what these are, and the first message is the oldest.
   return all.length <= REQUEUE_NOTE_MAX_CHARS ? all : `${all.slice(0, REQUEUE_NOTE_MAX_CHARS - REQUEUE_CUT.length)}${REQUEUE_CUT}`;
+}
+
+/** `requeueNote` on the record, plus the turns' stored images: their uuids go to `noteImages`, so the note's turn carries them again. */
+export function requeueTurns(rec: ManagerRecord, base: string | undefined, turns: readonly { uuid: string; text: string }[], log: (m: string) => void): void {
+  rec.note = requeueNote(base, turns.map((t) => t.text));
+  try {
+    const ids = withImages(turns.map((t) => t.uuid));
+    if (ids.length) rec.noteImages = [...(rec.noteImages ?? []), ...ids];
+  } catch (err) {
+    log(`manager ${rec.id}: looking up the images of ${turns.length} unread turns failed, the note goes without them: ${msg(err)}`);
+  }
 }
 
 /**

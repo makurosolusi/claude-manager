@@ -1,4 +1,5 @@
 /** Line mappers for `chat.events.ts`: subagent, stream and user lines, and the context fill of a result. Pure. */
+import { eventImageOf, imagesOfContent, type EventImage } from "../attachments/attachments.blocks.ts";
 import { contextWindow } from "../server/context.window.ts";
 import { mapCommandUser } from "./chat.events.tasks.ts";
 import type { MapState, ToolUse, UiEvent } from "./chat.events.ts";
@@ -71,10 +72,20 @@ export function mapUser(m: Json, st: MapState): UiEvent | null {
   const content = m.message?.content;
   const command = mapCommandUser(m, textOf(content), st);
   if (command !== undefined) return command;
-  if (m.isReplay) return { type: "user", uuid: str(m.uuid), text: textOf(content) };
+  if (m.isReplay) {
+    const uuid = str(m.uuid);
+    // The echo carries the images as sent; a child that echoes text only still gets the refs the host noted at send.
+    const found = imagesOfContent(content).filter((f) => f.toolUseId === null);
+    const noted = st.sent?.[uuid] ?? [];
+    const named = (i: EventImage): EventImage => { const name = noted.find((n) => n.key === i.key)?.name; return name ? { ...i, name } : i; };
+    const images: EventImage[] = found.length ? found.map(eventImageOf).map(named) : noted;
+    if (st.sent?.[uuid]) delete st.sent[uuid];
+    return { type: "user", uuid, text: textOf(content), ...(images.length ? { images } : {}) };
+  }
   const tr = Array.isArray(content) ? content.find((b) => b?.type === "tool_result") : undefined;
   if (tr) {
-    return { type: "tool_result", toolUseId: str(tr.tool_use_id), isError: tr.is_error === true, preview: preview(textOf(tr.content)) };
+    const images = imagesOfContent([tr]).map(eventImageOf);
+    return { type: "tool_result", toolUseId: str(tr.tool_use_id), isError: tr.is_error === true, preview: preview(textOf(tr.content)), ...(images.length ? { images } : {}) };
   }
   const text = textOf(content);
   return text ? { type: "notice", text } : null; // e.g. "[Request interrupted by user]"

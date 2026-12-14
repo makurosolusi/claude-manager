@@ -89,6 +89,13 @@ describe("GET /api/sessions archived filter", () => {
 });
 
 describe("PUT /api/sessions/archive", () => {
+  test("an empty list is a friendly no-op, not a 400 (a bulk action with nothing left to archive)", async () => {
+    for (const body of [{ archive: [] }, { archive: [], unarchive: [] }, {}]) {
+      const res = await archive(body);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ archived: 0, unarchived: 0 });
+    }
+  });
   test("unarchive restores a manual archive", async () => {
     await archive({ archive: ["s0"] });
     expect(await (await archive({ unarchive: ["s0", "s1"] })).json()).toEqual({ archived: 0, unarchived: 1 });

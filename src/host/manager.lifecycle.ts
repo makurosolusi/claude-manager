@@ -1,4 +1,5 @@
 import type { ImageBlock } from "./chat.attachments.ts";
+import { keepEventImages, noteSentImages } from "./chat.images.ts";
 import { CliError } from "../cli.error.ts";
 import type { ManagersSettings } from "../config/config.managers.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
@@ -11,7 +12,7 @@ import { bridgePermission } from "./manager.permission.ts";
 import type { Approvals } from "./approvals.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import type { BootReport, HandoffFile, HandoffSummary } from "./host.handoff.types.ts";
-import { handoffChildren, loadHandoffs, reattachChildren, requeueNote, type HandoffOptions } from "./manager.reattach.ts";
+import { handoffChildren, loadHandoffs, reattachChildren, requeueTurns, type HandoffOptions } from "./manager.reattach.ts";
 import { signalGroup, within } from "./chat.lines.ts";
 import { OUT_FILE_CAP_BYTES } from "./chat.stdio.ts";
 import { sleepSpawnSettings } from "./host.sleep.ts";
@@ -121,7 +122,9 @@ export abstract class RegistryCore extends RegistryBase {
     reapOrphans([{ id, pid: f.pid }], { log: this.log, waitMs: this.d.orphanWaitMs });
     if (!rec) return;
     const note = rec.note ? `${rec.note}\n\n${HOST_RESTART_NOTE}` : HOST_RESTART_NOTE;
-    Object.assign(rec, { pid: null, note: f.unechoed.length ? requeueNote(note, f.unechoed.map((u) => u.text)) : note,
+    if (f.unechoed.length) requeueTurns(rec, note, f.unechoed, this.log);
+    else rec.note = note;
+    Object.assign(rec, { pid: null,
       exit: { code: null, signal: null, at: this.now().toISOString(), reason: "host-restart", detail: "the new host could not take the child over" } });
     this.setStatus(rec, "suspended", true);
   }
@@ -230,9 +233,10 @@ export abstract class RegistryCore extends RegistryBase {
 
   /** Writes one user turn (`app` = not the owner's own words alone); the first one to a new child goes through `firstTurn` (brain injection). */
   protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[]): void {
-    if (!live.sent) live.first = { text, app };
+    if (!live.sent) live.first = { text, app, uuid };
     const body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
     if (app || body !== text) this.recordApp(rec, body);
+    if (images?.length) this.guard(rec.id, "noting the turn's images", () => noteSentImages(live.child.mapState, uuid, images));
     live.child.send(body, uuid, images);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);
@@ -251,6 +255,7 @@ export abstract class RegistryCore extends RegistryBase {
   }
 
   private onChildEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
+    this.guard(rec.id, "storing the event's images", () => keepEventImages(rec.id, rec.sessionId ?? rec.id, e));
     if (applyEvent(rec, live, e, this.now(), { log: this.log, find: this.d.findTranscript })) this.persist();
     this.guard(rec.id, "worker tracking", () => live.workers.onEvent(e));
     this.d.onEvent({ type: "ev", managerId: rec.id, ev: publicEvent(e) }); // worker tool inputs stay in the host
@@ -278,7 +283,8 @@ export abstract class RegistryCore extends RegistryBase {
     if (!this.state.managers.includes(rec)) return; // forgotten: no status, no crash recovery
     const { status, record } = exitRecord(exit, live.stopReason, this.now());
     const unread = live.child.unechoedTurns();
-    Object.assign(rec, { exit: record, pid: null, ...(unread.length ? { note: requeueNote(rec.note, unread) } : {}) });
+    Object.assign(rec, { exit: record, pid: null });
+    if (unread.length) requeueTurns(rec, rec.note, unread, this.log);
     this.setStatus(rec, status, true);
     this.runExitHooks(rec, exit, { openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent, first: live.first });
   }

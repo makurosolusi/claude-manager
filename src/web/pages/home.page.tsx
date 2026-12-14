@@ -9,7 +9,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { isFirstRun } from "@/lib/home.draft.ts";
 import { useHomeDetail } from "@/lib/home.workers.ts";
 import { ManagersApiError, startHost } from "@/lib/managers.client.ts";
-import { sortManagers } from "@/lib/managers.list.ts";
+import { homeCards } from "@/lib/managers.list.ts";
 import { useManagersLive } from "@/lib/managers.live.ts";
 import { sinceFor } from "@/lib/range.ts";
 import { refreshInbox, useDeviceNames, useInbox, useManagersSocket } from "@/lib/use.managers.ts";
@@ -21,8 +21,7 @@ export function HomePage({ dataVersion }: { dataVersion: number }) {
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
   const canWrite = useWriteStatus().status === "write";
-  const rows = sortManagers(live.data?.managers ?? []);
-  const detail = useHomeDetail(socket, rows.slice(0, CARDS_MAX));
+  const detail = useHomeDetail(socket, homeCards(live.data?.managers ?? [], CARDS_MAX));
   const all = useMemo(() => sinceFor("all"), []);
   const day = useMemo(() => sinceFor("24h"), [dataVersion]);
   const budget = useApi<BudgetView>("/api/budget", {}, dataVersion).data;

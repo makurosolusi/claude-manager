@@ -126,7 +126,6 @@ describe("sidebar model", () => {
     const pinned = togglePin("/p/old")(input().doc);
     const names = (i: ModelInput) => buildSidebar(i).flat.map((p) => p.root.name);
     expect(names(input({ sort: "name", doc: pinned }))).toEqual(["api", "web", "old", "docs"]);
-    expect(names(input({ sort: "recent" }))).toEqual(["api", "web", "docs", "old"]);
     expect(names(input({ filters: { ...NO_FILTERS, status: ["needs"] } }))).toEqual(["web"]);
     expect(names(input({ filters: { ...NO_FILTERS, idleDays: 7 } }))).toEqual(["api", "web", "docs"]);
     expect(names(input({ filters: { ...NO_FILTERS, group: "work" } }))).toEqual(["api", "web"]);
@@ -137,9 +136,10 @@ describe("sidebar model", () => {
     expect(filterCount({ status: ["idle"], group: "x", idleDays: 3 })).toBe(3);
   });
 
-  test("manual order follows the stored order, unplaced projects after by recency", () => {
+  test("manual order follows the stored order, unplaced projects after by name (never by activity)", () => {
     const doc = { ...input().doc, order: ["/p/web", "/p/api"] };
     expect(buildSidebar(input({ doc })).groups[0]!.projects.map((p) => p.root.name)).toEqual(["web", "api"]);
+    expect(buildSidebar(input()).groups[1]!.projects.map((p) => p.root.name)).toEqual(["docs", "old"]);
   });
 
   test("helpers: deepest owner, short times, initials, prefs parsing", () => {
@@ -150,7 +150,7 @@ describe("sidebar model", () => {
     expect(initials("acme")).toBe("AC");
     expect(parsePrefs("{bad")).toEqual(DEFAULT_PREFS);
     expect(parsePrefs(JSON.stringify({ collapsed: true, sort: "name", folded: ["x", 3], filters: { status: ["needs", "bogus"], idleDays: 7 } })))
-      .toEqual({ collapsed: true, folded: ["x"], sort: "name", filters: { status: ["needs"], group: null, idleDays: 7 } });
+      .toEqual({ collapsed: true, folded: ["x"], expanded: [], sort: "name", filters: { status: ["needs"], group: null, idleDays: 7 } });
   });
 });
 

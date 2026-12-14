@@ -83,7 +83,7 @@ async function upload(req: Request, db: Database, pathname: string, session: Par
   if (!checked.ok) return checked.res;
   const bytes = checked.body as Uint8Array;
   try {
-    if (chat) return Response.json({ id: stageImage(bytes) }, { status: 201 });
+    if (chat) return Response.json({ id: stageImage(bytes, url.searchParams.get("name")) }, { status: 201 });
     const root = rootParam(db, url);
     // Marks are best-effort: a host that is down never blocks an upload, the response just says tracked:false.
     const { value: saved, tracked } = await withMarks(call, root, "Upload", () => saveIntoProject(root, url.searchParams.get("dir") || DEFAULT_DIR, url.searchParams.get("name") ?? "", bytes));

@@ -22,7 +22,7 @@ import { groupRecents } from "@/lib/workspace.model.ts";
 import { CHATS_PANEL_ID, useChatsPanel } from "@/lib/workspace.chats.panel.ts";
 import { useTeams } from "@/components/managers.persona.ts";
 import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
-import { deleteBlock, KEPT_NOTE } from "@/lib/workspace.chats.clean.ts";
+import { deleteBlock, deleteSummary, KEPT_NOTE } from "@/lib/workspace.chats.clean.ts";
 import { useChatCleanup } from "@/lib/workspace.chats.use.ts";
 import { isWorking, type ChatLine } from "@/lib/workspace.sidebar.model.ts";
 import { clearTitle, duplicateStamps, usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
@@ -86,12 +86,12 @@ export const settle = (run: () => Promise<unknown>, o: { onChanged?: () => void;
 export const chosenOf = <T,>(items: readonly T[], picked: ReadonlySet<string>, key: (i: T) => string): T[] => items.filter((i) => picked.has(key(i)));
 
 const keyOf = (i: Item): string => (i.kind === "live" ? i.m.id : i.o.sessionId);
-/** What Archive and Delete hand on: an open chat is stopped first, a past one is not (single and bulk alike). */
-export const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.m.id, live: true, sessionId: i.m.sessionId ?? null, title: i.title } : { id: i.o.sessionId, live: false, sessionId: i.o.sessionId, title: i.title });
+/** What Archive and Delete hand on: an open chat is stopped first, a past one is not (single and bulk alike). An open chat's session is its record id until `/clear` starts another (`sessionId`). */
+export const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.m.id, live: true, sessionId: i.m.sessionId ?? i.m.id, title: i.title } : { id: i.o.sessionId, live: false, sessionId: i.o.sessionId, title: i.title });
 
 interface Ask { op: "archive" | "delete"; title: string; body: string; label: string; picks: ChatPick[] }
 
-const DELETE_BODY = `They leave the list and Claude stops working on any that are open. ${KEPT_NOTE}`;
+const DELETE_BODY = `They leave the list; a chat that is working is kept and named. ${KEPT_NOTE}`;
 const onHash = (fn: () => void) => (addEventListener("hashchange", fn), () => removeEventListener("hashchange", fn));
 const hashNow = () => location.hash;
 /** A sidebar sub-row chat (always an open one) as a pick. */
@@ -146,8 +146,8 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   const bulkArchive = (list: Item[]) => (list.some((i) => i.kind === "live")
     ? setAsk({ op: "archive", title: `Archive ${plural(list.length, "chat")}?`, label: "Archive", picks: list.map(pickOf), body: "Claude stops working on the open ones. The conversations stay saved, and Archived brings them back." })
     : clean.archive(list.map(pickOf)));
-  const bulkDelete = (list: Item[]) => setAsk({ op: "delete", title: `Delete ${plural(list.length, "chat")}?`, label: "Delete", picks: list.map(pickOf),
-    body: DELETE_BODY });
+  const bulkDelete = (list: Item[]) => setAsk({ op: "delete", title: `Delete ${plural(list.length, "chat")}?`, label: `Delete ${plural(list.length, "chat")}`, picks: list.map(pickOf),
+    body: `${deleteSummary(list.map(pickOf))} ${DELETE_BODY}` });
   const blocked = chosen.filter((i) => blockOf(i) !== null);
   return (
     <ProjectsPane chats={panel} roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder} onRootsChanged={onRootsChanged}

@@ -141,4 +141,19 @@ describe("readPage", () => {
     const path = writeTranscript([]);
     expect(readPage(path, { showUserText: true })).toEqual({ items: [], before: null, skipped: 0 });
   });
+
+  test("an owner image (real capture line 6) and a tool screenshot survive a reload as light refs, never base64", async () => {
+    const real = (await Bun.file(join(import.meta.dir, "fixtures", "stream-json", "real", "approval-setmode.jsonl")).text()).split("\n")[5]!;
+    const { dir: _d, isReplay: _r, ...entry } = JSON.parse(real);
+    const userLine = JSON.stringify(entry);
+    const b64 = entry.message.content[0].source.data as string;
+    const call = JSON.stringify({ type: "assistant", uuid: "a1", message: { model: "m", content: [{ type: "tool_use", id: "toolu_s", name: "mcp__browser__screenshot", input: { url: "http://x" } }] } });
+    const result = JSON.stringify({ type: "user", uuid: "r1", toolUseResult: {}, message: { content: [{ type: "tool_result", tool_use_id: "toolu_s", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: b64 } }] }] } });
+    const path = writeTranscript([userLine, call, result]);
+    const p = readPage(path, { showUserText: true });
+    const resultOffset = Buffer.byteLength(`${userLine}\n${call}\n`);
+    expect(p.items[0]).toMatchObject({ id: entry.uuid, role: "user", images: [{ key: `t.${ID}.0.0`, mime: "image/png", size: 70 }] });
+    expect(p.items[1]!.steps).toEqual([{ id: "toolu_s", name: "mcp__browser__screenshot", input: { url: "http://x" }, images: [{ key: `t.${ID}.${resultOffset}.0`, mime: "image/png", size: 70 }] }]);
+    expect(JSON.stringify(p)).not.toContain(b64);
+  });
 });
