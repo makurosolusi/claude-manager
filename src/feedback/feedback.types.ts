@@ -15,6 +15,8 @@ export const DEFAULT_FEEDBACK_URL = "https://cm-feedback.malikkurosaki.com";
 /** Vault names of the device token (send) and the admin token (inbox, triage). */
 export const DEVICE_TOKEN_NAME = "cm-feedback-token";
 export const ADMIN_TOKEN_NAME = "cm-feedback-admin";
+/** Vault name of the JSON map device name -> token that Generate makes, so a later remote can rebuild the server line. */
+export const DEVICE_MAP_NAME = "cm-feedback-devices";
 /** Hint doctor and the CLI show when the device token is missing. */
 // Literal on purpose: the guide test runs every `claude-manager …` string in the source through the real parser.
 export const TOKEN_HINT = "add with `claude-manager secret set cm-feedback-token`";

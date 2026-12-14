@@ -5,7 +5,10 @@ import { dbPath } from "../app.paths.ts";
 import { loadState } from "../host/host.state.ts";
 
 /** Folder names of every project claude-manager knows (host managers and recorded sessions), read-only. A failing source is skipped: masking still has the current project and the home name. */
-export function knownProjectNames(): string[] {
+export const knownProjectNames = (): string[] => knownProjectCwds().map((c) => basename(c));
+
+/** Folders of every project claude-manager knows (host managers and recorded sessions), read-only; same sources as above. */
+export function knownProjectCwds(): string[] {
   const cwds = new Set<string>();
   try {
     for (const m of loadState().managers) cwds.add(m.cwd);
@@ -24,5 +27,5 @@ export function knownProjectNames(): string[] {
   } catch {
     // no sessions table yet or a locked file: same reasoning as above
   }
-  return [...cwds].map((c) => basename(c));
+  return [...cwds];
 }
