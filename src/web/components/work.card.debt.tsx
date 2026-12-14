@@ -5,7 +5,7 @@ import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtRelative, plural } from "@/lib/format.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
 
 // The closing card's debt in plain words: unverified reports as a sentence plus chips, the owner's questions, the rest as muted info.
@@ -16,12 +16,16 @@ const RAW = /\[verify\b|\br-[0-9a-f]{6,}\b/i;
 const REPLY_ONLY = /^\s*reply only\s*$/i;
 const UNVERIFIED_FALLBACK = "Unverified worker report";
 
-/** One card line for the owner: ids stripped, raw verify text replaced, "Reply only" dropped (null). */
+const REPORT_ID = /\s*\br-[0-9a-f]{6,}\b/gi;
+
+/** A Done or Next line for the owner: task and report ids stripped, "Reply only" dropped (null). */
 export function humanLine(text: string): string | null {
   if (REPLY_ONLY.test(text)) return null;
-  if (RAW.test(text)) return UNVERIFIED_FALLBACK;
-  return stripTaskId(text);
+  return stripTaskId(text).replace(REPORT_ID, "").replace(/\s+/g, " ").trim() || null;
 }
+
+/** A debt line for the owner: raw verify text becomes "Unverified worker report", else as a card line. */
+export const debtLine = (text: string): string | null => (RAW.test(text) ? UNVERIFIED_FALLBACK : humanLine(text));
 
 const cap = (s: string) => (s ? `${s[0]!.toUpperCase()}${s.slice(1)}` : s);
 const reportName = (f: VerifyFacts) => `${f.who} report${f.model ? ` (${f.model})` : ""}`;
@@ -39,16 +43,17 @@ export function verifyChips(f: VerifyFacts): { label: string; amber: boolean }[]
 /** The sentence of an unverified debt: from its facts, else its own text (never raw). */
 export function verifySentence(d: Debt): string {
   const f = d.verify;
-  if (!f) return humanLine(d.text) ?? UNVERIFIED_FALLBACK;
+  if (!f) return RAW.test(d.text) ? "A worker's report has not been checked yet." : debtLine(d.text) ?? UNVERIFIED_FALLBACK;
   return `${cap(f.who)}'s report${f.task ? ` on ${stripTaskId(f.task)}` : ""} has not been checked yet.`;
 }
 
-/** The composer text "Verify now" fills in: a plain request to the manager; the ref is there because the manager needs it. */
-export function verifyRequest(d: Debt): string {
-  const ref = d.ref ? ` ${d.ref}` : "";
-  if (d.ref?.startsWith("T-")) return `Please verify task${ref} now and tell me whether its work holds up.`;
-  const who = d.verify ? `${d.verify.who} ` : "worker ";
-  return `Please verify the ${who}report${ref} now and tell me which of its claims hold.`;
+/** The composer text "Verify now" fills in: a plain request to the manager, no ids; `at` = when the card was made (the report's turn). */
+export function verifyRequest(d: Debt, at: string | undefined, now: number): string {
+  const f = d.verify;
+  const when = fmtRelative(at, now);
+  const name = f ? `${f.who} report${f.model ? ` (${f.model})` : ""}` : "worker report";
+  const task = f?.task ? ` for ${stripTaskId(f.task)}` : "";
+  return `Please verify the ${name}${when === "—" ? "" : ` from ${when}`}${task} now.`;
 }
 
 const ACTION = cn("inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs motion-safe:transition-colors max-sm:h-11", CHIP_CLICKABLE);
@@ -75,9 +80,10 @@ function VerifyDetails({ debt, open, onClose }: { debt: Debt; open: boolean; onC
 }
 
 /** One unverified report: the sentence, its chips, "Verify now" (fills the composer) and "Details". */
-export function VerifyDebt({ debt, onAsk }: { debt: Debt; onAsk?: (text: string) => void }) {
+export function VerifyDebt({ debt, at, onAsk }: { debt: Debt; /** When the card was made; absent = no time in the request. */ at?: string; onAsk?: (text: string) => void }) {
   const [open, setOpen] = useState(false);
-  const chips = debt.verify ? verifyChips(debt.verify) : [{ label: UNVERIFIED_FALLBACK, amber: true }];
+  // Without facts the sentence carries the text, so the chip only marks it (never the same words twice).
+  const chips = debt.verify ? verifyChips(debt.verify) : [{ label: RAW.test(debt.text) ? UNVERIFIED_FALLBACK : "Unverified", amber: true }];
   return (
     <li className="flex flex-col gap-2">
       <p className="text-sm">{verifySentence(debt)}</p>
@@ -85,7 +91,7 @@ export function VerifyDebt({ debt, onAsk }: { debt: Debt; onAsk?: (text: string)
         {chips.map((c) => <ToneBadge key={c.label} tone={c.amber ? "warning" : "neutral"} className={c.amber ? undefined : "text-muted-foreground"}>{c.label}</ToneBadge>)}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {onAsk && <button type="button" onClick={() => onAsk(verifyRequest(debt))} className={ACTION}><ShieldCheck aria-hidden className="size-3.5" />Verify now</button>}
+        {onAsk && <button type="button" onClick={() => onAsk(verifyRequest(debt, at, Date.now()))} className={ACTION}><ShieldCheck aria-hidden className="size-3.5" />Verify now</button>}
         <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={ACTION}><Info aria-hidden className="size-3.5" />Details</button>
       </div>
       <VerifyDetails debt={debt} open={open} onClose={() => setOpen(false)} />
@@ -93,19 +99,25 @@ export function VerifyDebt({ debt, onAsk }: { debt: Debt; onAsk?: (text: string)
   );
 }
 
+/** One debt as its own list item (the board's Debt list): an unverified report as sentence, chips and actions; anything else as a plain line. */
+export function DebtLine({ debt, at, onAsk }: { debt: Debt; at?: string; onAsk?: (text: string) => void }) {
+  if (debt.kind === "unverified") return <VerifyDebt debt={debt} at={at} onAsk={onAsk} />;
+  return <li className="text-sm">{debtLine(debt.text.replace(/^waits on you:\s*/i, ""))}</li>;
+}
+
 const Label = ({ children }: { children: string }) => <dt className="text-xs text-muted-foreground">{children}</dt>;
 
 /** The card's debt: unverified reports, then what waits on the owner (questions only), then everything else as muted info. */
-export function DebtBlock({ debt, onAsk }: { debt: readonly Debt[]; onAsk?: (text: string) => void }) {
+export function DebtBlock({ debt, at, onAsk }: { debt: readonly Debt[]; at: string; onAsk?: (text: string) => void }) {
   const unverified = debt.filter((d) => d.kind === "unverified");
   const questions = debt.filter((d) => d.kind === "question");
-  const info = debt.filter((d) => d.kind !== "unverified" && d.kind !== "question").map((d) => humanLine(d.text)).filter((t): t is string => !!t);
+  const info = debt.filter((d) => d.kind !== "unverified" && d.kind !== "question").map((d) => debtLine(d.text)).filter((t): t is string => !!t);
   return (
     <>
-      {unverified.length > 0 && <div className="flex flex-col gap-1"><Label>Not verified</Label><dd><ul className="flex flex-col gap-3">{unverified.map((d, i) => <VerifyDebt key={i} debt={d} onAsk={onAsk} />)}</ul></dd></div>}
+      {unverified.length > 0 && <div className="flex flex-col gap-1"><Label>Not verified</Label><dd><ul className="flex flex-col gap-3">{unverified.map((d, i) => <VerifyDebt key={i} debt={d} at={at} onAsk={onAsk} />)}</ul></dd></div>}
       {questions.length > 0 && (
         <div className="flex flex-col gap-1"><Label>Waiting on you</Label>
-          <dd><ul className="flex flex-col gap-1 text-sm">{questions.map((d, i) => <li key={i}>{humanLine(d.text.replace(/^waits on you:\s*/i, ""))}</li>)}</ul></dd>
+          <dd><ul className="flex flex-col gap-1 text-sm">{questions.map((d, i) => <DebtLine key={i} debt={d} at={at} />)}</ul></dd>
         </div>
       )}
       {info.length > 0 && <div className="flex flex-col gap-1"><Label>Also open</Label><dd className="text-xs text-muted-foreground">{info.join(" · ")}</dd></div>}

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Board, BoardSummary, Card, VerifyFacts } from "../src/board/board.types.ts";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { cardLabel, WorkCard } from "../src/web/components/work.card.tsx";
-import { humanLine, verifyChips, verifyRequest } from "../src/web/components/work.card.debt.tsx";
+import { debtLine, humanLine, verifyChips, verifyRequest } from "../src/web/components/work.card.debt.tsx";
 import { stripTaskId } from "../src/web/lib/task.title.ts";
 import { chatGlyph } from "../src/web/components/workspace.projects.row.tsx";
 import { boardLineOf } from "../src/web/lib/board.line.ts";
@@ -123,18 +123,27 @@ test("verify debt reads as a sentence plus chips with Verify now and Details, ne
   expect(text).not.toMatch(/\br-[0-9a-f]/);
   expect(markup.match(/text-tone-warning-fg/g)?.length).toBe(1);
   expect(verifyChips({ ...facts, claims: 0, reasons: [], risk: "low" }).map((x) => x.label)).toEqual(["Unverified: coder report (opus)", "low risk"]);
-  expect(verifyRequest(c.debt[0]!)).toBe("Please verify the coder report r-a0ffe33c now and tell me which of its claims hold.");
+  const ask = verifyRequest(c.debt[0]!, c.at, T0 + 12 * 60_000);
+  expect(ask).toBe("Please verify the coder report (opus) from 12m ago for Add login now.");
+  expect(ask).not.toMatch(/r-[0-9a-f]|T-\d/);
 });
 
 test("an old saved card with raw verify text and Reply only shows plain words and the turn summary", () => {
   const raw = "unverified: [verify r-a0ffe33c · researcher/opus · track new · risk low · claims 0/0 verified · over cap · spot-check]";
   const markup = renderToStaticMarkup(createElement(WorkCard, { card: card({ state: "done-debt", done: ["Reply only"], debt: [{ kind: "unverified", text: raw, ref: "r-a0ffe33c" }] }), summary: "Answered directly · 12s" }));
   const text = textOf(markup);
-  expect(text).toContain("Unverified worker report");
+  expect(text.split("Unverified worker report").length - 1).toBe(1);
   expect(text).toContain("Answered directly · 12s");
   expect(text).not.toContain("Reply only");
   for (const bad of ["[verify", "r-a0ffe33c", "claims 0/0", "risk low"]) expect(markup).not.toContain(bad);
   expect(humanLine("T-12 Add login")).toBe("Add login");
+  // The raw-text fallback is for debt only: an old Done line with a report id keeps its words, the id goes.
+  expect(humanLine("coder report r-a0ffe33c")).toBe("coder report");
+  expect(debtLine("coder report r-a0ffe33c")).toBe("Unverified worker report");
+  const done = textOf(renderToStaticMarkup(createElement(WorkCard, { card: card({ done: ["T-4 coder report r-a0ffe33c"], next: ["T-5 ship r-bbbbbbbb"] }) })));
+  expect(done).toContain("coder report");
+  expect(done).toContain("ship");
+  expect(done).not.toMatch(/Unverified|r-[0-9a-f]|T-\d/);
   expect(stripTaskId("T-3")).toBe("T-3");
 });
 
@@ -186,7 +195,8 @@ test("the panel lists Now, Tasks linked to the Tasks tab, Debt with its verify c
   expect(html).toContain("no output for 10 min");
   expect(html).toContain('href="#/workspace?view=tasks&amp;task=T-2"');
   expect(html).toContain("waits on CI");
-  expect(html).toContain("verify show r42");
+  expect(html).not.toContain("verify show");
+  expect(html).not.toContain("r42");
   expect(html).toContain("Still open: 1");
   expect(html).toContain("Tasks");
   expect(html).not.toContain("Checklist");

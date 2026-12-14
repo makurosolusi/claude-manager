@@ -141,7 +141,8 @@ export function recapOf(turnWorkers: readonly WorkerView[], entries: readonly Ch
     if (state === "done" && failed !== undefined) {
       out[failed] = { ...item, outcome: "retried" };
       failedAt.delete(key);
-    } else if (state === "failed" && failed === undefined) failedAt.set(key, out.push(item) - 1);
+    } else if (state === "failed" && failed !== undefined) out[failed] = item; // failed again: still one item, now the newest run
+    else if (state === "failed") failedAt.set(key, out.push(item) - 1);
     else out.push(item);
   }
   return out;

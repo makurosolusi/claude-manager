@@ -171,6 +171,9 @@ describe("recap and footer", () => {
   test("recap: a bot that failed then finished the same task is one retried item; ids are cut from the task", () => {
     const ws = [worker({ taskId: "a", status: "failed", description: "T-12 Add login" }), worker({ taskId: "b", status: "completed", description: "T-12 Add login", startedAt: "2026-12-05T10:05:00.000Z" }), worker({ taskId: "c", type: "tester", status: "stopped", description: "Check it" })];
     expect(recapOf(ws, [], pool).map((r) => [r.taskId, r.task, r.outcome])).toEqual([["b", "Add login", "retried"], ["c", "Check it", "stopped"]]);
+    const twice = [worker({ taskId: "a", status: "failed" }), worker({ taskId: "b", status: "failed", startedAt: "2026-12-05T10:02:00.000Z" }), worker({ taskId: "c", status: "completed", startedAt: "2026-12-05T10:04:00.000Z" })];
+    expect(recapOf(twice, [], pool).map((r) => [r.taskId, r.outcome])).toEqual([["c", "retried"]]);
+    expect(recapOf(twice.slice(0, 2), [], pool).map((r) => [r.taskId, r.outcome])).toEqual([["b", "failed"]]);
   });
 
   test("the recap lists who, task and outcome, each a button that opens the worker", () => {

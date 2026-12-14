@@ -52,7 +52,7 @@ export function WorkCard({ card, className, summary, onAsk }: Props) {
       <h4 className="flex items-center gap-2 font-medium"><Icon aria-hidden className="size-4 shrink-0" />{title}</h4>
       <dl className="flex flex-col gap-3 text-foreground">
         <List label="Done" items={done.length ? done : summary ? [summary] : []} />
-        <DebtBlock debt={card.debt} onAsk={onAsk} />
+        <DebtBlock debt={card.debt} at={card.at} onAsk={onAsk} />
         <List label="Next" items={next.slice(0, CARD_NEXT_MAX)} more={more} />
       </dl>
     </section>
