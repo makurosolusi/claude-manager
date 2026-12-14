@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { hostCommand, NO_OP_FLAGS_NOTE, restartDeps } from "../src/commands/host.command.ts";
+import { deferredDashboardLine } from "../src/commands/install.command.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { busyChats, busyText, PTY_DRAIN_MAX_MS, type BusyChat } from "../src/host/host.busy.ts";
 import { HostCallError } from "../src/host/host.client.ts";
@@ -22,7 +23,7 @@ describe("host restart no longer waits on busy chats", () => {
   test("--force and --when-idle are accepted, say once they do nothing, and the restart runs at once", async () => {
     const calls: string[] = [];
     const saved = { ...restartDeps };
-    Object.assign(restartDeps, { restartHost: async () => (calls.push("restart"), { pid: 4242, report: REPORT }), restartService: async () => false });
+    Object.assign(restartDeps, { restartHost: async () => (calls.push("restart"), { pid: 4242, report: REPORT }), restartDashboard: async () => ({ serviceRestarted: false, openShells: 0 }) });
     const err = spyOn(console, "error").mockImplementation(() => {});
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
@@ -38,6 +39,21 @@ describe("host restart no longer waits on busy chats", () => {
       Object.assign(restartDeps, saved);
     }
     expect(calls).toEqual(["restart", "restart"]); // never asked which chats are busy
+  });
+
+  test("terminals open in the dashboard: the host restarts, the dashboard is left running and the owner is told", async () => {
+    const saved = { ...restartDeps };
+    const asked: string[] = [];
+    Object.assign(restartDeps, { restartHost: async () => ({ pid: 7, report: REPORT }), restartDashboard: async (line: string) => (asked.push(line), { serviceRestarted: false, openShells: 2 }) });
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await hostCommand.run(["restart"])).toBe(0);
+      expect(log.mock.calls.map((c) => c[0])).toEqual([`Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0 (pid 7)\n${deferredDashboardLine(2)}`]);
+    } finally {
+      log.mockRestore();
+      Object.assign(restartDeps, saved);
+    }
+    expect(asked).toEqual(["Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0"]); // the marker carries the host line
   });
 
   test("a terminal chat gets one bounded quiet-wait; the busy text still names chats", () => {

@@ -4,7 +4,8 @@ import { hostCall, pingHost } from "../host/host.client.ts";
 import { startManagerHost } from "../host/host.daemon.ts";
 import { ensureHost, markStoppedByOwner } from "../host/host.ensure.ts";
 import { HOST_STOP_WAIT_MS, restartHostReport, restartLine, restartViaHelper, stopLeftChildren, waitHostExit, type EngineRestart, type RestartOutcome } from "../host/host.restart.ts";
-import { restartServiceIfInstalled } from "../service/service.manager.ts";
+import { restartDashboardOrDefer } from "../server/dashboard.update.ts";
+import { deferredDashboardLine } from "./install.command.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostLog } from "../host/host.state.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
@@ -62,12 +63,13 @@ export const stopDeps = { reapLeft: (): Promise<string[]> => stopLeftChildren() 
 
 /** What `host restart` runs; tests replace it. */
 export const restartDeps: {
-  restartHost: () => Promise<RestartOutcome | null>; startHost: () => Promise<{ pid: number }>; restartService: () => Promise<boolean>;
+  restartHost: () => Promise<RestartOutcome | null>; startHost: () => Promise<{ pid: number }>;
+  restartDashboard: (hostLine: string) => Promise<{ serviceRestarted: boolean; openShells: number }>;
   viaHelper: () => Promise<EngineRestart>;
 } = {
   restartHost: () => restartHostReport(),
   startHost: () => ensureHost({ allowStart: true, explicit: true }),
-  restartService: () => restartServiceIfInstalled(),
+  restartDashboard: (hostLine) => restartDashboardOrDefer(hostLine),
   viaHelper: () => restartViaHelper(),
 };
 
@@ -75,13 +77,13 @@ const EMPTY_REPORT = { ms: 0, reattached: 0, resumed: 0, cut: 0, workLost: 0 };
 
 /**
  * Restarts the engine the way `install`/`update` do (install.command.ts goLive): the host (chats keep running), then the
- * dashboard when it runs as the service. A host that was down is started. A dashboard started by hand keeps running; it
+ * dashboard when it runs as the service, unless terminals are open in it (restartDashboardOrDefer: it offers the restart). A host that was down is started. A dashboard started by hand keeps running; it
  * reconnects to the new host. Asked from inside a host chat, a detached helper runs it (restartViaHelper).
  */
 export async function restartEngine(d = restartDeps, env: NodeJS.ProcessEnv = process.env): Promise<EngineRestart> {
   if (env[HOST_SESSION_ENV]) return d.viaHelper();
   const r = (await d.restartHost()) ?? { pid: (await d.startHost()).pid, report: EMPTY_REPORT };
-  return { ...r, serviceRestarted: await d.restartService() };
+  return { ...r, ...(await d.restartDashboard(restartLine(r.report))) };
 }
 
 /** Said once when `--force` or `--when-idle` is passed: they no longer change anything. */
@@ -92,7 +94,8 @@ async function restart(args: string[]): Promise<number> {
   const json = values.json as boolean;
   if (values.force || values["when-idle"]) console.error(NO_OP_FLAGS_NOTE);
   const r = await restartEngine();
-  out(json, { restarted: true, ...r }, `${restartLine(r.report)} (pid ${r.pid})${r.serviceRestarted ? "; dashboard service restarted" : ""}`);
+  const dash = r.openShells ? `\n${deferredDashboardLine(r.openShells)}` : r.serviceRestarted ? "; dashboard service restarted" : "";
+  out(json, { restarted: true, ...r }, `${restartLine(r.report)} (pid ${r.pid})${dash}`);
   return 0;
 }
 

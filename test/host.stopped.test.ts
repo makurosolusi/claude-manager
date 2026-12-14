@@ -31,16 +31,16 @@ describe("host restart (Restart Engine)", () => {
     const r = await restartEngine({
       restartHost: async () => (calls.push("host"), { pid: 42, report: REPORT }),
       startHost: async () => { throw new Error("must not start a second host"); },
-      restartService: async () => (calls.push("service"), true),
+      restartDashboard: async (line: string) => (calls.push(`service: ${line}`), { serviceRestarted: true, openShells: 0 }),
       viaHelper: noHelper,
     }, {});
-    expect(r).toEqual({ pid: 42, report: REPORT, serviceRestarted: true });
-    expect(calls).toEqual(["host", "service"]);
+    expect(r).toEqual({ pid: 42, report: REPORT, serviceRestarted: true, openShells: 0 });
+    expect(calls).toEqual(["host", "service: Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0"]);
   });
 
   test("`host restart --json` prints the new pid, the report and whether the service restarted", async () => {
     const saved = { ...restartDeps };
-    Object.assign(restartDeps, { restartHost: async () => ({ pid: 99, report: REPORT }), startHost: async () => ({ started: true, pid: 1 }), restartService: async () => true });
+    Object.assign(restartDeps, { restartHost: async () => ({ pid: 99, report: REPORT }), startHost: async () => ({ started: true, pid: 1 }), restartDashboard: async () => ({ serviceRestarted: true, openShells: 0 }) });
     const lines: string[] = [];
     const log = spyOn(console, "log").mockImplementation((l: string) => void lines.push(l));
     const marker = process.env[HOST_SESSION_ENV];
@@ -52,20 +52,20 @@ describe("host restart (Restart Engine)", () => {
       Object.assign(restartDeps, saved);
       if (marker !== undefined) process.env[HOST_SESSION_ENV] = marker;
     }
-    expect(lines.map((l) => JSON.parse(l))).toEqual([{ restarted: true, pid: 99, report: REPORT, serviceRestarted: true }]);
+    expect(lines.map((l) => JSON.parse(l))).toEqual([{ restarted: true, pid: 99, report: REPORT, serviceRestarted: true, openShells: 0 }]);
   });
 
   test("inside a chat the host runs, a detached helper does the restart (no refusal)", async () => {
     const calls: string[] = [];
-    const d = { restartHost: async () => (calls.push("host"), { pid: 1, report: REPORT }), startHost: async () => ({ started: true, pid: 1 }), restartService: async () => (calls.push("service"), true),
-      viaHelper: async () => (calls.push("helper"), { pid: 3, report: REPORT, serviceRestarted: true }) };
-    expect(await restartEngine(d, { [HOST_SESSION_ENV]: "6f1f3c2e-8a4b-4f6d-9c1e-2b7a5d3e4f10" })).toEqual({ pid: 3, report: REPORT, serviceRestarted: true });
+    const d = { restartHost: async () => (calls.push("host"), { pid: 1, report: REPORT }), startHost: async () => ({ started: true, pid: 1 }), restartDashboard: async () => (calls.push("service"), { serviceRestarted: true, openShells: 0 }),
+      viaHelper: async () => (calls.push("helper"), { pid: 3, report: REPORT, serviceRestarted: false, openShells: 2 }) };
+    expect(await restartEngine(d, { [HOST_SESSION_ENV]: "6f1f3c2e-8a4b-4f6d-9c1e-2b7a5d3e4f10" })).toEqual({ pid: 3, report: REPORT, serviceRestarted: false, openShells: 2 });
     expect(calls).toEqual(["helper"]);
   });
 
   test("starts the host when none ran; no service means the hand-started dashboard stays", async () => {
-    const r = await restartEngine({ restartHost: async () => null, startHost: async () => ({ started: true, pid: 7 }), restartService: async () => false, viaHelper: noHelper }, {});
-    expect(r).toEqual({ pid: 7, report: { ms: 0, reattached: 0, resumed: 0, cut: 0, workLost: 0 }, serviceRestarted: false });
+    const r = await restartEngine({ restartHost: async () => null, startHost: async () => ({ started: true, pid: 7 }), restartDashboard: async () => ({ serviceRestarted: false, openShells: 0 }), viaHelper: noHelper }, {});
+    expect(r).toEqual({ pid: 7, report: { ms: 0, reattached: 0, resumed: 0, cut: 0, workLost: 0 }, serviceRestarted: false, openShells: 0 });
   });
 });
 

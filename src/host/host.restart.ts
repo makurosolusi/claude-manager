@@ -100,8 +100,8 @@ export const RESTART_HELPER_WAIT_MS = HANDOFF_EXIT_WAIT_MS + HOST_TERM_GRACE_MS 
 
 /** A finished host restart: the new pid and what happened to the children. */
 export interface RestartOutcome { pid: number; report: RestartReport }
-/** `host restart` as a whole: the host, then the dashboard service. */
-export interface EngineRestart extends RestartOutcome { serviceRestarted: boolean }
+/** `host restart` as a whole: the host, then the dashboard service (left running while `openShells` terminals are open in it). */
+export interface EngineRestart extends RestartOutcome { serviceRestarted: boolean; openShells: number }
 
 /** What `restartHostReport` needs of the system; tests pass fakes. */
 export interface RestartHostDeps {
@@ -167,11 +167,6 @@ export async function restartHostReport(d: RestartHostDeps = REAL_RESTART): Prom
   } finally {
     clearRestarting();
   }
-}
-
-/** `restartHostReport`'s new pid, or null when no host ran (the dashboard's restart). */
-export async function restartHost(): Promise<number | null> {
-  return (await restartHostReport())?.pid ?? null;
 }
 
 /** "Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0". */

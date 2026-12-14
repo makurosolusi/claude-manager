@@ -51,7 +51,7 @@ export async function goLive(src: string, opts: { link?: boolean } = {}, env: No
   const engine = env[HOST_SESSION_ENV] ? await restartViaHelper(env) : null;
   const host = engine ?? (await restartHostReport());
   const hostLine = host ? restartLine(host.report) : null;
-  const dash = engine ? { serviceRestarted: engine.serviceRestarted, openShells: 0 } : await restartDashboardOrDefer(hostLine);
+  const dash = engine ?? (await restartDashboardOrDefer(hostLine)); // the helper (`host restart`) applies the same deferral
   const dashboardLine = dash.openShells ? deferredDashboardLine(dash.openShells) : null;
   return { ...info, protection, statusLine, hostPid: host?.pid ?? null, hostLine, serviceRestarted: dash.serviceRestarted, dashboardLine, linkLines: opts.link === false ? [] : await linkWithSsh() };
 }
