@@ -6,7 +6,8 @@ import { getJson } from "./api.client.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 import { emptySidebar, type Edit } from "./workspace.sidebar.ops.ts";
 import { createSidebarSync } from "./workspace.sidebar.sync.ts";
-import { NO_FILTERS, type Filters, type SortMode } from "./workspace.sidebar.model.ts";
+import { NO_FILTERS, type Filters, type SidebarModel, type SortMode } from "./workspace.sidebar.model.ts";
+import { heldOf, holdOrder, type HeldOrder } from "./workspace.sidebar.order.ts";
 import { startOfDay } from "./workspace.hero.ts";
 
 // Data hooks of the projects sidebar: the shared document (GET/PUT with an etag), the per-project facts that refresh on
@@ -74,10 +75,10 @@ export function useProjectFacts(): ProjectFacts {
   return facts;
 }
 
-/** UI choices that stay in this browser: the pane collapsed to its strip, folded groups, sort and filters. */
-export interface SidebarPrefs { collapsed: boolean; folded: string[]; sort: SortMode; filters: Filters }
+/** UI choices that stay in this browser: the pane collapsed to its strip, folded groups, projects with "+N more" open, sort and filters. */
+export interface SidebarPrefs { collapsed: boolean; folded: string[]; expanded: string[]; sort: SortMode; filters: Filters }
 export const PREFS_KEY = "cm-workspace-sidebar";
-export const DEFAULT_PREFS: SidebarPrefs = { collapsed: false, folded: [], sort: "manual", filters: NO_FILTERS };
+export const DEFAULT_PREFS: SidebarPrefs = { collapsed: false, folded: [], expanded: [], sort: "manual", filters: NO_FILTERS };
 
 /** Parses stored prefs; anything unreadable falls back to the defaults field by field. */
 export function parsePrefs(text: string | null | undefined): SidebarPrefs {
@@ -87,7 +88,8 @@ export function parsePrefs(text: string | null | undefined): SidebarPrefs {
   return {
     collapsed: raw.collapsed === true,
     folded: Array.isArray(raw.folded) ? raw.folded.filter((x): x is string => typeof x === "string") : [],
-    sort: raw.sort === "recent" || raw.sort === "name" ? raw.sort : "manual",
+    expanded: Array.isArray(raw.expanded) ? raw.expanded.filter((x): x is string => typeof x === "string") : [],
+    sort: raw.sort === "name" ? "name" : "manual", // the old live "recent" sort is gone: it reads as manual
     filters: {
       status: Array.isArray(f.status) ? f.status.filter((s) => s === "working" || s === "needs" || s === "idle") : [],
       group: typeof f.group === "string" ? f.group : null,
@@ -108,4 +110,16 @@ export function useSidebarPrefs(): [SidebarPrefs, (fn: (p: SidebarPrefs) => Side
     return next;
   }), []);
   return [prefs, update];
+}
+
+/**
+ * The model with chat rows held still while `holding` (the pointer is over the tree, or a menu is open). The owner's own
+ * order edits (a changed `chatOrder` or chat pins) show at once; anything else waits until the hold ends.
+ */
+export function useHeldModel(model: SidebarModel, doc: SidebarDoc, holding: boolean): SidebarModel {
+  const held = useRef<{ order: HeldOrder; chatOrder: SidebarDoc["chatOrder"]; pins: string[] } | null>(null);
+  const own = held.current && (held.current.chatOrder !== doc.chatOrder || held.current.pins !== doc.pinnedChats);
+  if (holding && held.current && !own) return holdOrder(model, held.current.order);
+  held.current = { order: heldOf(model), chatOrder: doc.chatOrder, pins: doc.pinnedChats };
+  return model;
 }

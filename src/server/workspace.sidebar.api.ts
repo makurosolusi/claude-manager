@@ -10,7 +10,7 @@ import { SIDEBAR_MAX_BYTES } from "./workspace.sidebar.types.ts";
 import { loadSidebar, parseDoc, saveSidebar, StaleSidebarError, type SidebarDoc } from "./workspace.sidebar.store.ts";
 import { checkWrite } from "./write.guard.ts";
 
-// GET/PUT /api/workspace/sidebar: the projects sidebar's groups, order, pins and last-seen times, with an etag (If-Match on
+// GET/PUT /api/workspace/sidebar: the projects sidebar's groups, project and chat order, pins and last-seen times, with an etag (If-Match on
 // PUT). Writes are the owner's only: an agent's in-process request is refused. GET /api/workspace/git: branch chips of the
 // known projects. Privacy mode masks every project path; group names and chat ids are no paths and show as they are.
 
@@ -37,6 +37,7 @@ export function mapKeys(doc: SidebarDoc, map: (key: string) => string): SidebarD
     removed: doc.removed.map(map),
     alias: Object.fromEntries(Object.entries(doc.alias).map(([k, n]) => [map(k), n])),
     member: Object.fromEntries(Object.entries(doc.member).map(([k, g]) => [map(k), g])),
+    chatOrder: Object.fromEntries(Object.entries(doc.chatOrder).map(([k, list]) => [map(k), list])),
   };
 }
 

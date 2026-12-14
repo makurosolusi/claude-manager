@@ -23,7 +23,8 @@ import { buildSidebar, isWorking, nextNeedsYou, type ChatLine, type ProjectNode 
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { checkWorktree, cleanProjects, isLinkedWorktree, removeWorktree, type WorktreeState } from "@/lib/workspace.worktree.ts";
 import { placeOf, SIDEBAR_ATTR, sidebarKey } from "@/lib/workspace.sidebar.keys.ts";
-import { useProjectFacts, useSidebarDoc, useSidebarPrefs } from "@/lib/workspace.sidebar.use.ts";
+import { useHeldModel, useProjectFacts, useSidebarDoc, useSidebarPrefs } from "@/lib/workspace.sidebar.use.ts";
+import { sortByRecent } from "@/lib/workspace.sidebar.order.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -91,7 +92,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const liveWorkers = useLiveWorkers(managers);
   const teams = useTeams();
 
-  const model = buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now });
+  const [pointing, setPointing] = useState(false); // rows never move under the pointer (useHeldModel)
+  const model = useHeldModel(buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now }), doc, pointing || menu !== null);
   const folded = new Set(q.trim() ? [] : prefs.folded); // a search opens every group
   const open = (r: string, chat?: string) => { location.hash = hashHref("/workspace", { root: r, chat }); onNavigate(); };
   const collapse = (on: boolean) => setPrefs((p) => ({ ...p, collapsed: on }));
@@ -195,7 +197,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
         className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[58%] flex-none"}`}>
         <ProjectsHeader attention={model.attention} now={now} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
-          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate} />
+          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
+          onSortRecent={() => { apply(sortByRecent(model)); setPrefs((p) => ({ ...p, sort: "manual" })); }} />
         <div className="px-2 pb-1.5">
           <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
             <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
@@ -205,14 +208,16 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
             <kbd className="hidden flex-none font-sans text-[11px] text-muted-foreground sm:inline">⌘P</kbd>
           </label>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}
+          onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
           {(model.groups.length > 0 || model.temp.length > 0) && (
             <ProjectsTree model={model} selected={root?.id} chatId={chatId} now={now} editable={editable}
               folded={folded} onFold={(key, on) => setPrefs((p) => ({ ...p, folded: on ? p.folded.filter((k) => k !== key) : [...new Set([...p.folded, key])] }))}
               renaming={renaming} setRenaming={setRenaming} apply={apply}
               onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), lineOf: (id) => boardLineOf(live, id), teams }}
+              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), lineOf: (id) => boardLineOf(live, id), teams,
+                isExpanded: (id) => prefs.expanded.includes(id), onExpand: (id, on) => setPrefs((p) => ({ ...p, expanded: on ? [...new Set([...p.expanded, id])] : p.expanded.filter((x) => x !== id) })) }}
               temp={{ open: prefs.folded.includes(TEMP_OPEN), onToggle: toggleTemp, cleaning, onClean: editable ? cleanNow : undefined }} />
           )}
           {model.groups.length === 0 && model.temp.length === 0 && (

@@ -13,7 +13,7 @@ export type { GroupColor, SidebarDoc, SidebarGroup };
 // Project keys are real folder paths on disk; the API turns them into page ids (privacy masking) on the way out and back.
 
 export const SIDEBAR_FILE = "workspace-sidebar.json";
-export const emptyDoc = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], hidden: [], alias: {}, removed: [], seen: {} });
+export const emptyDoc = (): SidebarDoc => ({ v: 1, groups: [], order: [], chatOrder: {}, member: {}, pins: [], pinnedChats: [], hidden: [], alias: {}, removed: [], seen: {} });
 
 export const sidebarPath = (): string => join(appDir(), SIDEBAR_FILE);
 export const etagOf = (text: string | undefined): string => (text === undefined ? "none" : new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 32));
@@ -52,8 +52,12 @@ export function parseDoc(raw: unknown): SidebarDoc {
   const aliasIn = Object.entries((raw.alias as Record<string, unknown> | undefined) ?? {});
   if (aliasIn.some(([k, n]) => !k || k.length > LIMITS.key || typeof n !== "string" || !n.trim() || n.trim().length > LIMITS.name)) bad(`alias: names must be 1-${LIMITS.name} characters`);
   const alias = Object.fromEntries(aliasIn.map(([k, n]) => [k, (n as string).trim()]).slice(0, LIMITS.projects));
+  if (raw.chatOrder !== undefined && !isObj(raw.chatOrder)) bad("chatOrder must be an object of project to a list of chat ids");
+  const chatOrderIn = Object.entries((raw.chatOrder as Record<string, unknown> | undefined) ?? {});
+  if (chatOrderIn.some(([k]) => !k || k.length > LIMITS.key)) bad(`chatOrder: project keys up to ${LIMITS.key} characters`);
+  const chatOrder = Object.fromEntries(chatOrderIn.slice(0, LIMITS.orderedProjects).map(([k, list]) => [k, strList(list, `chatOrder of ${k}`, LIMITS.chatsPerProject, LIMITS.chat)]));
   return {
-    v: 1, groups, member, seen, alias,
+    v: 1, groups, member, seen, alias, chatOrder,
     removed: strList(raw.removed, "removed", LIMITS.projects, LIMITS.key),
     order: strList(raw.order, "order", LIMITS.projects, LIMITS.key),
     pins: strList(raw.pins, "pins", LIMITS.pins, LIMITS.key),

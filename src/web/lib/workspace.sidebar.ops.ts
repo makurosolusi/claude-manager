@@ -8,7 +8,7 @@ export type { GroupColor, SidebarDoc, SidebarGroup };
 
 export type Edit = (doc: SidebarDoc) => SidebarDoc;
 
-export const emptySidebar = (): SidebarDoc => ({ v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], hidden: [], alias: {}, removed: [], seen: {} });
+export const emptySidebar = (): SidebarDoc => ({ v: 1, groups: [], order: [], chatOrder: {}, member: {}, pins: [], pinnedChats: [], hidden: [], alias: {}, removed: [], seen: {} });
 
 /** A fresh group id. */
 export const newGroupId = (): string => `g-${crypto.randomUUID().slice(0, 8)}`;
