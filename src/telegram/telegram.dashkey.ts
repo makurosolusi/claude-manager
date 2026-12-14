@@ -7,6 +7,9 @@ import { telegramDir } from "./telegram.db.ts";
 // The dashboard key (H3): a random value the host writes at every boot into the telegram folder (0600), which agents
 // cannot read. The dashboard server reads it and passes it with the dashboard-only verbs (pair, confirm, unpair, token),
 // so a raw socket call from an agent cannot pair or swap the token even though it can reach the socket.
+// Limit: agents run as the same OS user, so the file mode alone does not stop them; the key holds only as long as the
+// agent gate (policy deny on the telegram folder) keeps agents from reading it. A same-user process outside Claude Code
+// can read it, as it can the dashboard token (src/policy/policy.owner.ts).
 
 const KEY_BYTES = 32;
 

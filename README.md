@@ -232,6 +232,7 @@ Settings › Managers › Telegram connects one Telegram bot as your own channel
 5. Send a test message; a checklist shows token, polling, account and test.
 
 You also choose which manager gets your messages, which kinds are sent, quiet hours and an away (AFK) mode. Only you, on this computer or through your own ssh tunnel, can change these; agents cannot.
+Limit: pairing and token changes are guarded by a per-boot dashboard key that agents are blocked from reading; any other program running as your user can read it.
 
 ## Usage analytics
 
