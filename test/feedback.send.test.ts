@@ -148,3 +148,12 @@ test("names of known projects (host managers, recorded sessions) are masked as w
   await sendFeedback({ kind: "bug", title: "zebra-shop build fails", body: "Orchid and orchids differ; orchid-x too" });
   expect(queued()[0]).toMatchObject({ title: "<project> build fails", body: "<project> and orchids differ; orchid-x too" });
 });
+
+test("a 401 or 429 keeps the item queued (retry later), unlike a refused body", async () => {
+  env({ "cm-feedback-token": DEVICE });
+  fake.status = 401;
+  expect(await sendFeedback({ kind: "bug", title: "denied" })).toMatchObject({ sent: 0, dropped: 0, pending: 1 });
+  fake.status = 429;
+  expect(await sendFeedback({ kind: "bug", title: "limited" })).toMatchObject({ sent: 0, dropped: 0, pending: 2 });
+  expect(queued().map((q) => q.attempts)).toEqual([2, 0]);
+});

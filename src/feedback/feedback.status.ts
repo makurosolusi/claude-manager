@@ -52,7 +52,15 @@ export const deliveredText = (n: number): string => `${n} waiting report${n === 
 /** Sends every queued report now, ignoring backoff. */
 export async function sendNow(): Promise<SendNowResult> {
   const token = await readVaultValue(DEVICE_TOKEN_NAME);
-  const r = await withOutbox((db) => flush(db, { force: true, token }), Promise.resolve({ sent: 0, dropped: 0, pending: 0, noToken: token === null, delivered: 0 }));
+  let r = { sent: 0, dropped: 0, delivered: 0 };
+  if (existsSync(outboxPath())) {
+    const db = openOutbox();
+    try {
+      r = await flush(db, { force: true, token }); // awaited inside try: the database stays open for the whole flush
+    } finally {
+      db.close();
+    }
+  }
   return { sent: r.sent, dropped: r.dropped, delivered: r.delivered, queue: queueStatus(token !== null) };
 }
 

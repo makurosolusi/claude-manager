@@ -3,6 +3,7 @@ import type { Command } from "../commands/command.types.ts";
 import { CliError } from "../cli.error.ts";
 import { fetchInbox, triage } from "./feedback.inbox.ts";
 import { sendFeedback } from "./feedback.send.ts";
+import { deliveredText, readDelivered, readQueueStatus } from "./feedback.status.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { FEEDBACK_DATA_HEADER } from "./feedback.context.ts";
 import { FEEDBACK_KINDS, FEEDBACK_STATUSES, TITLE_MAX } from "./feedback.types.ts";
@@ -12,6 +13,7 @@ const ID_MAX = 64;
 const USAGE = `Usage: claude-manager feedback --kind <${FEEDBACK_KINDS.join("|")}> --title <t> [--body <text>]
        claude-manager feedback inbox [--status <${FEEDBACK_STATUSES.join("|")}>] [--json]
        claude-manager feedback triage <id> <status> [--note <text>]
+       claude-manager feedback status [--json]
 
 Sends a bug, idea or question about claude-manager to its maintainers. Secrets, absolute paths and project names are removed
 before anything is queued; the item waits in ~/.claude-manager/feedback/outbox.db until the server takes it.
@@ -38,10 +40,21 @@ async function run(args: string[]): Promise<number> {
     print(await triage(id, status, v.note), `Item ${id} is now ${status}.`);
     return 0;
   }
+  if (verb === "status") {
+    const q = await readQueueStatus();
+    const delivered = readDelivered();
+    const when = (t: number | null) => (t === null ? "-" : new Date(t).toISOString());
+    print({ queue: q, delivered }, [
+      `${q.waiting} waiting${q.reason ? `, ${q.reason}` : ""}${q.lastError ? `; last error: ${q.lastError}` : ""}; next retry ${when(q.nextAt)}`,
+      ...(delivered ? [`${deliveredText(delivered.count)} (${when(delivered.at)})`] : []),
+    ].join("\n"));
+    return 0;
+  }
   if (verb) throw new CliError(`unknown feedback subcommand "${verb}"\n${USAGE}`);
   if (!v.kind || !v.title) throw new CliError(`--kind and --title are required\n${USAGE}`);
   const r = await sendFeedback({ kind: v.kind, title: v.title, body: v.body });
-  print(r, r.pending === 0 ? `Sent (${r.id}).` : `Saved (${r.id}), ${r.pending} waiting to be sent${r.hint ? `: ${r.hint}` : ""}.`);
+  const done = r.pending === 0 ? `Sent (${r.id}).` : `Saved (${r.id}), ${r.pending} waiting to be sent${r.hint ? `: ${r.hint}` : ""}.`;
+  print(r, r.delivered ? `${done} ${deliveredText(r.delivered)}.` : done);
   return 0;
 }
 
