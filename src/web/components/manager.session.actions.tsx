@@ -1,3 +1,4 @@
+import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import { useState } from "react";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
@@ -12,6 +13,9 @@ export interface PendingSend {
   text: string;
   uuid?: string;
   error?: string;
+  /** How many images go with it (shown until the host answers) and, once it did, their stored refs (names included). */
+  imageCount?: number;
+  images?: AttachmentRef[];
 }
 
 /** Older messages from the transcript; `before` undefined = not fetched yet, null = start of the conversation reached. */

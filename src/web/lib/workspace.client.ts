@@ -1,3 +1,4 @@
+import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { PermissionMode } from "../../policy/policy.types.ts";
 import { call } from "./managers.client.ts";
@@ -27,11 +28,11 @@ export async function listHistory(root: string, before?: string): Promise<{ item
   return call("GET", `/api/workspace/history?${q}`);
 }
 
-/** Sends a chat message with optional image attachments (their staged ids from the upload route; the messages route takes bare id strings) under a fresh uuid; resolves with the uuid. `now`: the host interrupts the running turn first. */
-export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[], now = false): Promise<{ uuid: string }> {
+/** Sends a chat message with optional image attachments (their staged ids from the upload route; the messages route takes bare id strings) under a fresh uuid; resolves with the uuid and the stored images' refs. `now`: the host interrupts the running turn first. */
+export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[], now = false): Promise<{ uuid: string; images?: AttachmentRef[] }> {
   const uuid = crypto.randomUUID();
-  await call("POST", `/api/managers/${enc(id)}/messages`, { text, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}), ...(now ? { now } : {}) });
-  return { uuid };
+  const r = await call<{ images?: AttachmentRef[] }>("POST", `/api/managers/${enc(id)}/messages`, { text, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}), ...(now ? { now } : {}) });
+  return { uuid, ...(r?.images?.length ? { images: r.images } : {}) };
 }
 
 /** Answer of the permission-mode route: `live` = the running Claude took it, `next-start` = kept for the next start. */

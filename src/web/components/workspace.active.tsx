@@ -157,6 +157,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     run: { speaker, live, mood: runMood, label: runLabel, shells, shellInfos, onOpenShell: setOpenShell, onOpenWorker: setOpenWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
     session: { model: crew.model, usedPct: chat.contextPct, costUsd: chat.costUsd },
     board: board.board, onOpenBoard: dock.openBoard,
+    files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}` },
   };
   const panelWorker = findWorker(openWorker, s.view.workerViews);
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {

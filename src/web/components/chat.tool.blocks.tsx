@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CodeBlock } from "@/components/claude.md.preview.tsx";
+import { ImageGrid } from "@/components/chat.images.tsx";
 import { cn } from "@/lib/cn.ts";
 import { diffOf } from "@/lib/chat.tool.line.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
@@ -50,6 +51,7 @@ export function ToolBlocks({ tool, hidePaths }: { tool: ToolCall; hidePaths?: bo
         : diff !== null ? <DiffBlock diff={hide(diff)} />
         : <CodeBlock code={hide(JSON.stringify(tool.input, null, 2) ?? "")} lang="json" />}
       {tool.preview !== undefined && <OutputBlock text={hide(tool.preview)} error={tool.status === "error"} />}
+      {tool.images && tool.images.length > 0 && <ImageGrid images={tool.images} />}
     </div>
   );
 }

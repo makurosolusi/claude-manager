@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Board } from "../../board/board.types.ts";
 import { DockCard, RunningBody, SessionBody, WorkBody, dockCardDomId, runMeta, sessionMeta, workMeta, type RunData, type SessionData } from "@/components/workspace.dock.cards.tsx";
 import { TeamCard, teamMeta } from "@/components/workspace.dock.team.tsx";
+import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import type { TeamProps } from "@/components/workspace.team.tsx";
 import { DOCK_ID, readCollapsed, writeCollapsed, type DockCardId } from "@/lib/workspace.layout.ts";
 
@@ -12,6 +13,8 @@ export interface DockData {
   session: SessionData;
   board: Board | null;
   onOpenBoard: () => void;
+  /** The chat whose images the Files card lists; `refresh` changes when a message or tool result came in. */
+  files?: { managerId: string; refresh: unknown };
 }
 
 /** Scrolls the Running card into view, opens it and puts the focus on its title row. */
@@ -27,7 +30,7 @@ export function focusRunningCard(): void {
 interface DockFocus { focus?: boolean; onFocused?: () => void }
 
 /** The cards, collapsible one by one (the choice is remembered); `focus` (an explicit request) moves the focus to the Running card once. */
-function DockCards({ team, run, session, board, onOpenBoard, focus, onFocused }: DockData & DockFocus) {
+function DockCards({ team, run, session, board, onOpenBoard, files, focus, onFocused }: DockData & DockFocus) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   // One frame later: in the drawer the dialog opens after its children mount, and a closed dialog cannot take focus.
   useEffect(() => {
@@ -51,6 +54,7 @@ function DockCards({ team, run, session, board, onOpenBoard, focus, onFocused }:
       <DockCard {...card("running")} title="Running" meta={runMeta(run)}><RunningBody run={run} /></DockCard>
       <DockCard {...card("session")} title="Session" meta={sessionMeta(session)}><SessionBody session={session} /></DockCard>
       <DockCard {...card("work")} title="Work" meta={workMeta(board)}><WorkBody board={board} onOpenBoard={onOpenBoard} /></DockCard>
+      {files && <DockCard {...card("files")} title="Files"><ChatAttachments managerId={files.managerId} refresh={files.refresh} /></DockCard>}
     </>
   );
 }
