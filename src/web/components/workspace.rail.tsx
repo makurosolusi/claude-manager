@@ -28,6 +28,8 @@ import { isWorking, type ChatLine } from "@/lib/workspace.sidebar.model.ts";
 import { clearTitle, duplicateStamps, usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
+import { tasksPlace, toggleHref } from "@/lib/tasks.route.ts";
+import { TASKS_REGION_ID } from "@/components/tasks.panel.tsx";
 import type { ManagerRow } from "../../server/managers.types.ts";
 
 /** Hash of the Workspace for a project and (optionally) a chat. */
@@ -108,7 +110,8 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   const [failure, setFailure] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [archived, setArchived] = useState(false);
-  const tasksOpen = parseHash(useSyncExternalStore(onHash, hashNow, () => "")).params.get("view") === "tasks"; // follows hashchange; "" when server-rendered
+  const pageParams = parseHash(useSyncExternalStore(onHash, hashNow, () => "")).params; // follows hashchange; "" when server-rendered
+  const tasksOpen = tasksPlace(pageParams) !== "off";
   useEffect(() => setArchived(false), [root?.id]); // another project opens on its chats, never on the previous project's archive
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -223,9 +226,10 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
         <button type="button" aria-pressed={archived} onClick={() => { setArchived((a) => !a); clearPicks(); }} className={cn(ROW, "text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground")}>
           <Archive aria-hidden className="size-4 flex-none" />{archived ? "Back to chats" : "Archived"}
         </button>
-        <a href={workspaceHref(root?.id, undefined, { view: "tasks" })} aria-current={tasksOpen ? "page" : undefined} onClick={onNavigate} className={cn(ROW, "text-xs aria-[current=page]:bg-accent aria-[current=page]:text-foreground", tasksOpen ? "" : "text-muted-foreground")}>
+        {/* A toggle: opens Tasks beside the chat, a second click closes it back to that chat (links, so browser Back works too). */}
+        <button type="button" aria-pressed={tasksOpen} aria-controls={tasksOpen ? TASKS_REGION_ID : undefined} onClick={() => { location.hash = toggleHref(pageParams); onNavigate(); }} className={cn(ROW, "text-xs aria-pressed:bg-accent aria-pressed:text-foreground", tasksOpen ? "" : "text-muted-foreground")}>
           <ListChecks aria-hidden className="size-4 flex-none" />Tasks
-        </a>
+        </button>
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
         <a href="#/" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 flex-none" />Back to dashboard</a>
       </div>

@@ -1,0 +1,44 @@
+// Where the Workspace Tasks view shows, read from and written to the URL: off, a panel beside the chat (`tasks=1`), or the
+// full view (`view=tasks`, also the target of older links). Both keep `chat=`, so closing returns to that chat. Pure, no React.
+import { hashHref } from "./hash.route.ts";
+
+export type TasksPlace = "off" | "panel" | "full";
+
+/** The params the Tasks view owns (its filters, open task and where it shows); closing drops them all. */
+const TASK_KEYS = ["view", "tasks", "mode", "scope", "machines", "manager", "agent", "status", "q", "task"] as const;
+const FILTER_KEYS = TASK_KEYS.filter((k) => k !== "view" && k !== "tasks");
+
+/** Where Tasks shows for these page params. */
+export function tasksPlace(p: URLSearchParams): TasksPlace {
+  if (p.get("view") === "tasks") return "full";
+  return p.get("tasks") === "1" ? "panel" : "off";
+}
+
+const base = (p: URLSearchParams) => ({ root: p.get("root") ?? undefined, chat: p.get("chat") ?? undefined });
+const marker = (place: Exclude<TasksPlace, "off">) => (place === "full" ? { view: "tasks" } : { tasks: "1" });
+const filters = (p: URLSearchParams) => Object.fromEntries(FILTER_KEYS.map((k) => [k, p.get(k) ?? undefined]));
+
+/** Back to the chat (or new chat) Tasks was opened from. */
+export const closeHref = (p: URLSearchParams): string => hashHref("/workspace", base(p));
+
+/** Tasks in `place`, keeping the chat and the current filters. */
+export const placeHref = (p: URLSearchParams, place: Exclude<TasksPlace, "off">): string => hashHref("/workspace", { ...base(p), ...marker(place), ...filters(p) });
+
+/** The sidebar entry: opens the panel beside the chat (as the compact List; the board needs the full view); when Tasks shows, closes it back to the chat. */
+export const toggleHref = (p: URLSearchParams): string => (tasksPlace(p) === "off" ? hashHref("/workspace", { ...base(p), tasks: "1", mode: "list" }) : closeHref(p));
+
+/** A Tasks link with the view's own `extra` params (filters, open task; any `view` in it is replaced by the current place). */
+export function tasksHref(p: URLSearchParams, extra: Record<string, string>): string {
+  const { view: _view, ...rest } = extra;
+  const place = tasksPlace(p);
+  return hashHref("/workspace", { ...base(p), ...marker(place === "off" ? "full" : place), ...rest });
+}
+
+/** Whether Esc closes Tasks: a plain Esc nothing else used, no dialog or menu open, and not typed in a field outside Tasks (the composer keeps its Esc). */
+export function escClosesTasks(e: { key: string; defaultPrevented: boolean; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }, overlayOpen: boolean, typingOutside: boolean): boolean {
+  if (e.key !== "Escape" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+  return !overlayOpen && !typingOutside;
+}
+
+/** A modal dialog or an open menu/popover (tooltips are `popover="manual"` and do not count) gets Esc first. */
+export const OVERLAY_OPEN = "dialog[open], [popover=auto]:popover-open";

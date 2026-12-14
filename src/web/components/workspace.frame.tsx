@@ -5,6 +5,8 @@ import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, IconButton } fr
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
+import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx";
+import { Portal } from "@/components/ui/portal.tsx";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { Z } from "@/lib/layers.ts";
@@ -42,10 +44,12 @@ interface Props {
   children: ReactNode;
   /** The right panel (Files / Editor / Changes), rendered beside the chat; `toggle` is its header button. Absent: no panel (read-only dashboard). */
   panel?: { node: ReactNode; open: boolean; toggle: () => void };
+  /** The Tasks panel: docked beside the chat in its own split (the Files panel steps aside), else a drawer over it; `close` is the link back. */
+  tasks?: { node: ReactNode; docked: boolean; close: string };
 }
 
 /** Rail (collapsible) | chat | resizable panel from 1024 px; below, rail and panel are sheets. ⌘B toggles the panel, ⌘⇧O starts a new chat. */
-export function WorkspaceFrame({ rail, title, project, onRename, onDelete, details, newChatHref, open, setOpen, children, panel }: Props) {
+export function WorkspaceFrame({ rail, title, project, onRename, onDelete, details, newChatHref, open, setOpen, children, panel, tasks }: Props) {
   const wide = useWide();
   const [railShown, toggleRail] = useRailPref();
   const [editing, setEditing] = useState(false);
@@ -75,7 +79,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
     <div className={FRAME}>
       <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-(--z-toast) focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>Skip to chat</button>
       {/* With the panel open below 1280 px the chat needs the room: the rail steps aside until the panel closes. */}
-      {wide && railShown && <ResizableRail className={panel?.open ? "max-[1279px]:hidden" : ""}>{rail(close)}</ResizableRail>}
+      {wide && railShown && <ResizableRail className={panel?.open || tasks ? "max-[1279px]:hidden" : ""}>{rail(close)}</ResizableRail>}
       {shown && (
         <div className={`fixed inset-0 ${Z.overlay}`}>
           <button type="button" aria-label="Close chats" tabIndex={-1} onClick={() => { close(); button.current?.focus(); }} className="absolute inset-0 bg-foreground/40" />
@@ -112,7 +116,16 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
         </header>
         {children}
       </div>
-      {panel && <PanelSplit wide={wide} open={panel.open}>{panel.node}</PanelSplit>}
+      {panel && <PanelSplit wide={wide} open={panel.open && !tasks?.docked}>{panel.node}</PanelSplit>}
+      {tasks?.docked && <PanelSplit wide open widthKey={TASKS_WIDTH_KEY} defaultWidth={TASKS_DEFAULT_PX}>{tasks.node}</PanelSplit>}
+      {tasks && !tasks.docked && (
+        <Portal>
+          <div className={`fixed inset-0 ${Z.overlay}`}>
+            <a href={tasks.close} aria-label="Close tasks" tabIndex={-1} className="absolute inset-0 bg-foreground/40" />
+            <div role="dialog" aria-label="Tasks" className="absolute inset-y-0 right-0 flex w-[min(560px,100vw)] flex-col border-l bg-background shadow-xl">{tasks.node}</div>
+          </div>
+        </Portal>
+      )}
     </div>
   );
 }

@@ -13,26 +13,27 @@ export function clampPanelWidth(w: number, avail: number): number {
   return Math.round(Math.max(PANEL_MIN_PX, Math.min(w, avail - CHAT_MIN_PX)));
 }
 
-function readWidth(): number {
-  try { return Number(localStorage.getItem(PANEL_WIDTH_KEY)) || PANEL_DEFAULT_PX; } catch { return PANEL_DEFAULT_PX; }
+function readWidth(key: string, fallback: number): number {
+  try { return Number(localStorage.getItem(key)) || fallback; } catch { return fallback; }
 }
-function saveWidth(w: number): void {
-  try { localStorage.setItem(PANEL_WIDTH_KEY, String(w)); } catch { /* storage blocked: the width holds for this page view only */ }
+function saveWidth(key: string, w: number): void {
+  try { localStorage.setItem(key, String(w)); } catch { /* storage blocked: the width holds for this page view only */ }
 }
 
 /**
  * Hosts the right panel beside the chat with a drag handle on its left edge (pointer or arrow keys; double-click resets).
  * The width is remembered. The split owns the width and the left border; the panel only fills the box (`flex-1`).
  * Below 1024 px it steps out of the way (`display: contents`) and the panel is its own sheet; the panel is never remounted.
+ * `widthKey`/`defaultWidth`: a second split (the Tasks panel) remembers its own width.
  */
-export function PanelSplit({ wide, open, children }: { wide: boolean; open: boolean; children: ReactNode }) {
+export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, defaultWidth = PANEL_DEFAULT_PX }: { wide: boolean; open: boolean; children: ReactNode; widthKey?: string; defaultWidth?: number }) {
   const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(readWidth);
+  const [width, setWidth] = useState(() => readWidth(widthKey, defaultWidth));
   const avail = () => box.current?.parentElement?.clientWidth ?? innerWidth;
   const set = (w: number, persist: boolean) => {
     const next = clampPanelWidth(w, avail());
     setWidth(next);
-    if (persist) saveWidth(next);
+    if (persist) saveWidth(widthKey, next);
   };
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -69,7 +70,7 @@ export function PanelSplit({ wide, open, children }: { wide: boolean; open: bool
         title="Drag to resize, double-click to reset"
         onPointerDown={onPointerDown}
         onKeyDown={onKeyDown}
-        onDoubleClick={() => set(PANEL_DEFAULT_PX, true)}
+        onDoubleClick={() => set(defaultWidth, true)}
         className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize outline-hidden after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:bg-transparent after:transition-colors hover:after:bg-ring/60 focus-visible:after:bg-ring motion-reduce:after:transition-none"
       />}
       {children}

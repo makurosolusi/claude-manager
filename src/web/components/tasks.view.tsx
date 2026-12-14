@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { useTasks } from "@/lib/tasks.client.ts";
+import { tasksHref } from "@/lib/tasks.route.ts";
 import { distinct, filtersOf, paramsOf, remoteRows, showingNote, STATUS_LABEL, type TaskFilters } from "@/lib/tasks.view.ts";
 import { chatTitle, type Recents } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
@@ -29,13 +30,14 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const { local } = useDashboardPlace();
   const t = useTasks(f, root?.id);
   const now = Date.now();
-  const go = (next: TaskFilters, task: number | null = taskId) => { location.hash = workspaceHref(root?.id, undefined, paramsOf(next, task == null ? null : taskRef(task))); };
-  const taskHref = (id: number) => workspaceHref(root?.id, undefined, paramsOf(f, taskRef(id)));
+  // Filters and closing a task replace the history entry, so browser Back leaves Tasks instead of stepping through filter changes.
+  const go = (next: TaskFilters, task: number | null = taskId) => location.replace(tasksHref(params, paramsOf(next, task == null ? null : taskRef(task))));
+  const taskHref = (id: number) => tasksHref(params, paramsOf(f, taskRef(id)));
   const [q, setQ] = useState(f.q);
   useEffect(() => setQ(f.q), [f.q]);
   useEffect(() => {
     if (q === f.q) return;
-    const h = setTimeout(() => { location.replace(workspaceHref(root?.id, undefined, paramsOf({ ...f, q }, taskId == null ? null : taskRef(taskId)))); }, SEARCH_DEBOUNCE_MS);
+    const h = setTimeout(() => { location.replace(tasksHref(params, paramsOf({ ...f, q }, taskId == null ? null : taskRef(taskId)))); }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(h);
   }, [q]);
   const [creating, setCreating] = useState(false);

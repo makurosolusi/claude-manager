@@ -1,0 +1,72 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Maximize2, Minimize2, X } from "lucide-react";
+import { FOCUS, ICON_BTN } from "@/components/workspace.header.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { closeHref, escClosesTasks, OVERLAY_OPEN, placeHref } from "@/lib/tasks.route.ts";
+
+/** DOM id of the Tasks region: the sidebar toggle points at it with aria-controls. */
+export const TASKS_REGION_ID = "workspace-tasks";
+/** From this width the Tasks panel docks beside the chat; below it is a drawer over the chat. */
+export const TASKS_DOCK_QUERY = "(min-width: 1100px)";
+/** localStorage key and default of the docked panel's width (px). */
+export const TASKS_WIDTH_KEY = "cm-workspace-tasks-width";
+export const TASKS_DEFAULT_PX = 480;
+
+/** True while the window is wide enough to dock the Tasks panel. */
+export function useTasksDocked(): boolean {
+  const [docked, setDocked] = useState(() => typeof matchMedia === "function" && matchMedia(TASKS_DOCK_QUERY).matches);
+  useEffect(() => {
+    const mq = matchMedia(TASKS_DOCK_QUERY);
+    const on = () => setDocked(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return docked;
+}
+
+const isField = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+const overlayOpen = () => !!document.querySelector("dialog[open]") || (CSS.supports?.("selector(:popover-open)") === true && !!document.querySelector(OVERLAY_OPEN));
+
+/** A link styled as the header's icon buttons, named by its tooltip. */
+const IconLink = ({ href, label, children }: { href: string; label: string; children: ReactNode }) => (
+  <Tooltip side="bottom" content={label}><a href={href} aria-label={label} className={ICON_BTN}>{children}</a></Tooltip>
+);
+
+/**
+ * Tasks with its own bar: beside the chat (`panel`: Full view and Close) or filling the page (`full`: Back to chat and Side panel).
+ * Esc closes it back to the chat unless a dialog or menu is open or the owner is typing outside Tasks. Opening and closing are links,
+ * so browser Back undoes them.
+ */
+export function TasksPanel({ place, params, autoFocus, children }: { place: "panel" | "full"; params: URLSearchParams; /** Focus Close on open (the drawer). */ autoFocus?: boolean; children: ReactNode }) {
+  const region = useRef<HTMLElement>(null);
+  const close = closeHref(params);
+  const back = params.get("chat") ? "Back to chat" : "Back";
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typingOutside = isField(e.target) && !region.current?.contains(e.target as Node);
+      if (!escClosesTasks(e, overlayOpen(), typingOutside)) return;
+      e.preventDefault();
+      location.hash = close;
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [close]);
+  useEffect(() => { if (autoFocus) region.current?.querySelector<HTMLElement>("[data-tasks-close]")?.focus(); }, [autoFocus]);
+  return (
+    <section ref={region} id={TASKS_REGION_ID} aria-label="Tasks" className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <div className="flex h-11 flex-none items-center gap-1 border-b px-2">
+        {place === "full" && <a href={close} className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><ArrowLeft aria-hidden className="size-4" />{back}</a>}
+        {place === "panel" && <h2 className="px-1.5 text-sm font-medium">Tasks</h2>}
+        <div className="ml-auto flex items-center gap-1">
+          {place === "panel"
+            ? <IconLink href={placeHref(params, "full")} label="Full view"><Maximize2 aria-hidden className="size-4" /></IconLink>
+            : <IconLink href={placeHref(params, "panel")} label="Show beside the chat"><Minimize2 aria-hidden className="size-4" /></IconLink>}
+          <Tooltip side="bottom" content="Close tasks (Esc)">
+            <a href={close} data-tasks-close aria-label="Close tasks" aria-keyshortcuts="Escape" className={ICON_BTN}><X aria-hidden className="size-4" /></a>
+          </Tooltip>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+    </section>
+  );
+}

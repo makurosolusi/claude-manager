@@ -8,6 +8,7 @@ import { NewChat } from "@/components/workspace.new.tsx";
 import { NewProjectDialog, OpenFolderDialog, type FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import { TasksView } from "@/components/tasks.view.tsx";
+import { TasksPanel, useTasksDocked } from "@/components/tasks.panel.tsx";
 import { WorkspaceRail } from "@/components/workspace.rail.tsx";
 import { TerminalChat } from "@/components/workspace.terminal.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
@@ -30,6 +31,7 @@ import { terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.mo
 import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot } from "@/lib/workspace.restore.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
+import { closeHref, tasksPlace } from "@/lib/tasks.route.ts";
 
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
 
@@ -40,8 +42,11 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const chat = params.get("chat") ?? undefined;
   // Where to land: the link's project, else the last used, else the first. A bare `#/workspace` also reopens that project's last chat.
   const root = pickRoot(roots, rootId, readLastRoot());
-  const tasksTab = params.get("view") === "tasks";
-  const bare = !rootId && !chat && !tasksTab;
+  // Tasks shows beside the chat (`tasks=1`) or instead of it (`view=tasks`); either way `chat` stays, so closing returns to it.
+  const place = tasksPlace(params);
+  const tasksTab = place === "full";
+  const tasksDocked = useTasksDocked();
+  const bare = !rootId && !chat && place === "off";
   const recents = useRecents(root?.id);
   const lastChat = bare && root ? readLastChat(root.id) : undefined;
   const restoring = !!lastChat && !recents.loaded;
@@ -118,12 +123,13 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
 
   const browse = showPanel ? () => { ctl.setTab("files"); ctl.setOpen(true); } : undefined;
 
+  const tasksView = place !== "off" && <TasksView params={params} root={root} recents={recents} readOnly={readOnly} />;
   let body;
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
   else if (!roots || restoring || awaitingOpen) body = <ConnectingSkeleton />;
-  else if (tasksTab) body = <TasksView params={params} root={root} recents={recents} readOnly={readOnly} />;
+  else if (tasksTab) body = <TasksPanel place="full" params={params}>{tasksView}</TasksPanel>;
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
@@ -153,6 +159,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       newChatHref={workspaceHref(root?.id)}
       details={chat && !termId ? `#/managers/${encodeURIComponent(chat)}` : undefined}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
+      tasks={place === "panel" && roots ? { node: <TasksPanel place="panel" params={params} autoFocus={!tasksDocked}>{tasksView}</TasksPanel>, docked: tasksDocked, close: closeHref(params) } : undefined}
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >
       {refreshError && (
