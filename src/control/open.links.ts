@@ -48,6 +48,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/settings/protection": { page: "protection", what: "Settings, Protection: permission presets (Auto, Manual, Plan, ...), protection on or off, cells set by hand, sleep mode", command: "protect", params: ["view=advanced", "sleep=report"] },
   "/settings/budget": { page: "budget", what: "Settings, Budget: spend limits, routing, model tiers", command: "budget" },
   "/settings/managers": { page: "settings-managers", what: "Settings, Managers: autopilot, limits, timeouts, crash resume, brain, notifications", command: "config list" },
+  "/settings/feedback": { page: "settings-feedback", what: "Settings, Feedback: server address, device and admin tokens, Generate, Apply to all remotes, reports still waiting", command: "feedback status" },
   "/settings/market": { page: "settings-market", what: "Settings, Market: the markets you trust", command: "market list" },
   "/settings/access": { page: "settings-access", what: "Settings, Access: paired devices, dashboard address and port, allowed hosts and origins, terminal input", command: "config list" },
   "/settings/service": { page: "settings-service", what: "Settings, Service: the background service that keeps the host and dashboard running", command: "service" },
