@@ -2,6 +2,8 @@ import tailwind from "./tailwind.plugin.ts";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { buildMonaco, MONACO_EMBED_DIR } from "../src/server/monaco.assets.ts";
+import { writeWhatsnew } from "../src/whatsnew/whatsnew.embed.ts";
+import { WHATSNEW_EMBED_DIR } from "../src/whatsnew/whatsnew.source.ts";
 
 const TARGETS = [
   "bun-darwin-arm64",
@@ -15,6 +17,8 @@ type Target = (typeof TARGETS)[number];
 
 // The prebuilt Monaco bundle; its folder name is the path the binary finds it under (compile.assets keeps the basename).
 export const MONACO_OUT = join("dist", ".build", MONACO_EMBED_DIR);
+// The release notes (CHANGELOG.md plus changes/) and their images, read by the What's new page and `whatsnew`.
+export const WHATSNEW_OUT = join("dist", ".build", WHATSNEW_EMBED_DIR);
 
 /** Writes the Monaco bundle to `dir` so the binary can embed it (the binary has no node_modules to build it from). */
 export async function writeMonaco(dir: string): Promise<void> {
@@ -23,9 +27,10 @@ export async function writeMonaco(dir: string): Promise<void> {
   for (const [name, blob] of await buildMonaco()) await Bun.write(join(dir, name), blob);
 }
 
-/** Compiles the CLI (with the Tailwind-styled dashboard UI) and the prebuilt Monaco bundle into one executable. */
+/** Compiles the CLI (with the Tailwind-styled dashboard UI), the prebuilt Monaco bundle and the release notes into one executable. */
 export async function buildBinary(outfile: string, target?: Target): Promise<void> {
   await writeMonaco(MONACO_OUT);
+  writeWhatsnew(WHATSNEW_OUT, process.cwd());
   const result = await Bun.build({
     entrypoints: ["src/cli.ts"],
     // The JS API (not the CLI) is needed so bun-plugin-tailwind runs on the dashboard's HTML import.
@@ -38,7 +43,7 @@ export async function buildBinary(outfile: string, target?: Target): Promise<voi
     compile: {
       outfile,
       ...(target ? { target } : {}),
-      assets: [MONACO_OUT],
+      assets: [MONACO_OUT, WHATSNEW_OUT],
       // Without these the binary would load .env/bunfig.toml from the user's cwd (RND/03 §1). The other two are off by
       // default in 1.4.2; stated so a Bun upgrade can't turn them on. BUN_BE_BUN and BUN_OPTIONS have no switch (hook.command.form.ts).
       autoloadDotenv: false,

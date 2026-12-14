@@ -2,15 +2,17 @@ import type { ReactNode } from "react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { SystemCard } from "@/components/shell.system.tsx";
 import { ThemeToggle } from "@/components/theme.toggle.tsx";
+import { WhatsnewEntry } from "@/components/whatsnew.entry.tsx";
 import { cn } from "@/lib/cn.ts";
 
 /**
- * Sidebar and drawer footer: the System card (engine + sync, opens details), then the pinned Settings link (`children`)
+ * Sidebar and drawer footer: the What's new row (unread dot after an update), the System card (engine + sync, opens details), then the pinned Settings link (`children`)
  * beside the theme button. `rail` stacks icons only; `tall` gives the drawer 44px touch rows.
  */
 export function SidebarFooter({ rail, tall, meta, children }: { rail?: boolean; tall?: boolean; meta: SyncMeta | undefined; children?: ReactNode }) {
   return (
     <div className={cn("flex flex-col gap-0.5 border-t p-2", rail && "items-center")}>
+      <WhatsnewEntry rail={rail} tall={tall} />
       <SystemCard meta={meta} rail={rail} tall={tall} />
       <div className={cn("flex gap-0.5", rail ? "flex-col items-center" : "items-center")}>
         <div className={cn("min-w-0", rail ? "w-full" : "flex-1")}>{children}</div>

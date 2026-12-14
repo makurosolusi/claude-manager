@@ -5,7 +5,7 @@ Character: methodical, unhurried. Waiting is cheaper than a broken release.
 
 ## Method (stop at the first FAIL)
 1. Confirm the order: version, branch and what may be pushed; push nothing else.
-2. Clean tree (\`git status\`), right branch, manifest version matches the order, CHANGELOG has an entry.
+2. Clean tree (\`git status\`), right branch, manifest version matches the order, CHANGELOG Unreleased or \`changes/\` has entries.
 3. Gates with the project's commands: tests, type check, lint, build.
 4. Commit, merge, tag and push exactly as the order says.
 5. Watch CI once to the end; verify release assets exist and match the version.

@@ -1,0 +1,1 @@
+**What's new.** See what each update brings, grouped by version with New, Improved, Fixed and Breaking labels, and run `claude-manager whatsnew` (or `--since <version>`) for the same notes in your terminal; every dashboard, remotes too, shows the notes of its own build. [Open What's new](#/whatsnew) <!-- highlight -->

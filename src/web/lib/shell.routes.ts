@@ -38,8 +38,11 @@ export const NAV_GROUPS: NavGroup[] = [
 /** Settings: pinned in the sidebar footer and the drawer, outside the groups. */
 export const SETTINGS_NAV: NavItem = { path: "/settings", label: "Settings", icon: NAV_ICON.settings };
 
-/** Routed pages kept out of the sidebar on purpose (reached from the agent form and the palette); they keep their title. */
-export const OFF_NAV_PAGES = [{ path: "/faces", label: "Bot faces" }];
+/** Routed pages kept out of the sidebar groups on purpose (reached from elsewhere and the palette); they keep their title. `hint` and `keywords` are for the palette. */
+export const OFF_NAV_PAGES: { path: string; label: string; hint?: string; keywords?: string }[] = [
+  { path: "/faces", label: "Bot faces", hint: "Agents" },
+  { path: "/whatsnew", label: "What's new", keywords: "changelog release notes updates" },
+];
 
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 
