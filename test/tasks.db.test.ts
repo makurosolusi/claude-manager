@@ -34,19 +34,18 @@ describe("openTasksDb", () => {
     b.close();
   });
 
-  test("v3: the worker index exists after open, survives a reopen and serves the shared-worker lookup", () => {
+  test("the worker index is made on open without a version bump, once, and serves the shared-worker lookup", () => {
     const path = dbPath();
     const a = openTasksDb(path);
-    // An existing v2 database (before the index) upgrades on the next open.
+    // An existing database without the index (made by an older binary) gets it on the next open.
     a.run("DROP INDEX task_runs_agent");
-    a.run("PRAGMA user_version = 2");
     a.close();
     const indexes = (db: ReturnType<typeof openTasksDb>) => db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='task_runs'").all().map((r) => r.name);
     const b = openTasksDb(path);
     expect(indexes(b)).toContain("task_runs_agent");
     b.close();
     const c = openTasksDb(path);
-    expect(c.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(3);
+    expect(c.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
     expect(indexes(c).filter((n) => n === "task_runs_agent")).toHaveLength(1);
     const plan = c.query<{ detail: string }, []>("EXPLAIN QUERY PLAN SELECT agent_id FROM task_runs WHERE agent_id IN ('a','b') GROUP BY agent_id HAVING COUNT(DISTINCT task_id) > 1").all();
     expect(plan.map((p) => p.detail).join(" | ")).toContain("task_runs_agent");
