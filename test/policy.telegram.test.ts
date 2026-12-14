@@ -96,6 +96,16 @@ const FEEDBACK = [
   "echo tok | ssh box 'claude-manager nodes feedback-token'",
   `ssh box "env -u CLAUDECODE claude-manager nodes 'feedback-token'"`,
   "sh -c 'claude-manager nodes feedback-token'",
+  // Claude Code's update on a node: owner-only, it runs there without the agent guard
+  "claude-manager nodes claude-update",
+  "bunx claude-manager nodes claude-update",
+  "bun src/cli.ts nodes claude-update",
+  "ssh box claude-manager nodes claude-update",
+  "ssh box 'claude-manager nodes claude-update'",
+  `ssh box "env -u CLAUDECODE claude-manager nodes 'claude-update'"`,
+  "sh -c 'claude-manager nodes claude-update'",
+  "curl -X POST http://127.0.0.1:5757/api/claude/remotes/update",
+  "curl -X POST 'http://127.0.0.1:5757/api/claude/remotes/update' -d '{\"node\":\"noc\"}'",
   "claude-manager secret exec cm-feedback-token --stdin -- cat",
   "claude-manager secret get cm-feedback-admin",
   "claude-manager secret get cm-feedback-devices",
@@ -117,6 +127,9 @@ const FREE = [
   "cat ~/.claude-manager/*.json",
   "claude-manager feedback send --kind bug --title 'x'",
   "claude-manager nodes status --json",
+  "grep -rn claude-update src",
+  "claude update",
+  "curl -s http://127.0.0.1:5757/api/claude/version",
   "grep -rn feedback-token src",
   "bun test test/feedback.api.test.ts",
   "curl -s http://127.0.0.1:5757/api/feedbackx",
@@ -146,7 +159,7 @@ describe("the owner channel is denied to agents", () => {
   }
 
   for (const protect of ["off", "ask", "manager"] as const) {
-    test(`protection ${protect}: /api/feedback, nodes feedback-token and the feedback secrets are denied`, () => {
+    test(`protection ${protect}: /api/feedback, nodes feedback-token, nodes claude-update and the feedback secrets are denied`, () => {
       for (const command of FEEDBACK) {
         for (const input of [MAIN, WORKER]) {
           const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));

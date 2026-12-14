@@ -29,7 +29,8 @@ import { checkSounds } from "./doctor.sounds.ts";
 import { checkSmart } from "./doctor.smart.ts";
 import { type ClaudeVersion, type DoctorCheck, type Fixer, fixRun, tryFix } from "./doctor.types.ts";
 
-const CLAUDE_VERSION_TIMEOUT_MS = 3000;
+/** Same budget as the host's read (claude.update.ts): a cold `--version` can take seconds. */
+const CLAUDE_VERSION_TIMEOUT_MS = 15_000;
 const foundClaude = (): string | null => {
   const r = resolveClaudeBin();
   return r.found ? r.path : null;

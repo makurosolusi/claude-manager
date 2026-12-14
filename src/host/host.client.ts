@@ -1,5 +1,5 @@
 import { APPROVAL_TIMEOUT_MIN } from "../config/config.managers.limits.ts";
-import { CLAUDE_UPDATE_TIMEOUT_MS } from "./claude.update.ts";
+import { CLAUDE_UPDATE_TIMEOUT_MS, VERSION_TIMEOUT_MS } from "./claude.update.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { hostSockPath } from "./host.paths.ts";
 import { hostKeyPath, IDENTITY_FAILED, readHostKey } from "./host.key.ts";
@@ -9,6 +9,14 @@ import { restartingNow } from "./host.restart.files.ts";
 import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
 
 export const HOST_CALL_TIMEOUT_MS = 5000;
+
+/** Re-check: the version read and its retry, then the other installs read (in parallel) with theirs. */
+const CLAUDE_RECHECK_TIMEOUT_MS = VERSION_TIMEOUT_MS * 4;
+/**
+ * `claude.update`: the updater, then the host's own version read and the other installs' reads (each with a retry); the
+ * full re-check after it runs in the background. Below the remote ssh budget (claude.remotes.ts) and Bun's 255 s idle cut.
+ */
+export const CLAUDE_UPDATE_CALL_MS = CLAUDE_UPDATE_TIMEOUT_MS + VERSION_TIMEOUT_MS * 4;
 
 const STOP_TIMEOUT_MS = 20_000; // stop and forget wait for the child to exit (SIGINT, then SIGTERM)
 const SPAWN_TIMEOUT_MS = 10_000; // start, recover and continue spawn a child and probe it
@@ -40,7 +48,8 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   "approval.request": APPROVAL_REQUEST_TIMEOUT_MS,
   model: MODEL_TIMEOUT_MS,
   "changes.undo": UNDO_TIMEOUT_MS,
-  "claude.update": CLAUDE_UPDATE_TIMEOUT_MS + SPAWN_TIMEOUT_MS, // the download, then the version re-reads
+  "claude.update": CLAUDE_UPDATE_CALL_MS,
+  "claude.recheck": CLAUDE_RECHECK_TIMEOUT_MS,
   // grants.* stay on the plain default: config read + DB write, no child round trip.
 };
 

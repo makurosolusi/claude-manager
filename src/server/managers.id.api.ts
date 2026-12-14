@@ -7,6 +7,7 @@ import type { PermissionMode } from "../policy/policy.types.ts";
 import { BYPASS_RISK, SETTABLE_MODES } from "../host/manager.spawn.ts";
 import { resolvePage } from "../attachments/attachments.resolve.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage, type TranscriptPage } from "../managers/transcript.read.ts";
+import { isLocal } from "./claude.auth.api.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail } from "./managers.types.ts";
 import { stagedImageIds } from "./workspace.upload.ts";
@@ -86,16 +87,16 @@ function withStoredImages(page: TranscriptPage, id: string): TranscriptPage {
 }
 
 /** The host's `status` view (with its health warnings) plus health links. */
-async function detail(id: string): Promise<ManagerDetail> {
+async function detail(id: string, local: boolean): Promise<ManagerDetail> {
   const view = await call<Omit<ManagerDetail, "health"> & { health?: Warning[] }>({ verb: "status", args: { managerId: id } });
   sessions.set(id, { sessionId: view.manager.sessionId ?? id, at: Date.now() });
-  return { ...view, manager: privateRecord(view.manager), approvals: (view.approvals ?? []).map(privateApproval), health: withHealthLinks(view.health ?? []) };
+  return { ...view, manager: privateRecord(view.manager), approvals: (view.approvals ?? []).map(privateApproval), health: withHealthLinks(view.health ?? [], local) };
 }
 
 /** GET /:id, /:id/transcript (alias /:id/messages); undefined when the path is not one of them. */
-export async function routeIdRead(path: string, url: URL): Promise<Response | undefined> {
+export async function routeIdRead(path: string, url: URL, req?: Request, port?: number): Promise<Response | undefined> {
   const m = idPath(path);
-  if (m && m.sub === undefined) return Response.json(await detail(m.id));
+  if (m && m.sub === undefined) return Response.json(await detail(m.id, isLocal(req, url, port))); // another device: binaries by file name
   if (m && READ_SUBS.includes(m.sub!)) return await transcript(m.id, url);
   return undefined;
 }

@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type { Database } from "bun:sqlite";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { dayStart } from "../budget/budget.eval.ts";
@@ -20,7 +21,7 @@ import type { Warning } from "../host/health.ts";
 import type { HostCall, PingResult } from "../host/host.types.ts";
 import { hostDownResponse, stoppedFlag } from "./host.down.ts";
 import type { HealthItem, HealthLink, ManagerRow } from "./managers.types.ts";
-import { isPrivacy, maskTitle, privatePath } from "./privacy.state.ts";
+import { isPrivacy, maskPaths, maskTitle, privatePath } from "./privacy.state.ts";
 import type { ClaudeUpdateResult } from "../host/claude.update.ts";
 
 // Shared by managers.api.ts and approvals.api.ts: host error mapping, body helpers, and the outside-sessions list.
@@ -62,11 +63,25 @@ const HEALTH_LINKS: Record<string, HealthLink> = {
   "claude.update": { cli: "claude update" },
   "budget.page": { href: "#/settings/budget" },
   "connections.page": { href: "#/settings/claude-code" },
+  "claude.page": { href: "#/settings/claude-code" },
 };
 
 /** Adds `link` to warnings whose primary action is not a host verb. */
-export const withHealthLinks = (warnings: Warning[]): HealthItem[] =>
-  warnings.map((w) => (HEALTH_LINKS[w.primaryAction.verb] ? { ...w, link: HEALTH_LINKS[w.primaryAction.verb] } : w));
+export const withHealthLinks = (warnings: Warning[], local = true): HealthItem[] =>
+  warnings.map((w) => privateWarning(w, local)).map((w) => (HEALTH_LINKS[w.primaryAction.verb] ? { ...w, link: HEALTH_LINKS[w.primaryAction.verb] } : w));
+
+/** An absolute path (a run of `/name` parts), its file name captured. */
+const ABS_PATH_RE = /(?<![\w.~])\/(?:[^\s/()]+\/)*([^\s/()]+)/g;
+
+/**
+ * Claude Code warnings name binaries the way Settings › Claude does (claude.version.api.ts `statusView`): another device
+ * sees file names only, this computer sees `~` forms in privacy mode.
+ */
+const privateWarning = (w: Warning, local: boolean): Warning => {
+  if (!w.claude) return w;
+  if (!local) return { ...w, message: w.message.replace(ABS_PATH_RE, "$1"), claude: { ...w.claude, path: w.claude.path && basename(w.claude.path) } };
+  return isPrivacy() ? { ...w, message: maskPaths(w.message), claude: { ...w.claude, path: w.claude.path && privatePath(w.claude.path) } } : w;
+};
 
 /** The host's own warnings from `ping` (corrupt state file, leftover processes; empty when none) and when it started. */
 export async function hostPingNow(): Promise<{ health: Warning[]; startedAt: string }> {

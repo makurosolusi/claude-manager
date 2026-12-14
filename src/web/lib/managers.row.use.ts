@@ -1,3 +1,4 @@
+import { CLAUDE_RECHECK_VERB, recheckClaude } from "./claude.version.client.ts";
 import { useCallback, useState } from "react";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import { brainApi } from "./brain.client.ts";
@@ -105,6 +106,7 @@ export function useRowActions(reload: () => void): RowCtl {
     mode: (m) => void go(m.id, "switch mode", () => setMode(m.id, otherMode(m.mode)), { tone: "success", text: "Done" }),
     health: (m, a) => {
       if (a.verb === "claude.update") return void go(m.id, "update Claude Code", updateClaudeCode, (r) => ({ tone: r.ok ? "success" : "danger", text: r.message }), "Updating Claude Code…");
+      if (a.verb === CLAUDE_RECHECK_VERB) return void go(m.id, "check Claude Code", recheckClaude, (r) => ({ tone: r.error ? "danger" : "success", text: r.error ? `Still unreadable: ${r.error}` : `Claude Code ${r.version ?? "not found"}, checked now` }), "Checking…");
       const checkpoint = () => void go(m.id, "checkpoint", () => brainApi.checkpoint(m.id), { tone: "success", text: "Checkpoint queued" });
       const continueFrom = (sid: string, mode: ContinueMode) => void go(m.id, "continue the session", async () => open(await continueAs(sid, mode)), null);
       const restart = () => void go(m.id, "restart the manager", () => restartConnection(m.id), (r) => ({ tone: "success", text: restartText(r.outcome) }), "Restarting…");

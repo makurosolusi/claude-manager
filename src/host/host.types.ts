@@ -5,6 +5,7 @@ import type { PermissionMode } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
 import type { HostAuthStatus } from "../claude/claude.auth.ts";
 import type { ClaudeUpdateResult } from "./claude.update.ts";
+import type { ClaudeStatus } from "./claude.version.host.ts";
 import type { Warning } from "./health.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
@@ -137,6 +138,10 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
   "health.dismiss": { args: { code: string }; result: { dismissed: boolean } };
   /** Runs `claude update` on the binary the host spawns, re-reads its version and pushes fresh health to every manager. 409 while one runs. */
   "claude.update": { args: Record<string, never>; result: ClaudeUpdateResult };
+  /** Re-reads the path and version of the binary the host spawns and every other install now (Re-check), and pushes fresh health. */
+  "claude.recheck": { args: Record<string, never>; result: ClaudeStatus };
+  /** The host's last Claude Code check: path, version, when, why it failed, the tested-versions row and every install. */
+  "claude.status": { args: Record<string, never>; result: ClaudeStatus };
   /** Claude Code's sign-in state as the host sees it (cached 30 s); `locked` = the host's own session cannot read the macOS keychain. */
   "claude.auth": { args: Record<string, never>; result: HostAuthStatus };
   /** The Work board of one manager (now, tasks as steps, debt, last card). 404 unknown manager. `list` rows carry its one-line summary as `board`. */
@@ -214,7 +219,7 @@ export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
-  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.auth", "workers.list", "workers.control", "board", "board.close", "shells.list", "shells.tail", "shells.stop", "shutdown",
+  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.recheck", "claude.status", "claude.auth", "workers.list", "workers.control", "board", "board.close", "shells.list", "shells.tail", "shells.stop", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state", "tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
@@ -222,7 +227,7 @@ export const HOST_VERBS = [
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
-  "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "connections.usedBy", "connections.hostEnv",
+  "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "claude.status", "connections.usedBy", "connections.hostEnv",
   "workers.list", "board", "shells.list", "shells.tail", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
   "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest", "telegram.status",
 ]);

@@ -182,7 +182,8 @@ describe("hostCall timeouts", () => {
       "approval.request": (APPROVAL_TIMEOUT_MIN + 1) * 60_000,
       mode: 30_000, "term.keyboard": 10_000, // mode = stop the old child + spawn the new one
       model: 10_000, "changes.undo": 60_000, // an undo snapshots a big tree twice
-      "claude.update": 190_000, // the download (180 s cap), then the version re-reads
+      "claude.update": 240_000, // the updater (180 s cap), then the host's and the other installs' version reads, each with a retry
+      "claude.recheck": 60_000, // a version read and its retry, then the other installs' reads with theirs
     });
     // The host waits SET_MODEL_ACK_MS for the set_model ack: its own error must reach us, not our timeout.
     expect(HOST_VERB_TIMEOUT_MS.model!).toBeGreaterThan(SET_MODEL_ACK_MS);

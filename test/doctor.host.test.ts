@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveClaudeBin } from "../src/claude/claude.bin.ts";
 import { checkHost } from "../src/commands/doctor.host.ts";
 import type { Config } from "../src/config/config.store.ts";
 import { ensureHostDir, hostDir, hostPidPath, hostSockPath } from "../src/host/host.paths.ts";
@@ -21,8 +22,10 @@ afterEach(() => stops.splice(0).forEach((s) => s()));
 
 const labels = async (config: Config, _policy?: boolean) => (await checkHost(config)).map((c) => `${c.ok === true ? "ok" : c.ok === "warn" ? "warn" : "FAIL"} ${c.label}`);
 const withManager = () => saveState({ version: 1, managers: [{ id: ID } as never], pins: {} });
-const serve = (managers = 0) => {
-  const server = serveHost({ handlers: { ping: () => ({ pid: 4242, startedAt: "t", uptimeMs: 0, managers, version: "x" }) }, log: () => {} });
+/** The host runs the claude this shell finds (`claudePath` overrides it, as for a service with another PATH). */
+const serve = (managers = 0, claudePath = resolveClaudeBin(true).path) => {
+  const status = { path: claudePath, version: "2.1.339", error: null, checkedAt: "t", method: null, rule: null, floor: "2.1.332", installs: [] };
+  const server = serveHost({ handlers: { ping: () => ({ pid: 4242, startedAt: "t", uptimeMs: 0, managers, version: "x" }), "claude.status": () => status }, log: () => {} });
   stops.push(() => server.stop());
 };
 
@@ -34,6 +37,13 @@ describe("doctor host section", () => {
   test("host running is info with pid and manager count", async () => {
     serve(2);
     expect(await labels(LOCAL, false)).toEqual(["ok host running (pid 4242, 2 managers)"]);
+  });
+
+  test("a host that runs another claude than this shell finds is a warning with the fix", async () => {
+    serve(0, "/opt/stale/bin/claude"); // test-only path
+    const out = await labels(LOCAL, false);
+    expect(out[1]).toStartWith("warn chats run /opt/stale/bin/claude (2.1.339), but this shell finds ");
+    expect(out[1]).toContain("claude-manager config set claudePath");
   });
 
   posixOnly("file modes").test("a socket that is not 0600 and a dir that is not 0700 FAIL", async () => {

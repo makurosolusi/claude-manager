@@ -1,4 +1,5 @@
 import type { ConnHealthNow } from "../claude/connections.types.ts";
+import { claudeHealth, type ClaudeHealthFacts } from "./health.claude.ts";
 import type { ManagerRecord } from "./host.types.ts";
 
 export type Severity = "info" | "warn" | "error";
@@ -15,6 +16,8 @@ export interface Warning {
   severity: Severity;
   message: string;
   primaryAction: PrimaryAction;
+  /** Claude Code warnings: the binary checked and when (the banner's path and "Last checked"); the dashboard masks the path in privacy mode. */
+  claude?: { path: string | null; checkedAt: string | null };
 }
 
 /** Facts the host gathers per manager; `health` itself does no I/O. */
@@ -30,7 +33,8 @@ export interface HealthContext {
   resumeBroken: boolean;
   brainFailure: string | null;
   claudeVersion: string | null;
-  minClaudeVersion: string;
+  /** The host's last Claude Code check (path, when, why it failed, other installs); unset = only `claudeVersion` is known. */
+  claude?: ClaudeHealthFacts;
   /** Settings keys that managed (enterprise) settings override; empty = none. */
   managedBlocking: string[];
   crashMaxResumes: number;
@@ -53,16 +57,7 @@ const dismissable = (code: string, message: string): Warning => ({ code, severit
 export const stateCorruptWarning = (savedAs: string) => dismissable("state-corrupt", `State file was corrupt; saved as ${savedAs}`);
 export const orphansWarning = (n: number) => dismissable("orphans-stopped", `Stopped ${n} claude process${n === 1 ? "" : "es"} left running by the previous host.`);
 
-/** True when dotted version `a` is lower than `b`; missing or non-numeric parts count as 0. */
-export function versionBelow(a: string, b: string): boolean {
-  const pa = a.split(".").map((x) => parseInt(x, 10) || 0);
-  const pb = b.split(".").map((x) => parseInt(x, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (d !== 0) return d < 0;
-  }
-  return false;
-}
+export { versionBelow } from "../claude/claude.versions.ts";
 
 /** Every warning for one manager (§7.5, plus version and managed-settings checks); each has exactly one primary action. */
 export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
@@ -93,9 +88,7 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   }
 
   if (ctx.brainFailure) add("brain-failing", "warn", `Brain checkpoints are failing: ${ctx.brainFailure}`, act("Retry", "checkpoint", {}));
-  if (ctx.claudeVersion !== null && versionBelow(ctx.claudeVersion, ctx.minClaudeVersion)) {
-    add("claude-outdated", "error", `Claude Code ${ctx.claudeVersion} is older than the required ${ctx.minClaudeVersion}.`, act("Update Claude Code", "claude.update", {}));
-  }
+  out.push(...claudeHealth(record, ctx));
   if (ctx.managedBlocking.length) add("managed-blocking", "warn", `Managed settings override: ${ctx.managedBlocking.join(", ")}.`, act("Review managed settings", "settings.managed", { keys: ctx.managedBlocking }));
   return out;
 }

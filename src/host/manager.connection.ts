@@ -22,7 +22,7 @@ export interface LastTurn {
 
 /** Settings env names that route or sign requests: one of them in a settings file overrides the picked connection. */
 const OVERRIDE_NAMES = new Set(["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]);
-const RESTARTED: UiEvent = { type: "system", kind: "restarted", text: "Restarted to use the current Claude connection" };
+const RESTARTED_TEXT = "Restarted to use the current Claude connection";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** The 409 a spawn gets when no listed connection is usable now. */
@@ -36,7 +36,8 @@ export abstract class RegistryConnection extends TerminalLedger {
   /** Unset = the base env as is (tests without connections). The host wires the owner's list in (`useConnections`). */
   protected connections: ConnectionsPort | null = null;
   private readonly lastTurns = new Map<string, LastTurn>();
-  private readonly pendingRestart = new Set<string>();
+  /** Chats waiting to restart once quiet, with the note their chat shows then (unset = the connection note). */
+  private readonly pendingRestart = new Map<string, string | undefined>();
 
   protected abstract ensureLive(rec: ManagerRecord, restored?: boolean): Promise<Live>;
   protected abstract hasTranscript(rec: ManagerRecord): boolean;
@@ -142,19 +143,20 @@ export abstract class RegistryConnection extends TerminalLedger {
 
   /**
    * Restarts `id`'s child on the same session so it picks the connection again: now when it is quiet, else at the first
-   * status change that finds it quiet (never mid-turn). "none" = no child (its next spawn picks anyway).
+   * status change that finds it quiet (never mid-turn). "none" = no child (its next spawn picks anyway). `note` replaces
+   * the chat's "Restarted to use the current Claude connection" (a move to a new Claude Code version says so).
    */
-  async restartWhenIdle(id: string): Promise<"restarted" | "pending" | "none"> {
+  async restartWhenIdle(id: string, note?: string): Promise<"restarted" | "pending" | "none"> {
     this.get(id);
     return this.locks.withWriter(id, async () => {
       if (!this.childRunning(id)) return "none";
       if (!this.quietChild(id)) {
-        this.pendingRestart.add(id);
-        this.log(`manager ${id}: restarts on the current Claude connection after this turn`);
+        this.pendingRestart.set(id, note);
+        this.log(`manager ${id}: restarts after this turn${note ? ` (${note})` : " on the current Claude connection"}`);
         return "pending";
       }
       this.pendingRestart.delete(id);
-      await this.restartLocked(this.get(id));
+      await this.restartLocked(this.get(id), note);
       return "restarted";
     });
   }
@@ -180,7 +182,7 @@ export abstract class RegistryConnection extends TerminalLedger {
     const ended = status === "waiting" && rec.status !== "waiting";
     super.setStatus(rec, status, force);
     if (ended && this.childRunning(rec.id) && !this.pendingRestart.has(rec.id) && this.connStale(rec)) {
-      this.pendingRestart.add(rec.id);
+      this.pendingRestart.set(rec.id, undefined);
       this.log(`manager ${rec.id}: the saved Claude connection changed; restarting on it once quiet`);
     }
     if (this.pendingRestart.has(rec.id) && (!this.childRunning(rec.id) || this.quietChild(rec.id))) this.runPendingRestart(rec.id);
@@ -195,23 +197,25 @@ export abstract class RegistryConnection extends TerminalLedger {
       if (!this.pendingRestart.has(id)) return;
       if (!this.state.managers.some((m) => m.id === id) || !this.childRunning(id)) return void this.pendingRestart.delete(id);
       if (!this.quietChild(id)) return; // a send that got the lock first keeps it pending
+      const note = this.pendingRestart.get(id);
       this.pendingRestart.delete(id);
-      await this.restartLocked(this.get(id));
+      await this.restartLocked(this.get(id), note);
     }).catch((err: unknown) => this.log(`manager ${id}: restarting on the current Claude connection failed: ${msg(err)}`));
   }
 
   /** Under the writer lock with the child quiet: stop it and start it again on the same session. */
-  private async restartLocked(r: ManagerRecord): Promise<void> {
+  private async restartLocked(r: ManagerRecord, note?: string): Promise<void> {
+    const restarted: UiEvent = { type: "system", kind: "restarted", text: note ?? RESTARTED_TEXT };
     await this.stopLocked(r.id, "owner");
     const release = await this.reserve();
     try {
       const [launch, mod] = [this.hasTranscript(r) ? "resume" : "new", await this.modFor(r.id)] as const;
       if (r.mode === "terminal") this.spawnTerminal(r, launch, mod);
-      else this.spawn(r, launch, mod).child.ring.push(RESTARTED); // late subscribers see it until the next turn starts
+      else this.spawn(r, launch, mod).child.ring.push(restarted); // late subscribers see it until the next turn starts
     } finally {
       release();
     }
-    this.d.onEvent({ type: "ev", managerId: r.id, ev: RESTARTED });
-    this.log(`manager ${r.id}: restarted on Claude connection ${r.conn?.name ?? "from the environment"}`);
+    this.d.onEvent({ type: "ev", managerId: r.id, ev: restarted });
+    this.log(`manager ${r.id}: ${note ? note.toLowerCase() : `restarted on Claude connection ${r.conn?.name ?? "from the environment"}`}`);
   }
 }
