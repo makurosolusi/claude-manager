@@ -3,13 +3,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../src/app.paths.ts";
-import { reapUnder } from "./test.leaks.ts";
+import { reapUnder, spawnCount } from "./test.leaks.ts";
 
 /**
  * Stops anything still running under the test's temp HOME, then fails: host children outlive the host by design, so a
  * test that starts a real host or child must stop it in its own cleanup, before the HOME goes.
  */
-async function leakGuard(home: string): Promise<void> {
+async function leakGuard(home: string, spawnsAtStart: number): Promise<void> {
+  if (spawnCount() === spawnsAtStart) return; // nothing was spawned since the HOME was made: nothing can run under it
   const left = await reapUnder(home);
   if (left.length) throw new Error(`test left ${left.length} process(es) running under ${home} (now killed): ${left.map((p) => `${p.pid} ${p.command}`).join("; ")}`);
 }
@@ -45,18 +46,20 @@ const ENV_KEYS = ["CLAUDE_MANAGER_TEST_PID", "HOME", "CLAUDE_CONFIG_DIR", "CLAUD
  */
 export function useTempHome() {
   const ctx = { home: "", claude: "", app: "" };
+  let spawnsAtStart = 0;
   const saved = { ...process.env };
   beforeEach(async () => {
     if (ctx.home) {
       const prev = ctx.home;
       ctx.home = "";
       try {
-        await leakGuard(prev);
+        await leakGuard(prev, spawnsAtStart);
       } finally {
         removeTempDir(prev);
       }
     }
     ctx.home = mkdtempSync(join(tmpdir(), "cm-home-"));
+    spawnsAtStart = spawnCount();
     ctx.claude = join(ctx.home, ".claude");
     ctx.app = join(ctx.home, ".claude-manager");
     process.env.HOME = ctx.home;
@@ -73,7 +76,7 @@ export function useTempHome() {
   });
   afterAll(async () => {
     try {
-      if (ctx.home) await leakGuard(ctx.home);
+      if (ctx.home) await leakGuard(ctx.home, spawnsAtStart);
     } finally {
       if (ctx.home) removeTempDir(ctx.home);
       for (const k of ENV_KEYS) {

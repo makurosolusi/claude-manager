@@ -11,8 +11,21 @@ export interface LeftProc {
 
 const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
 
+// Bun 1.4.2's spawnSync can miss its child's exit and spin forever (seen in full runs: `ps` gone or a zombie, bun at 100%
+// CPU in spawnSync, its `timeout` never firing). The guard used to run a sync `ps` at every temp-HOME cleanup (~4000 per
+// run), which made that rare hang hit almost every full run. So the guard spawns `ps` async, and only when this process
+// spawned anything since the HOME was made: a process can only be left under a HOME by a spawn.
+const realSpawn = Bun.spawn;
+let spawns = 0;
+for (const k of ["spawn", "spawnSync"] as const) {
+  const orig = Bun[k] as (...a: unknown[]) => unknown;
+  (Bun as unknown as Record<string, unknown>)[k] = (...a: unknown[]) => (spawns++, orig.apply(Bun, a));
+}
+/** How many processes this test process has spawned so far (Bun.spawn / Bun.spawnSync; the guard's own `ps` excluded). */
+export const spawnCount = (): number => spawns;
+
 /** Every process (except this one and its own `ps`) whose argv or environment mentions `dir`. Windows: none. */
-export function procsUnder(dir: string): LeftProc[] {
+export async function procsUnder(dir: string): Promise<LeftProc[]> {
   if (!dir || process.platform === "win32") return [];
   const out: LeftProc[] = [];
   if (process.platform === "linux") {
@@ -31,9 +44,10 @@ export function procsUnder(dir: string): LeftProc[] {
     return out;
   }
   // macOS: -E appends the environment the process started with.
-  const r = Bun.spawnSync(["ps", "-axEww", "-o", "pid=,pgid=,command="], { stdout: "pipe", stderr: "pipe" });
-  if (r.exitCode !== 0) throw new Error(`ps exited ${r.exitCode}: ${r.stderr.toString().trim()}`);
-  for (const line of r.stdout.toString().split("\n")) {
+  const r = realSpawn(["ps", "-axEww", "-o", "pid=,pgid=,command="], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([new Response(r.stdout).text(), new Response(r.stderr).text(), r.exited]);
+  if (code !== 0) throw new Error(`ps exited ${code}: ${stderr.trim()}`);
+  for (const line of stdout.split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (!m || !m[3]!.includes(dir)) continue;
     const pid = Number(m[1]);
@@ -58,10 +72,10 @@ const signal = (p: LeftProc, sig: NodeJS.Signals) => {
  * can fail the suite: a leftover is a test that did not stop what it started.
  */
 export async function reapUnder(dir: string, graceMs = 2000): Promise<LeftProc[]> {
-  const found = procsUnder(dir);
+  const found = await procsUnder(dir);
   if (!found.length) return [];
   for (const p of found) signal(p, "SIGTERM");
-  for (const end = Date.now() + graceMs; procsUnder(dir).length && Date.now() < end; ) await Bun.sleep(50);
-  for (const p of procsUnder(dir)) signal(p, "SIGKILL");
+  for (const end = Date.now() + graceMs; (await procsUnder(dir)).length && Date.now() < end; ) await Bun.sleep(50);
+  for (const p of await procsUnder(dir)) signal(p, "SIGKILL");
   return found;
 }
