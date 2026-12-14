@@ -51,6 +51,12 @@ describe("outsideSessions continue options", () => {
     expect(run([bad], null)[0]!.continueOptions).toEqual(["fork"]);
   });
 
+  test("recorded: set for sessions the db has, absent for a running one not indexed yet (its null agent is unknown, not plain)", () => {
+    const known = { k: { title: null, project_cwd: "/p", main_agent: null, last_ts: null } };
+    const rows = outsideSessions([live("s1", 1000)], [agent("k", "idle"), agent("u", "idle")], [], NOW, [], {}, known);
+    expect([byId(rows, "s1").recorded, byId(rows, "k").recorded, byId(rows, "u").recorded]).toEqual([true, true, undefined]);
+  });
+
   test("host-owned ids are excluded from both sources", () => {
     const rows = run([live("mine", 1000), live("other", 1000)], [agent("mine", "idle"), agent("zzz", "busy")], ["mine"]);
     expect(rows.map((r) => r.sessionId).sort()).toEqual(["other", "zzz"]);

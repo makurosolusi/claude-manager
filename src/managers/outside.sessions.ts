@@ -42,6 +42,8 @@ export interface OutsideSession {
   continueOptions: ContinueOption[];
   /** The session's main agent (transcript agent-setting); null when unknown (not in the db, or none set). */
   mainAgent: string | null;
+  /** The sessions table has a row for it, so a null `mainAgent` means none was set (a plain session), not "not indexed yet". */
+  recorded?: true;
   /** "manager" when `mainAgent` is the manager preset or an installed main agent; else a plain session. */
   kind: "manager" | "session";
   /** Background workers still running (heartbeats: working, waiting-shell, stalled); 0 here, the service counts them. */
@@ -117,6 +119,7 @@ export function outsideSessions(
       lastTs: a?.lastActivity ?? s.last_ts ?? null,
       continueOptions: canResume ? ["resume", "fork"] : ["fork"],
       mainAgent: a?.agent ?? s.main_agent ?? null,
+      recorded: true, // the live window is read from the sessions table
       kind: kindOf(a?.agent ?? s.main_agent ?? null),
       workers: 0,
       ...(typeof a?.pid === "number" ? { pid: a.pid } : {}),
@@ -138,6 +141,7 @@ export function outsideSessions(
       lastTs: a.lastActivity ?? (typeof a.startedAt === "number" ? new Date(a.startedAt).toISOString() : k?.last_ts ?? null),
       continueOptions: ["fork"],
       mainAgent: a.agent ?? k?.main_agent ?? null,
+      ...(k ? { recorded: true as const } : {}),
       kind: kindOf(a.agent ?? k?.main_agent ?? null),
       workers: 0,
       ...(typeof a.pid === "number" ? { pid: a.pid } : {}),
