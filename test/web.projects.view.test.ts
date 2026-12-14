@@ -80,7 +80,7 @@ test("project links open the running manager's chat, else start one; memory uses
   expect(live.memory).toBe("#/memory/abc");
   expect(live.sessions).toBe("#/sessions?project=%7E%2Fa&range=7d");
   const idle = projectLinks("~/a");
-  expect(idle.chat).toBe("#/workspace?root=%7E%2Fa&agent=manager");
+  expect(idle.chat).toBe("#/workspace?root=%7E%2Fa"); // no forced agent: the saved pick or the project default decides
   expect(idle.memory).toBe("#/memory");
 });
 
