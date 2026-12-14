@@ -6,8 +6,7 @@ import { getJson } from "./api.client.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 import { emptySidebar, type Edit } from "./workspace.sidebar.ops.ts";
 import { createSidebarSync } from "./workspace.sidebar.sync.ts";
-import { NO_FILTERS, type Filters, type SidebarModel, type SortMode } from "./workspace.sidebar.model.ts";
-import { heldOf, holdOrder, type HeldOrder } from "./workspace.sidebar.order.ts";
+import { NO_FILTERS, type Filters, type SortMode } from "./workspace.sidebar.model.ts";
 import { startOfDay } from "./workspace.hero.ts";
 
 // Data hooks of the projects sidebar: the shared document (GET/PUT with an etag), the per-project facts that refresh on
@@ -110,16 +109,4 @@ export function useSidebarPrefs(): [SidebarPrefs, (fn: (p: SidebarPrefs) => Side
     return next;
   }), []);
   return [prefs, update];
-}
-
-/**
- * The model with chat rows held still while `holding` (the pointer is over the tree, or a menu is open). The owner's own
- * order edits (a changed `chatOrder` or chat pins) show at once; anything else waits until the hold ends.
- */
-export function useHeldModel(model: SidebarModel, doc: SidebarDoc, holding: boolean): SidebarModel {
-  const held = useRef<{ order: HeldOrder; chatOrder: SidebarDoc["chatOrder"]; pins: string[] } | null>(null);
-  const own = held.current && (held.current.chatOrder !== doc.chatOrder || held.current.pins !== doc.pinnedChats);
-  if (holding && held.current && !own) return holdOrder(model, held.current.order);
-  held.current = { order: heldOf(model), chatOrder: doc.chatOrder, pins: doc.pinnedChats };
-  return model;
 }

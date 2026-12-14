@@ -7,6 +7,8 @@ import { LIMITS, parseDoc } from "../src/server/workspace.sidebar.store.ts";
 import { buildSidebar, NO_FILTERS, visibleChats, type ModelInput, type SidebarModel } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar, togglePinChat } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { chatDropEdit, heldOf, holdOrder, moveChatBy, setChatOrder, sortByRecent } from "../src/web/lib/workspace.sidebar.order.ts";
+import { holdStep, prefActions, TEMP_OPEN } from "../src/web/lib/workspace.sidebar.pane.ts";
+import { DEFAULT_PREFS, type SidebarPrefs } from "../src/web/lib/workspace.sidebar.use.ts";
 import { BASE, get, PORT, RW, TOKEN } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -62,6 +64,34 @@ describe("live updates never move rows", () => {
     const m = holdOrder(buildSidebar(input({ managers: withNew })), held);
     expect(ids(m)).toEqual(["c3", "c2", "c1", "c4"]);
     expect(shown(m)).toEqual(["c3", "c2"]);
+  });
+});
+
+describe("the pane's hold and prefs", () => {
+  const withNew = [...BASE_CHATS, mgr("c4", "/p/atlas", 1)];
+  test("holdStep keeps the order while holding, lets the owner's own order edit through, and lets go after", () => {
+    const doc = emptySidebar();
+    const first = holdStep(null, buildSidebar(input({ doc })), doc, false);
+    const held = holdStep(first.next, buildSidebar(input({ doc, managers: withNew })), doc, true);
+    expect(ids(held.model)).toEqual(["c3", "c2", "c1", "c4"]); // the new chat waits at the end
+    const dragged = setChatOrder("/p/atlas", ["c1", "c3", "c2"])(doc);
+    expect(ids(holdStep(held.next, buildSidebar(input({ doc: dragged, managers: withNew })), dragged, true).model)).toEqual(["c4", "c1", "c3", "c2"]);
+    expect(ids(holdStep(held.next, buildSidebar(input({ doc, managers: withNew })), doc, false).model)).toEqual(["c4", "c3", "c2", "c1"]);
+  });
+
+  test("prefActions: fold, '+N more', the temp group and Manual after a reorder", () => {
+    let prefs: SidebarPrefs = { ...DEFAULT_PREFS, sort: "name" };
+    const set = (fn: (p: SidebarPrefs) => SidebarPrefs) => { prefs = fn(prefs); };
+    prefActions(prefs, set).onExpand("/p/atlas", true);
+    expect(prefActions(prefs, set).isExpanded("/p/atlas")).toBe(true);
+    prefActions(prefs, set).onFold("work", false);
+    expect(prefs.folded).toEqual(["work"]);
+    prefActions(prefs, set).toggleTemp();
+    expect(prefs.folded).toContain(TEMP_OPEN);
+    prefActions(prefs, set).toManual();
+    expect(prefs.sort).toBe("manual");
+    prefActions(prefs, set).onExpand("/p/atlas", false);
+    expect(prefs.expanded).toEqual([]);
   });
 });
 
