@@ -33,7 +33,11 @@ const TEST_PATH = "/api/telegram/test";
 const AFK_PATH = "/api/telegram/afk";
 const SETTINGS_PATH = "/api/telegram/settings";
 const FORBIDDEN = 403;
-/** getMe and sendMessage run inside the host with their own 10 s timeout; the socket call waits a little longer. */
+/**
+ * getMe and sendMessage run inside the host with their own 10 s timeout, and pairing or token changes first warn the paired
+ * owner (up to CHANGE_NOTICE_MS); the socket call waits longer than either, so the page never reports a failure for a change
+ * the host still makes.
+ */
 const TELEGRAM_CALL_TIMEOUT_MS = 15_000;
 const OWNER_PAGE: Caller = { agent: false, id: null, by: "dashboard" };
 
@@ -77,7 +81,7 @@ export function makeTelegramModule(call: TelegramHostCaller, readKey: () => Prom
   };
 
   async function token(req: Request, db: Database, body: Record<string, unknown>): Promise<Response> {
-    if (req.method === "DELETE") return Response.json(await verb("telegram.token.remove"));
+    if (req.method === "DELETE") return Response.json(await verb("telegram.token.remove", {}, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
     if (typeof body.token !== "string") return fail(STATUS.badRequest, "token: required");
     const clean = cleanTokenPaste(body.token);
     if (!clean) return Response.json({ error: "That does not look like a bot token (digits, a colon, then 35 letters, digits, _ or -)", code: "token-format" }, { status: STATUS.badRequest });
@@ -103,12 +107,12 @@ export function makeTelegramModule(call: TelegramHostCaller, readKey: () => Prom
     switch (route) {
       case "PUT token": case "DELETE token": return token(req, db, body);
       case "PUT settings": return settings(db, body);
-      case "POST pair": return Response.json(await verb("telegram.pair"));
+      case "POST pair": return Response.json(await verb("telegram.pair", {}, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
       case "POST confirm":
         // The candidate the owner saw: the host refuses when another one has replaced it meanwhile.
         if (typeof body.userId !== "number" || !Number.isSafeInteger(body.userId)) return fail(STATUS.badRequest, "userId: the candidate's Telegram user id is required");
-        return Response.json(await verb("telegram.pair.confirm", { userId: body.userId }));
-      case "POST unpair": return Response.json(await verb("telegram.unpair"));
+        return Response.json(await verb("telegram.pair.confirm", { userId: body.userId }, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
+      case "POST unpair": return Response.json(await verb("telegram.unpair", {}, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
       case "POST test": return Response.json(await verb("telegram.test", {}, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
       case "POST afk":
         if (typeof body.on !== "boolean") return fail(STATUS.badRequest, "on: expected true or false");

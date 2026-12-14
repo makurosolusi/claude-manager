@@ -2,10 +2,11 @@ import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { loadConfig } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
-import { HostCallError, HostDownError, type CallOptions } from "../src/host/host.client.ts";
+import { HOST_CALL_TIMEOUT_MS, HostCallError, HostDownError, type CallOptions } from "../src/host/host.client.ts";
 import type { HostCall } from "../src/host/host.types.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { makeTelegramModule } from "../src/server/telegram.api.ts";
+import { CHANGE_NOTICE_MS } from "../src/telegram/telegram.host.verbs.ts";
 import { cleanTokenPaste, tokenSeenInPrompts } from "../src/server/telegram.leak.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -104,7 +105,18 @@ describe("pairing, test, AFK", () => {
     expect((await send("POST", "/api/telegram/pair/confirm", {})).status).toBe(400);
     expect(calls).toEqual([]);
     await send("POST", "/api/telegram/pair/confirm", { userId: 5 });
-    expect(calls).toEqual([{ verb: "telegram.pair.confirm", args: { userId: 5, key: DASH_KEY }, opts: undefined }]);
+    expect(calls).toEqual([{ verb: "telegram.pair.confirm", args: { userId: 5, key: DASH_KEY }, opts: { timeoutMs: 15_000 } }]);
+  });
+
+  test("pairing and token changes wait past the owner warning (CHANGE_NOTICE_MS), so a slow warning is no failure here", async () => {
+    await send("POST", "/api/telegram/pair", {});
+    await send("POST", "/api/telegram/pair/confirm", { userId: 5 });
+    await send("POST", "/api/telegram/unpair", {});
+    await send("DELETE", "/api/telegram/token");
+    expect(calls.map((c) => [c.verb, c.opts?.timeoutMs])).toEqual([
+      ["telegram.pair", 15_000], ["telegram.pair.confirm", 15_000], ["telegram.unpair", 15_000], ["telegram.token.remove", 15_000],
+    ]);
+    expect(15_000).toBeGreaterThan(CHANGE_NOTICE_MS + HOST_CALL_TIMEOUT_MS);
   });
 
   test("a host error keeps its status (no candidate = 404); a stopped host answers 503 start-host", async () => {

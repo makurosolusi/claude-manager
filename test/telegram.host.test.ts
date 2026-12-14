@@ -3,6 +3,8 @@ import { readFileSync, statSync } from "node:fs";
 import { CliError } from "../src/cli.error.ts";
 import { dashboardKeyPath, keyMatches, writeDashboardKey } from "../src/telegram/telegram.dashkey.ts";
 import { useTempHome } from "./test.home.ts";
+import { HOST_CALL_TIMEOUT_MS } from "../src/host/host.client.ts";
+import { CHANGE_NOTICE_MS } from "../src/telegram/telegram.host.verbs.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
@@ -51,7 +53,7 @@ useTempHome();
 let host: TelegramHost | undefined;
 afterEach(() => host?.dispose());
 
-function start(o: { token?: string | null; paired?: boolean; offer?: boolean; hang?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean } = {}) {
+function start(o: { token?: string | null; paired?: boolean; offer?: boolean; hang?: boolean; slowMs?: number; realNotice?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean } = {}) {
   const f = fakes(o);
   const apiCalls: { method: string; params: unknown }[] = [];
   const api: TgApi = {
@@ -59,6 +61,7 @@ function start(o: { token?: string | null; paired?: boolean; offer?: boolean; ha
       apiCalls.push({ method, params });
       f.order.push(`api:${method}`);
       if (o.hang) await new Promise(() => undefined);
+      if (o.slowMs) await Bun.sleep(o.slowMs);
       return { message_id: 77 } as T;
     },
   };
@@ -67,7 +70,7 @@ function start(o: { token?: string | null; paired?: boolean; offer?: boolean; ha
   host = startTelegram({
     reg: { list: () => o.managers ?? [], send: async (id, text, _uuid, from) => void sent.push({ id, text, from }) },
     handlers: () => ({}), watching: () => o.watching ?? false, log: () => undefined, osNotify: (t) => void os.push(t),
-    settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"], dashboardKey: KEY, changeNoticeMs: 30,
+    settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"], dashboardKey: KEY, changeNoticeMs: o.realNotice ? undefined : 30,
   });
   return { ...f, host, apiCalls, sent, os };
 }
@@ -213,6 +216,17 @@ describe("telegram host: link-change warning (defense in depth)", () => {
     expect(Date.now() - t0).toBeLessThan(1000);
     expect(s.order).toEqual(["api:sendMessage", "unpair"]);
   });
+
+  test("a warning Telegram answers only after 4 s stops at CHANGE_NOTICE_MS, well inside the host call timeout", async () => {
+    const s = start({ slowMs: 4000, realNotice: true });
+    await s.host.ready;
+    const t0 = Date.now();
+    await s.host.handlers["telegram.unpair"]!({ key: KEY }, CTX);
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(CHANGE_NOTICE_MS - 50);
+    expect(took).toBeLessThan(HOST_CALL_TIMEOUT_MS);
+    expect(s.order).toEqual(["api:sendMessage", "unpair"]);
+  }, 10_000);
 
   test("nobody paired: no warning is sent", async () => {
     const s = start({ paired: false });

@@ -14,7 +14,7 @@ import type { TelegramStatus, TelegramVerbs } from "./telegram.verbs.types.ts";
 const DASHBOARD_ONLY_STATUS = 403;
 const TEST_TEXT = "claude-manager: test message. Telegram works.";
 /** Longest wait for the warning to the paired owner; the change goes ahead after it either way. */
-export const CHANGE_NOTICE_MS = 5_000;
+export const CHANGE_NOTICE_MS = 2_500;
 /** What the paired owner reads before the dashboard changes their link (defense in depth next to H3). */
 export const changeNotice = (at: number): string =>
   `Your claude-manager Telegram link was changed from the dashboard on ${hostname()} at ${new Date(at).toLocaleString()}. If this wasn't you, open the dashboard and check Settings › Telegram.`;
