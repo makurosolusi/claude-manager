@@ -30,7 +30,7 @@ describe("hook verify-stop: board.close", () => {
   });
 
   /** A hook env whose app dir is a short path (the unix socket limit), its verify dir linked to the fixture's real one. */
-  function setup(reply: () => { card: Card } = () => ({ card: { at: "2026-12-01T00:00:00.000Z", state: "done", done: ["Reply only"], debt: [], next: [], open: 0 } })) {
+  function setup(reply: () => { card: Card } = () => ({ card: { at: "2026-12-01T00:00:00.000Z", state: "done", done: [], debt: [], next: [], open: 0 } })) {
     e = hookEnv();
     calls = [];
     short = mkdtempSync(join(tmpdir().length < SHORT_TMP_MAX ? tmpdir() : "/tmp", "cmb-")); // test-only: a short path; macOS's own temp dir is over the unix socket limit

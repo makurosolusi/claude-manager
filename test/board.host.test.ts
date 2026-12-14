@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startBoard, shellsFromHook, SUMMARY_MEMO_MS, type BoardReg } from "../src/board/board.host.ts";
+import { briefLine, startBoard, shellsFromHook, SUMMARY_MEMO_MS, verifyFacts, type BoardReg } from "../src/board/board.host.ts";
 import { readCard } from "../src/board/board.card.ts";
 import { clearGitDebtCache } from "../src/board/board.git.ts";
 import { CliError } from "../src/cli.error.ts";
@@ -78,7 +78,8 @@ describe("board.close", () => {
     const t = s.task("Add login", "in_progress");
     const { card } = await s.board.handlers["board.close"]!({ managerId: MID, backgroundTasks: [{ task_id: "b2", task_type: "local_bash", description: "npm run watch" }] }, undefined as never);
     expect(card.state).toBe("open"); // a shell and an unfinished step
-    expect(card.done).toEqual(["Reply only"]);
+    expect(card.done).toEqual([]);
+    expect(card.next).toEqual([]);
     expect(readCard(MID)).toEqual(card);
     expect(statSync(join(home.app, "board", MID, "card.json")).mode & 0o777).toBe(0o600);
     const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
@@ -93,6 +94,40 @@ describe("board.close", () => {
     expect((await noShell.handlers["board.close"]!({ managerId: MID }, undefined as never)).card.state).toBe("done");
     writeRecord(REPORT);
     expect((await noShell.handlers["board.close"]!({ managerId: MID }, undefined as never)).card).toMatchObject({ state: "done-debt", debt: [{ kind: "unverified", ref: "r-aaaa1111" }] });
+  });
+});
+
+describe("human card text", () => {
+  const RAW = /\[verify|\br-[0-9a-f]{8}\b|\bT-\d+\b|\w=\S/;
+  test("an unverified report is a sentence plus facts, linked to its task's title, with no ids or key=value", async () => {
+    const s = setup({ working: false });
+    const t = s.task("Add login", "in_progress");
+    upsertRun(s.db, { managerId: MID, runKey: "tu9", taskId: t.id, agentId: "aaaa1111bb", name: "coder", role: "coder", model: null, wstatus: "done", link: "explicit", rid: "r-aaaa1111", startedAt: T0 });
+    writeRecord({ ...REPORT, model: "claude-opus-5-5", checks: [
+      { claim: { kind: "tests", text: "tests pass" }, verdict: "verified" }, { claim: { kind: "build", text: "build ok" }, verdict: "untraced" }, { claim: { kind: "fixed", text: "fixed r-aaaa1111" }, verdict: "contradicted" },
+    ] });
+    const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
+    const d = b.debt.find((x) => x.kind === "unverified")!;
+    expect(d.ref).toBe("r-aaaa1111");
+    expect(d.text).toBe("Unverified: coder report (opus) for Add login");
+    expect(d.verify).toEqual({ who: "coder", model: "opus", risk: "high", reasons: ["auth"], verified: 1, claims: 3, task: "Add login", issue: '"fixed" is contradicted by the worker\'s own run' });
+    for (const x of [d.text, d.verify!.issue!, d.verify!.task!]) expect(x).not.toMatch(RAW);
+  });
+
+  test("an unlinked DONE report is a Done line from its brief, never its role and id", async () => {
+    const s = setup({ working: false });
+    const quiet = startBoard({ reg: { list: () => [REC(s.cwd)], workerList: () => [], approvalsOf: () => [], workNow: () => ({ working: false, last: "", shells: [] }) }, db: s.db, log: () => {}, now: () => T0 });
+    writeRecord({ ...REPORT, need: "none", brief: "Task: fix the login redirect for r-bbbb2222\nmore detail" });
+    const { card } = await quiet.handlers["board.close"]!({ managerId: MID }, undefined as never);
+    expect(card.done).toEqual(["fix the login redirect for"]);
+    for (const x of card.done) expect(x).not.toMatch(RAW);
+  });
+
+  test("briefLine and verifyFacts fall back to plain words", () => {
+    expect(briefLine({ ...REPORT, brief: undefined })).toBe("Coder finished a task");
+    expect(briefLine({ ...REPORT, role: "", brief: "   \n" })).toBe("Worker finished a task");
+    expect(briefLine({ ...REPORT, brief: "a".repeat(200) }).length).toBeLessThanOrEqual(80);
+    expect(verifyFacts({ ...REPORT, model: "" })).toEqual({ who: "coder", model: "", risk: "high", reasons: ["auth"], verified: 0, claims: 0 });
   });
 });
 
@@ -136,12 +171,13 @@ describe("turn debt carried over", () => {
     const close = async () => (await quiet.handlers["board.close"]!({ managerId: MID }, undefined as never)).card;
     const board = async () => quiet.handlers.board!({ managerId: MID }, undefined as never);
     const first = await close();
-    expect(first.done).toEqual([`T-${t.id} Ship it`]);
+    expect(first.done).toEqual(["Ship it"]);
+    expect(first.debt[0]?.text).toBe("Ship it was closed on an unverified report");
     expect(first.debt.map((d) => d.ref)).toEqual([`T-${t.id}`]);
     expect((await board()).debt.map((d) => d.ref)).toEqual([`T-${t.id}`]); // carried: the board agrees with the card
     s.tick(MIN);
     const second = await close();
-    expect(second).toMatchObject({ state: "done", done: ["Reply only"], debt: [] }); // not re-listed, a clean close
+    expect(second).toMatchObject({ state: "done", done: [], debt: [] }); // not re-listed, a clean close
     expect((await board()).debt).toEqual([]);
   });
 });

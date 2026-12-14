@@ -127,17 +127,15 @@ export interface BoardInput {
   /** Already shaped by the host; buildBoard fills `task` from `runs` when empty. */
   workers: NowRow[];
   shells: NowRow[];
-  /** Open verify records and tasks with unverified=1. */
-  unverified: { rid: string; text: string }[];
+  /** Open verify records and tasks with unverified=1: `rid` the ref, `text` one human sentence, `verify` a report's facts. */
+  unverified: { rid: string; text: string; verify?: VerifyFacts }[];
   /** Pending approvals, "waits on you: <tool>". */
   questions: string[];
   skipped: number;
   /** null = git failed or not a repo: no git debt. */
   git: BoardGit | null;
-  /** DONE reports since prevCard that no run links to. */
+  /** DONE reports since prevCard that no run links to, each as a short human line (the head of its brief). */
   doneRecords: string[];
-  /** The brain backlog, the fallback for Next. */
-  brainNext: string[];
   stalled: boolean;
   prevCard: Card | null;
 }

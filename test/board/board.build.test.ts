@@ -7,7 +7,7 @@ const task = (id: number, status: BoardTask["status"], extra: Partial<BoardTask>
 const row = (extra: Partial<NowRow> = {}): NowRow => ({ kind: "worker", who: "coder", task: "", last: "bun test", stalled: false, ...extra });
 const input = (extra: Partial<BoardInput> = {}): BoardInput => ({
   managerId: "m1", now: NOW, working: false, managerLast: "thinking", tasks: [], runs: [], workers: [], shells: [], unverified: [], questions: [],
-  skipped: 0, git: null, doneRecords: [], brainNext: [], stalled: false, prevCard: null, ...extra,
+  skipped: 0, git: null, doneRecords: [], stalled: false, prevCard: null, ...extra,
 });
 const cardOf = (i: BoardInput) => buildCard(i, buildBoard(i));
 
@@ -47,7 +47,13 @@ describe("debt", () => {
     }));
     expect(b.debt.map((d) => d.kind)).toEqual(["unverified", "question", "unpushed", "unreleased", "todo", "skipped"]);
     expect(b.debt[0]?.ref).toBe("r1");
+    expect(b.debt[0]?.verify).toBeUndefined();
     for (const d of b.debt) expect(d.text.length).toBeLessThanOrEqual(BOARD_LINE_MAX);
+  });
+  test("an unverified report keeps its text and carries its verify facts", () => {
+    const verify = { who: "coder", model: "opus", risk: "high" as const, reasons: ["data"], verified: 1, claims: 3 };
+    const b = buildBoard(input({ unverified: [{ rid: "r1", text: "Unverified: coder report (opus)", verify }] }));
+    expect(b.debt).toEqual([{ kind: "unverified", text: "Unverified: coder report (opus)", ref: "r1", verify }]);
   });
   test("no upstream is unpushed debt; null git is none", () => {
     expect(buildBoard(input({ git: { unpushed: null, noUpstream: true, unreleased: 0, todo: 0 } })).debt.map((d) => d.kind)).toEqual(["unpushed"]);
@@ -95,16 +101,25 @@ describe("card state", () => {
     expect(cardOf(input({ tasks: [task(1, "in_progress")], workers: [row({ task: "T-9 other" })] })).open).toBe(2);
     expect(cardOf(input({ tasks: [task(1, "in_progress")], workers: [linked] })).state).toBe("open");
   });
-  test("done lists finished tasks and records, else Reply only", () => {
+  test("done lists finished task titles and report lines, no ids; empty when nothing was done", () => {
     const prevCard = { at: new Date(NOW - 1000).toISOString(), state: "done" as const, done: [], debt: [], next: [], open: 0 };
     const c = cardOf(input({ prevCard, tasks: [task(2, "done", { doneAt: NOW - 1 })], doneRecords: ["fixed login"] }));
-    expect(c.done).toEqual(["T-2 task 2", "fixed login"]);
-    expect(cardOf(input({ prevCard })).done).toEqual(["Reply only"]);
+    expect(c.done).toEqual(["task 2", "fixed login"]);
+    expect(cardOf(input({ prevCard })).done).toEqual([]);
   });
-  test("next is todo tasks by priority (max 3), else the brain backlog", () => {
+  test("next is live todo tasks by priority, grouped by owner, max 3 plus nextMore", () => {
     const tasks = [task(1, "todo", { priority: 3 }), task(2, "todo", { priority: 0 }), task(3, "todo", { priority: 1 }), task(4, "todo", { priority: 2 })];
-    expect(cardOf(input({ tasks })).next).toEqual(["T-2 task 2", "T-3 task 3", "T-4 task 4"]);
-    expect(cardOf(input({ brainNext: ["a", "b", "c", "d"] })).next).toEqual(["a", "b", "c"]);
+    const c = cardOf(input({ tasks }));
+    expect(c.next).toEqual(["task 2", "task 3", "task 4"]);
+    expect(c.nextMore).toBe(1);
+    const owned = [task(1, "todo", { priority: 0, assigneeName: "ann" }), task(2, "todo", { priority: 1, assigneeRole: "coder" }), task(3, "todo", { priority: 2, assigneeName: "ann" })];
+    expect(cardOf(input({ tasks: owned })).next).toEqual(["task 1 (ann)", "task 3 (ann)", "task 2 (coder)"]);
+    expect(cardOf(input({ tasks: owned })).nextMore).toBeUndefined();
+  });
+  test("next never falls back to anything but live todo tasks", () => {
+    const c = cardOf(input({ tasks: [task(1, "backlog"), task(2, "done", { doneAt: NOW }), task(3, "in_progress")] }));
+    expect(c.next).toEqual([]);
+    expect(c.nextMore).toBeUndefined();
   });
 });
 
