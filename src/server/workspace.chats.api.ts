@@ -2,22 +2,20 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { ARCHIVE_EMPTY_SESSIONS, loadConfig } from "../config/config.store.ts";
 import { archiveSessions, assertIdCount, MANUAL_SQL, MAX_SESSION_IDS, sessionIds } from "../db/sessions.archive.repository.ts";
-import { HostDownError } from "../host/host.client.ts";
-import type { ManagerRecord } from "../host/host.types.ts";
 import { withWriteLock } from "../ingest/ingest.lock.ts";
 import { sync } from "../ingest/ingest.service.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
-import { runningWorkers } from "./managers.service.ts";
 import { pathOfId } from "./privacy.state.ts";
 import { rootParam } from "./workspace.api.ts";
+import { busyReasons, liveManagers, sessionOf } from "./workspace.chats.busy.ts";
 import { restoreTrash, trashSessions, type TrashResult } from "./workspace.chats.trash.ts";
 import { defaultCaller, errorResponse, fail, type HostCaller } from "./workspace.http.ts";
 import { loadSidebar } from "./workspace.sidebar.store.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 // /api/workspace/chats/*: Delete (to the trash, with Undo) and the clean-up of old chats. Writes are the owner's only; an agent's
-// in-process request is refused. A chat with a running turn or running workers is never deleted: it is skipped with its reason,
+// in-process request is refused. A chat that is busy (workspace.chats.busy.ts) is never deleted: it is skipped with its reason,
 // as are ids already removed, so a delete is tolerant (a double click, a stale list) and the rest still goes.
 
 const BASE = "/api/workspace/chats";
@@ -29,38 +27,10 @@ const WRITES = [TRASH, UNTRASH, ARCHIVE_STALE];
 const STATUS = { forbidden: 403 } as const;
 const MAX_DAYS = 3650;
 const DAY_MS = 86_400_000;
-/** A chat active within this long may still be open in a terminal, so it is not deleted. */
-const RECENT_MS = 2 * 60_000;
-/** Statuses with a turn in flight (a chat waiting on an approval counts: its turn is not over). */
-const RUNNING = new Set(["starting", "working", "needs_you"]);
 /** Stale-chat windows the clean-up dialog previews. */
 const PREVIEW_DAYS = [7, 30] as const;
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
-const sessionOf = (m: ManagerRecord) => m.sessionId ?? m.id;
-
-/** Live managers from the host; a stopped host means none (nothing can be running then). */
-async function liveManagers(call: HostCaller): Promise<ManagerRecord[]> {
-  try {
-    return ((await call({ verb: "list", args: {} })) as { managers: ManagerRecord[] }).managers;
-  } catch (err) {
-    if (err instanceof HostDownError) return [];
-    throw err;
-  }
-}
-
-/** Why each running chat of `ids` cannot be deleted (id → reason); empty when all can. */
-export function runningReasons(managers: readonly ManagerRecord[], ids: readonly string[], now = Date.now()): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const m of managers) {
-    const id = [m.id, m.sessionId].find((x) => x !== undefined && ids.includes(x));
-    if (id === undefined) continue;
-    const workers = runningWorkers(sessionOf(m), now);
-    if (RUNNING.has(m.status)) out.set(id, m.status === "needs_you" ? "it is waiting for you" : "it is working");
-    else if (workers > 0) out.set(id, `${workers} worker${workers === 1 ? " is" : "s are"} still running`);
-  }
-  return out;
-}
 
 /** Root id of the page to the stored paths of its sessions: the real folder and the path as Claude recorded it. */
 function rootPaths(db: Database, id: unknown): [string, string] {
@@ -105,9 +75,7 @@ async function trash(db: Database, body: Record<string, unknown>, call: HostCall
   const more = ids.length > MAX_SESSION_IDS;
   const batch = ids.slice(0, MAX_SESSION_IDS);
   assertIdCount(batch.length);
-  const busy = batch.length ? runningReasons(await liveManagers(call), batch) : new Map<string, string>();
-  const recent = db.query<{ id: string }, [string, string]>("SELECT s.id FROM sessions s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.last_ts > ?").all(JSON.stringify(batch), new Date(Date.now() - RECENT_MS).toISOString());
-  for (const r of recent) if (!busy.has(r.id)) busy.set(r.id, "it was active a moment ago and may be open in a terminal");
+  const busy = await busyReasons(db, call, batch);
   const kept = [...busy].map(([id, reason]) => ({ id, reason }));
   const go = batch.filter((id) => !busy.has(id));
   if (body.dryRun === true) return Response.json({ dryRun: true, ids: go, skipped: kept });
