@@ -104,11 +104,11 @@ export function SessionBody({ session: s }: { session: SessionData }) {
   );
 }
 
-/** The Work card's numbers: open tasks by state, the first few to show, and the debt count per kind. */
+/** The Work card's numbers: open tasks by state, the first few open ones in board order, and the debt count per kind. */
 export function workSummary(board: Pick<Board, "steps" | "debt">) {
   const count = (state: Step["state"]) => board.steps.filter((s) => s.state === state).length;
-  const rank: Record<Step["state"], number> = { doing: 0, blocked: 1, next: 2, done: 3 };
-  const top = board.steps.filter((s) => s.state !== "done").sort((a, b) => rank[a.state] - rank[b.state]).slice(0, WORK_TOP);
+  // Board order, never re-sorted by state: a task changing state keeps its row (the state shows on it); only done ones leave.
+  const top = board.steps.filter((s) => s.state !== "done").slice(0, WORK_TOP);
   // One chip per kind with its short label ("Not pushed", "Skipped checks 2"); the plain words of a single debt ride in its tooltip.
   const debt = new Map<DebtKind, { n: number; text: string }>();
   for (const d of board.debt) debt.set(d.kind, { n: (debt.get(d.kind)?.n ?? 0) + 1, text: d.text });

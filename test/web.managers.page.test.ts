@@ -34,9 +34,11 @@ const view = (over: Partial<ManagersViewState> = {}, data: ManagersList | undefi
   }));
 
 describe("managers list model", () => {
-  test("pinned rows come first, then the most recent activity", () => {
-    const rows = sortManagers([rec("old", { lastEventAt: "2026-11-28T09:00:00.000Z" }), rec("new"), rec("pin", { pinned: true, lastEventAt: "2026-11-01T00:00:00.000Z" })]);
+  test("pinned rows come first, then newest created; activity never moves a row", () => {
+    const rows = sortManagers([rec("old", { createdAt: "2026-11-28T09:00:00.000Z" }), rec("new"), rec("pin", { pinned: true, createdAt: "2026-11-01T00:00:00.000Z" })]);
     expect(rows.map((m) => m.id)).toEqual(["pin", "new", "old"]);
+    const busy = sortManagers([rec("old", { createdAt: "2026-11-28T09:00:00.000Z", lastEventAt: "2026-12-01T00:00:00.000Z", status: "working" }), rec("new")]);
+    expect(busy.map((m) => m.id)).toEqual(["new", "old"]);
   });
 
   test("a status frame replaces the row, an unknown manager is appended", () => {

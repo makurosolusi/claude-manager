@@ -125,10 +125,12 @@ describe("compact team card", () => {
 
 describe("work summary", () => {
   const steps = [step("T-1", "next"), step("T-2", "done"), step("T-3", "blocked"), step("T-4", "doing"), step("T-5", "next"), step("T-6", "next")];
-  test("counts by state and shows the 3 most pressing open tasks, doing first", () => {
+  test("counts by state and shows the first 3 open tasks in board order, never re-sorted by state", () => {
     const w = workSummary(board(steps));
     expect([w.doing, w.next, w.blocked]).toEqual([1, 3, 1]);
-    expect(w.top.map((s) => s.id)).toEqual(["T-4", "T-3", "T-1"]);
+    expect(w.top.map((s) => s.id)).toEqual(["T-1", "T-3", "T-4"]);
+    const later = workSummary(board(steps.map((s) => (s.id === "T-1" ? { ...s, state: "doing" as const } : s))));
+    expect(later.top.map((s) => s.id)).toEqual(["T-1", "T-3", "T-4"]); // a state change keeps the row in place
     expect(workMeta(board(steps))).toBe("1 doing · 3 next · 1 blocked");
     expect(workMeta(board())).toBe("No open tasks");
     expect(workMeta(null)).toBe("");

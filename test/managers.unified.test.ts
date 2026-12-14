@@ -22,8 +22,8 @@ describe("unifiedRows: one list of what runs, and what is only saved", () => {
     now: NOW, home: "/Users/dev", spent: { smart: { level: "ok", spentTodayUsd: 0.75 } },
   });
 
-  test("host-owned and terminal managers that run are in Running now; dead and plain sessions are not", () => {
-    expect(x.running.map((r) => [r.key, r.source])).toEqual([["pm", "terminal"], ["smart", "dashboard"], ["panel", "terminal"]]);
+  test("host-owned and terminal managers that run are in Running now (host rows first, then terminals by project); dead and plain sessions are not", () => {
+    expect(x.running.map((r) => [r.key, r.source])).toEqual([["smart", "dashboard"], ["panel", "terminal"], ["pm", "terminal"]]);
   });
 
   test("a sleeping host manager is Saved, with its Sleeping status, never Running", () => {
@@ -31,7 +31,7 @@ describe("unifiedRows: one list of what runs, and what is only saved", () => {
   });
 
   test("rows name the project (not the session title), the division and the agent", () => {
-    const pm = x.running[0]!;
+    const pm = x.running.find((r) => r.key === "pm")!;
     expect(pm).toMatchObject({ name: "pm", path: "~/projects/pm", division: "Web", agent: "web-manager", workers: 3, workersText: "3 running", costUsd: 1.25, href: "/sessions/pm" });
     expect(x.running.find((r) => r.key === "panel")).toMatchObject({ division: "Default", status: { label: "Idle" }, group: "idle" });
     expect(x.running.find((r) => r.key === "smart")).toMatchObject({ costUsd: 0.75, href: "/managers/smart", group: "working" });
@@ -43,9 +43,9 @@ describe("unifiedRows: one list of what runs, and what is only saved", () => {
 
   test("filters: status, source, division, project and search, each narrowing", () => {
     const f = (over: Partial<typeof NO_FILTERS>) => filterRows(x.running, { ...NO_FILTERS, ...over }).map((r) => r.key);
-    expect(f({})).toEqual(["pm", "smart", "panel"]);
-    expect(f({ status: ["working"] })).toEqual(["pm", "smart"]);
-    expect(f({ source: ["terminal"] })).toEqual(["pm", "panel"]);
+    expect(f({})).toEqual(["smart", "panel", "pm"]);
+    expect(f({ status: ["working"] })).toEqual(["smart", "pm"]);
+    expect(f({ source: ["terminal"] })).toEqual(["panel", "pm"]);
     expect(f({ division: ["Default"] })).toEqual(["smart", "panel"]);
     expect(f({ project: ["panel"] })).toEqual(["panel"]);
     expect(f({ q: "WEB-man" })).toEqual(["pm"]);
@@ -56,7 +56,7 @@ describe("unifiedRows: one list of what runs, and what is only saved", () => {
 
 test("a host manager waiting on workers or needing an answer groups right", () => {
   const { running } = unifiedRows({ managers: [rec("a", { status: "needs_you" }), rec("b", { workers: 2 })], others: [term("t", { status: "waiting" })], now: NOW, home: null });
-  expect(running.map((r) => [r.key, r.group, r.status.label])).toEqual([["t", "attention", "Needs you"], ["a", "attention", "Needs you"], ["b", "idle", "Waiting for 2 workers"]]);
+  expect(running.map((r) => [r.key, r.group, r.status.label])).toEqual([["a", "attention", "Needs you"], ["b", "idle", "Waiting for 2 workers"], ["t", "attention", "Needs you"]]);
 });
 
 test("a terminal manager waiting for an answer counts as needing attention, linked to its session", () => {

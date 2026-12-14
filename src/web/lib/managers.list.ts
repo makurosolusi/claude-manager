@@ -5,11 +5,17 @@ import { displayOf } from "./projects.tree.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import type { Tone } from "./managers.model.ts";
 
-const lastAt = (m: ManagerRecord) => Date.parse(m.lastEventAt ?? m.createdAt) || 0;
+const createdAt = (m: Pick<ManagerRecord, "createdAt">) => Date.parse(m.createdAt) || 0;
 
-/** Pinned managers first, then the most recently active. */
-export const sortManagers = <T extends ManagerRecord>(rows: readonly T[]): T[] =>
-  [...rows].sort((a, b) => Number(b.pinned) - Number(a.pinned) || lastAt(b) - lastAt(a));
+/**
+ * Stable manager order: pinned first, then newest created first, then the id. Never by activity or status: a live update
+ * must not move a row (status shows as a badge).
+ */
+export const byCreated = (a: Pick<ManagerRecord, "pinned" | "createdAt" | "id">, b: Pick<ManagerRecord, "pinned" | "createdAt" | "id">): number =>
+  Number(b.pinned) - Number(a.pinned) || createdAt(b) - createdAt(a) || a.id.localeCompare(b.id);
+
+/** Managers in their stable order (byCreated). */
+export const sortManagers = <T extends ManagerRecord>(rows: readonly T[]): T[] => [...rows].sort(byCreated);
 
 /** Swaps one manager's record into the list (a `status` frame, which carries no `cwdMissing`: the row keeps it until the next fetch); unknown ids are appended. */
 export function withManager(list: ManagersList, m: ManagerRecord): ManagersList {

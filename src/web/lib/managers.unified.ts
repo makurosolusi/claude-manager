@@ -2,7 +2,7 @@ import type { BudgetState } from "../../host/host.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { OtherRow } from "./managers.attention.ts";
 import { terminalManagers } from "./managers.attention.ts";
-import { projectLabel } from "./managers.list.ts";
+import { byCreated, projectLabel } from "./managers.list.ts";
 import type { RowSummary } from "./managers.live.ts";
 import { managerStatus, workersLine, type RowStatus } from "./managers.status.ts";
 
@@ -88,15 +88,21 @@ function terminalRow(o: OtherRow, x: UnifiedInput): UnifiedRow {
   };
 }
 
-const at = (r: UnifiedRow) => (r.lastActivity ? Date.parse(r.lastActivity) || 0 : 0);
-const RANK: Record<StatusGroup, number> = { attention: 0, working: 1, idle: 2 };
+/** Host rows in their stable order (pinned, then newest created); terminal rows after them by project, then session id. */
+function stable(a: UnifiedRow, b: UnifiedRow): number {
+  if (a.m && b.m) return byCreated(a.m, b.m);
+  if (a.m || b.m) return a.m ? -1 : 1;
+  return a.name.localeCompare(b.name) || a.key.localeCompare(b.key);
+}
 
-/** Running managers (attention first, then working, then idle; newest activity first) and saved host managers that don't run. */
+/**
+ * Running managers and saved host managers that don't run, each in a stable order: a status or activity change never moves
+ * a row (it shows in the status badge), only starting or stopping one does.
+ */
 export function unifiedRows(x: UnifiedInput): { running: UnifiedRow[]; saved: UnifiedRow[] } {
   const host = x.managers.map((m) => hostRow(m, x));
   const term = terminalManagers(x.others, x.managers).map((o) => terminalRow(o, x));
-  const running = [...host.filter((r) => r.running), ...term].sort((a, b) => RANK[a.group] - RANK[b.group] || at(b) - at(a));
-  return { running, saved: host.filter((r) => !r.running).sort((a, b) => at(b) - at(a)) };
+  return { running: [...host.filter((r) => r.running), ...term].sort(stable), saved: host.filter((r) => !r.running).sort(stable) };
 }
 
 export interface Filters { q: string; status: StatusGroup[]; source: Source[]; division: string[]; project: string[] }
