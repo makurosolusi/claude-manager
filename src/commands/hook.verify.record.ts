@@ -59,6 +59,7 @@ export function trackOutcomes(r: ReportRecord, brief: string): void {
 /**
  * The closing card (Work board): the host builds and saves it from its own state. Fail-open within BOARD_CLOSE_TIMEOUT_MS: a stopped
  * host or an unknown manager (a terminal install the host does not own) is silent, any other failure is one stderr line.
+ * During a host restart `hostCall` retries the refused connection through the gap, so the card is not dropped.
  */
 const DID_NOT_ANSWER = /did not answer/;
 

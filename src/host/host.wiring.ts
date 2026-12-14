@@ -27,6 +27,8 @@ import { HostGrants } from "./host.grants.ts";
 import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
 import type { HostHandler } from "./host.socket.ts";
 import { hostLog, loadStateOrRecover } from "./host.state.ts";
+import type { BootReport } from "./host.handoff.types.ts";
+import { runHandoffHooks, writeHandoffSummary } from "./host.restart.files.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import { runAgents, type ContinueDeps } from "./manager.continue.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
@@ -76,6 +78,8 @@ export interface ManagerHostOptions {
   writeModState?: (s: ModState) => void;
   /** test-only: replaces SHUTDOWN_STOP_TIMEOUT_MS. */
   shutdownTimeoutMs?: number;
+  /** Awaited (up to HANDOFF_HOOK_TIMEOUT_MS) before a restart handoff, so work in flight (a poller's send) ends first. */
+  handoffHooks?: (() => Promise<void>)[];
 }
 
 /** The smart-settings warnings last logged by `modBase`; the same set is not logged again on every write. */
@@ -196,6 +200,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
+  let boot: BootReport | undefined;
+  void reg.reattachAll().then((b) => void (boot = b), (err: unknown) => log(`boot: adopting the previous host's children failed: ${msg(err)}`));
   const conn = (conns = wireConnections(reg, { log, notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
   /** One dismissable host notice per code; `withdraw` drops it again. */
   const notice = (code: string, message: string) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
@@ -262,6 +268,13 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       approvals.dispose();
       await reg.stopAll();
     },
+    // A restart: every chat child keeps running for the next host (pending approvals stay in its files); never signalled.
+    onHandoff: async () => {
+      approvals.dispose();
+      await runHandoffHooks(o.handoffHooks ?? [], log);
+      writeHandoffSummary(await reg.handoffAll());
+    },
+    boot: () => boot,
     onForceStop: async () => {
       brain.beginClose();
       await reg.killAll();

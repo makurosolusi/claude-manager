@@ -1,0 +1,213 @@
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { hostCommand, stopDeps } from "../src/commands/host.command.ts";
+import { MIN_CLAUDE } from "../src/host/health.context.ts";
+import { HostDownError, hostCall, pingHost } from "../src/host/host.client.ts";
+import { runDaemon, type DaemonHandle } from "../src/host/host.daemon.ts";
+import { hostSpawnArgv } from "../src/host/host.ensure.ts";
+import type { BootReport } from "../src/host/host.handoff.types.ts";
+import { clearRestarting, markRestarting, restartingNow, RESTARTING_STALE_MS, runHandoffHooks, takeHandoffSummary, writeHandoffSummary } from "../src/host/host.restart.files.ts";
+import { buildReport, HANDOFF_EXIT_WAIT_MS, restartHostReport, restartLine, type RestartHostDeps } from "../src/host/host.restart.ts";
+import type { ManagerRecord, PingResult } from "../src/host/host.types.ts";
+import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
+
+// Lossless restart, daemon/CLI side: the handoff shutdown, the report and status line, the gap retry, the old-host path,
+// and one real `host serve` whose handoff exit leaves its chat child running with no signal.
+
+const unix = posixOnly("process groups, signals and a `sh` stand-in for claude");
+const daemons: DaemonHandle[] = [];
+const spawned: number[] = [];
+afterEach(async () => {
+  for (const d of daemons.splice(0)) await d.shutdown("test");
+});
+afterAll(() => {
+  for (const pid of spawned) for (const target of [-pid, pid]) {
+    try {
+      process.kill(target, "SIGKILL");
+    } catch {
+      continue; // ESRCH: already gone
+    }
+  }
+});
+const home = useTempHome();
+const alive = (pid: number) => {
+  try {
+    return process.kill(pid, 0), true;
+  } catch {
+    return false; // ESRCH: gone
+  }
+};
+const BOOT: BootReport = { reattached: 5, resumed: 1, replayMs: 3, lost: 0 }; // test-only
+
+/** test-only: fakes for restartHostReport, with a clock that moves 100 ms per read. */
+function fakes(o: { old: Partial<PingResult>; next: Partial<PingResult>[]; managers: Partial<ManagerRecord>[]; summary?: { handedOff: string[]; cut: string[] } }) {
+  let t = 1000;
+  const calls: { verb: string; args: unknown }[] = [];
+  const seen: { waitMs?: number; markerDuringEnd?: boolean } = {};
+  const pings = [o.old, ...o.next];
+  const d: RestartHostDeps = {
+    ping: async () => (pings.length > 1 ? pings.shift() : pings[0]) as PingResult,
+    call: (async (req: { verb: string; args: unknown }) => (calls.push(req), req.verb === "list" ? { managers: o.managers } : { stopping: true })) as never,
+    end: async (_pid, _stopping, waitMs) => {
+      seen.waitMs = waitMs;
+      seen.markerDuringEnd = restartingNow();
+      if (o.summary) writeHandoffSummary({ ...o.summary, ms: 300 }); // what the old host writes before it exits
+    },
+    start: async () => ({ pid: 11 }),
+    silentPid: () => null,
+    now: () => (t += 100),
+    sleep: async () => {},
+  };
+  return { d, calls, seen };
+}
+
+describe("restartHostReport", () => {
+  test("a handoff host: asked to hand off, waited on past its handoff deadline, report from its summary and the new boot", async () => {
+    const { d, calls, seen } = fakes({
+      old: { pid: 10, handoff: 1 }, next: [{ pid: 11 }, { pid: 11, boot: BOOT }],
+      managers: Array.from({ length: 6 }, (_, i) => ({ id: `m${i}`, pid: 100 + i })), summary: { handedOff: ["m0", "m1", "m2", "m3", "m4", "m5"], cut: [] },
+    });
+    const r = await restartHostReport(d);
+    expect(calls).toEqual([{ verb: "list", args: {} }, { verb: "shutdown", args: { handoff: true } }]);
+    expect(seen).toEqual({ waitMs: HANDOFF_EXIT_WAIT_MS, markerDuringEnd: true });
+    expect(r).toEqual({ pid: 11, report: { ms: 100, reattached: 5, resumed: 1, cut: 0, workLost: 0 } });
+    expect(restartLine(r!.report)).toBe("Restarted in 0.1 s · 5 kept running · 1 resumed · work lost 0");
+    expect(restartingNow()).toBe(false); // the marker is gone once the new host answers
+    expect(takeHandoffSummary()).toBeNull(); // read once
+  });
+
+  test("an old host without `handoff`: the old stop path, every running chat counted as a one-time cut", async () => {
+    const { d, calls } = fakes({ old: { pid: 10 }, next: [{ pid: 11, boot: { ...BOOT, reattached: 0, resumed: 2 } }], managers: [{ id: "a", pid: 1 }, { id: "b", pid: 2 }, { id: "c", pid: null }] });
+    const r = await restartHostReport(d);
+    expect(calls.at(-1)).toEqual({ verb: "shutdown", args: {} });
+    expect(r!.report).toMatchObject({ reattached: 0, resumed: 2, cut: 2, workLost: 2, oneTimeCut: true });
+    expect(restartLine(r!.report)).toContain("(one-time cut: the old host could not hand its chats over)");
+  });
+
+  test("no host: nothing to restart", async () => {
+    const { d, calls } = fakes({ old: null as never, next: [], managers: [] });
+    expect(await restartHostReport({ ...d, ping: async () => null })).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  test("workLost is computed: cut + the new host's measured loss + handed-off children neither adopted nor resumed", () => {
+    expect(buildReport(900, 4, { handedOff: ["a", "b", "c"], cut: ["d"] }, { reattached: 2, resumed: 0, replayMs: 1, lost: 2 }, false))
+      .toEqual({ ms: 900, reattached: 2, resumed: 0, cut: 1, workLost: 1 + 2 + 1 });
+    expect(buildReport(900, 4, null, undefined, false).workLost).toBe(4); // no summary: every running child counts as cut
+  });
+});
+
+describe("the restarting marker and the gap retry", () => {
+  test("a refused call retries while the marker is fresh, and lands once the new host listens; ping never waits", async () => {
+    markRestarting();
+    const t0 = Date.now();
+    expect(await pingHost()).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(1000);
+    setTimeout(() => void runDaemon({ handlers: { list: () => ({ managers: [] }) } }).then((d) => daemons.push(d)), 600);
+    expect(await hostCall({ verb: "list", args: {} })).toEqual({ managers: [] });
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(600);
+    clearRestarting();
+  });
+
+  test("without the marker (or with a stale one) a refused call fails at once", async () => {
+    const t0 = Date.now();
+    await expect(hostCall({ verb: "list", args: {} })).rejects.toBeInstanceOf(HostDownError);
+    markRestarting();
+    expect(restartingNow(Date.now() + RESTARTING_STALE_MS + 1)).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
+  test("handoff hooks are awaited, a failing or slow one is logged and bounded", async () => {
+    const lines: string[] = [];
+    let done = false;
+    await runHandoffHooks([async () => void (await Bun.sleep(20), (done = true)), async () => { throw new Error("boom"); }, () => new Promise(() => {})], (l) => lines.push(l), 100);
+    expect(done).toBe(true);
+    expect(lines).toEqual(["handoff: hook 1 failed: boom", "handoff: hooks not done after 100 ms; handing off anyway"]);
+  });
+});
+
+describe("daemon handoff", () => {
+  test("ping says handoff and boot; `shutdown {handoff}` runs onHandoff, never onShutdown or onForceStop", async () => {
+    const ran: string[] = [];
+    const d = await runDaemon({
+      onHandoff: () => void ran.push("handoff"), onShutdown: () => void ran.push("shutdown"), onForceStop: () => void ran.push("force"), boot: () => BOOT,
+    });
+    expect(await pingHost()).toMatchObject({ handoff: 1, boot: BOOT });
+    await hostCall({ verb: "shutdown", args: { handoff: true } });
+    await d.closed;
+    expect(ran).toEqual(["handoff"]);
+  });
+
+  test("a plain shutdown still stops the children; a daemon without onHandoff does not offer it", async () => {
+    const ran: string[] = [];
+    const d = await runDaemon({ onShutdown: () => void ran.push("shutdown") });
+    expect((await pingHost())?.handoff).toBeUndefined();
+    await hostCall({ verb: "shutdown", args: { handoff: true } }); // asked anyway: falls back to the stop path
+    await d.closed;
+    expect(ran).toEqual(["shutdown"]);
+  });
+});
+
+test("`host stop` with no host running stops the chats a restart left running", async () => {
+  const saved = stopDeps.reapLeft;
+  stopDeps.reapLeft = () => ["m1", "m2"];
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (l: string) => void lines.push(l);
+  try {
+    expect(await hostCommand.run(["stop", "--json"])).toBe(0);
+  } finally {
+    console.log = log;
+    stopDeps.reapLeft = saved;
+  }
+  expect(JSON.parse(lines[0]!)).toEqual({ stopped: false, running: false, killed: ["m1", "m2"] });
+});
+
+/** test-only `claude`: answers the version and agents probes; a chat child runs fake-claude and logs every signal it gets. */
+function signalLoggingClaude(): { bin: string; signals: string } {
+  const dir = join(home.home, "bin");
+  mkdirSync(dir, { recursive: true });
+  const signals = join(dir, "signals"), wrap = join(dir, "wrap.ts"), bin = join(dir, "claude");
+  writeFileSync(wrap, [
+    `import { appendFileSync } from "node:fs";`,
+    `for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => { appendFileSync(${JSON.stringify(signals)}, s + "\\n"); process.exit(0); });`,
+    `await import(${JSON.stringify(join(import.meta.dir, "fixtures", "fake-claude.ts"))});`,
+  ].join("\n"));
+  writeFileSync(bin, [
+    "#!/bin/sh",
+    'case "$*" in',
+    `  *--version*) echo "${MIN_CLAUDE} (Claude Code)"; exit 0;;`,
+    "  *agents*) echo '[]'; exit 0;;",
+    "  *--json-schema*) exit 1;;",
+    "esac",
+    `exec "${process.execPath}" "${wrap}" "$@"`,
+  ].join("\n") + "\n");
+  chmodSync(bin, 0o755);
+  return { bin, signals };
+}
+
+unix.test("a real `host serve`: a handoff exit leaves the chat child running and sends it no signal", async () => {
+  const { bin, signals } = signalLoggingClaude();
+  const cwd = join(home.home, "proj");
+  mkdirSync(cwd, { recursive: true });
+  const env = { ...process.env, CLAUDE_MANAGER_CLAUDE_BIN: bin };
+  const host = Bun.spawn(hostSpawnArgv(), { cwd: home.home, env, detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  spawned.push(host.pid);
+  let live: PingResult | null = null;
+  for (const end = Date.now() + 15_000; !live && Date.now() < end; await Bun.sleep(100)) live = await pingHost();
+  expect(live?.handoff).toBe(1);
+  const rec = await hostCall<ManagerRecord>({ verb: "start", args: { cwd: realpathSync(cwd), prompt: "hello" } });
+  let child: number | null = null;
+  for (const end = Date.now() + 10_000; child === null && Date.now() < end; await Bun.sleep(100)) {
+    child = (await hostCall<{ managers: ManagerRecord[] }>({ verb: "list", args: {} })).managers.find((m) => m.id === rec.id)?.pid ?? null;
+  }
+  expect(child).not.toBeNull();
+  spawned.push(child!);
+  await hostCall({ verb: "shutdown", args: { handoff: true } });
+  expect(await Promise.race([host.exited, Bun.sleep(HANDOFF_EXIT_WAIT_MS).then(() => "timeout")])).toBe(0);
+  await Bun.sleep(300); // a signal sent at exit would have landed by now
+  expect(alive(child!)).toBe(true);
+  expect(existsSync(signals) ? readFileSync(signals, "utf8") : "").toBe("");
+}, 120_000);

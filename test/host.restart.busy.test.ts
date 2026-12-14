@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
-import { restartEngine } from "../src/commands/host.command.ts";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { hostCommand, NO_OP_FLAGS_NOTE, restartDeps } from "../src/commands/host.command.ts";
 import { openDb } from "../src/db/db.schema.ts";
-import { busyChats, busyText, restartDeferral, waitIdle, type BusyChat } from "../src/host/host.busy.ts";
+import { busyChats, busyText, PTY_DRAIN_MAX_MS, type BusyChat } from "../src/host/host.busy.ts";
 import { HostCallError } from "../src/host/host.client.ts";
 import { writeBeat } from "../src/policy/heartbeat.ts";
 import { heldOutside, resetAgentsCache } from "../src/server/managers.service.ts";
@@ -11,34 +11,37 @@ import { pausedNote } from "../src/web/lib/workspace.model.ts";
 import { reg, T0 } from "./workers.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
-// `host restart` / install refuse to cut busy chats; a background shell keeps a chat busy; a session the owner resumed
-// in a terminal reads "Running in a terminal", not "Paused".
+// `host restart` runs at once whatever is busy (its old flags are no-ops); a background shell keeps a chat busy; a
+// session the owner resumed in a terminal reads "Running in a terminal", not "Paused".
 
 useTempHome();
 const BUSY: BusyChat[] = [{ id: "aaaaaaaa-0000-4000-8000-000000000001", name: "Fix login", workers: ["coder", "tester"] }]; // test-only
-const deps = (busy: BusyChat[], calls: string[]) => ({
-  restartHost: async () => (calls.push("restart"), 4242), startHost: async () => ({ pid: 1 }), restartService: async () => false,
-  busyChats: async () => busy, waitIdle: async () => (calls.push("wait"), [] as BusyChat[]),
-});
+const REPORT = { ms: 2400, reattached: 5, resumed: 1, cut: 0, workLost: 0 }; // test-only
 
-describe("host restart while chats are busy", () => {
-  test("refused, naming the chats and their workers; --force restarts; --when-idle waits first", async () => {
+describe("host restart no longer waits on busy chats", () => {
+  test("--force and --when-idle are accepted, say once they do nothing, and the restart runs at once", async () => {
     const calls: string[] = [];
-    const refused = restartEngine(deps(BUSY, calls), {});
-    await expect(refused).rejects.toThrow('refused, 1 chat is busy: "Fix login" (workers: coder, tester)');
-    expect(calls).toEqual([]);
-    expect((await restartEngine(deps(BUSY, calls), {}, { force: true })).pid).toBe(4242);
-    expect(calls).toEqual(["restart"]);
-    await restartEngine(deps(BUSY, calls), {}, { whenIdle: true });
-    expect(calls).toEqual(["restart", "wait", "restart"]);
+    const saved = { ...restartDeps };
+    Object.assign(restartDeps, { restartHost: async () => (calls.push("restart"), { pid: 4242, report: REPORT }), restartService: async () => false });
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await hostCommand.run(["restart", "--force", "--when-idle"])).toBe(0);
+      expect(err.mock.calls.map((c) => c[0])).toEqual([NO_OP_FLAGS_NOTE]);
+      expect(log.mock.calls.map((c) => c[0])).toEqual(["Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0 (pid 4242)"]);
+      err.mockClear();
+      expect(await hostCommand.run(["restart"])).toBe(0);
+      expect(err).not.toHaveBeenCalled();
+    } finally {
+      err.mockRestore();
+      log.mockRestore();
+      Object.assign(restartDeps, saved);
+    }
+    expect(calls).toEqual(["restart", "restart"]); // never asked which chats are busy
   });
 
-  test("waitIdle polls until idle and gives up at its bound", async () => {
-    let n = 0;
-    const slept: number[] = [];
-    expect(await waitIdle(async () => (++n < 3 ? BUSY : []), 60_000, 10, async (ms) => void slept.push(ms))).toEqual([]);
-    expect(slept).toEqual([10, 10]);
-    expect(await waitIdle(async () => BUSY, 5, 10, async () => {})).toEqual(BUSY);
+  test("a terminal chat gets one bounded quiet-wait; the busy text still names chats", () => {
+    expect(PTY_DRAIN_MAX_MS).toBe(60_000);
     expect(busyText([...BUSY, { id: "bbbbbbbb-1", name: null, workers: [] }])).toBe('2 chats are busy: "Fix login" (workers: coder, tester); bbbbbbbb');
   });
 });
@@ -62,13 +65,6 @@ describe("an older host without the busy verb", () => {
     expect(await busyChats(Date.now(), fake({ managers }), ping)).toEqual([
       { id: ID, name: "Fix login", workers: ["coder"] }, { id: "dddddddd-0000-4000-8000-000000000002", name: null, workers: [] },
     ]);
-  });
-
-  test("install defers the host restart when busy, or when busy-ness can't be told; --force goes", async () => {
-    expect(await restartDeferral(false, async () => [])).toBeNull();
-    expect(await restartDeferral(false, async () => BUSY)).toBe('host restart deferred: 1 chat is busy: "Fix login" (workers: coder, tester); run claude-manager host restart when they finish, or --force');
-    expect(await restartDeferral(false, async () => { throw new Error("socket closed"); })).toContain("could not tell which chats are busy (socket closed)");
-    expect(await restartDeferral(true, async () => { throw new Error("never asked"); })).toBeNull();
   });
 });
 

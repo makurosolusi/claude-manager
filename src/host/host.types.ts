@@ -40,6 +40,7 @@ export interface PingResult {
   version: string;
   /** Host-level warnings (corrupt state file, leftover processes); each one's action is `health.dismiss`. */
   health?: Warning[];
+  handoff?: 1; boot?: import("./host.handoff.types.ts").BootReport; // 1: `shutdown {handoff}` keeps children running; boot: what this host adopted
 }
 
 /** Agent SDK permission callback result (PLAN/10 §2.1). */
@@ -165,7 +166,7 @@ export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs, 
    */
   "workers.control": { args: ById & { taskId?: string; all?: true; action: WorkerAction; force?: boolean; by: string }; result: { results: WorkerControlResult[] } };
   /** Graceful stop: the daemon replies, then runs `onShutdown` and exits. Mutating verbs get 409 from then on. */
-  shutdown: { args: Empty; result: { stopping: true } };
+  shutdown: { args: { handoff?: boolean }; result: { stopping: true } }; // handoff: leave children running for the next host
   /**
    * Switches a manager between chat and terminal (`ManagerRegistry.setMode`): pending approvals are denied, a live child
    * restarts in the other mode on the same session; a suspended one only flips. 400 bad mode, 404, 409 cap, or 409
