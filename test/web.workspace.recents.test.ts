@@ -50,7 +50,7 @@ describe("removeChats", () => {
   test("nothing is archived when stopping an open chat fails", async () => {
     const ok = globalThis.fetch;
     globalThis.fetch = (async (url: string, init?: RequestInit) => (init?.method === "DELETE" ? Response.json({ error: "busy" }, { status: 500 }) : ok(url, init))) as never;
-    await expect(removeChats([{ id: "m1", live: true, sessionId: "s1" }])).rejects.toThrow(/stopping chat m1 failed.*Nothing was archived/);
+    await expect(removeChats([{ id: "m1", live: true, sessionId: "s1" }])).rejects.toMatchObject({ stage: "stop", stopped: [] });
     expect(calls.some((c) => c.includes("/archive"))).toBe(false);
   });
 
@@ -87,6 +87,9 @@ describe("review fixes", () => {
   test("a single Delete of an open chat stops it and archives it, like bulk", async () => {
     const live = { kind: "live", m: { id: "m1", sessionId: "s1" }, title: "Sales", at: null } as never;
     expect(pickOf(live)).toEqual({ id: "m1", live: true, sessionId: "s1", title: "Sales" });
+    // An open chat that never ran /clear has no `sessionId`: its session is its id. It used to pick null, so a Delete sent
+    // `ids: []` (400 "name at least one chat") after already stopping the chat.
+    expect(pickOf({ kind: "live", m: { id: "m9" }, title: "Plain", at: null } as never).sessionId).toBe("m9");
     const done: string[] = [];
     await removeChats([pickOf(live)], { forget: async (id) => void done.push(`stop ${id}`), archive: async (ids) => void done.push(`archive ${ids.join(",")}`) });
     expect(done).toEqual(["stop m1", "archive s1"]);
@@ -96,9 +99,9 @@ describe("review fixes", () => {
     const archived: string[][] = [];
     const picks = [{ id: "m1", live: true, sessionId: "s1", title: "First" }, { id: "m2", live: true, sessionId: "s2", title: "Second" }];
     const failing = { forget: async (id: string) => { if (id === "m2") throw new Error("busy"); }, archive: async (ids: string[]) => void archived.push(ids) };
-    await expect(removeChats(picks, failing)).rejects.toThrow('stopping "Second" failed: busy. Already stopped: "First". Nothing was archived.');
+    await expect(removeChats(picks, failing)).rejects.toMatchObject({ stage: "stop", stopped: ['"First"'] });
     expect(archived).toEqual([]);
-    await expect(removeChats(picks, { forget: async () => {}, archive: async () => { throw new Error("db locked"); } })).rejects.toThrow('archiving failed: db locked. Already stopped: "First", "Second".');
+    await expect(removeChats(picks, { forget: async () => {}, archive: async () => { throw new Error("db locked"); } })).rejects.toMatchObject({ stage: "act", stopped: ['"First"', '"Second"'] });
   });
 
   test("the rail reads Recents again after a failed action too", async () => {
