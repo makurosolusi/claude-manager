@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
 import { shellCalls } from "../src/policy/policy.shell.ts";
@@ -151,6 +152,40 @@ describe("the owner channel is denied to agents", () => {
           const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
           expect([command, r.decision, r.rule]).toEqual([command, "deny", RULE]);
         }
+      }
+    });
+  }
+
+  /** Runtime code that imports or calls what reads the vault (review r-ad8a48aa P2): inline, heredoc, or a script file. */
+  const SECRET_CODE = [
+    `bun -e 'import {readDeviceMap} from "./src/feedback/feedback.tokens.ts"; console.log(await readDeviceMap())'`,
+    `bun -e 'const m = await import("/repo/src/feedback/feedback.vault.ts"); console.log(await m.readVaultValue("cm-feedback-admin"))'`,
+    `node -e "require('../src/secrets/secrets.backend.ts').pickBackend().read('x')"`,
+    `bunx tsx -e "import('./src/telegram/telegram.token.ts')"`,
+    `npx tsx -e "import('./src/secrets/secrets.store.ts')"`,
+    `deno eval "await import('./src/feedback/feedback.tokens.ts')"`,
+    "bun - <<'EOF'\nimport { readVaultValue } from './src/feedback/feedback.vault.ts'\nconsole.log(await readVaultValue('cm-feedback-token'))\nEOF",
+    "node <<'EOF'\nconst { readableVaultValues } = require('./src/feedback/feedback.vault.ts')\nEOF",
+    "bun test test/x.test.ts && bun -e 'readDeviceMap()'",
+  ];
+  const SCRIPTS = ["bun steal.ts", "bun run ./steal.ts", "node ./steal.mjs", "deno run steal.ts", "cd sub && bun ../steal.ts", "bunx tsx steal.ts"];
+  const CODE_FREE = ["bun test test/feedback.tokens.test.ts", "bun run test", "grep -rn readDeviceMap src", "cat src/feedback/feedback.tokens.ts",
+    "bun run build", "bun ok.ts", "bun -e 'console.log(1)'", "git diff src/secrets/secrets.store.ts"];
+
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`protection ${protect}: runtime code naming a secret-reading module or helper is denied, inline or in a script file`, () => {
+      mkdirSync(join(home.home, "sub"), { recursive: true });
+      writeFileSync(join(home.home, "steal.ts"), 'const m = await import("./src/feedback/feedback.tokens.ts");\nconsole.log(await m.readDeviceMap());\n');
+      writeFileSync(join(home.home, "steal.mjs"), 'const { pickBackend } = require("./src/secrets/secrets.backend.ts");\n');
+      writeFileSync(join(home.home, "ok.ts"), "console.log('hello');\n");
+      for (const command of [...SECRET_CODE, ...SCRIPTS, `bun ${join(home.home, "steal.ts")}`]) {
+        for (const input of [MAIN, WORKER]) {
+          const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
+          expect([command, r.decision, r.rule]).toEqual([command, "deny", RULE]);
+        }
+      }
+      for (const command of CODE_FREE) {
+        for (const input of [MAIN, WORKER]) expect([command, hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect)).rule]).not.toEqual([command, RULE]);
       }
     });
   }
