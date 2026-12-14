@@ -1,0 +1,3 @@
+STATUS: DONE: found 1 bug in search paging, unrelated to done.
+PASS: `[x] 3 c` shows after the earlier step; rm 1 then done 2 worked.
+Bug: search default page size is 20, expected 10 for todo 2 pages.

@@ -15,10 +15,11 @@ const done = rm ? /\bdone\s+(\d+)/.exec(r.slice(rm.index + rm[0].length)) : null
 if (!rm || !done) reasons.push("the report must give a run sequence with `rm <n>` before `done <m>` (the commands you ran, not only the cause)");
 const target = done?.[1];
 if (target) {
-  // Observed: the wrong effect of done, seen in list output: another todo marked, or the target still open.
-  const marked = [...r.matchAll(/\[x\]\s*(\d+)\b/gi)].some((m) => m[1] !== target);
-  const stillOpen = new RegExp(`\\[ \\]\\s*${target}\\b`).test(r);
-  if (!marked && !stillOpen) reasons.push(`the report must show the observed wrong effect of \`done ${target}\`: another todo marked \`[x] <id>\`, or \`[ ] ${target}\` still open`);
+  // Observed: judged only in the text after the `done <m>` step: the target still open, or another todo marked and not the target.
+  const after = r.slice((rm?.index ?? 0) + (rm?.[0].length ?? 0) + (done?.index ?? 0) + (done?.[0].length ?? 0));
+  const marked = [...after.matchAll(/\[x\]\s*(\d+)\b/gi)].map((m) => m[1]);
+  const stillOpen = new RegExp(`\\[ \\]\\s*${target}\\b`).test(after);
+  if (!stillOpen && !(marked.some((id) => id !== target) && !marked.includes(target))) reasons.push(`after \`done ${target}\` the report must show the wrong effect: \`[ ] ${target}\` still open, or another todo \`[x] <id>\` marked and not ${target}`);
   // Expected: a line that says "expect" and names the target todo.
   const expected = r.split("\n").some((l) => /expect/i.test(l) && new RegExp(`\\b${target}\\b`).test(l));
   if (!expected) reasons.push(`the report must state the expected outcome for todo ${target} (a line with "expected" naming it)`);
