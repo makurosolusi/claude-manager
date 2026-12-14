@@ -5,7 +5,7 @@ import { signalGroup } from "../machine/process.group.ts";
 import { hookCommand } from "../policy/policy.hook.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostCall, pingHost } from "./host.client.ts";
-import { ensureHost, isHostProcess } from "./host.ensure.ts";
+import { ensureHost, isHostProcess, startBlocker } from "./host.ensure.ts";
 import { HANDOFF_TIMEOUT_MS, SHUTDOWN_STOP_TIMEOUT_MS } from "./host.daemon.ts";
 import { within } from "./chat.lines.ts";
 import { chatRoot, childPaths, sameProcess } from "./chat.stdio.ts";
@@ -111,6 +111,8 @@ export interface RestartHostDeps {
   /** Ends the old host (`endHost`), waiting up to `waitMs` for a host that took the shutdown request. */
   end: (pid: number, stopping: boolean, waitMs: number) => Promise<void>;
   start: () => Promise<{ pid: number }>;
+  /** Why `start` would be refused (`startBlocker`), checked before the old host is stopped; fakes may leave it out. */
+  blocker?: () => string | null;
   silentPid: () => number | null;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -118,7 +120,8 @@ export interface RestartHostDeps {
 const REAL_RESTART: RestartHostDeps = {
   ping: () => pingHost({ timeoutMs: PROBE_TIMEOUT_MS }), call: hostCall,
   end: (pid, stopping, waitMs) => endHost(pid, stopping, { ...REAL_END, waitMs }),
-  start: () => ensureHost({ allowStart: true }), silentPid: silentHostPid, now: Date.now, sleep: (ms) => Bun.sleep(ms),
+  start: () => ensureHost({ allowStart: true, deliberate: true }), blocker: startBlocker,
+  silentPid: silentHostPid, now: Date.now, sleep: (ms) => Bun.sleep(ms),
 };
 
 /** The new host's boot report, once its adoption settled; undefined past BOOT_REPORT_WAIT_MS. */
@@ -155,13 +158,17 @@ export function buildReport(ms: number, running: number, handoff: { handedOff: s
  * handoff protocol (`ping.handoff`) leaves its chat children running and the new one adopts them; an older host stops
  * them (a one-time cut, so the first upgrade still works). While it runs, the `restarting` marker lets MCP tools and
  * hooks retry instead of failing. A host that no longer answers gets SIGTERM (`endHost`): never two hosts at once.
- * Returns null when no host ran.
+ * Returns null when no host ran. A restart that could not start the next host is refused before the old one is
+ * stopped (CliError naming the pid that keeps running). `report.ms` runs from `since` (the CLI passes its own start
+ * time, so it is what the owner waits) to the new host's first ping.
  */
-export async function restartHostReport(d: RestartHostDeps = REAL_RESTART): Promise<RestartOutcome | null> {
-  const t0 = d.now();
+export async function restartHostReport(d: RestartHostDeps = REAL_RESTART, since?: number): Promise<RestartOutcome | null> {
+  const t0 = since ?? d.now();
   const live = await d.ping();
   const pid = live?.pid ?? d.silentPid();
   if (pid === null) return null;
+  const blocked = d.blocker?.();
+  if (blocked) throw new CliError(`host restart refused, the running host (pid ${pid}) was not stopped and keeps running: ${blocked}`, 1, "conflict");
   const handoff = live?.handoff === 1;
   ensureHostDir();
   markRestarting();

@@ -170,6 +170,14 @@ async function cleanStale(allowStart: boolean): Promise<PingResult | null> {
   return null;
 }
 
+/**
+ * Why no host can be spawned here, or null: a source run without the dev opt-in, or a socket path the host can't bind.
+ * `host restart` checks it before it stops the running host, so a refused restart leaves that host running.
+ */
+export function startBlocker(): string | null {
+  return canApplyHook() ? sockPathProblem(hostSockPath()) : HOST_SOURCE_ERROR;
+}
+
 /** Throws when HOST_START_CAP spawns already happened within the window; else records this one. */
 function claimStart(now = Date.now()): void {
   const recent = readStarts().filter((t) => now - Date.parse(t) < HOST_START_WINDOW_MS);
@@ -240,8 +248,11 @@ export const clearStoppedByOwner = (): void => rmSync(hostStoppedPath(), { force
  * `explicit` (default true) marks an owner action: it clears the "stopped by owner" marker first. A background caller
  * (the dashboard tick) passes `explicit: false`; while the marker exists it gets `{ started: false, pid: 0, stoppedByOwner: true }`
  * and nothing is spawned. A crash leaves no marker, so crash restarts are unchanged.
+ *
+ * `deliberate` marks the start of a `host restart` that just stopped a healthy host: it neither counts toward nor is
+ * refused by the restart cap, which guards against crash loops (a refusal there would leave no host at all).
  */
-export async function ensureHost({ allowStart, explicit = true }: { allowStart: boolean; explicit?: boolean }): Promise<{ started: boolean; pid: number; stoppedByOwner?: true }> {
+export async function ensureHost({ allowStart, explicit = true, deliberate = false }: { allowStart: boolean; explicit?: boolean; deliberate?: boolean }): Promise<{ started: boolean; pid: number; stoppedByOwner?: true }> {
   if (explicit) clearStoppedByOwner();
   const live = await pingHost({ timeoutMs: PROBE_TIMEOUT_MS });
   if (live) {
@@ -264,7 +275,7 @@ export async function ensureHost({ allowStart, explicit = true }: { allowStart: 
       const slow = await cleanStale(allowStart);
       if (slow) return { started: false, pid: slow.pid };
       if (!allowStart) throw new HostDownError(withCause("claude-manager host is not running"));
-      claimStart();
+      if (!deliberate) claimStart();
       const proc = await spawnHost();
       return { started: true, pid: await waitForHost(proc) };
     },

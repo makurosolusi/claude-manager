@@ -67,7 +67,7 @@ export const restartDeps: {
   restartDashboard: (hostLine: string) => Promise<{ serviceRestarted: boolean; openShells: number | null }>;
   viaHelper: () => Promise<EngineRestart>;
 } = {
-  restartHost: () => restartHostReport(),
+  restartHost: () => restartHostReport(undefined, performance.timeOrigin), // "Restarted in" counts from this CLI's own start
   startHost: () => ensureHost({ allowStart: true, explicit: true }),
   restartDashboard: (hostLine) => restartDashboardOrDefer(hostLine),
   viaHelper: () => restartViaHelper(),
