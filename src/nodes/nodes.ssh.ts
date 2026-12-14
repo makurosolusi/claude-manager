@@ -6,8 +6,8 @@ const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 const RESERVED_NAMES = new Set(["events"]);
 /** Milliseconds between TERM and KILL when a call times out. */
 export const KILL_GRACE_MS = 2000;
-/** Remote verbs that run without the CLAUDECODE guard: the owner-only ones, started by the owner-checked add/rm/attended, remote add/edit/tunnel, feedback apply-to-remotes and Claude Code's update on remotes (CLI or dashboard). */
-const OWNER_REMOTE = new Set(["join", "leave", "attended", "label", "feedback-token", "claude-update"]);
+/** Remote verbs that run without the CLAUDECODE guard: the owner-only ones, started by the owner-checked add/rm/attended, remote add/edit/tunnel, feedback apply-to-remotes, Claude Code's update on remotes (CLI or dashboard) and the owner-checked Telegram remote link. */
+const OWNER_REMOTE = new Set(["join", "leave", "attended", "label", "feedback-token", "claude-update", "telegram-link", "telegram-unlink"]);
 
 /** Refuses an ssh alias that could be read as an ssh option or contain shell/ssh syntax. */
 export function assertAlias(alias: string): string {

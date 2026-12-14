@@ -7,6 +7,8 @@ import { nodesSettings } from "./nodes.config.ts";
 import { startEscalation } from "./nodes.escalate.ts";
 import { readRole } from "./nodes.role.ts";
 import { startSupervisor, type SupervisorDeps } from "./nodes.supervisor.ts";
+import type { IngestResult } from "./nodes.inbox.ts";
+import type { OutboxItem } from "./nodes.types.ts";
 
 /** How often the host notice is recomputed (it is also recomputed after every ingest). */
 export const NOTICE_TICK_MS = 60_000;
@@ -24,6 +26,8 @@ export interface NodesHostDeps {
   withdraw: (code: string) => void;
   /** Test seam for the ssh child. */
   spawn?: SupervisorDeps["spawn"];
+  /** Reports newly stored from a node (the Telegram relay); a throw is logged and does not stop the notice refresh. */
+  onReports?: (node: string, items: OutboxItem[]) => void;
 }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -93,6 +97,13 @@ export function startNodes(d: NodesHostDeps): { dispose(): void } {
     pending ??= setTimeout(() => { pending = undefined; lastIngestRefresh = Date.now(); refresh(); }, wait);
   }
 
+  function onIngest(node: string, res: IngestResult): void {
+    if (res.items.length && d.onReports) {
+      try { d.onReports(node, res.items); } catch (err) { d.log(`nodes host: report hook failed for ${node}: ${err instanceof Error ? err.message : String(err)}`); }
+    }
+    refreshAfterIngest();
+  }
+
   /** Starts whichever parts this machine now qualifies for; a first `nodes add` after boot is picked up here. */
   function attach(): void {
     const role = nodeStarted ? null : readRole();
@@ -104,7 +115,7 @@ export function startNodes(d: NodesHostDeps): { dispose(): void } {
     if (!supervisor && (db || existsSync(dbFile))) {
       db ??= openNodesDb();
       if (!hasNodes(db)) return;
-      supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest: refreshAfterIngest, onState: refresh });
+      supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest, onState: refresh });
     }
   }
 

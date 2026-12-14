@@ -7,7 +7,7 @@ import { BODY_MAX, type Envelope, type Kind, type OutboxItem, REF_MAX, REFS_MAX,
 /** One stored report. */
 export interface InboxRow { id: string; node: string; rowid: number; kind: string; title: string; body: string; refs: string; createdAt: number; receivedAt: number; ackedAt: number | null }
 /** What one ingest did; `skipped` counts items rejected as malformed, `received` all items the node sent. */
-export interface IngestResult { added: number; cursor: number; reset: boolean; received: number; skipped: number; gap?: { after: number; before: number } }
+export interface IngestResult { added: number; cursor: number; reset: boolean; received: number; skipped: number; gap?: { after: number; before: number }; items: OutboxItem[] }
 
 /** Most unacked reports kept per node; a node that floods past it is dropped with one alert row until the owner acks. */
 export const INBOX_UNACKED_MAX = 2000;
@@ -22,7 +22,10 @@ function clean(it: Partial<OutboxItem> | null): (OutboxItem & { rowid: number })
   if (!it || cleanKind(it.kind) === "unknown" || typeof it.id !== "string" || !ID_RE.test(it.id) || !isRowid(it.rowid)) return null;
   const refs = (Array.isArray(it.refs) ? it.refs : []).slice(0, REFS_MAX).map((r) => text(r, REF_MAX));
   const body = typeof it.body === "string" ? it.body.replace(/\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "").slice(0, BODY_MAX) : "";
-  return { id: it.id, v: 1, kind: cleanKind(it.kind) as Kind, title: text(it.title, TITLE_MAX), body, refs, createdAt: Number.isFinite(it.createdAt) ? it.createdAt! : 0, rowid: it.rowid };
+  return {
+    id: it.id, v: 1, kind: cleanKind(it.kind) as Kind, title: text(it.title, TITLE_MAX), body, refs, createdAt: Number.isFinite(it.createdAt) ? it.createdAt! : 0, rowid: it.rowid,
+    ...(Number.isFinite(it.tgSentAt) ? { tgSentAt: it.tgSentAt } : {}),
+  };
 }
 
 /** Stores a node's envelope: items validated and clamped, deduped per node, cursor only forward (except reset), gap recorded; one transaction. */
@@ -45,10 +48,12 @@ export function ingest(db: Database, node: string, env: Envelope, now = Date.now
     let added = 0;
     let room = INBOX_UNACKED_MAX - db.query<{ c: number }, [string]>("SELECT COUNT(*) AS c FROM inbox WHERE node=? AND ackedAt IS NULL").get(node)!.c;
     let dropped = 0;
+    const inserted: OutboxItem[] = [];
     for (const it of items) {
       if (room <= 0) { dropped++; continue; }
       const n = db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt) VALUES (?,?,?,?,?,?,?,?,?)",
         [it.id, node, it.rowid, it.kind, it.title, it.body, JSON.stringify(it.refs), it.createdAt, now]).changes;
+      if (n === 1) inserted.push(it);
       added += n;
       room -= n;
     }
@@ -65,7 +70,7 @@ export function ingest(db: Database, node: string, env: Envelope, now = Date.now
     // the gap becomes an alert row so the digest says "N reports expired before delivery"
     if (gap) db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt) VALUES (?,?,NULL,'alert',?,?, '[]',?,?)",
       [`gap:${instanceId}:${gap.after}:${gap.before}`, node, `${gap.before - gap.after - 1} reports expired before delivery`, "", now, now]);
-    return { added, cursor, reset, received: raw.length, skipped, ...(gap ? { gap } : {}) };
+    return { added, cursor, reset, received: raw.length, skipped, ...(gap ? { gap } : {}), items: inserted };
   });
 }
 

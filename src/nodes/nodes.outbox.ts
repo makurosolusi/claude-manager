@@ -11,14 +11,16 @@ import {
 import { readRole } from "./nodes.role.ts";
 
 const DAY_MS = 86_400_000;
+const MIN_MS = 60_000;
 
 export interface ReportInput { kind: string; title: string; body?: string; refs?: string[]; managerId?: string; project?: string }
 
-interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; project: string | null; createdAt: number }
+interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; project: string | null; createdAt: number; tgSentAt: number | null }
 
 const toItem = (r: Row): OutboxItem => ({
   id: r.id, v: r.v, kind: r.kind, title: r.title, body: r.body, refs: JSON.parse(r.refs) as string[],
   ...(r.managerId ? { managerId: r.managerId } : {}), ...(r.project ? { project: r.project } : {}), createdAt: r.createdAt, rowid: r.rowid,
+  ...(r.tgSentAt !== null ? { tgSentAt: r.tgSentAt } : {}),
 });
 
 const insert = (db: Database, kind: Kind, title: string, body: string, refs: string[], managerId: string | undefined, project: string | undefined, now: number): number => {
@@ -37,6 +39,14 @@ const topRowid = (db: Database): number =>
 export function listedAck(db: Database): number {
   const ids = (readRole()?.principals ?? []).map((p) => p.id);
   return db.query<{ m: number }, [string]>("SELECT COALESCE(MAX(ackedRowid), 0) AS m FROM followers WHERE principalId IN (SELECT value FROM json_each(?))").get(JSON.stringify(ids))!.m;
+}
+
+/** True when this is a node and no principal role.json lists was seen in the last `min` minutes. */
+export function principalsUnseen(db: Database, min: number, now: number): boolean {
+  const role = readRole();
+  if (!role) return false;
+  const ids = JSON.stringify(role.principals.map((p) => p.id));
+  return db.query<{ c: number }, [string, number]>("SELECT COUNT(*) AS c FROM followers WHERE principalId IN (SELECT value FROM json_each(?)) AND lastSeenAt > ?").get(ids, now - min * MIN_MS)!.c === 0;
 }
 
 /** Drops rows past retention or the row cap, then appends an alert when any of them was never delivered. */

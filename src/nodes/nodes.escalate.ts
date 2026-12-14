@@ -2,8 +2,8 @@ import type { Database } from "bun:sqlite";
 import { NOTIFY_TITLE_MAX, runNotify } from "../host/notify.ts";
 import { immediate } from "./nodes.db.ts";
 import type { NodesSettings } from "./nodes.config.ts";
-import { listedAck } from "./nodes.outbox.ts";
-import { readRole } from "./nodes.role.ts";
+import { listedAck, principalsUnseen } from "./nodes.outbox.ts";
+import { telegramEscalateTick } from "./nodes.telegram.ts";
 import { cleanLine } from "./nodes.text.ts";
 
 const MIN_MS = 60_000;
@@ -21,6 +21,8 @@ export interface EscalateDeps {
   nodeName: string;
   /** Test seam; defaults to the real notify runner. */
   notify?: typeof runNotify;
+  /** false = no Telegram fallback step (test seam). */
+  telegram?: false;
 }
 
 /**
@@ -31,13 +33,10 @@ export interface EscalateDeps {
 export async function escalateTick(d: EscalateDeps): Promise<void> {
   const n = d.settings.escalateAfterMin;
   try {
-    const role = readRole();
-    if (n === null || !role) return;
+    if (n === null) return;
     const now = d.now();
     const cutoff = now - n * MIN_MS;
-    const ids = JSON.stringify(role.principals.map((p) => p.id));
-    const seen = d.db.query<{ c: number }, [string, number]>("SELECT COUNT(*) AS c FROM followers WHERE principalId IN (SELECT value FROM json_each(?)) AND lastSeenAt > ?").get(ids, cutoff)!.c;
-    if (seen > 0) return;
+    if (!principalsUnseen(d.db, n, now)) return;
     const rows = d.db.query<{ rowid: number; title: string }, [number, number]>(
       "SELECT rowid, title FROM outbox WHERE kind IN ('blocker', 'approval', 'alert') AND escalatedAt IS NULL AND createdAt <= ? AND rowid > ? ORDER BY rowid",
     ).all(cutoff, listedAck(d.db));
@@ -56,8 +55,11 @@ export async function escalateTick(d: EscalateDeps): Promise<void> {
   }
 }
 
-/** Runs `escalateTick` every minute; `dispose` stops it. */
+/** Runs `escalateTick` and the send-only Telegram step (nodes.telegram.ts) every minute; `dispose` stops it. */
 export function startEscalation(d: EscalateDeps): { dispose: () => void } {
-  const timer = setInterval(() => void escalateTick(d), ESCALATE_TICK_MS);
+  const timer = setInterval(() => {
+    void escalateTick(d);
+    if (d.telegram !== false) void telegramEscalateTick(d);
+  }, ESCALATE_TICK_MS);
   return { dispose: () => clearInterval(timer) };
 }

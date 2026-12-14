@@ -68,6 +68,7 @@ export function openNodesDb(path = join(nodesDir(), "nodes.db")): Database {
     if (v === 1) migrateInboxKey(db);
     db.run(SCHEMA);
     addRemoteNameColumns(db);
+    addOutboxTgColumn(db);
     db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('instanceId', ?)", [Bun.randomUUIDv7()]);
     db.run(`PRAGMA user_version = ${NODES_SCHEMA_VERSION}`);
   });
@@ -89,6 +90,15 @@ function addRemoteNameColumns(db: Database): void {
   if (!cols.some((c) => c.name === "localhostNames")) db.run("ALTER TABLE remotes ADD COLUMN localhostNames INTEGER NOT NULL DEFAULT 0");
   if (!cols.some((c) => c.name === "label")) db.run("ALTER TABLE remotes ADD COLUMN label TEXT");
   db.run("CREATE UNIQUE INDEX IF NOT EXISTS remotes_label ON remotes (label)");
+}
+
+/**
+ * outbox.tgSentAt: when this node sent the row to the owner's Telegram itself (laptop offline). Added only when missing and
+ * without a user_version bump, so an older binary still opens the file (its `SELECT *` ignores the extra column).
+ */
+function addOutboxTgColumn(db: Database): void {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(outbox)").all();
+  if (!cols.some((c) => c.name === "tgSentAt")) db.run("ALTER TABLE outbox ADD COLUMN tgSentAt INTEGER");
 }
 
 /** v1 keyed the laptop inbox by id alone, so one node could pre-claim another's ids; v2 keys it by (node, id). */

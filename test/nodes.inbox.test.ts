@@ -32,6 +32,14 @@ test("dedupes by id and advances the cursor to the batch max", () => {
   expect(cursor()).toBe(3);
 });
 
+test("items lists only the newly stored reports, with a node's tgSentAt kept and a bad one dropped", () => {
+  const sent = { ...item(1), tgSentAt: 99 };
+  const bad = { ...item(2), tgSentAt: "x" } as unknown as OutboxItem;
+  const r = ingest(db, "n1", env([sent, bad]));
+  expect(r.items.map((i) => [i.id, i.tgSentAt])).toEqual([["id-1", 99], ["id-2", undefined]]);
+  expect(ingest(db, "n1", env([sent, item(3)])).items.map((i) => i.id)).toEqual(["id-3"]);
+});
+
 test("cursor never goes backwards", () => {
   ingest(db, "n1", env([item(5)]));
   ingest(db, "n1", env([item(2)]));
