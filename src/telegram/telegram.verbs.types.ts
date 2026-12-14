@@ -14,6 +14,8 @@ export interface TelegramStatus {
   testAt: string | null;
   /** Manager that receives owner messages: the pinned one (setting `telegram.managerId`) and the one in use now. */
   target: { pinned: string | null; resolved: string | null };
+  /** Remotes given the send-only link; `current` = linked with this bot and this owner's chat. */
+  remoteLinks: { node: string; linkedAt: string; current: boolean }[];
 }
 
 type Empty = Record<string, never>;
@@ -21,11 +23,11 @@ type Empty = Record<string, never>;
 type Keyed = { key?: string };
 
 /**
- * Telegram host verbs; `HostVerbs` extends this. Owner-only: agents and workers get a policy deny on every one (H3).
+ * The owner's Telegram verbs. Owner-only: agents and workers get a policy deny on every one (H3).
  * Errors: 400 bad token, 403 a dashboard-only verb without the dashboard key, 404 no candidate or no owner, 409 not paired,
  * token missing or the candidate changed, 502 Telegram unreachable.
  */
-export interface TelegramVerbs {
+export interface TelegramOwnerVerbs {
   /** Without the dashboard key `pair` is null (the pairing link is the dashboard's alone). */
   "telegram.status": { args: Keyed; result: TelegramStatus };
   /** Validates with getMe and stores it; never echoes the token. 403 without the dashboard key. */
@@ -44,7 +46,32 @@ export interface TelegramVerbs {
   "telegram.afk": { args: Keyed & { on: boolean }; result: TelegramStatus };
 }
 
+/**
+ * A screenshot to the owner. The one Telegram verb an agent may reach: the main manager session only (policy
+ * `worker:owner-channel` denies workers). 400 a file that fails the checks, 403 an unknown manager, 409 screenshots off,
+ * not paired or no token, 429 past the hourly limit.
+ */
+export interface TelegramPhotoVerbs {
+  "telegram.photo": {
+    args: { managerId: string; path: string; caption?: string };
+    result: { status: "sent"; messageId: number; as: "photo" | "document" } | { status: "asked"; expiresAt: string };
+  };
+}
+
+/** Per remote: linked (or unlinked), and whether the remote reached Telegram. */
+export type NodeLinkResult = { results: { node: string; ok: boolean; reachable?: boolean; reason?: string }[] };
+
+/** Give remotes the send-only link (or take it back); dashboard-only like the token verbs. `nodes` absent = every remote. */
+export interface TelegramNodeVerbs {
+  "telegram.nodes.link": { args: Keyed & { nodes?: string[] }; result: NodeLinkResult };
+  "telegram.nodes.unlink": { args: Keyed & { nodes?: string[] }; result: NodeLinkResult };
+}
+
+/** Telegram host verbs; `HostVerbs` extends this. */
+export interface TelegramVerbs extends TelegramOwnerVerbs, TelegramPhotoVerbs, TelegramNodeVerbs {}
+
 /** Every Telegram verb, for `HOST_VERBS`. */
 export const TELEGRAM_VERBS = [
   "telegram.status", "telegram.token.set", "telegram.token.remove", "telegram.pair", "telegram.pair.confirm", "telegram.unpair", "telegram.test", "telegram.afk",
+  "telegram.photo", "telegram.nodes.link", "telegram.nodes.unlink",
 ] as const satisfies readonly (keyof TelegramVerbs)[];

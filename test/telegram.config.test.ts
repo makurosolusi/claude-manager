@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { Config } from "../src/config/config.store.ts";
 import { parseConfig } from "../src/config/config.store.ts";
 import { findSetting } from "../src/control/config.settings.ts";
-import { inQuietHours, TELEGRAM_DEFAULTS, TELEGRAM_SETTINGS, telegramSettings } from "../src/telegram/telegram.config.ts";
+import { join } from "node:path";
+import { inQuietHours, SCREENSHOT_DIRS_MAX, TELEGRAM_DEFAULTS, TELEGRAM_SETTINGS, telegramSettings } from "../src/telegram/telegram.config.ts";
 import { TELEGRAM_TOKEN_RE } from "../src/telegram/telegram.types.ts";
 import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
 import { TELEGRAM_VERBS } from "../src/telegram/telegram.verbs.types.ts";
@@ -18,8 +19,18 @@ describe("telegram settings", () => {
 
   test("saved values are kept raw and validated on read; bad shapes fall back, unknown kinds are dropped", () => {
     expect(telegramSettings(withTelegram({ enabled: false, kinds: ["done", "bogus"], quietHours: "22:00-07:00", summaryEveryMin: null, managerId: "m-1" })))
-      .toEqual({ enabled: false, kinds: ["done"], quietHours: "22:00-07:00", summaryEveryMin: null, managerId: "m-1" });
-    expect(telegramSettings(withTelegram({ enabled: "yes", kinds: "done", quietHours: "25:00-07:00", summaryEveryMin: 5, managerId: "" }))).toEqual(TELEGRAM_DEFAULTS);
+      .toEqual({ ...TELEGRAM_DEFAULTS, enabled: false, kinds: ["done"], quietHours: "22:00-07:00", summaryEveryMin: null, managerId: "m-1" });
+    expect(telegramSettings(withTelegram({ enabled: "yes", kinds: "done", quietHours: "25:00-07:00", summaryEveryMin: 5, managerId: "", screenshots: "always", screenshotDirs: "/tmp" }))).toEqual(TELEGRAM_DEFAULTS);
+  });
+
+  test("screenshots default to ask with no folders; a known mode and up to 10 absolute folders are kept, ~ is the home folder", () => {
+    expect([TELEGRAM_DEFAULTS.screenshots, TELEGRAM_DEFAULTS.screenshotDirs]).toEqual(["ask", []]);
+    const dirs = ["/a", "rel/b", 3, "~/shots", ...Array.from({ length: 12 }, (_, i) => `/d${i}`)];
+    const s = telegramSettings(withTelegram({ screenshots: "send", screenshotDirs: dirs }));
+    expect(s.screenshots).toBe("send");
+    expect(s.screenshotDirs).toHaveLength(SCREENSHOT_DIRS_MAX);
+    expect(s.screenshotDirs.slice(0, 3)).toEqual(["/a", join(process.env.HOME!, "shots"), "/d0"]);
+    expect(telegramSettings(withTelegram({ screenshots: "off" })).screenshots).toBe("off");
   });
 
   test("every telegram.* row is owner-only and has no apiUrl (H1)", () => {

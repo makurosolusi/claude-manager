@@ -6,7 +6,7 @@ import { HOST_CALL_TIMEOUT_MS, HostCallError, HostDownError, type CallOptions } 
 import type { HostCall } from "../src/host/host.types.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { makeTelegramModule } from "../src/server/telegram.api.ts";
-import { CHANGE_NOTICE_MS } from "../src/telegram/telegram.host.verbs.ts";
+import { CHANGE_NOTICE_MS } from "../src/telegram/telegram.verbs.notice.ts";
 import { cleanTokenPaste, tokenSeenInPrompts } from "../src/server/telegram.leak.ts";
 import { useTempHome } from "./test.home.ts";
 

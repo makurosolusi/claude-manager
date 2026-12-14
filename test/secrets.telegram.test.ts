@@ -9,7 +9,7 @@ import { keychain } from "../src/secrets/secrets.backend.ts";
 import { readIndex } from "../src/secrets/secrets.index.ts";
 import { HOST_ONLY_SECRETS } from "../src/secrets/secrets.names.ts";
 import { removeSecret, storeSecret } from "../src/secrets/secrets.store.ts";
-import { TELEGRAM_TOKEN_SECRET } from "../src/telegram/telegram.types.ts";
+import { TELEGRAM_NODE_SECRET, TELEGRAM_TOKEN_SECRET } from "../src/telegram/telegram.types.ts";
 import { installFakes } from "./secrets.fake.ts";
 import { removeTempDir, useTempHome } from "./test.home.ts";
 
@@ -65,6 +65,18 @@ describe("host-only secrets", () => {
       expect([err.reason, err.message.includes("host")]).toEqual(["conflict", true]);
     }
     expect(readFileSync(fakes.log, "utf8")).toBe(logBefore); // no Keychain read happened
+    expect(shown.join("\n").includes(VALUE)).toBe(false);
+  });
+
+  test("a node's Telegram link is host-only too: secret exec refuses it for agent and owner", async () => {
+    expect(HOST_ONLY_SECRETS).toContain(TELEGRAM_NODE_SECRET);
+    await runSecret(["set", TELEGRAM_NODE_SECRET], deps());
+    const logBefore = readFileSync(fakes.log, "utf8");
+    for (const caller of [AGENT, OWNER]) {
+      const err = await refusal(["exec", TELEGRAM_NODE_SECRET, "--stdin", "--", "cat"], deps({ caller }));
+      expect([err.reason, err.message.includes("host")]).toEqual(["conflict", true]);
+    }
+    expect(readFileSync(fakes.log, "utf8")).toBe(logBefore);
     expect(shown.join("\n").includes(VALUE)).toBe(false);
   });
 

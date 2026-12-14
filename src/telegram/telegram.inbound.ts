@@ -60,6 +60,8 @@ export interface InboundDeps {
   setAfk: (on: boolean) => void;
   /** Someone sent the pairing code: the dashboard asks the owner to confirm (H3). */
   onCandidate: (c: PairCandidate) => void;
+  /** A screenshot's Send or Discard button (TelegramPhotos.answer); absent until the host wires screenshots. */
+  photoAnswer?: (g: CallbackGrant, by: string) => Promise<string>;
   now: () => number;
   log: (line: string) => void;
 }
@@ -205,6 +207,9 @@ export function createInbound(d: InboundDeps): TelegramInbound {
         return `Interrupted ${d.nameOf(g.target)}.`;
       case "stop.cancel":
         return "Kept going.";
+      case "photo.send":
+      case "photo.discard":
+        return d.photoAnswer ? d.photoAnswer(g, by) : "Screenshots are not available on this host.";
     }
   }
 

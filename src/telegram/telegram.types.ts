@@ -20,6 +20,26 @@ export const TELEGRAM_TOKEN_RE = /(?<![A-Za-z0-9_-])\d{6,12}:[A-Za-z0-9_-]{35}(?
 export const TG_KINDS = ["approvals", "questions", "done", "failed", "connection", "summary", "other"] as const;
 export type TgKind = (typeof TG_KINDS)[number];
 
+/** Screenshots to the owner: off, ask (the owner taps Send first; the default, an image cannot be redacted), send. */
+export const SCREENSHOT_MODES = ["off", "ask", "send"] as const;
+export type ScreenshotMode = (typeof SCREENSHOT_MODES)[number];
+
+/** Secret-store name of a node's send-only Telegram link (`NodeTgLink` as JSON); host-only like the bot token. */
+export const TELEGRAM_NODE_SECRET = "telegram-node-link";
+
+/** What a node stores to reach the owner while the laptop is offline: the laptop's bot, send-only (no getUpdates). */
+export interface NodeTgLink {
+  v: 1;
+  token: string;
+  chatId: number;
+  ownerUserId: number;
+  botId: number;
+  botUsername: string;
+  /** Name of the laptop that linked it. */
+  laptop: string;
+  linkedAt: number;
+}
+
 /** missing = no secret stored; dead = Telegram answered 401; unreadable = the secret store did not answer in time. */
 export type TokenState = "missing" | "ok" | "dead" | "unreadable";
 
@@ -33,6 +53,9 @@ export interface TelegramSettings {
   summaryEveryMin: number | null;
   /** Manager that receives owner messages; null = the most recently active chat manager. */
   managerId: string | null;
+  screenshots: ScreenshotMode;
+  /** Absolute folders a screenshot may be sent from (owner-set); none = no screenshot can be sent. */
+  screenshotDirs: string[];
 }
 
 /** Epoch-ms clock, injected so tests control time. */

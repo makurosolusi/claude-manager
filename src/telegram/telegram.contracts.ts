@@ -1,5 +1,7 @@
 import type { Database } from "bun:sqlite";
-import type { BotInfo, Clock, OutItem, OutRow, SentRecord, TgApi, TgCallbackQuery, TgChat, TgMessage, TgUpdate, TgUser, TokenState } from "./telegram.types.ts";
+import type { HostHandlers } from "../host/host.socket.ts";
+import type { ManagerRecord } from "../host/host.types.ts";
+import type { BotInfo, Clock, OutItem, OutRow, SentRecord, TelegramSettings, TgApi, TgCallbackQuery, TgChat, TgMessage, TgUpdate, TgUser, TokenState } from "./telegram.types.ts";
 
 // Service contracts between the groups (M12). Group A implements the transport (outbox, poller), Group B the state and
 // security (store, pairing, callbacks, token), Group C wires them in telegram.host.ts. Change a contract only with the manager.
@@ -7,7 +9,9 @@ import type { BotInfo, Clock, OutItem, OutRow, SentRecord, TgApi, TgCallbackQuer
 /** Keys of the `tg_state` table. `offset` is owned by `TelegramStore.offset`; the rest are plain strings. */
 export type TgStateKey =
   | "ownerUserId" | "chatId" | "ownerName" | "ownerUsername" | "pairedAt"
-  | "botId" | "botUsername" | "botName" | "offset" | "afk" | "tokenState" | "lastPollAt" | "testAt";
+  | "botId" | "botUsername" | "botName" | "offset" | "afk" | "tokenState" | "lastPollAt" | "testAt"
+  /** JSON `{ [node]: { at: number; fp: "<botId>:<chatId>" } }`: the remotes given the send-only link. */
+  | "nodeLinks";
 
 /** telegram.db access (Group B, telegram.store.ts). All times epoch ms. */
 export interface TelegramStore {
@@ -79,7 +83,7 @@ export interface TelegramPairing {
 /** What an inline button does; the action is looked up server-side by nonce, never read from callback data (H4). */
 export type CallbackAction =
   | "approval.allow" | "approval.deny" | "policy.approve" | "policy.deny"
-  | "order.confirm" | "order.cancel" | "stop.confirm" | "stop.cancel";
+  | "order.confirm" | "order.cancel" | "stop.confirm" | "stop.cancel" | "photo.send" | "photo.discard";
 
 /** A redeemed button press. `target` = the approval, request or order id the action applies to. */
 export interface CallbackGrant {
@@ -160,6 +164,35 @@ export interface TelegramPoller {
 export interface TelegramDbDeps {
   db: Database;
   now: Clock;
+}
+
+/** What the screenshot sender (telegram.photo.ts) uses of the running channel. */
+export interface PhotoDeps {
+  settings: () => TelegramSettings;
+  owner: () => PairedOwner | null;
+  api: () => TgApi | null;
+  /** Masks secrets in the caption (M9). */
+  redact: (text: string) => string;
+  /** Queues the owner's Send/Discard question (ask mode). */
+  push: (item: OutItem) => boolean;
+  issue: TelegramCallbacks["issue"];
+  managers: () => ManagerRecord[];
+  nameOf: (managerId: string) => string;
+  /** The owner's quiet hours are on at `now`: a photo goes out silently. */
+  quiet: (now: number) => boolean;
+  now: Clock;
+  log: (line: string) => void;
+  /** test-only: the app folder no screenshot may come from (default `appDir()`). */
+  appDir?: string;
+  /** test-only: the home folder (default `$HOME`). */
+  home?: string;
+}
+
+/** Screenshots to the owner: the `telegram.photo` verb and the answer to its Send/Discard buttons. */
+export interface TelegramPhotos {
+  handlers: HostHandlers;
+  /** A redeemed `photo.send` or `photo.discard`; returns the text shown to the owner. */
+  answer(g: CallbackGrant, by: string): Promise<string>;
 }
 
 /** What `createTokenService` receives. `apiFor` builds a client for a candidate token (tests pass the fake's base URL there). */

@@ -4,7 +4,7 @@ import { CliError } from "../src/cli.error.ts";
 import { dashboardKeyPath, keyMatches, writeDashboardKey } from "../src/telegram/telegram.dashkey.ts";
 import { useTempHome } from "./test.home.ts";
 import { HOST_CALL_TIMEOUT_MS } from "../src/host/host.client.ts";
-import { CHANGE_NOTICE_MS } from "../src/telegram/telegram.host.verbs.ts";
+import { CHANGE_NOTICE_MS } from "../src/telegram/telegram.verbs.notice.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";

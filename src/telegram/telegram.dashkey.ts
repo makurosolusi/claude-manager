@@ -1,7 +1,8 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
+import { CliError } from "../cli.error.ts";
 import { telegramDir } from "./telegram.db.ts";
 
 // The dashboard key (H3): a random value the host writes at every boot into the telegram folder (0600), which agents
@@ -40,4 +41,24 @@ const digest = (v: string) => createHash("sha256").update(v).digest();
 /** Constant-time match of `given` against the key; anything that is not a non-empty string fails. */
 export function keyMatches(key: string, given: unknown): boolean {
   return typeof given === "string" && given.length > 0 && timingSafeEqual(digest(key), digest(given));
+}
+
+/** Socket status of a dashboard-only verb called without the dashboard key. */
+const DASHBOARD_ONLY_STATUS = 403;
+
+/** Dashboard-only verbs (H3): 403 unless the call carries this boot's dashboard key; the key is never echoed. */
+export function requireDashboardKey(dashKey: string, args: { key?: unknown } | undefined): void {
+  if (!keyMatches(dashKey, args?.key)) throw new CliError("only the dashboard can do this (Settings > Telegram)", DASHBOARD_ONLY_STATUS, "invalid", "dashboard-only");
+}
+
+/** This boot's dashboard key: `given` (tests) or a fresh one in `dashboard.key`; when that write fails, one nobody holds. */
+export function bootDashboardKey(log: (line: string) => void, given?: string): string {
+  if (given) return given;
+  try {
+    return writeDashboardKey();
+  } catch (err) {
+    // Without a key file no caller passes `requireDashboardKey`: the dashboard-only verbs answer 403 until the next boot.
+    log(`telegram: writing the dashboard key failed; pairing and token changes are refused: ${err instanceof Error ? err.message : String(err)}`);
+    return randomUUID();
+  }
 }

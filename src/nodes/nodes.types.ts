@@ -41,6 +41,8 @@ export interface OutboxItem {
   project?: string;
   createdAt: number;
   rowid: number;
+  /** When the node itself sent this to the owner's Telegram (laptop offline); the laptop then skips it. */
+  tgSentAt?: number;
 }
 
 /** One stream message from node to laptop. */

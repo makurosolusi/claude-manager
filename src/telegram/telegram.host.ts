@@ -1,4 +1,3 @@
-import { maskText } from "../claude/secret.mask.ts";
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { Card } from "../board/board.types.ts";
@@ -13,16 +12,18 @@ import { createTgApi } from "./telegram.api.ts";
 import { inQuietHours, telegramSettings } from "./telegram.config.ts";
 import type { OutboxDeps, PollerDeps, TelegramCallbacks, TelegramOutbox, TelegramPairing, TelegramPoller, TelegramStore, TelegramToken } from "./telegram.contracts.ts";
 import { openTelegramDb } from "./telegram.db.ts";
-import { bootDashboardKey, telegramVerbs } from "./telegram.host.verbs.ts";
+import { bootDashboardKey } from "./telegram.dashkey.ts";
+import { telegramVerbs } from "./telegram.host.verbs.ts";
 import { createInbound, type TelegramInbound } from "./telegram.inbound.ts";
 import { createNotifier } from "./telegram.notify.ts";
 import { createOutbox } from "./telegram.outbox.ts";
 import { createPairing, type PairingNotify } from "./telegram.pairing.ts";
 import { createPoller } from "./telegram.poller.ts";
+import { createRedactor } from "./telegram.redact.ts";
 import { createRelay } from "./telegram.relay.ts";
 import { createStore } from "./telegram.store.ts";
 import { createTokenService } from "./telegram.token.ts";
-import { TELEGRAM_TOKEN_RE, type Clock, type OutItem, type TelegramSettings, type TgApi } from "./telegram.types.ts";
+import type { Clock, OutItem, TelegramSettings, TgApi } from "./telegram.types.ts";
 import { TELEGRAM_VERBS } from "./telegram.verbs.types.ts";
 
 // The Telegram owner channel inside the host: builds the services over telegram.db, runs the poller and the outbox while a
@@ -33,8 +34,6 @@ import { TELEGRAM_VERBS } from "./telegram.verbs.types.ts";
 export const TELEGRAM_TICK_MS = 60_000;
 /** The longest a host shutdown or restart handoff waits for the poller and outbox to stop before carrying on. */
 export const TELEGRAM_STOP_TIMEOUT_MS = 3_000;
-/** Shorter vault values are not masked by value: they would blank ordinary words. */
-const SECRET_MIN = 6;
 
 /** The services one host runs; tests pass their own through `TelegramHostDeps.services`. */
 export interface TelegramServices {
@@ -93,7 +92,6 @@ export interface TelegramHost {
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const TOKEN_G = new RegExp(TELEGRAM_TOKEN_RE.source, "g");
 const CTX: HandlerContext = { conn: {}, push: () => undefined, onClose: () => undefined };
 
 function defaultServices(w: ServiceWiring): TelegramServices {
@@ -125,11 +123,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   let looping = false;
   let inbound: TelegramInbound | undefined;
 
-  const redact = (text: string): string => {
-    let out = maskText(text, { prose: true }).text.replace(TOKEN_G, "***");
-    for (const s of secrets) if (s.length >= SECRET_MIN) out = out.split(s).join("***");
-    return out;
-  };
+  const redact = createRedactor(() => secrets);
   let svc: TelegramServices;
   const owner = () => svc.pairing.owner();
   const push = (item: OutItem) => svc.outbox.push(item);

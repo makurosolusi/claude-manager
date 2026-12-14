@@ -16,7 +16,7 @@ import type { TelegramStatus } from "../src/telegram/telegram.verbs.types.ts";
 const TOKEN = `123456789:${"AbC_d-".repeat(6).slice(0, 35)}`;
 const BOT = { id: 1, username: "my_test_bot", name: "My Test" };
 const NOW = Date.parse("2026-12-14T10:00:00Z");
-const base: TelegramStatus = { tokenState: "ok", bot: BOT, owner: null, pair: null, lastPollAt: null, conflict: false, afk: false, testAt: null, target: { pinned: null, resolved: null } };
+const base: TelegramStatus = { tokenState: "ok", bot: BOT, owner: null, pair: null, lastPollAt: null, conflict: false, afk: false, testAt: null, target: { pinned: null, resolved: null }, remoteLinks: [] };
 const OWNER = { id: 42, name: "Alice", username: "alice" };
 const noop = () => {};
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
@@ -129,7 +129,7 @@ describe("wizard render", () => {
   });
 
   test("the settings: target, kinds, quiet hours, AFK switch, Replace token and Unpair", () => {
-    const settings = { enabled: true, kinds: ["approvals" as const], quietHours: "22:00-07:00", summaryEveryMin: 240, managerId: null };
+    const settings = { enabled: true, kinds: ["approvals" as const], quietHours: "22:00-07:00", summaryEveryMin: 240, managerId: null, screenshots: "ask" as const, screenshotDirs: [] };
     const out = html(createElement(TelegramPrefs, { status: { ...base, owner: OWNER, afk: true }, settings, disabled: false, onChange: noop, onReplaceToken: noop }));
     expect(out).toContain(">Messages go to</label>");
     expect(out).toContain("<legend");

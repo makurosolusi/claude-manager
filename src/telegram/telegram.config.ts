@@ -1,7 +1,9 @@
 import type { Config } from "../config/config.store.ts";
 import type { Setting } from "../control/config.settings.ts";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { CliError } from "../cli.error.ts";
-import { TG_KINDS, type TelegramSettings, type TgKind } from "./telegram.types.ts";
+import { SCREENSHOT_MODES, TG_KINDS, type ScreenshotMode, type TelegramSettings, type TgKind } from "./telegram.types.ts";
 
 const MINUTES_PER_DAY = 1440;
 /** Inclusive [min, max] of `telegram.summaryEveryMin`. */
@@ -14,7 +16,12 @@ export const TELEGRAM_DEFAULTS: TelegramSettings = {
   quietHours: null,
   summaryEveryMin: 240,
   managerId: null,
+  screenshots: "ask",
+  screenshotDirs: [],
 };
+
+/** Most screenshot folders kept; more are dropped on read. */
+export const SCREENSHOT_DIRS_MAX = 10;
 
 const QUIET_RE = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -25,6 +32,7 @@ function quietSpan(v: unknown): [number, number] | null {
 }
 
 const isKind = (v: unknown): v is TgKind => (TG_KINDS as readonly unknown[]).includes(v);
+const isMode = (v: unknown): v is ScreenshotMode => (SCREENSHOT_MODES as readonly unknown[]).includes(v);
 const inRange = (v: unknown, [lo, hi]: readonly [number, number]): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
 
 /** The effective settings: a saved value of the wrong shape reads as the default; unknown kinds are dropped. */
@@ -37,7 +45,15 @@ export function telegramSettings(c: Config): TelegramSettings {
     quietHours: quietSpan(raw.quietHours) ? raw.quietHours! : raw.quietHours === null ? null : D.quietHours,
     summaryEveryMin: raw.summaryEveryMin === null ? null : inRange(raw.summaryEveryMin, TELEGRAM_RANGES.summaryEveryMin) ? raw.summaryEveryMin : D.summaryEveryMin,
     managerId: typeof raw.managerId === "string" && raw.managerId ? raw.managerId : D.managerId,
+    screenshots: isMode(raw.screenshots) ? raw.screenshots : D.screenshots,
+    screenshotDirs: Array.isArray(raw.screenshotDirs) ? raw.screenshotDirs.map((d) => expandHome(d)).filter((d): d is string => !!d && isAbsolute(d)).slice(0, SCREENSHOT_DIRS_MAX) : D.screenshotDirs,
   };
+}
+
+/** `~` and `~/x` as the home folder; any other string as is; a non-string as null. */
+export function expandHome(v: unknown, home = process.env.HOME || homedir()): string | null {
+  if (typeof v !== "string" || v.includes("\0")) return null;
+  return v === "~" ? home : v.startsWith("~/") ? join(home, v.slice(2)) : v;
 }
 
 /** True when `now` (local time) falls in the quiet hours; the span may wrap past midnight; an empty span is never quiet. */
