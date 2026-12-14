@@ -24,8 +24,8 @@ import { cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const SHELLS = ["Bash", "Monitor", "PowerShell"];
-/** The owner-only dashboard APIs: the Telegram channel and the feedback tokens. */
-const API_RE = /\/api\/(?:telegram|feedback)(?![\w-])/i;
+/** The owner-only dashboard APIs: the Telegram channel, the feedback tokens and Claude Code's update on the remotes. */
+const API_RE = /\/api\/(?:telegram|feedback|claude\/remotes)(?![\w-])/i;
 /** A network client or code that can make a request, anywhere in the command (an alias or function body included). */
 const NET_RE = /(?<![\w-])(?:curl|wget|https?|xh|xhs|iwr|irm|invoke-(?:webrequest|restmethod)|fetch|requests|urllib\d?|httpx|aiohttp|nc|ncat|socat|telnet|openssl|bun|deno|node|python[\d.]*|ruby|perl|php)(?![\w-])/i;
 const RUNTIMES = /^(?:bun|bunx|deno|node|npx|tsx|python[\d.]*|ruby|perl|php|osascript)$/i;
@@ -195,7 +195,7 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
   return SECRET_CODE_RE.test(text) && calls.some(runsCode); // inline runtime code (`-e`, `-c`, a heredoc) that imports what reads the vault
 }
 
-/** True when the tool call would drive the Telegram owner channel, touch its state folder or read its token, or reach the feedback tokens. */
+/** True when the tool call would drive the Telegram owner channel, touch its state folder or read its token, reach the feedback tokens, or update Claude Code on a remote. */
 export function usesOwnerChannel(input: HookInput): boolean {
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
@@ -213,5 +213,5 @@ export function usesOwnerChannel(input: HookInput): boolean {
 /** The deny for `usesOwnerChannel`, on every protection level; nothing lifts it. */
 export const ownerChannelDeny = (row: string): PolicyResult => ({
   decision: "deny", row, cap: null, rule: "agent:owner-channel",
-  reason: "claude-manager: this is the owner's alone (the Telegram channel, the feedback tokens and their settings); only the owner changes them, on the Settings page. Stop this step and report it to your manager or the owner.",
+  reason: "claude-manager: this is the owner's alone (the Telegram channel, the feedback tokens and their settings, and updating Claude Code on the remotes); only the owner does these, on the Settings page. Stop this step and report it to your manager or the owner.",
 });
