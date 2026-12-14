@@ -61,7 +61,7 @@ describe("the node's send-only Telegram step", () => {
     expect(sent()).toHaveLength(1);
     const p = sent()[0]!.params;
     expect(p.chat_id).toBe(CHAT);
-    expect(p.text).toContain("[node box]");
+    expect(p.text).toContain("[node box, unverified]");
     expect(p.text).toContain("• [blocker] first");
     expect(p.text).toContain("• [approval] second");
     expect(p.text).not.toContain("not this kind");

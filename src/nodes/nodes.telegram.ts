@@ -69,11 +69,14 @@ export interface TelegramTickDeps {
   secrets?: () => Promise<string[]>;
 }
 
-/** The message text: node, how long the laptop is away, one line per report. Plain text, no parse mode. */
+/**
+ * The message text: node, how long the laptop is away, one line per report. Plain text, no parse mode. Labelled unverified
+ * like the laptop's relay of node reports (telegram.notify.ts): agents on the node wrote the titles and nothing checked them.
+ */
 function messageText(node: string, min: number, rows: { kind: string; title: string }[]): string {
   const lines = rows.map((r) => `• [${r.kind}] ${cleanLine(r.title, TITLE_MAX)}`);
   return [
-    `[node ${cleanLine(node, NAME_MAX)}] The laptop has not followed this node for over ${min} min. ${rows.length} report${rows.length === 1 ? "" : "s"}:`,
+    `[node ${cleanLine(node, NAME_MAX)}, unverified] The laptop has not followed this node for over ${min} min. ${rows.length} report${rows.length === 1 ? "" : "s"}:`,
     ...lines,
     "This node only sends and cannot read replies: open its dashboard to act, or wait for the laptop.",
   ].join("\n");

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { runTelegramLink, runTelegramUnlink, type TelegramLinkDeps } from "../src/nodes/nodes.telegram.command.ts";
 import { createTgApi } from "../src/telegram/telegram.api.ts";
-import { startFakeTelegram, type FakeTelegram } from "./telegram.fake.ts";
+import { fakeError, startFakeTelegram, type FakeTelegram } from "./telegram.fake.ts";
 import { writeRole } from "./nodes.test.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -59,6 +59,26 @@ test("link: a refused token, another bot's id or bad stdin stores nothing and ne
   for (const m of [refused, notJson, mismatch]) expect(m).not.toContain(fake.token);
   expect(stored).toEqual([]);
   expect(printed).toEqual([]);
+});
+
+test("link: a 429, a 5xx or a non-JSON reply from getMe is 'try again', not 'refused', and stores nothing", async () => {
+  fake.script("getMe", fakeError.tooMany(3), fakeError.server(), { result: "not a bot" });
+  for (const code of ["429", "502"]) {
+    const msg = await failure(runTelegramLink([], deps(linkJson())));
+    expect(msg).toContain(`did not answer properly (${code})`);
+    expect(msg).toContain("try again");
+    expect(msg).not.toContain("refused");
+  }
+  expect(await failure(runTelegramLink([], deps(linkJson())))).toContain("another bot");
+  const proxy = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("<html>bad gateway</html>", { status: 502 }) });
+  try {
+    const msg = await failure(runTelegramLink([], deps(linkJson(), `http://127.0.0.1:${proxy.port}`)));
+    expect(msg).toContain("try again");
+    expect(msg).not.toContain(fake.token);
+  } finally {
+    await proxy.stop();
+  }
+  expect(stored).toEqual([]);
 });
 
 test("link: a vault failure is reported with the token replaced", async () => {

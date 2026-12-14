@@ -16,6 +16,8 @@ import { checkNodeLink } from "./nodes.telegram.ts";
 const STDIN_MAX_BYTES = 4096;
 /** getMe gets this long before the node counts Telegram as unreachable (the link is still stored). */
 const GETME_TIMEOUT_MS = 10_000;
+/** getMe codes that mean the token itself is wrong or revoked. */
+const REFUSED = new Set([401, 404]);
 
 export const TELEGRAM_LINK_USAGE = [
   "  nodes telegram-link                                               (owner only; reads the laptop's Telegram link JSON from stdin)",
@@ -49,7 +51,9 @@ async function botAnswers(api: TgApi, botId: number): Promise<boolean> {
   try {
     me = await api.call<{ id?: unknown; is_bot?: unknown }>("getMe", {}, GETME_TIMEOUT_MS);
   } catch (err) {
-    if (err instanceof TgApiError) throw new CliError(`nodes telegram-link: Telegram refused the token (${err.code}); nothing stored`, 1, "invalid");
+    if (err instanceof TgApiError && REFUSED.has(err.code)) throw new CliError(`nodes telegram-link: Telegram refused the token (${err.code}); nothing stored`, 1, "invalid");
+    // 429, 5xx or a non-JSON (proxy) reply says nothing about the token: nothing stored, the laptop applies again later
+    if (err instanceof TgApiError) throw new CliError(`nodes telegram-link: Telegram did not answer properly (${err.code}); nothing stored, try again`, 1, "server");
     return false; // network: the laptop is told reachable:false and the link is kept for when the network is back
   }
   if (me?.id !== botId || me.is_bot !== true) throw new CliError("nodes telegram-link: the token belongs to another bot; nothing stored", 1, "invalid");

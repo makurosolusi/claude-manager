@@ -67,6 +67,31 @@ test("notice carries counts only and is withdrawn once acked", async () => {
   h.dispose();
 });
 
+test("onReports gets only newly stored reports, and a throwing hook is logged without stopping the notice", async () => {
+  addNode();
+  const got: [string, string[], (number | undefined)[]][] = [];
+  let fail = false;
+  const h = startNodes({
+    notifyCommand: null, log: (l) => logs.push(l), spawn, notice: (c, m) => shown.set(c, m), withdraw: (c) => void shown.delete(c),
+    onReports: (node, items) => {
+      if (fail) throw new Error("relay down");
+      got.push([node, items.map((i) => i.id), items.map((i) => i.tgSentAt)]);
+    },
+  });
+  await flush();
+  kids[0]!.line(env([item(1, "blocker"), { ...item(2, "alert"), tgSentAt: 7 }]));
+  await flush();
+  kids[0]!.line(env([item(2, "alert")])); // already stored: no hook call
+  await flush();
+  expect(got).toEqual([["n1", ["id-1", "id-2"], [undefined, 7]]]);
+  fail = true;
+  kids[0]!.line(env([item(3, "blocker")]));
+  await new Promise((r) => setTimeout(r, 1100));
+  expect(logs.join("\n")).toContain("report hook failed for n1: relay down");
+  expect(shown.get("nodes.reports")).toBe("n1: 3 new reports (2 blockers). Run `claude-manager nodes digest`");
+  h.dispose();
+});
+
 test("an incompatible node gets a notice with the fix", async () => {
   addNode();
   const h = start();
