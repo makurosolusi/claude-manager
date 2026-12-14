@@ -50,14 +50,14 @@ describe("managers REST, happy path", () => {
   test("POST /api/managers → 201 start; cwd defaults to the dashboard's git root", async () => {
     const r = await call(req("POST", "/api/managers", { prompt: "hi", agent: "manager" }));
     expect(r.status).toBe(201);
-    expect(lastCall()).toEqual({ verb: "start", args: { cwd: join(import.meta.dir, ".."), agent: "manager", prompt: "hi" } });
+    expect(lastCall()).toEqual({ verb: "start", args: { cwd: join(import.meta.dir, ".."), agent: "manager", prompt: "hi", owner: true } });
     await call(req("POST", "/api/managers", { cwd: "/tmp/x", separate: true }));
-    expect(lastCall().args).toEqual({ cwd: "/tmp/x", separate: true });
+    expect(lastCall().args).toEqual({ cwd: "/tmp/x", separate: true, owner: true });
   });
 
   test("workspace: true passes to start and continue", async () => {
     await call(req("POST", "/api/managers", { cwd: "/tmp/x", separate: true, workspace: true }));
-    expect(lastCall().args).toEqual({ cwd: "/tmp/x", separate: true, workspace: true });
+    expect(lastCall().args).toEqual({ cwd: "/tmp/x", separate: true, workspace: true, owner: true });
     await call(req("POST", "/api/managers/continue", { sessionId: ID, mode: "fork", workspace: true }));
     expect(lastCall().args).toEqual({ sessionId: ID, mode: "fork", workspace: true });
   });
@@ -70,7 +70,7 @@ describe("managers REST, happy path", () => {
     await saveConfig(setProjectDefault(await loadConfig(), "frontend", "/tmp/app"));
     expect(((await call(req("GET", "/api/managers/divisions?cwd=/tmp/app/src"))).body).projectDefault).toBe("frontend");
     expect((await call(req("POST", "/api/managers", { cwd: "/tmp/app", division: "frontend" }))).status).toBe(201);
-    expect(lastCall().args).toEqual({ cwd: "/tmp/app", division: "frontend" });
+    expect(lastCall().args).toEqual({ cwd: "/tmp/app", division: "frontend", owner: true });
     expect((await call(req("POST", "/api/managers", { cwd: "/tmp/app", division: "../x" }))).status).toBe(400);
     const listed = HANDLERS.list;
     HANDLERS.list = rec("list", { managers: [record({ agent: "frontend-manager" }), record({ id: OTHER, agent: "coder" })] });
@@ -102,7 +102,7 @@ describe("managers REST, happy path", () => {
   test("actions: messages 202, interrupt 202, stop 200, pin 200, recover 201, checkpoint 200 (brain module), DELETE 200", async () => {
     const base = `/api/managers/${ID}`;
     expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID }))).status).toBe(202);
-    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "hello", uuid: UUID, by: "loopback" } });
+    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "hello", uuid: UUID, by: "loopback", owner: true } });
     expect((await call(req("POST", `${base}/interrupt`, {}))).status).toBe(202);
     expect(lastCall().verb).toBe("interrupt");
     const stopped = await call(req("POST", `${base}/stop`, {}));

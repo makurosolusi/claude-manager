@@ -65,6 +65,27 @@ describe("exhausted recheck", () => {
     expect([...w.port.health_.keys()]).toEqual([]);
   });
 
+  test("dispose aborts a running recheck: the probe's signal fires and nothing is written afterwards", async () => {
+    let now = T0;
+    const port = memPort([tokenEntry("a", "sk-one-AA"), tokenEntry("b", "sk-two-BB")]);
+    let signal: AbortSignal | null = null;
+    let finish: (r: ConnTestResult) => void = () => undefined;
+    const probe = (_e: ConnEntry, s: AbortSignal) => ((signal = s), new Promise<ConnTestResult>((res) => (finish = res)));
+    const recheck = new ConnectionRecheck({ port, probe, onOk: () => undefined, log: () => undefined, now: () => now });
+    for (const id of ["a", "b"]) port.mark(port.entries.find((e) => e.id === id)!, { kind: "rate_limit", resetsAt: new Date(now + 60 * MIN).toISOString() }, new Date(now));
+    const running = recheck.ownerChanged();
+    await Bun.sleep(0);
+    recheck.dispose();
+    expect(signal!.aborted).toBe(true);
+    finish(ok); // the killed run still answers
+    await running;
+    expect(port.results).toEqual([]); // not recorded, and "b" never probed
+    expect(port.health_.size).toBe(2);
+    now += 120 * MIN;
+    await recheck.tick();
+    expect(port.results).toEqual([]);
+  });
+
   test("a probe refused by the Test cooldown is retried at the next tick; another error is logged, not thrown", async () => {
     const w = setup([new TestThrottledError(), ok]);
     w.exhaust("a", 300);

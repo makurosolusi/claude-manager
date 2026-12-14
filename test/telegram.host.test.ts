@@ -65,10 +65,10 @@ function start(o: { token?: string | null; paired?: boolean; offer?: boolean; ha
       return { message_id: 77 } as T;
     },
   };
-  const sent: { id: string; text: string; from?: string }[] = [];
+  const sent: { id: string; text: string; from?: string; ownerTry?: boolean }[] = [];
   const os: string[] = [];
   host = startTelegram({
-    reg: { list: () => o.managers ?? [], send: async (id, text, _uuid, from) => void sent.push({ id, text, from }) },
+    reg: { list: () => o.managers ?? [], send: async (id, text, _uuid, from, _images, _by, so) => void sent.push({ id, text, from, ownerTry: so?.ownerTry }) },
     handlers: () => ({}), watching: () => o.watching ?? false, log: () => undefined, osNotify: (t) => void os.push(t),
     settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"], dashboardKey: KEY, changeNoticeMs: o.realNotice ? undefined : 30,
   });
@@ -251,7 +251,7 @@ describe("telegram host: wiring", () => {
     await s.host.ready;
     await s.wiring().poller.onUpdate({ update_id: 1, message: { message_id: 1, from: { id: 42, is_bot: false, first_name: "O" }, chat: { id: 42, type: "private" }, date: Date.now() / 1000, text: "status?" } });
     expect(s.sent).toHaveLength(1);
-    expect(s.sent[0]).toMatchObject({ id: "m1", from: "app" });
+    expect(s.sent[0]).toMatchObject({ id: "m1", from: "app", ownerTry: true }); // policy label stays "app"; only the spawn may try an exhausted connection
     expect(s.sent[0]!.text).toStartWith("[claude-manager] Message from the owner via Telegram");
   });
 

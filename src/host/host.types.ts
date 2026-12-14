@@ -78,13 +78,13 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
   busy: { args: Empty; result: { chats: { id: string; name: string | null; workers: string[] }[] } };
   /** Continues the project's pinned manager unless `separate`; `model` is stored on a new record only. 400 bad cwd or model, 409 cap. */
   /** `division` (not with `agent`) starts that division's manager; "default" is the plain manager. */
-  start: { args: { cwd: string; prompt?: string; agent?: string; division?: string; separate?: boolean; model?: string; workspace?: boolean }; result: ManagerRecord & { /** Set when a quiet manager was suspended to make room at the cap. */ note?: string } };
+  start: { args: { cwd: string; prompt?: string; agent?: string; division?: string; separate?: boolean; model?: string; workspace?: boolean; /** An owner channel sent it: may try an exhausted connection. */ owner?: boolean }; result: ManagerRecord & { /** Set when a quiet manager was suspended to make room at the cap. */ note?: string } };
   /**
    * Restores and resumes a manager without a child first. 404, 409 cap. `by` = who typed it ("loopback" or a device
    * id, default "loopback"); an explicit order in `text` becomes the session's owner order.
    */
   /** `now`: the running turn is interrupted first, so the message is the next thing the manager reads. */
-  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[]; now?: boolean }; result: { accepted: true; /** Refs of the stored images, for the sender's bubble. */ images?: AttachmentRef[] } };
+  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[]; now?: boolean; /** An owner channel sent it: may try an exhausted connection. */ owner?: boolean }; result: { accepted: true; /** Refs of the stored images, for the sender's bubble. */ images?: AttachmentRef[] } };
   interrupt: { args: ById; result: { accepted: true } };
   stop: { args: ById; result: ManagerRecord };
   /** Stops the child and drops the record, its pin and its MCP config. */

@@ -10,8 +10,8 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 export interface RecheckDeps {
   port: ConnectionsPort;
-  /** One real call through `entry` (connection.check.ts testConnection); throws TestThrottledError inside its cooldown. */
-  probe: (entry: ConnEntry) => Promise<ConnTestResult>;
+  /** One real call through `entry` (connection.check.ts testConnection); throws TestThrottledError inside its cooldown. `signal` kills it. */
+  probe: (entry: ConnEntry, signal: AbortSignal) => Promise<ConnTestResult>;
   /** A recheck went through: chats waiting for a usable connection go now. */
   onOk: () => void;
   log: (line: string) => void;
@@ -25,9 +25,16 @@ export class ConnectionRecheck {
   private readonly retry = new Set<string>();
   private busy = false;
   private readonly now: () => number;
+  /** Aborted by `dispose`: kills a running probe, and nothing is checked or written after it. */
+  private readonly stop = new AbortController();
 
   constructor(private readonly d: RecheckDeps) {
     this.now = d.now ?? Date.now;
+  }
+
+  /** Host stop: the running probe is killed and its result never written; later ticks do nothing. */
+  dispose(): void {
+    this.stop.abort();
   }
 
   /** Each host minute: notes exhausted entries and rechecks those whose reset time has passed. */
@@ -54,12 +61,13 @@ export class ConnectionRecheck {
 
   /** One at a time; ids that can't run now (a check or a Test is already running) stay due for the next tick. */
   private async check(ids: string[]): Promise<void> {
-    if (!ids.length) return;
+    if (!ids.length || this.stop.signal.aborted) return;
     const later = (rest: string[]) => rest.forEach((id) => this.retry.add(id));
     if (this.busy) return later(ids);
     this.busy = true;
     try {
       for (const [i, id] of ids.entries()) {
+        if (this.stop.signal.aborted) return;
         this.watched.delete(id);
         const entry = this.d.port.list().entries.find((e) => e.id === id);
         if (entry && !(await this.one(entry))) return later(ids.slice(i));
@@ -73,12 +81,14 @@ export class ConnectionRecheck {
   private async one(entry: ConnEntry): Promise<boolean> {
     let r: ConnTestResult;
     try {
-      r = await this.d.probe(entry);
+      r = await this.d.probe(entry, this.stop.signal);
     } catch (err) {
+      if (this.stop.signal.aborted) return true; // host stopping: nothing to record
       if (err instanceof TestThrottledError) return false;
       this.d.log(`connection ${entry.id}: recheck could not run: ${msg(err)}`);
       return true;
     }
+    if (this.stop.signal.aborted) return true; // the host stopped while it ran: never write after that
     const at = new Date(this.now());
     this.d.port.result(entry, r.ok ? { ok: true } : { ok: false, errorClass: r.errorClass ?? "unknown" }, at);
     this.d.log(`connection ${entry.id}: recheck ${r.ok ? "ok, exhausted mark cleared" : `failed (${r.errorClass ?? "unknown"})`}`);

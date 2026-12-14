@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { hostCall, HostCallError, HostDownError } from "../host/host.client.ts";
+import { callerOf } from "../control/control.caller.ts";
 import { resolveStartAgent } from "../host/manager.spawn.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import type { HostResult } from "../host/host.types.ts";
@@ -73,7 +74,7 @@ export async function runManager(args: string[], deps: RunDeps = {}): Promise<nu
     if (id || aborted) return;
     const cwd = deps.cwd ?? process.cwd();
     const agent = resolveStartAgent(await loadConfig(), { agent: values.agent, division: values.division, cwd });
-    const startArgs = { cwd, ...(prompt ? { prompt } : {}), ...(agent ? { agent } : {}), ...(values.separate ? { separate: true } : {}) };
+    const startArgs = { cwd, ...(prompt ? { prompt } : {}), ...(agent ? { agent } : {}), ...(values.separate ? { separate: true } : {}), owner: !callerOf().agent };
     const m = await hostCall<HostResult<"start">>({ verb: "start", args: startArgs });
     id = m.id;
     if (m.note) io.err(`${m.note}\n`);

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeSecretFile } from "../claude/connection.file.ts";
 import { appendHistory, hostLabel } from "../claude/connections.history.ts";
-import type { ConnEntry, ConnRef, ConnSwitchEvent } from "../claude/connections.types.ts";
+import type { ConnEntry, ConnErrorClass, ConnRef, ConnSwitchEvent } from "../claude/connections.types.ts";
 import { findEntry } from "../claude/connections.use.ts";
 import { testConnection } from "../claude/connection.check.ts";
 import { CliError } from "../cli.error.ts";
@@ -25,6 +25,9 @@ import type { ManagerRegistry } from "./manager.registry.ts";
 export interface RemindedStore { read(): Record<string, string>; write(days: Record<string, string>): void }
 
 export const remindedPath = () => join(hostDir(), "connection.reminded.json");
+
+/** The error classes `connections.checked` accepts (ConnErrorClass). */
+const ERROR_CLASSES: ReadonlySet<string> = new Set<ConnErrorClass>(["auth", "billing", "rate_limit", "server", "network", "timeout", "not_found", "unknown"]);
 
 /** `remindedPath()` as the store; a missing file is no reminder yet. */
 export function fileReminded(path = remindedPath()): RemindedStore {
@@ -96,7 +99,7 @@ export function wireConnections(reg: ManagerRegistry, o: { notify: (title: strin
   reg.useConnections(port);
   const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify });
   failover.boot(); // chats a previous host run stopped for a switch
-  const recheck = new ConnectionRecheck({ port, probe: (e) => testConnection({ id: e.id }), onOk: () => failover.release(true), log: o.log });
+  const recheck = new ConnectionRecheck({ port, probe: (e, signal) => testConnection({ id: e.id }, { signal }), onOk: () => failover.release(true), log: o.log });
   const later = (what: string, p: Promise<void>) => void p.catch((err: unknown) => o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`));
   const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
     try {
@@ -112,7 +115,7 @@ export function wireConnections(reg: ManagerRegistry, o: { notify: (title: strin
       guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify));
       later("the exhausted recheck", recheck.tick());
     },
-    dispose: () => failover.dispose(),
+    dispose: () => (failover.dispose(), recheck.dispose()),
     handlers: {
       "connection.restart": async ({ managerId }) => ({ outcome: await reg.restartWhenIdle(managerId) }),
       "connections.apply": async () => {
@@ -125,6 +128,8 @@ export function wireConnections(reg: ManagerRegistry, o: { notify: (title: strin
       "connections.hostEnv": () => ({ found: hostEnvUnlisted(env, port) }),
       "connections.importHostEnv": () => importHostEnv(env),
       "connections.checked": ({ id, ok, errorClass }) => {
+        if (typeof ok !== "boolean") throw new CliError("ok: expected true or false");
+        if (errorClass !== null && errorClass !== undefined && !ERROR_CLASSES.has(errorClass)) throw new CliError(`errorClass: expected one of ${[...ERROR_CLASSES].join(", ")} or null`);
         const entry = findEntry(port.list(), id);
         port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date());
         if (ok) failover.release(true); // its exhausted mark is gone: parked chats go now

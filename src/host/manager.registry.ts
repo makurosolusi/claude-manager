@@ -31,16 +31,16 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  * spawn, send, stop and drop of one manager runs under its writer lock, so a record never loses a live child.
  */
 export class ManagerRegistry extends RegistrySwitch {
-  /** Starts a manager, or continues the project's pinned one unless `separate`. */
-  async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; unattended?: boolean; workspace?: boolean }): Promise<ManagerRecord> {
+  /** Starts a manager, or continues the project's pinned one unless `separate`. `ownerTry`: the owner's own start, which may try an exhausted connection (`ownerTries`). */
+  async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; unattended?: boolean; workspace?: boolean; ownerTry?: boolean }): Promise<ManagerRecord> {
     checkCwd(o.cwd);
     if (o.model) chatArgv({ id: crypto.randomUUID(), mode: "new", model: o.model }); // 400 on a bad model before anything is created
     const pinned = pinnedFor(this.state, projectKeyOf(o.cwd));
     if (pinned && !o.separate && !o.unattended) {
-      if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID(), "owner");
+      if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID(), "owner", [], "owner", { ownerTry: o.ownerTry });
       return { ...pinned };
     }
-    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.model ? { model: o.model } : {}), ...(o.unattended ? { unattended: true } : {}), ...(o.workspace ? { workspace: true } : {}) }, "new", o.prompt)) };
+    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.model ? { model: o.model } : {}), ...(o.unattended ? { unattended: true } : {}), ...(o.workspace ? { workspace: true } : {}) }, "new", o.prompt, o.ownerTry === true && !o.unattended)) };
   }
 
   /**
@@ -66,14 +66,15 @@ export class ManagerRegistry extends RegistrySwitch {
   /**
    * Sends one user turn, the app's unless `from` is "owner"; a manager with no child is restored (vault) and resumed first. Never
    * waits for `init`. Staged images are copied into the durable store under `uuid` first (rows dropped again if the send fails).
+   * `o.ownerTry`: the owner's own message (dashboard, owner CLI, Telegram), which may try an exhausted connection (`ownerTries`).
    */
-  async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = [], by = "owner"): Promise<void> {
+  async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = [], by = "owner", o: { ownerTry?: boolean } = {}): Promise<void> {
     const rec = this.get(id);
     checkMessage(text, `message ${uuid}`);
     if (imageIds.length && rec.mode === "terminal") throw new CliError(`manager ${id} runs in a terminal; images need a chat manager`, 1, "invalid");
     const sent = imageIds.length ? await storeSent(imageIds, { uuid, managerId: id, sessionId: rec.sessionId ?? id, by }) : null; // 400 before anything is spawned
     try {
-      await this.deliver(id, uuid, text, from, sent?.blocks);
+      await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true);
     } catch (err) {
       if (sent) dropRows(uuid);
       throw err;

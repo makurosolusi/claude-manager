@@ -80,7 +80,7 @@ describe("run: start", () => {
     host.push(ev({ type: "message", msgId: "m1", text: "Hello", toolUses: [{ id: "t1", name: "Bash", input: { command: "ls   -la" } }] }));
     host.push(ev({ type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null }));
     expect(await done).toBe(0);
-    expect(host.calls[0]).toEqual({ verb: "start", args: { cwd: "/work", prompt: "fix the bug", agent: "reviewer" } });
+    expect(host.calls[0]).toEqual({ verb: "start", args: { cwd: "/work", prompt: "fix the bug", agent: "reviewer", owner: true } });
     expect(t.out()).toBe(`Hello\n${DETACHED}`); // no duplicate: the message text was already streamed
     expect(t.err()).toContain("\x1b[2m· Bash ls -la\x1b[0m");
   });
@@ -92,9 +92,20 @@ describe("run: start", () => {
     const eof = () => fakeIO({ eof: true });
     for (const [args, cwd, agent] of [[["--division", "frontend"], "/other", "frontend-manager"], [[], "/work/app", "frontend-manager"], [[], "/other", undefined]] as const) {
       expect(await runManager([...args], { ensure: noEnsure, io: eof().io, cwd })).toBe(0); // the fake manager is idle, so run detaches by itself
-      expect(host.calls.filter((c) => c.verb === "start").at(-1)!.args).toEqual({ cwd, ...(agent ? { agent } : {}) });
+      expect(host.calls.filter((c) => c.verb === "start").at(-1)!.args).toEqual({ cwd, ...(agent ? { agent } : {}), owner: true });
     }
     await expect(runManager(["--division", "ghost"], { ensure: noEnsure, io: eof().io, cwd: "/work" })).rejects.toThrow("Divisions: default, frontend");
+  });
+
+  test("run inside Claude Code (an agent) is not an owner channel: owner: false, so an exhausted connection stays refused", async () => {
+    const host = fakeHost();
+    process.env.CLAUDECODE = "1";
+    try {
+      expect(await runManager([], { ensure: noEnsure, io: fakeIO({ eof: true }).io, cwd: "/work" })).toBe(0);
+    } finally {
+      delete process.env.CLAUDECODE;
+    }
+    expect(host.calls.find((c) => c.verb === "start")!.args).toMatchObject({ cwd: "/work", owner: false });
   });
 
   test("--separate is passed on; a typed line is a send with a uuid", async () => {
@@ -107,7 +118,7 @@ describe("run: start", () => {
     const send = host.calls.find((c) => c.verb === "send")!;
     expect(send.args).toMatchObject({ managerId: ID, text: "more please" });
     expect(send.args.uuid).toMatch(/^[0-9a-f-]{36}$/);
-    expect(host.calls[0]!.args).toEqual({ cwd: "/work", separate: true });
+    expect(host.calls[0]!.args).toEqual({ cwd: "/work", separate: true, owner: true });
     t.h.end(); // a turn is open after the send: EOF waits for it
     host.push(ev({ type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null }));
     expect(await done).toBe(0);

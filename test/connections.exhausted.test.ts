@@ -106,14 +106,31 @@ describe("duplicate connections", () => {
   test("the same token is detected by hash; Merge keeps the original row and drops the duplicate", async () => {
     const v = await put([entry("Default", SECRET), entry("Other", SECRET2), entry("dua", SECRET)]);
     expect(v.entries.map((e) => e.duplicateOf)).toEqual([null, null, { id: v.entries[0]!.id, name: "Default" }]);
-    const merged = await put(dedupeInputs(v, v.entries[2]!.id, "merge"), v.etag);
+    const m = dedupeInputs(v, v.entries[2]!.id, "merge");
+    expect([m.kept, m.gone]).toEqual([v.entries[0]!.id, v.entries[2]!.id]); // no real call on either: the original stays
+    const merged = await put(m.entries, v.etag);
     expect(merged.entries.map((e) => [e.id, e.name, e.duplicateOf])).toEqual([[v.entries[0]!.id, "Default", null], [v.entries[1]!.id, "Other", null]]);
     expect(readList().entries.map((e) => e.token)).toEqual([SECRET, SECRET2]);
   });
 
+  test("the owner's case: Merge of an ok duplicate into an exhausted Default ends with one usable row named Default", async () => {
+    const v0 = await put([entry("Default", SECRET), entry("dua", SECRET)]);
+    const [def, dua] = v0.entries;
+    exhaust(def!.id);
+    answer = "ok";
+    expect(await (await call("POST", "/api/claude/connections/test", { id: dua!.id }, v0.etag)).json()).toMatchObject({ ok: true });
+    const v = await get();
+    expect(v.entries.map((e) => [e.name, e.health.status, e.connected])).toEqual([["Default", "exhausted", null], ["dua", "ok", true]]);
+    const m = dedupeInputs(v, dua!.id, "merge");
+    expect([m.kept, m.gone]).toEqual([dua!.id, def!.id]);
+    const merged = await put(m.entries, v.etag);
+    expect(merged).toMatchObject({ active: dua!.id, allUnusable: false });
+    expect(merged.entries.map((e) => [e.name, e.health.status, e.connected, e.duplicateOf])).toEqual([["Default", "ok", true, null]]);
+  });
+
   test("Replace puts the duplicate in the original's place", async () => {
     const v = await put([entry("Default", SECRET), entry("Other", SECRET2), entry("dua", SECRET)]);
-    const replaced = await put(dedupeInputs(v, v.entries[2]!.id, "replace"), v.etag);
+    const replaced = await put(dedupeInputs(v, v.entries[2]!.id, "replace").entries, v.etag);
     expect(replaced.entries.map((e) => [e.id, e.name])).toEqual([[v.entries[2]!.id, "dua"], [v.entries[1]!.id, "Other"]]);
     expect(readList().entries[0]!.token).toBe(SECRET);
   });

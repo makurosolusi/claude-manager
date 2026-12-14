@@ -122,14 +122,25 @@ export function lastCallText(e: ConnEntryView): string {
   return e.lastOk ? `Last real call: ok at ${clock(e.lastOk)}` : "Last real call: none yet";
 }
 
-/** The PUT entries after Merge (the original stays, the duplicate goes) or Replace (the duplicate takes the original's place). */
-export function dedupeInputs(v: ConnectionsView, dupId: string, how: "merge" | "replace"): ConnEntryInput[] {
+/** ISO time of the entry's latest real call, ok or failed ("" when none). */
+const lastCallAt = (e: ConnEntryView): string => [e.lastOk ?? "", e.lastError?.at ?? ""].sort().at(-1)!;
+
+/**
+ * Merge or Replace of duplicate `dupId` with its original: the PUT entries and which id stays. Replace keeps the
+ * duplicate in the original's place. Merge keeps the original's name and place, but under the id with the newer real
+ * call, so its state (an ok call, not a stale exhausted mark) is what remains.
+ */
+export function dedupeInputs(v: ConnectionsView, dupId: string, how: "merge" | "replace"): { entries: ConnEntryInput[]; kept: string; gone: string } {
   const cur = inputsOf(v);
-  const origId = v.entries.find((e) => e.id === dupId)?.duplicateOf?.id;
+  const dupView = v.entries.find((e) => e.id === dupId);
+  const origView = v.entries.find((e) => e.id === dupView?.duplicateOf?.id);
   const dup = cur.find((e) => e.id === dupId);
-  if (!origId || !dup) return cur;
-  const rest = cur.filter((e) => e.id !== dupId);
-  return how === "merge" ? rest : rest.map((e) => (e.id === origId ? dup : e));
+  const orig = cur.find((e) => e.id === origView?.id);
+  if (!dupView || !origView || !dup || !orig) return { entries: cur, kept: dupId, gone: dupId };
+  const keepDup = how === "replace" || lastCallAt(dupView) > lastCallAt(origView);
+  const stay = keepDup ? (how === "merge" ? { ...dup, name: orig.name } : dup) : orig;
+  const entries = cur.filter((e) => e.id !== dupId).map((e) => (e.id === orig.id ? stay : e));
+  return { entries, kept: stay.id as string, gone: keepDup ? orig.id as string : dupId };
 }
 
 /** "Expires 2026-12-20 (in 3 days)" with a warning flag from EXPIRY_WARN_DAYS before; null without a date. */

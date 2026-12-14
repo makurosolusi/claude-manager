@@ -1,6 +1,7 @@
 import type { Approval } from "../host/approvals.ts";
 import type { UiEvent } from "../host/chat.events.ts";
 import { hostCall, hostSubscribe } from "../host/host.client.ts";
+import { callerOf } from "../control/control.caller.ts";
 import type { HostEvent, HostResult } from "../host/host.types.ts";
 
 /** A second Ctrl-C within this window detaches instead of interrupting. */
@@ -78,7 +79,7 @@ export async function attachSession(id: string, io: RunIO, opts: { prompt?: stri
     const detach = () => finish(0, `detached; reattach with claude-manager run --attach ${id}`);
     const send = (text: string) => {
       busy = true;
-      hostCall({ verb: "send", args: { managerId: id, text, uuid: crypto.randomUUID() } }).catch(report("send failed"));
+      hostCall({ verb: "send", args: { managerId: id, text, uuid: crypto.randomUUID(), owner: !callerOf().agent } }).catch(report("send failed"));
     };
 
     async function answer(a: Approval): Promise<void> {

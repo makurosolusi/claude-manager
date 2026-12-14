@@ -153,6 +153,10 @@ describe("connections.checked (the owner's Test, recorded by the host)", () => {
     expect(port.health_.has("a")).toBe(false);
     expect(port.results).toEqual([{ id: "a", ok: false }, { id: "a", ok: true }]);
     expect(() => w.handlers["connections.checked"]({ id: "zz", ok: true, errorClass: null })).toThrow("no connection named");
+    mark();
+    expect(() => w.handlers["connections.checked"]({ id: "a", ok: "false" as never, errorClass: null })).toThrow("ok: expected true or false");
+    expect(() => w.handlers["connections.checked"]({ id: "a", ok: false, errorClass: "nope" as never })).toThrow("errorClass: expected one of");
+    expect(port.health_.has("a")).toBe(true); // a malformed call changes nothing
     w.dispose();
   });
 });

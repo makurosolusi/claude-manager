@@ -44,16 +44,17 @@ export abstract class RegistryDelivery extends TerminalChildren {
    * sends the note itself as `text`, so it is not doubled. `text: null` = the note alone, or nothing. A terminal-mode
    * manager gets it as a bracketed paste plus Enter (`deliverTerminal`). Unless it is the owner's own words alone, the
    * turn is marked and recorded as the app's (`turnOf`), so the prompt hook never reads an order or revoke from it.
+   * `ownerTry` (an owner channel sent it) only lets a spawn try an exhausted connection; it never changes `from`.
    */
-  protected async deliver(id: string, uuid: string, text: string | null, from: TurnFrom = "app", images?: ImageBlock[]): Promise<void> {
+  protected async deliver(id: string, uuid: string, text: string | null, from: TurnFrom = "app", images?: ImageBlock[], ownerTry = false): Promise<void> {
     this.cancelResume(id);
     await this.locks.withWriter(id, async () => {
       const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
-      if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from);
+      if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry);
       const withNote = !!rec.note && rec.note !== text;
       const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
       if (!turn) return;
-      const live = await this.asOwner(from === "owner", rec.id, () => this.ensureLive(rec));
+      const live = await this.asOwner(ownerTry, rec.id, () => this.ensureLive(rec));
       // The note's unread turns had images: they go first, as they came before this turn.
       const carried = withNote && rec.noteImages?.length ? this.resent(rec, rec.noteImages, uuid) : undefined;
       delete rec.note;
@@ -69,9 +70,9 @@ export abstract class RegistryDelivery extends TerminalChildren {
    * input or the dialog, so it is kept in `rec.note` (like a note) and sent on release or the next ledger `stop`. The
    * note is cleared only once its paste reached the PTY (`noteFlushed`); a note already in the hold queue isn't repeated.
    */
-  private async deliverTerminal(rec: ManagerRecord, text: string | null, from: TurnFrom): Promise<void> {
+  private async deliverTerminal(rec: ManagerRecord, text: string | null, from: TurnFrom, ownerTry: boolean): Promise<void> {
     if (!rec.note && !text) return;
-    const t = await this.ensureTerminal(rec);
+    const t = await this.asOwner(ownerTry, rec.id, () => this.ensureTerminal(rec));
     if (this.typingBlocked(rec.id, t)) {
       if (text && text !== rec.note) {
         const owner = from === "owner" && (!rec.note || rec.note === rec.ownerNote);
@@ -201,7 +202,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
   }
 
   /** Adds a record (pinned when its project has no pin) and spawns it; on failure the record is dropped and any child stopped. */
-  protected async launch(o: Parameters<typeof newRecord>[0], mode: LaunchMode, prompt?: string): Promise<ManagerRecord> {
+  protected async launch(o: Parameters<typeof newRecord>[0], mode: LaunchMode, prompt?: string, ownerTry = false): Promise<ManagerRecord> {
     if (prompt) checkMessage(prompt, "prompt");
     const release = await this.reserve();
     const rec = newRecord(o, this.now());
@@ -211,7 +212,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.syncOwned();
       await this.locks.withWriter(rec.id, async () => {
         const mod = await this.modFor(rec.id);
-        const live = await this.asOwner(!!prompt && !rec.unattended, rec.id, async () => this.spawn(rec, mode, mod)); // the start verb's prompt is the owner's
+        const live = await this.asOwner(ownerTry, rec.id, async () => this.spawn(rec, mode, mod));
         if (prompt) {
           const uuid = crypto.randomUUID();
           await this.d.beforeTurn?.(rec, uuid);

@@ -109,13 +109,34 @@ describe("a single connection marked exhausted (the owner's 2026-12-14 deadlock)
     const w = world({ port: (url) => memPort([tokenEntry("a", TOKENS.a, { baseUrl: url })]), rejected: [] });
     w.port.health_.set("a", { fp: "fp-AA", status: "exhausted", until: new Date(Date.now() + 10 * 3_600_000).toISOString() });
     expect(w.port.pick(new Date()).entry).toBeNull(); // the mark alone would block every spawn
-    const m = await w.reg.start({ cwd: projectIn(ctx.home), prompt: "are you there?" });
+    const m = await w.reg.start({ cwd: projectIn(ctx.home), prompt: "are you there?", ownerTry: true });
     await w.until(() => w.rec(m.id).lastTurnOk === true, "the owner's turn");
     expect(w.copies(TOKENS.a, "are you there?")).toEqual([1]);
     expect(w.rec(m.id).conn).toMatchObject({ id: "a", source: "list" });
     expect(w.port.results).toEqual([{ id: "a", ok: true }]);
     expect(w.port.health(w.port.entries[0]!, new Date()).status).toBe("ok");
     expect(w.logs.some((l) => l.includes("trying A for the owner's message"))).toBe(true);
+  });
+
+  test("a stopped chat: an app or worker turn is still refused (409); the owner's send gets through and clears the mark", async () => {
+    const w = world({ port: (url) => memPort([tokenEntry("a", TOKENS.a, { baseUrl: url })]), rejected: [] });
+    const m = await w.reg.start({ cwd: projectIn(ctx.home), prompt: "one" });
+    await w.until(() => w.rec(m.id).lastTurnOk === true, "the first turn");
+    await w.reg.stop(m.id);
+    w.port.health_.set("a", { fp: "fp-AA", status: "exhausted", until: new Date(Date.now() + 10 * 3_600_000).toISOString() });
+    await expect(w.reg.send(m.id, "a worker report", crypto.randomUUID(), "app")).rejects.toThrow("exhausted");
+    await expect(w.reg.send(m.id, "an agent's words", crypto.randomUUID(), "owner")).rejects.toThrow("exhausted"); // no owner channel flag
+    expect(w.rec(m.id).pid).toBeNull();
+    await w.reg.send(m.id, "back again?", crypto.randomUUID(), "owner", [], "owner", { ownerTry: true });
+    await w.until(() => w.copies(TOKENS.a, "back again?").length > 0 && w.port.results.filter((r) => r.ok).length >= 2, "the owner's turn recorded");
+    expect(w.port.health(w.port.entries[0]!, new Date()).status).toBe("ok");
+  });
+
+  test("a start without the owner flag (an agent's start or `run` inside Claude Code) is refused while exhausted", async () => {
+    const w = world({ port: (url) => memPort([tokenEntry("a", TOKENS.a, { baseUrl: url })]), rejected: [] });
+    w.port.health_.set("a", { fp: "fp-AA", status: "exhausted", until: new Date(Date.now() + 10 * 3_600_000).toISOString() });
+    await expect(w.reg.start({ cwd: projectIn(ctx.home), prompt: "hi" })).rejects.toThrow("exhausted");
+    expect(w.seen).toEqual([]);
   });
 });
 

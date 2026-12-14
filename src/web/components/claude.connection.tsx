@@ -149,8 +149,8 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
     }
   })();
   const dedupe = (v: ConnectionsView, e: ConnEntryView, how: "merge" | "replace") => {
-    const [gone, kept] = how === "merge" ? [e.id, e.duplicateOf!.id] : [e.duplicateOf!.id, e.id];
-    void put(v, how === "merge" ? `Merged ${e.name} into ${e.duplicateOf!.name}.` : `${e.name} replaced ${e.duplicateOf!.name}.`, { preferred: v.preferred === gone ? kept : v.preferred }, dedupeInputs(v, e.id, how));
+    const { entries, kept, gone } = dedupeInputs(v, e.id, how);
+    void put(v, how === "merge" ? `Merged ${e.name} into ${e.duplicateOf!.name}.` : `${e.name} replaced ${e.duplicateOf!.name}.`, { preferred: v.preferred === gone ? kept : v.preferred }, entries);
   };
 
   const canWrite = !readOnly;
