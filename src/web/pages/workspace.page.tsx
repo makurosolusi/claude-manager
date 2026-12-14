@@ -8,7 +8,7 @@ import { NewChat } from "@/components/workspace.new.tsx";
 import { NewProjectDialog, OpenFolderDialog, type FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import { TasksView } from "@/components/tasks.view.tsx";
-import { TasksPanel, useTasksDocked } from "@/components/tasks.panel.tsx";
+import { TasksDrawer, TasksPanel, useTasksDocked } from "@/components/tasks.panel.tsx";
 import { WorkspaceRail } from "@/components/workspace.rail.tsx";
 import { TerminalChat } from "@/components/workspace.terminal.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
@@ -31,7 +31,7 @@ import { terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.mo
 import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot } from "@/lib/workspace.restore.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
-import { closeHref, tasksPlace } from "@/lib/tasks.route.ts";
+import { chatActionsShown, tasksPlace } from "@/lib/tasks.route.ts";
 
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
 
@@ -154,12 +154,12 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       setOpen={setOpen}
       title={tasksTab ? "Tasks" : live ? chatTitle(live, recents.titles) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat"}
       project={awaitingOpen ? undefined : root?.name}
-      onRename={writable ? renameChat : undefined}
-      onDelete={writable ? deleteChat : undefined}
+      onRename={writable && chatActionsShown(place) ? renameChat : undefined}
+      onDelete={writable && chatActionsShown(place) ? deleteChat : undefined}
       newChatHref={workspaceHref(root?.id)}
-      details={chat && !termId ? `#/managers/${encodeURIComponent(chat)}` : undefined}
+      details={chat && !termId && chatActionsShown(place) ? `#/managers/${encodeURIComponent(chat)}` : undefined}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
-      tasks={place === "panel" && roots ? { node: <TasksPanel place="panel" params={params} autoFocus={!tasksDocked}>{tasksView}</TasksPanel>, docked: tasksDocked, close: closeHref(params) } : undefined}
+      tasks={place === "panel" && roots ? { docked: tasksDocked, node: tasksDocked ? <TasksPanel place="panel" params={params}>{tasksView}</TasksPanel> : <TasksDrawer params={params}><TasksPanel place="panel" params={params} autoFocus>{tasksView}</TasksPanel></TasksDrawer> } : undefined}
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >
       {refreshError && (

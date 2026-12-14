@@ -1,8 +1,9 @@
+import type React from "react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Maximize2, Minimize2, X } from "lucide-react";
 import { FOCUS, ICON_BTN } from "@/components/workspace.header.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { closeHref, escClosesTasks, OVERLAY_OPEN, placeHref } from "@/lib/tasks.route.ts";
+import { closeHref, closeTasks, escClosesTasks, OVERLAY_OPEN, placeHref } from "@/lib/tasks.route.ts";
 
 /** DOM id of the Tasks region: the sidebar toggle points at it with aria-controls. */
 export const TASKS_REGION_ID = "workspace-tasks";
@@ -41,12 +42,14 @@ export function TasksPanel({ place, params, autoFocus, children }: { place: "pan
   const region = useRef<HTMLElement>(null);
   const close = closeHref(params);
   const back = params.get("chat") ? "Back to chat" : "Back";
+  // Links (so they can open in a new tab), but closing replaces the entry: browser Back must not reopen Tasks.
+  const onClose = (e: React.MouseEvent) => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); location.replace(close); };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typingOutside = isField(e.target) && !region.current?.contains(e.target as Node);
       if (!escClosesTasks(e, overlayOpen(), typingOutside)) return;
       e.preventDefault();
-      location.hash = close;
+      location.replace(close);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -55,18 +58,38 @@ export function TasksPanel({ place, params, autoFocus, children }: { place: "pan
   return (
     <section ref={region} id={TASKS_REGION_ID} aria-label="Tasks" className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <div className="flex h-11 flex-none items-center gap-1 border-b px-2">
-        {place === "full" && <a href={close} className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><ArrowLeft aria-hidden className="size-4" />{back}</a>}
+        {place === "full" && <a href={close} onClick={onClose} className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><ArrowLeft aria-hidden className="size-4" />{back}</a>}
         {place === "panel" && <h2 className="px-1.5 text-sm font-medium">Tasks</h2>}
         <div className="ml-auto flex items-center gap-1">
           {place === "panel"
             ? <IconLink href={placeHref(params, "full")} label="Full view"><Maximize2 aria-hidden className="size-4" /></IconLink>
             : <IconLink href={placeHref(params, "panel")} label="Show beside the chat"><Minimize2 aria-hidden className="size-4" /></IconLink>}
           <Tooltip side="bottom" content="Close tasks (Esc)">
-            <a href={close} data-tasks-close aria-label="Close tasks" aria-keyshortcuts="Escape" className={ICON_BTN}><X aria-hidden className="size-4" /></a>
+            <a href={close} onClick={onClose} data-tasks-close aria-label="Close tasks" aria-keyshortcuts="Escape" className={ICON_BTN}><X aria-hidden className="size-4" /></a>
           </Tooltip>
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
     </section>
+  );
+}
+
+/**
+ * The Tasks panel below 1100 px: a native modal `<dialog>` on the right (the chat behind is inert, focus stays inside, and it sits in
+ * the top layer). Esc and a click on the dimmed backdrop close it back to the chat, replacing the history entry.
+ */
+export function TasksDrawer({ params, children }: { params: URLSearchParams; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} aria-label="Tasks"
+      onCancel={(e) => { e.preventDefault(); closeTasks(params); }}
+      onClick={(e) => { if (e.target === e.currentTarget) closeTasks(params); }}
+      className="m-0 ml-auto h-dvh max-h-none w-[min(560px,100vw)] max-w-none border-l bg-background p-0 text-foreground shadow-xl backdrop:bg-foreground/40">
+      <div className="flex h-full flex-col">{children}</div>
+    </dialog>
   );
 }

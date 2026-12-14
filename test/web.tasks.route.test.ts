@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { TasksPanel } from "../src/web/components/tasks.panel.tsx";
+import { TasksDrawer, TasksPanel } from "../src/web/components/tasks.panel.tsx";
+import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
-import { closeHref, escClosesTasks, placeHref, tasksHref, tasksPlace, toggleHref } from "../src/web/lib/tasks.route.ts";
+import { chatActionsShown, closeHref, closeTasks, escClosesTasks, OVERLAY_OPEN, placeHref, tasksHref, tasksPlace, toggleHref } from "../src/web/lib/tasks.route.ts";
 
 // test-only: page params as the hash router hands them over
 const at = (hash: string) => parseHash(hash).params;
@@ -61,7 +62,43 @@ describe("links inside Tasks keep where it shows", () => {
   });
 });
 
+describe("closing", () => {
+  test("replaces the history entry with the chat, so browser Back does not reopen Tasks", () => {
+    const calls: string[] = [];
+    closeTasks(at("#/workspace?root=r&chat=c&tasks=1&mode=list&task=T-1"), { replace: (href: string | URL) => void calls.push(String(href)) });
+    expect(calls).toEqual(["#/workspace?root=r&chat=c"]);
+  });
+
+  test("the panel's Close and Back links close by replacing too", () => {
+    const html = renderToStaticMarkup(createElement(TasksPanel, { place: "full", params: at("#/workspace?root=r&chat=c&view=tasks"), children: null }));
+    expect(html.match(/href="#\/workspace\?root=r&amp;chat=c"/g)?.length).toBe(2);
+  });
+});
+
+describe("the full Tasks view does not act on the hidden chat", () => {
+  test("Rename, Delete and the technical view only where the chat is on screen", () => {
+    expect(chatActionsShown("full")).toBe(false);
+    expect(chatActionsShown("panel")).toBe(true);
+    expect(chatActionsShown("off")).toBe(true);
+  });
+
+  test("the full view's header then has no Rename and no chat menu items", () => {
+    const html = renderToStaticMarkup(createElement(WorkspaceFrame, { rail: () => null, title: "Tasks", newChatHref: "#/workspace", open: false, setOpen: () => {}, children: null }));
+    expect(html).not.toContain("Rename chat");
+    expect(html).not.toContain("Open technical view");
+    expect(html).not.toContain('aria-label="More"');
+  });
+});
+
 describe("Esc", () => {
+  test("an open Work board or worker view is the top layer: it takes Esc, Tasks stays", () => {
+    expect(OVERLAY_OPEN.split(", ")).toContain("[data-overlay]");
+    const board = { managerId: "m1", at: "2026-12-14T10:00:00Z", now: [], steps: [], debt: [], card: null }; // test-only
+    const html = renderToStaticMarkup(createElement(WorkBoard, { board, loading: false, error: null, onClose: () => {} } as unknown as Parameters<typeof WorkBoard>[0]));
+    expect(html).toMatch(/<aside data-overlay="true"[^>]*aria-label="Work board"/);
+    expect(escClosesTasks(esc, true, false)).toBe(false);
+  });
+
   test("closes Tasks when nothing else wants it", () => {
     expect(escClosesTasks(esc, false, false)).toBe(true);
   });
@@ -99,7 +136,7 @@ describe("panel, drawer and full view", () => {
   const frame = (docked: boolean) => renderToStaticMarkup(createElement(WorkspaceFrame, {
     rail: () => null, title: "Chat", newChatHref: "#/workspace", open: false, setOpen: () => {},
     panel: { node: createElement("div", { id: "files" }), open: true, toggle: () => {} },
-    tasks: { node: createElement("div", { id: "tasks-node" }), docked, close: "#/workspace?root=r&chat=c" },
+    tasks: { node: createElement("div", { id: "tasks-node" }), docked },
     children: createElement("main", null, "chat"),
   }));
 
@@ -110,10 +147,16 @@ describe("panel, drawer and full view", () => {
     expect(html).not.toContain('role="dialog" aria-label="Tasks"');
   });
 
-  test("below 1100 px: a drawer over the chat with a backdrop that closes it", () => {
+  test("below 1100 px: the frame shows the drawer node itself, outside any split", () => {
     const html = frame(false);
-    expect(html).toContain('role="dialog" aria-label="Tasks"');
-    expect(html).toContain('<a href="#/workspace?root=r&amp;chat=c" aria-label="Close tasks"');
+    expect(html).toContain('id="tasks-node"');
+    expect(html).not.toMatch(/<div style="width:480px"/);
+  });
+
+  test("the drawer is a native modal dialog (inert page behind, focus kept inside)", () => {
+    const html = renderToStaticMarkup(createElement(TasksDrawer, { params: at("#/workspace?root=r&chat=c&tasks=1"), children: createElement("p", null, "list") }));
+    expect(html).toMatch(/^<dialog aria-label="Tasks"/);
+    expect(html).toContain("backdrop:bg-foreground/40");
   });
 
   test("the sidebar entry is a toggle button, not a link", () => {

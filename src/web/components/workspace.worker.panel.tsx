@@ -84,7 +84,7 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
   const l = log.state === "ready" ? log.log : null;
   return (
     <Portal>
-    <aside aria-label={`${nick}'s live view`} className={`fixed inset-y-0 right-0 ${Z.overlay} flex w-[min(480px,100vw)] flex-col border-l bg-background shadow-xl`}>
+    <aside data-overlay aria-label={`${nick}'s live view`} className={`fixed inset-y-0 right-0 ${Z.overlay} flex w-[min(480px,100vw)] flex-col border-l bg-background shadow-xl`}>
       <header className="flex items-start gap-3 border-b p-3">
         <Face role={w.type} size={32} working={state === "working"} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">

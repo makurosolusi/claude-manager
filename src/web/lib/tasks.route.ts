@@ -21,6 +21,12 @@ const filters = (p: URLSearchParams) => Object.fromEntries(FILTER_KEYS.map((k) =
 /** Back to the chat (or new chat) Tasks was opened from. */
 export const closeHref = (p: URLSearchParams): string => hashHref("/workspace", base(p));
 
+/** Leaves Tasks for that chat, replacing the history entry so browser Back does not reopen Tasks. */
+export const closeTasks = (p: URLSearchParams, loc: Pick<Location, "replace"> = location): void => loc.replace(closeHref(p));
+
+/** Whether the header offers the chat's Rename, Delete and technical view: not on the full Tasks view, where that chat is not on screen. */
+export const chatActionsShown = (place: TasksPlace): boolean => place !== "full";
+
 /** Tasks in `place`, keeping the chat and the current filters. */
 export const placeHref = (p: URLSearchParams, place: Exclude<TasksPlace, "off">): string => hashHref("/workspace", { ...base(p), ...marker(place), ...filters(p) });
 
@@ -40,5 +46,6 @@ export function escClosesTasks(e: { key: string; defaultPrevented: boolean; altK
   return !overlayOpen && !typingOutside;
 }
 
-/** A modal dialog or an open menu/popover (tooltips are `popover="manual"` and do not count) gets Esc first. */
-export const OVERLAY_OPEN = "dialog[open], [popover=auto]:popover-open";
+/** What gets Esc before Tasks: a modal dialog, an open menu/popover (tooltips are `popover="manual"` and do not count), or a panel
+ * drawn over the page (`data-overlay`: the Work board, a worker's live view), so one Esc closes only the topmost layer. */
+export const OVERLAY_OPEN = "dialog[open], [data-overlay], [popover=auto]:popover-open";

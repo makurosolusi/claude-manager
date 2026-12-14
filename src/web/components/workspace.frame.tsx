@@ -6,7 +6,6 @@ import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
 import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx";
-import { Portal } from "@/components/ui/portal.tsx";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { Z } from "@/lib/layers.ts";
@@ -44,8 +43,8 @@ interface Props {
   children: ReactNode;
   /** The right panel (Files / Editor / Changes), rendered beside the chat; `toggle` is its header button. Absent: no panel (read-only dashboard). */
   panel?: { node: ReactNode; open: boolean; toggle: () => void };
-  /** The Tasks panel: docked beside the chat in its own split (the Files panel steps aside), else a drawer over it; `close` is the link back. */
-  tasks?: { node: ReactNode; docked: boolean; close: string };
+  /** The Tasks panel: docked beside the chat in its own split (the Files panel steps aside), else `node` is its own modal drawer. */
+  tasks?: { node: ReactNode; docked: boolean };
 }
 
 /** Rail (collapsible) | chat | resizable panel from 1024 px; below, rail and panel are sheets. ⌘B toggles the panel, ⌘⇧O starts a new chat. */
@@ -118,14 +117,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
       </div>
       {panel && <PanelSplit wide={wide} open={panel.open && !tasks?.docked}>{panel.node}</PanelSplit>}
       {tasks?.docked && <PanelSplit wide open widthKey={TASKS_WIDTH_KEY} defaultWidth={TASKS_DEFAULT_PX}>{tasks.node}</PanelSplit>}
-      {tasks && !tasks.docked && (
-        <Portal>
-          <div className={`fixed inset-0 ${Z.overlay}`}>
-            <a href={tasks.close} aria-label="Close tasks" tabIndex={-1} className="absolute inset-0 bg-foreground/40" />
-            <div role="dialog" aria-label="Tasks" className="absolute inset-y-0 right-0 flex w-[min(560px,100vw)] flex-col border-l bg-background shadow-xl">{tasks.node}</div>
-          </div>
-        </Portal>
-      )}
+      {tasks && !tasks.docked && tasks.node}
     </div>
   );
 }

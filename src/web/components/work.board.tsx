@@ -90,7 +90,7 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
   }, []);
   return (
     <Portal>
-    <aside id={WORK_BOARD_ID} aria-label="Work board" className={`fixed inset-y-0 right-0 ${Z.overlay} flex w-[min(420px,100vw)] flex-col border-l bg-background shadow-xl`}>
+    <aside data-overlay id={WORK_BOARD_ID} aria-label="Work board" className={`fixed inset-y-0 right-0 ${Z.overlay} flex w-[min(420px,100vw)] flex-col border-l bg-background shadow-xl`}>
       <header className="flex items-center gap-2 border-b p-3">
         <ListChecks aria-hidden className="size-4 text-muted-foreground" />
         <h2 className="flex-1 text-sm font-semibold">Work board</h2>
