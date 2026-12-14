@@ -46,6 +46,7 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
   let gen = 0; // a restart after stop() must not leave the abandoned loop polling too
   let handling: Promise<void> | null = null;
   let abort: AbortController | null = null; // the running loop's long poll, aborted by stop()
+  let loop: Promise<void> | null = null; // the running loop, awaited by stop()
   let lastPoll: number | null = null;
   let conflicted = false;
   let conflictSince: number | null = null;
@@ -78,7 +79,7 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
   }
 
   /** Decides the wait after a failed call; false = stop polling. */
-  async function failed(err: unknown): Promise<boolean> {
+  async function failed(err: unknown, signal: AbortSignal): Promise<boolean> {
     if (isDeadToken(err)) {
       log("telegram poller: token rejected (401); polling stopped");
       deps.onDead();
@@ -95,7 +96,7 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
         conflictSince = null;
         await sleep(CONFLICT_PAUSE_MS);
       }
-      await dropWebhook(); // a webhook set meanwhile also answers 409
+      await dropWebhook(signal); // a webhook set meanwhile also answers 409
       return true;
     }
     if (err instanceof TgApiError && err.code === 429 && err.retryAfter !== undefined) {
@@ -107,19 +108,20 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
     return true;
   }
 
-  async function dropWebhook(): Promise<void> {
+  async function dropWebhook(signal: AbortSignal): Promise<void> {
     const api = deps.api();
-    if (!api) return;
+    if (!api || signal.aborted) return;
     try {
-      await api.call("deleteWebhook", { drop_pending_updates: false });
+      await api.call("deleteWebhook", { drop_pending_updates: false }, undefined, signal);
     } catch (err) {
+      if (signal.aborted) return; // stopped: nothing left to report
       log(`telegram poller: deleteWebhook failed: ${(err as Error).message}`); // getUpdates reports what still matters
     }
   }
 
   async function run(my: number, signal: AbortSignal): Promise<void> {
     const alive = () => running && my === gen && !signal.aborted;
-    await dropWebhook(); // M6: a webhook makes every getUpdates answer 409
+    await dropWebhook(signal); // M6: a webhook makes every getUpdates answer 409
     while (alive()) {
       const api = deps.api();
       if (!api) { await sleep(POLL_PARKED_MS); continue; }
@@ -128,7 +130,7 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
         batch = await api.call<TgUpdate[]>("getUpdates", { offset: deps.store.offset(), timeout: POLL_TIMEOUT_S, allowed_updates: ALLOWED_UPDATES }, POLL_TIMEOUT_S * 1000 + POLL_MARGIN_MS, signal);
       } catch (err) {
         if (!alive()) return;
-        if (!(await failed(err))) { running = false; return; }
+        if (!(await failed(err, signal))) { running = false; return; }
         continue;
       }
       if (!alive()) return; // the reply of a poll that outlived stop(): left unconfirmed for the next start
@@ -150,7 +152,7 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
     running = true;
     const my = ++gen;
     abort = new AbortController();
-    void run(my, abort.signal)
+    loop = run(my, abort.signal)
       .catch((err: unknown) => log(`telegram poller: loop stopped: ${(err as Error).message}`))
       .finally(() => {
         if (my !== gen) return;
@@ -159,7 +161,10 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
       });
   }
 
-  /** Stops the loop at once: the in-flight long poll is aborted (nothing it carried is handled), handling in progress is awaited. */
+  /**
+   * Stops the loop at once: the in-flight long poll is aborted (nothing it carried is handled), handling in progress is
+   * awaited, and it resolves once the loop has returned, so no getUpdates of this poller is open any more.
+   */
   async function stop(): Promise<void> {
     running = false;
     abort?.abort();
@@ -167,6 +172,7 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
     wake?.();
     if (active === self) active = null;
     await handling;
+    await loop;
   }
 
   return self;

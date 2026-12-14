@@ -45,7 +45,7 @@ import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
 import { startBoard } from "../board/board.host.ts";
-import { startTelegram, type TelegramHost } from "../telegram/telegram.host.ts";
+import { awaitTelegramStop, startTelegram, type TelegramHost } from "../telegram/telegram.host.ts";
 import { shellHandlers } from "./shells.host.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
@@ -243,7 +243,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
-  let shuttingDown = false, handingOff = false;
+  let shuttingDown = false, handingOff = false, tgStopped: Promise<void> | undefined;
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
@@ -264,17 +264,18 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       resumer.dispose(); conn.dispose();
       wake.dispose();
       brain.beginClose();
-      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); tg?.dispose();
+      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); tgStopped = tg?.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();
-      await reg.stopAll();
+      await Promise.all([reg.stopAll(), awaitTelegramStop(tgStopped, log)]);
     },
     // A restart: every chat child keeps running for the next host (pending approvals stay in its files); never signalled.
     onHandoff: async () => {
       handingOff = true;
       approvals.dispose();
-      await runHandoffHooks(o.handoffHooks ?? [], log);
+      // The Telegram stop begun in onStopping ends here, so the next host never meets this long poll (409) or resends a send.
+      await Promise.all([runHandoffHooks(o.handoffHooks ?? [], log), awaitTelegramStop(tgStopped, log)]);
       const summary = await reg.handoffAll();
       flushState(); // the handed-off pids are on disk before the next host boots
       writeHandoffSummary(summary);

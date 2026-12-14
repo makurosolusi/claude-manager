@@ -23,6 +23,9 @@ export const OUTBOX_PARKED_MS = 30_000;
 
 const CUT_NOTE = "\n\n(cut here; the full text is in the dashboard)";
 
+/** Thrown by `pace` when the outbox stopped before an item's first part: nothing went out, the row stays due as stored. */
+class Stopped extends Error {}
+
 /** Test seams: a clock-driven sleep, the jitter source and the log. */
 export interface OutboxOptions {
   sleep?: (ms: number) => Promise<void>;
@@ -36,19 +39,19 @@ export interface OutboxOptions {
 const permanent = (err: unknown): boolean => err instanceof TgApiError && err.code >= 400 && err.code < 500 && err.code !== 401;
 
 /** Sends `text` as HTML parts (buttons on the last part); a part Telegram cannot parse is resent as plain text. */
-async function sendParts(api: TgApi, chatId: number, item: OutItem, paceBefore: () => Promise<void>, silent: boolean): Promise<number[]> {
+async function sendParts(api: TgApi, chatId: number, item: OutItem, paceBefore: (first: boolean) => Promise<void>, silent: boolean): Promise<number[]> {
   let parts = splitText(item.text);
   if (parts.length > OUTBOX_MAX_PARTS) parts = [...parts.slice(0, OUTBOX_MAX_PARTS - 1), clipText(parts[OUTBOX_MAX_PARTS - 1]!, TG_TEXT_MAX - CUT_NOTE.length) + CUT_NOTE];
   const ids: number[] = [];
   for (const [i, part] of parts.entries()) {
     const markup = { ...(i === parts.length - 1 && item.buttons?.length ? { reply_markup: { inline_keyboard: item.buttons } } : {}), ...(silent ? { disable_notification: true } : {}) };
-    await paceBefore();
+    await paceBefore(i === 0);
     let msg: TgMessage;
     try {
       msg = await api.call<TgMessage>("sendMessage", { chat_id: chatId, text: escapeHtml(part), parse_mode: "HTML", ...markup });
     } catch (err) {
       if (!isParseError(err)) throw err;
-      await paceBefore();
+      await paceBefore(false);
       msg = await api.call<TgMessage>("sendMessage", { chat_id: chatId, text: part, ...markup });
     }
     ids.push(msg.message_id);
@@ -71,11 +74,17 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
     wake = () => { clearTimeout(timer); wake = null; resolve(); };
   }));
 
-  /** Waits out the per-chat gap and any 429 pause, then stamps the send. */
-  async function pace(): Promise<void> {
+  /**
+   * Waits out the per-chat gap and any 429 pause, then stamps the send. A stop before an item's first part throws
+   * `Stopped` (the next host sends the row); once a part went out the item is finished, so no part is ever sent twice.
+   */
+  async function pace(first: boolean): Promise<void> {
     const at = Math.max(lastSentAt + PER_CHAT_GAP_MS, pausedUntil);
-    const wait = at - deps.now();
-    if (wait > 0) await sleep(wait);
+    for (let wait = at - deps.now(); ; wait = at - deps.now()) {
+      if (first && !running) throw new Stopped("telegram outbox: stopped before sending");
+      if (wait <= 0) break;
+      await sleep(wait); // stop() wakes it early: the loop re-checks, and a later part waits out the rest of the gap
+    }
     lastSentAt = deps.now();
   }
 
@@ -105,7 +114,7 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
       deps.store.finish(row.id, { chatId, messageId: ids[ids.length - 1]! }, deps.now());
       deps.onSent?.(item, ids);
     } catch (err) {
-      failed(row, err);
+      if (!(err instanceof Stopped)) failed(row, err);
     }
   }
 
@@ -147,6 +156,7 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
         log(`telegram outbox: loop stopped: ${(err as Error).message}`);
       });
     },
+    /** Resolves once the loop returned: a send in flight is finished and recorded, an item not yet started stays due. */
     async stop() {
       running = false;
       wake?.();

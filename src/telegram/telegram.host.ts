@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { Card } from "../board/board.types.ts";
 import { readableVaultValues } from "../feedback/feedback.vault.ts";
+import { within } from "../host/chat.lines.ts";
 import { recordHostOrder } from "../host/host.orders.ts";
 import type { HandlerContext, HostHandler, HostHandlers } from "../host/host.socket.ts";
 import type { HostArgs, HostEvent, HostVerb, ManagerRecord } from "../host/host.types.ts";
@@ -30,6 +31,8 @@ import { TELEGRAM_VERBS } from "./telegram.verbs.types.ts";
 
 /** How often quiet hours, summaries, the enabled switch and pruning are checked. */
 export const TELEGRAM_TICK_MS = 60_000;
+/** The longest a host shutdown or restart handoff waits for the poller and outbox to stop before carrying on. */
+export const TELEGRAM_STOP_TIMEOUT_MS = 3_000;
 /** Shorter vault values are not masked by value: they would blank ordinary words. */
 const SECRET_MIN = 6;
 
@@ -85,7 +88,8 @@ export interface TelegramHost {
   onCard(managerId: string, card: Card): void;
   /** Settles once the stored token was read and the loops started. */
   ready: Promise<void>;
-  dispose(): void;
+  /** Stops the timer and the loops: the long poll is aborted, a send in flight finishes; resolves once both loops returned. */
+  dispose(): Promise<void>;
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -108,7 +112,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, ready: Promise.resolve(), dispose: () => undefined };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -241,10 +245,19 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
       }
     },
     ready,
-    dispose() {
+    async dispose() {
       clearInterval(timer);
       relay.dispose();
-      void stopLoops().catch((err: unknown) => d.log(`telegram: stopping failed: ${msg(err)}`));
+      await stopLoops().catch((err: unknown) => d.log(`telegram: stopping failed: ${msg(err)}`));
     },
   };
+}
+
+/**
+ * Waits up to `ms` for a Telegram `dispose()` (shutdown and handoff), so the next host's poller never overlaps this one.
+ * A timeout is logged and the host carries on: an outbox row not yet started is still due for the next host, and one
+ * already sending is recorded by this process if it lives long enough, else resent by the next host.
+ */
+export async function awaitTelegramStop(stopping: Promise<void> | undefined, log: (line: string) => void, ms = TELEGRAM_STOP_TIMEOUT_MS): Promise<void> {
+  if (stopping && (await within(stopping, ms)) === "timeout") log(`telegram: the poller and outbox did not stop within ${ms} ms; carrying on`);
 }
