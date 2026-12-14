@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { hidden } from "../machine/process.group.ts";
 import { sweepDue } from "../reminders/reminder.store.ts";
 import type { Reminder } from "../reminders/reminder.types.ts";
@@ -88,6 +89,18 @@ export async function runNotify(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The host's per-manager notifier: skipped while the owner watches that manager, titled by its project folder (never
+ * prompt text); a failed delivery is one log line.
+ */
+export function managerNotifier(d: { command: string[] | null; watching: (managerId: string) => boolean; cwdOf: (managerId: string) => string | undefined; log: (line: string) => void }) {
+  return (kind: NotifyKind, managerId: string): void => {
+    if (d.watching(managerId)) return;
+    const cwd = d.cwdOf(managerId);
+    void runNotify(d.command, { kind, managerId, title: cwd ? basename(cwd) : "claude-manager" }).then((r) => !r.ok && d.log(`notify ${kind} for ${managerId}: ${r.error}`));
+  };
 }
 
 /**

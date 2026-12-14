@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { alertStillSuspended, hostSuspendWatch } from "../src/host/crash.cut.ts";
 import type { ExitReason, ManagerRecord } from "../src/host/host.types.ts";
+import type { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { newRecord } from "../src/host/manager.spawn.ts";
+import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
+import { createNotifier } from "../src/telegram/telegram.notify.ts";
+import type { OutItem } from "../src/telegram/telegram.types.ts";
 import { SUSPENDED_ALERT_MIN, SuspendWatch } from "../src/host/suspend.watch.ts";
 
 // The watchdog's check of managers without a child: suspended with open tasks, not by the owner, past the grace time:
@@ -49,6 +54,26 @@ describe("suspended with open tasks", () => {
     s.at(60 * MIN);
     expect(s.watch.tick()).toEqual([]);
     expect(s.alerts).toEqual([]);
+  });
+
+  test("the host watch marks the record, so its status event carries the alert to Telegram, and notifies the owner", () => {
+    const s = setup();
+    const m = s.add("m1", "cut");
+    const patched: ManagerRecord["exit"][] = [];
+    const notified: string[] = [];
+    const reg = { list: () => [m], recordExit: (_id: string, p: { exit: ManagerRecord["exit"] }) => (patched.push(p.exit), m) } as unknown as Pick<ManagerRegistry, "list" | "recordExit">;
+    const watch = hostSuspendWatch({ reg, db: null, notify: (id) => void notified.push(id), log: () => undefined });
+    expect(watch.tick()).toEqual([]); // no tasks.db: no open tasks known, no alert
+    const tg: OutItem[] = [];
+    alertStillSuspended(m, 3, { notify: (id) => void notified.push(id), mark: (r, n) => reg.recordExit(r.id, { exit: { ...r.exit!, stillOpen: n } }), log: () => undefined, report: () => false });
+    expect(notified).toEqual(["m1"]);
+    expect(patched).toEqual([{ ...m.exit!, stillOpen: 3 }]);
+    const n = createNotifier({
+      settings: () => ({ ...TELEGRAM_DEFAULTS }), afk: () => false, watching: () => false, inQuiet: () => false, now: () => T0, nameOf: () => "noc",
+      push: (i) => (tg.push(i), true), issue: () => "n1",
+    });
+    n.onEvent({ type: "status", managerId: "m1", status: "suspended", manager: { ...m, exit: patched[0]! } });
+    expect(tg).toEqual([{ kind: "failed", text: "Still suspended: noc has 3 open task(s) (cut).", urgent: false, dedupe: `still:m1:${m.exit!.at}` }]);
   });
 
   test("a budget stop or a host restart that stays suspended counts", () => {

@@ -3,8 +3,8 @@ import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import type { Exit } from "../src/host/chat.process.ts";
 import { Ring } from "../src/host/chat.ring.ts";
 import type { TurnError } from "../src/host/connection.types.ts";
-import { CrashResumer, CUT_RESUME_DELAY_MS } from "../src/host/crash.resume.ts";
-import type { ManagerRecord } from "../src/host/host.types.ts";
+import { CrashResumer, CUT_RESUME_DELAY_MS, CUT_SETTLE_MS } from "../src/host/crash.resume.ts";
+import type { CutBy, ManagerRecord } from "../src/host/host.types.ts";
 import type { ChildExitHook, ExitInfo, ManagerRegistry } from "../src/host/manager.registry.ts";
 import { exitRecord, newRecord } from "../src/host/manager.spawn.ts";
 import type { NotifyKind } from "../src/host/notify.ts";
@@ -61,31 +61,58 @@ function setup(o: { unattended?: boolean; paused?: boolean; sendFails?: boolean 
   const sigint: Exit = { code: null, signal: "SIGINT", reason: "interrupted", stderrTail: "" };
   const stopped: Exit = { code: 0, signal: null, reason: "stopped", stderrTail: "" };
   const live = () => timers.filter((t) => t.live);
-  return { rec, turns, sends, notes, notified, reports, logs, live, end, sigint, stopped, info };
+  /** Fires the oldest pending timer by hand (`ms` must match). */
+  const fire = (ms: number) => {
+    const t = live()[0]!;
+    expect(t.ms).toBe(ms);
+    t.live = false;
+    t.fn();
+  };
+  /** A host interrupt's SIGINT fallback ends the child, and the chat does not carry on within the settle time. */
+  const cut = (by: CutBy) => (end(sigint, null, by), fire(CUT_SETTLE_MS));
+  return { rec, turns, sends, notes, notified, reports, logs, live, end, sigint, stopped, info, fire, cut };
 }
 
 describe("a manager suspended mid-work, not by its owner", () => {
+  test("send-now, and the chat carries on with the sender's turn: nothing is stuck, no alert", () => {
+    const s = setup({ unattended: true });
+    s.end(s.sigint, null, { by: "send-now" });
+    expect(s.notified).toEqual([]);
+    Object.assign(s.rec, { status: "working", pid: 43 }); // the requeued turn started a new child
+    s.fire(CUT_SETTLE_MS);
+    expect([s.notified, s.notes, s.turns, s.reports]).toEqual([[], [], [], []]);
+    expect(s.live()).toHaveLength(0);
+    expect(s.logs.some((l) => l.includes("carried on after the interrupt"))).toBe(true);
+  });
+
+  test("send-now, and the chat stays suspended with its turn requeued: the alert", () => {
+    const s = setup({ unattended: false });
+    s.cut({ by: "send-now" });
+    expect(s.rec).toMatchObject({ status: "suspended", exit: { reason: "cut", problem: "interrupted", cut: { by: "send-now" } } });
+    expect(s.notified).toEqual(["suspended"]);
+  });
+
   test("unattended: lastError, the host note, the alert and node report, then one automatic resume", async () => {
     const s = setup({ unattended: true });
-    s.end(s.sigint, null, { by: "send-now", rule: `a new message sent with "now"` });
+    s.cut({ by: "send-now", rule: `a new message sent with "now"` });
     expect(s.rec).toMatchObject({ status: "suspended", lastTurnOk: false, lastError: { class: "interrupted" }, exit: { reason: "cut", problem: "interrupted" } });
     expect(s.notes[0]).toStartWith(`[claude-manager] No person rejected this: a new message sent with "now"`);
     expect(s.notified).toEqual(["suspended"]);
     expect(s.reports).toEqual([`Manager m1 suspended mid-work by a new message sent with "now"`]);
     expect(s.live().map((t) => t.ms)).toEqual([CUT_RESUME_DELAY_MS]);
     expect(s.rec.resumeAt).toBe(new Date(T0 + CUT_RESUME_DELAY_MS).toISOString());
-    s.live()[0]!.fn();
+    s.fire(CUT_RESUME_DELAY_MS);
     await Bun.sleep(0);
     expect(s.sends).toEqual(["m1"]);
   });
 
   test("no loop: cut again before any turn ended well, it alerts but is not resumed again", async () => {
     const s = setup({ unattended: true });
-    s.end(s.sigint, null, { by: "host" });
-    s.live()[0]!.fn();
-    s.live()[0]!.live = false;
+    s.cut({ by: "host" });
+    s.fire(CUT_RESUME_DELAY_MS);
     await Bun.sleep(0);
-    s.end(s.sigint, null, { by: "host" });
+    Object.assign(s.rec, { status: "working", pid: 43 });
+    s.cut({ by: "host" });
     expect(s.notified).toEqual(["suspended", "suspended"]);
     expect(s.live()).toHaveLength(0);
     expect(s.sends).toEqual(["m1"]);
@@ -94,9 +121,8 @@ describe("a manager suspended mid-work, not by its owner", () => {
 
   test("no loop when the resume itself fails: logged, never retried", async () => {
     const s = setup({ unattended: true, sendFails: true });
-    s.end(s.sigint, null, { by: "host" });
-    s.live()[0]!.fn();
-    s.live()[0]!.live = false;
+    s.cut({ by: "host" });
+    s.fire(CUT_RESUME_DELAY_MS);
     await Bun.sleep(0);
     expect(s.logs.some((l) => l.includes("automatic resume failed: spawn failed"))).toBe(true);
     expect(s.live()).toHaveLength(0);
@@ -105,18 +131,17 @@ describe("a manager suspended mid-work, not by its owner", () => {
 
   test("after a good turn since the resume, a later cut is a new episode and resumes again", async () => {
     const s = setup({ unattended: true });
-    s.end(s.sigint, null, { by: "host" });
-    s.live()[0]!.fn();
-    s.live()[0]!.live = false;
+    s.cut({ by: "host" });
+    s.fire(CUT_RESUME_DELAY_MS);
     await Bun.sleep(0);
-    s.rec.lastTurnOk = true;
-    s.end(s.sigint, null, { by: "host" });
-    expect(s.live()).toHaveLength(1);
+    Object.assign(s.rec, { status: "working", pid: 43, lastTurnOk: true });
+    s.cut({ by: "host" });
+    expect(s.live().map((t) => t.ms)).toEqual([CUT_RESUME_DELAY_MS]);
   });
 
   test("attended: the alert, no automatic resume", () => {
     const s = setup({ unattended: false });
-    s.end(s.sigint, null, { by: "send-now" });
+    s.cut({ by: "host" });
     expect(s.notified).toEqual(["suspended"]);
     expect(s.live()).toHaveLength(0);
   });

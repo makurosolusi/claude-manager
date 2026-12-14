@@ -35,6 +35,8 @@ export interface ResumerDeps {
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 /** How long after a cut the one automatic resume on an unattended machine waits. */
 export const CUT_RESUME_DELAY_MS = RESUME_BACKOFF_MS[0];
+/** How long a chat a host interrupt ended has to carry on (the send-now's own turn) before it counts as stuck. */
+export const CUT_SETTLE_MS = 5_000;
 /** Our own stops with nothing to report (a connection stop resumes through connection.failover.ts, a restart starts again at once). */
 const QUIET_STOPS: readonly ExitReason[] = ["owner", "reaped", "host-restart", "connection", "restart"];
 const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
@@ -114,8 +116,23 @@ export class CrashResumer {
    * report, and on an unattended machine one automatic resume; none again while no turn has ended well since.
    */
   private onCut(m: ManagerRecord, base: NonNullable<ManagerRecord["exit"]>, info: ExitInfo): void {
-    const reg = this.d.registry;
     if (!info.turnOpen && !info.openCalls.length && !base.cut) return this.d.pushHealth(m);
+    if (base.reason === "budget") return this.alertCut(m, base);
+    // A send-now cut by the SIGINT fallback: the sender's turn usually starts the chat again at once (a send also cancels
+    // this check). Only a chat still suspended at the same exit after `CUT_SETTLE_MS` did not continue: then alert.
+    this.clear(m.id);
+    this.pending.set(m.id, this.timers.set(() => {
+      this.pending.delete(m.id);
+      const rec = this.d.registry.list().find((r) => r.id === m.id);
+      if (this.disposed || !rec) return;
+      if (rec.status !== "suspended" || rec.pid !== null || rec.exit?.at !== base.at) return this.d.log(`manager ${m.id}: carried on after the interrupt; no alert`);
+      this.alertCut(rec, base);
+    }, CUT_SETTLE_MS));
+  }
+
+  /** The alert half of `onCut`, for a manager that stays suspended mid-work. */
+  private alertCut(m: ManagerRecord, base: NonNullable<ManagerRecord["exit"]>): void {
+    const reg = this.d.registry;
     const exit = { ...base, problem: "interrupted" as const };
     const again = this.cutResumed.has(m.id) && m.lastTurnOk !== true;
     const resume = !again && m.pinned && m.mode !== "terminal" && !this.d.paused?.(m.id) && (this.d.unattended ?? ((r) => nobodyAt(r.cwd, this.d.log)))(m);

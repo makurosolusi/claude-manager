@@ -240,8 +240,7 @@ export abstract class RegistryCore extends RegistryBase {
     if (app || body !== text) this.recordApp(rec, body);
     if (images?.length) this.guard(rec.id, "noting the turn's images", () => noteSentImages(live.child.mapState, uuid, images));
     live.child.send(body, uuid, images);
-    // A new turn: an earlier interrupt no longer explains how this child ends.
-    Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime(), interruptBy: undefined });
+    Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);
   }
 

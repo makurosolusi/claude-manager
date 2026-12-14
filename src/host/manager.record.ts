@@ -52,6 +52,8 @@ export interface ManagerRecord {
     problem?: "signed-out" | "interrupted";
     /** Who interrupted the turn before the child ended, when something did: a rule of the host, or a person (`owner`). */
     cut?: CutBy;
+    /** Open tasks when the watchdog found it still suspended (suspend.watch.ts); the status event carries the alert to Telegram. */
+    stillOpen?: number;
   } | null;
   /** ISO times of crashes, pruned to the crash window; each earlier one was followed by a resume (automatic or the owner's). */
   restarts: string[];
