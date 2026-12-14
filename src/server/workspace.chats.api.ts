@@ -9,7 +9,7 @@ import type { ApiModule } from "./api.routes.ts";
 import { pathOfId } from "./privacy.state.ts";
 import { rootParam } from "./workspace.api.ts";
 import { busyReasons, liveManagers, sessionOf } from "./workspace.chats.busy.ts";
-import { restoreTrash, trashSessions, type TrashResult } from "./workspace.chats.trash.ts";
+import { restoreTrash, transcriptMtime, trashSessions, type TrashResult } from "./workspace.chats.trash.ts";
 import { defaultCaller, errorResponse, fail, type HostCaller } from "./workspace.http.ts";
 import { loadSidebar } from "./workspace.sidebar.store.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
@@ -78,7 +78,8 @@ async function trash(db: Database, body: Record<string, unknown>, call: HostCall
   const busy = await busyReasons(db, call, batch);
   const kept = [...busy].map(([id, reason]) => ({ id, reason }));
   const go = batch.filter((id) => !busy.has(id));
-  if (body.dryRun === true) return Response.json({ dryRun: true, ids: go, skipped: kept });
+  // `empty`: ids with no transcript yet (an open chat with no message saved); the page stops those and counts them deleted.
+  if (body.dryRun === true) return Response.json({ dryRun: true, ids: go, skipped: kept, empty: go.filter((id) => transcriptMtime(id) === null) });
   const result: TrashResult = go.length ? trashSessions(db, go, ARCHIVE_EMPTY_SESSIONS) : { batch: "", trashed: [], skipped: [] };
   return Response.json({ ...result, skipped: [...kept, ...result.skipped], more });
 }

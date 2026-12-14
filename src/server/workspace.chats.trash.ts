@@ -80,14 +80,22 @@ const besideName = (rel: string, batch: string): string => {
   return rel.endsWith(".jsonl") ? `${rel.slice(0, -".jsonl".length)}${tag}.jsonl` : `${rel}${tag}`;
 };
 
+/** Why an id is skipped when it has no transcript: deleted already (a double click, another tab) or never on this computer. */
+export const MISSING_REASON = "already deleted, or not on this computer";
+
+/** When a session's transcript was last written (ms, newest of its files), or null when it has none on this computer. */
+export function transcriptMtime(id: string): number | null {
+  if (!SESSION_ID.test(id)) return null;
+  const times = transcriptEntries(id).map((rel) => newestMtime(join(projectsDir(), rel)));
+  return times.length ? Math.max(...times) : null;
+}
+const newestMtime = (path: string): number => Math.max(statSync(path).mtimeMs, ...jsonlUnder(path).map((f) => statSync(f).mtimeMs));
+
 /**
  * Moves the sessions' transcripts to the trash and forgets them in the database, as one batch (one Undo). A session with no
  * transcript on disk is skipped, since forgetting it would lose its usage history for good. Throws (after moving the files
  * back) when the database step fails. Call it under withWriteLock; archive-then-forget is what `sessions forget` already requires.
  */
-/** Why an id is skipped when it has no transcript: deleted already (a double click, another tab) or never on this computer. */
-export const MISSING_REASON = "already deleted, or not on this computer";
-
 export function trashSessions(db: Database, ids: readonly string[], archiveEmpty: boolean, now = new Date()): TrashResult {
   purgeTrash(now);
   const skipped: TrashResult["skipped"] = [];

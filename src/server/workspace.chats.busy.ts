@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { HostDownError } from "../host/host.client.ts";
 import type { ManagerRecord } from "../host/host.types.ts";
 import { runningWorkers } from "./managers.service.ts";
+import { transcriptMtime } from "./workspace.chats.trash.ts";
 import type { HostCaller } from "./workspace.http.ts";
 
 // Why a chat cannot be deleted right now: a turn or workers running, or activity a moment ago (it may be open in a terminal).
@@ -37,11 +38,22 @@ export function runningReasons(managers: readonly ManagerRecord[], ids: readonly
   return out;
 }
 
-/** Running reasons plus chats active in the last RECENT_MS, for the ids of one delete (empty ids ask the host nothing). */
-export async function busyReasons(db: Database, call: HostCaller, ids: readonly string[]): Promise<Map<string, string>> {
+export const RECENT_REASON = "it was active a moment ago and may be open in a terminal";
+
+/**
+ * Running reasons plus chats active in the last RECENT_MS, for the ids of one delete (empty ids ask the host nothing). A chat
+ * sync has not read yet has no sessions row: its transcript's modified time says how recent it is instead.
+ */
+export async function busyReasons(db: Database, call: HostCaller, ids: readonly string[], now = Date.now()): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
-  const busy = runningReasons(await liveManagers(call), ids);
-  const recent = db.query<{ id: string }, [string, string]>("SELECT s.id FROM sessions s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.last_ts > ?").all(JSON.stringify(ids), new Date(Date.now() - RECENT_MS).toISOString());
-  for (const r of recent) if (!busy.has(r.id)) busy.set(r.id, "it was active a moment ago and may be open in a terminal");
+  const busy = runningReasons(await liveManagers(call), ids, now);
+  const rows = db.query<{ id: string; last_ts: string | null }, [string]>("SELECT s.id, s.last_ts FROM sessions s WHERE s.id IN (SELECT value FROM json_each(?))").all(JSON.stringify(ids));
+  const known = new Map(rows.map((r) => [r.id, r.last_ts]));
+  const cut = now - RECENT_MS;
+  for (const id of ids) {
+    if (busy.has(id)) continue;
+    const at = known.has(id) ? Date.parse(known.get(id) ?? "") : transcriptMtime(id);
+    if (at !== null && at > cut) busy.set(id, RECENT_REASON);
+  }
   return busy;
 }

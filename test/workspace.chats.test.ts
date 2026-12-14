@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { markActor } from "../src/server/access.guard.ts";
 import { sync } from "../src/ingest/ingest.service.ts";
@@ -185,6 +185,7 @@ describe("delete to the trash and undo", () => {
   test("a chat whose transcript sync has not read yet is still deleted (no 409 'only archived sessions'), and Undo brings it back", async () => {
     const p = await setup([["aaaa", 1]]);
     writeFileSync(logPath("fresh"), `${line("fresh", p.cwd, Date.now() - DAY)}\n`); // on disk, not in the database yet
+    utimesSync(logPath("fresh"), new Date(Date.now() - DAY), new Date(Date.now() - DAY)); // written a day ago
     const del = await post(mod(), T, { ids: ["fresh"] });
     expect(del.status).toBe(200);
     expect(del.body.trashed).toEqual(["fresh"]);
@@ -192,6 +193,15 @@ describe("delete to the trash and undo", () => {
     expect(db!.query("SELECT id FROM forgotten_sessions WHERE id = 'fresh'").all()).toHaveLength(1);
     expect((await post(mod(), "/api/workspace/chats/untrash", { batch: del.body.batch })).status).toBe(200);
     expect(existsSync(logPath("fresh"))).toBe(true);
+  });
+
+  test("an unsynced chat whose transcript was written a moment ago is skipped (it may run in a terminal); dryRun names chats with no transcript yet", async () => {
+    const p = await setup([["aaaa", 1]]);
+    writeFileSync(logPath("live1"), `${line("live1", p.cwd, Date.now())}\n`); // no sessions row, written now
+    const del = await post(mod(), T, { ids: ["live1"] });
+    expect(del.body).toMatchObject({ trashed: [], skipped: [{ id: "live1", reason: "it was active a moment ago and may be open in a terminal" }] });
+    expect(existsSync(logPath("live1"))).toBe(true);
+    expect((await post(mod(), T, { ids: ["aaaa", "nomsg"], dryRun: true })).body).toEqual({ dryRun: true, ids: ["aaaa", "nomsg"], skipped: [], empty: ["nomsg"] });
   });
 
   test("only the owner deletes: an agent and a read-only page are refused", async () => {
