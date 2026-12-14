@@ -5,7 +5,6 @@ import type { WorkerView } from "../../host/workers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
-import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
@@ -14,7 +13,7 @@ import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 import { cardOf } from "@/lib/workspace.workers.ts";
-import { contextLeft, taskText, workingFirst, type Bot, type BotState } from "@/lib/workspace.team.ts";
+import { taskText, workingFirst, type Bot, type BotState } from "@/lib/workspace.team.ts";
 
 /** Tone and plain word of each bot state; colour is never the only cue. */
 export const STATE_TONE: Record<BotState, { tone: ToneKey; label: string }> = {
@@ -120,32 +119,3 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
 
 /** Text colour of the context left: red under 10 %, amber under 30 %, green above, muted when unknown. */
 export const leftTone = (left: number | null) => (left === null ? "text-muted-foreground" : left <= 10 ? "text-tone-danger-fg" : left <= 30 ? "text-tone-warning-fg" : "text-tone-success-fg");
-
-const RING_R = 9;
-const RING_C = 2 * Math.PI * RING_R;
-/** Context left (ring) and this chat's cost, with the details in a tooltip; the ring is hidden until the host reports a turn. */
-export function ContextMeter({ usedPct, costUsd }: { usedPct: number | null; costUsd: number }) {
-  const left = contextLeft(usedPct);
-  if (left === null && costUsd <= 0) return null;
-  const tone = leftTone(left);
-  const tip = (
-    <span className="flex flex-col gap-0.5 text-left">
-      {left !== null && <span>Context: {left}% left ({100 - left}% used). Claude compacts the chat when it runs out.</span>}
-      <span>This chat so far: {fmtUsd(costUsd)}, workers included.</span>
-    </span>
-  );
-  return (
-    <Tooltip side="bottom" focusable content={tip}>
-      <span aria-label={`${left === null ? "" : `Context ${left}% left. `}Cost ${fmtUsd(costUsd)}`} className="inline-flex h-8 flex-none items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground tabular-nums">
-        {left !== null && (
-          <svg aria-hidden viewBox="0 0 24 24" className={cn("size-5 -rotate-90", tone)}>
-            <circle cx="12" cy="12" r={RING_R} fill="none" strokeWidth="3" className="stroke-muted" />
-            <circle cx="12" cy="12" r={RING_R} fill="none" strokeWidth="3" stroke="currentColor" strokeLinecap="round" strokeDasharray={RING_C} strokeDashoffset={RING_C * (1 - left / 100)} className="motion-safe:transition-[stroke-dashoffset] motion-safe:duration-500" />
-          </svg>
-        )}
-        {left !== null && <span className="max-sm:hidden">{left}% left</span>}
-        {costUsd > 0 && <span className="max-sm:hidden">· {fmtUsd(costUsd)}</span>}
-      </span>
-    </Tooltip>
-  );
-}

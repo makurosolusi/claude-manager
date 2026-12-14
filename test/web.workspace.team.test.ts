@@ -6,7 +6,7 @@ import type { WorkerView } from "../src/host/workers.types.ts";
 import { resolveStartAgent } from "../src/host/manager.spawn.ts";
 import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
-import { ContextMeter, TeamView } from "../src/web/components/workspace.team.tsx";
+import { TeamView } from "../src/web/components/workspace.team.tsx";
 import { agentKeyOf, isAgentKey, MODES, modeLabel, readLastAgent, rememberAgent, replySegments, riskyMode, startFields } from "../src/web/lib/workspace.model.ts";
 import { botsOf, contextLeft, delegationOf, spendByType, startSpendPoll, TEAM_SPEND_POLL_MS, teamOf, workingNow } from "../src/web/lib/workspace.team.ts";
 
@@ -99,17 +99,13 @@ describe("team components", () => {
     expect(html).not.toContain("Delegated a task");
   });
 
-  test("Team view lists each bot with its state and task; the meter says context left", () => {
+  test("Team view lists each bot with its state and task", () => {
     const bots = botsOf(division(), pool, [worker({})], {});
     const team = renderToStaticMarkup(createElement(TeamView, { team: division(), bots, managerId: "m1", workers: [worker({})], readOnly: true }));
     expect(team).toContain("pencari data");
     expect(team).toContain("2 bots · 1 working now");
     expect(team).toContain("Find 2025 sales data");
     expect(team).toContain("no spend yet");
-    const meter = renderToStaticMarkup(createElement(ContextMeter, { usedPct: 38, costUsd: 0.42 }));
-    expect(meter).toContain("62% left");
-    expect(meter).toContain("$0.42");
-    expect(renderToStaticMarkup(createElement(ContextMeter, { usedPct: null, costUsd: 0 }))).toBe("");
   });
 });
 

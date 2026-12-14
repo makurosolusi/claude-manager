@@ -6,6 +6,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { timeTone } from "@/components/worker.watch.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
+import { stripTaskId } from "@/lib/task.title.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { WORK_BOARD_ID } from "@/lib/workspace.layout.ts";
 import { shellOfRow } from "@/lib/shells.view.ts";
@@ -36,7 +37,7 @@ export function NowItem({ row, onOpen }: { row: NowRow; /** A shell row opens it
   const box = "flex min-w-0 flex-col gap-0.5 rounded-md border bg-muted/40 px-2 py-1.5 text-xs";
   const inner = (
     <>
-      <span className="flex items-center gap-1.5 truncate">{Icon && <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}<span className="font-medium">{row.who}</span>{row.task && <span className="truncate text-muted-foreground">{row.task}</span>}</span>
+      <span className="flex items-center gap-1.5 truncate">{Icon && <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}<span className="font-medium">{row.who}</span>{row.task && <span className="truncate text-muted-foreground">{stripTaskId(row.task)}</span>}</span>
       <span className="truncate text-muted-foreground" title={row.last}>{row.last}</span>
       {(timed || row.alert || row.stalled) && (
         <span className="flex flex-wrap items-center gap-1">
@@ -58,7 +59,7 @@ export function NowItem({ row, onOpen }: { row: NowRow; /** A shell row opens it
 export const StepItem = ({ step: s }: { step: Step }) => (
   <li className="min-w-0">
     <a href={taskHref(s.id)} className={`flex min-h-8 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>
-      <span className="flex items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone}>{STATE_LABEL[s.state].label}</ToneBadge><span className="text-xs text-muted-foreground tabular-nums">{s.id}</span><span className={`truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{s.text}</span></span>
+      <span className="flex items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone}>{STATE_LABEL[s.state].label}</ToneBadge><span className="text-xs text-muted-foreground tabular-nums">{s.id}</span><span className={`truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{stripTaskId(s.text)}</span></span>
       {(s.owner || (s.state === "blocked" && s.why)) && <span className="truncate pl-1 text-xs text-muted-foreground">{[s.owner, s.state === "blocked" ? s.why : undefined].filter(Boolean).join(" · ")}</span>}
     </a>
   </li>
