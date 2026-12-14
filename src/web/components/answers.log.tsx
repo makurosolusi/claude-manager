@@ -6,6 +6,7 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { TemporaryLine } from "@/components/policy.request.card.tsx";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { DetailList } from "@/components/detail.list.tsx";
+import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { type AnswerRow, answerRows, answerText } from "@/lib/answer.detail.ts";
@@ -67,6 +68,9 @@ export function AnswerItem({ r }: { r: AnswerRow }) {
   );
 }
 
+/** Answers shown before Show more. */
+const ANSWERS_PAGE = 20;
+
 /** Logs › Your answers: the host's answered approvals and the answered policy requests, in plain words. */
 export function AnswersLog({ requests, names, tick }: { requests: readonly RequestView[]; names: Record<string, string>; tick: number }) {
   const [approvals, setApprovals] = useState<Approval[] | null>(null);
@@ -81,7 +85,7 @@ export function AnswersLog({ requests, names, tick }: { requests: readonly Reque
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
       {!rows.length && !error && <p className="text-sm text-muted-foreground">No answered items yet. Replies you send show here.</p>}
       <ul aria-label="Your answers" className="flex flex-col divide-y">
-        {rows.map((r) => <AnswerItem key={`${r.kind}:${r.id}`} r={r} />)}
+        <PaginatedList items={rows} pageSize={ANSWERS_PAGE} noun="answers" inList render={(r) => <AnswerItem key={`${r.kind}:${r.id}`} r={r} />} />
       </ul>
     </>
   );

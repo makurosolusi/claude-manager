@@ -10,7 +10,7 @@ import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
 import type { ChangesVerbs } from "./host.verbs.types.ts";
-import type { RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
+import type { ForwardView, RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import type { TasksVerbs } from "../tasks/tasks.verbs.types.ts";
 import type { Board, Card } from "../board/board.types.ts";
@@ -267,7 +267,7 @@ export type HostEvent =
   /** Broadcast to every subscriber: a manager's grants changed (set, revoke, forget). Expiry sends none: an expired grant just stops applying. */
   | { type: "grants"; managerId: string }
   /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
-  | { type: "remotes"; remotes: TunnelView[] };
+  | { type: "remotes"; remotes: TunnelView[]; forwards?: ForwardView[] };
 
 /** Any line the host writes. */
 export type HostWireMessage = HostResponse | { type: "event"; event: HostEvent };

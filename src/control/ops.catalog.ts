@@ -20,6 +20,8 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "POST", path: "/api/remotes", cli: "remotes add" },
   { method: "POST", path: "/api/remotes/:name/tunnel", cli: "remotes tunnel" },
   { method: "PATCH", path: "/api/remotes/:name", cli: "remotes edit" },
+  { method: "POST", path: "/api/remotes/:name/forwards", cli: "remotes forward" },
+  { method: "DELETE", path: "/api/remotes/:name/forwards/:local", cli: "remotes forward" },
   { method: "POST", path: "/api/agent-file/install", cli: "hire path" },
   { method: "POST", path: "/api/managers/host/restart", cli: "host restart" },
   { method: "POST", path: "/api/divisions", cli: "divisions add" },
@@ -68,6 +70,7 @@ export interface Exempt { method: string; path: string; reason: string }
 const CONSENT = "the owner's own consent: an agent answering it would approve itself";
 export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
+  { method: "POST", path: "/api/remotes/_test", reason: "dashboard only: the add-remote wizard's ssh check before saving; on a terminal, remotes add --ssh runs the same nodes status check over ssh before it saves the node" },
   { method: "POST", path: "/api/tasks", reason: "dashboard only: the owner adds a task on the Tasks page and it reaches the manager as a note; the manager creates its own tasks with TaskCreate, which the host mirrors" },
   { method: "POST", path: "/api/tasks/:id/priority", reason: "dashboard only: the owner's own priority change on the Tasks page, sent to the manager as a note; the manager sets priority through TaskCreate/TaskUpdate" },
   { method: "POST", path: "/api/managers/:id/shells/:taskId/stop", reason: "dashboard only: the owner's Stop on a background shell drawer ends that one command (the session keeps running); a manager stops its own shell with TaskStop" },

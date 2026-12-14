@@ -27,6 +27,7 @@ import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
 import { terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.model.ts";
 import { pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot } from "@/lib/workspace.restore.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
+import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
 
@@ -160,12 +161,12 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >
       {refreshError && (
-        <div className="mx-auto w-full max-w-[760px] px-4 pt-2">
+        <div className={`${CHAT_COLUMN} pt-2`}>
           <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={reload}>Retry</Button>}>Could not refresh the project list: {refreshError.message}</Strip>
         </div>
       )}
       {headerFailure && (
-        <div className="mx-auto w-full max-w-[760px] px-4 pt-2">
+        <div className={`${CHAT_COLUMN} pt-2`}>
           <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setHeaderFailure(null)}>Dismiss</Button>}>{headerFailure}</Strip>
         </div>
       )}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Menu, PanelLeft, PanelRight, X } from "lucide-react";
 import { focusComposer } from "@/components/workspace.composer.tsx";
-import { ChatMenu, EditableTitle, FOCUS, HEADER_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
+import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, HEADER_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
@@ -85,22 +85,30 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
         </div>
       )}
       <div id={CHAT_COLUMN_ID} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-12 flex-none items-center gap-1 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
-          {wide
-            ? <IconButton label={railShown ? "Hide chats" : "Show chats"} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>
-            : <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" /></button>}
-          <div className="flex min-w-0 flex-1 items-center gap-1 px-1">
-            {project && <span className="hidden max-w-48 truncate text-sm text-muted-foreground sm:inline">{project}</span>}
-            {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle sm:inline" />}
-            <EditableTitle title={title} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0 flex-1 sm:flex-none" />
+        {/* Two zones that never overlap: the left one shrinks (the title truncates), the right one keeps its size; below `md` Files and the Work board fold into More. */}
+        <header className="grid h-12 flex-none grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
+          <div className="flex min-w-0 items-center gap-1">
+            {wide
+              ? <IconButton label={railShown ? "Hide chats" : "Show chats"} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>
+              : <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" /></button>}
+            <div className="flex min-w-0 items-center gap-1 px-1">
+              {project && <span className="hidden max-w-48 truncate text-sm text-muted-foreground lg:inline">{project}</span>}
+              {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle lg:inline" />}
+              <EditableTitle title={title} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0" />
+            </div>
           </div>
-          <div id={HEADER_SLOT_ID} className="flex flex-none items-center gap-1 empty:hidden" />
-          {panel && (
-            <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
-              <PanelRight aria-hidden className="size-4" />
-            </IconButton>
-          )}
-          {(details || onRename || onDelete) && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />}
+          <div className="flex items-center gap-2">
+            <div id={HEADER_SLOT_ID} className="flex flex-none items-center gap-1 border-r pr-2 empty:hidden" />
+            <div className="flex flex-none items-center gap-1">
+              <div id={HEADER_ACTIONS_SLOT_ID} className="flex items-center gap-1 empty:hidden" />
+              {panel && (
+                <IconButton id={PANEL_TOGGLE_ID} className="max-md:hidden" label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
+                  <PanelRight aria-hidden className="size-4" />
+                </IconButton>
+              )}
+              {(panel || details || onRename || onDelete) && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} files={panel && { open: panel.open, toggle: panel.toggle }} />}
+            </div>
+          </div>
         </header>
         {children}
       </div>

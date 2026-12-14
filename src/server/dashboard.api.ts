@@ -11,6 +11,7 @@ import { FAVICON_PATHS, faviconResponse } from "./favicon.ts";
 import { MONACO_PREFIX, serveMonaco } from "./monaco.assets.ts";
 import { XTERM_PATH, xtermResponse } from "./assets.xterm.ts";
 import { API_MODULES, isWriteRoute } from "./api.routes.ts";
+import { isLocal } from "./claude.auth.api.ts";
 import { isTunnelRequest, LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 import { routeSessionDetail } from "./session.detail.api.ts";
 import { PRESET_ROLES } from "../roles/roles.presets.ts";
@@ -115,7 +116,11 @@ export function handleRequest(req: Request, db: Database, port = DEFAULT_DASHBOA
   const url = new URL(req.url);
   const hosts = session.access?.hosts;
   if (url.pathname.replace(/\/+$/, "") === "/api/session") {
-    return guard(req, url, port, hosts) ?? Response.json({ write: !session.readOnly, token: session.token }, { headers: { "Cache-Control": "no-store" } });
+    // local / tunnel tell the page where it is open, so it hides what only works on the owner's computer instead of showing a 403.
+    const denied = guard(req, url, port, hosts);
+    if (denied) return denied;
+    const local = isLocal(req, url, port);
+    return Response.json({ write: !session.readOnly, token: session.token, local, tunnel: !local && isTunnelRequest(req) }, { headers: { "Cache-Control": "no-store" } });
   }
   if (url.pathname.startsWith(MONACO_PREFIX)) return guard(req, url, port, hosts) ?? serveMonaco(req); // library files: Host check only, like xterm
   const mod = API_MODULES.find((m) => m.matches(url.pathname));

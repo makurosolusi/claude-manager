@@ -1,0 +1,121 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { ClampedText } from "@/components/clamped.text.tsx";
+import { FieldHint } from "@/components/field.hint.tsx";
+import { PaginatedList } from "@/components/paginated.list.tsx";
+import type { Notify } from "@/components/remote.toasts.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
+import { couldnt } from "@/lib/error.copy.ts";
+import { fmtRelative } from "@/lib/format.ts";
+import { ackReports, fetchNodeReports, type NodeReports, type ReportView } from "@/lib/nodes.client.ts";
+import { REMOTE_HELP } from "@/lib/remotes.help.ts";
+
+/** Reports shown at first and added per Show more. */
+export const REPORTS_PAGE = 5;
+/** The most ids one ack call takes (as the server allows). */
+export const MAX_ACK_IDS = 500;
+const KIND_TONE: Record<string, ToneKey> = { blocker: "danger", ask: "warning", approval: "warning", alert: "warning", done: "success" };
+/** The tone of a report kind's badge; unknown kinds are neutral. */
+export const kindTone = (kind: string): ToneKey => KIND_TONE[kind] ?? "neutral";
+
+/** One line of a report: the kind badge, title and time open its body; Mark done sits beside the button, never inside it. */
+function ReportRow({ r, now, busy, onAck }: { r: ReportView; now: number; busy: boolean; onAck: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const unread = !r.ackedAt;
+  return (
+    <li className={cn("rounded-md border", !unread && "opacity-70")}>
+      <div className="flex items-center gap-1 pr-1">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9">
+          <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground transition-transform", open && "rotate-90")} />
+          <Badge variant="outline" className={cn("uppercase", TONE_CLASSES[kindTone(r.kind)].badge)}>{r.kind}</Badge>
+          <span className={cn("min-w-0 flex-1 truncate", unread && "font-medium")}>{r.title}</span>
+          <time dateTime={new Date(r.createdAt).toISOString()} className="flex-none text-xs text-muted-foreground">{fmtRelative(new Date(r.createdAt).toISOString(), now)}</time>
+        </button>
+        {unread ? <Button size="sm" variant="outline" disabled={busy} aria-label={`Mark done: ${r.title}`} onClick={() => onAck(r.id)}>Done</Button> : <span className="px-2 text-xs text-muted-foreground">Handled</span>}
+      </div>
+      {open && (
+        <div className="flex flex-col gap-1 border-t px-3 py-2">
+          {r.body ? <ClampedText text={r.body} lines={3} markdown links={false} /> : <p className="text-sm text-muted-foreground">No text.</p>}
+          {r.refs.length > 0 && <p className="break-all font-mono text-xs text-muted-foreground">{r.refs.join(", ")}</p>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Reports of one remote: unread first, newest 5 then Show more, filters by kind and unread, Mark all done. The text is the remote's own: markdown without links, never HTML. */
+export function RemoteReports({ name, unread, now, notify, onChanged }: { name: string; unread: number; now: number; notify: Notify; onChanged: () => void }) {
+  const [kind, setKind] = useState<string | undefined>();
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [data, setData] = useState<NodeReports | null>(null);
+  const [rows, setRows] = useState<ReportView[]>([]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const latest = useRef(0);
+  const status = unreadOnly ? "unread" : "all";
+
+  const load = useCallback(async (offset: number) => {
+    // Only the newest request may write: a slower answer for an older filter is dropped.
+    const id = ++latest.current;
+    try {
+      const page = await fetchNodeReports(name, { limit: REPORTS_PAGE, offset, kind, status });
+      if (id !== latest.current) return;
+      setData(page);
+      setRows((old) => (offset === 0 ? page.reports : [...old, ...page.reports]));
+      setProblem(null);
+    } catch (e) {
+      if (id === latest.current) setProblem(couldnt("load reports", e instanceof Error ? e.message : String(e)));
+    }
+  }, [name, kind, status]);
+  // A new filter, or a changed unread count (a push, or an ack), starts again from the newest page.
+  useEffect(() => { void load(0); }, [load, unread]);
+
+  const shownUnread = rows.filter((r) => !r.ackedAt).map((r) => r.id);
+  const filtered = kind !== undefined || unreadOnly;
+  // Filtered: only the unread rows loaded under the filter (at most MAX_ACK_IDS); unfiltered: everything.
+  const markIds = shownUnread.slice(0, MAX_ACK_IDS);
+  const markLabel = filtered ? `Mark ${markIds.length} shown as done` : "Mark all done";
+  const ack = async (target: { ids: string[] } | { all: true }) => {
+    setBusy(true);
+    try {
+      const r = await ackReports(name, target);
+      notify("success", r.acked === 1 ? "Marked 1 report done" : `Marked ${r.acked} reports done`);
+      onChanged();
+      await load(0);
+    } catch (e) {
+      notify("danger", couldnt("mark as done", e instanceof Error ? e.message : String(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const kinds = Object.entries(data?.byKind ?? {});
+  const chip = (id: string | undefined, label: string) => (
+    <Button key={label} type="button" size="xs" variant={kind === id ? "secondary" : "ghost"} aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</Button>
+  );
+  return (
+    <section aria-label={`Reports of ${name}`} className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-1">
+        <h4 className="mr-1 text-[13px] font-medium text-muted-foreground">Reports{data ? ` (${data.unread} unread)` : ""}</h4>
+        {kinds.length > 1 && <>{chip(undefined, "All")}{kinds.map(([k, n]) => chip(k, `${k} ${n}`))}</>}
+        <label className="ml-1 flex min-h-6 items-center gap-1.5 text-xs max-sm:min-h-11"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />Unread only</label>
+        <span className="ml-auto flex items-center gap-1">
+          <Button size="xs" variant="outline" disabled={busy || (filtered ? markIds.length === 0 : !data?.unread)} onClick={() => void ack(filtered ? { ids: markIds } : { all: true })}>{markLabel}</Button>
+          <FieldHint text={REMOTE_HELP.markDone} label={markLabel} />
+        </span>
+      </div>
+      {data && <p className="text-xs text-muted-foreground">{data.notice}</p>}
+      {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
+      {data && rows.length === 0 && !problem && <p className="text-sm text-muted-foreground">{unreadOnly ? "No unread reports." : "No reports yet."}</p>}
+      {!data && !problem && <p role="status" className="text-sm text-muted-foreground">Loading reports…</p>}
+      <ul className="flex flex-col gap-1">
+        <PaginatedList items={rows} pageSize={REPORTS_PAGE} noun="reports" inList hasMore={data?.next != null} more={() => data?.next != null && void load(data.next)}
+          render={(r) => <ReportRow key={r.id} r={r} now={now} busy={busy} onAck={(id) => void ack({ ids: [id] })} />} />
+      </ul>
+    </section>
+  );
+}

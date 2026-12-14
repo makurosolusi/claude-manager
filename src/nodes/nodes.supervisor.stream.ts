@@ -33,7 +33,7 @@ export function parseEnvelope(line: string): Envelope {
   return env;
 }
 
-/** Reads a child's stderr (first 4 KiB) to the end; never rejects. */
+/** Reads a child's stderr to the end and keeps its last 4 KiB (the exit reason comes last; ssh warnings come first); never rejects. */
 export async function slurp(stream: ReadableStream<Uint8Array>, log: (line: string) => void): Promise<string> {
   let out = "";
   const dec = new TextDecoder();
@@ -42,12 +42,12 @@ export async function slurp(stream: ReadableStream<Uint8Array>, log: (line: stri
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (out.length < STDERR_MAX) out += dec.decode(value, { stream: true });
+      out = (out + dec.decode(value, { stream: true })).slice(-STDERR_MAX);
     }
   } catch (err) {
     log(`stderr read failed: ${(err as Error).message}`);
   }
-  return out.slice(0, STDERR_MAX);
+  return out;
 }
 
 /** The cleaned last non-empty line of stderr. */

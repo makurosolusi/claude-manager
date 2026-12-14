@@ -14,6 +14,7 @@ import { usageError } from "./command.usage.ts";
 import { browse } from "./open.command.ts";
 import type { BrowserProbe } from "./remotes.browser.ts";
 import { EDIT_USAGE, runEdit } from "./remotes.edit.ts";
+import { FORWARD_USAGE, runForward } from "./remotes.forward.ts";
 import { runOpen } from "./remotes.open.ts";
 
 const USAGE = `Usage: claude-manager remotes <subcommand>
@@ -21,6 +22,7 @@ const USAGE = `Usage: claude-manager remotes <subcommand>
   remotes add <name> [--ssh <addr>]   Add a remote: a new node needs --ssh; a node you already have gets a dashboard tunnel (owner only)
   remotes list [--json]                Every remote with its tunnel state
 ${EDIT_USAGE}
+${FORWARD_USAGE}
   remotes rm <name>                    Remove the remote and its node (owner only)
   remotes open <name> [--print]        Open the remote's dashboard in your browser through its tunnel; --print shows both addresses (owner only)
   remotes tunnel up|down <name>        Turn a remote's dashboard tunnel on or off (owner only)
@@ -124,6 +126,7 @@ export async function runRemotes(args: string[], deps: RemotesDeps = {}): Promis
       case "add": return await add(c, rest);
       case "list": return await list(c, rest);
       case "edit": return await runEdit(c, rest, { ownerOnly: () => ownerOnly(c, "edit"), usage: (p) => usage("edit", p), afterChange: () => afterChange(c) });
+      case "forward": return await runForward(c, rest, { ownerOnly: () => ownerOnly(c, "forward"), usage: (p) => usage("forward", p), afterChange: () => afterChange(c) });
       case "rm": return await rm(c, rest);
       case "open": return await runOpen(c, rest, { ownerOnly: () => ownerOnly(c, "open"), usage: (p) => usage("open", p) });
       case "tunnel": return await tunnel(c, rest);

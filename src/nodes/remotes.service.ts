@@ -53,7 +53,7 @@ export function setRemotePid(db: Database, name: string, pid: number | null): vo
 
 /** The first laptop port in the tunnel range that no remote holds and that can be bound now; `skip` = ports lost to a race. */
 export function pickPort(db: Database, bindable: CanBind = (p) => canBind(p), skip: ReadonlySet<number> = new Set()): number {
-  const held = new Set(db.query<{ localPort: number }, []>("SELECT localPort FROM remotes").all().map((r) => r.localPort));
+  const held = new Set(db.query<{ localPort: number }, []>("SELECT localPort FROM remotes UNION SELECT localPort FROM forwards").all().map((r) => r.localPort));
   for (let p = REMOTE_PORT_FIRST; p < REMOTE_PORT_FIRST + REMOTE_PORT_COUNT; p++) {
     if (!held.has(p) && !skip.has(p) && bindable(p)) return p;
   }
@@ -147,7 +147,7 @@ export const EDIT_PORT_MAX = 65535;
 /** What `editRemote` changes; an absent field is kept. */
 export interface RemoteEdit { newName?: string; alias?: string; localPort?: number }
 /** Tables whose rows name a node, with that column: a rename moves all of them at once. */
-const NODE_COLUMNS = [["nodes", "name"], ["remotes", "node"], ["inbox", "node"], ["sends", "node"]] as const;
+const NODE_COLUMNS = [["nodes", "name"], ["remotes", "node"], ["inbox", "node"], ["sends", "node"], ["forwards", "node"]] as const;
 
 /** Checks that `alias` reaches node `n` (joined to this laptop, same instance when both are known); gives its dashboard port (null when not reported) and sign-in warning. */
 async function sameNode(c: NodesCtx, n: NodeRow, alias: string): Promise<{ port: number | null; names: boolean; warning: string | null }> {
@@ -178,6 +178,7 @@ export async function editRemote(c: NodesCtx, name: string, e: RemoteEdit, o: Re
   const conflicts = () => {
     if (newName !== undefined && c.db.query("SELECT 1 FROM nodes WHERE name=?").get(newName)) throw new CliError(`node ${newName} already exists`, 1, "conflict");
     if (port !== undefined && c.db.query("SELECT 1 FROM remotes WHERE localPort=? AND node<>?").get(port, name)) throw new CliError(`laptop port ${port} is used by another remote`, 1, "conflict");
+    if (port !== undefined && c.db.query("SELECT 1 FROM forwards WHERE localPort=?").get(port)) throw new CliError(`laptop port ${port} is used by a port forward`, 1, "conflict");
   };
   conflicts();
   if (port !== undefined && !(o.bindable ?? ((p) => canBind(p)))(port)) throw new CliError(`laptop port ${port} is in use by another program`, 1, "conflict");

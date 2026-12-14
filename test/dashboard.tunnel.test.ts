@@ -27,7 +27,7 @@ describe("Host check through a tunnel", () => {
   test("localhost on the laptop's port with a loopback peer gets the token", async () => {
     const res = session$(gated(`localhost:${TUNNEL_PORT}`));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ write: true, token: TOKEN });
+    expect(await res.json()).toMatchObject({ write: true, token: TOKEN, local: false, tunnel: true });
     expect(session$(gated(`127.0.0.1:${TUNNEL_PORT}`)).status).toBe(200);
   });
 

@@ -209,19 +209,30 @@ test("a pid left by an earlier host is checked and killed before connecting; a s
   expect(view("r2").state).toBe("stopped");
 });
 
-test("a steady tunnel's re-probes push nothing; a real latency move pushes once", async () => {
+test("every steady probe pushes a history point; the shown latency moves only on a real change", async () => {
   start();
   await connected();
   const pushes = changes.length;
   latency = 30; // +18 ms: noise
   await advance(REPROBE_MS);
   await advance(REPROBE_MS);
-  expect(changes.length).toBe(pushes);
+  expect(changes.length).toBe(pushes + 2);
   expect(view().latencyMs).toBe(12);
+  expect(view().history).toEqual([12, 30, 30]);
   latency = 200;
   await advance(REPROBE_MS);
-  expect(changes.length).toBe(pushes + 1);
+  expect(changes.length).toBe(pushes + 3);
   expect(view().latencyMs).toBe(200);
+});
+
+test("the history ring keeps the last 30 probes, a miss as null", async () => {
+  start();
+  await connected();
+  for (let i = 0; i < 35; i++) await advance(REPROBE_MS);
+  expect(view().history).toHaveLength(30);
+  probeOk = false;
+  await advance(REPROBE_MS);
+  expect(view().history!.at(-1)).toBeNull();
 });
 
 test("latencyMoved needs both 50 ms and 20 % of the shown value", () => {

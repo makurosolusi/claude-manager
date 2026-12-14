@@ -35,12 +35,14 @@ export const brainApi: BrainApi = {
 
 /** The Memory page's extra calls: archived notes, a search across every brain, marking a task done, merging a worktree. */
 export const memoryApi = {
-  archive: (key: string) => call<{ items: ArchivedItem[] }>("GET", `${BRAIN}/${enc(key)}/archive`),
+  /** The newest `limit` archived notes (the server's default without one); `total` counts them all. */
+  archive: (key: string, limit?: number) => call<ArchivePage>("GET", withQuery(`${BRAIN}/${enc(key)}/archive`, { limit })),
   search: (q: string) => call<{ items: BrainSearchHit[] }>("GET", withQuery(`${BRAIN}/_search`, { q })),
   done: (key: string, id: string) => call<BrainView>("POST", `${BRAIN}/${enc(key)}/items/${enc(id)}`, { action: "done" }),
   /** Moves a worktree brain's notes into its project; `ts` names the history line of each side, for Undo. */
   merge: (key: string, from: string) => call<MergeResult>("POST", `${BRAIN}/${enc(key)}/merge`, { from }),
 };
+export interface ArchivePage { items: ArchivedItem[]; total: number; truncated: boolean }
 export interface MergeResult {
   moved: number;
   skipped: number;

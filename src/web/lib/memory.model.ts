@@ -67,3 +67,6 @@ export const lineThatRemoved = (lines: readonly BrainHistoryLine[], id: string):
 /** True while focus is in a field, so single-key shortcuts (`/`, `n`, arrows) leave the typing alone. */
 export const isTyping = (t: EventTarget | null): boolean =>
   typeof HTMLElement !== "undefined" && t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+/** Archived notes shown at first, and added per Show more (also the server's default page). */
+export const ARCHIVE_STEP = 100;

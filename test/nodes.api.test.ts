@@ -54,7 +54,22 @@ describe("reads", () => {
     seed(["noc"]);
     expect((await call(req("GET", "/api/nodes/ghost/status", undefined, T))).status).toBe(404);
     expect((await call(req("GET", "/api/nodes/-bad/reports", undefined, T))).status).toBe(400);
-    expect((await call(req("GET", "/api/nodes/noc/reports?limit=501", undefined, T))).status).toBe(400);
+    expect((await call(req("GET", "/api/nodes/noc/reports?limit=101", undefined, T))).status).toBe(400);
+  });
+  test("reports page: default limit 5, offset/next, status, kind and counts; bad params are 400", async () => {
+    seed(["noc"]);
+    const d = openNodesDb();
+    for (let i = 0; i < 6; i++) d.run("INSERT INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt) VALUES (?,?,?,'ask','T','','[]',?,?)", [`k${i}`, "noc", 10 + i, 10 + i, 10 + i]);
+    d.close();
+    const first = (await call(req("GET", "/api/nodes/noc/reports", undefined, T))).body;
+    expect(first).toMatchObject({ total: 8, unread: 8, next: 5, byKind: { blocker: 2, ask: 6 } });
+    expect((first.reports as unknown[]).length).toBe(5);
+    const rest = (await call(req("GET", "/api/nodes/noc/reports?offset=5&kind=ask", undefined, T))).body;
+    expect(rest).toMatchObject({ total: 6, next: null });
+    expect((rest.reports as unknown[]).length).toBe(1);
+    expect((await call(req("POST", "/api/nodes/noc/ack", { ids: ["a"] }))).status).toBe(200);
+    expect((await call(req("GET", "/api/nodes/noc/reports?status=all&limit=100", undefined, T))).body).toMatchObject({ total: 8, unread: 7 });
+    for (const q of ["limit=0", "limit=101", "offset=-1", "status=done", "kind=nope"]) expect((await call(req("GET", `/api/nodes/noc/reports?${q}`, undefined, T))).status).toBe(400);
   });
   test("a malformed percent-escape in the name is 400, not 500", async () => {
     expect((await call(req("GET", "/api/nodes/%E0%A4%A/status", undefined, T))).status).toBe(400);

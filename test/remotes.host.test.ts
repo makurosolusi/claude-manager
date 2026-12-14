@@ -44,7 +44,7 @@ test("subscribe gets the current tunnels at once", () => {
   addRemote("a", 5858);
   host.handlers["remotes.kick"]!({}, ctx());
   expect(host.handlers["remotes.subscribe"]!({}, ctx())).toEqual({ subscribed: true });
-  expect(pushed).toEqual([{ type: "remotes", remotes: [expect.objectContaining({ name: "a", localPort: 5858, state: "connecting" })] }]);
+  expect(pushed).toEqual([{ type: "remotes", remotes: [expect.objectContaining({ name: "a", localPort: 5858, state: "connecting" })], forwards: [] }]);
 });
 
 test("changes within the window reach a subscriber as one push", async () => {
@@ -65,7 +65,7 @@ test("changes within the window reach a subscriber as one push", async () => {
 test("kick before nodes.db exists answers and does not create it", () => {
   start(false);
   expect(host.handlers["remotes.kick"]!({}, ctx())).toEqual({ kicked: true });
-  expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [] });
+  expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [], forwards: [] });
   expect(existsSync(join(nodesDir(), "nodes.db"))).toBe(false);
 });
 
@@ -75,7 +75,7 @@ test("dispose stops the supervisor and kills its tunnels", () => {
   host.handlers["remotes.kick"]!({}, ctx());
   host.dispose();
   expect(kids[0]!.signals).toEqual(["SIGTERM", "SIGKILL"]);
-  expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [] });
+  expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [], forwards: [] });
 });
 
 test("a remote without a label registers it over ssh on connect, stores it and pushes it; a refusal keeps 127.0.0.1", async () => {
@@ -97,7 +97,7 @@ test("a remote without a label registers it over ssh on connect, stores it and p
   expect(sshCalls).toEqual([["nodes", "label", "old"]]);
   expect(db.query("SELECT label, localhostNames FROM remotes WHERE node='old'").get()).toEqual({ label: "old", localhostNames: 0 });
   expect(logs).toContainEqual(expect.stringMatching(/^debug: old: nodes label failed: nodes label on old-ssh failed \(exit 1\)/));
-  expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [expect.objectContaining({ name: "old", state: "connected", label: null })] });
+  expect(host.handlers["remotes.state"]!({}, ctx())).toEqual({ remotes: [expect.objectContaining({ name: "old", state: "connected", label: null })], forwards: [] });
 
   code = 0;
   addRemote("new", 5859);
@@ -107,4 +107,55 @@ test("a remote without a label registers it over ssh on connect, stores it and p
   expect(db.query("SELECT label, localhostNames FROM remotes WHERE node='new'").get()).toEqual({ label: "new", localhostNames: 1 });
   const last = pushed.at(-1) as { remotes: TunnelView[] };
   expect(last.remotes.find((v) => v.name === "new")).toMatchObject({ state: "connected", label: "new" });
+});
+
+const addForwardRow = (node: string, local: number, remote: number, host = "127.0.0.1") =>
+  db!.run("INSERT INTO forwards (node, localPort, remoteHost, remotePort, addedAt) VALUES (?,?,?,?,1)", [node, local, host, remote]);
+
+test("a forward runs as its own ssh -L and is pushed as a ForwardView; the dashboard tunnel keeps its own", () => {
+  const argvs: string[][] = [];
+  db = openNodesDb();
+  host = startRemotes({
+    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
+    supervisor: { spawn: (argv) => { argvs.push(argv); const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
+  });
+  addRemote("a", 5858);
+  addForwardRow("a", 3000, 3001, "db.internal");
+  host.handlers["remotes.kick"]!({}, ctx());
+  expect(argvs.map((a) => a[a.indexOf("-L") + 1]).sort()).toEqual(["127.0.0.1:3000:db.internal:3001", "127.0.0.1:5858:127.0.0.1:5757"]);
+  const state = host.handlers["remotes.state"]!({}, ctx()) as { remotes: TunnelView[]; forwards: unknown[] };
+  expect(state.remotes.map((r) => r.name)).toEqual(["a"]);
+  expect(state.forwards).toEqual([{ node: "a", localPort: 3000, remoteHost: "db.internal", remotePort: 3001, label: null, state: "connecting", reason: null, nextRetryAt: null, listening: null, blocked: null, suggested: null }]);
+  expect(db.query("SELECT pid FROM forwards WHERE node='a'").get()).toEqual({ pid: 1 });
+  expect(db.query("SELECT pid FROM remotes WHERE node='a'").get()).toEqual({ pid: 1 });
+});
+
+test("the live push carries the stored label of a forward", () => {
+  db = openNodesDb();
+  host = startRemotes({
+    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
+    supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
+  });
+  addRemote("a", 5858);
+  addForwardRow("a", 3000, 3001);
+  db.run("UPDATE forwards SET label='web' WHERE node='a'");
+  host.handlers["remotes.kick"]!({}, ctx());
+  const state = host.handlers["remotes.state"]!({}, ctx()) as { forwards: { label: string | null }[] };
+  expect(state.forwards.map((f) => f.label)).toEqual(["web"]);
+});
+
+test("removing a forward and kicking stops only that ssh", () => {
+  db = openNodesDb();
+  host = startRemotes({
+    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
+    supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
+  });
+  addRemote("a", 5858);
+  addForwardRow("a", 3000, 3000);
+  host.handlers["remotes.kick"]!({}, ctx());
+  expect(kids.length).toBe(2);
+  db.run("DELETE FROM forwards");
+  host.handlers["remotes.kick"]!({}, ctx());
+  expect(kids.map((k) => k.signals)).toEqual([[], ["SIGTERM"]]); // the dashboard tunnel (first) is untouched
+  expect((host.handlers["remotes.state"]!({}, ctx()) as { forwards: unknown[] }).forwards).toEqual([]);
 });

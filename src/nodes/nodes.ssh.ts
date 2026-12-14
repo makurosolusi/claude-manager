@@ -39,15 +39,36 @@ export function sshArgv(alias: string, remote: string[]): string[] {
   return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", alias, cmd];
 }
 
+/** Default remote side of a forward: the remote's own loopback. */
+export const DEFAULT_REMOTE_HOST = "127.0.0.1";
+const HOSTNAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,253})$/;
+const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+const IPV6_RE = /^\[[0-9A-Fa-f:.]{2,45}\]$/;
+
+/** True for a hostname, an IPv4 address or a bracketed IPv6 address; never a leading `-`, never a `:` outside brackets. */
+export function isRemoteHost(host: string): boolean {
+  return HOSTNAME_RE.test(host) || IPV6_RE.test(host) && host.includes(":");
+}
+
+/** Refuses a forward's remote host that is not a hostname, IPv4 or bracketed IPv6 address. */
+export function assertRemoteHost(host: string): string {
+  if (!isRemoteHost(host) || (IPV4_RE.test(host) && host.split(".").some((o) => Number(o) > 255))) {
+    throw new CliError(`invalid remote host ${JSON.stringify(host)}: use a hostname, an IPv4 address or a bracketed IPv6 address like [::1]`);
+  }
+  return host;
+}
+
 /**
- * argv of the dashboard tunnel to `alias`: laptop 127.0.0.1:localPort → the remote's 127.0.0.1:remotePort. No shared
- * ControlMaster (a dead master would take the tunnel with it); ExitOnForwardFailure makes a busy local port end ssh visibly.
+ * argv of one tunnel to `alias`: laptop 127.0.0.1:localPort → `remoteHost`:remotePort as the remote sees it (default its own 127.0.0.1; the
+ * dashboard tunnel). The local side is never anything but 127.0.0.1. No shared ControlMaster (a dead master would take the tunnel with it);
+ * ExitOnForwardFailure makes a busy local port end ssh visibly.
  */
-export function tunnelArgv(alias: string, localPort: number, remotePort: number): string[] {
+export function tunnelArgv(alias: string, localPort: number, remotePort: number, remoteHost = DEFAULT_REMOTE_HOST): string[] {
   assertAlias(alias);
+  assertRemoteHost(remoteHost);
   for (const p of [localPort, remotePort]) if (!Number.isInteger(p) || p < 1 || p > 65535) throw new CliError(`invalid tunnel port ${p}`);
   return ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-    "-o", "ConnectTimeout=10", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-L", `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`, alias];
+    "-o", "ConnectTimeout=10", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-L", `127.0.0.1:${localPort}:${remoteHost}:${remotePort}`, alias];
 }
 
 /** Result of one ssh call. */

@@ -3,12 +3,13 @@ import { Archive, ChevronDown, Plus } from "lucide-react";
 import { BRAIN_TITLES, type ArchivedItem, type BrainSectionId, type BrainSections } from "../../brain/brain.types.ts";
 import { ItemEditor } from "@/components/brain.item.tsx";
 import { Marked, NoteCard } from "@/components/memory.note.tsx";
+import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { sectionRows } from "@/lib/brain.model.ts";
 import { plural } from "@/lib/format.ts";
 import type { MemoryDetail } from "@/lib/memory.actions.ts";
-import { AUTHOR_LABEL } from "@/lib/memory.model.ts";
+import { ARCHIVE_STEP, AUTHOR_LABEL } from "@/lib/memory.model.ts";
 
 /** What each section holds, under its title. */
 const HINT: Record<BrainSectionId, string> = {
@@ -83,8 +84,9 @@ export function MemorySections({ sections, readOnly, focusSection, focusNote, co
   );
 }
 
+
 /** "N more in archive": notes that rolled out to make room, searched but never injected. Hidden until asked for. */
-export function MemoryArchive({ items, q }: { items: readonly ArchivedItem[] | null; q?: string }) {
+export function MemoryArchive({ items, total, more, q }: { items: readonly ArchivedItem[] | null; total?: number; more?: () => void; q?: string }) {
   const [open, setOpen] = useState(false);
   if (!items?.length) return null;
   return (
@@ -92,17 +94,17 @@ export function MemoryArchive({ items, q }: { items: readonly ArchivedItem[] | n
       <button type="button" aria-expanded={open} aria-controls="memory-archive" onClick={() => setOpen(!open)}
         className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8">
         <Archive aria-hidden className="size-4" />
-        <span className="flex-1">{plural(items.length, "more note")} in archive</span>
+        <span className="flex-1">{plural(total ?? items.length, "more note")} in archive</span>
         <ChevronDown aria-hidden className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <ul id="memory-archive" className="mt-1 flex flex-col divide-y">
-          {items.map((i) => (
+          <PaginatedList items={items} pageSize={ARCHIVE_STEP} noun="notes" inList {...(more && total !== undefined ? { more, hasMore: total > items.length, total } : {})} render={(i) => (
             <li key={i.id} className="flex min-w-0 flex-col gap-0.5 px-2 py-2 text-sm text-muted-foreground">
               <span className="break-words"><Marked text={i.text} q={q} /></span>
               <span className="text-xs">{BRAIN_TITLES[i.section]} · {AUTHOR_LABEL[i.src]}{i.at && <> · <RelativeTime iso={i.at} /></>}</span>
             </li>
-          ))}
+          )} />
         </ul>
       )}
     </section>

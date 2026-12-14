@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
-import { assertAlias, REMOTE_PATH, assertNodeName, KILL_GRACE_MS, MAX_OUTPUT_BYTES, runSsh, shQuote, sshArgv, type Spawn } from "../src/nodes/nodes.ssh.ts";
+import { slurp } from "../src/nodes/nodes.supervisor.stream.ts";
+import { assertAlias, assertRemoteHost, REMOTE_PATH, tunnelArgv, assertNodeName, KILL_GRACE_MS, MAX_OUTPUT_BYTES, runSsh, shQuote, sshArgv, type Spawn } from "../src/nodes/nodes.ssh.ts";
 
 test("shQuote survives quotes, $() and newlines through a real shell", async () => {
   for (const s of ["it's", "$(touch /tmp/x)", "a\nb", "`id`; rm -rf /", "", "'"]) {
@@ -85,4 +86,36 @@ test("runSsh kills the call and throws when output passes the cap; a throwing sp
 test("the route word events is no node name", () => {
   expect(() => assertNodeName("events")).toThrow(/reserved/);
   expect(assertNodeName("events2")).toBe("events2");
+});
+
+test("tunnelArgv binds the laptop side to 127.0.0.1 and puts the remote host inside the single -L value", () => {
+  const dash = tunnelArgv("box", 5858, 5757);
+  expect(dash[dash.indexOf("-L") + 1]).toBe("127.0.0.1:5858:127.0.0.1:5757");
+  for (const [host, want] of [["db.internal", "127.0.0.1:3000:db.internal:5432"], ["10.0.0.5", "127.0.0.1:3000:10.0.0.5:5432"], ["[::1]", "127.0.0.1:3000:[::1]:5432"], ["localhost", "127.0.0.1:3000:localhost:5432"]] as const) {
+    const argv = tunnelArgv("box", 3000, 5432, host);
+    expect(argv[argv.indexOf("-L") + 1]).toBe(want);
+    expect(argv.at(-1)).toBe("box");
+    expect(argv.filter((a) => a === "-L")).toHaveLength(1);
+  }
+});
+
+test("a remote host that could be an option or carry extra syntax is refused", () => {
+  for (const bad of ["", "-oProxyCommand=x", "-h", "a:b", "::1", "[::1", "[]", "[abc]", "host name", "a;b", "$(id)", "1.2.3.999", "a/b", "[::1]:22"]) {
+    expect(() => assertRemoteHost(bad)).toThrow();
+    expect(() => tunnelArgv("box", 3000, 5432, bad)).toThrow();
+  }
+  expect(assertRemoteHost("[fe80::1]")).toBe("[fe80::1]");
+});
+
+test("tunnelArgv refuses ports outside 1-65535", () => {
+  for (const p of [0, 65536, -1, 1.5, NaN]) expect(() => tunnelArgv("box", p, 80)).toThrow(/invalid tunnel port/);
+  expect(() => tunnelArgv("box", 80, 0)).toThrow(/invalid tunnel port/);
+});
+
+test("slurp keeps the tail of stderr: the exit reason comes after the noise", async () => {
+  const enc = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(enc.encode("open failed: x\n".repeat(1000))); c.enqueue(enc.encode("Address already in use")); c.close(); } });
+  const out = await slurp(stream, () => {});
+  expect(out.length).toBeLessThanOrEqual(4096);
+  expect(out.endsWith("Address already in use")).toBe(true);
 });

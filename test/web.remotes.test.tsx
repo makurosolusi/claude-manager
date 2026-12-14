@@ -1,0 +1,172 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ForwardView, NodeSummary } from "../src/nodes/nodes.view.types.ts";
+import { RemoteAddWizard } from "../src/web/components/remote.add.wizard.tsx";
+import { RemoteCard } from "../src/web/components/remote.card.tsx";
+import { LatencySpark } from "../src/web/components/remote.card.tunnel.tsx";
+import { RemoteForwards, RESTART_NOTICE, portHint } from "../src/web/components/remote.forwards.tsx";
+import { kindTone, RemoteReports } from "../src/web/components/remote.reports.tsx";
+import { RemoteSkeleton } from "../src/web/components/remote.skeleton.tsx";
+import { RemotesEmpty } from "../src/web/components/remotes.empty.tsx";
+import { RemotesFilterBar, RemotesSummaryStrip } from "../src/web/components/remotes.summary.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { addForward, checkPort, mergeForwards, forwardState, forwardUrl, parsePortText, removeForward } from "../src/web/lib/remotes.forwards.ts";
+import { withHome } from "../src/web/lib/remotes.address.ts";
+
+const node = (over: Partial<NodeSummary> = {}): NodeSummary => ({ name: "build-box", alias: "bb", state: "ok", online: true, version: "1.4.0", protocol: 1, mismatch: false, lastSeenAt: Date.now() - 120_000, lastError: null, unacked: 0, blockers: 0, asks: 0, remote: null, ...over });
+const fwd = (over: Partial<ForwardView> = {}): ForwardView => ({ node: "build-box", localPort: 3000, remoteHost: "127.0.0.1", remotePort: 3000, label: null, state: "connected", reason: null, nextRetryAt: null, listening: true, blocked: null, suggested: null, ...over });
+const notify = () => {};
+
+describe("remote card", () => {
+  const html = (n: NodeSummary, f: ForwardView[] | null = []) => renderToStaticMarkup(<RemoteCard node={n} tunnel={undefined} hostRunning forwards={f} notify={notify} onChanged={notify} />);
+  test("the collapsed row shows health, version, last seen, forwards and unread", () => {
+    const out = html(node({ unacked: 3, blockers: 1 }), [fwd(), fwd({ localPort: 3001 })]);
+    expect(out).toContain("build-box");
+    expect(out).toContain("v1.4.0");
+    expect(out).toContain("2m ago");
+    expect(out).toContain('aria-label="Blocked"');
+    expect(out).toContain("3 unread");
+    expect(out).toContain("2 forwards");
+    expect(html(node(), [fwd()])).toContain("1 forward<");
+    expect(html(node(), [])).not.toContain("0 forwards");
+    expect(out).toContain('aria-expanded="false"');
+  });
+  test("a version behind this laptop carries a drift warning, and healthy remotes do not", () => {
+    expect(html(node({ drift: "behind" }))).toContain("Older than this laptop");
+    expect(html(node())).not.toContain("Older than this laptop");
+    expect(html(node())).toContain('aria-label="Healthy"');
+  });
+});
+
+describe("forwards", () => {
+  const out = (f: ForwardView[] | null) => renderToStaticMarkup(<RemoteForwards node="build-box" forwards={f} notify={notify} />);
+  test("an older engine gets the restart notice and no add row", () => {
+    const o = out(null);
+    expect(o).toContain(RESTART_NOTICE);
+    expect(o).not.toContain("Add forward");
+  });
+  test("a row links to http://localhost:L, can be copied and shows its state", () => {
+    const o = out([fwd()]);
+    expect(o).toContain('href="http://localhost:3000"');
+    expect(o).toContain('aria-label="Copy http://localhost:3000"');
+    expect(o).toContain("Forwarding");
+    expect(o).toContain("Add forward");
+  });
+  test("not listening warns, and a port in use offers the suggested port", () => {
+    expect(out([fwd({ listening: false })])).toContain("Nothing answers on that port");
+    const busy = out([fwd({ state: "down", blocked: "port-in-use", suggested: 3002 })]);
+    expect(busy).toContain("Port in use, use 3002");
+    expect(forwardState(fwd({ blocked: "port-in-use" })).text).toBe("Port in use");
+  });
+  test("an empty list explains what a forward is", () => expect(out([])).toContain("None yet"));
+  test("portHint says free, in use with a suggestion, or invalid", () => {
+    expect(portHint({ kind: "done", check: { port: 3000, free: true, suggested: null } })?.bad).toBe(false);
+    expect(portHint({ kind: "done", check: { port: 3000, free: false, suggested: 3001 } })?.text).toContain("3001 is free");
+    expect(portHint({ kind: "invalid" })?.bad).toBe(true);
+    expect(portHint({ kind: "idle" })).toBeNull();
+  });
+  test("parsePortText accepts 1024-65535 only", () => {
+    expect([parsePortText("3000"), parsePortText(" 8080 "), parsePortText("80"), parsePortText("70000"), parsePortText("30a")]).toEqual([3000, 8080, null, null, null]);
+    expect(forwardUrl(3000)).toBe("http://localhost:3000");
+  });
+});
+
+describe("forwards client", () => {
+  const real = globalThis.fetch;
+  let seen: { url: string; method: string; body: string | null }[] = [];
+  beforeEach(() => {
+    resetSession();
+    seen = [];
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      if (u === "/api/session") return Response.json({ token: "t" });
+      seen.push({ url: u, method: init?.method ?? "GET", body: (init?.body as string | undefined) ?? null });
+      return Response.json({ port: 3000, free: true, suggested: null });
+    }) as typeof fetch;
+  });
+  afterEach(() => { globalThis.fetch = real; resetSession(); });
+  test("add, remove and check hit the forwards routes with encoded names", async () => {
+    await addForward("a b", { localPort: 3000, remotePort: 80 });
+    await removeForward("a b", 3000);
+    expect((await checkPort(3000)).free).toBe(true);
+    expect(seen).toEqual([
+      { url: "/api/remotes/a%20b/forwards", method: "POST", body: JSON.stringify({ localPort: 3000, remotePort: 80 }) },
+      { url: "/api/remotes/a%20b/forwards/3000", method: "DELETE", body: null },
+      { url: "/api/remotes/_ports/3000", method: "GET", body: null },
+    ]);
+  });
+});
+
+describe("merged forwards and the add form", () => {
+  test("live rows win but take the stored label; stored-only rows stay, sorted by port", () => {
+    const live = [fwd({ localPort: 3001, label: null }), fwd({ localPort: 3005, label: "live" })];
+    const stored = [fwd({ localPort: 3001, label: "api", state: "stopped" }), fwd({ localPort: 3000, state: "stopped" }), fwd({ localPort: 3005, label: "old" })];
+    const m = mergeForwards(live, stored);
+    expect(m.map((f) => [f.localPort, f.label, f.state])).toEqual([[3000, null, "stopped"], [3001, "api", "connected"], [3005, "live", "connected"]]);
+    expect(mergeForwards(null, stored)).toHaveLength(3);
+    expect(mergeForwards(null, [])).toEqual([]);
+  });
+  test("the add form has labelled optional Remote host and Label inputs", () => {
+    const o = renderToStaticMarkup(<RemoteForwards node="build-box" forwards={[]} notify={notify} />);
+    expect(o).toContain("Remote host (optional)");
+    expect(o).toContain('placeholder="127.0.0.1"');
+    expect(o).toContain("Label (optional)");
+  });
+  test("add sends the remote host and label only when given", async () => {
+    const real = globalThis.fetch;
+    const bodies: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === "/api/session") return Response.json({ token: "t" });
+      bodies.push(String(init?.body));
+      return Response.json({ forward: fwd() });
+    }) as typeof fetch;
+    try {
+      resetSession();
+      await addForward("n", { localPort: 3000, remotePort: 80, remoteHost: "db", label: "database" });
+      expect(bodies[0]).toBe(JSON.stringify({ localPort: 3000, remotePort: 80, remoteHost: "db", label: "database" }));
+    } finally { globalThis.fetch = real; resetSession(); }
+  });
+});
+
+describe("reports, wizard, summary and the rest", () => {
+  test("reports start by loading, with a filter row and Mark all done", () => {
+    const o = renderToStaticMarkup(<RemoteReports name="build-box" unread={2} now={Date.now()} notify={notify} onChanged={notify} />);
+    expect(o).toContain("Loading reports");
+    expect(o).toContain("Unread only");
+    expect(o).toContain("Mark all done");
+    expect(kindTone("blocker")).toBe("danger");
+    expect(kindTone("whatever")).toBe("neutral");
+  });
+  test("the wizard begins at the ssh address with Test connection disabled", () => {
+    const o = renderToStaticMarkup(<RemoteAddWizard notify={notify} onAdded={notify} onClose={notify} />);
+    expect(o).toContain("Test connection");
+    expect(o).toMatch(/<button[^>]*disabled=""[^>]*>Test connection/);
+    expect(o).not.toContain("Save");
+  });
+  test("the summary strip and the sticky bar show the counts, filters and search", () => {
+    const strip = renderToStaticMarkup(<RemotesSummaryStrip summary={{ remotes: 3, online: 2, unread: 5, blockers: 1 }} />);
+    for (const s of ["Remotes", "Online", "Unread reports", "Blockers"]) expect(strip).toContain(s);
+    const bar = renderToStaticMarkup(<RemotesFilterBar query="" onQuery={notify} filter="online" onFilter={notify} onAdd={notify} shown={1} total={3} />);
+    expect(bar).toContain("sticky");
+    expect(bar).toContain("1 of 3");
+    expect(bar).toContain('aria-pressed="true"');
+    expect(bar).toContain("Needs attention");
+  });
+  test("the empty state lists three steps; the skeleton is hidden from screen readers", () => {
+    expect(renderToStaticMarkup(<RemotesEmpty onAdd={notify} />).match(/<li>/g)).toHaveLength(3);
+    expect(renderToStaticMarkup(<RemoteSkeleton />)).toContain('aria-hidden="true"');
+  });
+  test("the latency sparkline names its median and misses; withHome adds the laptop port", () => {
+    expect(renderToStaticMarkup(<LatencySpark history={[10, null, 30]} />)).toContain("median 30 ms, 1 missed");
+    expect(renderToStaticMarkup(<LatencySpark history={[]} />)).toBe("");
+    expect(withHome("http://a.localhost:5858/", 5757)).toBe("http://a.localhost:5858/?home=5757");
+    expect(withHome("http://a.localhost:5858/", "")).toBe("http://a.localhost:5858/");
+  });
+});
+
+describe("reports mark-done label", () => {
+  test("unfiltered it says Mark all done", () => {
+    const o = renderToStaticMarkup(<RemoteReports name="build-box" unread={2} now={Date.now()} notify={notify} onChanged={notify} />);
+    expect(o).toContain("Mark all done");
+  });
+});

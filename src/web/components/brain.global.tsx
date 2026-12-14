@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { ItemEditor } from "@/components/brain.item.tsx";
 import { NoteRow } from "@/components/brain.note.row.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
+import { PaginatedList } from "@/components/paginated.list.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { GlobalBrainApi } from "@/lib/brain.global.client.ts";
 import { budgetLine, GLOBAL_EMPTY_TEXT, SUGGESTED_TITLE, sourceText } from "@/lib/brain.global.model.ts";
@@ -40,10 +41,10 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
         {v && !v.items.length && <p className="py-2 text-sm text-muted-foreground">{GLOBAL_EMPTY_TEXT}</p>}
         {v && v.items.length > 0 && (
           <ul className="mt-1 flex flex-col divide-y">
-            {v.items.map((item) => (
+            <PaginatedList items={v.items} noun="notes" inList render={(item) => (
               <NoteRow key={item.id} item={item} readOnly={readOnly} onSave={(t) => s.edit(item, t)} onRemove={() => s.remove(item)} onPin={(p) => s.pin(item, p)}
                 {...(brainKey ? { onMove: () => s.move(item) } : {})} />
-            ))}
+            )} />
           </ul>
         )}
         {!readOnly && (adding ? (

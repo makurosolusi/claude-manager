@@ -15,6 +15,10 @@ export interface NodeSummary {
   unacked: number;
   blockers: number;
   asks: number;
+  /** Version drift against this laptop; null = same or unknown. */
+  drift?: "behind" | "ahead" | null;
+  /** How many port forwards this node has. */
+  forwards?: number;
   /** The dashboard tunnel kept for this node; null = plain node. */
   remote: RemoteTunnel | null;
 }
@@ -43,6 +47,8 @@ export interface ReportView {
   body: string;
   refs: string[];
   createdAt: number;
+  /** When it was acked (epoch ms); null = unread. */
+  ackedAt?: number | null;
 }
 
 /** Life of one dashboard tunnel as the host supervisor sees it. */
@@ -62,6 +68,8 @@ export interface TunnelView {
   latencyMs: number | null;
   /** The <label>.localhost name once the remote accepted it; null (or absent, from an older host) = use 127.0.0.1. */
   label?: string | null;
+  /** Last 30 probe latencies in ms, oldest first; null = a miss. */
+  history?: (number | null)[];
 }
 
 /** The tunnel part of a node row; null for a node without a tunnel. */
@@ -75,5 +83,32 @@ export interface RemotesVerbs {
   /** Rescans the remotes table now (after add, rm, tunnel up/down). */
   "remotes.kick": { args: Record<string, never>; result: { kicked: true } };
   /** Current tunnels, once. */
-  "remotes.state": { args: Record<string, never>; result: { remotes: TunnelView[] } };
+  "remotes.state": { args: Record<string, never>; result: { remotes: TunnelView[]; forwards?: ForwardView[] } };
 }
+
+/** One port forward (ssh -L) of a remote as the host supervisor sees it. */
+export interface ForwardView {
+  node: string; localPort: number; remoteHost: string; remotePort: number; label: string | null;
+  state: TunnelState; reason: string | null; nextRetryAt: number | null;
+  /** Whether the local port answers; null = not probed yet. */
+  listening: boolean | null;
+  blocked: "port-in-use" | null; suggested: number | null;
+}
+
+/** One page of a node's unacked reports; `next` = the offset of the following page, null at the end. */
+export interface NodeReports { untrusted: true; notice: string; reports: ReportView[]; total: number; unread: number; byKind: Record<string, number>; next: number | null }
+
+/** Why an ssh test failed. */
+export type SshFailKind = "auth" | "hostkey" | "hostkey-changed" | "dns" | "timeout" | "refused" | "network" | "not-installed" | "unknown";
+
+/** Answer of the ssh connection test: plain-words title and fix, plus what the remote said about itself. */
+export interface SshTestResult {
+  ok: boolean; kind: SshFailKind | null; title: string; fix: string | null; detail: string | null;
+  status: { version: string | null; signedIn: boolean | null; dashboardPort: number | null } | null;
+}
+
+/** A forward to add. */
+export interface ForwardInput { localPort: number; remotePort: number; remoteHost?: string; label?: string }
+
+/** Whether a laptop port is free, and a free one to suggest. */
+export interface PortCheck { port: number; free: boolean; suggested: number | null }

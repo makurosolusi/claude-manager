@@ -42,13 +42,13 @@ describe("reportsOf", () => {
     node("a");
     report("a", "p1", "progress", 10); report("a", "k1", "ask", 5); report("a", "b1", "blocker", 1); report("a", "b2", "blocker", 2, { title: "bad\x1b[31m title\n2", body: "l1\x07\nl2" });
     report("a", "x", "done", 99, { ack: true });
-    const out = reportsOf(db, "a", 3);
+    const out = reportsOf(db, "a", { limit: 3 });
     expect(out.total).toBe(4);
     expect(out.reports.map((r) => r.id)).toEqual(["b2", "b1", "k1"]);
     expect(out.reports[0]).toMatchObject({ title: "bad title 2", body: "l1\nl2", refs: ["r1"] });
   });
   test("unknown node is not_found", () => {
-    expect(() => reportsOf(db, "nope", 10)).toThrow(/unknown node/);
+    expect(() => reportsOf(db, "nope", { limit: 10 })).toThrow(/unknown node/);
   });
 });
 
@@ -58,7 +58,7 @@ describe("ackReports", () => {
     report("a", "1", "ask", 1); report("a", "2", "ask", 2); report("b", "1", "ask", 1);
     expect(ackReports(db, "a", { ids: ["1"] }, NOW)).toBe(1);
     expect(ackReports(db, "a", { all: true }, NOW)).toBe(1);
-    expect(reportsOf(db, "b", 10).total).toBe(1);
+    expect(reportsOf(db, "b", { limit: 10 }).total).toBe(1);
   });
 });
 

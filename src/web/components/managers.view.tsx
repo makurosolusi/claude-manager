@@ -7,7 +7,7 @@ import { FailurePanel, type Failure } from "@/components/managers.failure.tsx";
 import { type Asking, type Ask, RowDialogs, RowNoticeBar } from "@/components/managers.dialogs.tsx";
 import { HostHealthStrip } from "@/components/managers.host.health.tsx";
 import { NeedsYouStrip } from "@/components/managers.needs.tsx";
-import { liveWorkers } from "@/components/managers.list.tsx";
+import { liveWorkers, ManagerList } from "@/components/managers.list.tsx";
 import { ManagerPeek } from "@/components/managers.peek.tsx";
 import { useTeams } from "@/components/managers.persona.ts";
 import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
@@ -58,6 +58,9 @@ export interface ManagersViewState {
   /** Workers per host manager id (faces in rows, the summary and the peek); absent = counts only. */
   workersOf?: Record<string, readonly WorkerView[] | undefined>;
 }
+
+/** Saved managers listed in the first group; the rest wait in a collapsed "older" group so a long history never fills the page. */
+const SAVED_FIRST = 20;
 
 const hostOf = (s: ManagersViewState["live"]): HostState => (s.error ? "stopped" : !s.connected ? "reconnecting" : "running");
 
@@ -118,7 +121,15 @@ export function ManagersView(p: ManagersViewState) {
             {rows.length === 0 && running.length === 0 ? <EmptyManagers canWrite={canWrite} onNew={p.onNew} /> : (
               <>
                 <RunningSection {...list} rows={running} />
-                <SavedSection {...list} rows={saved} />
+                <SavedSection {...list} rows={saved.slice(0, SAVED_FIRST)} />
+                {saved.length > SAVED_FIRST && (
+                  <details className="rounded-lg border bg-card/50">
+                    <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 text-sm font-semibold outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
+                      Older saved managers<span className="font-normal text-muted-foreground tabular-nums">{saved.length - SAVED_FIRST}</span>
+                    </summary>
+                    <div className="border-t p-3"><ManagerList {...list} rows={saved.slice(SAVED_FIRST)} caption="Older saved managers" /></div>
+                  </details>
+                )}
               </>
             )}
           </>

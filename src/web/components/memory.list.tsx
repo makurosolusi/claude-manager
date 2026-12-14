@@ -1,5 +1,6 @@
 import { FolderX, GitBranch, Globe, Search, X } from "lucide-react";
 import type { BrainListRow } from "../../brain/brain.types.ts";
+import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
@@ -7,6 +8,8 @@ import { breakdown, GLOBAL_KEY, memoryHref, notesOf, rowName, SORT_LABEL, worktr
 
 const ROW = "flex min-h-11 min-w-0 flex-col gap-0.5 rounded-md px-2.5 py-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
 const FIELD = "h-11 rounded-md border border-input bg-transparent text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-8 dark:bg-input/30";
+/** Projects shown before Show more. */
+const PROJECT_PAGE = 50;
 export const SEARCH_ID = "memory-search";
 
 export interface ListControls {
@@ -80,7 +83,7 @@ export function MemoryProjectList({ rows, selected, globalCount }: ListProps) {
           </a>
         </li>
         <li aria-hidden className="mx-2.5 my-1 border-t" />
-        {rows.map((r) => {
+        <PaginatedList items={rows} pageSize={PROJECT_PAGE} noun="projects" inList render={(r) => {
           const wt = worktreeNotes(r);
           const parts = breakdown(r);
           return (
@@ -95,7 +98,7 @@ export function MemoryProjectList({ rows, selected, globalCount }: ListProps) {
               </a>
             </li>
           );
-        })}
+        }} />
       </ul>
     </nav>
   );

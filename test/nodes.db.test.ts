@@ -113,3 +113,18 @@ test("a v2 nodes.db gains the remotes table on open and keeps its nodes", () => 
   expect(again.query("SELECT COUNT(*) AS n FROM remotes").get()).toEqual({ n: 1 });
   again.close();
 });
+
+test("forwards table exists with its columns and reopening the db is idempotent", () => {
+  openNodesDb().close();
+  const db = openNodesDb();
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(forwards)").all().map((c) => c.name);
+  expect(cols).toEqual(["node", "localPort", "remoteHost", "remotePort", "label", "pid", "addedAt"]);
+  db.run("INSERT INTO forwards (node, localPort, remotePort, addedAt) VALUES ('a', 8080, 80, 1)");
+  expect(db.query<{ remoteHost: string }, []>("SELECT remoteHost FROM forwards").get()!.remoteHost).toBe("127.0.0.1");
+  expect(() => db.run("INSERT INTO forwards (node, localPort, remotePort, addedAt) VALUES ('b', 8080, 81, 1)")).toThrow();
+  db.close();
+  const again = openNodesDb();
+  expect(again.query("SELECT 1 FROM forwards WHERE localPort = 8080").get()).not.toBeNull();
+  expect(again.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(NODES_SCHEMA_VERSION);
+  again.close();
+});
