@@ -8,8 +8,8 @@ import { chipText, chipTone } from "@/lib/shells.view.ts";
 import type { ShellRun } from "@/lib/workspace.background.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 
-/** A background command keeps its text on a phone (no icon-only square): the label is the only thing that says what runs. Same shape and hover as a worker chip. */
-const SHELL_CHIP = "flex h-7 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:h-11 max-sm:min-w-0 max-sm:max-w-full";
+/** A background command keeps its text on a phone (no icon-only square): the label is the only thing that says what runs. Same shape and hover as a worker chip: a fixed 192px so a strip never squeezes it. */
+const SHELL_CHIP = "flex h-7 w-48 shrink-0 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:h-11";
 
 /** What every clickable chip (a worker's, a shell's) looks like under the pointer and the keyboard. */
 export const CHIP_CLICKABLE = `cursor-pointer hover:bg-accent ${FOCUS}`;
@@ -32,7 +32,7 @@ export function ShellChip({ shell: s, info, onOpen }: { shell: ShellRun; info?: 
   const body = (
     <>
       <SquareTerminal aria-hidden className={cn("mx-1 size-4 shrink-0", !tone && "text-tone-info-fg")} />
-      <span className="min-w-0 max-w-48 truncate font-medium">{s.label}</span>
+      <span className="min-w-0 flex-1 truncate font-medium">{s.label}</span>
       {info && (info.progress || info.expectedMs) ?<Progress info={info} />
         : s.since !== null && <span className="shrink-0 text-muted-foreground"><Elapsed since={new Date(s.since).toISOString()} /></span>}
     </>
