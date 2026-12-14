@@ -24,6 +24,21 @@ export function chipText(info: ShellInfo | undefined, now: number): string | nul
   return info.expectedMs ? `${span(now - info.startedAt)} / ~${span(info.expectedMs)}` : null;
 }
 
+const ENV_ASSIGN = /^[A-Za-z_]\w*=\S*$/;
+const SUBCOMMAND = /^[A-Za-z][\w:-]*$/;
+/** "git push", "bun test": the program and its subcommand, without `cd … &&`, env var prefixes, flags, paths or what follows a pipe or `&&`; "" for an empty command. */
+export function cmdSummary(cmd: string): string {
+  for (const part of cmd.split(/&&|\|\||[;|\n]/)) {
+    const words = part.trim().split(/\s+/).filter(Boolean);
+    while (words.length && ENV_ASSIGN.test(words[0]!)) words.shift();
+    const prog = words[0];
+    if (!prog || prog === "cd" || prog === "export") continue;
+    const sub = words[1];
+    return `${prog.split("/").pop()}${sub && SUBCOMMAND.test(sub) ? ` ${sub}` : ""}`;
+  }
+  return "";
+}
+
 /** Amber when late, red when very late; the host decides the state. */
 export const chipTone = (state: ShellState | undefined): ToneKey | null => (state === "late" ? "warning" : state === "very-late" ? "danger" : null);
 

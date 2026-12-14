@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { makeShellsModule } from "../src/server/shells.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { stopShell } from "../src/web/lib/shells.client.ts";
-import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
-import type { ShellInfo } from "../src/host/shells.types.ts";
 
 // Found by the shell-drawer browser check (feature/shell-drawer): the Stop click is refused by the server, and the shell
 // chip and the worker chip differ in cursor.
@@ -39,23 +35,5 @@ describe("Stop from the drawer", () => {
     const res = await mod.write(new Request(`${BASE}${path}`, { method: init.method, headers, body: init.body as BodyInit | null }), undefined as never, path, RW, PORT);
     // Fails today: sendJson(..., undefined, "*") sends no Content-Type, so the guard answers 415 and the owner's Stop does nothing.
     expect(res.status).toBe(200);
-  });
-});
-
-describe("chips", () => {
-  test("a shell chip and a worker chip, both clickable, share one cursor", () => {
-    const info: ShellInfo = { taskId: "b1", cmd: "bun test", cwd: "/w", startedBy: "manager", managerId: "m1", startedAt: 0, state: "ok" };
-    const html = renderToStaticMarkup(createElement(ActivityStrip, {
-      speaker: { name: "max", nickname: "Max" } as never, live: true, mood: "planning", label: "Working",
-      bots: [{ taskId: "w1", name: "wkr-coder-01", nickname: "Cody", step: "Editing files", since: new Date(0).toISOString() }],
-      shells: [{ taskId: "b1", label: "running bun test", since: 0 }], shellInfos: [info], onOpenShell: () => {}, onOpenWorker: () => {},
-    }));
-    const button = (needle: string) => html.match(new RegExp(`<button[^>]*${needle}[^>]*>`))?.[0] ?? "";
-    const worker = button("Open its live view");
-    const shell = button("Background command");
-    expect(worker).not.toBe("");
-    expect(shell).not.toBe("");
-    // Fails today: the shell chip has cursor-pointer, the worker chip keeps the default arrow.
-    expect(shell.includes("cursor-pointer")).toBe(worker.includes("cursor-pointer"));
   });
 });

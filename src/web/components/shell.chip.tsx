@@ -4,40 +4,62 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { useNow } from "@/lib/now.ts";
-import { chipText, chipTone } from "@/lib/shells.view.ts";
+import { chipText, chipTone, cmdSummary } from "@/lib/shells.view.ts";
 import type { ShellRun } from "@/lib/workspace.background.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 
-/** A background command keeps its text on a phone (no icon-only square): the label is the only thing that says what runs. Same shape and hover as a worker chip: a fixed 192px so a strip never squeezes it. */
-const SHELL_CHIP = "flex h-7 w-48 shrink-0 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:h-11";
+/** A background command keeps its text on a phone (no icon-only square): the label is the only thing that says what runs. Same shape and hover as a worker chip: a fixed 256px so a strip never squeezes it. */
+const SHELL_CHIP = "flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:h-11";
 
 /** What every clickable chip (a worker's, a shell's) looks like under the pointer and the keyboard. */
 export const CHIP_CLICKABLE = `cursor-pointer hover:bg-accent ${FOCUS}`;
 /** A command can be 4000 characters: the accessible name keeps the start of it. */
 const LABEL_MAX = 300;
+/** The row form (in the chat dock): the whole width, two lines, so nothing needs cutting short. */
+const SHELL_ROW = "flex w-full min-w-0 items-center gap-2 rounded-md border bg-background px-2 py-1 text-left";
 const cut = (text: string) => (text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX)}…` : text);
 
-const Progress = ({ info }: { info: ShellInfo }) => {
+/** The progress text ("7/40 · ~18m left", "4m / ~20m"), else the plain clock; a component of its own because ShellChip itself is called as a plain function (no hooks in it). */
+const Meta = ({ info, since, className }: { info?: ShellInfo; since: number | null; className: string }) => {
   const text = chipText(info, useNow());
-  return text ? <span className="shrink-0 tabular-nums">{text}</span> : null;
+  if (text) return <span className={cn(className, "tabular-nums")}>{text}</span>;
+  return since === null ? null : <span className={cn(className, "text-muted-foreground")}><Elapsed since={new Date(since).toISOString()} /></span>;
 };
 
+/** The one line a shell is named by: its command summary ("git push"), falling back to the label of a shell the host has not described. */
+const nameOf = (s: ShellRun, info?: ShellInfo) => (info && cmdSummary(info.cmd)) || s.label;
+
 /**
- * A background command still running: what it is, its progress or time against the expected time, amber when late and red when very late.
+ * A background command still running: its command summary, the task it serves and its progress or time against the expected time, amber when late and red when very late.
+ * `layout="row"` is the dock's full-width form: summary and task on top, progress below.
  * With `onOpen` the whole chip is one button (Enter and Space work as on any button) that opens the shell's drawer.
  */
-export function ShellChip({ shell: s, info, onOpen }: { shell: ShellRun; info?: ShellInfo; onOpen?: (taskId: string) => void }) {
+export function ShellChip({ shell: s, info, onOpen, layout = "chip" }: { shell: ShellRun; info?: ShellInfo; onOpen?: (taskId: string) => void; layout?: "chip" | "row" }) {
   const tone = chipTone(info?.state);
-  const cls = cn(SHELL_CHIP, tone && TONE_CLASSES[tone].badge, onOpen && CHIP_CLICKABLE);
-  const body = (
+  const row = layout === "row";
+  const cls = cn(row ? SHELL_ROW : SHELL_CHIP, tone && TONE_CLASSES[tone].badge, onOpen && CHIP_CLICKABLE);
+  const title = info?.task?.title;
+  const icon = <SquareTerminal aria-hidden className={cn("size-4 shrink-0", !row && "mx-1", !tone && "text-tone-info-fg")} />;
+  const body = row ? (
     <>
-      <SquareTerminal aria-hidden className={cn("mx-1 size-4 shrink-0", !tone && "text-tone-info-fg")} />
-      <span className="min-w-0 flex-1 truncate font-medium">{s.label}</span>
-      {info && (info.progress || info.expectedMs) ?<Progress info={info} />
-        : s.since !== null && <span className="shrink-0 text-muted-foreground"><Elapsed since={new Date(s.since).toISOString()} /></span>}
+      {icon}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-baseline gap-2 text-sm">
+          <span className="shrink-0 font-medium text-foreground">{nameOf(s, info)}</span>
+          {title && <span className="min-w-0 truncate text-foreground">{title}</span>}
+        </span>
+        <Meta info={info} since={s.since} className="text-xs text-muted-foreground" />
+      </span>
+    </>
+  ) : (
+    <>
+      {icon}
+      <span className="min-w-0 flex-1 truncate text-sm"><span className="font-medium">{nameOf(s, info)}</span>{title && <span className="text-muted-foreground"> · {title}</span>}</span>
+      <Meta info={info} since={s.since} className="shrink-0 text-xs" />
     </>
   );
-  if (!onOpen) return <span className={cls} title={s.label}>{body}</span>;
+  const full = cut(info?.cmd ?? s.label);
+  if (!onOpen) return <span className={cls} title={full}>{body}</span>;
   const state = info?.state === "very-late" ? ", very late" : info?.state === "late" ? ", running late" : "";
-  return <button type="button" onClick={() => onOpen(s.taskId)} aria-label={`Background command${state}: ${cut(info?.cmd ?? s.label)}. Open details`} title={cut(info?.cmd ?? s.label)} className={cls}>{body}</button>;
+  return <button type="button" onClick={() => onOpen(s.taskId)} aria-label={`Background command${state}: ${full}. Open details`} title={full} className={cls}>{body}</button>;
 }

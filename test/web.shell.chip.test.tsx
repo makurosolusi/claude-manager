@@ -2,9 +2,8 @@ import { expect, test } from "bun:test";
 import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ShellChip } from "../src/web/components/shell.chip.tsx";
-import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { NowItem } from "../src/web/components/work.board.tsx";
-import { chipText, chipTone, groupHolds, jumpToTool, REVEAL_TOOL_EVENT, shellOfRow, toolAnchor } from "../src/web/lib/shells.view.ts";
+import { chipText, chipTone, cmdSummary, groupHolds, jumpToTool, REVEAL_TOOL_EVENT, shellOfRow, toolAnchor } from "../src/web/lib/shells.view.ts";
 import type { ShellInfo } from "../src/host/shells.types.ts";
 import type { NowRow } from "../src/board/board.types.ts";
 
@@ -69,14 +68,6 @@ test("without an opener the chip stays plain text, not a dead button", () => {
   expect(html).not.toContain("<button");
 });
 
-test("the strip lists each shell chip as a button when it can open them", () => {
-  const strip = (open?: (id: string) => void) => renderToStaticMarkup(
-    <ActivityStrip speaker={{ name: "max", nickname: "Max" } as never} live mood="waiting" label="Waiting on a background command" bots={[]} shells={[run]} shellInfos={[shell({ progress: { done: 3, total: 9 } })]} onOpenShell={open} />);
-  expect(strip(() => {})).toContain("3/9");
-  expect(strip(() => {})).toContain("<button");
-  expect(strip()).not.toContain("Open details");
-});
-
 test("the accessible name keeps at most 300 characters of a long command", () => {
   const html = renderToStaticMarkup(<ShellChip shell={run} info={shell({ cmd: `bun ${"x".repeat(3000)}` })} onOpen={() => {}} />);
   const label = html.match(/aria-label="([^"]*)"/)?.[1] ?? "";
@@ -122,4 +113,45 @@ test("a board shell row matches its shell by the exact command only, never a pre
   expect(open).toContain("<button");
   expect(open).toContain(`Background command: ${CMD}`);
   expect(renderToStaticMarkup(<NowItem row={row} />)).not.toContain("<button");
+});
+
+test("cmdSummary keeps the program and subcommand, dropping cd, env prefixes, flags, pipes and chains", () => {
+  expect(cmdSummary("git push origin main")).toBe("git push");
+  expect(cmdSummary("bun test test/a.test.ts")).toBe("bun test");
+  expect(cmdSummary("cd /work/app && git push")).toBe("git push");
+  expect(cmdSummary("cd /a && cd b && NODE_ENV=test CI=1 bun test --bail")).toBe("bun test");
+  expect(cmdSummary("FOO=bar BAZ=1 npm run build")).toBe("npm run");
+  expect(cmdSummary("git log --oneline | head -5")).toBe("git log");
+  expect(cmdSummary("make build && make test")).toBe("make build");
+  expect(cmdSummary("false || echo done")).toBe("false");
+  expect(cmdSummary("/usr/bin/env-less ./run.sh")).toBe("env-less");
+  expect(cmdSummary("bun src/cli.ts eval run")).toBe("bun");
+  expect(cmdSummary("cd /x")).toBe("");
+  expect(cmdSummary("")).toBe("");
+});
+
+test("the chip names the shell by summary, then task, then progress; the full command is the tooltip", () => {
+  const info = shell({ cmd: "cd /work/app && git push origin main", task: { ref: "t1", title: "Ship login" }, expectedMs: 20 * MIN });
+  const html = renderToStaticMarkup(<ShellChip shell={run} info={info} onOpen={() => {}} />);
+  expect(html).toContain("git push");
+  expect(html).toContain("Ship login");
+  expect(html).toMatch(/\d+m \/ ~20m/);
+  expect(html).toContain('title="cd /work/app &amp;&amp; git push origin main"');
+  expect(html.indexOf("git push")).toBeLessThan(html.indexOf("Ship login"));
+  expect(html.indexOf("Ship login")).toBeLessThan(html.indexOf("~20m"));
+});
+
+test("the row layout is full width, two lines, and still one button that opens the drawer", () => {
+  const opened: string[] = [];
+  const info = shell({ cmd: "git push", task: { ref: "t1", title: "Ship login" }, progress: { done: 7, total: 40 } });
+  const el = ShellChip({ shell: run, info, onOpen: (id) => opened.push(id), layout: "row" }) as { type: string; props: { className: string; onClick: () => void } };
+  expect(el.type).toBe("button");
+  expect(el.props.className).toContain("w-full");
+  expect(el.props.className).toContain("cursor-pointer");
+  el.props.onClick();
+  expect(opened).toEqual(["b1"]);
+  const html = renderToStaticMarkup(<ShellChip shell={run} info={info} onOpen={() => {}} layout="row" />);
+  expect(html).toContain("text-sm");
+  expect(html).toContain("text-xs");
+  expect(html.indexOf("Ship login")).toBeLessThan(html.indexOf("7/40"));
 });

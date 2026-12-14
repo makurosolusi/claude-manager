@@ -1,5 +1,4 @@
 import type { Database } from "bun:sqlite";
-import { readBrain } from "../brain/brain.store.ts";
 import { CliError } from "../cli.error.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import type { ManagerRecord } from "../host/host.types.ts";
@@ -9,11 +8,12 @@ import { watchOf } from "../supervise/watchdog.tick.ts";
 import { listTasks, openRuns } from "../tasks/tasks.store.ts";
 import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
 import { listRecords } from "../verify/verify.store.ts";
+import { modelFamily } from "../verify/verify.risk.ts";
 import type { ReportRecord } from "../verify/verify.types.ts";
 import { buildBoard, boardSummary, buildCard } from "./board.build.ts";
 import { readCard, saveCard } from "./board.card.ts";
 import { cachedGitDebt, gitDebt } from "./board.git.ts";
-import { BOARD_LINE_MAX, CARD_NEXT_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type BoardTask, type Card, type NowRow } from "./board.types.ts";
+import { BOARD_LINE_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type BoardTask, type Card, type NowRow, type VerifyFacts } from "./board.types.ts";
 
 // The Work board inside the host (workboard spec §2): gathers a manager's tasks, workers, shells, verify records, approvals and git
 // debt into a BoardInput, serves the `board` and `board.close` verbs, and gives `list` a memoised one-line summary.
@@ -26,6 +26,10 @@ const TASKS_READ = 200;
 const DONE_READ = 50;
 const MIN_MS = 60_000;
 const RUNNING = new Set(["running", "stopping"]);
+/** Longest Done line taken from a report's brief. */
+const BRIEF_LINE_MAX = 80;
+/** Report and task ids, kept out of human text. */
+const ID_RE = /\b(?:r-[0-9a-f]{8}|T-\d+)\b/g;
 
 /** The registry as the board sees it. */
 export interface BoardReg {
@@ -55,11 +59,34 @@ export function shellsFromHook(tasks: unknown, now: number): NowRow[] {
   }));
 }
 
-/** Done DONE-status reports since the previous card that no task run links to, and the skipped tests of the records since then. */
-function recordFacts(records: ReportRecord[], linked: Set<string>, since: number): { doneRecords: string[]; skipped: number } {
+const roleOf = (r: ReportRecord): string => r.role || "worker";
+
+/** A report's Done line: the first line of its brief, a leading "Task:"/"Goal:" label and ids dropped; else "<Role> finished a task". */
+export function briefLine(r: ReportRecord): string {
+  const head = (r.brief ?? "").split("\n").map((l) => l.replace(ID_RE, "").replace(/^\s*(?:task|goal|brief)\s*:\s*/i, "").replace(/\s+([:,.])/g, "$1").replace(/\s+/g, " ").trim()).find(Boolean) ?? "";
+  if (head) return head.length <= BRIEF_LINE_MAX ? head : `${head.slice(0, BRIEF_LINE_MAX - 1)}…`;
+  const role = roleOf(r);
+  return `${role[0]!.toUpperCase()}${role.slice(1)} finished a task`;
+}
+
+/** The structured facts of an unverified report (no ids), and `task` = the title of the task its run is linked to. */
+export function verifyFacts(r: ReportRecord, task?: string): VerifyFacts {
+  const c = r.checks.find((x) => x.verdict === "contradicted") ?? r.checks.find((x) => x.verdict === "untraced");
+  const issue = c ? text(`"${c.claim.text.replace(ID_RE, "").trim()}" ${c.verdict === "contradicted" ? "is contradicted by" : "has no trace in"} the worker's own run`) : "";
+  return {
+    who: roleOf(r), model: r.model ? modelFamily(r.model) : "", risk: r.risk.level, reasons: r.risk.reasons, verified: r.checks.filter((x) => x.verdict === "verified").length,
+    claims: r.checks.length, ...(task ? { task } : {}), ...(issue ? { issue } : {}),
+  };
+}
+
+/** The one human sentence of an unverified report, e.g. "Unverified: coder report (opus) for Add login". */
+const verifyText = (f: VerifyFacts): string => `Unverified: ${f.who} report${f.model ? ` (${f.model})` : ""}${f.task ? ` for ${f.task}` : ""}`;
+
+/** Done DONE-status reports since the previous card that no task run links to (as brief lines), and the skipped tests of the records since then. */
+function recordFacts(records: ReportRecord[], linked: Map<string, number>, since: number): { doneRecords: string[]; skipped: number } {
   const recent = records.filter((r) => Date.parse(r.at) > since);
   const skipped = recent.flatMap((r) => r.checks).reduce((n, c) => n + (c.evidence?.tests?.skip ?? 0), 0);
-  return { doneRecords: recent.filter((r) => r.status === "DONE" && !linked.has(r.rid)).map((r) => `${r.role} report ${r.rid}`), skipped };
+  return { doneRecords: recent.filter((r) => r.status === "DONE" && !linked.has(r.rid)).map(briefLine), skipped };
 }
 
 /**
@@ -83,7 +110,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
   };
 
   /** The input of one manager's board; `git` is the caller's choice (awaited for the verbs, cached for `list`), `extraShells` the hook's. */
-  function gather(rec: ManagerRecord, git: BoardGit | null, extraShells: NowRow[], brain: boolean): BoardInput {
+  function gather(rec: ManagerRecord, git: BoardGit | null, extraShells: NowRow[]): BoardInput {
     const t = now();
     const prevCard = readCard(rec.id);
     const since = prevCard ? Date.parse(prevCard.at) || 0 : 0;
@@ -103,16 +130,19 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     const work = d.reg.workNow(rec.id);
     const shells: NowRow[] = [...work.shells.map((s) => ({ kind: "shell" as const, who: "shell", task: "", last: s.cmd, taskId: s.taskId, elapsedMin: Math.max(0, Math.floor((t - s.startedAt) / MIN_MS)), stalled: false })), ...extraShells];
     const records = listRecords(rec.id);
-    const linked = new Set<string>(db ? db.query<{ rid: string }, [string]>("SELECT rid FROM task_runs WHERE manager_id = ? AND rid IS NOT NULL").all(rec.id).map((r) => r.rid) : []);
+    const linked = new Map<string, number>(db ? db.query<{ rid: string; task_id: number }, [string]>("SELECT rid, task_id FROM task_runs WHERE manager_id = ? AND rid IS NOT NULL").all(rec.id).map((r) => [r.rid, r.task_id]) : []);
     const facts = recordFacts(records, linked, since);
+    const taskTitle = new Map(tasks.map((x) => [x.id, text(x.title)]));
     const unverified = [
-      ...records.filter((r) => r.need === "verify" && !r.resolved).map((r) => ({ rid: r.rid, text: r.label })),
-      ...tasks.filter((x) => x.unverified).map((x) => ({ rid: `T-${x.id}`, text: `T-${x.id} ${x.title} was closed on an unverified report` })),
+      ...records.filter((r) => r.need === "verify" && !r.resolved).map((r) => {
+        const verify = verifyFacts(r, taskTitle.get(linked.get(r.rid) ?? -1));
+        return { rid: r.rid, text: verifyText(verify), verify };
+      }),
+      ...tasks.filter((x) => x.unverified).map((x) => ({ rid: `T-${x.id}`, text: `${x.title} was closed on an unverified report` })),
     ];
     return {
       managerId: rec.id, now: t, working: work.working, managerLast: work.last, tasks, runs: runs.map((r) => ({ taskId: r.taskId, workerKey: r.runKey })),
       workers, shells, unverified, questions: d.reg.approvalsOf(rec.id).map((a) => `waits on you: ${a.tool}`), skipped: facts.skipped, git, doneRecords: facts.doneRecords,
-      brainNext: brain ? readBrain(rec.brainKey).sections.tasks.slice(0, CARD_NEXT_MAX).map((i) => i.text) : [],
       stalled: !!watchOf(rec.id, "manager")?.alert || live.some((w) => w.stalled === true), prevCard,
     };
   }
@@ -128,7 +158,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
   }
 
   const board = async (rec: ManagerRecord, extraShells: NowRow[] = []): Promise<{ input: BoardInput; board: Board }> => {
-    const input = gather(rec, await gitDebt(rec.cwd, d.log), extraShells, true);
+    const input = gather(rec, await gitDebt(rec.cwd, d.log), extraShells);
     return { input, board: buildBoard(input) };
   };
 
@@ -154,7 +184,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
         if (rec) {
           const git = cachedGitDebt(rec.cwd);
           if (!git) warm(rec.cwd, id);
-          const input = gather(rec, git, [], false);
+          const input = gather(rec, git, []);
           value = boardSummary(withCarriedDebt(buildBoard(input)), input.stalled);
         }
       } catch (err) {

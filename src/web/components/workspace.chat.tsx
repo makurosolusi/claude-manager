@@ -15,7 +15,7 @@ import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose, ThoughtRow, UserBubble } from "@/components/workspace.message.tsx";
 import { WorkCard } from "@/components/work.card.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
-import { RecapChip, ReplyFooter } from "@/components/workspace.reply.tsx";
+import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import { toolRuns } from "@/lib/chat.runs.ts";
 import { BLOCKED_PREFIX, type ChatState } from "@/lib/managers.model.ts";
@@ -23,7 +23,7 @@ import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
 import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
-import { botNamesOf, callsOf, recapOf, repliesOf, spanOf, toolTally, totalsOf, workersOf, type Mood } from "@/lib/workspace.turn.ts";
+import { botNamesOf, callsOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood } from "@/lib/workspace.turn.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
@@ -164,7 +164,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const calls = reply && (first || end) ? callsOf(reply, chat) : [];
         const plan = first ? planOf(calls, crew.pool) : null;
         const turnWorkers = end ? workersOf(calls, view.workerViews) : [];
-        const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool) : "";
+        const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool) : [];
         const foot = end ? totalsOf(view.footers, end.ids) : {};
         const text = end ? replyText(end.ids) : "";
         return (
@@ -187,8 +187,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                   </Fragment>
                 )))}
                 {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
-                {recap && <RecapChip text={recap} />}
-                {end && end === lastReply && !running && crew.card && <WorkCard card={crew.card} />}
+                {recap.length > 0 && <TeamRecap items={recap} onOpen={crew.onOpenWorker} />}
+                {end && end === lastReply && !running && crew.card && <WorkCard card={crew.card} onAsk={crew.onAsk} summary={summaryOf(botNamesOf(calls).length, spanOf(foot.ms, turnWorkers), foot.costUsd)} />}
                 {/* One footer under a whole reply, not under each of its messages. */}
                 {end && (
                   <ReplyFooter

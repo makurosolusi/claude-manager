@@ -9,7 +9,7 @@ import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { MentionText } from "../src/web/components/workspace.mention.chips.tsx";
 import { PlanCard } from "../src/web/components/workspace.plan.tsx";
-import { ReplyFooter } from "../src/web/components/workspace.reply.tsx";
+import { ReplyFooter, TeamRecap } from "../src/web/components/workspace.reply.tsx";
 import type { ToolCall } from "../src/web/lib/managers.model.ts";
 import { heroOf } from "../src/web/lib/workspace.hero.ts";
 import { mentionSegments } from "../src/web/lib/workspace.mention.ts";
@@ -163,8 +163,28 @@ describe("plan card", () => {
 describe("recap and footer", () => {
   test("recap names what each finished bot did; working bots are left out", () => {
     const ws = [worker({ status: "completed" }), worker({ taskId: "t2", type: "tester", status: "completed", toolUseId: "tu2" }), worker({ taskId: "t3", type: "scraper", status: "running" }), worker({ taskId: "t4", type: "tester", status: "failed" })];
-    expect(recapOf(ws, [entry({ files: [{ path: "a.ts" }, { path: "b.ts" }] as never })], pool)).toBe("Cody wrote 2 files · Tess reported back ✓ · Tess hit a problem");
-    expect(recapOf([worker({})], [])).toBe("");
+    const got = recapOf(ws, [entry({ files: [{ path: "a.ts" }, { path: "b.ts" }] as never })], pool);
+    expect(got.map((r) => [r.taskId, r.nick, r.task, r.outcome, r.files])).toEqual([["t1", "Cody", "Build the form", "ok", 2], ["t2", "Tess", "Build the form", "ok", 0], ["t4", "Tess", "Build the form", "failed", 0]]);
+    expect(recapOf([worker({})], [])).toEqual([]);
+  });
+
+  test("recap: a bot that failed then finished the same task is one retried item; ids are cut from the task", () => {
+    const ws = [worker({ taskId: "a", status: "failed", description: "T-12 Add login" }), worker({ taskId: "b", status: "completed", description: "T-12 Add login", startedAt: "2026-12-05T10:05:00.000Z" }), worker({ taskId: "c", type: "tester", status: "stopped", description: "Check it" })];
+    expect(recapOf(ws, [], pool).map((r) => [r.taskId, r.task, r.outcome])).toEqual([["b", "Add login", "retried"], ["c", "Check it", "stopped"]]);
+    const twice = [worker({ taskId: "a", status: "failed" }), worker({ taskId: "b", status: "failed", startedAt: "2026-12-05T10:02:00.000Z" }), worker({ taskId: "c", status: "completed", startedAt: "2026-12-05T10:04:00.000Z" })];
+    expect(recapOf(twice, [], pool).map((r) => [r.taskId, r.outcome])).toEqual([["c", "retried"]]);
+    expect(recapOf(twice.slice(0, 2), [], pool).map((r) => [r.taskId, r.outcome])).toEqual([["b", "failed"]]);
+  });
+
+  test("the recap lists who, task and outcome, each a button that opens the worker", () => {
+    const items = recapOf([worker({ status: "completed" }), worker({ taskId: "t2", type: "tester", status: "failed", description: "Run tests" })], [entry({ files: [{ path: "a.ts" }] as never })], pool);
+    const html = renderToStaticMarkup(<TeamRecap items={items} onOpen={() => {}} />);
+    expect(html.match(/<button/g)?.length).toBe(2);
+    expect(html).toContain("Cody · Build the form · done · 1 file. Open Cody&#x27;s live view");
+    expect(html).toContain('data-outcome="failed"');
+    expect(html).toContain("Run tests");
+    expect(html).not.toContain("hit a problem");
+    expect(renderToStaticMarkup(<TeamRecap items={items} />)).not.toContain("<button");
   });
 
   test("summary, span and tally", () => {

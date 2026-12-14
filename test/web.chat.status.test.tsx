@@ -1,12 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import { mapTask } from "../src/host/chat.events.tasks.ts";
 import type { ChangeEntry } from "../src/host/shadow.types.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
-import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
-import { liveShells, SHELL_STALE_MS, shellLabel } from "../src/web/lib/workspace.background.ts";
+import { liveShells, SHELL_STALE_MS } from "../src/web/lib/workspace.background.ts";
 import { recapOf } from "../src/web/lib/workspace.turn.ts";
 import { agentCall, reg, result } from "./workers.registry.fixture.ts";
 
@@ -33,13 +31,7 @@ describe("bug 1: a spinning chat names what runs (background shell)", () => {
     expect(v.shells).toEqual([]);
   });
 
-  test("the strip says what runs and for how long instead of 'done'; a shell whose end was never seen stops counting", () => {
-    const shells = [{ taskId: "b1", label: shellLabel("bun test"), since: Date.now() - 125_000 }];
-    const html = renderToStaticMarkup(<ActivityStrip speaker={MAX} live mood="waiting" label="Waiting on a background command" bots={[]} shells={shells} summary="2 bots · 4m 12s" outcome="done" />);
-    expect(html).toContain("running bun test");
-    expect(html).toContain("Background commands");
-    expect(html).toMatch(/2m 0\ds/);
-    expect(html).not.toContain("2 bots");
+  test("a shell whose end was never seen stops counting", () => {
     expect(liveShells([{ taskId: "x", label: "running x", since: T0 }], T0 + SHELL_STALE_MS + 1)).toEqual([]);
   });
 });
@@ -62,12 +54,12 @@ describe("bug 3: the team recap says each worker once", () => {
   const entry = (taskId: string, n: number): ChangeEntry => ({ id: `task:${taskId}`, files: Array.from({ length: n }, (_, i) => ({ path: `f${i}.ts` })) }) as never;
 
   test("the same worker listed twice counts once", () => {
-    expect(recapOf([w("t1"), w("t1")], [entry("t1", 61)])).toBe("Cody wrote 61 files");
+    expect(recapOf([w("t1"), w("t1")], [entry("t1", 61)]).map((r) => [r.nick, r.files])).toEqual([["Cody", 61]]);
   });
 
-  test("three coders with the same project-wide file count collapse to one line with a count, other bots stay", () => {
+  test("three coders that ran side by side stay three items (each opens its own worker), other bots stay", () => {
     const ws = [w("t1"), w("t2"), w("t3"), w("t4", { type: "tester" })];
     const entries = [entry("t1", 61), entry("t2", 61), entry("t3", 61)];
-    expect(recapOf(ws, entries)).toBe("Cody wrote 61 files ×3 · Tess reported back ✓");
+    expect(recapOf(ws, entries).map((r) => [r.taskId, r.nick, r.outcome, r.files])).toEqual([["t1", "Cody", "ok", 61], ["t2", "Cody", "ok", 61], ["t3", "Cody", "ok", 61], ["t4", "Tess", "ok", 0]]);
   });
 });

@@ -1,0 +1,144 @@
+import type { ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import type { Board, DebtKind, Step } from "../../board/board.types.ts";
+import type { ShellInfo } from "../../host/shells.types.ts";
+import { ShellChip } from "@/components/shell.chip.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { SpeakerFace } from "@/components/workspace.speaker.tsx";
+import { WorkerChip } from "@/components/workspace.activity.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { debtLine } from "@/components/work.card.debt.tsx";
+import { DEBT_LABEL, StepItem } from "@/components/work.board.tsx";
+import { leftTone } from "@/components/workspace.team.tsx";
+import { cn } from "@/lib/cn.ts";
+import { fmtModel, fmtUsd } from "@/lib/format.ts";
+import type { DockCardId } from "@/lib/workspace.layout.ts";
+import type { Speaker } from "@/lib/workspace.persona.ts";
+import type { ShellRun } from "@/lib/workspace.background.ts";
+import { contextLeft } from "@/lib/workspace.team.ts";
+import type { ActiveBot, Mood } from "@/lib/workspace.turn.ts";
+
+/** How many open tasks the Work card lists before "Open board". */
+export const WORK_TOP = 3;
+
+/** DOM id of a dock card (the status line scrolls to and focuses `running`). */
+export const dockCardDomId = (id: DockCardId) => `dock-${id}`;
+
+/** One collapsible dock card: a `<details>` whose title row shows a one-line summary while closed; the open state is the owner's, remembered. */
+export function DockCard({ id, title, meta, collapsed, onToggle, flush = false, children }: {
+  id: DockCardId; title: string; meta?: string; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void; /** No body padding (the body brings its own). */ flush?: boolean; children: ReactNode;
+}) {
+  return (
+    <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg border bg-card">
+      <summary className={`flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden ${FOCUS}`}>
+        <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
+        <span className="text-sm font-medium">{title}</span>
+        {meta && <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{meta}</span>}
+      </summary>
+      <div className={cn("flex flex-col gap-2 border-t", !flush && "p-3")}>{children}</div>
+    </details>
+  );
+}
+
+/** What the Running card shows. */
+export interface RunData {
+  speaker: Speaker; live: boolean; mood: Mood; label: string; bots: ActiveBot[];
+  shells: readonly ShellRun[]; shellInfos: readonly ShellInfo[];
+  onOpenShell?: (taskId: string) => void; onOpenWorker?: (taskId: string) => void;
+}
+
+/** The one-line summary of the Running card while it is closed. */
+export const runMeta = (r: Pick<RunData, "live" | "label" | "bots" | "shells">) => (r.live ? r.label : "Idle") + (r.bots.length + r.shells.length ? ` · ${r.bots.length + r.shells.length} running` : "");
+
+/** Running: the manager's line, then its working bots and background commands, each one a button that opens its drawer. */
+export function RunningBody({ run: r }: { run: RunData }) {
+  const none = r.bots.length + r.shells.length === 0;
+  return (
+    <>
+      <p className="flex min-w-0 items-center gap-2 text-sm">
+        <SpeakerFace speaker={r.speaker} size={22} mood={r.live ? r.mood : undefined} />
+        <span className="font-medium">{r.speaker.nickname}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{r.live ? r.label : "Idle"}</span>
+      </p>
+      {r.shells.length > 0 && (
+        <ul aria-label="Background commands" className="flex flex-col gap-2">
+          {r.shells.map((s) => <li key={s.taskId}><ShellChip shell={s} info={r.shellInfos.find((i) => i.taskId === s.taskId)} onOpen={r.onOpenShell} layout="row" /></li>)}
+        </ul>
+      )}
+      {r.bots.length > 0 && (
+        <ul aria-label="Bots working" className="flex flex-col gap-2">
+          {r.bots.map((b) => <li key={b.taskId} className="min-w-0"><WorkerChip bot={b} onOpenWorker={r.onOpenWorker} layout="row" /></li>)}
+        </ul>
+      )}
+      {none && <p className="text-xs text-muted-foreground">Nothing is running.</p>}
+    </>
+  );
+}
+
+/** What the Session card shows. */
+export interface SessionData { model?: string; usedPct: number | null; costUsd: number }
+
+/** The one-line summary of the Session card while it is closed. */
+export function sessionMeta({ usedPct, costUsd }: SessionData): string {
+  const left = contextLeft(usedPct);
+  return [left === null ? "" : `${left}% left`, costUsd > 0 ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
+}
+
+/** Session: the model, the context left as a bar, and what this chat cost so far (workers included). */
+export function SessionBody({ session: s }: { session: SessionData }) {
+  const left = contextLeft(s.usedPct);
+  const row = "flex items-center justify-between gap-3";
+  return (
+    <dl className="flex flex-col gap-3 text-sm">
+      <div className={row}><dt className="text-xs text-muted-foreground">Model</dt><dd className="truncate">{fmtModel(s.model)}</dd></div>
+      {left !== null && (
+        <div className="flex flex-col gap-1">
+          <div className={row}><dt className="text-xs text-muted-foreground">Context</dt><dd className={cn("tabular-nums", leftTone(left))}>{left}% left</dd></div>
+          <div role="meter" aria-label="Context left" aria-valuemin={0} aria-valuemax={100} aria-valuenow={left} className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div style={{ width: `${left}%` }} className={cn("h-full rounded-full bg-current motion-safe:transition-[width] motion-safe:duration-500", leftTone(left))} />
+          </div>
+        </div>
+      )}
+      <div className={row}><dt className="text-xs text-muted-foreground">Cost</dt><dd className="tabular-nums">{s.costUsd > 0 ? fmtUsd(s.costUsd) : "—"}</dd></div>
+    </dl>
+  );
+}
+
+/** The Work card's numbers: open tasks by state, the first few to show, and the debt count per kind. */
+export function workSummary(board: Pick<Board, "steps" | "debt">) {
+  const count = (state: Step["state"]) => board.steps.filter((s) => s.state === state).length;
+  const rank: Record<Step["state"], number> = { doing: 0, blocked: 1, next: 2, done: 3 };
+  const top = board.steps.filter((s) => s.state !== "done").sort((a, b) => rank[a.state] - rank[b.state]).slice(0, WORK_TOP);
+  // One chip per kind with its short label ("Not pushed", "Skipped checks 2"); the plain words of a single debt ride in its tooltip.
+  const debt = new Map<DebtKind, { n: number; text: string }>();
+  for (const d of board.debt) debt.set(d.kind, { n: (debt.get(d.kind)?.n ?? 0) + 1, text: d.text });
+  const chips = [...debt].map(([kind, { n, text }]) => ({ kind, n, label: n > 1 ? `${DEBT_LABEL[kind]} ${n}` : DEBT_LABEL[kind], tip: n === 1 ? debtLine(text) ?? undefined : undefined }));
+  return { doing: count("doing"), next: count("next"), blocked: count("blocked"), top, debt: chips };
+}
+
+/** The one-line summary of the Work card while it is closed. */
+export function workMeta(board: Board | null): string {
+  if (!board) return "";
+  const w = workSummary(board);
+  return [w.doing && `${w.doing} doing`, w.next && `${w.next} next`, w.blocked && `${w.blocked} blocked`].filter(Boolean).join(" · ") || "No open tasks";
+}
+
+/** Work: counts, the first open tasks, debt as chips (amber only for unverified work) and a button for the full board. */
+export function WorkBody({ board, onOpenBoard }: { board: Board | null; onOpenBoard: () => void }) {
+  const w = board && workSummary(board);
+  return (
+    <>
+      {!w && <p role="status" className="text-xs text-muted-foreground">No board yet.</p>}
+      {w && (
+        <>
+          <p className="flex flex-wrap items-center gap-1">
+            <ToneBadge tone="info">Doing {w.doing}</ToneBadge><ToneBadge>Next {w.next}</ToneBadge><ToneBadge tone={w.blocked ? "danger" : "neutral"}>Blocked {w.blocked}</ToneBadge>
+          </p>
+          {w.top.length > 0 && <ul aria-label="Open tasks" className="-mx-2 flex flex-col">{w.top.map((s) => <StepItem key={s.id} step={s} />)}</ul>}
+          {w.debt.length > 0 && <ul aria-label="Debt" className="flex flex-wrap gap-1">{w.debt.map((d) => <li key={d.kind} title={d.tip} className="max-w-full"><ToneBadge tone={d.kind === "unverified" ? "warning" : "neutral"}>{d.label}</ToneBadge></li>)}</ul>}
+        </>
+      )}
+      <button type="button" onClick={onOpenBoard} className={`flex min-h-8 items-center justify-center rounded-md border text-sm hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 ${FOCUS}`}>Open board</button>
+    </>
+  );
+}

@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Board, BoardSummary, Card } from "../src/board/board.types.ts";
+import type { Board, BoardSummary, Card, VerifyFacts } from "../src/board/board.types.ts";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { cardLabel, WorkCard } from "../src/web/components/work.card.tsx";
+import { debtLine, humanLine, verifyChips, verifyRequest } from "../src/web/components/work.card.debt.tsx";
+import { stripTaskId } from "../src/web/lib/task.title.ts";
 import { chatGlyph } from "../src/web/components/workspace.projects.row.tsx";
 import { boardLineOf } from "../src/web/lib/board.line.ts";
 import { cardIsStale, CARD_RETRY_MS, loadBoard } from "../src/web/lib/board.client.ts";
@@ -89,12 +91,74 @@ test("card colours and headlines: green Done, amber Done with N debt, neutral St
   expect(html(card())).toContain("text-tone-success-fg");
   const debt = html(card({ state: "done-debt", debt: [{ kind: "unpushed", text: "2 commits not pushed" }], next: ["push"] }));
   expect(debt).toContain("Done, with 1 debt");
-  expect(debt).toContain("text-tone-warning-fg");
+  // Amber is for unverified chips only, never the frame; git debt is muted info, not an owner action.
+  expect(debt).not.toContain("tone-warning");
+  expect(debt).toContain("Also open");
+  expect(debt).not.toContain("Waiting on you");
   expect(debt).toContain("2 commits not pushed");
   expect(debt).toContain("push");
   const open = html(card({ state: "open", next: ["a"], open: 2 }));
   expect(open).toContain("Still open: 2");
   expect(open).toContain("text-tone-neutral-fg");
+});
+
+const facts: VerifyFacts = { who: "coder", model: "opus", risk: "high", reasons: ["data"], verified: 1, claims: 3, task: "T-7 Add login", issue: '"tests pass" has no trace in the worker\'s own run' };
+/** The card's visible text, tags dropped: what the owner reads. */
+const textOf = (markup: string) => markup.replace(/<[^>]*>/g, " ");
+
+test("verify debt reads as a sentence plus chips with Verify now and Details, never raw text or ids", () => {
+  const c = card({ state: "done-debt", done: [], debt: [{ kind: "unverified", text: "Unverified: coder report (opus)", ref: "r-a0ffe33c", verify: facts }, { kind: "question", text: "waits on you: Bash" }, { kind: "skipped", text: "2 skipped tests" }] });
+  const markup = renderToStaticMarkup(createElement(WorkCard, { card: c, onAsk: () => {}, summary: "2 bots · 4m 12s" }));
+  const text = textOf(markup);
+  expect(text).toContain("Coder&#x27;s report on Add login has not been checked yet.");
+  expect(text).toContain("Unverified: coder report (opus)");
+  expect(text).toContain("high risk: data");
+  expect(text).toContain("1 of 3 claims verified");
+  expect(text).toContain("Verify now");
+  expect(text).toContain("Details");
+  expect(text).toContain("Waiting on you");
+  expect(text).toContain("Bash");
+  expect(text).toContain("2 bots · 4m 12s");
+  for (const bad of ["[verify", "r-a0ffe33c", "key=", "T-7"]) expect(markup).not.toContain(bad);
+  expect(text).not.toMatch(/\br-[0-9a-f]/);
+  expect(markup.match(/text-tone-warning-fg/g)?.length).toBe(1);
+  expect(verifyChips({ ...facts, claims: 0, reasons: [], risk: "low" }).map((x) => x.label)).toEqual(["Unverified: coder report (opus)", "low risk"]);
+  const ask = verifyRequest(c.debt[0]!, c.at, T0 + 12 * 60_000);
+  expect(ask).toBe("Please verify the coder report (opus) from 12m ago for Add login now.");
+  expect(ask).not.toMatch(/r-[0-9a-f]|T-\d/);
+});
+
+test("an old saved card with raw verify text and Reply only shows plain words and the turn summary", () => {
+  const raw = "unverified: [verify r-a0ffe33c · researcher/opus · track new · risk low · claims 0/0 verified · over cap · spot-check]";
+  const markup = renderToStaticMarkup(createElement(WorkCard, { card: card({ state: "done-debt", done: ["Reply only"], debt: [{ kind: "unverified", text: raw, ref: "r-a0ffe33c" }] }), summary: "Answered directly · 12s" }));
+  const text = textOf(markup);
+  expect(text.split("Unverified worker report").length - 1).toBe(1);
+  expect(text).toContain("Answered directly · 12s");
+  expect(text).not.toContain("Reply only");
+  for (const bad of ["[verify", "r-a0ffe33c", "claims 0/0", "risk low"]) expect(markup).not.toContain(bad);
+  expect(humanLine("T-12 Add login")).toBe("Add login");
+  // The raw-text fallback is for debt only: an old Done line with a report id keeps its words, the id goes.
+  expect(humanLine("coder report r-a0ffe33c")).toBe("coder report");
+  expect(debtLine("coder report r-a0ffe33c")).toBe("Unverified worker report");
+  const done = textOf(renderToStaticMarkup(createElement(WorkCard, { card: card({ done: ["T-4 coder report r-a0ffe33c"], next: ["T-5 ship r-bbbbbbbb"] }) })));
+  expect(done).toContain("coder report");
+  expect(done).toContain("ship");
+  expect(done).not.toMatch(/Unverified|r-[0-9a-f]|T-\d/);
+  expect(stripTaskId("T-3")).toBe("T-3");
+});
+
+test("Next shows at most 3 tasks plus Show more (N) to the Tasks tab", () => {
+  const html = (c: Card) => renderToStaticMarkup(createElement(WorkCard, { card: c }));
+  const many = html(card({ state: "open", open: 5, next: ["T-1 one", "two", "three"], nextMore: 4 }));
+  expect(many.match(/<li>/g)?.length).toBe(3);
+  expect(many).toContain("Show more (4)");
+  expect(many).toContain('href="#/workspace?view=tasks"');
+  expect(textOf(many)).not.toContain("T-1");
+  // An old card that saved more than 3 still shows 3 and counts the rest.
+  const old = html(card({ state: "open", next: ["a", "b", "c", "d", "e"] }));
+  expect(old.match(/<li>/g)?.length).toBe(3);
+  expect(old).toContain("Show more (2)");
+  expect(html(card({ state: "open", next: ["a"] }))).not.toContain("Show more");
 });
 
 const chat = (over: Partial<ChatLine> = {}): ChatLine => ({ id: "m1", sessionId: "m1", title: "t", status: "idle", at: null, unread: false, pinned: false, ...over }) as ChatLine;
@@ -131,7 +195,8 @@ test("the panel lists Now, Tasks linked to the Tasks tab, Debt with its verify c
   expect(html).toContain("no output for 10 min");
   expect(html).toContain('href="#/workspace?view=tasks&amp;task=T-2"');
   expect(html).toContain("waits on CI");
-  expect(html).toContain("verify show r42");
+  expect(html).not.toContain("verify show");
+  expect(html).not.toContain("r42");
   expect(html).toContain("Still open: 1");
   expect(html).toContain("Tasks");
   expect(html).not.toContain("Checklist");

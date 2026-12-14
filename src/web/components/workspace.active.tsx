@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, ListChecks, Pause } from "lucide-react";
+import { Activity, CircleAlert, ListChecks, Pause } from "lucide-react";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
 import { ScrollPane } from "@/components/scroll.pane.tsx";
@@ -18,13 +18,14 @@ import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
+import { ChatDock } from "@/components/workspace.dock.tsx";
+import { SidePanel } from "@/components/side.panel.tsx";
 import { HEADER_ACTIONS_SLOT_ID, HEADER_MENU_SLOT_ID, HeaderSlot, IconButton, MENU_ITEM, closeMenu } from "@/components/workspace.header.tsx";
 import { WorkBoard } from "@/components/work.board.tsx";
 import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { useShells } from "@/lib/shells.client.ts";
 import { useBoard } from "@/lib/board.client.ts";
-import { CHAT_COLUMN, WORK_BOARD_ID, useWorkDock } from "@/lib/workspace.layout.ts";
-import { ContextMeter, TeamBadge } from "@/components/workspace.team.tsx";
+import { CHAT_COLUMN, DOCK_ID, useChatDock } from "@/lib/workspace.layout.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ConnectingSkeleton, CrashedStrip, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip, Strip, UsageStrip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -94,13 +95,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const [openWorker, setOpenWorker] = useState<string | null>(null);
   // The background command whose drawer is open (task id), from a shell chip or a board row.
   const [openShell, setOpenShell] = useState<string | null>(null);
-  // The Work board docks beside the chat when the chat area is wide (remembered), else it is an overlay; `?board=1` opens it.
-  // It reads on mount, at every turn end and when a worker changes (the closing card needs it too).
-  const dock = useWorkDock();
-  const boardOpen = dock.open;
+  // The dock sits beside the chat when the chat area is wide (remembered), else it is a drawer; `?board=1` opens the overlay Work board.
+  // The board reads on mount, at every turn end and when a worker changes (the closing card and the dock's Work card need it).
+  const dock = useChatDock();
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
   // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
-  const shellInfos = useShells(id, s.view.shells.length > 0 || boardOpen || openShell !== null);
+  const shellInfos = useShells(id, s.view.shells.length > 0 || dock.open || dock.board || openShell !== null);
   const requests = inbox.requests.filter((r) => r.managerId === id);
   const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
   useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);
@@ -152,7 +152,14 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: setOpenWorker, card: board.board?.card ?? null,
     logFor: (w) => (files.includes(w) && sid ? { managerId: sid, terminal: true } : { managerId: id, terminal: false }),
   };
-  const toggleBoard = () => { setOpenWorker(null); dock.toggle(); };
+  const runMood = idleShell ? "waiting" : activity.mood;
+  const runLabel = idleShell ? "Waiting on a background command" : activity.label;
+  const dockData = {
+    team: team ? { team, bots: botsOf(team, pool, s.view.workerViews, teamData.spend), managerId: id, workers: s.view.workerViews, readOnly, onWorkers: s.setWorkers, hidePaths, onOpenWorker: setOpenWorker, onJump: jumpToDelegation } : undefined,
+    run: { speaker, live, mood: runMood, label: runLabel, shells, shellInfos, onOpenShell: setOpenShell, onOpenWorker: setOpenWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
+    session: { model: crew.model, usedPct: chat.contextPct, costUsd: chat.costUsd },
+    board: board.board, onOpenBoard: dock.openBoard,
+  };
   const panelWorker = findWorker(openWorker, s.view.workerViews);
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
     setModeError(null);
@@ -169,14 +176,13 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <LiveAnnouncer name={speaker.nickname} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
       <HeaderSlot>
-        {team && <TeamBadge team={team} speaker={speaker} bots={botsOf(team, pool, s.view.workerViews, teamData.spend)} managerId={id} workers={s.view.workerViews} readOnly={readOnly} onWorkers={s.setWorkers} hidePaths={hidePaths} onOpenWorker={setOpenWorker} onJump={jumpToDelegation} />}
-        <ContextMeter usedPct={chat.contextPct} costUsd={chat.costUsd} />
-      </HeaderSlot>
-      <HeaderSlot target={HEADER_ACTIONS_SLOT_ID}>
-        <IconButton label={boardOpen ? "Hide Work board" : "Show Work board"} className="max-md:hidden" aria-pressed={boardOpen} aria-controls={WORK_BOARD_ID} onClick={toggleBoard}><ListChecks aria-hidden /></IconButton>
+        <IconButton label={dock.open ? "Hide activity" : "Show activity"} className="relative" aria-pressed={dock.open} aria-controls={DOCK_ID} aria-haspopup={dock.docked ? undefined : "dialog"} onClick={dock.toggle}>
+          <Activity aria-hidden className="size-4" />
+          {live && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full border border-background bg-tone-info-fg motion-safe:animate-pulse" />}
+        </IconButton>
       </HeaderSlot>
       <HeaderSlot target={HEADER_MENU_SLOT_ID}>
-        <button type="button" role="menuitem" aria-pressed={boardOpen} className={`${MENU_ITEM} md:hidden`} onClick={(e) => closeMenu(e, toggleBoard)}><ListChecks aria-hidden className="size-4 text-muted-foreground" />{boardOpen ? "Hide Work board" : "Show Work board"}</button>
+        <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, dock.openBoard)}><ListChecks aria-hidden className="size-4 text-muted-foreground" />Open Work board</button>
       </HeaderSlot>
       <ShellDrawer taskId={openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
       {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speaker.nickname} />}
@@ -199,7 +205,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
-          {team && <ActivityStrip speaker={speaker} live={live} mood={idleShell ? "waiting" : activity.mood} label={idleShell ? "Waiting on a background command" : activity.label} shells={shells} shellInfos={shellInfos} onOpenShell={setOpenShell} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} onShowAll={dock.show} />}
+          {team && <ActivityStrip speaker={speaker} live={live} mood={runMood} label={runLabel} summary={summary} outcome={outcome} onOpen={dock.focusRunning} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => { setStopped(false); scroll.follow(); out.send(t, images); }}
@@ -220,7 +226,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         </div>
       </div>
     </div>
-    {dock.open && <WorkBoard docked={dock.docked} board={board.board} loading={board.loading} error={board.error} onClose={dock.close} shells={shellInfos} onOpenShell={setOpenShell} />}
+    {dock.docked && dock.open && <ChatDock docked {...dockData} focus={dock.focus} onFocused={dock.focused} />}
+    <SidePanel open={dock.drawerOpen} title="Team and status" onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focus={dock.focus} onFocused={dock.focused} /></div></SidePanel>
+    {dock.board && <WorkBoard board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} />}
     </div>
   );
 }

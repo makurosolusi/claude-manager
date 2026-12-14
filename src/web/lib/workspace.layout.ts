@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
 import { parseHash } from "@/lib/hash.route.ts";
 
-/** Chat column: fluid up to 1120 px, centered in the free width (docked board or not). Wide blocks (tool groups, code, diffs, cards) use all of it. */
-export const CHAT_COLUMN = "mx-auto w-full max-w-[1120px] px-4";
-/** Reading width of prose (a reply, a user bubble), left-aligned inside the column. */
-export const PROSE_MAX = "max-w-[880px]";
-/** Width of the docked Work board, in px (the class `w-[360px]` in work.board.tsx). */
-export const DOCK_PX = 360;
-/** Chat area width from which the board docks: a 680 px chat column stays beside the 360 px dock. */
+/** Chat column: the reading width, centered in the space the dock leaves. Wide blocks (tool groups, code, diffs, cards) use all of it. */
+export const CHAT_COLUMN = "mx-auto w-full max-w-[760px] px-4";
+/** Width of the gutter dock, in px (the class `w-70` in workspace.dock.tsx). */
+export const DOCK_PX = 280;
+/** Chat area width from which the dock sits beside the chat: a 760 px column plus the 280 px dock. */
 export const DOCK_MIN_AREA = 1040;
-/** localStorage key of the docked board's open/closed choice. */
+/** localStorage key of the docked dock's open/closed choice. */
 export const DOCK_KEY = "cm-workspace-work-dock";
-/** DOM id of the Work board panel (the toggle's `aria-controls`). */
+/** localStorage key of the collapsed dock cards (comma list of card ids). */
+export const DOCK_CARDS_KEY = "cm-workspace-dock-cards";
+/** DOM id of the dock (the status line's and Activity button's `aria-controls`). */
+export const DOCK_ID = "chat-dock";
+/** DOM id of the overlay Work board. */
 export const WORK_BOARD_ID = "work-board";
+/** The dock's cards, top to bottom. */
+export const DOCK_CARD_IDS = ["team", "running", "session", "work"] as const;
+export type DockCardId = (typeof DOCK_CARD_IDS)[number];
 
-/** True when the chat area (px) is wide enough to dock the board beside the chat. */
+/** True when the chat area (px) is wide enough to put the dock beside the chat. */
 export const dockFits = (areaWidth: number) => areaWidth >= DOCK_MIN_AREA;
 
 /** The remembered choice: open unless the stored value is exactly "closed" (junk, missing or blocked storage means open). */
@@ -27,8 +32,21 @@ export function writeDockPref(open: boolean) {
   try { localStorage.setItem(DOCK_KEY, open ? "open" : "closed"); } catch { /* storage blocked: not remembered */ }
 }
 
-/** What shows: a docked board follows the remembered choice, the overlay (chat too narrow) follows this view's own choice. */
-export const boardVisible = (fits: boolean, pref: boolean, overlay: boolean) => (fits ? pref : overlay);
+/** The remembered collapsed cards; junk entries are dropped, missing or blocked storage means all open. */
+export function readCollapsed(): DockCardId[] {
+  try {
+    const ids = (localStorage.getItem(DOCK_CARDS_KEY) ?? "").split(",");
+    return DOCK_CARD_IDS.filter((id) => ids.includes(id));
+  } catch { return []; }
+}
+
+/** Saves the collapsed cards; blocked storage only loses the memory. */
+export function writeCollapsed(ids: readonly DockCardId[]) {
+  try { localStorage.setItem(DOCK_CARDS_KEY, ids.join(",")); } catch { /* storage blocked: not remembered */ }
+}
+
+/** What shows: a docked dock follows the remembered choice, the drawer (chat too narrow) follows this view's own choice. */
+export const dockVisible = (fits: boolean, pref: boolean, drawer: boolean) => (fits ? pref : drawer);
 
 const wantsBoard = () => parseHash(location.hash).params.get("board") === "1";
 
@@ -43,26 +61,35 @@ export function watchWidth(el: Pick<HTMLElement, "clientWidth">, onWidth: (px: n
 }
 
 /**
- * The Work board's place: docked beside the chat when the measured element is wide enough (open/closed remembered),
- * otherwise an overlay that starts closed. `?board=1` always opens it, also on a hash change within the same chat.
+ * The dock's place: beside the chat when the measured element is wide enough (open/closed remembered), otherwise a drawer
+ * that starts closed. `?board=1` opens the overlay Work board, also on a hash change within the same chat.
  * Put the returned `layoutRef` on the element: a callback ref, because that element mounts only after the chat has
  * loaded (earlier renders return a skeleton), so a ref object read in a mount effect would measure nothing, once.
+ * `focus` is true from an explicit status-line or Activity action until the dock has moved the focus (`focused`); a plain remount never steals it.
  */
-export function useWorkDock() {
+export function useChatDock() {
   const [layout, layoutRef] = useState<HTMLElement | null>(null);
   const [fits, setFits] = useState(false);
   const [pref, setPref] = useState(readDockPref);
-  const [overlay, setOverlay] = useState(wantsBoard);
+  const [drawer, setDrawer] = useState(false);
+  const [board, setBoard] = useState(wantsBoard);
+  const [focus, setFocus] = useState(false);
   useEffect(() => (layout ? watchWidth(layout, (px) => setFits(dockFits(px))) : undefined), [layout]);
-  const show = useCallback(() => { setOverlay(true); setPref(true); writeDockPref(true); }, []);
   useEffect(() => {
-    const onHash = () => { if (wantsBoard()) show(); };
+    const onHash = () => { if (wantsBoard()) setBoard(true); };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
-  }, [show]);
-  const open = boardVisible(fits, pref, overlay);
+  }, []);
   const set = useCallback((next: boolean) => {
-    if (fits) { setPref(next); writeDockPref(next); } else setOverlay(next);
+    if (fits) { setPref(next); writeDockPref(next); } else setDrawer(next);
   }, [fits]);
-  return { layoutRef, docked: fits, open, toggle: () => set(!open), close: () => set(false), show };
+  const focused = useCallback(() => setFocus(false), []);
+  const open = dockVisible(fits, pref, drawer);
+  return {
+    layoutRef, docked: fits, open, drawerOpen: !fits && drawer, focus, focused, board, setBoard,
+    /** Opens the overlay Work board; the drawer steps aside first (a modal dialog would sit over it). */
+    openBoard: () => { setDrawer(false); setBoard(true); },
+    toggle: () => { if (!open) setFocus(true); set(!open); }, close: () => set(false),
+    focusRunning: () => { set(true); setFocus(true); },
+  };
 }

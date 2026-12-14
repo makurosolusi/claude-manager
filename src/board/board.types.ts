@@ -27,20 +27,39 @@ export interface NowRow {
 
 export type DebtKind = "unverified" | "unpushed" | "unreleased" | "skipped" | "todo" | "question";
 
-/** One open debt; `text` ≤ BOARD_LINE_MAX characters. */
+/**
+ * Structured facts of an unverified worker report, so the web renders a sentence and chips instead of the raw label.
+ * `who` = the worker's role, `model` = its model family, `verified`/`claims` = verified claims of all checked,
+ * `task` = the linked task's title, `issue` = the first contradicted or untraced claim in plain words. Never ids.
+ */
+export interface VerifyFacts {
+  who: string;
+  model: string;
+  risk: "high" | "low";
+  reasons: string[];
+  verified: number;
+  claims: number;
+  task?: string;
+  issue?: string;
+}
+
+/** One open debt; `text` ≤ BOARD_LINE_MAX characters. `verify` = the report's facts on an unverified-report debt. */
 export interface Debt {
   kind: DebtKind;
   text: string;
   ref?: string;
+  verify?: VerifyFacts;
 }
 
-/** The closing card. Invariant: `done` state ⇒ no debt and nothing open. */
+/** The closing card. Invariant: `done` state ⇒ no debt and nothing open. `done` may be empty (the web then shows the turn summary). */
 export interface Card {
   at: string;
   state: "done" | "done-debt" | "open";
   done: string[];
   debt: Debt[];
   next: string[];
+  /** Live next tasks beyond the CARD_NEXT_MAX shown in `next` ("Show more (N)"); absent when none. */
+  nextMore?: number;
   /** Unfinished steps plus running workers and shells: the N of "Still open: N". */
   open: number;
 }
@@ -108,17 +127,15 @@ export interface BoardInput {
   /** Already shaped by the host; buildBoard fills `task` from `runs` when empty. */
   workers: NowRow[];
   shells: NowRow[];
-  /** Open verify records and tasks with unverified=1. */
-  unverified: { rid: string; text: string }[];
+  /** Open verify records and tasks with unverified=1: `rid` the ref, `text` one human sentence, `verify` a report's facts. */
+  unverified: { rid: string; text: string; verify?: VerifyFacts }[];
   /** Pending approvals, "waits on you: <tool>". */
   questions: string[];
   skipped: number;
   /** null = git failed or not a repo: no git debt. */
   git: BoardGit | null;
-  /** DONE reports since prevCard that no run links to. */
+  /** DONE reports since prevCard that no run links to, each as a short human line (the head of its brief). */
   doneRecords: string[];
-  /** The brain backlog, the fallback for Next. */
-  brainNext: string[];
   stalled: boolean;
   prevCard: Card | null;
 }
