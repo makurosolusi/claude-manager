@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventImageOf, sha256Of } from "../attachments/attachments.blocks.ts";
-import { blobPath, putBlob, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
+import { blobPath, putBlob, recordAhead, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
 import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import { MAX_UPLOAD_BYTES } from "../workspace.limits.ts";
 import { imageBlocks, uploadsDir, type ImageBlock } from "./chat.attachments.ts";
@@ -50,7 +50,7 @@ export function keepEventImages(managerId: string, sessionId: string, e: UiEvent
 
 /**
  * The stored images of earlier turns (`fromUuids`, oldest first) as blocks for a resend under `uuid`, re-recorded under it so the
- * resent turn shows them too. A blob that is gone is logged and left out. Undefined when none of them had images.
+ * resent turn shows them too, numbered ahead of the turn's own new images (the blocks go first too). A blob that is gone is logged and left out. Undefined when none of them had images.
  */
 export function resendImages(fromUuids: readonly string[], o: { uuid: string; managerId: string; sessionId: string }, log: (m: string) => void, now = Date.now()): ImageBlock[] | undefined {
   const found = rowsFor(fromUuids);
@@ -60,7 +60,7 @@ export function resendImages(fromUuids: readonly string[], o: { uuid: string; ma
     return false;
   });
   if (!rows.length) return undefined;
-  recordRows(rows.map((r, idx) => ({ ...r, uuid: o.uuid, idx, manager_id: o.managerId, session_id: o.sessionId, at: now })));
+  recordAhead(o.uuid, rows.map((r) => ({ ...r, uuid: o.uuid, manager_id: o.managerId, session_id: o.sessionId, at: now })));
   return rows.map((r) => ({ type: "image", source: { type: "base64", media_type: r.mime, data: readFileSync(blobPath(r.sha)).toString("base64") } }));
 }
 

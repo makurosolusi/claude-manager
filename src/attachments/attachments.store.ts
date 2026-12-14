@@ -81,6 +81,15 @@ export function recordRows(rows: readonly AttachmentRow[], db = attachmentsDb())
   db.transaction(() => { for (const r of rows) put.run({ ...r }); })();
 }
 
+/** Records `rows` as the first images of message `uuid` (index 0..n-1), moving the images it already has after them, in one transaction. */
+export function recordAhead(uuid: string, rows: readonly AttachmentRow[], db = attachmentsDb()): void {
+  db.transaction(() => {
+    const own = rowsFor([uuid], db).get(uuid) ?? [];
+    db.run("DELETE FROM message_attachments WHERE uuid = ?", [uuid]);
+    recordRows([...rows, ...own].map((r, idx) => ({ ...r, uuid, idx })), db);
+  })();
+}
+
 /** Removes the rows of one message (a send that failed before it reached Claude). Blobs stay: another row may share them. */
 export const dropRows = (uuid: string, db = attachmentsDb()): void => void db.run("DELETE FROM message_attachments WHERE uuid = ?", [uuid]);
 

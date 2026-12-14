@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { listFor } from "../src/attachments/attachments.store.ts";
+import { listFor, rowsFor } from "../src/attachments/attachments.store.ts";
 import { uploadsDir } from "../src/host/chat.attachments.ts";
-import { storeSent } from "../src/host/chat.images.ts";
+import { stagedNamePath, storeSent } from "../src/host/chat.images.ts";
+import { sha256Of } from "../src/attachments/attachments.blocks.ts";
+import type { UiEvent } from "../src/host/chat.events.ts";
 import { requeueTurns } from "../src/host/manager.reattach.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { ExitInfo } from "../src/host/manager.registry.ts";
@@ -114,6 +116,28 @@ describe("startFresh after a resume found no conversation", () => {
     await s.turnEnd("00000000-0000-4000-8000-00000000000c");
     expect(listFor(rec.id).items.map((i) => i.uuid)).toContain("00000000-0000-4000-8000-00000000000c");
     expect(one(s.reg, rec.id).noteImages).toBeUndefined();
+  });
+
+  test("a note's carried images and the turn's own new images are both kept, carried first, live and after reload", async () => {
+    const cwd = projectIn(home.home);
+    const rec = saved(cwd, null);
+    const [OLD, NEW] = ["00000000-0000-4000-8000-0000000000d1", "00000000-0000-4000-8000-0000000000d2"]; // test-only uuids
+    const second = "00000000-0000-4000-8000-000000000002"; // test-only upload id
+    const other = Buffer.concat([Buffer.from(PNG_B64, "base64"), Buffer.from("x")]); // test-only: another PNG
+    mkdirSync(uploadsDir(), { recursive: true });
+    writeFileSync(join(uploadsDir(), STAGED), Buffer.from(PNG_B64, "base64"));
+    writeFileSync(join(uploadsDir(), second), other);
+    writeFileSync(stagedNamePath(second), "new.png");
+    await storeSent([STAGED], { uuid: OLD, managerId: rec.id, sessionId: rec.id, by: "loopback" });
+    requeueTurns(rec, undefined, [{ uuid: OLD, text: "look at this" }], () => {});
+    const s = setup({ state: stateOf(rec) });
+    await s.reg.send(rec.id, "and this one", NEW, "owner", [second]);
+    await s.turnEnd(NEW);
+    const shas: string[] = [sha256Of(Buffer.from(PNG_B64, "base64")), sha256Of(other)];
+    expect(rowsFor([NEW]).get(NEW)!.map((r) => [r.idx, r.sha])).toEqual([[0, shas[0]!], [1, shas[1]!]]); // what a reload shows
+    const live = s.evs().find((e) => e.type === "user" && e.uuid === NEW) as Extract<UiEvent, { type: "user" }> | undefined;
+    expect(live?.images?.map((i) => i.key)).toEqual(shas);
+    expect(live?.images?.[1]?.name).toBe("new.png");
   });
 
   test("a failing transcript lookup leaves the saved path as it was", async () => {
