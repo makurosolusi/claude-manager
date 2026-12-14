@@ -26,7 +26,7 @@ export const base64Size = (data: string): number => Math.max(0, Math.floor((data
 export const sha256Of = (bytes: Uint8Array): string => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 
 /** An image as a chat event carries it: its ref (key = sha256 of the bytes) plus, host-only, the base64 (`publicEvent` drops it). */
-export type EventImage = { key: string; mime: string; size: number; data?: string };
+export type EventImage = { key: string; mime: string; size: number; name?: string; data?: string };
 
 /** The event form of a found image: hashed once here, so the host can store it under the same key the page asks for. */
 export function eventImageOf(f: Pick<FoundImage, "mime" | "data">): EventImage {

@@ -309,6 +309,9 @@ describe("images on user and tool_result events", () => {
     const images = (ev as Extract<UiEvent, { type: "user" }>).images!;
     expect(images).toEqual([{ key: sha, mime: "image/png", size: 70, data: PNG_B64 }]);
     expect(publicEvent(ev!)).toMatchObject({ images: [{ key: sha, mime: "image/png", size: 70 }] });
+    const st = newMapState();
+    st.sent = { "fed1bb9f-7331-43e6-9a61-13bff93df5fd": [{ key: sha, mime: "image/png", size: 70, name: "shot.png" }] };
+    expect((mapLine(await realLine(6), st) as Extract<UiEvent, { type: "user" }>).images![0]!.name).toBe("shot.png"); // the owner's file name, noted at send
     expect(JSON.stringify(publicEvent(ev!))).not.toContain(PNG_B64);
   });
 

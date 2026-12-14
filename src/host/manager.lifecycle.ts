@@ -1,5 +1,5 @@
 import type { ImageBlock } from "./chat.attachments.ts";
-import { keepEventImages } from "./chat.images.ts";
+import { keepEventImages, noteSentImages } from "./chat.images.ts";
 import { CliError } from "../cli.error.ts";
 import type { ManagersSettings } from "../config/config.managers.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
@@ -236,6 +236,7 @@ export abstract class RegistryCore extends RegistryBase {
     if (!live.sent) live.first = { text, app, uuid };
     const body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
     if (app || body !== text) this.recordApp(rec, body);
+    if (images?.length) this.guard(rec.id, "noting the turn's images", () => noteSentImages(live.child.mapState, uuid, images));
     live.child.send(body, uuid, images);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);

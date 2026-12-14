@@ -1,4 +1,3 @@
-import { eventImageOf } from "../attachments/attachments.blocks.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import { ControlChannel } from "./chat.control.ts";
 import { mapLine, newMapState, publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
@@ -131,7 +130,6 @@ export class ChatProcess {
     if (bytes > USER_MESSAGE_MAX_BYTES) throw new Error(`chat: message ${uuid} is ${bytes} bytes; the limit is ${USER_MESSAGE_MAX_BYTES}`);
     const content = images.length ? [...images, { type: "text", text }] : text;
     if (this.port.files) this.unechoed.set(uuid, text);
-    if (images.length) (this.mapState.sent ??= {})[uuid] = images.map((b) => ({ ...eventImageOf({ mime: b.source.media_type, data: b.source.data }), data: undefined }));
     this.write({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
   }
 

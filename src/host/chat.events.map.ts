@@ -76,7 +76,9 @@ export function mapUser(m: Json, st: MapState): UiEvent | null {
     const uuid = str(m.uuid);
     // The echo carries the images as sent; a child that echoes text only still gets the refs the host noted at send.
     const found = imagesOfContent(content).filter((f) => f.toolUseId === null);
-    const images: EventImage[] = found.length ? found.map(eventImageOf) : (st.sent?.[uuid] ?? []);
+    const noted = st.sent?.[uuid] ?? [];
+    const named = (i: EventImage): EventImage => { const name = noted.find((n) => n.key === i.key)?.name; return name ? { ...i, name } : i; };
+    const images: EventImage[] = found.length ? found.map(eventImageOf).map(named) : noted;
     if (st.sent?.[uuid]) delete st.sent[uuid];
     return { type: "user", uuid, text: textOf(content), ...(images.length ? { images } : {}) };
   }

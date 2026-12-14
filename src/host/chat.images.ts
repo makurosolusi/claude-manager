@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { sha256Of } from "../attachments/attachments.blocks.ts";
+import { eventImageOf, sha256Of } from "../attachments/attachments.blocks.ts";
 import { blobPath, putBlob, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
 import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import { MAX_UPLOAD_BYTES } from "../workspace.limits.ts";
 import { imageBlocks, uploadsDir, type ImageBlock } from "./chat.attachments.ts";
-import type { UiEvent } from "./chat.events.ts";
+import type { MapState, UiEvent } from "./chat.events.ts";
 
 // The host side of the durable image store: every image the owner sends, and every image a tool returns, is copied out of
 // the 24 h staging area (or the event) into the blob store and tied to its message, so a reload, a resume or a resend finds it.
@@ -62,6 +62,14 @@ export function resendImages(fromUuids: readonly string[], o: { uuid: string; ma
   if (!rows.length) return undefined;
   recordRows(rows.map((r, idx) => ({ ...r, uuid: o.uuid, idx, manager_id: o.managerId, session_id: o.sessionId, at: now })));
   return rows.map((r) => ({ type: "image", source: { type: "base64", media_type: r.mime, data: readFileSync(blobPath(r.sha)).toString("base64") } }));
+}
+
+/** Notes a written turn's image refs (with the owner's file names) on the child's map state, for its echo; the blocks' own hashes when the store has no rows. */
+export function noteSentImages(st: MapState, uuid: string, blocks: readonly ImageBlock[]): void {
+  const rows = rowsFor([uuid]).get(uuid);
+  const refs = rows ? rows.map((r) => ({ key: r.sha, mime: r.mime, size: r.bytes, ...(r.name ? { name: r.name } : {}) }))
+    : blocks.map((b) => { const { data: _sent, ...ref } = eventImageOf({ mime: b.source.media_type, data: b.source.data }); return ref; });
+  (st.sent ??= {})[uuid] = refs;
 }
 
 /** Of `uuids`, those with stored images (a requeued note only carries images for these). */

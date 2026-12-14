@@ -106,7 +106,7 @@ export const newMapState = (): MapState => ({ msgId: "", unknown: 0 });
 
 /** The event as clients may see it: a worker's tool inputs and the base64 of images are dropped. Pure. */
 export function publicEvent(ev: UiEvent): UiEvent {
-  if ((ev.type === "user" || ev.type === "tool_result") && ev.images) return { ...ev, images: ev.images.map(({ key, mime, size }) => ({ key, mime, size })) };
+  if ((ev.type === "user" || ev.type === "tool_result") && ev.images) return { ...ev, images: ev.images.map(({ data: _host, ...ref }) => ref) };
   if (ev.type !== "worker" || !ev.toolUses) return ev;
   return { ...ev, toolUses: ev.toolUses.map(({ id, name }) => ({ id, name })) };
 }
