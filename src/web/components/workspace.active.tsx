@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Activity, CircleAlert, ListChecks, Pause } from "lucide-react";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
 import { ScrollPane } from "@/components/scroll.pane.tsx";
 import { approvalIdsInChat } from "@/lib/chat.system.ts";
 import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
 import { AnsweredCards, PinnedCards } from "@/components/manager.session.cards.tsx";
-import { HealthStrip } from "@/components/manager.session.health.tsx";
 import { crashMaxOf, systemRows } from "@/components/manager.session.model.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import { useManagerSession } from "@/components/manager.session.state.tsx";
@@ -20,15 +18,15 @@ import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInser
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
-import { HEADER_ACTIONS_SLOT_ID, HEADER_MENU_SLOT_ID, HeaderSlot, IconButton, MENU_ITEM, closeMenu } from "@/components/workspace.header.tsx";
+import { ActiveHeaderActions } from "@/components/workspace.active.header.tsx";
 import { WorkBoard } from "@/components/work.board.tsx";
 import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { useShells } from "@/lib/shells.client.ts";
 import { useBoard } from "@/lib/board.client.ts";
-import { CHAT_COLUMN, DOCK_ID, useChatDock } from "@/lib/workspace.layout.ts";
+import { CHAT_COLUMN, useChatDock } from "@/lib/workspace.layout.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
-import { ConnectingSkeleton, CrashedStrip, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip, Strip, UsageStrip } from "@/components/workspace.states.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip } from "@/components/workspace.states.tsx";
+import { ActiveStrips } from "@/components/workspace.active.strips.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
@@ -175,15 +173,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     <div ref={dock.layoutRef} className="flex min-h-0 flex-1">
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <LiveAnnouncer name={speaker.nickname} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
-      <HeaderSlot>
-        <IconButton label={dock.open ? "Hide activity" : "Show activity"} className="relative" aria-pressed={dock.open} aria-controls={DOCK_ID} aria-haspopup={dock.docked ? undefined : "dialog"} onClick={dock.toggle}>
-          <Activity aria-hidden className="size-4" />
-          {live && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full border border-background bg-tone-info-fg motion-safe:animate-pulse" />}
-        </IconButton>
-      </HeaderSlot>
-      <HeaderSlot target={HEADER_MENU_SLOT_ID}>
-        <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, dock.openBoard)}><ListChecks aria-hidden className="size-4 text-muted-foreground" />Open Work board</button>
-      </HeaderSlot>
+      <ActiveHeaderActions dock={dock} live={live} />
       <ShellDrawer taskId={openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
       {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speaker.nickname} />}
       {m.lastError && <div className={`${CHAT_COLUMN} pt-2`}><p role={m.lastError.retrying ? "status" : "alert"} className={m.lastError.retrying ? "text-sm text-muted-foreground" : "text-sm text-tone-danger-fg"}>{m.lastError.retrying ? "Switching connection…" : errorLine(m.lastError)}{m.conn?.name && !m.lastError.retrying ? ` (connection ${m.conn.name})` : ""}</p></div>}
@@ -197,13 +187,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       </ScrollPane>
       <div className="pb-[env(safe-area-inset-bottom)]">
         <div className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
-          <HealthStrip health={startup ? s.health.filter((h) => h.code !== "startup-failed") : s.health} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} />
-          {crashed && !startup && <CrashedStrip onResume={() => act.actions.recover("resume")} busy={act.busy === "recover"} readOnly={readOnly} />}
-          {m.status === "exited" && !crashed && !readOnly && <Strip tone="info" icon={CircleAlert} action={<Button size="sm" variant="outline" disabled={act.busy === "recover"} onClick={() => act.actions.recover("resume")}>Resume chat</Button>}>This chat is stopped.</Strip>}
-          {paused && <Strip tone="info" icon={Pause}>{paused}</Strip>}
-          {modeNote && <Strip tone="info" icon={CircleAlert}>{modeNote}</Strip>}
-          {usage && <UsageStrip text={usage} />}
-          {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
+          <ActiveStrips health={s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
           {team && <ActivityStrip speaker={speaker} live={live} mood={runMood} label={runLabel} summary={summary} outcome={outcome} onOpen={dock.focusRunning} />}
           {readOnly && <ApprovalReadOnlyHint />}

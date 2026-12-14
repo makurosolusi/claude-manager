@@ -44,7 +44,8 @@ describe("QA-3 signed-out / startup failure in a chat that already has messages"
   // no "This chat is stopped" line (sending a message resumes the chat).
   test("a startup problem drops the startup-failed health item, the Working row and the stopped line", () => {
     const src = web("components/workspace.active.tsx");
-    expect(src).toContain('s.health.filter((h) => h.code !== "startup-failed")');
+    expect(web("components/workspace.active.strips.tsx")).toContain('health.filter((h) => h.code !== "startup-failed")'); // the strips moved out
+    expect(src).toContain("startupFailed={!!startup}");
     expect(src).toContain('running={!crashed && chat.turn === "running"}');
     expect(src).toContain('m.status === "exited" && !startup ?');
     expect(web("components/workspace.chat.tsx")).not.toContain('chat.turn === "running" && streaming');
