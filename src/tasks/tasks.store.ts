@@ -142,11 +142,11 @@ export function listTasks(db: Database, a: TasksListArgs): TaskPage {
   if (a.cursor && !cur) throw new Error(`tasks.list: bad cursor "${a.cursor}"`);
   const keyset = cur ? " AND (t.updated_at < ? OR (t.updated_at = ? AND t.id < ?))" : "";
   const rows = db.query<Row, SQLQueryBindings[]>(`WITH page AS (SELECT ${TASK_COLS} FROM tasks t WHERE ${f.sql}${keyset} ORDER BY t.updated_at DESC, t.id DESC LIMIT ?)
-    SELECT p.*, COALESCE(r.n, 0) AS runs, r.tokens, COALESCE(s.n, 0) AS subtasks FROM page p
-    LEFT JOIN (SELECT task_id, COUNT(*) AS n, SUM(tokens) AS tokens FROM task_runs WHERE task_id IN (SELECT id FROM page) GROUP BY task_id) r ON r.task_id = p.id
+    SELECT p.*, COALESCE(r.n, 0) AS runs, r.tokens, r.agents, COALESCE(s.n, 0) AS subtasks FROM page p
+    LEFT JOIN (SELECT task_id, COUNT(*) AS n, SUM(tokens) AS tokens, group_concat(agent_id) AS agents FROM task_runs WHERE task_id IN (SELECT id FROM page) GROUP BY task_id) r ON r.task_id = p.id
     LEFT JOIN (SELECT parent_id, COUNT(*) AS n FROM tasks WHERE parent_id IN (SELECT id FROM page) GROUP BY parent_id) s ON s.parent_id = p.id
     ORDER BY p.updatedAt DESC, p.id DESC`).all(...f.binds, ...(cur ? [cur.at, cur.at, cur.id] : []), limit + 1);
-  const items = rows.slice(0, limit).map((r) => rowTask(r) as TaskListItem);
+  const items = rows.slice(0, limit).map(({ agents, ...r }) => ({ ...rowTask(r), agentIds: agents ? String(agents).split(",") : [] }) as TaskListItem);
   const last = items.at(-1);
   const c = filters(a, false);
   const counts = emptyCounts();

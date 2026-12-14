@@ -109,8 +109,8 @@ describe("listTasks", () => {
     upsertRun(db, { ...run, runKey: "k2" });
     endRun(db, "m1", "k1", { outcome: "verified", endedAt: 2, tokens: 100 });
     endRun(db, "m1", "k2", { outcome: "failed", endedAt: 3, tokens: 50 });
-    expect(listTasks(db, { q: "job 1" }).items[0]).toMatchObject({ id: 1, runs: 2, tokens: 150, subtasks: 1 });
-    expect(listTasks(db, { q: "job 3" }).items[0]).toMatchObject({ runs: 0, tokens: null, subtasks: 0 });
+    expect(listTasks(db, { q: "job 1" }).items[0]).toMatchObject({ id: 1, runs: 2, tokens: 150, subtasks: 1, agentIds: ["a", "a"] });
+    expect(listTasks(db, { q: "job 3" }).items[0]).toMatchObject({ runs: 0, tokens: null, subtasks: 0, agentIds: [] });
   });
 });
 

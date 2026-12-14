@@ -5,6 +5,7 @@ import { makeTasksModule, type TasksHostCaller } from "../src/server/tasks.api.t
 import { privatePath, setPrivacy } from "../src/server/privacy.state.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { afterEach } from "bun:test";
+import { Database } from "bun:sqlite";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -158,5 +159,20 @@ describe("project ids and privacy", () => {
     expect(text).not.toContain(secret);
     setPrivacy(false);
     expect(await (await get(mod, "/api/tasks/1")).text()).toContain(secret);
+  });
+});
+
+describe("task cost on the list", () => {
+  test("sums the runs' priced requests; an unpriced, missing or unknown run gives null, never 0", async () => {
+    const usage = new Database(":memory:");
+    usage.run("CREATE TABLE requests (agent_id TEXT, cost_usd REAL)");
+    for (const [a, c] of [["a1", 0.5], ["a1", 0.25], ["a2", 1], ["a3", null]] as const) usage.run("INSERT INTO requests VALUES (?, ?)", [a, c]);
+    const row = (id: number, runs: number, agentIds: string[]) => ({ id, runs, agentIds });
+    const items = [row(1, 2, ["a1", "a2"]), row(2, 1, ["a3"]), row(3, 1, ["zz"]), row(4, 2, ["a1"]), row(5, 0, []), row(6, 2, ["a2", "a2"])];
+    const { mod } = fakeHost(() => ({ items, next: null, counts: {} }));
+    const res = await mod.read(usage, new URL(`${BASE}/api/tasks`), new Request(`${BASE}/api/tasks`, { headers: { "x-cm-token": TOKEN } }), RW)!;
+    const out = (await res.json()) as { items: { id: number; costUsd: number | null; agentIds?: string[] }[] };
+    expect(out.items.map((t) => [t.id, t.costUsd])).toEqual([[1, 1.75], [2, null], [3, null], [4, null], [5, null], [6, 1]]);
+    expect(out.items.some((t) => "agentIds" in t)).toBe(false);
   });
 });

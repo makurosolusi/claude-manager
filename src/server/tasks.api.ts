@@ -9,6 +9,8 @@ import { projectKeyOf } from "../host/pins.ts";
 import { CliError } from "../cli.error.ts";
 import { isPrivacy, maskDeep, pathFilter, pathOfId } from "./privacy.state.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
+import { withTaskCost } from "./tasks.cost.ts";
+import type { TaskPage } from "../tasks/tasks.types.ts";
 
 // /api/tasks: the task system over the host (it owns the database). GET list (paginated, keyset cursor), /analytics,
 // /:id; POST create, /:id/priority, /:id/status, /:id/comments. The host validates lengths; this boundary checks shapes only.
@@ -41,7 +43,8 @@ function hostFailure(err: unknown): Response {
 }
 
 /** Replies; in privacy mode every path in it (cwd, branch, evidence files, titles) is masked like the other APIs do. */
-const send = (call: TasksHostCaller, verb: string, args: unknown) => call({ verb, args }).then((r) => Response.json(isPrivacy() ? maskDeep(r) : r), hostFailure);
+const send = (call: TasksHostCaller, verb: string, args: unknown, shape: (r: unknown) => unknown = (r) => r) =>
+  call({ verb, args }).then((r) => { const out = shape(r); return Response.json(isPrivacy() ? maskDeep(out) : out); }, hostFailure);
 
 /**
  * The project key the DB stores (`projectKeyOf(cwd)`) for a `project` filter: the page sends the open root's id, a path or a
@@ -114,11 +117,12 @@ export function makeTasksModule(call: TasksHostCaller): ApiModule {
   return {
     matches: (p) => clean(p) === BASE || clean(p).startsWith(`${BASE}/`),
     isWrite: (method, p) => method === "POST" && isWritePath(p),
-    read(_db, url, req, session) {
+    read(db, url, req, session) {
       const denied = checkRead(req, session);
       if (denied) return denied;
       const plan = readPlan(clean(url.pathname), url.searchParams);
-      return plan instanceof Response ? plan : send(call, plan.verb, plan.args);
+      if (plan instanceof Response) return plan;
+      return send(call, plan.verb, plan.args, plan.verb === "tasks.list" ? (r) => withTaskCost(db, r as TaskPage) : undefined);
     },
     async write(req, _db, pathname, session, port) {
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWritePath(pathname) });
