@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Gift, Search } from "lucide-react";
-import type { NoteCategory, Release, WhatsnewView } from "../../whatsnew/whatsnew.types.ts";
+import { buildKey, type NoteCategory, type Release, type WhatsnewView } from "../../whatsnew/whatsnew.types.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { WhatsnewRelease } from "@/components/whatsnew.release.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "@/lib/table.query.ts";
-import { loadOlder, loadWhatsnew, markAllSeen, useWhatsnew } from "@/lib/whatsnew.client.ts";
+import { loadOlder, loadRest, loadWhatsnew, markAllSeen, useWhatsnew } from "@/lib/whatsnew.client.ts";
 import { CATEGORIES, CATEGORY_LABEL, filterReleases, isFiltering, openAtFirst, releaseKey, toggleCategory } from "@/lib/whatsnew.filter.ts";
 
 /** What the page body needs: the first page, older pages loaded so far, the filter and the actions. */
@@ -77,31 +77,39 @@ export function WhatsnewBody(p: WhatsnewBodyProps) {
 }
 
 /** #/whatsnew: this build's release notes, newest first, with search, category chips and Mark all as seen. */
-export function WhatsnewPage() {
-  const { view, error } = useWhatsnew();
+export function WhatsnewPage({ dataVersion }: { dataVersion?: number }) {
+  const { view, error } = useWhatsnew(dataVersion);
   const [q, setQ] = useState("");
   const [cats, setCats] = useState<ReadonlySet<NoteCategory>>(new Set());
-  const [older, setOlder] = useState<Release[]>([]);
+  // Older pages belong to the build they were read from; a re-read view of another build starts again.
+  const [loaded, setLoaded] = useState<{ build: string; releases: Release[] }>({ build: "", releases: [] });
   const [busy, setBusy] = useState<"mark" | "older" | null>(null);
   const [fail, setFail] = useState<string | null>(null);
-  if (!view) {
-    if (!error) return <p className="text-sm text-muted-foreground">Loading release notes…</p>;
-    return <EmptyState icon={Gift} title="Release notes did not load" line={error.message} action={{ label: "Try again", onClick: () => void loadWhatsnew(true) }} />;
-  }
+  const build = view ? buildKey(view) : "";
+  const older = loaded.build === build ? loaded.releases : [];
+  const searchNeedsRest = !!view && isFiltering(q, cats) && view.releases.length + older.length < view.total;
   const run = (kind: "mark" | "older", what: string, job: () => Promise<void>) => {
     setBusy(kind);
     setFail(null);
     job().catch((e: unknown) => setFail(`${what} failed: ${(e as Error).message}`)).finally(() => setBusy(null));
   };
+  const addOlder = (more: Release[]) => setLoaded((l) => ({ build, releases: [...(l.build === build ? l.releases : []), ...more] }));
+  // A search or category covers every release of the build: read the ones not loaded yet, once per build when a search
+  // starts (not per keystroke, so the deps are only these two).
+  useEffect(() => {
+    if (!searchNeedsRest || !view) return;
+    run("older", "Searching older releases", async () => addOlder(await loadRest(view.releases.length + older.length, view.total)));
+  }, [searchNeedsRest, build]);
+  if (!view) {
+    if (!error) return <p className="text-sm text-muted-foreground">Loading release notes…</p>;
+    return <EmptyState icon={Gift} title="Release notes did not load" line={error.message} action={{ label: "Try again", onClick: () => void loadWhatsnew(true) }} />;
+  }
   return (
     <WhatsnewBody
       view={view} older={older} q={q} cats={cats} busy={busy} error={fail}
       onQuery={setQ} onToggle={(c) => setCats((s) => toggleCategory(s, c))} onCloseError={() => setFail(null)}
       onMarkAll={() => run("mark", "Mark all as seen", markAllSeen)}
-      onOlder={() => run("older", "Show older", async () => {
-        const page = await loadOlder(view.releases.length + older.length);
-        setOlder((o) => [...o, ...page.releases]);
-      })}
+      onOlder={() => run("older", "Show older", async () => addOlder((await loadOlder(view.releases.length + older.length)).releases))}
     />
   );
 }

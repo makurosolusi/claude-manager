@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NoteCategory, NoteItem, Release, WhatsnewView } from "../src/whatsnew/whatsnew.types.ts";
-import { buildKey } from "../src/whatsnew/whatsnew.types.ts";
 import { WhatsnewLink } from "../src/web/components/whatsnew.entry.tsx";
 import { UpdateToast } from "../src/web/components/whatsnew.toast.tsx";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { crumbs } from "../src/web/lib/shell.routes.ts";
 import {
-  loadWhatsnew, markAllSeen, markToast, resetWhatsnew, toastDue, toastText, whatsnewState, WHATSNEW_IO,
+  loadRest, loadWhatsnew, markAllSeen, markToast, refreshOn, resetWhatsnew, toastDue, toastKey, toastText, whatsnewState, WHATSNEW_IO, WHATSNEW_MAX_PAGE,
 } from "../src/web/lib/whatsnew.client.ts";
 import {
   filterReleases, groupByCategory, jumpLinks, openAtFirst, pinnedOf, releaseDate, releaseLabel, toggleCategory, tryHref,
@@ -159,24 +158,58 @@ describe("whatsnew unread dot and toast", () => {
     const server = fakeServer();
     await loadWhatsnew();
     expect(whatsnewState().view!.unread).toBe(7);
-    await markToast(buildKey(view()));
+    await markToast(toastKey(view()));
     expect(whatsnewState().view!.unread).toBe(7);
     await markAllSeen();
     expect(whatsnewState().view!.unread).toBe(0);
-    expect(server.puts).toEqual([{ toastFor: "3.22.0+2026-12-14T08:00:00.000Z" }, { all: true }]);
+    expect(server.puts).toEqual([{ toastFor: toastKey(view()) }, { all: true }]);
   });
 
-  test("the toast is due once per build: not after it showed, again for a new build, never with nothing unread", async () => {
+  test("the toast is due once per build: not after it showed, again when the notes change, never with nothing unread", async () => {
     const server = fakeServer();
     await loadWhatsnew();
     expect(toastDue(whatsnewState().view)).toBe(true);
-    await markToast(buildKey(whatsnewState().view!));
+    await markToast(toastKey(whatsnewState().view!));
     expect(toastDue(whatsnewState().view)).toBe(false);
-    server.setView(view({ builtAt: "2026-12-15T08:00:00.000Z", seen: whatsnewState().view!.seen }));
+    const seen = whatsnewState().view!.seen;
+    server.setView(view({ releases: [{ ...UNRELEASED, items: [...UNRELEASED.items, item("u3", "new")] }, V2, V1], seen }));
     await loadWhatsnew(true);
     expect(toastDue(whatsnewState().view)).toBe(true);
     expect(toastDue(view({ unread: 0 }))).toBe(false);
     expect(toastDue(undefined)).toBe(false);
+  });
+
+  test("a source run restarted with the same notes keeps the toast key, so the toast does not come back", () => {
+    const first = view({ builtAt: "2026-12-14T08:00:00.000Z" });
+    const restarted = view({ builtAt: "2026-12-14T09:30:00.000Z", seen: { ...first.seen, toastFor: toastKey(first) } });
+    expect(toastKey(restarted)).toBe(toastKey(first));
+    expect(toastDue(restarted)).toBe(false);
+    expect(toastKey(view({ version: "3.23.0" }))).not.toBe(toastKey(first));
+    expect(toastKey(first).length).toBeLessThanOrEqual(200); // the server's cap on toastFor
+  });
+
+  test("the view is read again when dataVersion moves, once for many callers, and not for the same version", async () => {
+    let gets = 0;
+    WHATSNEW_IO.get = async () => (gets++, view());
+    await Promise.all([refreshOn(1), refreshOn(1)]);
+    expect(gets).toBe(1);
+    await refreshOn(1);
+    expect(gets).toBe(1);
+    await Promise.all([refreshOn(2), refreshOn(2)]);
+    expect(gets).toBe(2);
+    await refreshOn(undefined);
+    expect(gets).toBe(2);
+  });
+
+  test("a search reads every remaining release in the largest pages, so it covers the whole build", async () => {
+    const all = Array.from({ length: 73 }, (_, i): Release => ({ version: `1.${i}.0`, date: null, items: [] }));
+    const asked: [number, number | undefined][] = [];
+    WHATSNEW_IO.get = async (offset, limit) => (asked.push([offset, limit]), view({ releases: all.slice(offset, offset + (limit ?? 10)), total: all.length }));
+    const rest = await loadRest(10, all.length);
+    expect(rest.map((r) => r.version)).toEqual(all.slice(10).map((r) => r.version));
+    expect(asked).toEqual([[10, WHATSNEW_MAX_PAGE], [60, WHATSNEW_MAX_PAGE]]);
+    WHATSNEW_IO.get = async () => view({ releases: [] });
+    expect(await loadRest(3, 40)).toEqual([]); // a short build stops instead of looping
   });
 
   test("a failed load keeps the error for the page", async () => {

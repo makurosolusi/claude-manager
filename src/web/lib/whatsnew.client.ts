@@ -1,7 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { buildKey, type WhatsnewView } from "../../whatsnew/whatsnew.types.ts";
+import type { WhatsnewView } from "../../whatsnew/whatsnew.types.ts";
 import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
+import { fnv1a32 } from "./color.tokens.ts";
 
 // The "What's new" view of this dashboard's own build, shared by the sidebar entry, the update toast and the page, so
 // Mark all as seen clears the dot everywhere at once. A remote's dashboard reads its own /api/whatsnew.
@@ -16,9 +17,12 @@ export const WHATSNEW_PAGE = 10;
 /** The seen route is not etag-guarded. */
 const NO_ETAG = "";
 
+/** The largest page the server sends; a search reads the remaining releases in pages this big. */
+export const WHATSNEW_MAX_PAGE = 50;
+
 /** The calls the store makes; tests pass fakes. */
 export const WHATSNEW_IO = {
-  get: (offset: number): Promise<WhatsnewView> => getJson<WhatsnewView>(WHATSNEW_API, { offset, limit: WHATSNEW_PAGE }),
+  get: (offset: number, limit = WHATSNEW_PAGE): Promise<WhatsnewView> => getJson<WhatsnewView>(WHATSNEW_API, { offset, limit }),
   put: (body: { all: true } | { toastFor: string }): Promise<WhatsnewView> => sendJson<WhatsnewView>("PUT", WHATSNEW_SEEN_API, body, NO_ETAG),
 };
 
@@ -33,7 +37,7 @@ const EMPTY: WhatsnewState = {};
 /** Current state, for tests and non-React callers. */
 export const whatsnewState = (): WhatsnewState => state;
 /** Test hook: forgets the loaded view. */
-export const resetWhatsnew = (): void => { inflight = null; set({}); };
+export const resetWhatsnew = (): void => { inflight = null; seenVersion = undefined; set({}); };
 
 /** Loads the first page once (later callers share the request); `force` reads it again. */
 export function loadWhatsnew(force = false): Promise<void> {
@@ -49,14 +53,37 @@ export function loadWhatsnew(force = false): Promise<void> {
   return inflight;
 }
 
-/** The shared view, loaded on first use; undefined while loading. */
-export function useWhatsnew(): WhatsnewState {
-  useEffect(() => { void loadWhatsnew(); }, []);
+/** The last `dataVersion` the store loaded for; many callers with the same version cause one read. */
+let seenVersion: number | undefined;
+
+/** Loads on first use, and again when the shell's `dataVersion` moves (new data on the server, e.g. a reinstall). */
+export function refreshOn(dataVersion: number | undefined): Promise<void> {
+  if (dataVersion === undefined || dataVersion === seenVersion) return loadWhatsnew();
+  const moved = seenVersion !== undefined;
+  seenVersion = dataVersion;
+  return loadWhatsnew(moved);
+}
+
+/** The shared view, loaded on first use and re-read when `dataVersion` changes; undefined while loading. */
+export function useWhatsnew(dataVersion?: number): WhatsnewState {
+  useEffect(() => { void refreshOn(dataVersion); }, [dataVersion]);
   return useSyncExternalStore(subscribe, () => state, () => EMPTY);
 }
 
 /** An older page of releases (the page's Show older). */
 export const loadOlder = (offset: number): Promise<WhatsnewView> => WHATSNEW_IO.get(offset);
+
+/** Every release from `offset` to `total`, in the largest pages, so a search covers the whole build and not only the pages shown. */
+export async function loadRest(offset: number, total: number): Promise<WhatsnewView["releases"]> {
+  const out: WhatsnewView["releases"] = [];
+  for (let at = offset; at < total;) {
+    const page = (await WHATSNEW_IO.get(at, WHATSNEW_MAX_PAGE)).releases;
+    if (page.length === 0) break; // the build has fewer releases than `total` said; stop instead of looping
+    out.push(...page);
+    at += page.length;
+  }
+  return out;
+}
 
 /** Mark all as seen (the only thing that clears the unread dot); the new view replaces the shared one. Throws with the server's reason. */
 export async function markAllSeen(): Promise<void> {
@@ -68,9 +95,19 @@ export async function markToast(key: string): Promise<void> {
   set({ view: await WHATSNEW_IO.put({ toastFor: key }) });
 }
 
-/** The update toast is due when something is unread and it has not shown for this build yet. */
+/**
+ * The key the toast remembers: the version plus a hash of the first page's release versions and item ids. It stays the
+ * same across restarts of a source run (whose `builtAt` is the start time) and changes when the notes change, so the toast
+ * shows once per build in dev and in released builds alike.
+ */
+export function toastKey(view: Pick<WhatsnewView, "version" | "releases">): string {
+  const ids = view.releases.map((r) => `${r.version ?? "unreleased"}:${r.items.map((i) => i.id).join(",")}`).join(";");
+  return `${view.version}+${fnv1a32(ids).toString(36)}`;
+}
+
+/** The update toast is due when something is unread and it has not shown for these notes yet. */
 export const toastDue = (view: WhatsnewView | undefined): boolean =>
-  !!view && view.unread > 0 && view.seen.toastFor !== buildKey(view);
+  !!view && view.unread > 0 && view.seen.toastFor !== toastKey(view);
 
 /** The toast line: "Updated to 3.22.0 · 4 changes". */
 export const toastText = (view: Pick<WhatsnewView, "version" | "unread">): string =>

@@ -76,7 +76,7 @@ export function App() {
       </div>
       <CommandPalette state={palette} dispatch={dispatchPalette} />
       <AgentFileHost />
-      <WhatsnewToast />
+      <WhatsnewToast dataVersion={dataVersion} />
     </div>
   );
 }

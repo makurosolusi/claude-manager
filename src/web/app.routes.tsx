@@ -86,7 +86,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/remotes" || path === "/nodes") page = <RemotesPage dataVersion={dataVersion} />;
   else if (path.startsWith("/activity")) page = <ActivityRedirect params={params} />;
   else if (path === "/logs") page = <LogsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/whatsnew") page = <WhatsnewPage />;
+  else if (path === "/whatsnew") page = <WhatsnewPage dataVersion={dataVersion} />;
   else if (path === "/reminders") page = <RemindersPage dataVersion={dataVersion} params={params} />;
   else if (jobId) page = <JobDetailPage id={decodeURIComponent(jobId)} dataVersion={dataVersion} />;
   else if (path === "/jobs") page = <JobsPage dataVersion={dataVersion} />;
