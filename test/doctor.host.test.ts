@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveClaudeBin } from "../src/claude/claude.bin.ts";
+import { home } from "../src/app.paths.ts";
+import { CLAUDE_BIN_ENV, resolveClaudeBin } from "../src/claude/claude.bin.ts";
 import { checkHost } from "../src/commands/doctor.host.ts";
 import type { Config } from "../src/config/config.store.ts";
 import { ensureHostDir, hostDir, hostPidPath, hostSockPath } from "../src/host/host.paths.ts";
@@ -19,6 +20,19 @@ const LAN = { dashboardHost: "0.0.0.0" } as unknown as Config;
 useTempHome();
 const stops: Array<() => void> = [];
 afterEach(() => stops.splice(0).forEach((s) => s()));
+// The claude "this shell finds" is a stub in the temp HOME, so the result does not depend on the machine having claude.
+const envBefore = process.env[CLAUDE_BIN_ENV];
+beforeEach(() => {
+  const stub = join(home(), "bin", "claude");
+  mkdirSync(join(stub, ".."), { recursive: true });
+  writeFileSync(stub, "#!/bin/sh\n");
+  chmodSync(stub, 0o755);
+  process.env[CLAUDE_BIN_ENV] = stub;
+});
+afterEach(() => {
+  if (envBefore === undefined) delete process.env[CLAUDE_BIN_ENV];
+  else process.env[CLAUDE_BIN_ENV] = envBefore;
+});
 
 const labels = async (config: Config, _policy?: boolean) => (await checkHost(config)).map((c) => `${c.ok === true ? "ok" : c.ok === "warn" ? "warn" : "FAIL"} ${c.label}`);
 const withManager = () => saveState({ version: 1, managers: [{ id: ID } as never], pins: {} });
