@@ -55,7 +55,8 @@ export function parseDoc(raw: unknown): SidebarDoc {
   if (raw.chatOrder !== undefined && !isObj(raw.chatOrder)) bad("chatOrder must be an object of project to a list of chat ids");
   const chatOrderIn = Object.entries((raw.chatOrder as Record<string, unknown> | undefined) ?? {});
   if (chatOrderIn.some(([k]) => !k || k.length > LIMITS.key)) bad(`chatOrder: project keys up to ${LIMITS.key} characters`);
-  const chatOrder = Object.fromEntries(chatOrderIn.slice(0, LIMITS.orderedProjects).map(([k, list]) => [k, strList(list, `chatOrder of ${k}`, LIMITS.chatsPerProject, LIMITS.chat)]));
+  // The page puts the project it edited last at the end (order.ts setChatOrder): over the cap, the most recent ones stay.
+  const chatOrder = Object.fromEntries(chatOrderIn.slice(-LIMITS.orderedProjects).map(([k, list]) => [k, strList(list, `chatOrder of ${k}`, LIMITS.chatsPerProject, LIMITS.chat)]));
   return {
     v: 1, groups, member, seen, alias, chatOrder,
     removed: strList(raw.removed, "removed", LIMITS.projects, LIMITS.key),

@@ -146,5 +146,10 @@ describe("the chat order persists", () => {
     const many = Array.from({ length: LIMITS.chatsPerProject + 5 }, (_, n) => `c${n}`);
     expect(parseDoc({ chatOrder: { "/p": many } }).chatOrder["/p"]).toHaveLength(LIMITS.chatsPerProject);
     expect(parseDoc({}).chatOrder).toEqual({}); // a document from before chat orders still loads
+    const projects = Object.fromEntries(Array.from({ length: LIMITS.orderedProjects + 2 }, (_, n) => [`/p/${n}`, ["c"]]));
+    const kept = Object.keys(parseDoc({ chatOrder: projects }).chatOrder);
+    expect(kept).toHaveLength(LIMITS.orderedProjects);
+    expect(kept[0]).toBe("/p/2"); // the same end as setChatOrder: the most recently edited stay
+    expect(kept.at(-1)).toBe(`/p/${LIMITS.orderedProjects + 1}`);
   });
 });
