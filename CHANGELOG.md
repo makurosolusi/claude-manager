@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.22.0] - 2026-12-14
+
+### Added
+- **What's new.** See what each update brings, grouped by version with New, Improved, Fixed and Breaking labels, and run `claude-manager whatsnew` (or `--since <version>`) for the same notes in your terminal; every dashboard, remotes too, shows the notes of its own build. [Open What's new](#/whatsnew) <!-- highlight -->
+
+### Changed
+- **Runs on Bun 1.4.5.** The dashboard and its background service no longer risk freezing at full CPU while starting helper processes (a Bun 1.4.2 bug); the app download is about 27 MB larger.
+
 ### Added
 - **Telegram owner channel.** Talk to your manager from your phone: set it up in Settings › Managers › Telegram (paste the bot token from BotFather, scan the pairing code, confirm on the dashboard). You get approvals, questions and done/failed reports with buttons; your messages reach the main manager chat and replies come back. Push or release from Telegram always asks for a Confirm button; policy changes stay dashboard-only, and agents can never use the channel or see the token. Set quiet hours with `claude-manager config set telegram.quietHours 22:00-07:00`: in them only urgent messages come, silently.
 - **Screenshots on Telegram.** Your main manager can send you a screenshot (`claude-manager telegram photo <file>` or its `telegram_photo` tool) from folders you allow (`config set telegram.screenshotDirs <folder>`). By default you tap Send first (`telegram.screenshots`: off, ask or send); links, files outside those folders and anything that is not a real png, jpg or webp are refused, captions are masked for secrets, and workers are denied the command and the tool (not a script that wraps it, so Ask first stays the guard).
