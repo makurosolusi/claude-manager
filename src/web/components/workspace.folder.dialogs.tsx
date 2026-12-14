@@ -2,8 +2,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { FolderBrowser, FOCUS, type BrowserState } from "@/components/workspace.folder.browser.tsx";
 import { openedHref } from "@/components/workspace.open.folder.tsx";
+import { RemoteOnly } from "@/components/remote.only.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { focusInitial } from "@/lib/dialog.focus.ts";
+import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { createProject, MAX_PROJECT_NAME, nameProblem, openPath, readLastParent, rememberParent, tildePath } from "@/lib/workspace.folders.ts";
 
@@ -38,11 +40,18 @@ function Sheet({ title, onClose, children, footer, wide }: { title: string; onCl
 /** Goes to the folder just opened: the page selects it by `openedAt` and shows a new chat there. */
 const select = (openedAt: string) => { location.hash = openedHref(openedAt); };
 
+/** Close-only sheet of a folder dialog on a remote dashboard, where folders cannot be opened or created. */
+function RemoteSheet({ title, what, onClose }: { title: string; what: string; onClose: () => void }) {
+  return <Sheet title={title} onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}><RemoteOnly what={what} /></Sheet>;
+}
+
 /** "Open folder…" in a browser: browse to a folder and open it (the highlighted sub-folder, else the folder shown). */
 export function OpenFolderDialog({ onClose }: { onClose: () => void }) {
   const [state, setState] = useState<BrowserState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
+  const { local } = useDashboardPlace();
   const target = state ? (state.selected?.path ?? state.dir) : null;
   const open = async () => {
     if (!target) return;
@@ -53,11 +62,12 @@ export function OpenFolderDialog({ onClose }: { onClose: () => void }) {
       onClose();
       select(r.openedAt);
     } catch (e) {
-      setError(whyFailed(e));
+      if (isLocalOnly(e)) setRefused(true); else setError(whyFailed(e));
     } finally {
       setBusy(false);
     }
   };
+  if (local === false || refused) return <RemoteSheet title="Open folder" what="Open folder" onClose={onClose} />;
   return (
     <Sheet title="Open folder" wide onClose={onClose} footer={<>
       {error && <p role="alert" className="mr-auto min-w-0 text-xs text-tone-danger-fg">{error}</p>}
@@ -80,6 +90,8 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
   const [done, setDone] = useState<{ openedAt: string; note: string } | null>(null);
+  const [refused, setRefused] = useState(false);
+  const { local } = useDashboardPlace();
   const problem = nameProblem(name);
   const id = useId();
   const create = async () => {
@@ -94,7 +106,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
       onClose();
       select(r.openedAt);
     } catch (e) {
-      setError(whyFailed(e));
+      if (isLocalOnly(e)) setRefused(true); else setError(whyFailed(e));
     } finally {
       setBusy(false);
     }
@@ -103,6 +115,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     if (state) setParent(tildePath(state.selected?.path ?? state.dir, state.home));
     setPicking(false);
   };
+  if (local === false || refused) return <RemoteSheet title="New project" what="New project" onClose={onClose} />;
   if (done) return (
     <Sheet key="done" title="Project created" onClose={() => { onClose(); select(done.openedAt); }} footer={<Button onClick={() => { onClose(); select(done.openedAt); }}>Continue</Button>}>
       <p role="status" className="text-sm text-muted-foreground">{done.note}</p>

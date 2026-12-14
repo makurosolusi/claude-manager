@@ -9,13 +9,14 @@ export const QUOTE_DEPTH = 8;
 
 /** Inline markdown (`code`, **bold**, *italic*, [text](http(s) url)) to React nodes; text is always a React string child, never
  *  HTML. Bold, italic and link text are parsed again inside, so `code` in a bold list item renders as code, not backticks. */
-export function renderInline(s: string, depth = 0): ReactNode[] {
+export function renderInline(s: string, depth = 0, links = true): ReactNode[] {
   if (depth > INLINE_DEPTH) return [s];
   return inlineTokens(s).map((t, k) => {
     if (t.t === "text") return t.v;
     if (t.t === "code") return <code key={k} className="rounded-sm bg-muted px-1 font-mono text-[0.85em]">{t.v}</code>;
-    if (t.t === "strong") return <strong key={k}>{renderInline(t.v, depth + 1)}</strong>;
-    if (t.t === "em") return <em key={k}>{renderInline(t.v, depth + 1)}</em>;
+    if (t.t === "strong") return <strong key={k}>{renderInline(t.v, depth + 1, links)}</strong>;
+    if (t.t === "em") return <em key={k}>{renderInline(t.v, depth + 1, links)}</em>;
+    if (!links) return <span key={k}>{renderInline(t.v, depth + 1, links)} ({t.href})</span>; // untrusted text: the address is shown, never made clickable
     return <a key={k} href={t.href} target="_blank" rel="noopener noreferrer" className="underline">{renderInline(t.v, depth + 1)}</a>;
   });
 }
@@ -73,22 +74,25 @@ const startsBlock = (lines: string[], i: number) => {
   return HEAD.test(l) || BULLET.test(l) || NUMBER.test(l) || FENCE.test(l) || QUOTE.test(l) || RULE.test(l) || isTable(lines, i);
 };
 
-function listItem(text: string, indent: number, key: number): ReactNode {
+function listItem(text: string, indent: number, key: number, links: boolean): ReactNode {
   const task = TASK.exec(text);
   const style = indent ? { marginLeft: `${Math.min(indent, 8) * 0.5}rem` } : undefined;
-  if (!task) return <li key={key} style={style}>{renderInline(text)}</li>;
+  if (!task) return <li key={key} style={style}>{renderInline(text, 0, links)}</li>;
   const done = task[1] !== " ";
   return (
     <li key={key} style={style} className="flex list-none items-start gap-2 -ml-5">
       <input type="checkbox" checked={done} disabled readOnly aria-label={done ? "Done" : "Not done"} className="mt-1.5 size-3.5 shrink-0 accent-primary" />
-      <span className={done ? "text-muted-foreground line-through" : undefined}>{renderInline(task[2]!)}</span>
+      <span className={done ? "text-muted-foreground line-through" : undefined}>{renderInline(task[2]!, 0, links)}</span>
     </li>
   );
 }
 
 /** Block-level markdown (headings, paragraphs, lists with task items, tables, quotes, rules, fenced code) to React nodes.
+ *  `links: false` shows `text (url)` as plain text instead of an `<a>`, for text that is not ours (a remote's report).
  *  ponytail: nested lists are indented items, not nested lists; table alignment is ignored. */
-export function renderMarkdown(text: string, depth = 0): ReactNode[] {
+export function renderMarkdown(text: string, opts: { links?: boolean; depth?: number } = {}): ReactNode[] {
+  const links = opts.links ?? true;
+  const depth = opts.depth ?? 0;
   const lines = text.split("\n");
   const out: ReactNode[] = [];
   let i = 0;
@@ -106,7 +110,7 @@ export function renderMarkdown(text: string, depth = 0): ReactNode[] {
       out.push(<CodeBlock key={out.length} code={code.join("\n")} lang={fence[2] ?? ""} />);
     } else if (h) {
       const n = h[1]!.length;
-      out.push(createElement(`h${n}`, { key: out.length, id: headingId(i), className: `${SIZE[n]} font-semibold` }, ...renderInline(headText(h[2]!))));
+      out.push(createElement(`h${n}`, { key: out.length, id: headingId(i), className: `${SIZE[n]} font-semibold` }, ...renderInline(headText(h[2]!), 0, links)));
       i++;
     } else if (isTable(lines, i)) {
       const head = cells(line);
@@ -115,8 +119,8 @@ export function renderMarkdown(text: string, depth = 0): ReactNode[] {
       out.push(
         <div key={out.length} className="max-w-full overflow-x-auto rounded-md border">
           <table className="w-full border-collapse text-sm">
-            <thead className="bg-muted/60"><tr>{head.map((c, j) => <th key={j} className="border-b px-3 py-1.5 text-left font-semibold">{renderInline(c)}</th>)}</tr></thead>
-            <tbody>{rows.map((r, j) => <tr key={j} className="border-b last:border-0">{head.map((_, k) => <td key={k} className="px-3 py-1.5 align-top">{renderInline(r[k] ?? "")}</td>)}</tr>)}</tbody>
+            <thead className="bg-muted/60"><tr>{head.map((c, j) => <th key={j} className="border-b px-3 py-1.5 text-left font-semibold">{renderInline(c, 0, links)}</th>)}</tr></thead>
+            <tbody>{rows.map((r, j) => <tr key={j} className="border-b last:border-0">{head.map((_, k) => <td key={k} className="px-3 py-1.5 align-top">{renderInline(r[k] ?? "", 0, links)}</td>)}</tr>)}</tbody>
           </table>
         </div>,
       );
@@ -124,14 +128,14 @@ export function renderMarkdown(text: string, depth = 0): ReactNode[] {
       const items: ReactNode[] = [];
       for (; i < lines.length && list.test(lines[i]!); i++) {
         const m = list.exec(lines[i]!)!;
-        items.push(listItem(m[2]!, m[1]!.length, items.length));
+        items.push(listItem(m[2]!, m[1]!.length, items.length, links));
       }
       out.push(createElement(list === BULLET ? "ul" : "ol", { key: out.length, className: `${list === BULLET ? "list-disc" : "list-decimal"} pl-5` }, ...items));
     } else if (QUOTE.test(line)) {
       const quote: string[] = [];
       for (; i < lines.length && QUOTE.test(lines[i]!); i++) quote.push(QUOTE.exec(lines[i]!)![1]!);
       const inner = quote.join("\n");
-      out.push(<blockquote key={out.length} className="flex flex-col gap-2 border-l-2 pl-3 text-muted-foreground">{depth + 1 < QUOTE_DEPTH ? renderMarkdown(inner, depth + 1) : <p className="whitespace-pre-wrap">{inner}</p>}</blockquote>);
+      out.push(<blockquote key={out.length} className="flex flex-col gap-2 border-l-2 pl-3 text-muted-foreground">{depth + 1 < QUOTE_DEPTH ? renderMarkdown(inner, { links, depth: depth + 1 }) : <p className="whitespace-pre-wrap">{inner}</p>}</blockquote>);
     } else if (RULE.test(line)) {
       out.push(<hr key={out.length} className="border-border" />);
       i++;
@@ -139,7 +143,7 @@ export function renderMarkdown(text: string, depth = 0): ReactNode[] {
     else {
       const para: string[] = [];
       for (; i < lines.length && lines[i]!.trim() && (para.length === 0 || !startsBlock(lines, i)); i++) para.push(lines[i]!.trim());
-      out.push(<p key={out.length}>{renderInline(para.join(" "))}</p>);
+      out.push(<p key={out.length}>{renderInline(para.join(" "), 0, links)}</p>);
     }
   }
   return out;
@@ -154,10 +158,10 @@ export class MarkdownBoundary extends Component<{ text: string; children: ReactN
   override render() { return this.state.failed ? <pre className="font-sans whitespace-pre-wrap">{this.props.text}</pre> : this.props.children; }
 }
 
-const Rendered = ({ text }: { text: string }) => <>{renderMarkdown(text)}</>;
+const Rendered = ({ text, links }: { text: string; links: boolean }) => <>{renderMarkdown(text, { links })}</>;
 
-/** Markdown rendered inside an error boundary (the way every view should show markdown). */
-export const Markdown = ({ text }: { text: string }) => <MarkdownBoundary text={text}><Rendered text={text} /></MarkdownBoundary>;
+/** Markdown rendered inside an error boundary (the way every view should show markdown); `links={false}` for text that is not ours. */
+export const Markdown = ({ text, links = true }: { text: string; links?: boolean }) => <MarkdownBoundary text={text}><Rendered text={text} links={links} /></MarkdownBoundary>;
 
 /** Rendered view of a markdown text; scrollable, so the outline can scroll it to a heading. */
 export function Preview({ text, id }: { text: string; id?: string }) {

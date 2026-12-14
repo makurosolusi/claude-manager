@@ -55,12 +55,12 @@ describe("session", () => {
   test("writable session exposes the token, uncached", async () => {
     const res = (await handleRequest(new Request(`${BASE}/api/session`), db, PORT, undefined, RW))!;
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({ write: true, token: TOKEN });
+    expect(await res.json()).toMatchObject({ write: true, token: TOKEN });
   });
   test("read-only session has no token; foreign Host is 403", async () => {
     const ro = { readOnly: true, token: null };
     const res = (await handleRequest(new Request(`${BASE}/api/session`), db, PORT, undefined, ro))!;
-    expect(await res.json()).toEqual({ write: false, token: null });
+    expect(await res.json()).toMatchObject({ write: false, token: null });
     const evil = new Request(`${BASE}/api/session`, { headers: { host: "evil.example" } });
     expect((await handleRequest(evil, db, PORT, undefined, RW))!.status).toBe(403);
   });

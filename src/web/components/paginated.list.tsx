@@ -1,6 +1,30 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button.tsx";
 
-/** A list that shows `pageSize` items and a more button; pass-through stub until G1 adds paging (`noun` names the items in the button). */
-export function PaginatedList<T>(p: { items: T[]; pageSize?: number; render: (t: T) => ReactNode; more?: () => void; hasMore?: boolean; noun: string }) {
-  return <>{p.items.map((t) => p.render(t))}</>;
+/** Rows shown at first, and added per Show more, when the caller gives no `pageSize`. */
+const DEFAULT_PAGE = 20;
+
+/** Shows `pageSize` items and a "Showing N of M" line with Show more. With `more` and `hasMore` the list is fed by the server: Show more asks for the next page once the loaded items are all shown. `noun` names the items ("rows"); `inList` makes the footer an `<li>`, for use inside a `<ul>`. */
+export function PaginatedList<T>(p: { items: readonly T[]; pageSize?: number; render: (t: T) => ReactNode; more?: () => void; hasMore?: boolean; noun: string; inList?: boolean }) {
+  const size = p.pageSize ?? DEFAULT_PAGE;
+  const [shown, setShown] = useState(size);
+  const visible = p.items.slice(0, shown);
+  const hiddenLeft = p.items.length > visible.length;
+  const canMore = hiddenLeft || (p.hasMore === true && p.more !== undefined);
+  const onMore = () => {
+    setShown((n) => n + size);
+    if (p.hasMore && p.items.length - visible.length <= size) p.more?.();
+  };
+  const Footer = p.inList ? "li" : "div";
+  return (
+    <>
+      {visible.map((t) => p.render(t))}
+      {canMore && (
+        <Footer className="flex flex-wrap items-center gap-3 py-2">
+          <p role="status" className="text-xs text-muted-foreground">Showing {visible.length} of {p.items.length}{p.hasMore ? "+" : ""} {p.noun}</p>
+          <Button type="button" variant="outline" size="sm" onClick={onMore}>Show more</Button>
+        </Footer>
+      )}
+    </>
+  );
 }

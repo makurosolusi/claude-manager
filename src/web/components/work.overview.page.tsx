@@ -8,6 +8,7 @@ import { cardLabel } from "@/components/work.card.tsx";
 import { listRoots } from "@/lib/workspace.client.ts";
 import { listManagers, whyOf } from "@/lib/managers.client.ts";
 import { fetchNodes, fetchNodeStatus } from "@/lib/nodes.client.ts";
+import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { mergeOverview, NO_BOARD, progressOf, type OverviewRow, type RemoteBoards } from "@/lib/work.overview.ts";
 
@@ -21,15 +22,16 @@ async function loadRemotes(): Promise<RemoteBoards[]> {
 
 /** This machine's and every remote's boards, read on mount and every 60 s while the tab is visible. */
 function useOverview() {
+  const place = useDashboardPlace(); // other machines are listed from the laptop only
   const [state, setState] = useState<{ rows: OverviewRow[]; error: string | null; loading: boolean }>({ rows: [], error: null, loading: true });
   const load = useCallback(async () => {
     try {
-      const [local, remotes, roots] = await Promise.all([listManagers(), loadRemotes().catch(() => [] as RemoteBoards[]), listRoots().catch(() => [])]);
+      const [local, remotes, roots] = await Promise.all([listManagers(), place.local === true ? loadRemotes().catch(() => [] as RemoteBoards[]) : Promise.resolve([] as RemoteBoards[]), listRoots().catch(() => [])]);
       setState({ rows: mergeOverview(local.managers, remotes, roots), error: null, loading: false });
     } catch (e) {
       setState((s) => ({ ...s, error: whyOf(e), loading: false }));
     }
-  }, []);
+  }, [place.local]);
   useEffect(() => {
     void load();
     return startVisiblePoll(load, OVERVIEW_REFRESH_MS);

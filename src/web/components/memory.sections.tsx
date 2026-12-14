@@ -3,6 +3,7 @@ import { Archive, ChevronDown, Plus } from "lucide-react";
 import { BRAIN_TITLES, type ArchivedItem, type BrainSectionId, type BrainSections } from "../../brain/brain.types.ts";
 import { ItemEditor } from "@/components/brain.item.tsx";
 import { Marked, NoteCard } from "@/components/memory.note.tsx";
+import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { sectionRows } from "@/lib/brain.model.ts";
@@ -83,6 +84,9 @@ export function MemorySections({ sections, readOnly, focusSection, focusNote, co
   );
 }
 
+/** Archive notes shown before Show more (the server sends 100 by default). */
+const ARCHIVE_PAGE = 100;
+
 /** "N more in archive": notes that rolled out to make room, searched but never injected. Hidden until asked for. */
 export function MemoryArchive({ items, q }: { items: readonly ArchivedItem[] | null; q?: string }) {
   const [open, setOpen] = useState(false);
@@ -97,12 +101,12 @@ export function MemoryArchive({ items, q }: { items: readonly ArchivedItem[] | n
       </button>
       {open && (
         <ul id="memory-archive" className="mt-1 flex flex-col divide-y">
-          {items.map((i) => (
+          <PaginatedList items={items} pageSize={ARCHIVE_PAGE} noun="notes" inList render={(i) => (
             <li key={i.id} className="flex min-w-0 flex-col gap-0.5 px-2 py-2 text-sm text-muted-foreground">
               <span className="break-words"><Marked text={i.text} q={q} /></span>
               <span className="text-xs">{BRAIN_TITLES[i.section]} · {AUTHOR_LABEL[i.src]}{i.at && <> · <RelativeTime iso={i.at} /></>}</span>
             </li>
-          ))}
+          )} />
         </ul>
       )}
     </section>

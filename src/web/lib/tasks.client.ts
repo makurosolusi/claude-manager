@@ -6,6 +6,7 @@ import { sendJson } from "./api.write.ts";
 import { withQuery } from "./api.client.ts";
 import { fetchNodes, fetchNodeStatus } from "./nodes.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
+import { useDashboardPlace } from "./remote.only.ts";
 import { BOARD_LIMIT, filterKey, mergeFirstPage, queryOf, type RemoteSource, type TaskFilters } from "./tasks.view.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 
@@ -49,6 +50,7 @@ async function loadRemotes(): Promise<RemoteSource[]> {
 
 /** Tasks for the filters, refreshed every 10 s while the tab is visible and on demand; list mode pages with `loadMore`. */
 export function useTasks(f: TaskFilters, project: string | undefined): TasksState {
+  const { local } = useDashboardPlace(); // other machines are listed from the laptop only; a remote dashboard never asks
   const limit = f.mode === "board" ? BOARD_LIMIT : TASKS_PAGE_DEFAULT;
   const key = filterKey(f, project) + limit;
   const [state, setState] = useState<Pick<TasksState, "items" | "counts" | "next" | "remotes" | "loading" | "error">>({ items: [], counts: undefined, next: null, remotes: [], loading: true, error: null });
@@ -61,7 +63,7 @@ export function useTasks(f: TaskFilters, project: string | undefined): TasksStat
     const load = async () => {
       try {
         const cur = fRef.current;
-        const [page, remotes] = await Promise.all([fetchTasks(queryOf(cur, project, limit)), cur.allMachines ? loadRemotes().catch(() => []) : Promise.resolve([])]);
+        const [page, remotes] = await Promise.all([fetchTasks(queryOf(cur, project, limit)), cur.allMachines && local === true ? loadRemotes().catch(() => []) : Promise.resolve([])]);
         // A poll refreshes page 1 only: rows "Load more" added stay, and so does the cursor past them.
         if (alive) setState((s) => {
           const more = s.items.length > limit;
@@ -79,7 +81,7 @@ export function useTasks(f: TaskFilters, project: string | undefined): TasksStat
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
     return () => { alive = false; stop(); window.removeEventListener("focus", onFocus); };
-  }, [key, tick, project, limit]);
+  }, [key, tick, project, limit, local]);
   const loadMore = useCallback(() => {
     if (!state.next) return;
     fetchTasks(queryOf(fRef.current, project, limit, state.next)).then(

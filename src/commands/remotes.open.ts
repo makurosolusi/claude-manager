@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
-import { remoteIpUrl, remoteRows, remoteUrl } from "../nodes/remotes.service.ts";
+import { localDashboard, remoteIpUrl, remoteRows, remoteUrl } from "../nodes/remotes.service.ts";
 import { openUrl, type BrowserProbe } from "./remotes.browser.ts";
 
 // `claude-manager remotes open <name> [--print]`: browse a remote's dashboard through its tunnel, by name when the remote and the browser allow it.
 
 /** What `remotes open` needs from the `remotes` command. */
-export interface OpenCtx { db: Database; out: (line: string) => void; err: (line: string) => void; open: (url: string) => void; probe: BrowserProbe }
+export interface OpenCtx { db: Database; out: (line: string) => void; err: (line: string) => void; open: (url: string) => void; probe: BrowserProbe; /** This laptop's dashboard port; the remote page links back to it. Defaults to the configured one. */ homePort?: () => Promise<number> }
 /** The `remotes` command's owner check and usage error. */
 export interface OpenHooks { ownerOnly(): void; usage(problem: string): Error }
 
@@ -25,7 +25,9 @@ export async function runOpen(c: OpenCtx, args: string[], h: OpenHooks): Promise
   }
   const pick = await openUrl(r, c.probe);
   if (pick.note) c.err(`note: ${pick.note}`);
-  c.open(pick.url);
-  c.out(pick.url);
+  const home = await (c.homePort ?? (async () => (await localDashboard()).port))();
+  const url = `${pick.url}?home=${home}`; // the remote page keeps it to link back to this dashboard (remote.only.ts)
+  c.open(url);
+  c.out(url);
   return 0;
 }

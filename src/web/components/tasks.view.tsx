@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { useTasks } from "@/lib/tasks.client.ts";
 import { distinct, filtersOf, paramsOf, remoteRows, showingNote, STATUS_LABEL, type TaskFilters } from "@/lib/tasks.view.ts";
 import { chatTitle, type Recents } from "@/lib/workspace.use.ts";
@@ -25,6 +26,7 @@ interface Props { params: URLSearchParams; root: WorkspaceRoot | undefined; rece
 export function TasksView({ params, root, recents, readOnly }: Props) {
   const f = filtersOf(params);
   const taskId = parseTaskRef(params.get("task") ?? "");
+  const { local } = useDashboardPlace();
   const t = useTasks(f, root?.id);
   const now = Date.now();
   const go = (next: TaskFilters, task: number | null = taskId) => { location.hash = workspaceHref(root?.id, undefined, paramsOf(next, task == null ? null : taskRef(task))); };
@@ -43,7 +45,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const defaultManager = params.get("chat") && managers.some((m) => m.id === params.get("chat")) ? params.get("chat")! : newest;
   const managerIds = useMemo(() => distinct([...t.items.map((i) => i.managerId), f.manager]), [t.items, f.manager]);
   const agents = useMemo(() => distinct([...t.items.map((i) => i.assigneeName), f.agent]), [t.items, f.agent]);
-  const remote = f.allMachines ? remoteRows(t.remotes, f) : [];
+  const remote = f.allMachines && local === true ? remoteRows(t.remotes, f) : [];
   const toggle = (s: TaskStatus) => go({ ...f, statuses: f.statuses.includes(s) ? f.statuses.filter((x) => x !== s) : [...f.statuses, s] });
   const chatHref = (x: Task) => (x.managerId && x.why !== "manager removed" ? workspaceHref(x.cwd, x.managerId) : null);
   const empty = !t.loading && !t.error && t.items.length === 0 && remote.length === 0;
@@ -54,10 +56,10 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
           <button type="button" aria-pressed={f.mode === "board"} onClick={() => go({ ...f, mode: "board" })} className={seg(f.mode === "board")}><LayoutGrid aria-hidden className="size-4" />Board</button>
           <button type="button" aria-pressed={f.mode === "list"} onClick={() => go({ ...f, mode: "list" })} className={seg(f.mode === "list")}><List aria-hidden className="size-4" />List</button>
         </div>
-        <div role="group" aria-label="Machines" className="inline-flex overflow-hidden rounded-md border">
+        {local !== false && <div role="group" aria-label="Machines" className="inline-flex overflow-hidden rounded-md border">
           <button type="button" aria-pressed={!f.allMachines} onClick={() => go({ ...f, allMachines: false })} className={seg(!f.allMachines)}>This machine</button>
           <button type="button" aria-pressed={f.allMachines} onClick={() => go({ ...f, allMachines: true })} className={seg(f.allMachines)}>All machines</button>
-        </div>
+        </div>}
         {!readOnly && root && <Button size="sm" onClick={() => setCreating(true)} className="ml-auto"><Plus aria-hidden />New task</Button>}
       </div>
       <div className="flex flex-wrap items-center gap-2">

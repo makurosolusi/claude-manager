@@ -5,6 +5,7 @@ import { PublishDialog } from "@/components/market.publish.dialog.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { badgeOf, publishedPath, type PublishedResponse, type PublishTarget } from "@/lib/market.publish.ts";
 import { MARKET_API } from "@/lib/market.view.ts";
 
@@ -25,6 +26,7 @@ export function PublishControl({ target, write }: { target: PublishTarget; write
   const [tick, setTick] = useState(0);
   const markets = useApi<MarketsResponse>(`${MARKET_API}/markets`, {}, tick);
   const list = markets.data?.markets ?? [];
+  const { local } = useDashboardPlace(); // publishing is refused on a remote dashboard, so no button there
   const published = useApi<PublishedResponse>(list.length ? publishedPath(list[0]!.url) : null, {}, tick);
   if (!list.length) return null;
   const hasToken = list.some((m) => m.token.set);
@@ -32,7 +34,7 @@ export function PublishControl({ target, write }: { target: PublishTarget; write
   return (
     <div className="flex flex-wrap items-center gap-2">
       <PublishedBadgeView data={published.data} target={target} />
-      {write && (hasToken
+      {write && local !== false && (hasToken
         ? <Button variant="outline" onClick={() => setOpen(true)}><Upload aria-hidden />{label}</Button>
         : <a href="#/settings/market" className="text-sm text-muted-foreground underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Add a publish token to publish</a>)}
       {open && <PublishDialog open target={target} markets={list} onClose={() => setOpen(false)} onDone={() => setTick((t) => t + 1)} />}

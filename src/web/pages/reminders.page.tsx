@@ -28,6 +28,18 @@ export const REMINDERS_ROUTE = "/reminders";
 /** Open reminders the page loads at once; the API's own page cap. */
 const OPEN_LIMIT = 200;
 const DONE_LIMIT = 50;
+/** Reminder rows drawn before Show more, and added per click. */
+const ROWS_PAGE = 20;
+
+/** The first `cap` reminders across the groups, in order; a group left empty is dropped. */
+function takeRows<G extends { items: Reminder[] }>(groups: G[], cap: number): G[] {
+  let left = cap;
+  return groups.flatMap((g) => {
+    const items = g.items.slice(0, left);
+    left -= items.length;
+    return items.length ? [{ ...g, items }] : [];
+  });
+}
 
 type SheetState = { editing?: Reminder; initial?: Partial<ReminderDraft> } | null;
 
@@ -57,7 +69,8 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
   const doneRows = done.data?.items ?? [];
   const source = query.status === "done" ? doneRows : [...(openRows ?? []), ...doneRows];
   const shown = source.filter((r) => matches(r, query));
-  const groups = groupReminders(shown, now);
+  const [rowCap, setRowCap] = useState(ROWS_PAGE);
+  const groups = takeRows(groupReminders(shown, now), rowCap);
   const liveGroups = groups.filter((g) => g.key !== "done");
   const dueNow = (openRows ?? []).filter((r) => isDueNow(r, now));
   const names = useMemo(() => new Map((managers.data?.managers ?? []).map((m) => [m.id, m.name ?? fmtProject(m.cwd)])), [managers.data]);
@@ -122,6 +135,12 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
           {query.status === "done" && !groups.length && <AllDone filtered={isFiltered(query)} />}
           <ReminderList groups={groups} now={now} names={names} canWrite={canWrite} selected={selected} doneOpen={query.status === "done"}
             onSelect={select} onClearSelection={clearSelection} onComplete={toggleDone} onSnooze={(r, at, label) => void act.snooze([r], at, label)} onAct={onAct} />
+          {shown.length > rowCap && (
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="status" className="text-xs text-muted-foreground">Showing {rowCap} of {shown.length} reminders</p>
+              <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => setRowCap((n) => n + ROWS_PAGE)}>Show more</Button>
+            </div>
+          )}
           {query.status === "open" && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => void loadMore()}>Load more</Button></div>}
           <p className="px-2 text-xs text-muted-foreground max-sm:hidden">
             <kbd className="font-sans">j</kbd>/<kbd className="font-sans">k</kbd> move · <kbd className="font-sans">x</kbd> select · Shift-click range · <kbd className="font-sans">e</kbd> edit · <kbd className="font-sans">Enter</kbd> complete · <kbd className="font-sans">/</kbd> new reminder

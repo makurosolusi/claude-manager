@@ -30,6 +30,9 @@ const SEARCH = `${BRAIN}/_search`;
 const ITEM_ACTIONS = ["pin", "unpin", "done"];
 const CHECKPOINT_ROUTE = /^\/api\/managers\/([^/]+)\/checkpoint$/;
 const HISTORY_MAX = 200;
+/** Project rows `GET /api/brain` returns at most (also its default), and history lines the archive reads by default. */
+const LIST_MAX = 1000;
+const ARCHIVE_DEFAULT_LIMIT = 100;
 const HTTP = { badRequest: 400, notFound: 404 } as const;
 
 /** Sends one verb to the host; injectable so tests need no socket. */
@@ -55,6 +58,13 @@ const hideRow = (r: BrainListRow): BrainListRow => {
 };
 const isWritePath = (p: string) => [KEY_ROUTE, ITEM_ROUTE, UNDO_ROUTE, MERGE_ROUTE].some((re) => re.test(clean(p))) || isCheckpoint(p);
 
+/** `?limit=` as an integer 1..max (`fallback` when absent), or the 400 Response. */
+function limitOf(url: URL, fallback: number, max: number): number | Response {
+  const raw = url.searchParams.get("limit");
+  const n = raw === null ? fallback : Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : fail(HTTP.badRequest, `invalid limit "${raw}": use 1-${max}`);
+}
+
 /**
  * GET /api/brain (named rows, worker worktrees folded under their project), /_search?q=, /:key, /:key/history?limit=,
  * /:key/archive; POST /:key/merge { from }. In privacy mode `:key` may be the page id `pageKey` gave out. A key that is not a valid brain key is a 404, never a file path; a
@@ -62,7 +72,12 @@ const isWritePath = (p: string) => [KEY_ROUTE, ITEM_ROUTE, UNDO_ROUTE, MERGE_ROU
  */
 function readRoute(url: URL): Response {
   const path = clean(url.pathname);
-  if (path === BRAIN) return Response.json({ items: foldWorktrees(listBrains().map(describeRow)).map(hideRow) });
+  if (path === BRAIN) {
+    const limit = limitOf(url, LIST_MAX, LIST_MAX);
+    if (limit instanceof Response) return limit;
+    const all = foldWorktrees(listBrains().map(describeRow)).map(hideRow);
+    return Response.json({ items: all.slice(0, limit), total: all.length, truncated: all.length > limit });
+  }
   if (path === SEARCH) {
     const q = url.searchParams.get("q")?.trim() ?? "";
     if (!/[\p{L}\p{N}]/u.test(q)) return fail(HTTP.badRequest, "q: expected at least one word to search for");
@@ -71,7 +86,9 @@ function readRoute(url: URL): Response {
   const archive = ARCHIVE_ROUTE.exec(path);
   if (archive) {
     const key = keyOfPage(archive[1]!);
-    return Response.json({ items: archivedIn(readHistory(key, Infinity), readBrain(key)) });
+    const limit = limitOf(url, ARCHIVE_DEFAULT_LIMIT, LIST_MAX);
+    if (limit instanceof Response) return limit;
+    return Response.json({ items: archivedIn(readHistory(key, limit), readBrain(key)) });
   }
   const view = KEY_ROUTE.exec(path);
   if (view) return Response.json(hideCwd(readBrain(keyOfPage(view[1]!))));

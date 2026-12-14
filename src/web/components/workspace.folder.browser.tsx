@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronRight, Folder, FolderGit2, FolderOpen, History, House } from "lucide-react";
+import { RemoteOnly } from "@/components/remote.only.tsx";
 import { cn } from "@/lib/cn.ts";
+import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { browseFolders, crumbs, moveIndex, tildePath, type FolderEntry, type FolderListing, type Place } from "@/lib/workspace.folders.ts";
 
@@ -41,6 +43,8 @@ export function FolderBrowser({ start, onState, label }: Props) {
   const [active, setActive] = useState(-1);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const { local } = useDashboardPlace();
   const list = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
   const id = useId();
@@ -54,7 +58,7 @@ export function FolderBrowser({ start, onState, label }: Props) {
       setTyped(tildePath(l.path, l.home));
       setActive(-1);
       setError(null);
-    }, (e: unknown) => n === seq.current && setError(whyFailed(e))).finally(() => n === seq.current && setLoading(false));
+    }, (e: unknown) => { if (n !== seq.current) return; if (isLocalOnly(e)) setRefused(true); else setError(whyFailed(e)); }).finally(() => n === seq.current && setLoading(false));
   };
   useEffect(() => load(start), []); // the first listing only; later ones follow clicks
   const entries = listing?.entries ?? [];
@@ -74,6 +78,7 @@ export function FolderBrowser({ start, onState, label }: Props) {
     }
   };
   const home = listing?.home ?? "";
+  if (local === false || refused) return <RemoteOnly what="Browsing folders" />;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); load(typed.trim()); }}>

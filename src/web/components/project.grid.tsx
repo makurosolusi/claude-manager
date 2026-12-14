@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { RowMenuItem } from "@/components/claude.row.menu.tsx";
+import { PaginatedList } from "@/components/paginated.list.tsx";
 import { ProjectCard, ProjectCardSkeleton } from "@/components/project.card.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -9,6 +10,8 @@ import { cardInsight, type InsightMap, type ProjectCardModel } from "@/lib/proje
 
 /** Cards shown while loading. */
 const SKELETON_CARDS = 6;
+/** Cards shown before Show more. */
+const CARDS_PAGE = 24;
 
 interface Props {
   cards: ProjectCardModel[] | undefined;
@@ -41,11 +44,11 @@ export function ProjectGrid({ cards, insights, now, totalCost, managers, hrefOf,
   if (!cards.length) return <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">{empty}</div>;
   return (
     <ul aria-label="Projects" aria-busy={stale || undefined} className={cn(grid, "transition-opacity", stale && "opacity-60")}>
-      {cards.map((c) => (
+      <PaginatedList items={cards} pageSize={CARDS_PAGE} noun="projects" inList render={(c) => (
         <li key={c.row.project} className="flex min-w-0 [&>article]:flex-1">
           <ProjectCard card={c} insight={cardInsight(c, insights)} now={now} totalCost={totalCost} managers={managers.get(c.row.project)} href={hrefOf(c.row.synthetic ? c.worktrees[0]!.project : c.row.project)} menu={menuOf(c)} />
         </li>
-      ))}
+      )} />
     </ul>
   );
 }

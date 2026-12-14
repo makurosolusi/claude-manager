@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
+import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtDuration, fmtRelative, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -13,14 +14,14 @@ export interface EngineInfo { managers: number; running: number; startedAt?: str
 /** One popover action: a link (`href`) or a call (`run`); `confirm` asks first. */
 export interface SystemAction { id: "start" | "restart" | "check" | "logs" | "machine"; label: string; href?: string; run?: "startHost" | "restartHost" | "refreshMeta"; confirm?: boolean; force?: boolean }
 
-/** The actions for this state: start a stopped engine or restart a running one, re-check the sync, open Logs and Machine. */
-export function systemActions(host: HostState, sync: ReturnType<typeof syncState>): SystemAction[] {
+/** The actions for this state: start a stopped engine or restart a running one (restart only on the laptop: `local` false drops it), re-check the sync, open Logs and Machine. */
+export function systemActions(host: HostState, sync: ReturnType<typeof syncState>, local = true): SystemAction[] {
   const engine: SystemAction = host === "down" || host === "stopped"
     ? { id: "start", label: "Start engine", run: "startHost" }
     : { id: "restart", label: "Restart engine…", run: "restartHost", confirm: true };
   const bad = sync === "failed" || sync === "stalled";
   return [
-    engine,
+    ...(engine.id === "restart" && !local ? [] : [engine]),
     { id: "check", label: bad ? "Retry sync check" : "Check sync now", run: "refreshMeta" },
     { id: "logs", label: "Open logs", href: hashHref("/logs") },
     { id: "machine", label: "Open Machine", href: hashHref("/machine") },
@@ -56,6 +57,7 @@ export function SystemDetails({ status, host, meta, now, engine, busy, onAction 
   const sync = syncState(meta, now);
   const bad = sync === "failed" || sync === "stalled";
   const up = host === "up";
+  const { local } = useDashboardPlace();
   return (
     <div className="flex w-76 max-w-full flex-col text-[13px]">
       <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
@@ -79,7 +81,7 @@ export function SystemDetails({ status, host, meta, now, engine, busy, onAction 
         </p>
       </dl>
       <div role="menu" aria-label="System actions" className="flex flex-col py-1">
-        {systemActions(host, sync).map((a) =>
+        {systemActions(host, sync, local !== false).map((a) =>
           a.href ? (
             <a key={a.id} role="menuitem" href={a.href} className={ITEM} onClick={(e) => closeMenu(e, () => {})}>{a.label}</a>
           ) : (

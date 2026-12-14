@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commands } from "../src/commands/commands.registry.ts";
+import { DEFAULT_DASHBOARD_PORT } from "../src/server/dashboard.api.ts";
 import { runRemotes, type RemotesDeps } from "../src/commands/remotes.command.ts";
 import { openNodesDb, principalId } from "../src/nodes/nodes.db.ts";
 import type { RunSsh, SshResult } from "../src/nodes/nodes.ssh.ts";
@@ -32,6 +33,8 @@ const deps = (over: RemotesDeps = {}): RemotesDeps => ({
 });
 const run = (args: string[], over?: RemotesDeps) => runRemotes(args, deps(over));
 const tunnels = () => db.query<{ node: string; localPort: number; remotePort: number; tunnelOn: number }, []>("SELECT node, localPort, remotePort, tunnelOn FROM remotes ORDER BY node").all();
+/** The dashboard port a fresh test home resolves to (no config, no running dashboard). */
+const HOME_PORT = DEFAULT_DASHBOARD_PORT;
 const AGENT = { CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "sess-1" };
 
 beforeEach(() => {
@@ -119,7 +122,7 @@ describe("list, open, tunnel, rm", () => {
   test("open browses the name address when it resolves; --print only prints both", async () => {
     const t = tunnels()[0]!;
     await run(["open", "noc"]);
-    expect(opened).toEqual([`http://noc.localhost:${t.localPort}/`]);
+    expect(opened).toEqual([`http://noc.localhost:${t.localPort}/?home=${HOME_PORT}`]); // the laptop dashboard port, for the remote page's back link
     expect(err).toEqual([]);
     opened = []; out = [];
     await run(["open", "noc", "--print"]);
@@ -131,7 +134,7 @@ describe("list, open, tunnel, rm", () => {
     db.run("UPDATE remotes SET localhostNames=0");
     const t = tunnels()[0]!;
     await run(["open", "noc"]);
-    expect(opened).toEqual([`http://127.0.0.1:${t.localPort}/`]);
+    expect(opened).toEqual([`http://127.0.0.1:${t.localPort}/?home=${HOME_PORT}`]);
     expect(err).toEqual([`note: opening 127.0.0.1: update claude-manager on noc to use noc.localhost`]);
     out = [];
     await run(["open", "noc", "--print"]);
@@ -142,7 +145,7 @@ describe("list, open, tunnel, rm", () => {
     resolvesName = false;
     const t = tunnels()[0]!;
     await run(["open", "noc"]);
-    expect(opened).toEqual([`http://127.0.0.1:${t.localPort}/`]);
+    expect(opened).toEqual([`http://127.0.0.1:${t.localPort}/?home=${HOME_PORT}`]);
     expect(err[0]).toMatch(/does not resolve noc\.localhost.*Safari on a Mac whose resolver lacks \*\.localhost/);
   });
 
