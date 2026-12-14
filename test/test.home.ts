@@ -3,6 +3,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../src/app.paths.ts";
+import { reapUnder } from "./test.leaks.ts";
+
+/**
+ * Stops anything still running under the test's temp HOME, then fails: host children outlive the host by design, so a
+ * test that starts a real host or child must stop it in its own cleanup, before the HOME goes.
+ */
+async function leakGuard(home: string): Promise<void> {
+  const left = await reapUnder(home);
+  if (left.length) throw new Error(`test left ${left.length} process(es) running under ${home} (now killed): ${left.map((p) => `${p.pid} ${p.command}`).join("; ")}`);
+}
 
 /**
  * rmSync of a test's temp dir. Windows can't delete a file that is still open, and tests leave SQLite handles (openDb)
@@ -25,7 +35,7 @@ export function removeTempDir(dir: string): void {
   }
 }
 
-const ENV_KEYS = ["HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_MANAGER_HOME", "CLAUDE_MANAGER_DEV_POLICY", "XDG_CONFIG_HOME", "CLAUDE_MANAGER_INSTALL_DIR"];
+const ENV_KEYS = ["CLAUDE_MANAGER_TEST_PID", "HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_MANAGER_HOME", "CLAUDE_MANAGER_DEV_POLICY", "XDG_CONFIG_HOME", "CLAUDE_MANAGER_INSTALL_DIR"];
 
 /**
  * Points HOME / Claude / app dirs at a fresh temp dir per test; never the real HOME.
@@ -36,8 +46,16 @@ const ENV_KEYS = ["HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_MANAGER_HOME", "CLAUDE_MA
 export function useTempHome() {
   const ctx = { home: "", claude: "", app: "" };
   const saved = { ...process.env };
-  beforeEach(() => {
-    if (ctx.home) removeTempDir(ctx.home);
+  beforeEach(async () => {
+    if (ctx.home) {
+      const prev = ctx.home;
+      ctx.home = "";
+      try {
+        await leakGuard(prev);
+      } finally {
+        removeTempDir(prev);
+      }
+    }
     ctx.home = mkdtempSync(join(tmpdir(), "cm-home-"));
     ctx.claude = join(ctx.home, ".claude");
     ctx.app = join(ctx.home, ".claude-manager");
@@ -50,13 +68,18 @@ export function useTempHome() {
     for (const k of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_MANAGER_HOST_SESSION"]) delete process.env[k];
     // Source-run tests apply policies; product code allows a source hook only with this opt-in.
     process.env.CLAUDE_MANAGER_DEV_POLICY = "1";
+    process.env.CLAUDE_MANAGER_TEST_PID = String(process.pid); // fake-claude exits once this test process is gone
     assertTestWriteSafe(appDir()); // a test must never resolve the app dir into the real home
   });
-  afterAll(() => {
-    if (ctx.home) removeTempDir(ctx.home);
-    for (const k of ENV_KEYS) {
-      if (saved[k] === undefined) delete process.env[k];
-      else process.env[k] = saved[k];
+  afterAll(async () => {
+    try {
+      if (ctx.home) await leakGuard(ctx.home);
+    } finally {
+      if (ctx.home) removeTempDir(ctx.home);
+      for (const k of ENV_KEYS) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
     }
   });
   return ctx;

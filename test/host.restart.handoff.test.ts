@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hostCommand, stopDeps } from "../src/commands/host.command.ts";
@@ -25,12 +25,13 @@ const spawned: number[] = [];
 afterEach(async () => {
   for (const d of daemons.splice(0)) await d.shutdown("test");
 });
-afterAll(() => {
-  for (const pid of spawned) for (const target of [-pid, pid]) {
+// Each test stops what it spawned before the next one (the temp HOME's leak guard runs then).
+afterEach(() => {
+  for (const pid of spawned.splice(0)) for (const target of [-pid, pid]) {
     try {
       process.kill(target, "SIGKILL");
-    } catch {
-      continue; // ESRCH: already gone
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
     }
   }
 });
