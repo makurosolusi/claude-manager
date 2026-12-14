@@ -213,7 +213,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     notice, withdraw,
   });
   budget.writeMod();
-  const nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw });
+  const nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, onReports: (node, items) => tg?.onNodeReports(node, items) });
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = startFeedback({ log });
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });

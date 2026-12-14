@@ -1,6 +1,6 @@
 import type { TelegramView } from "../../server/telegram.api.ts";
 import type { BotInfo, TelegramSettings } from "../../telegram/telegram.types.ts";
-import type { TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
+import type { NodeLinkResult, TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
 import { useEffect, useState } from "react";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 
@@ -61,7 +61,10 @@ export const confirmPair = (userId: number) => sendJson<TelegramStatus>("POST", 
 export const unpair = () => sendJson<TelegramStatus>("POST", `${TELEGRAM_API}/unpair`, {}, ANY);
 export const sendTest = () => sendJson<{ messageId: number }>("POST", `${TELEGRAM_API}/test`, {}, ANY);
 export const setAfk = (on: boolean) => sendJson<TelegramStatus>("POST", `${TELEGRAM_API}/afk`, { on }, ANY);
-export const putTelegramSetting = <K extends keyof TelegramSettings>(key: K, value: TelegramSettings[K]) =>
+/** Gives the remotes (all when `nodes` is absent) the send-only link; per-remote results. */
+export const linkRemotes = (nodes?: string[]) => sendJson<NodeLinkResult>("POST", `${TELEGRAM_API}/remotes/link`, nodes ? { nodes } : {}, ANY);
+export const unlinkRemotes = (nodes?: string[]) => sendJson<NodeLinkResult>("POST", `${TELEGRAM_API}/remotes/unlink`, nodes ? { nodes } : {}, ANY);
+export const putTelegramSetting =<K extends keyof TelegramSettings>(key: K, value: TelegramSettings[K]) =>
   sendJson<{ settings: TelegramSettings }>("PUT", `${TELEGRAM_API}/settings`, { key, value }, ANY);
 
 /** 1 BotFather, 2 paste the token, 3 the bot Telegram confirmed, 4 the one-time link, 5 test message and checklist. */

@@ -117,6 +117,8 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/telegram/unpair", reason: "owner only, dashboard only: it cuts the owner's own Telegram channel; an agent must not change who it reaches" },
   { method: "POST", path: "/api/telegram/test", reason: "dashboard only: the setup wizard's Send test to the owner's own phone; agents have no path to send on Telegram" },
   { method: "POST", path: "/api/telegram/afk", reason: "owner only: the owner says they are away and messages go to Telegram; from Telegram itself the owner uses /afk" },
+  { method: "POST", path: "/api/telegram/remotes/link", reason: "owner only, dashboard only: gives each remote the bot token over ssh (stdin) so it can reach the owner while the laptop is offline; an agent must neither start it nor see the token" },
+  { method: "POST", path: "/api/telegram/remotes/unlink", reason: "owner only, dashboard only: takes the owner's Telegram link back from the remotes; an agent must not change who reaches the owner" },
   { method: "PUT", path: "/api/telegram/settings", reason: "owner only: the telegram.* keys are owner-only; from Terminal the owner runs `claude-manager config set telegram.enabled false` (refused in an agent session)" },
   { method: "PUT", path: "/api/feedback/token", reason: "owner only: a feedback device or admin token, which an agent must neither set nor read; the owner pastes it in Settings › Feedback or runs `claude-manager secret set cm-feedback-token` in their own terminal" },
   { method: "DELETE", path: "/api/feedback/token", reason: "owner only: the owner's own removal of a feedback token (Settings › Feedback); from Terminal `claude-manager secret rm cm-feedback-token`" },

@@ -4,6 +4,8 @@ import type { BotInfo } from "../../telegram/telegram.types.ts";
 import type { TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
 import { PairStep, TestStep } from "@/components/telegram.pair.tsx";
 import { TelegramPrefs } from "@/components/telegram.prefs.tsx";
+import { TelegramRemotes } from "@/components/telegram.remotes.tsx";
+import { TelegramScreenshots } from "@/components/telegram.screenshots.tsx";
 import { BotFatherStep, BotStep, TokenStep } from "@/components/telegram.steps.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -90,6 +92,8 @@ export function TelegramWizard({ write }: { write: boolean }) {
       {!setup && status.owner && view.data.settings && (
         <TelegramPrefs status={status} settings={view.data.settings} disabled={!write} onChange={reload} onReplaceToken={() => setManual(2)} />
       )}
+      {!setup && status.owner && view.data.settings && <TelegramScreenshots settings={view.data.settings} disabled={!write} onChange={reload} />}
+      {!setup && status.owner && <TelegramRemotes status={status} disabled={!write} onChange={reload} />}
     </div>
   );
 }

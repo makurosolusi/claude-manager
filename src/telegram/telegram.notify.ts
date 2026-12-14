@@ -1,6 +1,7 @@
 import type { Approval } from "../host/approvals.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
 import type { Card } from "../board/board.types.ts";
+import type { Kind, OutboxItem } from "../nodes/nodes.types.ts";
 import type { CallbackAction } from "./telegram.contracts.ts";
 import type { OutItem, TelegramSettings, TgButton, TgKind } from "./telegram.types.ts";
 
@@ -18,6 +19,14 @@ const OPTIONS_MAX = 6;
 const CARD_LINES = 5;
 /** Quiet-hours items kept for the digest. */
 const HELD_MAX = 20;
+/** Node reports relayed per node and rolling hour; past it, one "N more" line per hour. */
+export const NODE_REPORTS_PER_HOUR = 20;
+/** Longest report body relayed from a node. */
+const NODE_BODY_MAX = 500;
+const HOUR_MS = 3_600_000;
+/** Telegram kind per node report kind; progress is never relayed. */
+const NODE_KIND: Partial<Record<Kind, TgKind>> = { approval: "approvals", ask: "questions", blocker: "failed", alert: "failed", done: "done" };
+const NODE_URGENT: ReadonlySet<Kind> = new Set(["approval", "ask", "blocker"]);
 
 export interface NotifyDeps {
   push: (item: OutItem) => boolean;
@@ -36,6 +45,8 @@ export interface TelegramNotifier {
   onCard(managerId: string, card: Card): void;
   /** Flushes the quiet-hours digest once they end, and sends the periodic summary while AFK. */
   tick(summary: () => string | null): void;
+  /** New reports a remote node sent the laptop; ones the node already sent to Telegram itself (`tgSentAt`) are skipped. */
+  onNodeReports(node: string, items: readonly OutboxItem[]): void;
 }
 
 type AskQuestion = { question?: unknown; multiSelect?: unknown; options?: { label?: unknown }[] };
@@ -71,6 +82,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   let wasQuiet = false;
   let lastSummary = d.now();
   let inbox = 0;
+  const nodeSent = new Map<string, { at: number[]; moreAt: number }>();
 
   /** The kind is on and the owner is not at this manager's dashboard (or is AFK). */
   function wanted(kind: TgKind, managerId: string | null): boolean {
@@ -130,6 +142,26 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       const head = card.state === "open" ? `Turn ended: ${name}, ${card.open} still open [${cardLabel(card)}]` : `Done: ${name} [${cardLabel(card)}]`;
       const text = [head, ...lines("Done", card.done), ...lines("Debt", debt), ...lines("Next", card.next)].join("\n");
       send("done", managerId, { text, urgent: false, dedupe: `card:${managerId}:${card.at}` });
+    },
+    onNodeReports(node, items) {
+      const now = d.now();
+      const rate = nodeSent.get(node) ?? { at: [], moreAt: 0 };
+      nodeSent.set(node, rate);
+      rate.at = rate.at.filter((t) => now - t < HOUR_MS);
+      let more = 0;
+      for (const it of items) {
+        const kind = NODE_KIND[it.kind];
+        if (!kind || it.tgSentAt !== undefined || !wanted(kind, null)) continue;
+        if (rate.at.length >= NODE_REPORTS_PER_HOUR) { more++; continue; }
+        rate.at.push(now);
+        const body = it.body.length > NODE_BODY_MAX ? `${it.body.slice(0, NODE_BODY_MAX - 1)}…` : it.body;
+        // What a node's agents wrote: labelled unverified and sent without buttons (it is answered on that node).
+        send(kind, null, { text: `[node ${node}, unverified] ${it.kind}: ${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), dedupe: `node:${node}:${it.id}` });
+      }
+      if (more && now - rate.moreAt >= HOUR_MS) {
+        rate.moreAt = now;
+        send("summary", null, { text: `[node ${node}] ${more} more report(s) this hour are not sent here; read them in the dashboard.`, urgent: false });
+      }
     },
     tick(summary) {
       const now = d.now();

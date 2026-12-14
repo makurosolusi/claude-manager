@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { Card } from "../board/board.types.ts";
+import type { OutboxItem } from "../nodes/nodes.types.ts";
 import { readableVaultValues } from "../feedback/feedback.vault.ts";
 import { within } from "../host/chat.lines.ts";
 import { recordHostOrder } from "../host/host.orders.ts";
@@ -14,10 +15,12 @@ import type { OutboxDeps, PollerDeps, TelegramCallbacks, TelegramOutbox, Telegra
 import { openTelegramDb } from "./telegram.db.ts";
 import { bootDashboardKey } from "./telegram.dashkey.ts";
 import { telegramVerbs } from "./telegram.host.verbs.ts";
-import { createInbound, type TelegramInbound } from "./telegram.inbound.ts";
+import { AFK_NOTE, AFK_PHOTO_HINT, createInbound, type TelegramInbound } from "./telegram.inbound.ts";
+import { nodeLinkVerbs, type NodeLinkContext } from "./telegram.nodes.link.ts";
 import { createNotifier } from "./telegram.notify.ts";
 import { createOutbox } from "./telegram.outbox.ts";
 import { createPairing, type PairingNotify } from "./telegram.pairing.ts";
+import { createPhotos } from "./telegram.photo.ts";
 import { createPoller } from "./telegram.poller.ts";
 import { createRedactor } from "./telegram.redact.ts";
 import { createRelay } from "./telegram.relay.ts";
@@ -79,12 +82,16 @@ export interface TelegramHostDeps {
   dashboardKey?: string;
   /** test-only: the longest wait for the link-change warning. */
   changeNoticeMs?: number;
+  /** test-only: fake ssh and remotes for the remote link verbs. */
+  nodeLink?: Pick<NodeLinkContext, "ssh" | "nodes" | "laptop">;
 }
 
 export interface TelegramHost {
   handlers: HostHandlers;
   onEvent(e: HostEvent): void;
   onCard(managerId: string, card: Card): void;
+  /** New reports a remote node sent this laptop (nodes.host.ts `onReports`). */
+  onNodeReports(node: string, items: readonly OutboxItem[]): void;
   /** Settles once the stored token was read and the loops started. */
   ready: Promise<void>;
   /** Stops the timer and the loops: the long poll is aborted, a send in flight finishes; resolves once both loops returned. */
@@ -110,7 +117,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -179,6 +186,10 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
     inQuiet: (t) => inQuietHours(settings(), new Date(t)),
   });
+  const photos = createPhotos({
+    settings, owner, api: () => api, redact, push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), managers: () => d.reg.list(), nameOf, quiet: wiring.quiet, now, log: d.log,
+  });
+  const afkNote = () => (afk() ? `${AFK_NOTE}${settings().screenshots === "off" ? "" : AFK_PHOTO_HINT}` : null);
   inbound = createInbound({
     pairing: svc.pairing, callbacks: svc.callbacks, api: () => api, push: (i) => void push(i), target, managers: () => d.reg.list(), nameOf,
     sessionOf: (id) => d.reg.list().find((m) => m.id === id)?.sessionId ?? id,
@@ -186,6 +197,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     recordOrder: (session, text, by) => recordHostOrder(session, text, by, d.log),
     track: (id, uuid) => relay.track(id, uuid), setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
+    photoAnswer: (g, by) => photos.answer(g, by), afkNote,
   });
 
   async function stopLoops(): Promise<void> {
@@ -220,9 +232,10 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   timer.unref?.(); // never what keeps the host (or a test) alive
 
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs });
+  const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
 
   return {
-    handlers: verbs,
+    handlers: { ...verbs, ...photos.handlers, ...links },
     onEvent(e) {
       try {
         relay.onEvent(e);
@@ -236,6 +249,13 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
         notifier.onCard(managerId, card);
       } catch (err) {
         d.log(`telegram: the closing card of ${managerId} was not sent: ${msg(err)}`);
+      }
+    },
+    onNodeReports(node, items) {
+      try {
+        notifier.onNodeReports(node, items);
+      } catch (err) {
+        d.log(`telegram: reports from node ${node} were not relayed: ${msg(err)}`);
       }
     },
     ready,

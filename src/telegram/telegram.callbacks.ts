@@ -4,9 +4,12 @@ import type { CallbackAction, CallbackGrant, TelegramCallbacks, TelegramDbDeps }
 /** Random bytes per nonce: 16 bytes = 22 base64url chars, well under Telegram's 64-byte callback_data limit. */
 const NONCE_BYTES = 16;
 const NONCE_RE = /^[A-Za-z0-9_-]{22}$/;
-const ACTIONS: readonly CallbackAction[] = [
-  "approval.allow", "approval.deny", "policy.approve", "policy.deny", "order.confirm", "order.cancel", "stop.confirm", "stop.cancel",
-];
+/** Every action, as a record so the compiler refuses a CallbackAction missing here. */
+const ACTION_SET: Record<CallbackAction, true> = {
+  "approval.allow": true, "approval.deny": true, "policy.approve": true, "policy.deny": true, "order.confirm": true, "order.cancel": true,
+  "stop.confirm": true, "stop.cancel": true, "photo.send": true, "photo.discard": true,
+};
+const ACTIONS = Object.keys(ACTION_SET) as readonly CallbackAction[];
 
 interface NonceRow {
   nonce: string; action: string; target: string; chat_id: number | null; message_id: number | null; expires_at: number; used_at: number | null;
