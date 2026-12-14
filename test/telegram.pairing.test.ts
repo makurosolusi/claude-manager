@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { openTelegramDb } from "../src/telegram/telegram.db.ts";
+import { createCallbacks } from "../src/telegram/telegram.callbacks.ts";
+import { createStore } from "../src/telegram/telegram.store.ts";
 import { createPairing, PAIR_MAX_TRIES, PAIR_TTL_MS, type PairingService } from "../src/telegram/telegram.pairing.ts";
 import type { TgMessage, TgUser } from "../src/telegram/telegram.types.ts";
 import { removeTempDir } from "./test.home.ts";
@@ -150,6 +152,29 @@ describe("confirm, change and unpair", () => {
     expect(chats).toEqual([[ALICE.id, expect.stringContaining("unpaired")]]);
     expect(os[0]).toContain("unpaired");
     expect(pairing.unpair()).toBeNull();
+  });
+
+  test("unpair, reset and pairing someone else drop the old owner's queued messages and open buttons", () => {
+    const store = createStore({ db, now: () => clock });
+    const cb = createCallbacks({ db, now: () => clock });
+    const queue = () => {
+      store.enqueue({ kind: "done", text: "reply meant for the old owner", urgent: false }, clock);
+      cb.issue("approval.allow", "ap-1", 60_000);
+    };
+    const left = () => [store.size(), (db.query("SELECT count(*) AS n FROM tg_callbacks").get() as { n: number }).n];
+    pairAs(ALICE);
+    queue();
+    pairing.open("my_bot"); // a new code alone keeps them
+    expect(left()).toEqual([1, 1]);
+    pairAs(MALLORY);
+    expect(left()).toEqual([0, 0]);
+    queue();
+    pairing.unpair();
+    expect(left()).toEqual([0, 0]);
+    pairAs(ALICE);
+    queue();
+    pairing.reset();
+    expect(left()).toEqual([0, 0]);
   });
 
   test("a failed notice to the old chat becomes an OS notification, never a silent loss", async () => {

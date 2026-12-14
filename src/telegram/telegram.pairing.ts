@@ -70,10 +70,16 @@ export function createPairing(deps: PairingDeps): PairingService {
     if (!store.get("ownerUserId") || !Number.isSafeInteger(userId) || !Number.isSafeInteger(chatId)) return null;
     return { userId, chatId, name: store.get("ownerName") ?? "", username: store.get("ownerUsername"), pairedAt: Number(store.get("pairedAt")) || 0 };
   };
+  /** Drops queued messages and open buttons: they were for the old owner and must never reach the next one paired. */
+  const forgetQueued = () => {
+    db.query("DELETE FROM tg_outbox").run();
+    db.query("DELETE FROM tg_callbacks WHERE used_at IS NULL").run();
+  };
   const clearOwner = db.transaction((): PairedOwner | null => {
     const was = owner();
     for (const k of OWNER_KEYS) store.set(k, null);
     clearOffer();
+    forgetQueued();
     return was;
   });
   const isOwner = (from: TgUser | undefined, chat: TgChat): boolean => {
@@ -114,6 +120,7 @@ export function createPairing(deps: PairingDeps): PairingService {
     store.set("ownerUsername", paired.username);
     store.set("pairedAt", String(paired.pairedAt));
     clearOffer();
+    if (was && (was.userId !== paired.userId || was.chatId !== paired.chatId)) forgetQueued();
     return { was, now: paired };
   });
 
