@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createTgApi } from "../src/telegram/telegram.api.ts";
 import type { PollerDeps, TelegramPoller, TelegramStore } from "../src/telegram/telegram.contracts.ts";
 import { CONFLICT_PAUSE_MS, CONFLICT_RETRY_MS, createPoller, POLL_TIMEOUT_S, STALE_UPDATE_MS } from "../src/telegram/telegram.poller.ts";
-import type { TgUpdate } from "../src/telegram/telegram.types.ts";
+import type { TgApi, TgUpdate } from "../src/telegram/telegram.types.ts";
 import { fakeError, startFakeTelegram, type FakeTelegram } from "./telegram.fake.ts";
 
 // The poller against the fake Bot API. The fake shortens each long-poll second to a few ms; the injected clock starts at
@@ -145,6 +145,26 @@ describe("telegram poller", () => {
     poller = second;
     fake.pushText(OWNER, "to second");
     await until(() => fake.callsTo("getUpdates").length >= 2);
+  });
+
+  test("stop() aborts a blocking getUpdates at once and handles nothing it carried", async () => {
+    fake = startFakeTelegram({ msPerSecond: 60_000 }); // a long poll that would block for 50 min
+    const real = createTgApi(fake.token, fake.url);
+    let settled = 0;
+    const api: TgApi = { call: <T>(m: string, p: Record<string, unknown> | FormData, t?: number, sig?: AbortSignal) => real.call<T>(m, p, t, sig).finally(() => { if (m === "getUpdates") settled++; }) };
+    const s = setup({ api: () => api });
+    poller = createPoller(s.deps, s.opts);
+    poller.start();
+    await until(() => fake.callsTo("getUpdates").length === 1);
+    const started = Date.now();
+    await poller.stop();
+    await until(() => settled === 1, 100); // the request itself ended, not just the loop's interest in it
+    expect(Date.now() - started).toBeLessThan(100);
+    fake.pushText(OWNER, "after stop");
+    await Bun.sleep(30);
+    expect(s.seen).toHaveLength(0);
+    expect(s.store.offset()).toBe(0);
+    expect(fake.callsTo("getUpdates")).toHaveLength(1);
   });
 
   test("waits without polling while there is no token", async () => {

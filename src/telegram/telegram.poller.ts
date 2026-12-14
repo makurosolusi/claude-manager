@@ -45,6 +45,7 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
   let running = false;
   let gen = 0; // a restart after stop() must not leave the abandoned loop polling too
   let handling: Promise<void> | null = null;
+  let abort: AbortController | null = null; // the running loop's long poll, aborted by stop()
   let lastPoll: number | null = null;
   let conflicted = false;
   let conflictSince: number | null = null;
@@ -116,15 +117,15 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
     }
   }
 
-  async function run(my: number): Promise<void> {
-    const alive = () => running && my === gen;
+  async function run(my: number, signal: AbortSignal): Promise<void> {
+    const alive = () => running && my === gen && !signal.aborted;
     await dropWebhook(); // M6: a webhook makes every getUpdates answer 409
     while (alive()) {
       const api = deps.api();
       if (!api) { await sleep(POLL_PARKED_MS); continue; }
       let batch: TgUpdate[];
       try {
-        batch = await api.call<TgUpdate[]>("getUpdates", { offset: deps.store.offset(), timeout: POLL_TIMEOUT_S, allowed_updates: ALLOWED_UPDATES }, POLL_TIMEOUT_S * 1000 + POLL_MARGIN_MS);
+        batch = await api.call<TgUpdate[]>("getUpdates", { offset: deps.store.offset(), timeout: POLL_TIMEOUT_S, allowed_updates: ALLOWED_UPDATES }, POLL_TIMEOUT_S * 1000 + POLL_MARGIN_MS, signal);
       } catch (err) {
         if (!alive()) return;
         if (!(await failed(err))) { running = false; return; }
@@ -148,7 +149,8 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
     active = self;
     running = true;
     const my = ++gen;
-    void run(my)
+    abort = new AbortController();
+    void run(my, abort.signal)
       .catch((err: unknown) => log(`telegram poller: loop stopped: ${(err as Error).message}`))
       .finally(() => {
         if (my !== gen) return;
@@ -157,13 +159,13 @@ export function createPoller(deps: PollerDeps, opts: PollerOptions = {}): Telegr
       });
   }
 
-  /** Stops the loop; an in-flight long poll is abandoned (its reply is ignored), handling in progress is awaited. */
+  /** Stops the loop at once: the in-flight long poll is aborted (nothing it carried is handled), handling in progress is awaited. */
   async function stop(): Promise<void> {
     running = false;
+    abort?.abort();
+    abort = null;
     wake?.();
     if (active === self) active = null;
-    // The long poll cannot be aborted through TgApi, and waiting for it would hold shutdown up to POLL_TIMEOUT_S, so only
-    // the update being handled is awaited; the loop exits on its own when the poll returns.
     await handling;
   }
 

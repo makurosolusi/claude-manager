@@ -30,14 +30,15 @@ const clean = (text: string, token: string): string => (token ? scrub(text, toke
 export function createTgApi(token: string, baseUrl: string = TELEGRAM_API_BASE): TgApi {
   const root = `${baseUrl.replace(/\/+$/, "")}/bot${token}`;
   return {
-    async call<T>(method: string, params: Record<string, unknown> | FormData, timeoutMs = TG_CALL_TIMEOUT_MS): Promise<T> {
+    async call<T>(method: string, params: Record<string, unknown> | FormData, timeoutMs = TG_CALL_TIMEOUT_MS, signal?: AbortSignal): Promise<T> {
       const body = params instanceof FormData ? params : JSON.stringify(params);
       const headers = params instanceof FormData ? undefined : { "content-type": "application/json" };
       let res: Response;
       try {
-        res = await fetch(`${root}/${method}`, { method: "POST", headers, body, signal: AbortSignal.timeout(timeoutMs) });
+        res = await fetch(`${root}/${method}`, { method: "POST", headers, body, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
       } catch (err) {
         const e = err as Error;
+        if (signal?.aborted) throw new Error(`telegram ${method}: aborted`);
         const why = e.name === "TimeoutError" ? `timed out after ${timeoutMs} ms` : clean(e.message, token);
         // No `cause`: the original error can carry the request URL, which holds the token.
         throw new Error(`telegram ${method}: network error: ${why}`);

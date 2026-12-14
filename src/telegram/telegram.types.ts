@@ -101,7 +101,7 @@ export class TgApiError extends Error {
 
 /** A Bot API client bound to one token; errors are `TgApiError` (API) or `Error` with the token scrubbed (network). */
 export interface TgApi {
-  call<T>(method: string, params: Record<string, unknown> | FormData, timeoutMs?: number): Promise<T>;
+  call<T>(method: string, params: Record<string, unknown> | FormData, timeoutMs?: number, signal?: AbortSignal): Promise<T>;
 }
 
 /** Bot identity from getMe. `name` = first_name. */

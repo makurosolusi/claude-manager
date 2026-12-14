@@ -75,6 +75,14 @@ describe("createTgApi", () => {
     expect(err.message).not.toContain(fake.token);
   });
 
+  test("a caller's signal aborts the call", async () => {
+    fake = startFakeTelegram({ msPerSecond: 60_000 });
+    const ctl = new AbortController();
+    const pending = rejection(createTgApi(fake.token, fake.url).call("getUpdates", { timeout: 1 }, 10_000, ctl.signal));
+    setTimeout(() => ctl.abort(), 20);
+    expect((await pending).message).toBe("telegram getUpdates: aborted");
+  });
+
   test("a call that outlives its timeout fails with a clear message", async () => {
     fake = startFakeTelegram({ msPerSecond: 60_000 });
     const err = await rejection(createTgApi(fake.token, fake.url).call("getUpdates", { timeout: 1 }, 50));
