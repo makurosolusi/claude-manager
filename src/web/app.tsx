@@ -19,6 +19,7 @@ import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { useTabStatus } from "@/lib/tab.status.use.ts";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
+import { Z } from "@/lib/layers.ts";
 
 /** Settings › Feedback shows the queue itself, so the feedback banner stays off there. */
 const FEEDBACK_SETTINGS_PATH = "/settings/feedback";
@@ -56,7 +57,7 @@ export function App() {
 
   return (
     <div className="flex min-h-dvh">
-      <a href="#main" className="sr-only z-40 rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring">Skip to content</a>
+      <a href="#main" className={`sr-only ${Z.overlay} rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring`}>Skip to content</a>
       <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} />
       <div className={full ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"}>

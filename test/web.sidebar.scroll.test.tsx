@@ -14,5 +14,5 @@ test("the drawer wrapper does not scroll, so its header and footer stay pinned",
 });
 
 test("the desktop sidebar is exactly one dynamic viewport tall", async () => {
-  expect(await read("shell.sidebar.tsx")).toMatch(/<aside className=\{cn\("sticky top-0 [^"]*\bh-dvh\b/);
+  expect(await read("shell.sidebar.tsx")).toMatch(/<aside className=\{cn\(["`]sticky top-0 [^"`]*\bh-dvh\b/);
 });

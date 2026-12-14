@@ -13,6 +13,7 @@ import { SHELL_ICON } from "@/lib/icon.map.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
 import { workspaceNavHref } from "@/lib/workspace.restore.ts";
 import { activeNav, NAV_GROUPS, SETTINGS_NAV, type NavItem } from "@/lib/shell.routes.ts";
+import { Z } from "@/lib/layers.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -88,7 +89,7 @@ function CollapseButton({ rail, onToggle }: { rail: boolean; onToggle: () => voi
 /** Desktop sidebar (lg and up): 56px rail or 240px expanded, sticky to the viewport height. Collapsed, the top holds the logo (Home) over the expand button. */
 export function Sidebar({ path, range, rail, canToggle, onToggle, meta }: Props) {
   return (
-    <aside className={cn("sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex", rail ? "w-14" : "w-60")}>
+    <aside className={cn(`sticky top-0 ${Z.nav} hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex`, rail ? "w-14" : "w-60")}>
       <div className={cn("flex shrink-0 items-center border-b", rail ? "flex-col justify-center gap-1 py-2" : "h-12 pr-2")}>
         <a href={hashHref("/", { range: rangeParam(range) })} aria-label={rail ? "claude-manager, Home" : undefined}
           className={cn("flex min-w-0 flex-1 items-center gap-2 px-5", rail && "size-9 flex-none justify-center rounded-md px-0 hover:bg-surface-hover", !rail && "h-full", FOCUS)}>

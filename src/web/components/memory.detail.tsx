@@ -11,6 +11,8 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { useMemoryDetail } from "@/lib/memory.actions.ts";
 import { isTyping, memoryHref } from "@/lib/memory.model.ts";
 import { useNow } from "@/lib/now.ts";
+import { Z } from "@/lib/layers.ts";
+import { Portal } from "@/components/ui/portal.tsx";
 
 const BADGE = "inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs";
 const BACK = "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:hidden";
@@ -81,11 +83,13 @@ export function MemoryDetail({ brainKey, row, readOnly, params, refresh, onListC
         )}
       </header>
       {d.notice && (
-        <div className="fixed inset-x-4 bottom-4 z-50 sm:left-auto sm:w-96 [&>div]:bg-card [&>div]:shadow-lg">
+        <Portal>
+        <div className={`fixed inset-x-4 bottom-4 ${Z.toast} sm:left-auto sm:w-96 [&>div]:bg-card [&>div]:shadow-lg`}>
           <NoticeBar tone="success" onClose={d.closeNotice}>
             <span className="inline-flex flex-wrap items-center gap-2">{d.notice.text}{d.notice.undo && <Button size="xs" variant="outline" onClick={() => { d.notice?.undo?.(); d.closeNotice(); }}>Undo</Button>}</span>
           </NoticeBar>
         </div>
+        </Portal>
       )}
       {d.stale && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">

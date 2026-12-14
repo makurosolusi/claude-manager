@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { attachmentUrl } from "../../attachments/attachments.types.ts";
 import { fmtBytes, ImagePlaceholder, LOAD_FAILED } from "@/components/chat.images.tsx";
+import { Z } from "@/lib/layers.ts";
 
 /** One image the lightbox can show. */
 export interface LightboxImage { key: string; mime: string; label: string; size?: number }
@@ -66,7 +67,7 @@ export function Lightbox({ images, start, onClose }: { images: readonly Lightbox
   const many = images.length > 1;
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={`Image viewer: ${image.label}`} className="fixed inset-0 z-50 flex flex-col bg-black/90 text-white">
+    <div role="dialog" aria-modal="true" aria-label={`Image viewer: ${image.label}`} className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white`}>
       <div className="flex items-center gap-1 p-2">
         <p className="min-w-0 flex-1 truncate px-2 text-sm" aria-live="polite">{image.label}{image.size !== undefined && ` · ${fmtBytes(image.size)}`}{many && ` · ${index + 1} of ${images.length}`}</p>
         <button type="button" className={BTN} aria-label="Zoom out" onClick={() => zoomTo(zoom / ZOOM.step)} disabled={zoom <= ZOOM.min}><Minus aria-hidden className="size-4" /></button>

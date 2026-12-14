@@ -12,6 +12,8 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { WORK_BOARD_ID } from "@/lib/workspace.layout.ts";
 import { shellOfRow } from "@/lib/shells.view.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
+import { Z } from "@/lib/layers.ts";
+import { Portal } from "@/components/ui/portal.tsx";
 
 const STATE_LABEL: Record<StepState, { label: string; tone: ToneKey }> = {
   doing: { label: "Doing", tone: "info" }, next: { label: "Next", tone: "neutral" }, blocked: { label: "Blocked", tone: "danger" }, done: { label: "Done", tone: "success" },
@@ -87,7 +89,8 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
     return () => removeEventListener("keydown", key);
   }, []);
   return (
-    <aside id={WORK_BOARD_ID} aria-label="Work board" className="fixed inset-y-0 right-0 z-40 flex w-[min(420px,100vw)] flex-col border-l bg-background shadow-xl">
+    <Portal>
+    <aside id={WORK_BOARD_ID} aria-label="Work board" className={`fixed inset-y-0 right-0 ${Z.overlay} flex w-[min(420px,100vw)] flex-col border-l bg-background shadow-xl`}>
       <header className="flex items-center gap-2 border-b p-3">
         <ListChecks aria-hidden className="size-4 text-muted-foreground" />
         <h2 className="flex-1 text-sm font-semibold">Work board</h2>
@@ -106,5 +109,6 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
         )}
       </div>
     </aside>
+    </Portal>
   );
 }

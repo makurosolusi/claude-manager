@@ -17,6 +17,8 @@ import { personaFor } from "@/lib/workspace.persona.ts";
 import { botStateOf, taskText } from "@/lib/workspace.team.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 import { childrenOf, useWorkerLog, workerLabel } from "@/lib/workspace.workers.ts";
+import { Z } from "@/lib/layers.ts";
+import { Portal } from "@/components/ui/portal.tsx";
 
 interface Props {
   managerId: string;
@@ -81,7 +83,8 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
   };
   const l = log.state === "ready" ? log.log : null;
   return (
-    <aside aria-label={`${nick}'s live view`} className="fixed inset-y-0 right-0 z-40 flex w-[min(480px,100vw)] flex-col border-l bg-background shadow-xl">
+    <Portal>
+    <aside aria-label={`${nick}'s live view`} className={`fixed inset-y-0 right-0 ${Z.overlay} flex w-[min(480px,100vw)] flex-col border-l bg-background shadow-xl`}>
       <header className="flex items-start gap-3 border-b p-3">
         <Face role={w.type} size={32} working={state === "working"} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -118,5 +121,6 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
         {l?.final && state !== "working" && <section className="flex flex-col gap-1"><h3 className={H}>Final report</h3><div className="rounded-md bg-muted/50 p-2 text-sm [&_*]:text-sm"><Prose text={taskText(l.final, hidePaths)} /></div></section>}
       </div>
     </aside>
+    </Portal>
   );
 }

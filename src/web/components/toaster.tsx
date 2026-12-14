@@ -1,11 +1,12 @@
 import { useLayoutEffect, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { NoticeBar } from "@/components/notice.bar.tsx";
+import { Z } from "@/lib/layers.ts";
 
 /** Id of the one toast region; every Toast on any page lands in it, so toasts stack instead of covering each other. */
 export const TOASTER_ID = "cm-toaster";
 // At most 3 toasts show (`nth-last-child(n+4)` hides older ones until a newer one closes); a static class, so Tailwind can see it.
-const REGION = "pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-stretch gap-2 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden";
+const REGION = `pointer-events-none fixed inset-x-4 bottom-4 ${Z.toast} flex flex-col items-stretch gap-2 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
 
 /** Room kept between a bottom bar's top edge and the lowest toast, in px. */
 const LIFT_GAP_PX = 8;

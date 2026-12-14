@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { AtSign, X } from "lucide-react";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { CHAT_COLUMN_ID, endMentionDrag, isMentionDrag, MENTION_MIME, mentionSegments, mentionUpdate, middleEllipsis, readMentionDrop, type Mention } from "@/lib/workspace.mention.ts";
+import { Z } from "@/lib/layers.ts";
 
 /** The files and folders the message being written mentions (from a drop or the tree's selection bar). */
 export function useMentions() {
@@ -57,7 +58,7 @@ export function MentionDropZone({ zone, over }: { zone: DOMRect | null; over: bo
   if (!zone) return null;
   return createPortal(
     <div role="presentation" style={{ top: zone.top, left: zone.left, width: zone.width, height: zone.height }}
-      className={`pointer-events-none fixed z-50 flex items-center justify-center border-2 border-dashed transition-colors motion-reduce:transition-none ${over ? "border-ring bg-primary/10" : "border-ring/40 bg-background/30"}`}>
+      className={`pointer-events-none fixed ${Z.toast} flex items-center justify-center border-2 border-dashed transition-colors motion-reduce:transition-none ${over ? "border-ring bg-primary/10" : "border-ring/40 bg-background/30"}`}>
       <p className="flex items-center gap-2 rounded-2xl border bg-card px-6 py-4 text-base font-medium shadow-md"><AtSign aria-hidden className="size-4 text-muted-foreground" />Drop to mention in chat</p>
     </div>,
     document.body,

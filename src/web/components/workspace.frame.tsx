@@ -7,9 +7,10 @@ import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
+import { Z } from "@/lib/layers.ts";
 
 /** Full screen below 1024 px; from there the whole canvas beside the dashboard's icon sidebar. */
-const FRAME = "fixed inset-0 z-30 flex h-dvh flex-col bg-background lg:static lg:z-auto lg:h-full lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden";
+const FRAME = `fixed inset-0 ${Z.nav} flex h-dvh flex-col bg-background lg:static lg:z-auto lg:h-full lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden`;
 /** localStorage key of the rail's shown/hidden choice. */
 export const RAIL_KEY = "cm-workspace-rail";
 const isMod = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey;
@@ -72,11 +73,11 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
   const close = () => setOpen(false);
   return (
     <div className={FRAME}>
-      <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>Skip to chat</button>
+      <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-(--z-toast) focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>Skip to chat</button>
       {/* With the panel open below 1280 px the chat needs the room: the rail steps aside until the panel closes. */}
       {wide && railShown && <ResizableRail className={panel?.open ? "max-[1279px]:hidden" : ""}>{rail(close)}</ResizableRail>}
       {shown && (
-        <div className="fixed inset-0 z-40">
+        <div className={`fixed inset-0 ${Z.overlay}`}>
           <button type="button" aria-label="Close chats" tabIndex={-1} onClick={() => { close(); button.current?.focus(); }} className="absolute inset-0 bg-foreground/40" />
           <aside ref={drawer} role="dialog" aria-modal="true" aria-label="Chats" className="relative h-full w-80 max-w-[85vw] border-r bg-background shadow-lg">
             {rail(close)}

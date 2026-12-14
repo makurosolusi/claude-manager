@@ -6,6 +6,7 @@
 @import "tailwindcss";
 @import "./bot.tokens.css";
 @import "./bots/bots.css";
+@import "./layers.css";
 
 /* `dark:` = OS dark unless the user picked light, or an explicit dark choice. */
 @custom-variant dark {

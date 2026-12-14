@@ -1,9 +1,12 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronsUpDown, Search } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
+import { Z } from "@/lib/layers.ts";
 
 export interface PickerOption { value: string; label: string; hint?: ReactNode; icon?: ReactNode; meta?: ReactNode; group?: string; search: string }
 
+/** Space between the trigger and the panel, in px. */
+const PANEL_GAP_PX = 4;
 const FOCUS = "outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 /** Options matching `q` (every word somewhere in `search`), in their given order. */
@@ -24,6 +27,7 @@ export function Picker({ id, label, placeholder, options, value, onChange, inval
   const [active, setActive] = useState(0);
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const list = useId();
   const shown = filterOptions(options, q);
   const at = Math.min(active, shown.length - 1);
@@ -31,6 +35,14 @@ export function Picker({ id, label, placeholder, options, value, onChange, inval
   const optId = (i: number) => `${list}-${i}`;
 
   useEffect(() => { if (open) document.getElementById(optId(at))?.scrollIntoView?.({ block: "nearest" }); }, [at, open]);
+  // The panel sits in the top layer (popover="manual"), so a sheet or card cannot clip it: placed under the trigger, its width.
+  useLayoutEffect(() => {
+    const el = panel.current;
+    const box = wrap.current?.getBoundingClientRect();
+    if (!open || !el || !box || typeof el.showPopover !== "function") return;
+    el.showPopover();
+    Object.assign(el.style, { left: `${box.left}px`, top: `${box.bottom + PANEL_GAP_PX}px`, width: `${box.width}px` });
+  }, [open]);
   const close = (refocus = true) => { setOpen(false); setQ(""); if (refocus) trigger.current?.focus(); };
   const pick = (o: PickerOption | undefined) => { if (!o) return; onChange(o.value); close(); };
   const onKey = (e: KeyboardEvent) => {
@@ -50,7 +62,7 @@ export function Picker({ id, label, placeholder, options, value, onChange, inval
         <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </button>
       {open && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg">
+        <div ref={panel} popover="manual" className={`absolute inset-x-0 top-full mt-1 overflow-hidden rounded-md border bg-popover p-0 text-popover-foreground shadow-lg open:fixed ${Z.overlay} open:inset-auto open:m-0`}>
           <div className="flex items-center gap-2 border-b px-3">
             <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <input autoFocus role="combobox" aria-label={`Find ${label.toLowerCase()}`} aria-expanded aria-controls={list} aria-autocomplete="list"

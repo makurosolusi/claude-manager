@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
+import { Z } from "@/lib/layers.ts";
+import { Portal } from "@/components/ui/portal.tsx";
 
 type Snooze = (at: string, label: string) => void;
 
@@ -35,8 +37,9 @@ export function BulkBar({ count, canWrite, busy, onComplete, onSnooze, onDelete,
   useToastLift(bar, count > 0);
   if (!count) return null;
   return (
+    <Portal>
     <div ref={bar} role="toolbar" aria-label={`${plural(count, "reminder")} selected`}
-      className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-xl items-center gap-1 rounded-xl border bg-popover p-1.5 pl-3 text-popover-foreground shadow-lg pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+      className={`fixed inset-x-3 bottom-3 ${Z.overlay} mx-auto flex max-w-xl items-center gap-1 rounded-xl border bg-popover p-1.5 pl-3 text-popover-foreground shadow-lg pb-[max(0.375rem,env(safe-area-inset-bottom))]`}>
       <p aria-live="polite" className="mr-auto text-sm font-medium tabular-nums">{plural(count, "selected", "selected")}</p>
       {canWrite && <>
         <Button size="sm" variant="ghost" disabled={busy} className="max-sm:min-h-11" onClick={onComplete}><Check aria-hidden /><span className="max-sm:sr-only">Complete</span></Button>
@@ -46,5 +49,6 @@ export function BulkBar({ count, canWrite, busy, onComplete, onSnooze, onDelete,
       </>}
       <Button size="icon-sm" variant="ghost" aria-label="Clear selection (Esc)" title="Clear selection (Esc)" className="max-sm:size-11" onClick={onClear}><X aria-hidden /></Button>
     </div>
+    </Portal>
   );
 }

@@ -10,3 +10,23 @@ export function placeTooltip(rect: BoxRect, viewport: { width: number; height: n
   const flip = side === "top" ? rect.top < edge : side === "bottom" ? rect.bottom > viewport.height - edge : false;
   return { dx, flip };
 }
+
+/** Space between the trigger and a top-layer bubble, in px. */
+export const TOOLTIP_GAP_PX = 6;
+
+/**
+ * Viewport position of a top-layer (`position: fixed`) bubble of `size` beside `trigger`: below/above it right-aligned as before,
+ * or to its right centred; flipped to the other side when it would leave the viewport, and kept `edge` px inside it.
+ */
+export function tooltipAt(trigger: BoxRect, size: { width: number; height: number }, viewport: { width: number; height: number }, side: "top" | "bottom" | "right", edge = TOOLTIP_EDGE_PX): { left: number; top: number } {
+  const clamp = (v: number, max: number) => Math.max(edge, Math.min(v, max - edge));
+  if (side === "right") {
+    const top = (trigger.top + trigger.bottom) / 2 - size.height / 2;
+    return { left: trigger.right + TOOLTIP_GAP_PX, top: clamp(top, viewport.height - size.height) };
+  }
+  const above = trigger.top - TOOLTIP_GAP_PX - size.height;
+  const below = trigger.bottom + TOOLTIP_GAP_PX;
+  const top = side === "top" ? (above < edge ? below : above) : (below + size.height > viewport.height - edge && above >= edge ? above : below);
+  // The start wins when the bubble is wider than the room: it is what gets read.
+  return { left: Math.max(edge, Math.min(trigger.right - size.width, viewport.width - edge - size.width)), top };
+}

@@ -11,6 +11,7 @@ import { textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
 import { filterSlash, slashItems, slashQuery, slashStep, type SlashItem } from "@/lib/workspace.slash.ts";
 import type { ChatMeta } from "@/lib/workspace.meta.ts";
 import { withMentions, type Mention } from "@/lib/workspace.mention.ts";
+import { Z } from "@/lib/layers.ts";
 
 /** From the Files panel: `text` goes in at the cursor (one `@path` mention), `items` become chips (a selection); `n` changes on every one. */
 export type ComposerInsert = { n: number } & ({ text: string } | { items: Mention[] });
@@ -191,7 +192,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewCha
   return (
     <div className="group/wrap relative">
       {over && (
-        <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+        <div role="presentation" className={`fixed inset-0 ${Z.toast} flex items-center justify-center bg-background/80 backdrop-blur-sm`}>
           <p className="rounded-2xl border-2 border-dashed border-ring bg-card px-8 py-6 text-lg font-medium">Drop files to add to chat</p>
         </div>
       )}

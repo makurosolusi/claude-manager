@@ -11,13 +11,14 @@ import { type Route, withParams } from "@/lib/hash.route.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
 import { showCrumbs, showRange } from "@/lib/shell.routes.ts";
+import { Z } from "@/lib/layers.ts";
 
 interface Props { route: Route; range: Range; meta: SyncMeta | undefined; dataVersion: number; menuOpen: boolean; onMenu: () => void; onSearch: () => void }
 
 /** 48px sticky top bar: menu button (below lg), breadcrumb (detail pages only), the managers-on presence pill, search, range picker (analytics pages only), Read-only chip and status chips. */
 export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSearch }: Props) {
   return (
-    <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur sm:px-6">
+    <header className={`sticky top-0 ${Z.sticky} flex h-12 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur sm:px-6`}>
       <button
         type="button"
         aria-label="Open menu"

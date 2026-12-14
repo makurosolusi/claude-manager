@@ -1,0 +1,9 @@
+/* One stacking scale for the whole app (lib/layers.ts names the classes). Menus, popovers, listboxes and tooltips do not
+   use it: they sit in the browser's top layer (native popover / <dialog>), above every value here. */
+:root {
+  --z-raised: 10;  /* a control lifted over its own card */
+  --z-sticky: 20;  /* sticky bars inside a page */
+  --z-nav: 30;     /* app navigation and full-screen page frames below 1024 px */
+  --z-overlay: 40; /* non-modal panels and drawers over a page */
+  --z-toast: 50;   /* toasts, drop targets and full-screen viewers */
+}

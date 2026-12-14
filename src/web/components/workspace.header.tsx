@@ -74,10 +74,12 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
 /** Header "More" menu: Rename, the technical view, Delete (asks first), and what a narrow header folds in (the Files panel) and the live chat's Work board item. */
 export function ChatMenu({ details, onRename, onDelete, files }: { details?: string; onRename?: () => void; onDelete?: () => void; /** The Files panel: its button leaves the header below `md` and appears here. */ files?: { open: boolean; toggle: () => void } }) {
   const [asking, setAsking] = useState(false);
+  // Files is the only item that shows below `md` only: with nothing else the menu would open empty from there, so its button goes too.
+  const wideItems = !!(details || onRename || onDelete);
   return (
     <>
       <Popover align="end" label="Chat actions" trigger={(p) => (
-        <Tooltip side="bottom" content="More">
+        <Tooltip side="bottom" content="More" className={wideItems ? undefined : "md:hidden"}>
           <button type="button" aria-haspopup="menu" aria-label="More" {...p} className={ICON_BTN}><Ellipsis aria-hidden className="size-4" /></button>
         </Tooltip>
       )}>

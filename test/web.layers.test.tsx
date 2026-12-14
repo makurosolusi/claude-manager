@@ -1,0 +1,96 @@
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Portal } from "../src/web/components/ui/portal.tsx";
+import { Tooltip } from "../src/web/components/ui/tooltip.tsx";
+import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
+import { Z } from "../src/web/lib/layers.ts";
+import { tooltipAt, TOOLTIP_GAP_PX } from "../src/web/lib/tooltip.place.ts";
+
+const WEB = join(import.meta.dir, "..", "src", "web");
+const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(join(dir, e.name)) : /\.(tsx?|css)$/.test(e.name) ? [join(dir, e.name)] : []));
+const rel = (f: string) => f.slice(WEB.length + 1);
+/** Inline lists that are not floating menus: the folder browser's tree and the composer's slash list. */
+const INLINE_LISTS = new Set(["components/workspace.folder.browser.tsx", "components/workspace.slash.tsx"]);
+
+describe("one layer scale", () => {
+  test("no literal z-30/40/50 outside the layer files", () => {
+    const hits = sources(WEB).filter((f) => !/layers\.(css|ts)$/.test(f)).filter((f) => /\bz-(30|40|50)\b/.test(readFileSync(f, "utf8"))).map(rel);
+    expect(hits).toEqual([]);
+  });
+
+  test("the scale is defined once, in order, and the classes point at it", () => {
+    const css = readFileSync(join(WEB, "layers.css"), "utf8");
+    const steps = ["raised", "sticky", "nav", "overlay", "toast"].map((k) => Number(css.match(new RegExp(`--z-${k}: (\\d+)`))?.[1]));
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(new Set(steps).size).toBe(5);
+    expect(readFileSync(join(WEB, "index.css"), "utf8")).toContain('@import "./layers.css";');
+    for (const [k, cls] of Object.entries(Z)) expect(cls).toBe(`z-(--z-${k})`);
+  });
+
+  test("every menu and listbox sits in the top layer (a popover or a dialog)", () => {
+    const loose = sources(join(WEB, "components"))
+      .filter((f) => /role="(menu|listbox)"/.test(readFileSync(f, "utf8")))
+      .filter((f) => !/popover=|<Popover|Popover\b|<dialog|SidePanel|showModal/.test(readFileSync(f, "utf8")))
+      .map(rel)
+      .filter((f) => !INLINE_LISTS.has(f));
+    expect(loose).toEqual([]);
+  });
+
+  test("Portal renders in place when there is no document (server render)", () => {
+    expect(renderToStaticMarkup(createElement(Portal, null, createElement("aside", { id: "x" })))).toBe('<aside id="x"></aside>');
+  });
+});
+
+describe("tooltip in the top layer", () => {
+  const vp = { width: 1280, height: 800 };
+  const trigger = { left: 1200, right: 1232, top: 8, bottom: 40 };
+  const size = { width: 60, height: 30 };
+
+  test("the bubble is a manual popover, so no page or menu covers it", () => {
+    const html = renderToStaticMarkup(createElement(Tooltip, { content: "More" }, createElement("button", null, "x")));
+    expect(html).toContain('popover="manual"');
+    expect(html).toContain('role="tooltip"');
+  });
+
+  test("below the trigger, right-aligned, inside the viewport", () => {
+    expect(tooltipAt(trigger, size, vp, "bottom")).toEqual({ left: 1232 - 60, top: 40 + TOOLTIP_GAP_PX });
+  });
+
+  test("top flips below when there is no room above", () => {
+    expect(tooltipAt(trigger, size, vp, "top").top).toBe(40 + TOOLTIP_GAP_PX);
+    expect(tooltipAt({ ...trigger, top: 400, bottom: 432 }, size, vp, "top").top).toBe(400 - TOOLTIP_GAP_PX - 30);
+  });
+
+  test("bottom flips above near the bottom edge; a wide bubble keeps its start 16 px in", () => {
+    expect(tooltipAt({ left: 10, right: 40, top: 770, bottom: 790 }, size, vp, "bottom").top).toBe(770 - TOOLTIP_GAP_PX - 30);
+    expect(tooltipAt({ left: 0, right: 20, top: 300, bottom: 320 }, { width: 200, height: 30 }, vp, "bottom").left).toBe(16);
+  });
+
+  test("right: beside the trigger, vertically centred and clamped", () => {
+    expect(tooltipAt({ left: 0, right: 56, top: 100, bottom: 140 }, size, vp, "right")).toEqual({ left: 56 + TOOLTIP_GAP_PX, top: 105 });
+    expect(tooltipAt({ left: 0, right: 56, top: 0, bottom: 10 }, size, vp, "right").top).toBe(16);
+  });
+});
+
+describe("More menu above a full-page view (regression: the empty box on Tasks)", () => {
+  const frame = (extra: Partial<Parameters<typeof WorkspaceFrame>[0]>) => renderToStaticMarkup(createElement(WorkspaceFrame, {
+    rail: () => null, title: "Tasks", newChatHref: "#/workspace", open: false, setOpen: () => {},
+    panel: { node: null, open: false, toggle: () => {} }, children: createElement("main", null, "board"), ...extra,
+  }));
+  const moreWrapper = (html: string) => html.match(/<span class="([^"]*)"[^>]*aria-describedby="[^"]*"><button[^>]*aria-label="More"/)?.[1] ?? "";
+
+  test("a full view with no chat: the menu is a top-layer popover and its button leaves the wide header", () => {
+    const html = frame({});
+    expect(html).toContain('popover="auto"');
+    expect(moreWrapper(html).split(" ")).toContain("md:hidden");
+  });
+
+  test("with a chat it stays, so Rename, the technical view and Delete can open", () => {
+    const html = frame({ title: "Chat", details: "#/managers/m1", onRename: () => {}, onDelete: () => {} });
+    expect(moreWrapper(html).split(" ")).not.toContain("md:hidden");
+    expect(html).toContain("Open technical view");
+  });
+});
