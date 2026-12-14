@@ -12,13 +12,31 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 // /api/remotes/:name/forwards[/:local] and /api/remotes/_ports/:port: custom port forwards of a remote, the same code as `claude-manager remotes forward`.
 // Reads need the token and this computer's own page; writes are the owner's alone (checkWrite + refuseNodes), as for the other remotes writes.
 
-const ROUTE = /^\/api\/remotes\/(?:_ports\/([^/]+)|([^/]+)\/forwards(?:\/([^/]+))?)$/;
+// Two plain regexes, not one alternation: the route scan of control.parity.test.ts reads them to find the write routes.
+const PORTS_ROUTE = /^\/api\/remotes\/_ports\/([^/]+)$/;
+const FORWARDS_ROUTE = /^\/api\/remotes\/([^/]+)\/forwards(?:\/([^/]+))?$/;
+/** [port] for the port check, or [undefined, name, local?] for forwards; the port check wins, as `_ports` is no remote's name. */
+type Match = readonly [port: string | undefined, name?: string, local?: string];
+function route(path: string): Match | null {
+  const p = trim(path);
+  const port = PORTS_ROUTE.exec(p);
+  if (port) return [port[1]];
+  const f = FORWARDS_ROUTE.exec(p);
+  return f ? [undefined, f[1], f[2]] : null;
+}
 const FORBIDDEN = 403;
 const CREATED = 201;
 const BAD = 400;
 const NOT_FOUND = 404;
 const NOT_ALLOWED = 405;
 const PORT_TEXT = /^\d{1,5}$/;
+
+/** POST on a remote's forwards adds one, DELETE on one forward removes it; the port check is read-only. Scoped to these paths: isWriteRoute asks every module. */
+const isWrite = (method: string, path: string): boolean => {
+  const m = route(path);
+  if (!m || m[0] !== undefined) return false;
+  return method === "POST" ? m[2] === undefined : method === "DELETE" && m[2] !== undefined;
+};
 
 /** Seam for tests: whether a laptop port is free on 127.0.0.1 and ::1. */
 export const remotesForwardsDeps: { portFree: PortFree } = { portFree };
@@ -53,26 +71,26 @@ async function list(db: Database, node: string): Promise<Response> {
 }
 
 function read(_db: Database, url: URL, req?: Request, session?: Parameters<typeof checkRead>[1], port?: number): Response | Promise<Response> | undefined {
-  const m = ROUTE.exec(trim(url.pathname));
+  const m = route(url.pathname);
   if (!m) return undefined;
   const denied = checkRead(req, session);
   if (denied) return denied;
   if (!isLocal(req, url, port)) return localOnly();
-  if (m[1] !== undefined) {
-    if (!PORT_TEXT.test(m[1])) return fail(BAD, "port must be a whole number");
-    const n = Number(m[1]);
+  if (m[0] !== undefined) {
+    if (!PORT_TEXT.test(m[0])) return fail(BAD, "port must be a whole number");
+    const n = Number(m[0]);
     return withDb(false, "GET port check", async (db) => Response.json(await checkPort(db ? heldPorts(db) : new Set<number>(), n, remotesForwardsDeps.portFree)));
   }
-  const name = decode(m[2]);
+  const name = decode(m[1]);
   if (name instanceof Response) return name;
   return withDb(false, "GET forwards", (db) => (db ? list(db, name!) : Response.json({ forwards: [], hostRunning: false })));
 }
 
-async function apply(req: Request, m: RegExpExecArray, body: Record<string, unknown>): Promise<Response> {
-  if (m[1] !== undefined) return fail(NOT_ALLOWED, "method not allowed");
-  const name = decode(m[2]);
+async function apply(req: Request, m: Match, body: Record<string, unknown>): Promise<Response> {
+  if (m[0] !== undefined) return fail(NOT_ALLOWED, "method not allowed");
+  const name = decode(m[1]);
   if (name instanceof Response) return name;
-  if (req.method === "POST" && m[3] === undefined) {
+  if (req.method === "POST" && m[2] === undefined) {
     if (body.remoteHost !== undefined && typeof body.remoteHost !== "string") return fail(BAD, "remoteHost must be text");
     if (body.label !== undefined && body.label !== null && typeof body.label !== "string") return fail(BAD, "label must be text");
     return withDb(false, "add forward", async (db) => {
@@ -81,9 +99,9 @@ async function apply(req: Request, m: RegExpExecArray, body: Record<string, unkn
       return Response.json({ forward: stored(f), hostRunning: await kick() }, { status: CREATED });
     });
   }
-  if (req.method === "DELETE" && m[3] !== undefined) {
-    if (!PORT_TEXT.test(m[3])) return fail(BAD, "port must be a whole number");
-    const local = Number(m[3]);
+  if (req.method === "DELETE" && m[2] !== undefined) {
+    if (!PORT_TEXT.test(m[2])) return fail(BAD, "port must be a whole number");
+    const local = Number(m[2]);
     return withDb(false, "remove forward", async (db) => {
       if (!db) return fail(NOT_FOUND, `unknown node ${JSON.stringify(name)}`);
       removeForward(db, name!, local);
@@ -95,14 +113,14 @@ async function apply(req: Request, m: RegExpExecArray, body: Record<string, unkn
 
 /** The forwards routes. */
 export const remotesForwardsModule: ApiModule = {
-  matches: (p) => ROUTE.test(trim(p)),
-  isWrite: (method) => method !== "GET",
+  matches: (p) => route(p) !== null,
+  isWrite,
   read,
   async write(req, _db, pathname, session, port) {
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
     if (!checked.ok) return checked.res;
     const refused = refuseNodes(req, port);
     if (refused) return refused;
-    return apply(req, ROUTE.exec(trim(pathname))!, obj(checked.body));
+    return apply(req, route(pathname)!, obj(checked.body));
   },
 };

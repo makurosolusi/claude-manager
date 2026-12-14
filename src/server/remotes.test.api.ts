@@ -56,7 +56,7 @@ async function test(alias: string): Promise<SshTestResult> {
 /** The /api/remotes/_test route (POST only, owner only). */
 export const remotesTestModule: ApiModule = {
   matches: (p) => p === PATH || p === `${PATH}/`,
-  isWrite: (method) => method !== "GET",
+  isWrite: (method, p) => method === "POST" && (p === PATH || p === `${PATH}/`),
   read: () => Response.json({ error: "Use POST with { alias }", code: "method" }, { status: METHOD_NOT_ALLOWED }),
   async write(req, _db: Database, pathname, session, port) {
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
