@@ -4,7 +4,10 @@ import type { ClaudeStatus } from "../../host/claude.version.host.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { useApi } from "@/lib/api.client.ts";
-import { CLAUDE_VERSION_API, checkedText, methodText, recheckClaude, updateClaudeOnRemotes } from "@/lib/claude.version.client.ts";
+import {
+  CLAUDE_HOST_DOWN_TEXT, CLAUDE_VERSION_API, checkedText, claudeVersionView, methodText, recheckClaude, updateClaudeOnRemotes,
+  type ClaudeVersionReply, type ClaudeVersionView,
+} from "@/lib/claude.version.client.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { ManagersApiError } from "@/lib/managers.client.ts";
@@ -63,40 +66,49 @@ function Remotes() {
   );
 }
 
+type BodyProps = { view: ClaudeVersionView; busy: boolean; readOnly: boolean; error: string | null; onRecheck: () => void };
+
+/** The card's reply part: the host-down note, or the binary, its verdict, Re-check and the installs. */
+export function VersionBody({ view, busy, readOnly, error, onRecheck }: BodyProps) {
+  if (view.kind === "host-down") return <p className="text-xs text-muted-foreground">{CLAUDE_HOST_DOWN_TEXT}</p>;
+  const s = view.status;
+  const verdict = verdictText(s);
+  return (
+    <>
+      <p className="break-words">
+        Chats run {s.path ? <code className="font-mono">{s.path}</code> : "no Claude Code (not found)"}
+        {s.version && <> · version <span className="font-medium">{s.version}</span></>}
+        {s.method && <> · {methodText(s.method)}</>}
+      </p>
+      {verdict && <p className={cn("rounded-md border px-3 py-1.5 text-xs", TONE_CLASSES[verdict.tone].badge)}>{verdict.text}</p>}
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>{checkedText(s.checkedAt)}</span>
+        <Button size="sm" variant="outline" disabled={busy || readOnly} onClick={onRecheck}>{busy ? "Checking…" : "Re-check"}</Button>
+      </div>
+      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+      <Installs s={s} />
+    </>
+  );
+}
+
 /** The Claude page's version card. */
 export function ClaudeVersionCard({ readOnly }: { readOnly: boolean }) {
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const state = useApi<ClaudeStatus>(CLAUDE_VERSION_API, {}, tick);
-  const s = state.data;
+  const state = useApi<ClaudeVersionReply>(CLAUDE_VERSION_API, {}, tick);
+  const view = state.data ? claudeVersionView(state.data) : null;
   const recheck = () => {
     setBusy(true);
     setError(null);
     recheckClaude().then(() => setTick((t) => t + 1), (e: unknown) => setError(errText(e))).finally(() => setBusy(false));
   };
-  const verdict = s ? verdictText(s) : null;
   return (
     <Card>
       <CardHeader><CardTitle>Claude Code version</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
-        {!s && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? `Could not read it from the host: ${state.error.message}` : "Reading…"}</p>}
-        {s && (
-          <>
-            <p className="break-words">
-              Chats run {s.path ? <code className="font-mono">{s.path}</code> : "no Claude Code (not found)"}
-              {s.version && <> · version <span className="font-medium">{s.version}</span></>}
-              {s.method && <> · {methodText(s.method)}</>}
-            </p>
-            {verdict && <p className={cn("rounded-md border px-3 py-1.5 text-xs", TONE_CLASSES[verdict.tone].badge)}>{verdict.text}</p>}
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span>{checkedText(s.checkedAt)}</span>
-              <Button size="sm" variant="outline" disabled={busy || readOnly} onClick={recheck}>{busy ? "Checking…" : "Re-check"}</Button>
-            </div>
-            {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-            <Installs s={s} />
-          </>
-        )}
+        {!view && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? `Could not read it from the host: ${state.error.message}` : "Reading…"}</p>}
+        {view && <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} />}
         {canUpdateClaude(readOnly) && <Remotes />}
       </CardContent>
     </Card>
