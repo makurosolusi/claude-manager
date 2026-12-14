@@ -15,7 +15,8 @@ function agentCosts(db: Database, ids: readonly string[]): Map<string, AgentCost
 
 /**
  * The page with `costUsd` per task in place of `agentIds`: the sum over its runs' requests, or null when a run has no agent id,
- * no ingested request yet, or an unpriced model (never a made-up 0). Tasks without runs get null too.
+ * no ingested request yet, or an unpriced model (never a made-up 0). Tasks without runs get null too, and so does a task whose
+ * worker also ran another task: the host sends it no agent ids, as the worker's requests cannot be split between the tasks.
  */
 export function withTaskCost(db: Database, page: TaskPage): TaskPage {
   const ids = [...new Set(page.items.flatMap((t) => t.agentIds ?? []))];

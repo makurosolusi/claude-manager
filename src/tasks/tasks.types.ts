@@ -100,7 +100,7 @@ export interface TaskListItem extends Task {
   runs: number;
   tokens: number | null;
   subtasks: number;
-  /** The runs' worker agent ids (host side); the dashboard API swaps them for `costUsd`. */
+  /** The runs' worker agent ids (host side); empty when one of them also ran another task. The dashboard API swaps them for `costUsd`. */
   agentIds?: string[];
   /** USD of every request of the task's runs, from the usage pricing; null when a run is unpriced or not ingested yet. */
   costUsd?: number | null;

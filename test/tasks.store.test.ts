@@ -111,6 +111,12 @@ describe("listTasks", () => {
     endRun(db, "m1", "k2", { outcome: "failed", endedAt: 3, tokens: 50 });
     expect(listTasks(db, { q: "job 1" }).items[0]).toMatchObject({ id: 1, runs: 2, tokens: 150, subtasks: 1, agentIds: ["a", "a"] });
     expect(listTasks(db, { q: "job 3" }).items[0]).toMatchObject({ runs: 0, tokens: null, subtasks: 0, agentIds: [] });
+    // Worker "a" also runs task 3: its cost cannot be split, so neither task carries its agent ids (the API then shows no $).
+    upsertRun(db, { ...run, taskId: 3, runKey: "k3" });
+    upsertRun(db, { ...run, taskId: 4, agentId: "solo", runKey: "k4" });
+    expect(listTasks(db, { q: "job 1" }).items[0]!.agentIds).toEqual([]);
+    expect(listTasks(db, { q: "job 3" }).items[0]!.agentIds).toEqual([]);
+    expect(listTasks(db, { q: "job 4" }).items[0]!.agentIds).toEqual(["solo"]);
   });
 });
 

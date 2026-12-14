@@ -146,12 +146,25 @@ export function listTasks(db: Database, a: TasksListArgs): TaskPage {
     LEFT JOIN (SELECT task_id, COUNT(*) AS n, SUM(tokens) AS tokens, group_concat(agent_id) AS agents FROM task_runs WHERE task_id IN (SELECT id FROM page) GROUP BY task_id) r ON r.task_id = p.id
     LEFT JOIN (SELECT parent_id, COUNT(*) AS n FROM tasks WHERE parent_id IN (SELECT id FROM page) GROUP BY parent_id) s ON s.parent_id = p.id
     ORDER BY p.updatedAt DESC, p.id DESC`).all(...f.binds, ...(cur ? [cur.at, cur.at, cur.id] : []), limit + 1);
-  const items = rows.slice(0, limit).map(({ agents, ...r }) => ({ ...rowTask(r), agentIds: agents ? String(agents).split(",") : [] }) as TaskListItem);
+  const shared = sharedAgents(db, rows.slice(0, limit).flatMap((r) => (r.agents ? String(r.agents).split(",") : [])));
+  // A worker that ran on several tasks: its requests cannot be split between them, so none of them gets its agent ids (no $).
+  const items = rows.slice(0, limit).map(({ agents, ...r }) => {
+    const ids: string[] = agents ? String(agents).split(",") : [];
+    return { ...rowTask(r), agentIds: ids.some((id) => shared.has(id)) ? [] : ids } as TaskListItem;
+  });
   const last = items.at(-1);
   const c = filters(a, false);
   const counts = emptyCounts();
   for (const r of db.query<{ status: TaskStatus; n: number }, SQLQueryBindings[]>(`SELECT t.status, COUNT(*) AS n FROM tasks t WHERE ${c.sql} GROUP BY t.status`).all(...c.binds)) counts[r.status] = r.n;
   return { items, next: rows.length > limit && last ? `${last.updatedAt}:${last.id}` : null, counts };
+}
+
+/** Of `ids`, the agent ids with runs on more than one task (one query for the page). */
+function sharedAgents(db: Database, ids: readonly string[]): Set<string> {
+  const uniq = [...new Set(ids)];
+  if (!uniq.length) return new Set();
+  return new Set(db.query<{ id: string }, string[]>(`SELECT agent_id AS id FROM task_runs WHERE agent_id IN (${uniq.map(() => "?").join(",")})
+    GROUP BY agent_id HAVING COUNT(DISTINCT task_id) > 1`).all(...uniq).map((r) => r.id));
 }
 
 /** Inserts a run, or refreshes its worker fields (a resume clears ended_at and outcome). */
