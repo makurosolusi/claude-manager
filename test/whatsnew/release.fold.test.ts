@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bumpChangelog, foldFragments, unreleasedBody } from "../../scripts/release.lib.ts";
-import { CHANGES_DIR, FRAGMENT_RE, fragmentLine } from "../../src/whatsnew/whatsnew.fragment.ts";
-import { parseChangelog } from "../../src/whatsnew/whatsnew.parse.ts";
+import { bumpChangelog, foldFragments, foldProblem, unreleasedBody } from "../../scripts/release.lib.ts";
+import { CHANGES_DIR, FRAGMENT_RE } from "../../src/whatsnew/whatsnew.fragment.ts";
+import { parseChangelog, parseFragment } from "../../src/whatsnew/whatsnew.parse.ts";
 import { buildNotes } from "../../src/whatsnew/whatsnew.source.ts";
 
 const CL = "# Changelog\n\n## [Unreleased]\n\n### Fixed\n- **Kept.** Old text.\n\n## [1.0.0] - 2026-01-01\n\n### Added\n- old\n";
@@ -38,13 +38,35 @@ describe("foldFragments", () => {
     expect(() => foldFragments(CL, [{ name: "x.md", text: "a" }])).toThrow("changes/x.md");
     expect(() => foldFragments(CL, [{ name: "two-line.new.md", text: "a\nb" }])).toThrow("exactly one non-empty line");
     expect(() => foldFragments("## [1.0.0]\n", FRAGS)).toThrow("no `## [Unreleased]`");
+    expect(() => foldFragments(CL, [LINK_ONLY])).toThrow("changes/link-only.new.md: the line has no text to show");
+  });
+
+  test("the release preconditions' dry run names a bad fragment and passes good ones", () => {
+    expect(foldProblem(CL, FRAGS)).toBeNull();
+    expect(foldProblem(CL, [])).toBeNull();
+    expect(foldProblem(CL, [FRAGS[0]!, LINK_ONLY])).toBe("changes/ cannot be folded into CHANGELOG.md: changes/link-only.new.md: the line has no text to show");
+    expect(foldProblem("## [1.0.0]\n", FRAGS)).toContain("no `## [Unreleased]`");
   });
 });
 
-test("every file in changes/ is README.md or a well-formed one-line fragment", () => {
-  const dir = join(import.meta.dir, "..", "..", CHANGES_DIR);
-  for (const name of readdirSync(dir).filter((n) => n !== "README.md")) {
+// The reviewer's reproducer: one line, a valid name, yet nothing to show once the jump link is pulled out.
+const LINK_ONLY = { name: "link-only.new.md", text: "[Open Tasks](#/tasks)\n" };
+
+describe("changes/ in this repository", () => {
+  /** What CI requires of each file in changes/: README.md, or a fragment parseFragment accepts. */
+  const validate = (name: string, text: string) => {
     expect([name, FRAGMENT_RE.test(name)]).toEqual([name, true]);
-    expect(fragmentLine({ name, text: readFileSync(join(dir, name), "utf8") }).length).toBeGreaterThan(0);
-  }
+    return parseFragment({ name, text });
+  };
+
+  test("the check rejects a link-only fragment", () => {
+    expect(() => validate(LINK_ONLY.name, LINK_ONLY.text)).toThrow("no text to show");
+  });
+
+  test("every file in changes/ is README.md or a fragment that parses", () => {
+    const dir = join(import.meta.dir, "..", "..", CHANGES_DIR);
+    for (const name of readdirSync(dir).filter((n) => n !== "README.md")) {
+      expect(validate(name, readFileSync(join(dir, name), "utf8")).title.length).toBeGreaterThan(0);
+    }
+  });
 });

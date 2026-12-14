@@ -3,7 +3,7 @@ import { join } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { CHANGES_DIR, fragmentCategory, type Fragment } from "./whatsnew.fragment.ts";
 import { finishItems, parseChangelog, parseFragment } from "./whatsnew.parse.ts";
-import type { ReleaseNotes } from "./whatsnew.types.ts";
+import type { NoteItem, ReleaseNotes } from "./whatsnew.types.ts";
 
 // Where the running build's notes come from. The compiled binary reads the notes.json that scripts/build.ts embedded (each
 // remote's dashboard is its own binary, so it shows its own notes); a source run parses the checkout once per process.
@@ -27,11 +27,23 @@ export function readFragments(root: string): Fragment[] {
     .map((name) => ({ name, text: readFileSync(join(dir, name), "utf8") }));
 }
 
+/** The fragments' items; a malformed fragment is left out with a warning naming its file, so the other notes still show. */
+export function fragmentItems(fragments: Fragment[]): NoteItem[] {
+  return fragments.flatMap((f) => {
+    try {
+      return [parseFragment(f)];
+    } catch (err) {
+      console.warn(`whatsnew: skipped a malformed fragment: ${(err as Error).message}`);
+      return [];
+    }
+  });
+}
+
 /** The notes of a build: fragments join the Unreleased section (dated `builtAt`), newest MAX_RELEASES releases kept. */
 export function buildNotes(changelog: string, fragments: Fragment[], version: string, builtAt: string): ReleaseNotes {
   const parsed = parseChangelog(changelog);
   const unreleased = parsed.find((r) => r.version === null);
-  const items = finishItems([...fragments.map(parseFragment), ...(unreleased?.items ?? [])]);
+  const items = finishItems([...fragmentItems(fragments), ...(unreleased?.items ?? [])]);
   const released = parsed.filter((r) => r.version !== null && r.items.length > 0);
   const releases = [...(items.length ? [{ version: null, date: builtAt.slice(0, 10), items }] : []), ...released].slice(0, MAX_RELEASES);
   return { version, builtAt, releases };

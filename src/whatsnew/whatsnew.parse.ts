@@ -2,7 +2,8 @@ import { CATEGORIES, fragmentCategory, fragmentLine, HIGHLIGHT_MARK, type Fragme
 import type { NoteCategory, NoteItem, Release } from "./whatsnew.types.ts";
 
 // CHANGELOG.md and changes/*.md to release notes (docs/whatsnew.md). Lenient by design: an odd line is skipped, never
-// fatal, because the file is hand-written and every build parses it. Only a malformed fragment throws (the check catches it).
+// fatal, because the file is hand-written and every build parses it. parseFragment throws on a malformed fragment; the
+// notes skip it with a warning (whatsnew.source.ts), and the fragment test and release preconditions refuse it.
 
 /** Highlights pinned per release; later highlight marks in the same release are ignored. */
 export const MAX_HIGHLIGHTS = 3;
@@ -13,10 +14,16 @@ const UNRELEASED_HEADING = /^## \[Unreleased\]/i;
 const IMAGE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
 const JUMP_LINK = /\[([^\]]+)\]\((#\/[^)\s]*)\)/g;
 const SAFE_MEDIA = /^[\w-]+(\.[\w-]+)*$/;
+const OTHER_LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+/** Longest title; a longer one is cut at a word and ends in an ellipsis (the full text then goes to the body). */
+export const MAX_TITLE = 80;
+// Sections that describe caveats, not changes: their bullets are left out of the notes.
+const SKIPPED_HEADINGS = new Set(["known", "notes", "note"]);
 
-/** The category of a `### Heading` by its first word; unknown headings count as improvements. */
-export function headingCategory(heading: string): NoteCategory {
+/** The category of a `### Heading` by its first word; null for caveat sections (Known limits, Notes); other unknown ones are improvements. */
+export function headingCategory(heading: string): NoteCategory | null {
   const word = heading.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+  if (SKIPPED_HEADINGS.has(word)) return null;
   if (word === "added" || word === "new") return "new";
   if (word === "fixed" || word === "security") return "fixed";
   if (word === "removed" || word === "deprecated" || word === "breaking") return "breaking";
@@ -31,14 +38,27 @@ export function itemId(text: string): string {
 const tidy = (s: string) => s.replace(/[ \t]+/g, " ").replace(/^[\s,;:.]+/, "").trim();
 const plain = (s: string) => s.replace(/\*\*|__|`/g, "").trim();
 
-/** Splits a bullet's text into title and body: `**Lead.** rest`, else the first sentence. */
+/**
+ * Splits a bullet's text into title and body. A leading bold run is the title when it stands alone (`**Lead.** rest`,
+ * `**Lead**, rest`); a bold word inside a sentence (`**⌘K** finds…`) is not. Otherwise the first sentence is the title.
+ * A title over MAX_TITLE is cut with an ellipsis and the body keeps the whole text.
+ */
 function titleAndBody(text: string): { title: string; body: string } {
   const bold = /^\*\*(.+?)\*\*(.*)$/s.exec(text);
-  if (bold) return { title: plain(bold[1]!).replace(/[.:]$/, ""), body: tidy(bold[2]!) };
-  const end = /[.!?](\s+|$)/.exec(text);
-  if (!end) return { title: plain(text), body: "" };
-  return { title: plain(text.slice(0, end.index)), body: tidy(text.slice(end.index + end[0].length)) };
+  let split: { title: string; body: string };
+  if (bold && (/[.:!?]$/.test(bold[1]!) || /^\s*([,;:.!?(—–-]|$)/.test(bold[2]!))) {
+    split = { title: plain(bold[1]!).replace(/[.:]$/, ""), body: tidy(bold[2]!) };
+  } else {
+    const end = /[.!?](\s+|$)/.exec(text);
+    split = end ? { title: plain(text.slice(0, end.index)), body: tidy(text.slice(end.index + end[0].length)) } : { title: plain(text), body: "" };
+  }
+  if (split.title.length <= MAX_TITLE) return split;
+  const cut = split.title.slice(0, MAX_TITLE - 1);
+  return { title: `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length).replace(/[\s,;:]+$/, "")}…`, body: tidy(text) };
 }
+
+/** Keeps `[text](https://…)` links; any other target (http, relative, mailto) leaves only its text. */
+const httpsOnly = (s: string) => s.replace(OTHER_LINK, (m, label: string, href: string) => (/^https:\/\//i.test(href) ? m : label));
 
 /** One bullet (its first line plus nested lines) to an item; `category` comes from its heading or fragment name. */
 export function parseItem(raw: string, category: NoteCategory): NoteItem | null {
@@ -53,7 +73,7 @@ export function parseItem(raw: string, category: NoteCategory): NoteItem | null 
     return " ";
   });
   const links: NoteItem["links"] = [];
-  text = text.replace(JUMP_LINK, (_m, label: string, href: string) => { links.push({ label: plain(label), href }); return " "; });
+  text = httpsOnly(text.replace(JUMP_LINK, (_m, label: string, href: string) => { links.push({ label: plain(label), href }); return " "; }));
   const [first = "", ...rest] = text.split("\n");
   let line = tidy(first);
   if (/^(\*\*)?Breaking\b/i.test(line)) {
@@ -93,7 +113,7 @@ export function finishItems(items: NoteItem[]): NoteItem[] {
 export function parseChangelog(md: string): Release[] {
   const releases: Release[] = [];
   let current: { release: Release; raw: { text: string; category: NoteCategory }[] } | null = null;
-  let category: NoteCategory = "improved";
+  let category: NoteCategory | null = "improved"; // null: inside a skipped caveat section
   const flush = () => {
     if (!current) return;
     const items = current.raw.map((r) => parseItem(r.text, r.category)).filter((i): i is NoteItem => i !== null);
@@ -108,6 +128,7 @@ export function parseChangelog(md: string): Release[] {
       category = "improved";
     } else if (!current) continue;
     else if (line.startsWith("### ")) category = headingCategory(line.slice(4));
+    else if (category === null) continue;
     else if (line.startsWith("- ") || line.startsWith("* ")) current.raw.push({ text: line.slice(2), category });
     else if (/^\s+\S/.test(line) && current.raw.length) current.raw[current.raw.length - 1]!.text += `\n${line.trim()}`;
   }

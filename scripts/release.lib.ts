@@ -1,5 +1,6 @@
 // Pure parts of scripts/release.ts: version, CHANGELOG and package.json edits, flake and digest checks. No I/O here.
 import { CATEGORY_HEADING, fragmentCategory, fragmentLine, type Fragment } from "../src/whatsnew/whatsnew.fragment.ts";
+import { parseFragment } from "../src/whatsnew/whatsnew.parse.ts";
 
 /** Test names known to fail now and then on shared runners; a failed CI job is rerun once only if all its failures match. */
 export const KNOWN_FLAKES = [
@@ -62,8 +63,8 @@ export function foldFragments(changelog: string, frags: readonly Fragment[]): st
   if (unreleasedBody(changelog) === null) throw new Error("CHANGELOG has no `## [Unreleased]` section to fold changes/ into");
   const byHeading = new Map<string, string[]>();
   for (const f of frags) {
-    const cat = fragmentCategory(f.name);
-    if (!cat) throw new Error(`changes/${f.name}: not a fragment name, expected <slug>.<new|improved|fixed|breaking>.md`);
+    parseFragment(f); // throws naming the file: bad name, not one line, or no text to show
+    const cat = fragmentCategory(f.name)!;
     const line = fragmentLine(f);
     const text = cat === "breaking" && !/^\*\*Breaking/i.test(line) ? `**Breaking:** ${line}` : line;
     const heading = CATEGORY_HEADING[cat];
@@ -71,6 +72,16 @@ export function foldFragments(changelog: string, frags: readonly Fragment[]): st
   }
   const block = ["Added", "Changed", "Fixed"].filter((h) => byHeading.has(h)).map((h) => `### ${h}\n${byHeading.get(h)!.join("\n")}\n`).join("\n");
   return changelog.replace(/^## \[Unreleased\][^\n]*\n\n?/m, (m) => `${m.trimEnd()}\n\n${block}\n`);
+}
+
+/** A dry-run fold for the release preconditions: why the fragments can't be folded, or null when they can. */
+export function foldProblem(changelog: string, frags: readonly Fragment[]): string | null {
+  try {
+    foldFragments(changelog, frags);
+    return null;
+  } catch (err) {
+    return `changes/ cannot be folded into CHANGELOG.md: ${(err as Error).message}`;
+  }
 }
 
 /** Replaces the top-level `"version"` in package.json text, keeping the rest byte for byte. */

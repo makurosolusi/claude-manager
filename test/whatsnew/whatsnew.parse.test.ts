@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { headingCategory, itemId, MAX_HIGHLIGHTS, parseChangelog, parseFragment, parseItem } from "../../src/whatsnew/whatsnew.parse.ts";
+import { headingCategory, itemId, MAX_HIGHLIGHTS, MAX_TITLE, parseChangelog, parseFragment, parseItem } from "../../src/whatsnew/whatsnew.parse.ts";
 import { buildNotes } from "../../src/whatsnew/whatsnew.source.ts";
 
 const CL = `# Changelog
@@ -53,7 +53,30 @@ describe("parseChangelog", () => {
       ["breaking", "env tokens are no longer used"],
     ]);
     expect(rel!.items.map((i) => i.category)).toEqual(["fixed", "fixed", "breaking"]);
-    for (const [h, c] of [["Added", "new"], ["New", "new"], ["Improved", "improved"], ["Security", "fixed"], ["Deprecated", "breaking"], ["Notes", "improved"]] as const) expect(headingCategory(h)).toBe(c);
+    for (const [h, c] of [["Added", "new"], ["New", "new"], ["Improved", "improved"], ["Security", "fixed"], ["Deprecated", "breaking"], ["Performance", "improved"], ["Notes", null], ["Known limits", null]] as const) expect(headingCategory(h)).toBe(c);
+  });
+
+  test("Known limits and Notes sections are left out, nested lines included", () => {
+    const [r] = parseChangelog("## [1.0.0] - 2026-01-01\n### Added\n- **A.** x\n### Known limits\n- No Windows yet.\n  - nested caveat\n### Notes\n- Restart once.\n### Fixed\n- **B.** y\n");
+    expect(r!.items.map((i) => [i.category, i.title, i.body])).toEqual([["new", "A", "x"], ["fixed", "B", "y"]]);
+  });
+
+  test("a bold word inside a sentence is not the title; long titles are cut at a word with an ellipsis", () => {
+    const k = parseItem("**⌘K** finds bots, managers and divisions by name. The top bar shows who is working.", "new")!;
+    expect([k.title, k.body]).toEqual(["⌘K finds bots, managers and divisions by name", "The top bar shows who is working."]);
+    expect(parseItem("**Lead**, then the rest.", "new")!.title).toBe("Lead");
+    const long = `Chat events now carry their time, and consecutive tool-only messages fold into one run of calls ${"so ".repeat(10)}end. Next.`;
+    const item = parseItem(long, "improved")!;
+    expect(item.title.length).toBeLessThanOrEqual(MAX_TITLE);
+    expect(item.title).toEndWith("…");
+    expect(item.title).not.toContain(" …");
+    expect(item.body).toBe(long); // nothing is lost when the title is cut
+    expect(parseItem(`**${"Word ".repeat(30)}.** b`, "new")!.title.length).toBeLessThanOrEqual(MAX_TITLE);
+  });
+
+  test("only https links stay links in the body; http, relative and mailto keep just their text", () => {
+    const i = parseItem("**X.** See [docs](https://example.test/a), [old](http://example.test/b), [file](docs/x.md) and [mail](mailto:a@example.test).", "new")!; // test-only URLs
+    expect(i.body).toBe("See [docs](https://example.test/a), old, file and mail.");
   });
 
   test("title and body: bold lead or first sentence; leading punctuation trimmed; nested lines join the body", () => {
@@ -117,5 +140,20 @@ describe("fragments and build notes", () => {
     expect(notes.releases[0]!.items.some((i) => i.title === "Frag" && i.category === "fixed")).toBe(true);
     const none = buildNotes("## [Unreleased]\n\n## [1.0.0] - 2026-01-01\n- **A.** b\n", [], "1.0.0", "2026-01-02T00:00:00.000Z");
     expect(none.releases.map((r) => r.version)).toEqual(["1.0.0"]);
+  });
+
+  test("a malformed fragment is skipped with a warning naming it; the other notes still show", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const notes = buildNotes(CL, [{ name: "link-only.new.md", text: "[Open Tasks](#/tasks)\n" }, { name: "good-one.fixed.md", text: "**Good.** Fine." }], "3.21.0", "2026-12-14T10:00:00.000Z");
+      const titles = notes.releases[0]!.items.map((i) => i.title);
+      expect(titles).toContain("Good");
+      expect(titles).toContain("Tasks board"); // the CHANGELOG's Unreleased text is kept
+      expect(notes.releases.some((r) => r.version === "3.21.0")).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain("changes/link-only.new.md");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
