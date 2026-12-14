@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import type { HostArgs, HostResult, HostVerb, ManagerRecord } from "../src/host/host.types.ts";
 import type { CallbackAction, CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing } from "../src/telegram/telegram.contracts.ts";
-import { createInbound, HELP_TEXT, INBOUND_PER_MIN, TELEGRAM_LABEL } from "../src/telegram/telegram.inbound.ts";
+import { createInbound, HELP_TEXT, INBOUND_PER_MIN, PUSH_ORDER_TEXT, TELEGRAM_LABEL } from "../src/telegram/telegram.inbound.ts";
+import { recordHostOrder } from "../src/host/host.orders.ts";
+import { listOrders, writeOrder } from "../src/policy/policy.orders.ts";
+import { useTempHome } from "./test.home.ts";
 import type { OutItem, TgApi, TgCallbackQuery, TgMessage } from "../src/telegram/telegram.types.ts";
 
 const OWNER = 42; // test-only ids
 const STRANGER = 7;
 const NOW = 1_800_000_000_000;
+useTempHome();
 
-function setup(o: { target?: string | null } = {}) {
+function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void } = {}) {
   const pushed: OutItem[] = [];
   const apiCalls: { method: string; params: unknown }[] = [];
   const delivered: { id: string; text: string; uuid: string }[] = [];
@@ -46,7 +50,7 @@ function setup(o: { target?: string | null } = {}) {
     managers: () => [{ id: "m1", mode: "chat", status: "working" } as ManagerRecord], nameOf: (id) => `chat-${id}`, sessionOf: (id) => `s-${id}`,
     deliver: async (id, text, uuid) => void delivered.push({ id, text, uuid }),
     call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => (calls.push({ verb, args }), results[verb] as HostResult<V>),
-    recordOrder: (session, text, by) => void orders.push({ session, text, by }), track: (_id, uuid) => void tracked.push(uuid),
+    recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid),
     setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined,
   });
   const msg = (text: string, p: Partial<TgMessage> = {}): TgMessage => ({ message_id: 1, from: { id: OWNER, is_bot: false, first_name: "Owner" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p });
@@ -100,7 +104,7 @@ describe("telegram inbound: owner messages", () => {
     expect(s.orders).toEqual([]);
     expect(s.pushed[0]!.text).toContain("push or release order");
     await s.press(s.nonceOf("Confirm push"));
-    expect(s.orders).toEqual([{ session: "s-m1", text: "push to origin", by: `telegram:${OWNER}` }]);
+    expect(s.orders).toEqual([{ session: "s-m1", text: PUSH_ORDER_TEXT, by: `telegram:${OWNER}` }]);
     expect(s.delivered.map((x) => x.text)).toEqual([`${TELEGRAM_LABEL}\npush to origin`]);
     expect(s.apiCalls.map((c) => c.method)).toEqual(["answerCallbackQuery", "editMessageReplyMarkup"]);
   });
@@ -118,7 +122,7 @@ describe("telegram inbound: owner messages", () => {
   test("\"jangan push\" revokes at once and is delivered", async () => {
     const s = setup();
     await s.say("jangan push dulu");
-    expect(s.orders).toEqual([{ session: "s-m1", text: "jangan push dulu", by: `telegram:${OWNER}` }]);
+    expect(s.orders).toEqual([{ session: "s-m1", text: "jangan push", by: `telegram:${OWNER}` }]);
     expect(s.delivered).toHaveLength(1);
   });
 
@@ -195,5 +199,29 @@ describe("telegram inbound: commands and buttons", () => {
     await s.press(s.issue("policy.approve", "req1", 1000));
     expect(s.calls).toEqual([]);
     expect(s.pushed[0]!.text).toBe("Policy changes are answered in the dashboard only.");
+  });
+});
+
+describe("telegram inbound: orders through the real recordHostOrder (M10, M11)", () => {
+  const SESSION = "s-m1";
+  const real = (session: string, text: string, by: string) => recordHostOrder(session, text, by, () => undefined);
+  const capsOf = () => listOrders().filter((x) => x.session === SESSION).map((x) => x.order.caps);
+
+  test("Confirm on \"push it and change the policy\" records exactly [push], never control", async () => {
+    const s = setup({ recordOrder: real });
+    await s.say("push it and change the policy");
+    expect(capsOf()).toEqual([]);
+    await s.press(s.nonceOf("Confirm push"));
+    expect(capsOf()).toEqual([["push"]]);
+  });
+
+  test("\"jangan push dulu, tapi ubah policy\" revokes push at once; nothing waits for a Confirm", async () => {
+    const s = setup({ recordOrder: real });
+    writeOrder(SESSION, ["push"], { source: "host", now: Date.now() });
+    expect(capsOf()).toEqual([["push"]]);
+    await s.say("jangan push dulu, tapi ubah policy");
+    expect(capsOf()).toEqual([]);
+    expect(s.pushed.some((p) => p.buttons)).toBe(false);
+    expect(s.delivered).toHaveLength(1);
   });
 });
