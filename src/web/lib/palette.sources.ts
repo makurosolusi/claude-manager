@@ -40,15 +40,15 @@ export const baseName = (p: string): string => p.split(/[\\/]/).filter(Boolean).
 const base = baseName;
 
 /** Pages with no sidebar row of their own; `hint` is the row they open under. */
-const HIDDEN_PAGES = [
-  { path: "/roles", label: "Roles", hint: "Agents" }, ...OFF_NAV_PAGES.map((p) => ({ ...p, hint: "Agents" })),
+const HIDDEN_PAGES: { path: string; label: string; hint?: string; keywords?: string }[] = [
+  { path: "/roles", label: "Roles", hint: "Agents" }, ...OFF_NAV_PAGES,
   // Settings, and the two pages that were sidebar rows before they moved into it.
   { path: SETTINGS_NAV.path, label: SETTINGS_NAV.label }, { path: `${SETTINGS_NAV.path}/protection`, label: "Protection", hint: "Settings" },
   { path: `${SETTINGS_NAV.path}/claude-code`, label: "Claude Code", hint: "Settings" },
 ];
 const pageItems = (): PaletteItem[] => [
   ...NAV_GROUPS.flatMap((g) => g.items.map((i): PaletteItem => ({ id: `p:${i.path}`, group: "Pages", label: i.label, href: `#${i.path}`, icon: i.icon, keywords: g.label }))),
-  ...HIDDEN_PAGES.map((p): PaletteItem => ({ id: `p:${p.path}`, group: "Pages", label: p.label, hint: p.hint, href: `#${p.path}` })),
+  ...HIDDEN_PAGES.map((p): PaletteItem => ({ id: `p:${p.path}`, group: "Pages", label: p.label, hint: p.hint, href: `#${p.path}`, keywords: p.keywords })),
 ];
 /** A manager by its persona ("Max · shop-web"), or the name the owner gave it; the hint says which team and project, never a path. */
 const managerItems = (ms: ManagerRow[]): PaletteItem[] =>
