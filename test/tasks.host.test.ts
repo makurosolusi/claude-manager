@@ -11,6 +11,7 @@ import { CliError } from "../src/cli.error.ts";
 import { titleText } from "../src/control/message.mark.ts";
 import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
+import { REVIEW_CHECK_MS } from "../src/tasks/tasks.sync.ts";
 import { getTask, listHistory, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
@@ -160,6 +161,22 @@ describe("read verbs", () => {
     const verbs = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest"] as const;
     for (const v of verbs) expect(HOST_VERBS).toContain(v);
     expect(verbs.filter((v) => SHUTDOWN_SAFE_VERBS.has(v))).toEqual(["tasks.list", "tasks.get", "tasks.analytics", "tasks.digest"]);
+  });
+});
+
+describe("an owner move to Review", () => {
+  test("stays in Review across the ticker's review check when the task has no runs", async () => {
+    const d = mkdtempSync(join(tmpdir(), "tasks-host-"));
+    dirs.push(d);
+    let clock = 1000;
+    const t = startTasks({ reg: fakeReg([]), log: () => undefined, budgetPaused: () => false, dbPath: join(d, "tasks.db"), now: () => clock, everyMs: 3_600_000 });
+    t.dispose();
+    const call = <V extends keyof TasksVerbs>(v: V, a: TasksVerbs[V]["args"]) => (t.handlers[v] as (x: unknown, c: unknown) => TasksVerbs[V]["result"])(a, {});
+    const { task } = call("tasks.create", { cwd: "/tmp/proj", title: "Review the auth PR", by: "owner:loopback" });
+    call("tasks.status", { id: task.id, status: "review", from: "todo", by: "owner:loopback" });
+    clock += REVIEW_CHECK_MS + 1; // past the review check's throttle, so the tick really checks it
+    await t.tick();
+    expect(getTask(t.db!, task.id)!.status).toBe("review");
   });
 });
 

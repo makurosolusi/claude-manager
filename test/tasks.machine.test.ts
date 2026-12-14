@@ -38,6 +38,8 @@ describe("step: events × states", () => {
 describe("done needs evidence", () => {
   test("a run without a verify record keeps the task in Review; the manager's completed overrides it, flagged unverified", () => {
     expect(step(task("review"), { kind: "complete" }, { runs: [run({ evidence: null })] })).toBeNull();
+    // A task with no runs (the owner moved it to Review) has nothing to verify: the ticker's check leaves it there.
+    expect(step(task("review"), { kind: "complete" }, { runs: [] })).toBeNull();
     const r = step(task("review"), { kind: "completed" }, { runs: [run({ evidence: null })] })!;
     expect(r).toMatchObject({ status: "done", unverified: true });
     expect(r.history[0]).toMatchObject({ kind: "held", why: "no evidence" });

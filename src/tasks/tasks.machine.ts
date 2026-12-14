@@ -138,7 +138,9 @@ export function step(t: Task, ev: TaskEvent, ctx: MachineCtx): StepResult | null
       if ((s !== "in_progress" && s !== "review") || othersLive(ctx, ev.runKey)) return null;
       return move(t, "blocked", "worker lost (host restart)", {}, ev.runKey);
     case "complete": {
-      if (s !== "review") return null;
+      // No runs = no evidence to check: the guard would pass on nothing. Only an owner move puts a run-less task in Review; it stays
+      // there until the owner or the manager moves it.
+      if (s !== "review" || ctx.runs.length === 0) return null;
       const g = completeGuard(ctx.runs);
       return g.ok ? move(t, "done", null, { unverified: g.unverified }) : null;
     }
