@@ -15,7 +15,8 @@ import { bunOut, writeTranscript } from "./verify.fixture.ts";
 
 const ctx = useTempHome();
 const KEY = "m1";
-const NOW = Date.parse("2026-12-12T06:00:00.000Z");
+// Real clock, not a fixed date: the hook runs escalation() with Date.now() (and in a subprocess), so fixtures older than SAME_TASK_MS (24h) would fall out of the window.
+const NOW = Date.now();
 const SONNET = "claude-sonnet-5-5";
 
 function rec(o: Partial<ReportRecord> = {}): ReportRecord {
