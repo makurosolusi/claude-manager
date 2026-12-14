@@ -4,7 +4,8 @@ import { refreshPacks } from "../pack/pack.build.ts";
 import { cleanProjectsTick } from "../projects/projects.clean.run.ts";
 import { WATCH_INTERVAL_MS } from "../supervise/watchdog.rules.ts";
 import type { AutopilotWake } from "./autopilot.wake.ts";
-import { sweepUploads, UPLOAD_SWEEP_MS } from "./chat.attachments.ts";
+import { sweepOrphanBlobs } from "../attachments/attachments.trash.ts";
+import { sweepUploads, UPLOAD_SWEEP_MS, UPLOAD_TTL_MS } from "./chat.attachments.ts";
 import type { ConnectionWiring } from "./connection.wiring.ts";
 import type { HostBudget } from "./host.budget.ts";
 import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
@@ -43,7 +44,7 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, watch,
   return [
     setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
     setInterval(() => void cleanProjectsTick(log), PROJECTS_CLEAN_INTERVAL_MS),
-    setInterval(() => sweepUploads(log), UPLOAD_SWEEP_MS),
+    setInterval(() => (sweepUploads(log), sweepOrphanBlobs(log, UPLOAD_TTL_MS)), UPLOAD_SWEEP_MS), // a blob left by a failed send gets the same grace as its upload
     setInterval(() => (lessonsTick(log, (id) => reg.list().find((m) => m.id === id)?.projectKey), void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`))), WATCH_INTERVAL_MS),
     setInterval(() => (void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
     setInterval(() => (conn.expiryTick(), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))

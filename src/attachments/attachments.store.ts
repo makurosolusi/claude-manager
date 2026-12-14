@@ -8,7 +8,7 @@ import { MISSING, type AttachmentItem, type AttachmentRef } from "./attachments.
 // message (or a tool result) in attachments.db. Shared by the host (writes on send and on tool results) and the server (reads).
 
 export const attachmentsDir = () => join(appDir(), "attachments");
-const blobsDir = () => join(attachmentsDir(), "blobs");
+export const blobsDir = () => join(attachmentsDir(), "blobs");
 export const blobPath = (sha: string) => join(blobsDir(), sha);
 /** Most rows one attachment-list page returns. */
 export const LIST_MAX = 100;
@@ -53,6 +53,7 @@ export function attachmentsDb(): Database {
   db.run("PRAGMA busy_timeout = 5000");
   db.run("PRAGMA journal_mode = WAL");
   db.run(SCHEMA);
+  for (const f of [`${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600); // as tasks.db: the WAL holds the same rows
   open.set(path, db);
   return db;
 }

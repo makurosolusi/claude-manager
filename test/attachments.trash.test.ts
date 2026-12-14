@@ -1,9 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { blobPath, listFor, putBlob, recordRows, type AttachmentRow } from "../src/attachments/attachments.store.ts";
 import { MISSING } from "../src/attachments/attachments.types.ts";
+import { sweepOrphanBlobs } from "../src/attachments/attachments.trash.ts";
 import { sha256Of } from "../src/attachments/attachments.blocks.ts";
 import { sync } from "../src/ingest/ingest.service.ts";
 import { attachmentsModule } from "../src/server/attachments.api.ts";
@@ -63,3 +64,28 @@ describe("a chat's images follow it through the trash", () => {
     expect(listFor(B).items.map((i) => i.uuid)).toEqual(["m-b1"]);
   });
 });
+
+describe("the blob store's upkeep", () => {
+  test("folder 0700, database, WAL, SHM and blobs 0600", async () => {
+    await setup();
+    const mode = (p: string) => statSync(p).mode & 0o777;
+    const dir = join(ctx.app, "attachments");
+    expect(mode(dir)).toBe(0o700);
+    for (const f of ["attachments.db", "attachments.db-wal", "attachments.db-shm"]) expect([f, mode(join(dir, f))]).toEqual([f, 0o600]);
+    expect(mode(blobPath(sha256Of(PNG)))).toBe(0o600);
+  });
+
+  test("a blob no row names is swept once past the grace time; a named or fresh one stays", async () => {
+    await setup();
+    const lone = Buffer.concat([PNG, Buffer.from("lone")]); // test-only: left by a failed send
+    putBlob(sha256Of(lone), lone);
+    const logs: string[] = [];
+    expect(sweepOrphanBlobs((m) => logs.push(m), DAY)).toBe(0); // all fresh
+    expect(sweepOrphanBlobs((m) => logs.push(m), DAY, Date.now() + 2 * DAY)).toBe(1);
+    expect(existsSync(blobPath(sha256Of(lone)))).toBe(false);
+    expect(existsSync(blobPath(sha256Of(PNG)))).toBe(true);
+    expect(existsSync(blobPath(sha256Of(OTHER)))).toBe(true);
+    expect(logs).toEqual([]);
+  });
+});
+

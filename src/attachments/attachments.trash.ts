@@ -1,5 +1,7 @@
-import { rmSync } from "node:fs";
-import { attachmentsDb, blobPath } from "./attachments.store.ts";
+import { readdirSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { attachmentsDb, blobPath, blobsDir } from "./attachments.store.ts";
+import { SHA256_KEY } from "./attachments.types.ts";
 
 // A chat's images follow it through Delete: `trashAttachments` moves its rows to `trashed_attachments` under the trash batch,
 // `restoreAttachments` moves them back, and `purgeAttachments` (the batch is removed for good) drops them and then deletes each
@@ -29,11 +31,45 @@ export function purgeAttachments(batch: string, db = attachmentsDb()): number {
   const orphans = db.transaction(() => {
     const shas = db.query<{ sha: string }, [string]>("SELECT DISTINCT sha FROM trashed_attachments WHERE batch = ?").all(batch).map((r) => r.sha);
     db.query("DELETE FROM trashed_attachments WHERE batch = ?").run(batch);
-    const used = db.query<{ n: number }, [string, string]>("SELECT (SELECT COUNT(*) FROM message_attachments WHERE sha = ?) + (SELECT COUNT(*) FROM trashed_attachments WHERE sha = ?) AS n");
-    return shas.filter((sha) => used.get(sha, sha)!.n === 0);
+    return shas.filter((sha) => refs(sha, db) === 0);
   })();
-  for (const sha of orphans) rmSync(blobPath(sha), { force: true });
-  return orphans.length;
+  // Re-checked right before each delete: the host may have sent the same image again since (it skips writing a blob that exists).
+  const gone = orphans.filter((sha) => refs(sha, db) === 0);
+  for (const sha of gone) rmSync(blobPath(sha), { force: true });
+  return gone.length;
+}
+
+/** Rows, live or trashed, that name the blob. */
+const refs = (sha: string, db = attachmentsDb()): number =>
+  db.query<{ n: number }, [string, string]>("SELECT (SELECT COUNT(*) FROM message_attachments WHERE sha = ?) + (SELECT COUNT(*) FROM trashed_attachments WHERE sha = ?) AS n").get(sha, sha)!.n;
+
+/**
+ * Deletes blobs no row names that are older than `graceMs` (a send that failed after storing its images drops its rows, not the
+ * shared blob), and leftover temp files of a crashed write. The grace keeps a blob a send is about to record. Returns how many went.
+ */
+export function sweepOrphanBlobs(log: (m: string) => void, graceMs: number, now = Date.now()): number {
+  let names: string[];
+  try {
+    names = readdirSync(blobsDir());
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0; // nothing stored yet
+    log(`attachments: cannot list the blob store: ${(err as Error).message}`);
+    return 0;
+  }
+  let removed = 0;
+  for (const name of names) {
+    try {
+      const file = join(blobsDir(), name);
+      if (now - statSync(file).mtimeMs <= graceMs) continue;
+      if (name.endsWith(".tmp") || (SHA256_KEY.test(name) && refs(name) === 0)) {
+        rmSync(file, { force: true });
+        removed++;
+      }
+    } catch (err) {
+      log(`attachments: cannot sweep blob ${name}: ${(err as Error).message}`);
+    }
+  }
+  return removed;
 }
 
 /** True when a live message still names the blob (a trashed chat's images are not served until it is restored). */

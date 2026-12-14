@@ -37,7 +37,8 @@ import { managerMode } from "../policy/preset.facts.ts";
 import { hostWatchDeps, watchdogTicker } from "../supervise/watchdog.tick.ts";
 import { runNotify, type NotifyKind } from "./notify.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
-import { sweepUploads } from "./chat.attachments.ts";
+import { sweepOrphanBlobs } from "../attachments/attachments.trash.ts";
+import { sweepUploads, UPLOAD_TTL_MS } from "./chat.attachments.ts";
 import { hostTimers } from "./host.timers.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
 import { startNodes } from "../nodes/nodes.host.ts";
@@ -239,6 +240,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // The watchdog (hang, polling, overtime, long-cmd, pseudo-work, wait-dead) and its ladder: alert, drain or stop, owner.
   const watch = watchdogTicker(hostWatchDeps(reg, settings.notifyCommand, log));
   sweepUploads(log);
+  sweepOrphanBlobs(log, UPLOAD_TTL_MS);
   const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, watch, vaultCopy, refreshInstalls });
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
