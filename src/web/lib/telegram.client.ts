@@ -1,0 +1,75 @@
+import type { TelegramView } from "../../server/telegram.api.ts";
+import type { BotInfo, TelegramSettings } from "../../telegram/telegram.types.ts";
+import type { TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
+import { useApi } from "@/lib/api.client.ts";
+import { ApiWriteError, sendJson } from "@/lib/api.write.ts";
+
+// Client of /api/telegram (src/server/telegram.api.ts) and the pure rules of the Settings › Telegram wizard: which step to
+// show from the server's state (so a reload resumes where the owner left off), the checklist and the recovery texts.
+
+export type { TelegramView };
+export const TELEGRAM_API = "/api/telegram";
+const ANY = "*";
+export const BOTFATHER_URL = "https://t.me/BotFather";
+export const TOKEN_CLI = "claude-manager secret set telegram-bot-token";
+/** getUpdates long-polls for 50 s; a poll older than this means polling is not running. */
+export const POLL_FRESH_MS = 2 * 60_000;
+
+export const useTelegram = (tick: number) => useApi<TelegramView>(TELEGRAM_API, {}, tick);
+
+export const putToken = (token: string) => sendJson<{ bot: BotInfo; leaked: boolean }>("PUT", `${TELEGRAM_API}/token`, { token }, ANY);
+export const removeToken = () => sendJson<{ removed: boolean }>("DELETE", `${TELEGRAM_API}/token`, undefined, ANY);
+export const startPair = () => sendJson<TelegramStatus>("POST", `${TELEGRAM_API}/pair`, {}, ANY);
+export const confirmPair = () => sendJson<TelegramStatus>("POST", `${TELEGRAM_API}/pair/confirm`, {}, ANY);
+export const unpair = () => sendJson<TelegramStatus>("POST", `${TELEGRAM_API}/unpair`, {}, ANY);
+export const sendTest = () => sendJson<{ messageId: number }>("POST", `${TELEGRAM_API}/test`, {}, ANY);
+export const setAfk = (on: boolean) => sendJson<TelegramStatus>("POST", `${TELEGRAM_API}/afk`, { on }, ANY);
+export const putTelegramSetting = <K extends keyof TelegramSettings>(key: K, value: TelegramSettings[K]) =>
+  sendJson<{ settings: TelegramSettings }>("PUT", `${TELEGRAM_API}/settings`, { key, value }, ANY);
+
+/** 1 BotFather, 2 paste the token, 3 the bot Telegram confirmed, 4 the one-time link, 5 test message and checklist. */
+export type WizardStep = 1 | 2 | 3 | 4 | 5;
+export const STEP_TITLES: Record<WizardStep, string> = { 1: "Create a bot", 2: "Paste its token", 3: "Check the bot", 4: "Connect your account", 5: "Send a test" };
+
+/** Where the wizard resumes from the server's state alone: no token → 1, a dead or unreadable one → 2, no owner yet → 4, else 5. */
+export function stepOf(s: TelegramStatus): WizardStep {
+  if (s.tokenState === "missing") return 1;
+  if (s.tokenState !== "ok" || !s.bot) return 2;
+  return s.owner ? 5 : 4;
+}
+
+/** What a paste looks like while it is typed: nothing yet, a bot token (already cleaned of spaces and quotes), or not one. */
+export type TokenShape = { kind: "empty" } | { kind: "ok"; token: string; trimmed: boolean } | { kind: "bad" };
+export function tokenShape(raw: string, clean: (raw: string) => string | null): TokenShape {
+  if (!raw.trim()) return { kind: "empty" };
+  const token = clean(raw);
+  return token ? { kind: "ok", token, trimmed: token !== raw } : { kind: "bad" };
+}
+
+export interface CheckItem { id: "token" | "polling" | "owner" | "test"; label: string; ok: boolean; hint: string }
+
+/** The four things the last step verifies, each with what to do when it is not done. */
+export function checklist(s: TelegramStatus, now: number): CheckItem[] {
+  const polled = s.lastPollAt !== null && now - Date.parse(s.lastPollAt) < POLL_FRESH_MS;
+  return [
+    { id: "token", label: "Token accepted by Telegram", ok: s.tokenState === "ok", hint: s.tokenState === "dead" ? "Telegram refused the token: paste a new one." : "Paste the bot token." },
+    { id: "polling", label: "Listening for your messages", ok: polled && !s.conflict, hint: s.conflict ? "Another program or computer uses this bot. Stop it, or create a separate bot for this computer." : "Waiting for the first check; make sure the claude-manager host is running." },
+    { id: "owner", label: "Your Telegram account connected", ok: s.owner !== null, hint: "Open the one-time link and confirm here." },
+    { id: "test", label: "Test message delivered", ok: s.testAt !== null, hint: "Press Send test." },
+  ];
+}
+
+/** A failed write as the owner should read it: what happened and what to do next. */
+export function recoveryText(err: unknown): string {
+  if (!(err instanceof ApiWriteError)) return err instanceof Error ? err.message : String(err);
+  if (err.code === "token-format") return "That doesn't look like a bot token. Copy the whole line BotFather sent under \"Use this token to access the HTTP API\" (digits, a colon, then 35 characters).";
+  if (err.code === "local-only") return "Set up Telegram on the computer that runs claude-manager, or through your own ssh tunnel.";
+  if (err.path.endsWith("/token") && err.status === 400) return `Telegram refused this token: it is wrong or was revoked. In BotFather send /mybots, pick your bot, then API Token to copy the current one. (${err.serverMessage})`;
+  if (err.status === 502) return `Couldn't reach Telegram. Check this computer's internet connection, or a firewall or VPN blocking api.telegram.org, then try again. (${err.serverMessage})`;
+  if (err.status === 503) return "The claude-manager host isn't running. Start it from the Managers page, then try again.";
+  if (err.status === 409 && err.path.endsWith("/test")) return `Not ready to send yet: ${err.serverMessage}`;
+  return err.serverMessage;
+}
+
+/** "@user (Name)" or just the name when the account has no username. */
+export const who = (p: { name: string; username: string | null }): string => (p.username ? `@${p.username} (${p.name})` : p.name);

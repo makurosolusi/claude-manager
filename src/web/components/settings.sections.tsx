@@ -15,6 +15,7 @@ import { ServiceCard } from "@/components/service.card.tsx";
 import { AboutBlock } from "@/components/settings.about.tsx";
 import { GenericSettingRow, REMOTE_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
+import { TelegramWizard } from "@/components/telegram.wizard.tsx";
 import { ThemeToggle } from "@/components/theme.toggle.tsx";
 import { TierEditorHost } from "@/components/tier.editor.host.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -134,6 +135,9 @@ function Managers({ config, write }: SectionProps) {
         <ConfigRows entries={entriesOf("managers", "Notifications")} config={config} write={write} />
       </SettingGroup>
       <SoundsSettings write={write} />
+      <SettingGroup title="Telegram">
+        <SettingBlock entry={entry("telegram")} stack><TelegramWizard write={write} /></SettingBlock>
+      </SettingGroup>
     </>
   );
 }
