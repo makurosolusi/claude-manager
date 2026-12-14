@@ -6,6 +6,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { runHealthAction, type HealthHandlers } from "@/lib/health.action.ts";
 import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
+import { CLAUDE_RECHECK_VERB, checkedText, recheckClaude } from "@/lib/claude.version.client.ts";
 import { isLoopbackHost } from "@/components/devices.pair.tsx";
 
 const SEVERITY = {
@@ -18,7 +19,7 @@ const SEVERITY = {
 export const MESSAGE = "min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]";
 
 /** Verbs `runHealthAction` runs; any other warning without a link shows its message only. */
-const HOST_VERBS = ["recover", "continue", "checkpoint"];
+const HOST_VERBS = ["recover", "continue", "checkpoint", "connection.restart"];
 export const CLAUDE_UPDATE_VERB = "claude.update";
 
 /** The Update button's run: `busy` while `claude update` runs, then the host's plain answer (or the error). */
@@ -47,7 +48,7 @@ function PrimaryAction({ item, readOnly, busy, handlers, update, onUpdate }: { i
       </a>
     );
   }
-  if (readOnly || !HOST_VERBS.includes(a.verb)) return null;
+  if (readOnly || !HOST_VERBS.includes(a.verb) || (a.verb === "connection.restart" && !handlers.restartConnection)) return null;
   return <Button size="sm" variant="outline" disabled={busy} onClick={() => runHealthAction(a, handlers)} className="max-sm:min-h-11">{a.label}</Button>;
 }
 
@@ -58,9 +59,29 @@ interface Props {
   handlers: HealthHandlers;
 }
 
+/** A Claude Code warning's binary, "Last checked" and Re-check: the host reads the version again and the pushed health follows. */
+function ClaudeCheck({ item, readOnly, recheck, onRecheck }: { item: HealthItem; readOnly: boolean; recheck: boolean; onRecheck: () => void }) {
+  if (!item.claude) return null;
+  return (
+    <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs opacity-80">
+      {item.claude.path && <code className="font-mono [overflow-wrap:anywhere]">{item.claude.path}</code>}
+      <span>{checkedText(item.claude.checkedAt)}</span>
+      {!readOnly && item.primaryAction.verb !== CLAUDE_RECHECK_VERB && <Button size="sm" variant="ghost" disabled={recheck} onClick={onRecheck} className="h-6 px-2 max-sm:min-h-11">{recheck ? "Checking…" : "Re-check"}</Button>}
+    </span>
+  );
+}
+
 /** Health warnings under the header (spec §7.5), each with its one primary action. */
 export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
   const [update, setUpdate] = useState<UpdateState>(null);
+  const [recheck, setRecheck] = useState(false);
+  const onRecheck = () => {
+    setRecheck(true);
+    recheckClaude().then(
+      () => setRecheck(false),
+      (e: unknown) => (setRecheck(false), setUpdate({ busy: false, ok: false, message: `Couldn't check Claude Code. ${e instanceof ManagersApiError ? e.serverMessage : (e as Error).message}` })),
+    );
+  };
   const onUpdate = () => {
     setUpdate({ busy: true });
     updateClaudeCode().then(
@@ -86,7 +107,10 @@ export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
           <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge)}>
             <s.icon aria-hidden className="size-4 shrink-0" />
             <span className={MESSAGE}>{h.message}</span>
-            <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} update={update} onUpdate={onUpdate} />
+            {h.primaryAction.verb === CLAUDE_RECHECK_VERB && !readOnly
+              ? <Button size="sm" variant="outline" disabled={recheck} onClick={onRecheck} className="max-sm:min-h-11">{recheck ? "Checking…" : h.primaryAction.label}</Button>
+              : <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} update={update} onUpdate={onUpdate} />}
+            <ClaudeCheck item={h} readOnly={readOnly} recheck={recheck} onRecheck={onRecheck} />
           </li>
         );
       })}
