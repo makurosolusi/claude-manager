@@ -5,7 +5,7 @@ import { hostSockPath } from "./host.paths.ts";
 import { hostKeyPath, IDENTITY_FAILED, readHostKey } from "./host.key.ts";
 import { connectPipe, type HostSock, type HostSockHandlers } from "./host.pipe.ts";
 import { lineReader, socketWriter } from "./host.socket.io.ts";
-import { RESTART_GAP_RETRY_MS, restartingNow } from "./host.restart.files.ts";
+import { restartingNow } from "./host.restart.files.ts";
 import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
 
 export const HOST_CALL_TIMEOUT_MS = 5000;
@@ -61,7 +61,7 @@ export interface CallOptions {
   timeoutMs?: number;
   /** Defaults to `hostSockPath()`. */
   path?: string;
-  /** Retry a refused connection while a host restart is in flight (default true; probes like `ping` pass false). */
+  /** Retry a refused connection for as long as a host restart is in flight (default true; probes like `ping` pass false). */
   gapRetry?: boolean;
 }
 
@@ -96,16 +96,15 @@ function parse(line: string): HostWireMessage {
 
 /**
  * One request/reply over a fresh connection. Typed results: `hostCall<HostResult<"ping">>({ verb: "ping", args: {} })`.
- * While a host restart is in flight (the `restarting` marker), a refused connection is retried for up to
- * RESTART_GAP_RETRY_MS, so MCP tools and hooks ride out the gap between the old host and the new one.
+ * While a host restart is in flight (a fresh `restarting` marker, RESTARTING_STALE_MS), a refused connection is retried
+ * until the new host answers, so MCP tools and hooks ride out the whole gap, a terminal's quiet-wait included.
  */
 export async function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {}): Promise<T> {
-  const deadline = Date.now() + RESTART_GAP_RETRY_MS;
   for (;;) {
     try {
       return await hostCallOnce<T>(req, opts);
     } catch (err) {
-      if (opts.gapRetry === false || !refused.has(err as Error) || Date.now() >= deadline || !restartingNow()) throw err;
+      if (opts.gapRetry === false || !refused.has(err as Error) || !restartingNow()) throw err;
     }
     await Bun.sleep(GAP_RETRY_POLL_MS);
   }

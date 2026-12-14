@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deferredDashboardLine } from "../src/commands/install.command.ts";
-import { clearDashboardUpdate, liveOpenShells, markDashboardUpdate, pendingDashboardUpdate, restartDashboardOrDefer, type DashboardRestartDeps } from "../src/server/dashboard.update.ts";
+import { clearDashboardUpdate, liveOpenShells, markDashboardUpdate, openShellsOf, pendingDashboardUpdate, restartDashboardOrDefer, type DashboardRestartDeps } from "../src/server/dashboard.update.ts";
 import { createShellRegistry, type ShellPty } from "../src/server/workspace.shells.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -12,7 +12,7 @@ useTempHome();
 const LINE = "Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0"; // test-only report line
 
 /** test-only deps that record what install did. */
-function fakeDeps(openShells: number) {
+function fakeDeps(openShells: number | null) {
   const did: string[] = [];
   const d: DashboardRestartDeps = {
     openShells: async () => openShells,
@@ -29,6 +29,18 @@ describe("restartDashboardOrDefer", () => {
     expect(await restartDashboardOrDefer(LINE, d)).toEqual({ serviceRestarted: true, openShells: 0 });
     expect(did).toEqual(["restart"]);
     expect(pendingDashboardUpdate(0)).toBeNull();
+  });
+
+  test("an older dashboard that can't count its terminals (the first upgrade): unknown, so it is deferred, not cut", async () => {
+    expect(openShellsOf(200, { state: "idle", at: null })).toBeNull(); // the old restart status: no supervised/openShells
+    expect(openShellsOf(404, null)).toBeNull();
+    expect(openShellsOf(200, { supervised: false, openShells: 3 })).toBe(0); // hand-run: install never restarts it
+    expect(openShellsOf(200, { supervised: true, openShells: 2 })).toBe(2);
+    const { did, d } = fakeDeps(null);
+    expect(await restartDashboardOrDefer(LINE, d)).toEqual({ serviceRestarted: false, openShells: null });
+    expect(did).toEqual([`mark:${LINE}`]);
+    expect(deferredDashboardLine(null)).toContain("can't say whether terminals are open");
+    clearDashboardUpdate();
   });
 
   test("open terminals: no service restart; the marker carries the host line for the dashboard", async () => {

@@ -5,10 +5,10 @@ import { hostCommand, stopDeps } from "../src/commands/host.command.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
 import { HostDownError, hostCall, pingHost } from "../src/host/host.client.ts";
 import { runDaemon, startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
-import { hostSpawnArgv } from "../src/host/host.ensure.ts";
+import { HOST_START_TIMEOUT_MS, hostSpawnArgv } from "../src/host/host.ensure.ts";
 import type { BootReport } from "../src/host/host.handoff.types.ts";
 import { clearRestarting, markRestarting, restartingNow, RESTARTING_STALE_MS, runHandoffHooks, takeHandoffSummary, writeHandoffSummary } from "../src/host/host.restart.files.ts";
-import { buildReport, HANDOFF_EXIT_WAIT_MS, restartHostReport, restartLine, stopLeftChildren, type RestartHostDeps } from "../src/host/host.restart.ts";
+import { BOOT_REPORT_WAIT_MS, buildReport, HANDOFF_EXIT_WAIT_MS, restartHostReport, workLost, restartLine, stopLeftChildren, type RestartHostDeps } from "../src/host/host.restart.ts";
 import { childPaths, processStartMs } from "../src/host/chat.stdio.ts";
 import { mcpConfigPath } from "../src/host/manager.spawn.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
@@ -100,6 +100,8 @@ describe("restartHostReport", () => {
     expect(buildReport(900, 4, { handedOff: ["a", "b", "c"], cut: ["d"] }, { reattached: 2, resumed: 0, replayMs: 1, lost: 2 }, false))
       .toEqual({ ms: 900, reattached: 2, resumed: 0, cut: 1, workLost: 1 + 2 + 1 });
     expect(buildReport(900, 4, null, undefined, false).workLost).toBe(4); // no summary: every running child counts as cut
+    expect(workLost({ unechoed: 0, unpublished: 0, cut: 0 })).toBe(0);
+    expect(workLost({ unechoed: 3, unpublished: 2, cut: 1 })).toBe(6); // (sent − echoed) + (written − published) + cut
   });
 });
 
@@ -113,6 +115,15 @@ describe("the restarting marker and the gap retry", () => {
     expect(await hostCall({ verb: "list", args: {} })).toEqual({ managers: [] });
     expect(Date.now() - t0).toBeGreaterThanOrEqual(600);
     clearRestarting();
+  });
+
+  test("the retry covers a whole restart (handoff with a terminal's quiet-wait, start, boot) and gives up only once the marker goes", async () => {
+    expect(RESTARTING_STALE_MS).toBeGreaterThan(HANDOFF_EXIT_WAIT_MS + HOST_START_TIMEOUT_MS + BOOT_REPORT_WAIT_MS);
+    markRestarting();
+    setTimeout(clearRestarting, 700); // a restart that ends without a new host: the caller stops waiting with it
+    const t0 = Date.now();
+    await expect(hostCall({ verb: "list", args: {} })).rejects.toBeInstanceOf(HostDownError);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(600);
   });
 
   test("without the marker (or with a stale one) a refused call fails at once", async () => {
@@ -141,6 +152,25 @@ describe("daemon handoff", () => {
     expect(await pingHost()).toMatchObject({ handoff: 1, boot: BOOT });
     await hostCall({ verb: "shutdown", args: { handoff: true } });
     await d.closed;
+    expect(ran).toEqual(["handoff"]);
+  });
+
+  test("a second stop request during a handoff (SIGTERM, Ctrl-C) exits at once and kills no child", async () => {
+    const ran: string[] = [];
+    let release!: () => void;
+    const handoff = spyOn(ManagerRegistry.prototype, "handoffAll").mockImplementation(() => new Promise((r) => (ran.push("handoff"), (release = () => r({ handedOff: ["m1"], cut: [], ms: 1 })))));
+    const kill = spyOn(ManagerRegistry.prototype, "killAll").mockImplementation(async () => void ran.push("killAll"));
+    try {
+      const d = await startManagerHost({ claudeVersion: async () => MIN_CLAUDE, agents: async () => [] });
+      const done = d.shutdown("restart", { handoff: true });
+      for (const end = Date.now() + 3000; !ran.includes("handoff") && Date.now() < end;) await Bun.sleep(10);
+      await d.forceStop("SIGTERM while stopping");
+      release();
+      await done;
+    } finally {
+      handoff.mockRestore();
+      kill.mockRestore();
+    }
     expect(ran).toEqual(["handoff"]);
   });
 

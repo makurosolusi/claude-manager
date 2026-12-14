@@ -101,7 +101,7 @@ export const RESTART_HELPER_WAIT_MS = HANDOFF_EXIT_WAIT_MS + HOST_TERM_GRACE_MS 
 /** A finished host restart: the new pid and what happened to the children. */
 export interface RestartOutcome { pid: number; report: RestartReport }
 /** `host restart` as a whole: the host, then the dashboard service (left running while `openShells` terminals are open in it). */
-export interface EngineRestart extends RestartOutcome { serviceRestarted: boolean; openShells: number }
+export interface EngineRestart extends RestartOutcome { serviceRestarted: boolean; openShells: number | null }
 
 /** What `restartHostReport` needs of the system; tests pass fakes. */
 export interface RestartHostDeps {
@@ -128,16 +128,25 @@ async function bootReport(d: RestartHostDeps): Promise<BootReport | undefined> {
   }
 }
 
+/** The parts of a restart's lost work: turns sent and never echoed (after re-queue), output written and never published, children cut. */
+export interface LossCounts { unechoed: number; unpublished: number; cut: number }
+
+/** Work lost across a restart: (sent − echoed) + (written − published) + cut. Never a constant: 0 only when all three are. */
+export const workLost = (c: LossCounts): number => Math.max(0, c.unechoed) + Math.max(0, c.unpublished) + Math.max(0, c.cut);
+
 /**
- * The report: kept = adopted live, resumed = resumed by the new host, cut = stopped mid-work. Work lost counts the cut
- * children, what the new host measured as lost (unechoed sends, unpublished lines), and handed-off children it neither
- * adopted nor resumed. Without the old host's summary (an old host, or a handoff past its deadline) every child it ran counts as cut.
+ * The report: kept = adopted live, resumed = resumed by the new host, cut = stopped mid-work (from the old host's
+ * summary). Loss: the new host measures sent − echoed after re-queue and written − published as `boot.lost`; a handed-off
+ * child it neither adopted nor resumed lost all its unread output. Without the old host's summary (an old host, or a
+ * handoff past its deadline) every child it ran counts as cut.
  */
 export function buildReport(ms: number, running: number, handoff: { handedOff: string[]; cut: string[] } | null, boot: BootReport | undefined, oneTimeCut: boolean): RestartReport {
   const reattached = boot?.reattached ?? 0, resumed = boot?.resumed ?? 0;
   const cut = handoff ? handoff.cut.length : running;
   const missing = handoff ? Math.max(0, handoff.handedOff.length - reattached - resumed) : 0;
-  return { ms, reattached, resumed, cut, workLost: cut + missing + (boot?.lost ?? 0), ...(oneTimeCut ? { oneTimeCut } : {}) };
+  // `boot.lost` carries both measured kinds combined (BootReport has one field); it is counted once, under unechoed.
+  const lost = workLost({ unechoed: boot?.lost ?? 0, unpublished: missing, cut });
+  return { ms, reattached, resumed, cut, workLost: lost, ...(oneTimeCut ? { oneTimeCut } : {}) };
 }
 
 /**

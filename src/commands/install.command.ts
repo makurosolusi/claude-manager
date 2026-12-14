@@ -52,13 +52,15 @@ export async function goLive(src: string, opts: { link?: boolean } = {}, env: No
   const host = engine ?? (await restartHostReport());
   const hostLine = host ? restartLine(host.report) : null;
   const dash = engine ?? (await restartDashboardOrDefer(hostLine)); // the helper (`host restart`) applies the same deferral
-  const dashboardLine = dash.openShells ? deferredDashboardLine(dash.openShells) : null;
+  const dashboardLine = dash.openShells !== 0 ? deferredDashboardLine(dash.openShells) : null;
   return { ...info, protection, statusLine, hostPid: host?.pid ?? null, hostLine, serviceRestarted: dash.serviceRestarted, dashboardLine, linkLines: opts.link === false ? [] : await linkWithSsh() };
 }
 
-/** Install's note when the dashboard restart waits for the owner's open terminals. */
-export const deferredDashboardLine = (n: number) =>
-  `Dashboard not restarted: ${n} terminal${n === 1 ? " is" : "s are"} open in it. Use Restart dashboard in the app when they are done.`;
+/** Install's note when the dashboard restart waits for the owner's open terminals (null: an older dashboard that can't say). */
+export const deferredDashboardLine = (n: number | null) =>
+  n === null
+    ? "Dashboard not restarted: it is an older version that can't say whether terminals are open in it. Run claude-manager service restart when they are done."
+    : `Dashboard not restarted: ${n} terminal${n === 1 ? " is" : "s are"} open in it. Use Restart dashboard in the app when they are done.`;
 
 /** The PATH link, plus the marked block that lets `ssh host claude-manager` find it (ssh.path.ts). */
 async function linkWithSsh(): Promise<string[]> {

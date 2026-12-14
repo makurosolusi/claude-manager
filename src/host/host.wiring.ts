@@ -242,7 +242,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
-  let shuttingDown = false;
+  let shuttingDown = false, handingOff = false;
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
@@ -270,6 +270,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     },
     // A restart: every chat child keeps running for the next host (pending approvals stay in its files); never signalled.
     onHandoff: async () => {
+      handingOff = true;
       approvals.dispose();
       await runHandoffHooks(o.handoffHooks ?? [], log);
       const summary = await reg.handoffAll();
@@ -277,8 +278,11 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       writeHandoffSummary(summary);
     },
     boot: () => boot,
+    // A second stop request during a handoff (SIGTERM, Ctrl-C) exits at once but kills no child: the next host adopts
+    // the ones handed off and reaps the rest at boot, as after a crash.
     onForceStop: async () => {
       brain.beginClose();
+      if (handingOff) return void log("stopping now during a handoff: children are left for the next host");
       await reg.killAll();
     },
     ...(o.shutdownTimeoutMs === undefined ? {} : { shutdownTimeoutMs: o.shutdownTimeoutMs }),

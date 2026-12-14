@@ -64,7 +64,7 @@ export const stopDeps = { reapLeft: (): Promise<string[]> => stopLeftChildren() 
 /** What `host restart` runs; tests replace it. */
 export const restartDeps: {
   restartHost: () => Promise<RestartOutcome | null>; startHost: () => Promise<{ pid: number }>;
-  restartDashboard: (hostLine: string) => Promise<{ serviceRestarted: boolean; openShells: number }>;
+  restartDashboard: (hostLine: string) => Promise<{ serviceRestarted: boolean; openShells: number | null }>;
   viaHelper: () => Promise<EngineRestart>;
 } = {
   restartHost: () => restartHostReport(),
@@ -94,7 +94,7 @@ async function restart(args: string[]): Promise<number> {
   const json = values.json as boolean;
   if (values.force || values["when-idle"]) console.error(NO_OP_FLAGS_NOTE);
   const r = await restartEngine();
-  const dash = r.openShells ? `\n${deferredDashboardLine(r.openShells)}` : r.serviceRestarted ? "; dashboard service restarted" : "";
+  const dash = r.openShells !== 0 ? `\n${deferredDashboardLine(r.openShells)}` : r.serviceRestarted ? "; dashboard service restarted" : "";
   out(json, { restarted: true, ...r }, `${restartLine(r.report)} (pid ${r.pid})${dash}`);
   return 0;
 }

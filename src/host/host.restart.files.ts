@@ -7,10 +7,11 @@ import type { HandoffSummary } from "./host.handoff.types.ts";
 // Files a restart handoff passes between processes: the `restarting` marker (callers retry through the gap instead of
 // failing) and the old host's handoff summary (read by the `host restart` that asked for it).
 
-/** A `restarting` marker older than this is a leftover of a restart that died: callers no longer wait on it. */
+/**
+ * A `restarting` marker older than this is a leftover of a restart that died: callers no longer wait on it. It is the
+ * gap retry's deadline, so it outlasts a whole restart (handoff with a terminal's quiet-wait, the new host's start and boot).
+ */
 export const RESTARTING_STALE_MS = 3 * 60_000;
-/** How long `hostCall` keeps retrying a refused connection while a restart is in flight. */
-export const RESTART_GAP_RETRY_MS = 10_000;
 /** Each registered handoff hook (e.g. a poller finishing its send) gets at most this long before the children are handed off. */
 export const HANDOFF_HOOK_TIMEOUT_MS = 5_000;
 

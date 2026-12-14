@@ -36,24 +36,30 @@ export const clearDashboardUpdate = (): void => rmSync(updatePath(), { force: tr
 
 /** What the dashboard step of install needs; tests pass fakes. */
 export interface DashboardRestartDeps {
-  /** Workspace terminals running in the live dashboard (0 when none answers). */
-  openShells: () => Promise<number>;
+  /** Workspace terminals running in the live dashboard (0 when none answers, null when it can't say). */
+  openShells: () => Promise<number | null>;
   /** Restarts an installed dashboard service; false when none is installed. */
   restart: () => Promise<boolean>;
   mark: (hostLine: string | null) => void;
 }
 
 /**
- * Workspace terminals open in the running service dashboard, from its restart view. 0 when no dashboard runs or answers
- * (nothing to keep), when it runs outside the service (install never restarts it), or when it predates the count.
+ * Open terminals from a dashboard's restart view: 0 when it runs outside the service (install never restarts it); null
+ * when it predates the count (the first upgrade): unknown, so its terminals are kept rather than cut.
  */
-export async function liveOpenShells(): Promise<number> {
+export function openShellsOf(status: number, body: unknown): number | null {
+  const view = body as { supervised?: unknown; openShells?: unknown } | null;
+  if (status !== 200 || typeof view?.supervised !== "boolean" || typeof view.openShells !== "number") return null;
+  return view.supervised ? view.openShells : 0;
+}
+
+/** Workspace terminals open in the running service dashboard (`openShellsOf`); 0 when no dashboard runs or answers (nothing to keep). */
+export async function liveOpenShells(): Promise<number | null> {
   // Loaded here: control.call reaches the whole route table, which imports this module.
   const { liveApi } = await import("../control/control.call.ts");
   try {
     const { status, body } = await liveApi()("GET", "/api/managers/host/restart");
-    const view = body as { supervised?: boolean; openShells?: number } | null;
-    return status === 200 && view?.supervised === true ? (view.openShells ?? 0) : 0;
+    return openShellsOf(status, body);
   } catch (err) {
     if (err instanceof CliError) return 0; // no dashboard running, or it did not answer: no terminal to keep
     throw new Error(`asking the dashboard for its open terminals failed: ${(err as Error).message}`, { cause: err });
@@ -66,9 +72,9 @@ const REAL: DashboardRestartDeps = { openShells: liveOpenShells, restart: () => 
  * Install's dashboard step: restart the dashboard service at once, unless the owner has terminals open in it (a restart
  * would close them). Then it marks the update as ready and the owner restarts from the dashboard when they are done.
  */
-export async function restartDashboardOrDefer(hostLine: string | null, d: DashboardRestartDeps = REAL): Promise<{ serviceRestarted: boolean; openShells: number }> {
+export async function restartDashboardOrDefer(hostLine: string | null, d: DashboardRestartDeps = REAL): Promise<{ serviceRestarted: boolean; openShells: number | null }> {
   const openShells = await d.openShells();
-  if (openShells > 0) {
+  if (openShells === null || openShells > 0) {
     d.mark(hostLine);
     return { serviceRestarted: false, openShells };
   }
