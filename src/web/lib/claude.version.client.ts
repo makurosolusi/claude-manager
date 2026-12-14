@@ -13,6 +13,14 @@ export const recheckClaude = () => call<ClaudeStatus>("POST", `${CLAUDE_VERSION_
 /** Runs `nodes claude-update` on every registered remote (owner only, from this computer). */
 export const updateClaudeOnRemotes = () => call<{ results: RemoteClaudeResult[] }>("POST", "/api/claude/remotes/update", {});
 
+export const CLAUDE_HOST_DOWN_TEXT = "The host is not running; start it to check the version";
+/** The GET reply while the host is down: the server answers 200 `{ hostDown: true, ... }` to a read (api.routes hostDownOk). */
+export type ClaudeVersionReply = ClaudeStatus | { hostDown: true; error?: string };
+export type ClaudeVersionView = { kind: "status"; status: ClaudeStatus } | { kind: "host-down" };
+/** The GET reply as the card reads it: the status, or host-down instead of a status without installs. */
+export const claudeVersionView = (reply: ClaudeVersionReply): ClaudeVersionView =>
+  "hostDown" in reply && reply.hostDown === true ? { kind: "host-down" } : { kind: "status", status: reply as ClaudeStatus };
+
 /** "Last checked 2m ago", or "Not checked yet". */
 export const checkedText = (at: string | null | undefined, now: number = Date.now()): string => (at ? `Last checked ${fmtRelative(at, now)}` : "Not checked yet");
 
