@@ -32,6 +32,7 @@ import { remotesTestModule } from "./remotes.test.api.ts";
 import { switchModule } from "./managers.switch.api.ts";
 import { teamSpendModule } from "./team.spend.api.ts";
 import { telegramModule } from "./telegram.api.ts";
+import { feedbackModule } from "./feedback.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { presetsModule } from "./presets.api.ts";
 import { privacyModule } from "./privacy.api.ts";
@@ -128,6 +129,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   privacyModule, // /api/privacy (exact path)
   statusLineModule, // /api/statusline (exact path)
   telegramModule, // /api/telegram and /api/telegram/{token,pair,pair/confirm,unpair,test,afk,settings} (exact paths)
+  feedbackModule, // /api/feedback and /api/feedback/{token,test,send,notice/seen,generate,remotes/apply} (exact paths)
   soundsModule, // /api/sounds and /api/sounds/{test,upload,adopt} (exact paths)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   autopilotModule, // /api/autopilot (exact path)

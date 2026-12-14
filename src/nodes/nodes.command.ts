@@ -12,6 +12,7 @@ import { appendReport, readSince } from "./nodes.outbox.ts";
 import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
 import { LABEL_USAGE, runLabel } from "./nodes.label.command.ts";
+import { FEEDBACK_TOKEN_USAGE, runFeedbackToken } from "./nodes.feedback.command.ts";
 import { doneGate } from "../verify/verify.gate.ts";
 import { managersLine } from "./nodes.managers.ts";
 import { nodeStatus } from "./nodes.status.ts";
@@ -25,9 +26,9 @@ On a node:
   nodes join --name <name> --principal <id> --principal-name <name>   (owner only)
   nodes leave --principal <id>                                        (owner only)
   nodes attended on|off                                               (owner only)
-      A node is unattended by default: nobody answers prompts here, so managers decide or queue them. "attended on" says a person sits at this machine.\n${LABEL_USAGE}\n`;
+      A node is unattended by default: nobody answers prompts here, so managers decide or queue them. "attended on" says a person sits at this machine.\n${LABEL_USAGE}\n${FEEDBACK_TOKEN_USAGE}\n`;
 const USAGE = `${NODE_USAGE}\nOn the laptop:\n${LAPTOP_USAGE}`;
-const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave", "attended", "label"]);
+const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave", "attended", "label", "feedback-token"]);
 const LAPTOP_VERBS = new Set(["add", "list", "rm", "pull", "digest", "ack", "send"]);
 
 const OPTIONS = {
@@ -124,6 +125,7 @@ async function run(args: string[]): Promise<number> {
     case "join": return join(values);
     case "attended": return attended(positionals);
     case "label": return ownerOnly("label"), runLabel(positionals, values.json);
+    case "feedback-token": return runFeedbackToken(positionals);
     default: return leave(values);
   }
 }

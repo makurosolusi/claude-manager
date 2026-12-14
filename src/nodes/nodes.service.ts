@@ -34,7 +34,7 @@ export interface NodesCtx { db: Database; ssh: RunSsh; now: () => number; host: 
 /** One row of the nodes table. */
 export interface NodeRow { name: string; alias: string; instanceId: string | null; cursor: number; state: string; lastSeenAt: number | null; nodeVersion: string | null; protocol: number | null; lastError: string | null }
 /** What a node's `nodes status --json` says. */
-export interface RemoteStatus { protocol?: number; nodeVersion?: string; instanceId?: string | null; nodeName?: string | null; principals?: { id: string }[]; claudeSignedIn?: boolean | null; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean; localhostNames?: boolean }; tasks?: unknown; managers?: unknown }
+export interface RemoteStatus { protocol?: number; nodeVersion?: string; instanceId?: string | null; nodeName?: string | null; principals?: { id: string }[]; claudeSignedIn?: boolean | null; unattended?: boolean | null; freeDiskBytes?: number | null; dashboard?: { port: number; running: boolean; localhostNames?: boolean }; tasks?: unknown; managers?: unknown; feedback?: unknown; feedbackToken?: boolean }
 /** Longest id-like string (project, manager, assignee) of a remote task row. */
 const TASK_FIELD_MAX = 200;
 

@@ -21,6 +21,8 @@ test("sshArgv sets options, quotes args and guards non-join calls with CLAUDECOD
   expect(sshArgv("n", ["nodes", "leave"])[8]).not.toContain("CLAUDECODE");
   expect(sshArgv("n", ["nodes", "attended", "on"])[8]).not.toContain("CLAUDECODE");
   expect(sshArgv("n", ["nodes", "label", "noc-1"])[8]).not.toContain("CLAUDECODE"); // registered by the owner-checked remotes add/edit/tunnel
+  expect(sshArgv("n", ["nodes", "feedback-token"])[8]).not.toContain("CLAUDECODE"); // owner-checked Apply to all remotes; the token goes on stdin
+  expect(sshArgv("n", ["feedback-token"])[8]).toContain("'env' 'CLAUDECODE=1'"); // only as a nodes verb
   for (const r of [["nodes", "status"], ["nodes", "status", "--json"], ["managers", "message", "m1"]]) expect(sshArgv("n", r)[8]).toContain("'env' 'CLAUDECODE=1'");
 });
 

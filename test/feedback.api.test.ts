@@ -1,0 +1,134 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { openDb } from "../src/db/db.schema.ts";
+import { readDeviceMap } from "../src/feedback/feedback.tokens.ts";
+import { ADMIN_TOKEN_NAME, DEVICE_TOKEN_NAME } from "../src/feedback/feedback.types.ts";
+import { readVaultValue } from "../src/feedback/feedback.vault.ts";
+import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import type { SshOpts, SshResult } from "../src/nodes/nodes.ssh.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { nodesApiDeps } from "../src/server/nodes.api.ts";
+import { call, h, LAN, LAN_SESSION, req as baseReq, TOKEN as DASH_TOKEN } from "./managers.api.fixture.ts";
+import { setupFeedbackEnv } from "./feedback.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+// Settings › Feedback API: owner only (409 for an agent), this computer or the owner's tunnel only (403), and no answer
+// carries a token except Generate and Apply's new device line.
+
+const home = useTempHome();
+const TOKEN = "Pasted_token-0123456789abcdefXYZ"; // test-only
+const realSsh = nodesApiDeps.runSsh;
+let health: ReturnType<typeof Bun.serve>;
+let restore: () => void;
+let sshCalls: { remote: string[]; opts: SshOpts }[];
+
+beforeEach(() => {
+  h.db = openDb();
+  health = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => (new URL(r.url).pathname === "/health" ? Response.json({ ok: true }) : new Response("no", { status: 401 })) });
+  restore = setupFeedbackEnv(`http://127.0.0.1:${health.port}`, {}).restore;
+  sshCalls = [];
+  nodesApiDeps.runSsh = async (_alias, remote, opts) => { sshCalls.push({ remote, opts }); return { code: 0, stdout: '{"stored":true}', stderr: "", timedOut: false, authFailed: false } satisfies SshResult; };
+});
+afterEach(() => { nodesApiDeps.runSsh = realSsh; restore(); void health.stop(true); h.db.close(); });
+
+/** A dashboard request; a GET carries the page token as the Settings page sends it. */
+const req = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => baseReq(method, path, body, method === "GET" ? { "x-cm-token": DASH_TOKEN, ...headers } : headers);
+const agent = (method: string, path: string, body?: unknown) => { const r = req(method, path, body); markActor(r, "manager:abc"); return r; };
+const seedNode = (name: string) => { const d = openNodesDb(); d.run("INSERT INTO nodes (name, alias, addedAt, state) VALUES (?,?,1,'ok')", [name, `${name}-ssh`]); d.close(); };
+
+describe("who may use /api/feedback", () => {
+  const ROUTES: [string, string, unknown?][] = [
+    ["GET", "/api/feedback"], ["PUT", "/api/feedback/token", { which: "device", token: TOKEN }], ["DELETE", "/api/feedback/token?which=device"],
+    ["POST", "/api/feedback/test", { which: "url" }], ["POST", "/api/feedback/send", {}], ["POST", "/api/feedback/notice/seen", {}],
+    ["POST", "/api/feedback/generate", {}], ["POST", "/api/feedback/remotes/apply", {}],
+  ];
+
+  test("an agent gets 409 on every route, and nothing is stored", async () => {
+    for (const [m, p, b] of ROUTES) expect([m, p, (await call(agent(m, p, b))).status]).toEqual([m, p, 409]);
+    expect(await readVaultValue(DEVICE_TOKEN_NAME)).toBeNull();
+    expect(sshCalls).toEqual([]);
+  });
+
+  test("another machine (LAN, refused before or at the route) or a proxied request is refused", async () => {
+    for (const [m, p, b] of ROUTES) {
+      expect([m, p, (await call(req(m, p, b, { "x-forwarded-for": "10.0.0.2" }))).status]).toEqual([m, p, 403]);
+      const lan = req(m, p, b, { host: `${LAN}:5757`, ...(m === "GET" ? {} : { origin: `http://${LAN}:5757` }) });
+      expect([401, 403]).toContain((await call(lan, LAN_SESSION, "192.168.1.30")).status);
+    }
+    expect(await readVaultValue(DEVICE_TOKEN_NAME)).toBeNull();
+  });
+});
+
+describe("the owner's routes", () => {
+  test("GET shows set/not set, the admin flag and the remotes, never a token", async () => {
+    seedNode("noc");
+    expect((await call(req("PUT", "/api/feedback/token", { which: "device", token: TOKEN }))).body).toEqual({ saved: true });
+    const r = await call(req("GET", "/api/feedback"));
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ url: `http://127.0.0.1:${health.port}`, device: { set: true }, admin: { set: false, relevant: false }, remotes: [{ name: "noc", hasToken: false }] });
+    expect(JSON.stringify(r.body)).not.toContain(TOKEN);
+    expect(await readVaultValue(DEVICE_TOKEN_NAME)).toBe(TOKEN);
+  });
+
+  test("the admin field is relevant on the machine that develops claude-manager", async () => {
+    const repo = join(home.home, "cm-repo");
+    mkdirSync(repo, { recursive: true });
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ name: "claude-manager" }));
+    h.db.run("INSERT INTO sessions (id, project_cwd) VALUES ('s1', ?)", [repo]);
+    expect((await call(req("GET", "/api/feedback"))).body.admin).toEqual({ set: false, relevant: true });
+  });
+
+  test("a malformed token is refused without echoing it; DELETE removes a token", async () => {
+    const bad = "short,with:" + "x".repeat(20);
+    const r = await call(req("PUT", "/api/feedback/token", { which: "admin", token: bad }));
+    expect(r.status).toBe(400);
+    expect(JSON.stringify(r.body)).not.toContain(bad);
+    expect((await call(req("PUT", "/api/feedback/token", { which: "nope", token: TOKEN }))).status).toBe(400);
+    await call(req("PUT", "/api/feedback/token", { which: "admin", token: TOKEN }));
+    expect(await readVaultValue(ADMIN_TOKEN_NAME)).toBe(TOKEN);
+    expect((await call(req("DELETE", "/api/feedback/token?which=admin"))).body).toEqual({ removed: true });
+    expect(await readVaultValue(ADMIN_TOKEN_NAME)).toBeNull();
+    expect((await call(req("DELETE", "/api/feedback/token"))).status).toBe(400);
+  });
+
+  test("Test checks the URL live against /health, and a pasted token that the server refuses gives 401", async () => {
+    expect((await call(req("POST", "/api/feedback/test", { which: "url" }))).body).toMatchObject({ ok: true, code: "ok" });
+    const dev = await call(req("POST", "/api/feedback/test", { which: "device", token: TOKEN }));
+    expect(dev.body).toMatchObject({ ok: false, code: "unauthorized", status: 401 });
+    expect(JSON.stringify(dev.body)).not.toContain(TOKEN);
+    expect((await call(req("POST", "/api/feedback/test", { which: "url", url: "ftp://x" }))).body).toMatchObject({ code: "bad-url" });
+    expect((await call(req("POST", "/api/feedback/test", { which: "everything" }))).status).toBe(400);
+  });
+
+  test("Generate shows the lines once and refuses to replace without a confirm", async () => {
+    seedNode("noc");
+    const g = await call(req("POST", "/api/feedback/generate", {}));
+    expect(g.status).toBe(200);
+    const lines = g.body.lines as { admin: string; devices: string };
+    expect(lines.admin).toMatch(/^FEEDBACK_ADMIN_TOKEN=/);
+    expect(lines.devices).toMatch(/noc:/);
+    expect((await call(req("POST", "/api/feedback/generate", {}))).status).toBe(409);
+    expect((await call(req("POST", "/api/feedback/generate", { replace: true }))).status).toBe(200);
+    const view = JSON.stringify((await call(req("GET", "/api/feedback"))).body);
+    for (const t of Object.values(await readDeviceMap())) expect(view).not.toContain(t);
+  });
+
+  test("Apply sends each remote its token on stdin and answers per remote without tokens", async () => {
+    seedNode("noc");
+    seedNode("lab");
+    const r = await call(req("POST", "/api/feedback/remotes/apply", {}));
+    expect(r.status).toBe(200);
+    expect(r.body.results).toEqual([{ node: "lab", ok: true }, { node: "noc", ok: true }]);
+    const map = await readDeviceMap();
+    expect(sshCalls.map((c) => [c.remote, c.opts.stdin])).toEqual([[["nodes", "feedback-token"], map.lab], [["nodes", "feedback-token"], map.noc]]);
+    for (const t of Object.values(map)) expect(JSON.stringify(r.body.results)).not.toContain(t);
+    expect(r.body.line).toContain(`noc:${map.noc}`);
+  });
+
+  test("Send now and the delivered notice answer with the queue", async () => {
+    const s = await call(req("POST", "/api/feedback/send", {}));
+    expect(s.body).toMatchObject({ sent: 0, queue: { waiting: 0 } });
+    expect((await call(req("POST", "/api/feedback/notice/seen", {}))).body).toEqual({ ok: true });
+  });
+});

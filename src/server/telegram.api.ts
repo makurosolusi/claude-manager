@@ -59,7 +59,7 @@ const isWrite = (method: string, p: string) => routeOf(method, p) !== undefined;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** This computer, or the owner's browser through their own ssh tunnel. */
-const ownerPlace = (req: Request, port: number) => isLocal(req, new URL(req.url), port) || isTunnelRequest(req);
+export const ownerPlace = (req: Request, port: number) => isLocal(req, new URL(req.url), port) || isTunnelRequest(req);
 const localOnly = () => Response.json({ error: "Set up Telegram on the computer that runs claude-manager (or through your own ssh tunnel)", code: "local-only" }, { status: FORBIDDEN });
 
 /** Host errors as HTTP; `secret` (the pasted token) is cut out of any message before it is answered. */
