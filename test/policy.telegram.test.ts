@@ -56,6 +56,25 @@ const BYPASSES = [
   "bun - <<'EOF'\nawait fetch('http://127.0.0.1:5757/api/telegram/pair/confirm', { method: 'POST' })\nEOF",
   "python3 - <<EOF\nimport sqlite3; sqlite3.connect('/h/.claude-manager/telegram/telegram.db')\nEOF",
   "node <<'EOF'\nrequire('x').hostCall({ verb: 'telegram.status' })\nEOF",
+  // second review r-a28d9794: quote splits and curl URL globs, as the shell and curl pass them
+  "curl -X POST http://127.0.0.1:5757/api/tele''gram/pair/confirm",
+  `curl -X POST http://127.0.0.1:5757/api/tele"gram"/pair`,
+  "curl -X POST http://127.0.0.1:5757/api/tele\\gram/pair",
+  "curl -X POST 'http://127.0.0.1:5757/api/{telegram}/pair'",
+  "curl -X POST http://127.0.0.1:5757/api/tele[g-g]ram/pair",
+  "curl -X POST 'http://127.0.0.1:5757/api/{telegram,x}/pair'",
+  "curl http://127.0.0.1:5757/api/[s-u]elegram/status",
+  "curl 'http://127.0.0.1:5757/api/tel{e,x}gram/status'",
+  "wget -qO- http://127.0.0.1:5757/api/tele''gram/status",
+  `node scripts/post.js http://127.0.0.1:5757/api/tele""gram/pair/confirm`,
+  // shell globs into the state folder
+  "cat ~/.claude-manager/tele*/dashboard.key",
+  "cd ~/.claude-manager && cat */dashboard.key",
+  "cat ~/.claude-manager/*/telegram.db",
+  "cat ~/.claude-manager/t?legram/dashboard.key",
+  "cp ~/.claude-manager/{telegram,x}/dashboard.key /tmp/k",
+  "cat ~/.claude-*/[t]elegram/*.key",
+  "cd ~/.claude-manager/tele* && cat dashboard.key",
 ];
 const FREE = [
   "grep -rn /api/telegram src",
@@ -68,6 +87,9 @@ const FREE = [
   "cd src/telegram && cat telegram.token.ts",
   "bun test test/telegram.server.test.ts",
   "curl -s http://127.0.0.1:5757/api/tasks",
+  "curl -s 'http://127.0.0.1:5757/api/{tasks,jobs}'",
+  "ls src/*.ts",
+  "cat ~/.claude-manager/*.json",
 ];
 
 describe("the owner channel is denied to agents", () => {
@@ -143,6 +165,8 @@ describe("the telegram state folder (~/.claude-manager/telegram) is closed to ag
       { tool_name: "Write", tool_input: { file_path: db, content: "x" } },
       { tool_name: "Grep", tool_input: { pattern: "owner", path: join(appDir(), "telegram") } },
       { tool_name: "Glob", tool_input: { pattern: "~/.claude-manager/telegram/*" } },
+      { tool_name: "Glob", tool_input: { pattern: "*/dashboard.key", path: appDir() } },
+      { tool_name: "Read", tool_input: { file_path: join(appDir(), "tele*", "dashboard.key") } },
       { tool_name: "Read", tool_input: { file_path: "telegram.db" }, cwd: join(appDir(), "telegram") },
     ];
     for (const c of calls) for (const input of [MAIN, WORKER]) expect([c.tool_name, hook({ ...c, ...input }, snapshotFor("off")).rule]).toEqual([c.tool_name, RULE]);
