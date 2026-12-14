@@ -266,7 +266,8 @@ function signalLoggingClaude(): { bin: string; signals: string } {
   return { bin, signals };
 }
 
-unix.test("a real `host serve`: a handoff exit leaves the chat child running and sends it no signal", async () => {
+/** test-only: a real `host serve` (signal-logging fake claude) running one chat that stays mid-turn. */
+async function realHostWithChat() {
   const { bin, signals } = signalLoggingClaude();
   const cwd = join(home.home, "proj");
   mkdirSync(cwd, { recursive: true });
@@ -275,8 +276,12 @@ unix.test("a real `host serve`: a handoff exit leaves the chat child running and
   const lines = readFileSync(join(import.meta.dir, "fixtures", "stream-json", "multi-turn.jsonl"), "utf8").split("\n").slice(0, 4);
   writeFileSync(fixture, [...lines, JSON.stringify({ __cue: "sleep", ms: 60_000 })].join("\n") + "\n");
   const env = { ...process.env, CLAUDE_MANAGER_CLAUDE_BIN: bin, FAKE_CLAUDE_FIXTURE: fixture };
-  const host = Bun.spawn(hostSpawnArgv(), { cwd: home.home, env, detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-  spawned.push(host.pid);
+  const serve = () => {
+    const p = Bun.spawn(hostSpawnArgv(), { cwd: home.home, env, detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    spawned.push(p.pid);
+    return p;
+  };
+  const host = serve();
   let live: PingResult | null = null;
   for (const end = Date.now() + 15_000; !live && Date.now() < end; await Bun.sleep(100)) live = await pingHost();
   expect(live?.handoff).toBe(1);
@@ -289,10 +294,37 @@ unix.test("a real `host serve`: a handoff exit leaves the chat child running and
   spawned.push(child!);
   await Bun.sleep(300);
   expect(alive(child!)).toBe(true); // mid-turn when the restart comes
+  return { host, rec, child: child!, signals, serve };
+}
+
+unix.test("a real `host serve`: a handoff exit leaves the chat child running and sends it no signal", async () => {
+  const { host, rec, child, signals } = await realHostWithChat();
   await hostCall({ verb: "shutdown", args: { handoff: true } });
   expect(await Promise.race([host.exited, Bun.sleep(HANDOFF_EXIT_WAIT_MS).then(() => "timeout")])).toBe(0);
   await Bun.sleep(300); // a signal sent at exit would have landed by now
-  expect(alive(child!)).toBe(true);
+  expect(alive(child)).toBe(true);
   expect(existsSync(signals) ? readFileSync(signals, "utf8") : "").toBe("");
   expect(existsSync(childPaths(rec.id).handoff)).toBe(true); // handed off, not merely left behind
+}, 120_000);
+
+unix.test("an MCP tool call made in the restart gap (no host listening) waits it out and is answered by the new host", async () => {
+  const { host, rec, child, serve } = await realHostWithChat();
+  markRestarting(); // what `host restart` does before asking for the handoff
+  await hostCall({ verb: "shutdown", args: { handoff: true } });
+  expect(await Promise.race([host.exited, Bun.sleep(HANDOFF_EXIT_WAIT_MS).then(() => "timeout")])).toBe(0);
+  expect(await pingHost()).toBeNull(); // the gap: nothing listens
+  // The path an `mcp serve` child takes for every tool (mcp.command.ts): a plain hostCall.
+  const call = hostCall<{ manager: ManagerRecord }>({ verb: "status", args: { managerId: rec.id } });
+  await Bun.sleep(500);
+  const next = serve();
+  try {
+    const answer = await call;
+    expect(answer.manager.id).toBe(rec.id);
+    expect(answer.manager.pid).toBe(child); // the new host adopted the same child
+    expect(alive(child)).toBe(true);
+  } finally {
+    clearRestarting();
+    await hostCall({ verb: "shutdown", args: {} }); // a plain stop: the new host stops its adopted child
+    await Promise.race([next.exited, Bun.sleep(30_000)]);
+  }
 }, 120_000);
