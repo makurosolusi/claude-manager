@@ -5,7 +5,8 @@ import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } from "../host/host.types.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import { BYPASS_RISK, SETTABLE_MODES } from "../host/manager.spawn.ts";
-import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
+import { resolvePage } from "../attachments/attachments.resolve.ts";
+import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage, type TranscriptPage } from "../managers/transcript.read.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail } from "./managers.types.ts";
 import { stagedImageIds } from "./workspace.upload.ts";
@@ -71,7 +72,17 @@ async function transcript(id: string, url: URL): Promise<Response> {
   if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_PAGE_LIMIT)) return bad(`invalid limit "${raw.limit}": use 1-${MAX_PAGE_LIMIT}`);
   // Always show the user's text: this is the owner's own conversation, read from Claude's transcript.
   // `storePromptText` only governs what the analytics DB keeps.
-  return Response.json(readPage(path, { before, limit, showUserText: true }));
+  return Response.json(withStoredImages(readPage(path, { before, limit, showUserText: true }), id));
+}
+
+/** The page with the image store applied; a store that cannot be read leaves the transcript's own images (logged, not fatal). */
+function withStoredImages(page: TranscriptPage, id: string): TranscriptPage {
+  try {
+    return resolvePage(page);
+  } catch (err) {
+    console.error(`managers: transcript of ${id}: reading the image store failed: ${(err as Error).message}`);
+    return page;
+  }
 }
 
 /** The host's `status` view (with its health warnings) plus health links. */

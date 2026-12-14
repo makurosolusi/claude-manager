@@ -1,3 +1,4 @@
+import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import type { BrainHistoryLine, BrainView } from "../brain/brain.types.ts";
 import type { Overlay } from "../policy/policy.overlays.ts";
 import type { Capability, PolicyRequest } from "../policy/policy.types.ts";
@@ -80,7 +81,7 @@ export interface HostVerbs extends ChangesVerbs, RemotesVerbs, ConnectionVerbs, 
    * id, default "loopback"); an explicit order in `text` becomes the session's owner order.
    */
   /** `now`: the running turn is interrupted first, so the message is the next thing the manager reads. */
-  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[]; now?: boolean }; result: { accepted: true } };
+  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[]; now?: boolean }; result: { accepted: true; /** Refs of the stored images, for the sender's bubble. */ images?: AttachmentRef[] } };
   interrupt: { args: ById; result: { accepted: true } };
   stop: { args: ById; result: ManagerRecord };
   /** Stops the child and drops the record, its pin and its MCP config. */

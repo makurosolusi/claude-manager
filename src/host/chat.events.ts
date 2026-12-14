@@ -8,6 +8,7 @@ import { contextPctOf, mapStream, mapUser, mapWorker, num, str, textOf, toolUses
 import { COMPACT_TEXT, mapCompactBoundary, mapTask, TASK_PHASES, TASK_SUMMARY_MAX } from "./chat.events.tasks.ts";
 import { mapRateLimit, turnModelsOf, type RateLimitEvent, type TurnModel } from "./chat.events.usage.ts";
 import type { ChangeEntry } from "./shadow.types.ts";
+import type { EventImage } from "../attachments/attachments.blocks.ts";
 
 export type { RateLimitEvent, TurnModel };
 export { contextPctOf, TOOL_RESULT_PREVIEW_MAX } from "./chat.events.map.ts";
@@ -45,8 +46,10 @@ export type UiEvent =
   | { type: "lifecycle"; commandUuid: string; state: string }
   | { type: "delta"; msgId: string; kind: "text" | "thinking"; text: string }
   | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string }
-  | { type: "tool_result"; toolUseId: string; isError: boolean; preview: string }
-  | { type: "user"; uuid: string; text: string }
+  /** `images`: a tool's screenshots and other images; their base64 `data` is host-only (see `publicEvent`). */
+  | { type: "tool_result"; toolUseId: string; isError: boolean; preview: string; images?: EventImage[] }
+  /** `images`: what the owner attached, keyed by sha256; their base64 `data` is host-only (see `publicEvent`). */
+  | { type: "user"; uuid: string; text: string; images?: EventImage[] }
   | { type: "notice"; text: string }
   /**
    * A subagent line (it carries `parent_tool_use_id`). `toolUses` keep their inputs for the host worker registry only:
@@ -95,12 +98,15 @@ export interface MapState {
   unknown: number;
   model?: string;
   compact?: { postTokens?: number };
+  /** Image refs of turns written and not echoed yet, by uuid (no base64), for a child whose echo leaves the images out. */
+  sent?: Record<string, EventImage[]>;
 }
 
 export const newMapState = (): MapState => ({ msgId: "", unknown: 0 });
 
-/** The event as clients may see it: a worker's tool inputs are dropped. Pure. */
+/** The event as clients may see it: a worker's tool inputs and the base64 of images are dropped. Pure. */
 export function publicEvent(ev: UiEvent): UiEvent {
+  if ((ev.type === "user" || ev.type === "tool_result") && ev.images) return { ...ev, images: ev.images.map(({ key, mime, size }) => ({ key, mime, size })) };
   if (ev.type !== "worker" || !ev.toolUses) return ev;
   return { ...ev, toolUses: ev.toolUses.map(({ id, name }) => ({ id, name })) };
 }

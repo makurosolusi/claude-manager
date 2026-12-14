@@ -1,7 +1,9 @@
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import { claudeDir } from "../app.paths.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import { IMAGE_MARK, toolImagesOf, userImagesOf } from "./transcript.images.ts";
 
 /** Bytes read per backwards step; a page never needs the whole file in memory. */
 export const CHUNK_BYTES = 64 * 1024;
@@ -28,10 +30,12 @@ export interface UiMessage {
   agents?: TranscriptAgentCall[];
   /** Its other tool calls with the one input field a step line shows (path, command, pattern…), cut; absent when none. */
   steps?: TranscriptStep[];
+  /** Images the owner attached (refs only, never base64); absent when none. */
+  images?: AttachmentRef[];
 }
 
 /** One non-Agent tool call as a reloaded chat lists it. */
-export interface TranscriptStep { id: string; name: string; input: Record<string, string> }
+export interface TranscriptStep { id: string; name: string; input: Record<string, string>; /** Images its result returned (a screenshot); absent when none. */ images?: AttachmentRef[] }
 /** Input fields a step line may show, first match wins (never a file's content or a prompt). */
 const STEP_KEYS = ["command", "file_path", "notebook_path", "pattern", "description", "url", "query"] as const;
 const STEP_INPUT_MAX = 300;
@@ -102,14 +106,15 @@ function userText(e: Json): string | null {
   return null;
 }
 
-/** Parses one transcript entry into a UI message, or null when it is not a user or assistant turn. */
-export function toMessage(e: Json, offset: number, showUserText: boolean): UiMessage | null {
+/** Parses one transcript entry into a UI message, or null when it is not a user or assistant turn. `sessionId` keys its images. */
+export function toMessage(e: Json, offset: number, showUserText: boolean, sessionId = ""): UiMessage | null {
   if (e.isSidechain) return null;
   const id = str(e.uuid) ?? `offset:${offset}`;
   const ts = str(e.timestamp);
   if (e.type === "user") {
     const text = userText(e);
-    return text === null ? null : { id, role: "user", ts, text: showUserText ? cut(text) : "", tools: [] };
+    const images = text === null ? [] : userImagesOf(e, sessionId, offset);
+    return text === null ? null : { id, role: "user", ts, text: showUserText ? cut(text) : "", tools: [], ...(images.length ? { images } : {}) };
   }
   if (e.type !== "assistant" || e.message?.model === "<synthetic>") return null;
   const blocks: Json[] = Array.isArray(e.message?.content) ? e.message.content : [];
@@ -131,6 +136,12 @@ function agentInput(input: unknown): TranscriptAgentCall["input"] {
   const out: TranscriptAgentCall["input"] = {};
   for (const k of ["subagent_type", "description", "name"] as const) if (typeof i[k] === "string" && i[k]) out[k] = cut(i[k]);
   return out;
+}
+
+/** `m` with the images its steps' results returned (from `toolImages`). */
+function withStepImages(m: UiMessage | null, toolImages: Map<string, AttachmentRef[]>): UiMessage | null {
+  if (!m?.steps || !toolImages.size) return m;
+  return { ...m, steps: m.steps.map((s) => (toolImages.has(s.id) ? { ...s, images: toolImages.get(s.id)! } : s)) };
 }
 
 function readAt(fd: number, start: number, length: number): Buffer {
@@ -164,6 +175,9 @@ export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
     // A line still being written has no newline yet; leave it for the next fetch (found chunk by chunk, not byte by byte).
     if (opts.before == null) end = lastLineEnd(fd, end);
     const found: UiMessage[] = [];
+    const sessionId = basename(path, ".jsonl");
+    // Tool results come after their call in the file, so reading backwards meets them first; their images wait here for the step.
+    const toolImages = new Map<string, AttachmentRef[]>();
     let skipped = 0;
     let cursor: number | null = end;
     let carry = Buffer.alloc(0); // bytes of a line whose start is further back
@@ -172,8 +186,9 @@ export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
       if (!line.length) return false;
       let msg: UiMessage | null = null;
       try {
-        // A tool result never becomes a message (userText) and is often huge: skip it before parsing.
-        if (!line.includes(TOOL_RESULT_KEY)) msg = toMessage(JSON.parse(line.toString("utf8")), offset, showUserText);
+        // A tool result never becomes a message (userText) and is often huge: skip it before parsing, unless it holds an image.
+        if (!line.includes(TOOL_RESULT_KEY)) msg = withStepImages(toMessage(JSON.parse(line.toString("utf8")), offset, showUserText, sessionId), toolImages);
+        else if (line.includes(IMAGE_MARK)) for (const [id, refs] of toolImagesOf(JSON.parse(line.toString("utf8")), sessionId, offset)) toolImages.set(id, refs);
       } catch {
         msg = null; // a bad line is counted in `skipped`, not fatal
       }

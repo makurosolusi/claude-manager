@@ -1,3 +1,4 @@
+import { refOfRow, rowsFor } from "../attachments/attachments.store.ts";
 import { CliError } from "../cli.error.ts";
 import type { Approvals } from "./approvals.ts";
 import type { Warning } from "./health.ts";
@@ -176,8 +177,9 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const imageIds = a.imageIds === undefined ? undefined : Array.isArray(a.imageIds) && a.imageIds.every((x) => typeof x === "string") ? (a.imageIds as string[]) : bad("imageIds must be an array of strings");
       if (a.now !== undefined && typeof a.now !== "boolean") bad("now must be true or false");
       if (a.now) await reg.interrupt(id);
-      await reg.send(id, text, uuid, "owner", imageIds);
-      return { accepted: true };
+      await reg.send(id, text, uuid, "owner", imageIds, by);
+      const images = imageIds?.length ? (rowsFor([uuid]).get(uuid) ?? []).map(refOfRow) : [];
+      return { accepted: true, ...(images.length ? { images } : {}) };
     },
     interrupt: async (args) => (await reg.interrupt(str(args, "managerId")), { accepted: true }),
     stop: (args) => reg.stop(str(args, "managerId")),

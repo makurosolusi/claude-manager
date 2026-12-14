@@ -1,0 +1,103 @@
+import { closeSync, openSync, readSync } from "node:fs";
+import { imagesOfContent } from "../attachments/attachments.blocks.ts";
+import { blobPath, listFor } from "../attachments/attachments.store.ts";
+import { ATTACHMENTS_API, MISSING, SHA256_KEY, TRANSCRIPT_KEY } from "../attachments/attachments.types.ts";
+import { findTranscript, isSafeSessionId } from "../managers/transcript.read.ts";
+import { sniffImage } from "../workspace.image.ts";
+import type { ApiModule } from "./api.routes.ts";
+
+// GET /api/attachments?manager=<id>[&before=&limit=]  a chat's stored images, newest first (by whom, when).
+// GET /api/attachments/<key>  one image: a stored blob by sha256, or one image read back from a transcript line.
+// Read-only, behind the same access gate as the transcript API (loopback, paired device, tunnel); never cross-site.
+
+/** Longest transcript line read back for one image (a turn holds at most 10 images of ~5 MB base64). */
+export const MAX_LINE_BYTES = 64 * 1024 * 1024;
+const CHUNK = 256 * 1024;
+const NEWLINE = 0x0a;
+const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, notAllowed: 405, tooLarge: 413 } as const;
+/** A blob never changes under its sha; a transcript line never changes once written, but its key is not a hash. */
+const CACHE = { blob: "private, max-age=31536000, immutable", transcript: "private, max-age=86400" } as const;
+
+const fail = (status: number, error: string) => Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
+
+function image(bytes: Uint8Array, cache: string): Response {
+  const type = sniffImage(bytes);
+  if (!type) return fail(HTTP.notFound, MISSING.unreadable);
+  return new Response(bytes as BodyInit, {
+    headers: { "content-type": type.mediaType, "cache-control": cache, "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "content-disposition": "inline" },
+  });
+}
+
+/** The line that starts at `offset` (it must start a line), or null when it does not or is longer than MAX_LINE_BYTES. */
+export function lineAt(path: string, offset: number): Buffer | null {
+  const fd = openSync(path, "r");
+  try {
+    if (offset > 0) {
+      const prev = Buffer.alloc(1);
+      if (readSync(fd, prev, 0, 1, offset - 1) !== 1 || prev[0] !== NEWLINE) return null;
+    }
+    const parts: Buffer[] = [];
+    for (let pos = offset, total = 0; total < MAX_LINE_BYTES; ) {
+      const buf = Buffer.alloc(CHUNK);
+      const n = readSync(fd, buf, 0, CHUNK, pos);
+      if (n === 0) return total ? Buffer.concat(parts) : null;
+      const end = buf.subarray(0, n).indexOf(NEWLINE);
+      parts.push(buf.subarray(0, end >= 0 ? end : n));
+      if (end >= 0) return Buffer.concat(parts);
+      pos += n;
+      total += n;
+    }
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+async function serve(key: string): Promise<Response> {
+  if (SHA256_KEY.test(key)) {
+    const file = Bun.file(blobPath(key));
+    if (!(await file.exists())) return fail(HTTP.notFound, MISSING.removed);
+    return image(new Uint8Array(await file.arrayBuffer()), CACHE.blob);
+  }
+  const m = TRANSCRIPT_KEY.exec(key);
+  if (!m) return fail(HTTP.badRequest, "attachment key: expected a sha256 or a transcript key");
+  const path = findTranscript(m[1]!);
+  if (!path) return fail(HTTP.notFound, MISSING.removed);
+  const line = lineAt(path, Number(m[2]));
+  if (!line) return fail(HTTP.notFound, MISSING.unreadable);
+  let entry: { message?: { content?: unknown } };
+  try {
+    entry = JSON.parse(line.toString("utf8"));
+  } catch (err) {
+    console.error(`attachments: transcript ${m[1]} line at ${m[2]} is not JSON: ${(err as Error).message}`);
+    return fail(HTTP.notFound, MISSING.unreadable);
+  }
+  const found = imagesOfContent(entry.message?.content)[Number(m[3])];
+  return found ? image(new Uint8Array(Buffer.from(found.data, "base64")), CACHE.transcript) : fail(HTTP.notFound, MISSING.removed);
+}
+
+function list(url: URL): Response {
+  const manager = url.searchParams.get("manager");
+  if (!isSafeSessionId(manager)) return fail(HTTP.badRequest, "manager: expected a chat id (UUID)");
+  const raw = { before: url.searchParams.get("before"), limit: url.searchParams.get("limit") };
+  const before = raw.before === null ? undefined : Number(raw.before);
+  const limit = raw.limit === null ? undefined : Number(raw.limit);
+  if (before !== undefined && !Number.isSafeInteger(before)) return fail(HTTP.badRequest, `invalid before "${raw.before}": use the previous page's next`);
+  if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1)) return fail(HTTP.badRequest, `invalid limit "${raw.limit}"`);
+  return Response.json(listFor(manager, { before, limit }), { headers: { "cache-control": "no-store" } });
+}
+
+const clean = (p: string) => p.replace(/\/+$/, "") || "/";
+
+export const attachmentsModule: ApiModule = {
+  matches: (p) => clean(p) === ATTACHMENTS_API || p.startsWith(`${ATTACHMENTS_API}/`),
+  isWrite: () => false,
+  read(_db, url, req) {
+    const site = req?.headers.get("sec-fetch-site");
+    if (site && site !== "same-origin" && site !== "none") return fail(HTTP.forbidden, "forbidden origin");
+    const path = clean(url.pathname);
+    if (path === ATTACHMENTS_API) return list(url);
+    return serve(decodeURIComponent(path.slice(ATTACHMENTS_API.length + 1)));
+  },
+  write: async () => fail(HTTP.notAllowed, "attachments are read-only"),
+};

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { agentFileModule } from "./agentfile.api.ts";
 import { agentUseModule } from "./agent-use.api.ts";
+import { attachmentsModule } from "./attachments.api.ts";
 import { skillsModule } from "./agents.skills.api.ts";
 import { hireModule } from "./agents.hire.api.ts";
 import { isAgentsPath, routeAgents } from "./agents.api.ts";
@@ -100,6 +101,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   marketPublishModule, // exact paths /api/market/{publish,token,published}; before the market module, whose prefix would match first
   marketModule, // /api/market/* (no overlap)
   agentUseModule, // /api/agent-use (exact path, read-only)
+  attachmentsModule, // /api/attachments[/:key] (own prefix, read-only)
   teamSpendModule, // /api/usage/teams (exact path, read-only)
   decisionsModule, ///api/decisions (exact path, read-only)
   remindersModule, // /api/reminders (own prefix, no overlap)

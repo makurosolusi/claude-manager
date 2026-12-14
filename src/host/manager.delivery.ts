@@ -1,4 +1,5 @@
 import type { ImageBlock } from "./chat.attachments.ts";
+import { resendImages } from "./chat.images.ts";
 import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { markForgotten } from "./host.forgotten.ts";
@@ -49,13 +50,17 @@ export abstract class RegistryDelivery extends TerminalChildren {
     await this.locks.withWriter(id, async () => {
       const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
       if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from);
-      const turn = turnOf(rec, rec.note && rec.note !== text ? rec.note : null, text, from);
+      const withNote = !!rec.note && rec.note !== text;
+      const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
       if (!turn) return;
       const live = await this.ensureLive(rec);
+      // The note's unread turns had images: they go first, as they came before this turn.
+      const carried = withNote && rec.noteImages?.length ? this.resent(rec, rec.noteImages, uuid) : undefined;
       delete rec.note;
       delete rec.ownerNote;
+      delete rec.noteImages;
       await this.d.beforeTurn?.(rec, uuid);
-      this.sendLive(rec, live, turn.body, uuid, turn.app, images); // persists through the status change
+      this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined); // persists through the status change
     });
   }
 
@@ -86,6 +91,16 @@ export abstract class RegistryDelivery extends TerminalChildren {
     if (!note) return;
     t.queuedNote = note;
     if (t.ready) this.noteFlushed(rec, t);
+  }
+
+  /** The stored images of earlier turns for a resend under `uuid`; a store failure is logged and the turn goes without them. */
+  private resent(rec: ManagerRecord, fromUuids: readonly string[], uuid: string): ImageBlock[] | undefined {
+    try {
+      return resendImages(fromUuids, { uuid, managerId: rec.id, sessionId: rec.sessionId ?? rec.id }, this.log);
+    } catch (err) {
+      this.log(`manager ${rec.id}: reading the images of ${fromUuids.length} earlier turns failed, resent without them: ${msg(err)}`);
+      return undefined;
+    }
   }
 
   protected flushHeld(id: string): void {
@@ -144,7 +159,8 @@ export abstract class RegistryDelivery extends TerminalChildren {
       if (resumable) return false;
       this.cancelResume(id);
       const live = await this.ensureLive(rec);
-      if (first) this.sendLive(rec, live, first.text, crypto.randomUUID(), first.app);
+      const uuid = crypto.randomUUID();
+      if (first) this.sendLive(rec, live, first.text, uuid, first.app, first.uuid ? this.resent(rec, [first.uuid], uuid) : undefined);
       return true;
     });
   }

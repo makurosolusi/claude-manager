@@ -6,12 +6,17 @@ Host verbs (socket / `hostCall`), all gated like the other manager writes. Wire 
 ## Verbs
 | Verb | Args | Result | Errors |
 |---|---|---|---|
-| `send` | `{ managerId, text, uuid, by?, imageIds?: string[] }` | `{ accepted: true }` | 400 bad/too many (max 10) ids, non-image, over 5 MB, terminal manager; 404 unknown manager or upload |
+| `send` | `{ managerId, text, uuid, by?, imageIds?: string[] }` | `{ accepted: true, images?: AttachmentRef[] }` | 400 bad/too many (max 10) ids, non-image, over 5 MB, terminal manager; 404 unknown manager or upload |
 | `approval.answer` | `{ approvalId, decision: "allow"\|"deny", message?, answers?, by, always?: true }` | `Approval` | 400 `always` with a deny or without `suggestions`; 409 already answered |
 | `permissionMode` | `{ managerId, mode, by, confirm? }`, mode one of `default acceptEdits plan auto dontAsk bypassPermissions`; bypass needs `confirm: true` (also on the REST route) unless the chat already runs in it | `{ manager: ManagerRecord, applied: "live"\|"next-start", reason? }` | 400 other mode, 404, 409 bypass without confirm, 409 when the live Claude Code refuses the mode (e.g. bypass disabled by settings; nothing is kept). A confirmed bypass stays for that chat across restarts; a restart Claude Code starts without it falls back to `default` with a notice |
 
 - `imageIds`: UUIDs of files the server staged at `<appDir>/workspace/uploads/<uuid>` (no extension, exact UUID as the file name).
-  The host sniffs png/jpeg/gif/webp by magic bytes and sends base64 blocks before the text.
+  The host sniffs png/jpeg/gif/webp by magic bytes and sends base64 blocks before the text. A `<uuid>.name` file beside it holds
+  the upload's cleaned file name. Before the turn is sent, each image is copied into `<appDir>/attachments/blobs/<sha256>` with a
+  `message_attachments` row (attachments.db) keyed by the message uuid, so it outlives the 24 h staging sweep; `images` are their refs.
+- Images in the chat: the `user` and `tool_result` events and the transcript API's `UiMessage.images` / `steps[].images` carry
+  `AttachmentRef { key?, mime, name?, size?, missing? }` (never base64). `GET /api/attachments/<key>` serves one (a sha256, or
+  `t.<session>.<offset>.<n>` read back from a transcript line); `GET /api/attachments?manager=<id>` lists a chat's stored images.
 - `always: true`: the approval's `suggestions` go back to Claude as `updatedPermissions` ("Always allow in this project").
   The button says what it will remember (`setMode` -> "Allow all edits for this chat", `addRules` -> "Always allow <rule> in this project", plus any `addDirectories`); nothing else is sent.
   The audit line records `always: true` and `caps` (kinds only, e.g. `addRules:Bash`; never the rule text). An unknown approval id is a 404, with or without `always`.

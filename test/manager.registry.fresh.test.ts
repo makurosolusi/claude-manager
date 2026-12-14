@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { listFor } from "../src/attachments/attachments.store.ts";
+import { uploadsDir } from "../src/host/chat.attachments.ts";
+import { storeSent } from "../src/host/chat.images.ts";
+import { requeueTurns } from "../src/host/manager.reattach.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { ExitInfo } from "../src/host/manager.registry.ts";
 import { one, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
@@ -11,6 +16,8 @@ afterEach(async () => {
   await Promise.all(regs.splice(0).map((r) => r.stopAll()));
 });
 const home = useTempHome();
+const STAGED = "00000000-0000-4000-8000-000000000001"; // test-only upload id
+const PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="; // test-only 1x1 PNG
 
 /** A suspended chat manager from an earlier host run; `transcriptPath` is where the host last saw the session. */
 const saved = (cwd: string, transcriptPath: string | null): ManagerRecord => ({
@@ -63,7 +70,7 @@ describe("startFresh after a resume found no conversation", () => {
     await s.reg.send(rec.id, "owner words", "u-4", "owner");
     await s.until(() => (one(s.reg, rec.id).exit?.reason === "missing-transcript" ? true : undefined), "missing-transcript exit");
     expect(s.cmds[0]).toContain("--resume");
-    expect(infos[0]?.first).toEqual({ text: "owner words", app: false });
+    expect(infos[0]?.first).toEqual({ text: "owner words", app: false, uuid: "u-4" });
 
     s.env.FAKE_CLAUDE_FIXTURE = "multi-turn";
     expect(await s.reg.startFresh(rec.id, infos[0]!.first)).toBe(true);
@@ -73,6 +80,40 @@ describe("startFresh after a resume found no conversation", () => {
     const now = one(s.reg, rec.id);
     expect(now).toMatchObject({ exit: null, transcriptPath: null, pinned: true, id: rec.id });
     expect(s.evs().some((e) => e.type === "system" && e.text.includes("restarted it with the project brain"))).toBe(true);
+  });
+
+  test("the handed-on first turn carries its stored images to the new session", async () => {
+    const cwd = projectIn(home.home);
+    const rec = saved(cwd, join(home.home, "gone.jsonl")); // test-only
+    const s = setup({ state: stateOf(rec), fixture: "resume-missing" });
+    const infos: ExitInfo[] = [];
+    s.reg.onChildExit((_m, _e, info) => void infos.push(info));
+    mkdirSync(uploadsDir(), { recursive: true });
+    writeFileSync(join(uploadsDir(), STAGED), Buffer.from(PNG_B64, "base64"));
+    await s.reg.send(rec.id, "see this", "00000000-0000-4000-8000-00000000000a", "owner", [STAGED]);
+    await s.until(() => (one(s.reg, rec.id).exit?.reason === "missing-transcript" ? true : undefined), "missing-transcript exit");
+    s.env.FAKE_CLAUDE_FIXTURE = "multi-turn";
+    expect(await s.reg.startFresh(rec.id, infos[0]!.first)).toBe(true);
+    await s.turnEnd();
+    const items = listFor(rec.id).items;
+    expect(items).toHaveLength(2); // the first send and its resend under a new uuid, same image
+    expect(new Set(items.map((i) => i.key)).size).toBe(1);
+    expect(items.map((i) => i.uuid)).toContain("00000000-0000-4000-8000-00000000000a");
+  });
+
+  test("a requeued note's unread turns bring their images to the next turn", async () => {
+    const cwd = projectIn(home.home);
+    const rec = saved(cwd, null);
+    mkdirSync(uploadsDir(), { recursive: true });
+    writeFileSync(join(uploadsDir(), STAGED), Buffer.from(PNG_B64, "base64"));
+    await storeSent([STAGED], { uuid: "00000000-0000-4000-8000-00000000000b", managerId: rec.id, sessionId: rec.id, by: "loopback" });
+    requeueTurns(rec, undefined, [{ uuid: "00000000-0000-4000-8000-00000000000b", text: "look at this" }], () => {});
+    expect(rec.noteImages).toEqual(["00000000-0000-4000-8000-00000000000b"]);
+    const s = setup({ state: stateOf(rec) });
+    await s.reg.send(rec.id, "and now?", "00000000-0000-4000-8000-00000000000c", "owner");
+    await s.turnEnd("00000000-0000-4000-8000-00000000000c");
+    expect(listFor(rec.id).items.map((i) => i.uuid)).toContain("00000000-0000-4000-8000-00000000000c");
+    expect(one(s.reg, rec.id).noteImages).toBeUndefined();
   });
 
   test("a failing transcript lookup leaves the saved path as it was", async () => {

@@ -1,0 +1,101 @@
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { appDir, assertTestWriteSafe } from "../app.paths.ts";
+import { MISSING, type AttachmentItem, type AttachmentRef } from "./attachments.types.ts";
+
+// The durable chat image store: content-addressed blobs (`<appDir>/attachments/blobs/<sha256>`) plus one row per image of a
+// message (or a tool result) in attachments.db. Shared by the host (writes on send and on tool results) and the server (reads).
+
+export const attachmentsDir = () => join(appDir(), "attachments");
+const blobsDir = () => join(attachmentsDir(), "blobs");
+export const blobPath = (sha: string) => join(blobsDir(), sha);
+/** Most rows one attachment-list page returns. */
+export const LIST_MAX = 100;
+
+const SCHEMA = `
+-- Why this table exists: the transcript keeps an image only as base64 inside Claude's own file, and the staged upload was
+-- deleted after 24 h with nothing pointing at it, so sent images vanished from the chat. A row ties each image of a message
+-- (by its uuid, which is also the transcript entry uuid) or of a tool result (by its tool call id) to a stored blob.
+-- Own file, not data.db: data.db is rebuilt from transcripts and deleted to downgrade; these rows cannot be rebuilt.
+CREATE TABLE IF NOT EXISTS message_attachments (
+  uuid TEXT NOT NULL, idx INTEGER NOT NULL, manager_id TEXT NOT NULL, session_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('user','tool')), sha TEXT NOT NULL, mime TEXT NOT NULL, name TEXT,
+  bytes INTEGER NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (uuid, idx)
+);
+CREATE INDEX IF NOT EXISTS message_attachments_manager ON message_attachments(manager_id, at DESC);
+CREATE INDEX IF NOT EXISTS message_attachments_sha ON message_attachments(sha);
+`;
+
+/** One stored image row. */
+export interface AttachmentRow { uuid: string; idx: number; manager_id: string; session_id: string; kind: "user" | "tool"; sha: string; mime: string; name: string | null; bytes: number; by: string; at: number }
+
+const open = new Map<string, Database>();
+
+/** The store's database (owner-only folder and file, WAL), created on first use and kept open per path. */
+export function attachmentsDb(): Database {
+  const path = join(attachmentsDir(), "attachments.db");
+  const known = open.get(path);
+  if (known) return known;
+  assertTestWriteSafe(path);
+  mkdirSync(attachmentsDir(), { recursive: true, mode: 0o700 });
+  const db = new Database(path, { create: true, strict: true });
+  chmodSync(path, 0o600);
+  db.run("PRAGMA busy_timeout = 5000");
+  db.run("PRAGMA journal_mode = WAL");
+  db.run(SCHEMA);
+  open.set(path, db);
+  return db;
+}
+
+/** Writes `bytes` as the blob `sha` unless it is there already (tmp file + rename, owner-only). */
+export function putBlob(sha: string, bytes: Uint8Array): void {
+  const path = blobPath(sha);
+  if (existsSync(path)) return;
+  assertTestWriteSafe(path);
+  mkdirSync(blobsDir(), { recursive: true, mode: 0o700 });
+  const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, bytes, { mode: 0o600 });
+    renameSync(tmp, path);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw new Error(`attachments: cannot store blob ${sha}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/** Records rows; a row already there (same uuid and index) keeps its name and sender unless it had none. */
+export function recordRows(rows: readonly AttachmentRow[], db = attachmentsDb()): void {
+  const put = db.prepare(`INSERT INTO message_attachments (uuid, idx, manager_id, session_id, kind, sha, mime, name, bytes, by, at)
+    VALUES ($uuid, $idx, $manager_id, $session_id, $kind, $sha, $mime, $name, $bytes, $by, $at)
+    ON CONFLICT (uuid, idx) DO UPDATE SET name = COALESCE(name, excluded.name)`);
+  db.transaction(() => { for (const r of rows) put.run({ ...r }); })();
+}
+
+/** Removes the rows of one message (a send that failed before it reached Claude). Blobs stay: another row may share them. */
+export const dropRows = (uuid: string, db = attachmentsDb()): void => void db.run("DELETE FROM message_attachments WHERE uuid = ?", [uuid]);
+
+/** Rows of the given message uuids / tool call ids in one query, grouped by uuid and ordered by index. */
+export function rowsFor(uuids: readonly string[], db = attachmentsDb()): Map<string, AttachmentRow[]> {
+  const out = new Map<string, AttachmentRow[]>();
+  const unique = [...new Set(uuids)];
+  if (!unique.length) return out;
+  const rows = db.query<AttachmentRow, string[]>(`SELECT * FROM message_attachments WHERE uuid IN (${unique.map(() => "?").join(",")}) ORDER BY uuid, idx`).all(...unique);
+  for (const r of rows) out.set(r.uuid, [...(out.get(r.uuid) ?? []), r]);
+  return out;
+}
+
+/** The ref the chat shows for a row: the blob's key, or a placeholder reason when the blob is gone. */
+export function refOfRow(r: AttachmentRow): AttachmentRef {
+  const base = { mime: r.mime, size: r.bytes, ...(r.name ? { name: r.name } : {}) };
+  return existsSync(blobPath(r.sha)) ? { key: r.sha, ...base } : { ...base, missing: MISSING.removed };
+}
+
+/** One page of a chat's stored images, newest first; `before` is the previous page's last `at`. */
+export function listFor(managerId: string, o: { before?: number; limit?: number } = {}, db = attachmentsDb()): { items: AttachmentItem[]; next: number | null } {
+  const limit = Math.min(Math.max(1, Math.trunc(o.limit ?? LIST_MAX)), LIST_MAX);
+  const rows = db.query<AttachmentRow, [string, number, number]>("SELECT * FROM message_attachments WHERE manager_id = ? AND at < ? ORDER BY at DESC, uuid, idx LIMIT ?")
+    .all(managerId, o.before ?? Number.MAX_SAFE_INTEGER, limit + 1);
+  const items = rows.slice(0, limit).map((r) => ({ ...refOfRow(r), key: r.sha, uuid: r.uuid, kind: r.kind, by: r.by, at: r.at }));
+  return { items, next: rows.length > limit ? (items.at(-1)?.at ?? null) : null };
+}

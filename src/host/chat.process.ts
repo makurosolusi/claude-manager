@@ -1,3 +1,4 @@
+import { eventImageOf } from "../attachments/attachments.blocks.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import { ControlChannel } from "./chat.control.ts";
 import { mapLine, newMapState, publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
@@ -86,7 +87,7 @@ export class ChatProcess {
   outBytes = (): number => this.port.files?.offsets().out ?? 0;
 
   /** Unechoed turn texts, adopted child only: a handoff write may reach a dead reader. Own children keep the crash path's `first`-turn handling (see manager.reattach.ts). */
-  unechoedTurns = (): string[] => (this.adopted ? [...this.unechoed.values()] : []);
+  unechoedTurns = (): { uuid: string; text: string }[] => (this.adopted ? [...this.unechoed].map(([uuid, text]) => ({ uuid, text })) : []);
 
   /** Hands the child to the next host: awaits stdin writes (up to `ms`), stops reading, returns the state at that offset; null (kept) on pipes, after exit, or undrained. */
   async handoff(ms: number): Promise<ChildSnapshot | null> {
@@ -130,6 +131,7 @@ export class ChatProcess {
     if (bytes > USER_MESSAGE_MAX_BYTES) throw new Error(`chat: message ${uuid} is ${bytes} bytes; the limit is ${USER_MESSAGE_MAX_BYTES}`);
     const content = images.length ? [...images, { type: "text", text }] : text;
     if (this.port.files) this.unechoed.set(uuid, text);
+    if (images.length) (this.mapState.sent ??= {})[uuid] = images.map((b) => ({ ...eventImageOf({ mime: b.source.media_type, data: b.source.data }), data: undefined }));
     this.write({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
   }
 
