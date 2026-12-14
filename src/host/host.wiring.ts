@@ -26,7 +26,7 @@ import { buildHandlers, Subscribers } from "./host.dispatch.ts";
 import { HostGrants } from "./host.grants.ts";
 import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
 import type { HostHandler } from "./host.socket.ts";
-import { hostLog, loadStateOrRecover } from "./host.state.ts";
+import { flushState, hostLog, loadStateOrRecover } from "./host.state.ts";
 import type { BootReport } from "./host.handoff.types.ts";
 import { runHandoffHooks, writeHandoffSummary } from "./host.restart.files.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
@@ -200,8 +200,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
-  let boot: BootReport | undefined;
-  void reg.reattachAll().then((b) => void (boot = b), (err: unknown) => log(`boot: adopting the previous host's children failed: ${msg(err)}`));
   const conn = (conns = wireConnections(reg, { log, notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
   /** One dismissable host notice per code; `withdraw` drops it again. */
   const notice = (code: string, message: string) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
@@ -232,6 +230,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused });
   // Autopilot: the managers marked above are resumed 30 s after boot; crash loops retry after a cool-down; due project reminders wake their manager.
   const wake = new AutopilotWake({ registry: reg, resumer, log, paused });
+  // Once every exit hook is wired and before the socket serves: an adopted child that exits reaches them, and no send can spawn a second child.
+  const boot: BootReport | undefined = await reg.reattachAll().catch((err: unknown) => void log(`boot: adopting the previous host's children failed: ${msg(err)}`));
   wake.start();
   // No catch-up: jobs that came due while the host was down wait for their next slot.
   void rebaseDue().catch((err: unknown) => log(`jobs: rebase after boot failed: ${msg(err)}`));
@@ -272,7 +272,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     onHandoff: async () => {
       approvals.dispose();
       await runHandoffHooks(o.handoffHooks ?? [], log);
-      writeHandoffSummary(await reg.handoffAll());
+      const summary = await reg.handoffAll();
+      flushState(); // the handed-off pids are on disk before the next host boots
+      writeHandoffSummary(summary);
     },
     boot: () => boot,
     onForceStop: async () => {

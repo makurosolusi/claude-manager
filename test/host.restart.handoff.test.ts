@@ -1,14 +1,17 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hostCommand, stopDeps } from "../src/commands/host.command.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
 import { HostDownError, hostCall, pingHost } from "../src/host/host.client.ts";
-import { runDaemon, type DaemonHandle } from "../src/host/host.daemon.ts";
+import { runDaemon, startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
 import { hostSpawnArgv } from "../src/host/host.ensure.ts";
 import type { BootReport } from "../src/host/host.handoff.types.ts";
 import { clearRestarting, markRestarting, restartingNow, RESTARTING_STALE_MS, runHandoffHooks, takeHandoffSummary, writeHandoffSummary } from "../src/host/host.restart.files.ts";
-import { buildReport, HANDOFF_EXIT_WAIT_MS, restartHostReport, restartLine, type RestartHostDeps } from "../src/host/host.restart.ts";
+import { buildReport, HANDOFF_EXIT_WAIT_MS, restartHostReport, restartLine, stopLeftChildren, type RestartHostDeps } from "../src/host/host.restart.ts";
+import { childPaths, processStartMs } from "../src/host/chat.stdio.ts";
+import { mcpConfigPath } from "../src/host/manager.spawn.ts";
+import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import type { ManagerRecord, PingResult } from "../src/host/host.types.ts";
 import { useTempHome } from "./test.home.ts";
 import { posixOnly } from "./test.platform.ts";
@@ -152,7 +155,7 @@ describe("daemon handoff", () => {
 
 test("`host stop` with no host running stops the chats a restart left running", async () => {
   const saved = stopDeps.reapLeft;
-  stopDeps.reapLeft = () => ["m1", "m2"];
+  stopDeps.reapLeft = async () => ["m1", "m2"];
   const lines: string[] = [];
   const log = console.log;
   console.log = (l: string) => void lines.push(l);
@@ -163,6 +166,50 @@ test("`host stop` with no host running stops the chats a restart left running", 
     stopDeps.reapLeft = saved;
   }
   expect(JSON.parse(lines[0]!)).toEqual({ stopped: false, running: false, killed: ["m1", "m2"] });
+});
+
+unix.test("left-over children: only one proven ours (meta pid + start time + --mcp-config in argv) is stopped", async () => {
+  const sleeper = (marker: string) => {
+    const p = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 60000)", marker], { detached: true, stdout: "ignore", stderr: "ignore" });
+    spawned.push(p.pid);
+    return p.pid;
+  };
+  const writeMeta = async (id: string, pid: number) => {
+    let startMs: number | null = null;
+    for (const end = Date.now() + 3000; startMs === null && Date.now() < end; await Bun.sleep(50)) startMs = processStartMs(pid);
+    mkdirSync(childPaths(id).dir, { recursive: true });
+    writeFileSync(childPaths(id).meta, JSON.stringify({ pid, startMs }));
+  };
+  const [ours, resumed, noMeta] = ["eeeeeeee-0000-4000-8000-000000000001", "eeeeeeee-0000-4000-8000-000000000002", "eeeeeeee-0000-4000-8000-000000000003"]; // test-only
+  const oursPid = sleeper(mcpConfigPath(ours));
+  const resumedPid = sleeper(`--resume ${resumed}`); // the owner's own `claude --resume <id>`: the id, not our --mcp-config
+  const noMetaPid = sleeper(mcpConfigPath(noMeta));
+  await writeMeta(ours, oursPid);
+  await writeMeta(resumed, resumedPid);
+  mkdirSync(childPaths(noMeta).dir, { recursive: true }); // a dir with no meta.json
+  expect(await stopLeftChildren({ graceMs: 2000 })).toEqual([ours]);
+  for (const end = Date.now() + 2000; alive(oursPid) && Date.now() < end;) await Bun.sleep(25);
+  expect([alive(oursPid), alive(resumedPid), alive(noMetaPid)]).toEqual([false, true, true]);
+});
+
+test("boot order: reattachAll runs after every exit hook is wired, and is settled before the socket serves", async () => {
+  const order: string[] = [];
+  const onExit = spyOn(ManagerRegistry.prototype, "onChildExit");
+  const reattach = spyOn(ManagerRegistry.prototype, "reattachAll");
+  onExit.mockImplementation(() => (order.push("exit hook"), () => {}));
+  reattach.mockImplementation(async () => (await Bun.sleep(50), order.push("reattached"), BOOT));
+  try {
+    const d = await startManagerHost({ claudeVersion: async () => MIN_CLAUDE, agents: async () => [] });
+    daemons.push(d);
+    order.push("serving");
+    expect((await pingHost())?.boot).toEqual(BOOT);
+  } finally {
+    onExit.mockRestore();
+    reattach.mockRestore();
+  }
+  expect(order.lastIndexOf("exit hook")).toBeLessThan(order.indexOf("reattached"));
+  expect(order.indexOf("reattached")).toBeLessThan(order.indexOf("serving"));
+  expect(order.filter((o) => o === "exit hook").length).toBeGreaterThanOrEqual(3); // wiring, crash resumer, autopilot
 });
 
 /** test-only `claude`: answers the version and agents probes; a chat child runs fake-claude and logs every signal it gets. */
@@ -192,7 +239,11 @@ unix.test("a real `host serve`: a handoff exit leaves the chat child running and
   const { bin, signals } = signalLoggingClaude();
   const cwd = join(home.home, "proj");
   mkdirSync(cwd, { recursive: true });
-  const env = { ...process.env, CLAUDE_MANAGER_CLAUDE_BIN: bin };
+  // A chat that answers init, then stays mid-turn for a minute (as host.stop.test's busy fixture).
+  const fixture = join(home.home, "busy.jsonl");
+  const lines = readFileSync(join(import.meta.dir, "fixtures", "stream-json", "multi-turn.jsonl"), "utf8").split("\n").slice(0, 4);
+  writeFileSync(fixture, [...lines, JSON.stringify({ __cue: "sleep", ms: 60_000 })].join("\n") + "\n");
+  const env = { ...process.env, CLAUDE_MANAGER_CLAUDE_BIN: bin, FAKE_CLAUDE_FIXTURE: fixture };
   const host = Bun.spawn(hostSpawnArgv(), { cwd: home.home, env, detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
   spawned.push(host.pid);
   let live: PingResult | null = null;
@@ -205,9 +256,12 @@ unix.test("a real `host serve`: a handoff exit leaves the chat child running and
   }
   expect(child).not.toBeNull();
   spawned.push(child!);
+  await Bun.sleep(300);
+  expect(alive(child!)).toBe(true); // mid-turn when the restart comes
   await hostCall({ verb: "shutdown", args: { handoff: true } });
   expect(await Promise.race([host.exited, Bun.sleep(HANDOFF_EXIT_WAIT_MS).then(() => "timeout")])).toBe(0);
   await Bun.sleep(300); // a signal sent at exit would have landed by now
   expect(alive(child!)).toBe(true);
   expect(existsSync(signals) ? readFileSync(signals, "utf8") : "").toBe("");
+  expect(existsSync(childPaths(rec.id).handoff)).toBe(true); // handed off, not merely left behind
 }, 120_000);

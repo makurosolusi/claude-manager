@@ -3,11 +3,10 @@ import { CliError } from "../cli.error.ts";
 import { hostCall, pingHost } from "../host/host.client.ts";
 import { startManagerHost } from "../host/host.daemon.ts";
 import { ensureHost, markStoppedByOwner } from "../host/host.ensure.ts";
-import { HOST_STOP_WAIT_MS, restartHostReport, restartLine, restartViaHelper, waitHostExit, type EngineRestart, type RestartOutcome } from "../host/host.restart.ts";
-import { reapOrphans } from "../host/crash.recovery.ts";
+import { HOST_STOP_WAIT_MS, restartHostReport, restartLine, restartViaHelper, stopLeftChildren, waitHostExit, type EngineRestart, type RestartOutcome } from "../host/host.restart.ts";
 import { restartServiceIfInstalled } from "../service/service.manager.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
-import { hostLog, loadState } from "../host/host.state.ts";
+import { hostLog } from "../host/host.state.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
 import type { Command } from "./command.types.ts";
 
@@ -48,7 +47,7 @@ async function stop(json: boolean): Promise<number> {
   const live = await pingHost();
   if (!live) {
     // A restart whose new host never came up leaves its chats running unsupervised: stop them too.
-    const killed = stopDeps.reapLeft();
+    const killed = await stopDeps.reapLeft();
     const tail = killed.length ? `; stopped ${killed.length} chat${killed.length === 1 ? "" : "s"} left running` : "";
     return out(json, { stopped: false, running: false, killed }, `host not running${tail}`), 0;
   }
@@ -58,10 +57,8 @@ async function stop(json: boolean): Promise<number> {
   return 0;
 }
 
-/** What `host stop` with no host running reaps: the chats in state.json whose child still runs. Tests replace it. */
-export const stopDeps = {
-  reapLeft: (): string[] => reapOrphans(loadState().managers, { log: hostLog }),
-};
+/** What `host stop` with no host running stops: chat children a handoff left, proven ours (stopLeftChildren). Tests replace it. */
+export const stopDeps = { reapLeft: (): Promise<string[]> => stopLeftChildren() };
 
 /** What `host restart` runs; tests replace it. */
 export const restartDeps: {

@@ -10,18 +10,20 @@ import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
 import type { ChangesVerbs } from "./host.verbs.types.ts";
-import type { ForwardView, RemotesVerbs, TunnelView } from "../nodes/nodes.view.types.ts";
+import type { RemotesVerbs } from "../nodes/nodes.view.types.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import type { TasksVerbs } from "../tasks/tasks.verbs.types.ts";
 import type { Board, Card } from "../board/board.types.ts";
 import type { ShellInfo } from "./shells.types.ts";
 
 export type { TurnError } from "./connection.types.ts";
+export type { HostEvent } from "./host.event.types.ts";
+import type { HostEvent } from "./host.event.types.ts";
 
 export type { BudgetLevel, BudgetState } from "./host.smart.types.ts";
 
 export { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./manager.record.ts";
-import type { ManagerRecord, ManagerStatus } from "./manager.record.ts";
+import type { ManagerRecord } from "./manager.record.ts";
 
 /** `host/state.json` (PLAN/10 §4.2). */
 export interface HostState {
@@ -243,32 +245,6 @@ export type HostRequest = { [V in HostVerb]: { id: string; verb: V; args: HostAr
 export type HostResponse<V extends HostVerb = HostVerb> =
   | { type: "reply"; id: string; ok: true; result: HostResult<V> }
   | { type: "reply"; id: string | null; ok: false; status: number; error: string; code?: string };
-
-/** Pushed to subscribers (mirrors the WebSocket frames of PLAN/10 §12). `ev` payloads come from `chat.events.ts`. */
-export type HostEvent =
-  | { type: "snapshot"; managerId: string; events: unknown[] }
-  | { type: "ev"; managerId: string; ev: unknown }
-  | { type: "status"; managerId: string; status: ManagerStatus; manager: ManagerRecord }
-  | { type: "approval"; managerId: string; approval: unknown }
-  /** `kind: "policy"` = a policy request was answered (`approvalId` is the request id). */
-  | { type: "resolved"; managerId: string; approvalId: string; decision: string; by: string; kind?: "approval" | "policy" }
-  /** Broadcast to every subscriber: pending policy requests. */
-  | { type: "inbox"; count: number }
-  | { type: "health"; managerId: string; health: Warning[] }
-  /** Terminal output (base64), from `terminal(id).onData`; never sent through `RegistryDeps.onEvent`. */
-  | { type: "pty"; managerId: string; data: string }
-  /** Scrollback (base64) for a new terminal viewer: `{ type, managerId, ...terminal(id).snapshot() }`. */
-  | { type: "pty.snapshot"; managerId: string; data: string; cols: number; rows: number; keyboard: string | null }
-  /** The terminal child ended (`ExitReason`), from `terminal(id).onExit`; never sent through `RegistryDeps.onEvent`. */
-  | { type: "pty.exit"; managerId: string; reason: string }
-  /** The keyboard holder changed; the registry sends it through `RegistryDeps.onEvent` (the manager's subscribers). */
-  | { type: "pty.keyboard"; managerId: string; holder: string | null }
-  /** Broadcast to every subscriber after each `budget.state`. */
-  | { type: "budget"; state: BudgetState }
-  /** Broadcast to every subscriber: a manager's grants changed (set, revoke, forget). Expiry sends none: an expired grant just stops applying. */
-  | { type: "grants"; managerId: string }
-  /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
-  | { type: "remotes"; remotes: TunnelView[]; forwards?: ForwardView[] };
 
 /** Any line the host writes. */
 export type HostWireMessage = HostResponse | { type: "event"; event: HostEvent };

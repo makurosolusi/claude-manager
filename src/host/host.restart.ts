@@ -1,4 +1,4 @@
-import { closeSync, openSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { signalGroup } from "../machine/process.group.ts";
@@ -7,7 +7,9 @@ import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostCall, pingHost } from "./host.client.ts";
 import { ensureHost, isHostProcess } from "./host.ensure.ts";
 import { HANDOFF_TIMEOUT_MS, SHUTDOWN_STOP_TIMEOUT_MS } from "./host.daemon.ts";
-import type { BootReport, RestartReport } from "./host.handoff.types.ts";
+import { chatRoot, childPaths, sameProcess } from "./chat.stdio.ts";
+import type { BootReport, ChildMeta, RestartReport } from "./host.handoff.types.ts";
+import { mcpConfigPath } from "./manager.spawn.ts";
 import { HOST_SESSION_ENV } from "./host.owned.ts";
 import { ensureHostDir } from "./host.paths.ts";
 import { clearHandoffSummary, clearRestarting, markRestarting, takeHandoffSummary } from "./host.restart.files.ts";
@@ -205,4 +207,61 @@ export async function restartViaHelper(env: NodeJS.ProcessEnv = process.env, wai
   } finally {
     if (code !== "timeout") for (const f of [out, err]) rmSync(f, { force: true });
   }
+}
+
+/** After SIGTERM, how long a left-over chat child gets before SIGKILL. */
+export const LEFT_CHILD_TERM_WAIT_MS = 5000;
+
+/** What `stopLeftChildren` needs of the system; tests replace parts. */
+export interface LeftChildDeps {
+  ids: () => string[];
+  meta: (id: string) => ChildMeta | null;
+  /** Still the process `meta` names (same start time) and its argv carries `marker`. */
+  same: (meta: ChildMeta, marker: string) => boolean;
+  signal: (pid: number, sig: NodeJS.Signals) => void;
+  alive: (pid: number) => boolean;
+  graceMs: number;
+}
+
+const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
+
+function chatIds(): string[] {
+  try {
+    return readdirSync(chatRoot());
+  } catch (err) {
+    if (errCode(err) === "ENOENT") return [];
+    throw new Error(`listing ${chatRoot()} failed: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+function readMeta(id: string): ChildMeta | null {
+  try {
+    return JSON.parse(readFileSync(childPaths(id).meta, "utf8")) as ChildMeta;
+  } catch (err) {
+    if (errCode(err) !== "ENOENT") hostLog(`stop: manager ${id}: meta.json unreadable, its child is left alone: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+/**
+ * `host stop` with no host running: stops the chat children a handoff left behind (a restart whose new host never came
+ * up), so their workers don't run unsupervised. Only a process proven ours is signalled: its `meta.json` pid and start
+ * time match and its argv carries the manager's `--mcp-config`, so an owner's own `claude --resume <id>` is never hit.
+ * Returns the ids stopped.
+ */
+export async function stopLeftChildren(o: Partial<LeftChildDeps> = {}): Promise<string[]> {
+  const d: LeftChildDeps = {
+    ids: chatIds, meta: readMeta, same: sameProcess, signal: (pid, sig) => void signalGroup(pid, sig), alive: pidAlive, graceMs: LEFT_CHILD_TERM_WAIT_MS, ...o,
+  };
+  const hits = d.ids().flatMap((id) => {
+    const meta = d.meta(id);
+    return meta && d.same(meta, mcpConfigPath(id)) ? [{ id, pid: meta.pid }] : [];
+  });
+  for (const h of hits) d.signal(h.pid, "SIGTERM");
+  for (const end = Date.now() + d.graceMs; hits.some((h) => d.alive(h.pid)) && Date.now() < end;) await Bun.sleep(POLL_MS);
+  for (const h of hits) {
+    if (d.alive(h.pid)) d.signal(h.pid, "SIGKILL");
+    hostLog(`stop: no host running; stopped the left-over chat child ${h.pid} of manager ${h.id}`);
+  }
+  return hits.map((h) => h.id);
 }
