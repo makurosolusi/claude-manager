@@ -85,7 +85,7 @@ export class ChatProcess {
   /** Stdout bytes handled so far (file ports; 0 on pipes), for the out-file cap. */
   outBytes = (): number => this.port.files?.offsets().out ?? 0;
 
-  /** Texts of turns written but never echoed, adopted child only (a write across a handoff can reach a dead reader): the next child gets them. */
+  /** Unechoed turn texts, adopted child only: a handoff write may reach a dead reader. Own children keep the crash path's `first`-turn handling (see manager.reattach.ts). */
   unechoedTurns = (): string[] => (this.adopted ? [...this.unechoed.values()] : []);
 
   /** Hands the child to the next host: awaits stdin writes (up to `ms`), stops reading, returns the state at that offset; null (kept) on pipes, after exit, or undrained. */

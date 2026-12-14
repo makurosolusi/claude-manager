@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { ChatProcess, type ChatTimeouts } from "./chat.process.ts";
-import { chatRoot, childPaths, sameProcess } from "./chat.stdio.ts";
+import { chatRoot, childIdentity, childPaths } from "./chat.stdio.ts";
 import { HANDOFF_VERSION, type BootReport, type ChildMeta, type HandoffFile, type HandoffSummary } from "./host.handoff.types.ts";
 import { PTY_DRAIN_MAX_MS } from "./host.busy.ts";
 import type { ManagerRecord } from "./host.types.ts";
@@ -17,13 +17,22 @@ export const HANDOFF_WRITER_DRAIN_MS = 10_000;
 export const PTY_QUIET_POLL_MS = 1_000;
 /** Cap of the note that carries turns a dead child never read to the next one (the registry's note cap). */
 const REQUEUE_NOTE_MAX_CHARS = 8 * 1024;
+const REQUEUE_CUT = "\n\n[claude-manager] (the rest did not fit in this note; check the conversation before redoing anything)";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
 
+/**
+ * Why only adopted children re-queue unread turns: a child of this host was written to while the host watched it, and
+ * its crash path already hands its unanswered first turn on (`ExitInfo.first`) and resumes with a note; re-queuing on
+ * top would change every crash note and risks a turn sent twice when the CLI took it but echoed late. Across a handoff
+ * the host can't know whether the reader was alive, so there the echo is the only proof.
+ */
 /** The text that hands turns a child never read (no `--replay-user-messages` echo) to the next child, appended to `note`. */
 export function requeueNote(note: string | undefined, texts: string[]): string {
   const add = `[claude-manager] These messages reached your previous session but it ended before reading them:\n\n${texts.join("\n\n---\n\n")}`;
-  return (note ? `${note}\n\n${add}` : add).slice(-REQUEUE_NOTE_MAX_CHARS);
+  const all = note ? `${note}\n\n${add}` : add;
+  // Over the cap the end goes, never the start: the header says what these are, and the first message is the oldest.
+  return all.length <= REQUEUE_NOTE_MAX_CHARS ? all : `${all.slice(0, REQUEUE_NOTE_MAX_CHARS - REQUEUE_CUT.length)}${REQUEUE_CUT}`;
 }
 
 /**
@@ -106,6 +115,7 @@ export async function handoffChildren(h: HandoffHost, o: HandoffOptions = {}): P
     }
   }));
   let terms = h.terms();
+  const stopped = [...terms];
   for (const end = t0 + (o.ptyDrainMs ?? PTY_DRAIN_MAX_MS); terms.length; ) {
     const left: string[] = [];
     for (const id of terms) if (!(await h.stopWhenQuiet(id))) left.push(id);
@@ -114,7 +124,7 @@ export async function handoffChildren(h: HandoffHost, o: HandoffOptions = {}): P
     await (o.sleep ?? Bun.sleep)(PTY_QUIET_POLL_MS);
   }
   for (const id of terms) h.log(`handoff: terminal manager ${id} still busy after ${o.ptyDrainMs ?? PTY_DRAIN_MAX_MS} ms; cut, resumed by the next host`);
-  return { handedOff, cut: [...cut, ...terms], ms: now() - t0 };
+  return { handedOff, cut: [...cut, ...terms], stopped: stopped.filter((id) => !terms.includes(id)), ms: now() - t0 };
 }
 
 /** What `reattachChildren` needs of the registry. */
@@ -130,7 +140,7 @@ export interface ReattachHost {
   log: (line: string) => void;
   timeouts?: Partial<ChatTimeouts>;
   /** Test seams: the identity check and the reattach itself. */
-  alive?: (f: HandoffFile) => boolean;
+  identity?: (f: HandoffFile) => ReturnType<typeof childIdentity>;
   reattach?: (f: HandoffFile, alive: boolean) => ChatProcess;
 }
 
@@ -149,7 +159,10 @@ export async function reattachChildren(h: ReattachHost): Promise<BootReport> {
       const rec = h.find(id);
       try {
         if (!rec) throw new Error("its record is gone");
-        const alive = (h.alive ?? ((x) => sameProcess({ pid: x.pid, startMs: x.startMs }, mcpConfigPath(id))))(f);
+        const who = (h.identity ?? ((x) => childIdentity({ pid: x.pid, startMs: x.startMs }, mcpConfigPath(id))))(f);
+        // Ours but not the snapshot's process: never adopted on a guess, and never left running unsupervised either.
+        if (who === "marked") throw new Error(`pid ${f.pid} carries this manager's --mcp-config but started at another time`);
+        const alive = who === "same";
         h.adopt(rec, (h.reattach ?? ((x, a) => ChatProcess.reattach(id, x.pid, x, a, h.timeouts)))(f, alive), f);
         if (alive) r.reattached++;
         else r.resumed++;

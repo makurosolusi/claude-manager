@@ -3,7 +3,8 @@ import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
-import { childPaths, sameProcess } from "../src/host/chat.stdio.ts";
+import { childIdentity, childPaths, parseLstart, sameProcess } from "../src/host/chat.stdio.ts";
+import type { ImageBlock } from "../src/host/chat.attachments.ts";
 import type { ChildMeta } from "../src/host/host.handoff.types.ts";
 import { mcpConfigPath } from "../src/host/manager.spawn.ts";
 import { useTempHome } from "./test.home.ts";
@@ -58,14 +59,15 @@ describe("chat child handoff (real process)", () => {
     expect(statSync(p.dir).mode & 0o777).toBe(0o700);
     for (const f of [p.inFifo, p.out, p.err, p.inLog, p.meta]) expect(statSync(f).mode & 0o777).toBe(0o600);
     const sent: string[] = [];
-    const send = (c: ChatProcess, text = "hi") => {
+    const send = (c: ChatProcess, text = "hi", images: ImageBlock[] = []) => {
       const uuid = crypto.randomUUID();
       sent.push(uuid);
-      c.send(text, uuid);
+      c.send(text, uuid, images);
     };
     for (let i = 0; i < 3; i++) send(a);
     await until(() => echoes(evA).length === 3, "3 echoes on A");
     send(a, "x".repeat(30_000)); // a large line still in the writer queue at handoff
+    send(a, "image", [{ type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(1024 * 1024) } }]); // 1 MB: far past the pipe buffer
     send(a);
     const snap = await a.handoff(5000);
     expect(snap).not.toBeNull();
@@ -127,6 +129,21 @@ describe("chat child handoff (real process)", () => {
     rmSync(childPaths(id).dir, { recursive: true, force: true });
     expect((await a.exited).code).toBeNull();
     await until(() => dead(a.pid), "the child's death");
+  }, 20_000);
+
+  test("start times are read in the C locale and UTC; another locale is unreadable, and then the argv marker decides", async () => {
+    expect(parseLstart("Mon Dec 14 10:00:00 2026")).toBe(Date.UTC(2026, 11, 14, 10, 0, 0));
+    expect(parseLstart("Mo 14 Dez 10:00:00 2026")).toBeNull(); // de_DE
+    const { id, a } = launch();
+    const marker = mcpConfigPath(id);
+    const meta = JSON.parse(readFileSync(childPaths(id).meta, "utf8")) as ChildMeta;
+    expect(meta.startMs).toBeGreaterThan(0); // read with LC_ALL=C TZ=UTC whatever this shell's locale
+    expect(childIdentity(meta, marker)).toBe("same");
+    expect(childIdentity(meta, marker, () => null)).toBe("same"); // unreadable now: the marker proves it is ours
+    expect(childIdentity({ ...meta, startMs: 0 }, marker)).toBe("same"); // unreadable at spawn
+    expect(childIdentity(meta, marker, () => meta.startMs + 60_000)).toBe("marked"); // ours, but another process
+    expect(childIdentity(meta, mcpConfigPath(crypto.randomUUID()))).toBe("none");
+    await a.stop();
   }, 20_000);
 
   test("a reused pid is never adopted: the argv must carry the manager's --mcp-config", () => {

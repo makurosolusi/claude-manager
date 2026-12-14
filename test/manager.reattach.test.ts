@@ -9,7 +9,7 @@ import { PTY_DRAIN_MAX_MS } from "../src/host/host.busy.ts";
 import { HANDOFF_VERSION, type ChildSnapshot, type HandoffFile } from "../src/host/host.handoff.types.ts";
 import type { HostState } from "../src/host/host.types.ts";
 import { WriterLocks } from "../src/host/host.writer.ts";
-import { handoffChildren, loadHandoffs, PTY_QUIET_POLL_MS, reattachChildren } from "../src/host/manager.reattach.ts";
+import { handoffChildren, loadHandoffs, PTY_QUIET_POLL_MS, reattachChildren, requeueNote } from "../src/host/manager.reattach.ts";
 import type { LiveChild } from "../src/host/manager.types.ts";
 import { MIN, one, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
@@ -32,6 +32,16 @@ const writeMeta = (id: string, pid: number) => {
 };
 const fakeLive = (child: Partial<ChatProcess>) =>
   ({ child: child as ChatProcess, turnOpen: true, activeAt: 3, workers: new WorkerRegistry({ managerId: "m", now: () => 0, writeUnsafe: () => undefined }) }) as unknown as LiveChild;
+
+describe("requeueNote", () => {
+  test("over the cap it keeps the beginning (the header and the oldest message) and says the rest was cut", () => {
+    const note = requeueNote("owner note", ["first message", "y".repeat(20_000)]);
+    expect(note.length).toBeLessThanOrEqual(8 * 1024);
+    expect(note).toStartWith("owner note\n\n[claude-manager] These messages reached your previous session");
+    expect(note).toContain("first message");
+    expect(note).toEndWith("check the conversation before redoing anything)");
+  });
+});
 
 describe("handoffChildren (fake children, fake clock)", () => {
   test("writes handoff.json for a drained child, cuts one that did not drain, and never signals", async () => {
@@ -61,6 +71,7 @@ describe("handoffChildren (fake children, fake clock)", () => {
     );
     expect(sum.cut).toEqual(["busy"]);
     expect(sum.ms).toBe(PTY_DRAIN_MAX_MS);
+    expect(sum.stopped).toEqual(["quiet"]);
     expect(checks).toBe(2 + PTY_DRAIN_MAX_MS / PTY_QUIET_POLL_MS);
   });
 });
@@ -88,7 +99,7 @@ describe("boot", () => {
     const report = await reattachChildren({
       handoffs: files, locks: new WriterLocks(), log: () => undefined,
       find: (id) => (id === gone || id === stuck ? null : ({ id } as never)),
-      alive: (f) => f.id === live,
+      identity: (f) => (f.id === live ? "same" : "none"),
       reattach: (f, alive) => (adopted.push([f.id, alive]), { pid: f.pid } as ChatProcess),
       adopt: () => undefined,
       fail: (id, _f, rec) => {
@@ -101,6 +112,18 @@ describe("boot", () => {
     expect(report).toMatchObject({ reattached: 1, resumed: 2, lost: 1 });
     for (const id of [live, dead, gone, stuck]) expect(existsSync(childPaths(id).handoff)).toBe(false);
   });
+});
+
+test("reattachChildren never adopts on a guess: a process with our marker but another start time is stopped and resumed", async () => {
+  const id = crypto.randomUUID();
+  writeMeta(id, 1);
+  const failed: string[] = [];
+  const report = await reattachChildren({
+    handoffs: new Map([[id, fileOf(id)]]), locks: new WriterLocks(), log: () => undefined, find: (x) => ({ id: x }) as never,
+    identity: () => "marked", reattach: () => { throw new Error("must not adopt"); }, adopt: () => undefined, fail: (x) => void failed.push(x),
+  });
+  expect(failed).toEqual([id]);
+  expect(report).toMatchObject({ reattached: 0, resumed: 1, lost: 0 });
 });
 
 describe("registry handoff (real fake-claude child)", () => {
@@ -140,6 +163,7 @@ describe("registry handoff (real fake-claude child)", () => {
 });
 
 const pids: number[] = [];
+let rec2Id = "";
 afterEach(async () => {
   await Promise.all(regs.splice(0).map((r) => r.stopAll()));
   for (const pid of pids.splice(0)) {
@@ -169,7 +193,7 @@ async function handedOff(edit: (f: HandoffFile) => void = () => undefined, befor
   const f = JSON.parse(readFileSync(path, "utf8")) as HandoffFile;
   edit(f);
   writeFileSync(path, JSON.stringify(f));
-  return { r2: setup({ state: saved!, save }), rec, pid };
+  return { r1, r2: setup({ state: saved!, save }), rec, pid };
 }
 
 describe("adoption details", () => {
@@ -207,6 +231,22 @@ describe("adoption details", () => {
     r2.approvals.answer(oldId, "owner", "allow"); // what a Telegram or dashboard button sent before the handoff does
     await r2.until(() => (readFileSync(childPaths(rec.id).inLog, "utf8").includes('"request_id":"r-1"') ? true : undefined), "the answer on the child's stdin");
     expect(r2.events.some((e) => e.type === "approval")).toBe(false); // announced before: no second fan-out
+  }, 20_000);
+
+  test("a forced stop after the handoff (SIGTERM, Ctrl-C) never kills a handed-off child", async () => {
+    const { r1, r2, pid } = await handedOff();
+    await r1.reg.killAll(500);
+    process.kill(pid, 0); // still alive
+    expect(await r2.reg.reattachAll()).toMatchObject({ reattached: 1 });
+  }, 20_000);
+
+  test("an approval the child raises during the gap is filed and announced by the next host", async () => {
+    const ask = { type: "control_request", request_id: "r-gap", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } } };
+    const { r2, rec } = await handedOff(() => appendFileSync(childPaths(rec2Id).out, `${JSON.stringify(ask)}\n`), async (_r1, id) => void (rec2Id = id));
+    await r2.reg.reattachAll();
+    const a = await r2.approval();
+    expect(a).toMatchObject({ requestId: "r-gap", managerId: rec.id, status: "pending" });
+    expect(one(r2.reg, rec.id).status).toBe("needs_you");
   }, 20_000);
 
   test("a failed adoption stops the child and resumes the manager with the host-restart note; nothing is lost", async () => {

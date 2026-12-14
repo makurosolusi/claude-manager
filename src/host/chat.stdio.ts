@@ -61,17 +61,38 @@ export function childPaths(id: string): ChildPaths {
   return { dir, inFifo: join(dir, "in.fifo"), out: join(dir, "out"), err: join(dir, "err"), inLog: join(dir, "in.ndjson"), meta: join(dir, "meta.json"), handoff: join(dir, "handoff.json") };
 }
 
-/** Start time of `pid` (ms, 1 s resolution) from `ps -o lstart`, or null when it is gone. */
-export function processStartMs(pid: number): number | null {
-  const r = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
-  const t = Date.parse(r.stdout.toString().trim());
-  return r.exitCode === 0 && Number.isFinite(t) ? t : null;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** `ps` with a fixed locale and zone, so `lstart` reads the same on every host whatever the owner's settings. */
+const PS_ENV = { ...process.env, LC_ALL: "C", LANG: "C", TZ: "UTC" };
+
+/** `ps -o lstart` text in the C locale and UTC ("Mon Dec 14 10:00:00 2026") as ms; null for anything else (another locale). */
+export function parseLstart(text: string): number | null {
+  const m = /^[A-Z][a-z]{2}\s+([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})$/.exec(text.trim());
+  const month = m ? MONTHS.indexOf(m[1]!) : -1;
+  return m && month >= 0 ? Date.UTC(Number(m[6]), month, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])) : null;
 }
 
-/** True when `meta` is still the same live process and its argv carries `marker` (our `--mcp-config`): a reused pid never matches. */
+/** Start time of `pid` (ms, 1 s resolution) from `ps -o lstart`, or null when it is gone or the text can't be read. */
+export function processStartMs(pid: number): number | null {
+  const r = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore", env: PS_ENV });
+  return r.exitCode === 0 ? parseLstart(r.stdout.toString()) : null;
+}
+
+/**
+ * Whose process `meta.pid` is: "same" = the spawned child (argv carries `marker`, our `--mcp-config`, and the start time
+ * matches or can't be read on one side); "marked" = it carries the marker but started at another time (ours, yet not the
+ * one in `meta`); "none" = gone, or someone else's process on a reused pid.
+ */
+export function childIdentity(meta: ChildMeta, marker: string, startOf: (pid: number) => number | null = processStartMs): "same" | "marked" | "none" {
+  const r = Bun.spawnSync(["ps", "-o", "command=", "-p", String(meta.pid)], { stdout: "pipe", stderr: "ignore", env: PS_ENV });
+  if (r.exitCode !== 0 || !r.stdout.toString().includes(marker)) return "none";
+  const now = startOf(meta.pid);
+  return !meta.startMs || now === null || now === meta.startMs ? "same" : "marked";
+}
+
+/** True when `meta.pid` runs with our `marker` in its argv (`childIdentity` is not "none"): ours, never left unsupervised. */
 export function sameProcess(meta: ChildMeta, marker: string): boolean {
-  const r = Bun.spawnSync(["ps", "-o", "command=", "-p", String(meta.pid)], { stdout: "pipe", stderr: "ignore" });
-  return r.exitCode === 0 && r.stdout.toString().includes(marker) && processStartMs(meta.pid) === meta.startMs;
+  return childIdentity(meta, marker) !== "none";
 }
 
 /** A fresh dir for a new child: 0700, the FIFO unlinked and recreated (a dead child's unread bytes never reach a new one), files emptied 0600. */

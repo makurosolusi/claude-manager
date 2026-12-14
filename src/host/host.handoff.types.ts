@@ -103,6 +103,8 @@ export interface HandoffSummary {
   handedOff: string[];
   /** Children stopped instead (PTY past the drain limit, writer not drained in time, Windows): resumed by the next host. */
   cut: string[];
+  /** Quiet terminal children stopped during the handoff (recorded as a host restart; nothing was cut). */
+  stopped?: string[];
   ms: number;
 }
 

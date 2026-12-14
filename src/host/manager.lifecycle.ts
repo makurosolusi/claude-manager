@@ -92,9 +92,10 @@ export abstract class RegistryCore extends RegistryBase {
    */
   async handoffAll(o: HandoffOptions = {}): Promise<HandoffSummary> {
     this.closing = true;
-    const sum = await handoffChildren({ live: this.live, terms: () => [...this.terms.keys()], stopWhenQuiet: (id) => this.stopWhenQuiet(id, "owner"),
+    const sum = await handoffChildren({ live: this.live, terms: () => [...this.terms.keys()], stopWhenQuiet: (id) => this.stopWhenQuiet(id, "host-restart"),
       approvalIds: (id) => Object.fromEntries(this.pendingFor(id).map((a) => [a.requestId, a.id])), log: this.log }, o);
     for (const m of this.state.managers) this.saveWorkers(m.id);
+    for (const id of sum.handedOff) this.live.delete(id); // the next host's now: a forced stop (killAll) must never reach them
     return sum;
   }
 
