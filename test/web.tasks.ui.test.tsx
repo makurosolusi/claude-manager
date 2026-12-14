@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TasksBoard } from "../src/web/components/tasks.board.tsx";
 import { historyText } from "../src/web/components/tasks.drawer.tsx";
 import { RemoteTasks, TasksList } from "../src/web/components/tasks.list.tsx";
-import { createTask, fetchTasks, setPriority, addComment } from "../src/web/lib/tasks.client.ts";
+import { createTask, fetchTasks, setPriority, setStatus, addComment } from "../src/web/lib/tasks.client.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { emptyCounts, REVIEW_STALE_MS, type TaskHistory, type TaskListItem } from "../src/tasks/tasks.types.ts";
 
@@ -30,6 +30,26 @@ test("the board has a column per status, cards with chips, and Cancelled folded"
   expect(html).toContain("worker lost");
   expect(html).toContain("Cancelled (1)");
   expect(html).toContain('href="#/workspace?view=tasks&amp;task=T-1"');
+});
+
+test("cards show the assignee's avatar and role chip, tokens with ≈ $ only when priced, and a count per column", () => {
+  const items = [
+    item(1, { assigneeName: "ann", assigneeRole: "coder", tokens: 12_000, costUsd: 0.42, runs: 1 }),
+    item(2, { tokens: 3000, costUsd: null, runs: 1 }), item(3, { status: "review" }),
+  ];
+  const html = render(createElement(TasksBoard, { now: NOW, href, items, counts: { ...emptyCounts(), todo: 2, review: 1 } }));
+  expect(html).toContain('data-avatar=');
+  expect(html).toContain(">coder<");
+  expect(html).toContain("12.0K tokens · ≈ $0.42");
+  expect(html).toContain("3.0K tokens<");
+  expect(html).not.toContain("$0.00");
+  expect(html).toContain('aria-label="2 tasks"');
+  // Roving focus: one card in the tab order; read-only (the default) cards are not draggable, an owner's are.
+  expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+  expect(html).toContain('draggable="false"');
+  const owner = render(createElement(TasksBoard, { now: NOW, href, items, readOnly: false }));
+  expect(owner).toContain('draggable="true"');
+  expect(owner).toContain("Alt+Left or Right moves a card");
 });
 
 test("a fresh Review task shows no merge chip", () => {
@@ -84,10 +104,12 @@ test("writes post to the three task routes with the owner's input", async () => 
   const { calls } = stub();
   await createTask({ title: "A", body: "", priority: 1, cwd: "/p", managerId: "m1" });
   await setPriority(9, 0);
+  await setStatus(9, "done");
   await addComment(9, "please hurry");
-  expect(calls.map((c) => [c.method, c.url])).toEqual([["POST", "/api/tasks"], ["POST", "/api/tasks/9/priority"], ["POST", "/api/tasks/9/comments"]]);
+  expect(calls.map((c) => [c.method, c.url])).toEqual([["POST", "/api/tasks"], ["POST", "/api/tasks/9/priority"], ["POST", "/api/tasks/9/status"], ["POST", "/api/tasks/9/comments"]]);
+  expect(calls[2]!.body).toEqual({ status: "done" });
   expect(calls[0]!.body).toMatchObject({ title: "A", priority: 1, cwd: "/p", managerId: "m1" });
-  expect(calls[2]!.body).toEqual({ text: "please hurry" });
+  expect(calls[3]!.body).toEqual({ text: "please hurry" });
 });
 
 test("the tab renders its controls with accessible names, and hides New task when read-only", async () => {

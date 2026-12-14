@@ -1,10 +1,14 @@
-import { CircleAlert, GitMerge, ShieldQuestion, User } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type UIEvent } from "react";
+import { GitMerge, ShieldQuestion, User } from "lucide-react";
+import { TASK_DRAG_TYPE, TaskCard } from "@/components/tasks.board.card.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
-import { fmtRelative } from "@/lib/format.ts";
+import { cn } from "@/lib/cn.ts";
+import { boardColumns, boardKey, columnOrder, dropAction, type BoardAction } from "@/lib/tasks.board.keys.ts";
+import { setPriority, setStatus, whyFailed } from "@/lib/tasks.client.ts";
 import { BOARD_COLUMNS, DONE_SHOWN, mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, STATUS_TONE } from "@/lib/tasks.view.ts";
 import { PRIORITY_LABELS, taskRef, type TaskListItem, type TaskStatus } from "../../tasks/tasks.types.ts";
 
-/** The chips a task shows on a card and in a row: priority (when not normal), assignee, unverified, merge not detected. */
+/** The chips a task shows in a row and in the drawer: priority (when not normal), assignee, unverified, merge not detected. */
 export function TaskChips({ t, now }: { t: Pick<TaskListItem, "priority" | "assigneeName" | "unverified" | "status" | "updatedAt">; now: number }) {
   return (
     <>
@@ -16,42 +20,134 @@ export function TaskChips({ t, now }: { t: Pick<TaskListItem, "priority" | "assi
   );
 }
 
-function Card({ t, href, now }: { t: TaskListItem; href: string; now: number }) {
-  return (
-    <a href={href} aria-label={`${taskRef(t.id)} ${t.title}, ${STATUS_LABEL[t.status]}, ${PRIORITY_LABELS[t.priority]} priority`}
-      className="flex min-h-11 flex-col gap-1.5 rounded-lg border bg-card p-2.5 text-sm shadow-xs outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40">
-      <span className="flex items-center gap-2 text-xs text-muted-foreground"><span className="font-mono">{taskRef(t.id)}</span><span className="ml-auto">{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span></span>
-      <span className="font-medium break-words">{t.title}</span>
-      <span className="flex flex-wrap gap-1"><TaskChips t={t} now={now} /></span>
-      {t.why && <span className="flex items-start gap-1 text-xs text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" /><span className="break-words">{t.why}</span></span>}
-      {t.subtasks > 0 && <span className="text-xs text-muted-foreground">{t.subtasks} subtask{t.subtasks === 1 ? "" : "s"}</span>}
-    </a>
-  );
+/** Pixels from a scroll edge under which that edge counts as reached (no fade there). */
+const EDGE_PX = 4;
+const FADE = "2rem";
+/** The fade mask at the edges that have more to scroll. */
+const fadeMask = (start: boolean, end: boolean) =>
+  start && end ? undefined : `linear-gradient(to right, ${start ? "#000" : "transparent"}, #000 ${FADE}, #000 calc(100% - ${FADE}), ${end ? "#000" : "transparent"})`;
+
+interface Props {
+  items: TaskListItem[];
+  counts?: Record<TaskStatus, number>;
+  href: (id: number) => string;
+  now: number;
+  /** A read-only dashboard: no drag, no Alt+arrow moves. */
+  readOnly?: boolean;
+  /** After a move was saved: reload the tasks. */
+  onMoved?: () => void;
 }
 
-/** Status columns (Cancelled folded under them); the columns scroll sideways on a phone. */
-export function TasksBoard({ items, counts, href, now }: { items: TaskListItem[]; counts?: Record<TaskStatus, number>; href: (id: number) => string; now: number }) {
-  const by = (s: TaskStatus) => items.filter((t) => t.status === s);
-  const cancelled = by("cancelled");
+/**
+ * Status columns side by side (all visible on a wide screen; else one scroller with edge fades and sticky headers), a
+ * count per column, Cancelled folded under them. The owner moves a card by dragging it (across: status; up or down: priority)
+ * or with Alt+arrows on a focused card; arrows move the focus.
+ */
+export function TasksBoard({ items, counts, href, now, readOnly = true, onMoved }: Props) {
+  const cols = useMemo(() => boardColumns(items, BOARD_COLUMNS), [items]);
+  const cancelled = useMemo(() => columnOrder(items.filter((t) => t.status === "cancelled")), [items]);
+  const [focusId, setFocusId] = useState<number | null>(null);
+  const [said, setSaid] = useState("");
+  const [edges, setEdges] = useState({ start: true, end: false });
+  const [over, setOver] = useState<TaskStatus | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const byId = (id: number) => items.find((t) => t.id === id);
+
+  const focusCard = (id: number) => {
+    setFocusId(id);
+    root.current?.querySelector<HTMLElement>(`[data-task-id="${id}"]`)?.focus();
+  };
+  const run = useCallback(async (a: BoardAction) => {
+    const t = items.find((x) => x.id === a.id);
+    if (!t || a.kind === "focus") return;
+    const what = a.kind === "status" ? `to ${STATUS_LABEL[a.to]}` : `to ${PRIORITY_LABELS[a.to]} priority`;
+    try {
+      if (a.kind === "status") await setStatus(a.id, a.to);
+      else await setPriority(a.id, a.to);
+      setSaid(`Moved ${taskRef(a.id)} ${what}.`);
+      onMoved?.();
+    } catch (e) {
+      setSaid(`Could not move ${taskRef(a.id)} ${what}: ${whyFailed(e)}`);
+    }
+  }, [items, onMoved]);
+
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const id = Number((e.target as HTMLElement).dataset?.taskId);
+    if (!id) return;
+    const a = boardKey(cols, BOARD_COLUMNS, id, e.key, e.altKey);
+    if (!a) return;
+    e.preventDefault();
+    if (a.kind === "focus") focusCard(a.id);
+    else if (!readOnly) { refocus.current = true; void run(a); }
+  };
+  const measure = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    const start = el.scrollLeft <= EDGE_PX;
+    const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - EDGE_PX;
+    setEdges((p) => (p.start === start && p.end === end ? p : { start, end }));
+  }, []);
+  const onScroll = (e: UIEvent<HTMLDivElement>) => measure(e.currentTarget);
+  useEffect(() => {
+    const el = scroller.current;
+    measure(el);
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measure(el));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [items, measure]);
+  // A keyboard move re-renders the card in its new place: give it the focus back once the reload shows it there.
+  useEffect(() => {
+    if (!refocus.current || focusId == null) return;
+    const el = root.current?.querySelector<HTMLElement>(`[data-task-id="${focusId}"]`);
+    if (el && document.activeElement !== el) { el.focus(); refocus.current = false; }
+  }, [items, focusId]);
+  const dropOn = (to: TaskStatus) => ({
+    onDragOver: (e: DragEvent) => { if (!readOnly && e.dataTransfer.types.includes(TASK_DRAG_TYPE)) { e.preventDefault(); setOver(to); } },
+    onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null); },
+    onDrop: (e: DragEvent) => {
+      setOver(null);
+      const id = Number(e.dataTransfer.getData(TASK_DRAG_TYPE));
+      if (readOnly || !byId(id)) return;
+      e.preventDefault();
+      const before = Number((e.target as HTMLElement).closest<HTMLElement>("[data-task-id]")?.dataset.taskId) || null;
+      const col = BOARD_COLUMNS.indexOf(to);
+      const a = col < 0 ? (byId(id)!.status === to ? null : { kind: "status" as const, id, to }) : dropAction(cols, BOARD_COLUMNS, id, col, before === id ? null : before);
+      if (a) void run(a);
+    },
+  });
+  const tabId = focusId != null && byId(focusId) ? focusId : cols.find((c) => c.length)?.[0]?.id;
+
   return (
-    <div className="flex flex-col gap-3">
-      <div role="list" aria-label="Task board" className="flex snap-x gap-3 overflow-x-auto pb-2">
-        {BOARD_COLUMNS.map((s) => {
-          const all = by(s);
+    <div ref={root} className="flex min-h-80 flex-1 flex-col gap-3" onKeyDown={onKey}>
+      <p role="status" aria-live="polite" className="sr-only">{said}</p>
+      <div ref={scroller} role="list" aria-label="Task board" aria-describedby={readOnly ? undefined : "board-keys"} onScroll={onScroll} data-start={edges.start || undefined} data-end={edges.end || undefined}
+        style={{ maskImage: fadeMask(edges.start, edges.end), WebkitMaskImage: fadeMask(edges.start, edges.end) }}
+        className="grid min-h-0 flex-1 auto-cols-[minmax(14rem,1fr)] grid-flow-col gap-3 overflow-auto overscroll-x-contain pb-2">
+        {BOARD_COLUMNS.map((s, i) => {
+          const all = cols[i]!;
           const shown = s === "done" ? all.slice(0, DONE_SHOWN) : all;
+          const n = counts?.[s] ?? all.length;
           return (
-            <section key={s} role="listitem" aria-label={STATUS_LABEL[s]} className="flex w-[78vw] max-w-72 min-w-60 shrink-0 snap-start flex-col gap-2 rounded-lg bg-muted/40 p-2 sm:w-64">
-              <h3 className="flex items-center gap-2 px-1 text-xs font-semibold"><ToneBadge tone={STATUS_TONE[s]}>{STATUS_LABEL[s]}</ToneBadge><span className="text-muted-foreground">{counts?.[s] ?? all.length}</span></h3>
-              {shown.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">Nothing here.</p> : shown.map((t) => <Card key={t.id} t={t} href={href(t.id)} now={now} />)}
+            <section key={s} role="listitem" aria-label={STATUS_LABEL[s]} {...dropOn(s)}
+              className={cn("flex min-w-0 flex-col gap-2 rounded-lg bg-muted/40 px-2 pb-2", over === s && "ring-2 ring-ring/50")}>
+              <h3 className="sticky top-0 z-10 -mx-2 flex items-center gap-2 rounded-t-lg bg-muted px-3 py-2 text-xs font-semibold">
+                <ToneBadge tone={STATUS_TONE[s]}>{STATUS_LABEL[s]}</ToneBadge>
+                <span className="text-muted-foreground tabular-nums" aria-label={`${n} task${n === 1 ? "" : "s"}`}>{n}</span>
+              </h3>
+              {shown.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">Nothing here.</p>
+                : shown.map((t) => <TaskCard key={t.id} t={t} href={href(t.id)} now={now} tabbable={t.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(t.id)} />)}
               {s === "done" && all.length > shown.length && <p className="px-1 text-xs text-muted-foreground">Latest {DONE_SHOWN} of {counts?.done ?? all.length}. The list shows the rest.</p>}
             </section>
           );
         })}
       </div>
-      {(cancelled.length > 0 || (counts?.cancelled ?? 0) > 0) && (
-        <details className="rounded-lg border p-2 text-sm">
-          <summary className="min-h-8 cursor-pointer text-xs font-medium max-sm:min-h-11 max-sm:leading-[2.75rem]">Cancelled ({counts?.cancelled ?? cancelled.length})</summary>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((t) => <Card key={t.id} t={t} href={href(t.id)} now={now} />)}</div>
+      {!readOnly && <p id="board-keys" className="sr-only">Arrows move between cards. Alt+Left or Right moves a card to the next status, Alt+Up or Down changes its priority. Drag a card to move it.</p>}
+      {(cancelled.length > 0 || (counts?.cancelled ?? 0) > 0 || !readOnly) && (
+        <details {...dropOn("cancelled")} className={cn("rounded-lg border p-2 text-sm", over === "cancelled" && "ring-2 ring-ring/50")}>
+          <summary className="min-h-8 cursor-pointer text-xs font-medium max-sm:min-h-11 max-sm:leading-[2.75rem]">Cancelled ({counts?.cancelled ?? cancelled.length}){!readOnly && <span className="ml-2 font-normal text-muted-foreground">drop a card here to cancel it</span>}</summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((t) => <TaskCard key={t.id} t={t} href={href(t.id)} now={now} tabbable={false} draggable={!readOnly} onFocus={() => setFocusId(t.id)} />)}</div>
         </details>
       )}
     </div>

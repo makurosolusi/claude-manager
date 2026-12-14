@@ -1,6 +1,6 @@
 // Reads and writes of the Tasks tab (/api/tasks), and the hook that keeps the page fresh.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Task, TaskAnalytics, TaskDetail, TaskHistory, TaskListItem, TaskPage, TaskPriority } from "../../tasks/tasks.types.ts";
+import type { Task, TaskAnalytics, TaskDetail, TaskHistory, TaskListItem, TaskPage, TaskPriority, TaskStatus } from "../../tasks/tasks.types.ts";
 import { TASKS_PAGE_DEFAULT, TASKS_TICK_MS } from "../../tasks/tasks.types.ts";
 import { sendJson } from "./api.write.ts";
 import { withQuery } from "./api.client.ts";
@@ -24,6 +24,7 @@ const write = <T>(path: string, body: unknown) => sendJson<T>("POST", path, body
 export interface NewTaskInput { title: string; body: string; priority: TaskPriority; cwd: string; parentId?: number; managerId?: string }
 export const createTask = (input: NewTaskInput) => write<{ task: Task }>(TASKS_PATH, input);
 export const setPriority = (id: number, priority: TaskPriority) => write<{ task: Task }>(`${TASKS_PATH}/${id}/priority`, { priority });
+export const setStatus = (id: number, status: TaskStatus) => write<{ task: Task }>(`${TASKS_PATH}/${id}/status`, { status });
 export const addComment = (id: number, text: string) => write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text });
 
 export interface TasksState {

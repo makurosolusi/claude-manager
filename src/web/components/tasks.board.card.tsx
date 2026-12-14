@@ -1,0 +1,68 @@
+import { CircleAlert, GitMerge, ShieldQuestion } from "lucide-react";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { cn } from "@/lib/cn.ts";
+import { fmtRelative, fmtUsd } from "@/lib/format.ts";
+import { mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, tokensText } from "@/lib/tasks.view.ts";
+import { PRIORITY_LABELS, taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
+
+/** The drag payload type: the task id as text. */
+export const TASK_DRAG_TYPE = "application/x-cm-task";
+
+/** "12k tokens · ≈ $0.42"; the dollars only when the usage pricing priced every run; null when there are no tokens either. */
+export function usageText(t: Pick<TaskListItem, "tokens" | "costUsd">): string | null {
+  if (t.tokens == null && t.costUsd == null) return null;
+  const parts = [...(t.tokens == null ? [] : [`${tokensText(t.tokens)} tokens`]), ...(t.costUsd == null ? [] : [`≈ ${fmtUsd(t.costUsd)}`])];
+  return parts.join(" · ");
+}
+
+interface Props {
+  t: TaskListItem;
+  href: string;
+  now: number;
+  /** Roving focus: only the focused card (or the board's first) is in the tab order. */
+  tabbable: boolean;
+  /** The owner may drag it (never on a read-only dashboard). */
+  draggable: boolean;
+  onFocus: () => void;
+}
+
+/** A board card: a large link to the task with its assignee, role, priority, flags and usage; draggable to move it. */
+export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) {
+  const usage = usageText(t);
+  return (
+    <a href={href} data-task-id={t.id} tabIndex={tabbable ? 0 : -1} draggable={draggable} onFocus={onFocus}
+      onDragStart={(e) => { e.dataTransfer.setData(TASK_DRAG_TYPE, String(t.id)); e.dataTransfer.effectAllowed = "move"; }}
+      aria-label={`${taskRef(t.id)} ${t.title}, ${STATUS_LABEL[t.status]}, ${PRIORITY_LABELS[t.priority]} priority${t.assigneeName ? `, ${t.assigneeName}` : ""}`}
+      aria-roledescription={draggable ? "movable task" : undefined}
+      className={cn("flex min-h-16 flex-col gap-2 rounded-lg border bg-card p-3 text-sm shadow-xs outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40",
+        draggable && "cursor-grab active:cursor-grabbing")}>
+      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="font-mono">{taskRef(t.id)}</span>
+        {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
+        <span className="ml-auto">{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span>
+      </span>
+      <span className="font-medium break-words">{t.title}</span>
+      {(t.assigneeName || t.assigneeRole) && (
+        <span className="flex min-w-0 items-center gap-1.5 text-xs">
+          <AgentAvatar role={t.assigneeRole ?? t.assigneeName ?? ""} size={20} decorative />
+          {t.assigneeName && <span className="truncate">{t.assigneeName}</span>}
+          {t.assigneeRole && <ToneBadge className="ml-auto">{t.assigneeRole}</ToneBadge>}
+        </span>
+      )}
+      {(t.unverified || mergeNotDetected(t, now)) && (
+        <span className="flex flex-wrap gap-1">
+          {t.unverified && <ToneBadge tone="warning" icon={ShieldQuestion}>unverified</ToneBadge>}
+          {mergeNotDetected(t, now) && <ToneBadge tone="warning" icon={GitMerge}>merge not detected</ToneBadge>}
+        </span>
+      )}
+      {t.why && <span className="flex items-start gap-1 text-xs text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" /><span className="break-words">{t.why}</span></span>}
+      {(usage || t.subtasks > 0) && (
+        <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground tabular-nums">
+          {usage && <span>{usage}</span>}
+          {t.subtasks > 0 && <span>{t.subtasks} subtask{t.subtasks === 1 ? "" : "s"}</span>}
+        </span>
+      )}
+    </a>
+  );
+}

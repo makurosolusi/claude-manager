@@ -50,7 +50,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const chatHref = (x: Task) => (x.managerId && x.why !== "manager removed" ? workspaceHref(x.cwd, x.managerId) : null);
   const empty = !t.loading && !t.error && t.items.length === 0 && remote.length === 0;
   return (
-    <div className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4">
+    <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="View" className="inline-flex overflow-hidden rounded-md border">
           <button type="button" aria-pressed={f.mode === "board"} onClick={() => go({ ...f, mode: "board" })} className={seg(f.mode === "board")}><LayoutGrid aria-hidden className="size-4" />Board</button>
@@ -87,7 +87,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
       {t.loading && t.items.length === 0 && <div role="status" aria-label="Loading tasks" className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}
       {empty && <EmptyState size="compact" icon={List} title="No tasks here" line={f.q || f.statuses.length || f.manager || f.agent ? "No task matches these filters." : "The manager's tasks and the ones you create show up here."} />}
       {f.mode === "board" && showingNote(t.items.length, t.counts, f.statuses) && <p className="text-xs text-muted-foreground">{showingNote(t.items.length, t.counts, f.statuses)}</p>}
-      {t.items.length > 0 && (f.mode === "board" ? <TasksBoard items={t.items} counts={t.counts} href={taskHref} now={now} /> : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} />)}
+      {t.items.length > 0 && (f.mode === "board" ? <TasksBoard items={t.items} counts={t.counts} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} /> : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} />)}
       <RemoteTasks rows={remote} now={now} />
       <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={t.reload} now={now} />
       {root && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={root.id} managers={managers} defaultManager={defaultManager}
