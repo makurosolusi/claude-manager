@@ -218,13 +218,16 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
           <UserBubble images={p.images}><MentionText text={p.text} known={crew.known} /></UserBubble>
           {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">With {p.imageCount === 1 ? "1 image" : `${p.imageCount} images`}</p>}
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
-            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, crew.speaker.nickname)}
+            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error}{p.imageCount ? ` ${unsentImages(p.imageCount)}` : ""} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, crew.speaker.nickname)}
           </p>
         </li>
       ))}
     </ol>
   );
 }
+
+/** What a failed send says about its images (they are back in the message box to send again). */
+export const unsentImages = (n: number): string => `${n === 1 ? "1 image was" : `${n} images were`} not sent; ${n === 1 ? "it is" : "they are"} back in the message box.`;
 
 /** True when nothing was said yet and nothing is on its way (the empty-state greeting shows). */
 export function isEmptyChat(view: ChatView, earlier: Earlier, hasTranscript: boolean, pendingCount: number): boolean {

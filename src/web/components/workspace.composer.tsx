@@ -61,12 +61,12 @@ function useDropFiles(onFiles: (files: File[]) => void): boolean {
 
 interface Props {
   /** Sends the text (files already named in it) with the staged image ids. */
-  onSend: (text: string, images: { id: string }[]) => void;
+  onSend: (text: string, images: { id: string; name?: string }[]) => void;
   /** A turn is running: Send goes to the manager at once, Stop and "Send now" appear, and Esc stops. */
   working: boolean;
   onStop: () => void;
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
-  onSendNow?: (text: string, images: { id: string }[]) => void;
+  onSendNow?: (text: string, images: { id: string; name?: string }[]) => void;
   /** `/clear`. */
   onNewChat: () => void;
   meta: ChatMeta;
@@ -158,7 +158,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewCha
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
     const done = attach.items.filter((a) => a.status === "done");
-    (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id! })));
+    (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id!, name: a.name })));
     setText("");
     attach.clear();
     mentions.clear();

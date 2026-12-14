@@ -71,10 +71,10 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const s = files.length ? { ...raw, view: { ...raw.view, workerViews: mergeWorkers(raw.view.workerViews, files) } } : raw;
   const act = useSessionActions(id);
   const smart = useSessionSmart(id);
-  const out = useWorkspaceSend(id);
   const meta = useChatMeta(id);
   const hidePaths = usePrivacy();
   const attach = useAttachments(root?.id);
+  const out = useWorkspaceSend(id, attach.restore); // a failed send puts its images back in the message box
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
   const readOnly = useWriteMode() === false;

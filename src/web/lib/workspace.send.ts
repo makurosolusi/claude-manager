@@ -3,14 +3,20 @@ import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import { whyOf } from "./managers.client.ts";
 import { sendWorkspaceMessage } from "./workspace.client.ts";
 
-/** Sends from this tab with "sending…" shown until the host echoes the message (same uuid). Like `useSessionActions.send`, plus attachments. */
-export function useWorkspaceSend(id: string) {
+/** A sent image as the composer had it: its staged id and its name, enough to put it back. */
+export type SentImage = { id: string; name?: string };
+
+/** Sends from this tab with "sending…" shown until the host echoes the message (same uuid). Like `useSessionActions.send`, plus attachments; a failed send hands its images to `onFailed` (back into the composer). */
+export function useWorkspaceSend(id: string, onFailed?: (images: SentImage[]) => void) {
   const [pending, setPending] = useState<PendingSend[]>([]);
   const patch = (key: string, p: Partial<PendingSend>) => setPending((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
-  const send = (text: string, attachments?: { id: string }[], now = false) => {
+  const send = (text: string, attachments?: SentImage[], now = false) => {
     const key = crypto.randomUUID();
     setPending((l) => [...l, { key, text, ...(attachments?.length ? { imageCount: attachments.length } : {}) }]);
-    sendWorkspaceMessage(id, text, attachments, now).then((r) => patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) }), (e: unknown) => patch(key, { error: whyOf(e) }));
+    sendWorkspaceMessage(id, text, attachments, now).then((r) => patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) }), (e: unknown) => {
+      patch(key, { error: whyOf(e) });
+      if (attachments?.length) onFailed?.(attachments);
+    });
   };
   return { pending, send, dismiss: (key: string) => setPending((l) => l.filter((x) => x.key !== key)) };
 }

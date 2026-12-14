@@ -6,6 +6,10 @@ import { fmtBytes, ImageGrid } from "../src/web/components/chat.images.tsx";
 import { ToolBlocks } from "../src/web/components/chat.tool.blocks.tsx";
 import { UserBubble, withSentNames } from "../src/web/components/workspace.message.tsx";
 import { applyEvent, emptyChat } from "../src/web/lib/managers.model.ts";
+import { emptyView } from "../src/web/components/manager.session.model.tsx";
+import { ChatThread } from "../src/web/components/workspace.chat.tsx";
+import { restoredItems } from "../src/web/lib/workspace.attach.ts";
+import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
 
 const SHA = "a".repeat(64); // test-only key
 const png = { key: SHA, mime: "image/png", size: 2048 };
@@ -46,3 +50,19 @@ describe("images in the chat", () => {
     expect([senderOf({ kind: "user", by: "loopback" }), senderOf({ kind: "user", by: "dev-1" }), senderOf({ kind: "tool", by: "tool" })]).toEqual(["You", "You (another device)", "A tool"]);
   });
 });
+
+describe("a failed send with images", () => {
+  test("says how many images were not sent and puts them back in the message box", () => {
+    const html = renderToStaticMarkup(<ChatThread view={emptyView()} earlier={{ items: [], before: null, loading: false, error: null } as never} onLoadEarlier={() => {}} hasTranscript={false}
+      pending={[{ key: "k", text: "see", imageCount: 2, error: "host is down" }]} onDismissPending={() => {}} running={false} crew={{ speaker: CLAUDE_SPEAKER }} />);
+    expect(html).toContain("Not sent: host is down 2 images were not sent; they are back in the message box.");
+    let n = 0;
+    const back = restoredItems([], [{ id: "s1", name: "a.png" }, { id: "s2" }], () => `r${++n}`);
+    expect(back).toEqual([
+      { key: "r1", name: "a.png", image: true, status: "done", progress: 100, id: "s1" },
+      { key: "r2", name: "pasted image", image: true, status: "done", progress: 100, id: "s2" },
+    ]);
+    expect(restoredItems(back, [{ id: "s1" }], () => "x")).toHaveLength(2);
+  });
+});
+
