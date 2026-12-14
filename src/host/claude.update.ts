@@ -55,6 +55,21 @@ export const runClaude: ClaudeRun = async (argv, timeoutMs, signal) => {
 
 const isMissing = (err: unknown) => ((err as { cause?: { code?: string } }).cause?.code ?? (err as { code?: string }).code) === "ENOENT";
 
+/** `--version` ran but gave no version (timed out, failed, or printed something else); a spawn failure is a plain Error. */
+export class VersionUnreadableError extends Error {
+  override name = "VersionUnreadableError";
+}
+
+/** The version, or null when it ran but could not be read; any other failure (the spawn itself) is rethrown with `what`. */
+export async function versionOrNull(read: Promise<string | null>, what: string): Promise<string | null> {
+  try {
+    return await read;
+  } catch (err) {
+    if (err instanceof VersionUnreadableError) return null;
+    throw new Error(`${what}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
 /** One `--version` read; throws with the cause on a run that fails, times out or prints no version. */
 async function readVersion(argv: string[], label: string, run: ClaudeRun, timeoutMs: number): Promise<string | null> {
   let r: { code: number | null; out: string };
@@ -65,7 +80,7 @@ async function readVersion(argv: string[], label: string, run: ClaudeRun, timeou
     throw new Error(`${label} --version: ${(err as Error).message}`, { cause: err });
   }
   const v = r.code === 0 ? SEMVER_RE.exec(r.out)?.slice(1).join(".") : undefined;
-  if (!v) throw new Error(`${label} --version ${r.code === null ? `timed out after ${timeoutMs / 1000} s` : `exited ${r.code}`} without a version: ${r.out.trim().slice(0, 200)}`);
+  if (!v) throw new VersionUnreadableError(`${label} --version ${r.code === null ? `timed out after ${timeoutMs / 1000} s` : `exited ${r.code}`} without a version: ${r.out.trim().slice(0, 200)}`);
   return v;
 }
 
@@ -161,7 +176,7 @@ export async function updateClaude(d: UpdateDeps): Promise<ClaudeUpdateResult> {
   } catch (err) {
     readError = (err as Error).message;
   }
-  const others = await Promise.all((d.others ?? otherInstalls(binary)).map(async (p) => ({ binary: p, version: await versionOf([p], run).catch(() => null) })));
+  const others = await Promise.all((d.others ?? otherInstalls(binary)).map(async (p) => ({ binary: p, version: await versionOrNull(versionOf([p], run), `reading the version of another install (${p})`) })));
   const other = others.find((o) => o.version !== null && after !== null && versionBelow(after, o.version)) ?? others.find((o) => o.version !== after);
   const otherNote = other ? ` Another Claude Code install reports ${other.version ?? "an unknown version"}, but the host uses this one. Point PATH or CLAUDE_MANAGER_CLAUDE_BIN at the one you keep updated.` : "";
   const res = { ...base, method, after, output, other };

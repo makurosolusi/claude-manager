@@ -62,15 +62,19 @@ export function childrenToRestart(list: ManagerRecord[], installed: string | nul
   return ids;
 }
 
+/** The chat note after a restart onto a new Claude Code version. */
+export const versionRestartNote = (now: string, was: string | undefined): string => `Restarted to use Claude Code ${now}${was ? ` (was ${was})` : ""}`;
+
 /** After each check: fresh health for every chat, and chats still on an older child restart on the new one once idle. */
-export function afterClaudeCheck(o: { list: () => ManagerRecord[]; push: (m: ManagerRecord) => void; restart: (id: string) => Promise<string>; version: () => string | null; log: (line: string) => void }): () => void {
+export function afterClaudeCheck(o: { list: () => ManagerRecord[]; push: (m: ManagerRecord) => void; restart: (id: string, note: string) => Promise<string>; version: () => string | null; log: (line: string) => void }): () => void {
   const done = new Map<string, string>();
   return () => {
     const list = o.list();
     list.forEach(o.push);
     const v = o.version();
     for (const id of childrenToRestart(list, v, done)) {
-      o.restart(id).then((r) => o.log(`manager ${id}: moving to Claude Code ${v}: ${r}`), (err: unknown) => o.log(`manager ${id}: restart onto Claude Code ${v} failed: ${(err as Error).message}`));
+      const was = list.find((m) => m.id === id)?.claudeVersion;
+      o.restart(id, versionRestartNote(v!, was)).then((r) => o.log(`manager ${id}: moving to Claude Code ${v}: ${r}`), (err: unknown) => o.log(`manager ${id}: restart onto Claude Code ${v} failed: ${(err as Error).message}`));
     }
   };
 }

@@ -166,7 +166,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   };
   const facts: HostFacts = { claudeVersion: null, crashMaxResumes: settings.crashMaxResumes };
   const claude = new HostClaudeVersion({ facts, claudeBin, read: o.claudeVersion, run: o.claudeRun, installs: o.claudeInstalls ?? (o.claudeVersion && (() => [])), refreshMs: o.claudeVersionRefreshMs, log,
-    onChange: afterClaudeCheck({ list: () => registry?.list() ?? [], push: (m) => pushHealth(m), restart: (id) => registry!.restartWhenIdle(id), version: () => facts.claudeVersion, log }) });
+    onChange: afterClaudeCheck({ list: () => registry?.list() ?? [], push: (m) => pushHealth(m), restart: (id, note) => registry!.restartWhenIdle(id, note), version: () => facts.claudeVersion, log }) });
   claude.start();
   const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec), ...(conns?.health(rec) ?? [])];
   const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });

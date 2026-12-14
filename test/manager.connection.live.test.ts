@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ConnSwitchEvent } from "../src/claude/connections.types.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { Approvals } from "../src/host/approvals.ts";
+import { versionRestartNote } from "../src/host/claude.version.host.ts";
 import { ConnectionFailover } from "../src/host/connection.failover.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
@@ -148,5 +149,16 @@ describe("the noc-1 case: the host env holds expired X, the saved list holds A",
     await w.reg.send(m.id, "two", crypto.randomUUID(), "owner");
     await w.until(() => w.seen.some((s) => s.token === TOKENS.b), "a turn on B");
     expect(w.copies(TOKENS.b, "one")).toEqual([1]); // the conversation continued on the same session
+  });
+
+  test("a restart onto a new Claude Code version tells the chat so; a connection restart keeps its own note", async () => {
+    const w = world({ port: (url) => memPort([tokenEntry("a", TOKENS.a, { baseUrl: url })]), rejected: [] });
+    const m = await w.reg.start({ cwd: projectIn(ctx.home), prompt: "one" });
+    await w.until(() => w.rec(m.id).lastTurnOk === true, "the first turn");
+    const notes = () => w.events.flatMap((e) => (e.type === "ev" && (e.ev as { kind?: string }).kind === "restarted" ? [(e.ev as { text: string }).text] : []));
+    expect(await w.reg.restartWhenIdle(m.id, versionRestartNote("2.1.340", "2.1.311"))).toBe("restarted");
+    expect(notes()).toEqual(["Restarted to use Claude Code 2.1.340 (was 2.1.311)"]);
+    expect(await w.reg.restartWhenIdle(m.id)).toBe("restarted");
+    expect(notes()).toEqual(["Restarted to use Claude Code 2.1.340 (was 2.1.311)", "Restarted to use the current Claude connection"]);
   });
 });

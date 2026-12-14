@@ -3,7 +3,7 @@ import { installMethod, scanClaudeInstalls, updaterArgv } from "../src/claude/cl
 import { updateRemotesClaude } from "../src/claude/claude.remotes.ts";
 import { CLAUDE_TESTED_FLOOR, versionRule } from "../src/claude/claude.versions.ts";
 import { mapLine, newMapState } from "../src/host/chat.events.ts";
-import { updaterProblem } from "../src/host/claude.update.ts";
+import { updaterProblem, versionOf, versionOrNull } from "../src/host/claude.update.ts";
 import { afterClaudeCheck, childrenToRestart } from "../src/host/claude.version.host.ts";
 import { claudeHealth } from "../src/host/health.claude.ts";
 import { healthContext, type HostFacts } from "../src/host/health.context.ts";
@@ -73,6 +73,12 @@ describe("installs", () => {
     expect(found.map((i) => [i.path, i.onPath])).toEqual([["/a/claude", true], ["/home/o/.local/bin/claude", false]]);
   });
 
+  test("an unreadable version maps to null; a spawn failure is rethrown with context, never swallowed", async () => {
+    expect(await versionOrNull(versionOf(["x"], async () => ({ code: 0, out: "garbage" })), "before")).toBeNull();
+    const boom = versionOf(["x"], async () => { throw new Error("EACCES"); });
+    await expect(versionOrNull(boom, "reading the version before the update")).rejects.toThrow(/^reading the version before the update: x --version: EACCES$/);
+  });
+
   test("a failing updater is explained in plain words", () => {
     expect(updaterProblem("npm ERR! code EACCES")).toContain("no permission");
     expect(updaterProblem("getaddrinfo ENOTFOUND storage.googleapis.com")).toContain("offline");
@@ -105,13 +111,13 @@ describe("a running chat on an old child", () => {
     expect(childrenToRestart(list, "2.1.339", done)).toEqual(["a"]);
     expect(childrenToRestart(list, "2.1.339", done)).toEqual([]);
     expect(childrenToRestart(list, "2.1.340", done)).toEqual(["a", "b"]);
-    const restarted: string[] = [];
+    const restarted: string[][] = [];
     const pushed: string[] = [];
-    const after = afterClaudeCheck({ list: () => list, push: (m) => pushed.push(m.id), restart: async (id) => (restarted.push(id), "restarted"), version: () => "2.1.339", log: () => {} });
+    const after = afterClaudeCheck({ list: () => list, push: (m) => pushed.push(m.id), restart: async (id, note) => (restarted.push([id, note]), "restarted"), version: () => "2.1.339", log: () => {} });
     after();
     after();
     await Bun.sleep(0);
-    expect(restarted).toEqual(["a"]);
+    expect(restarted).toEqual([["a", "Restarted to use Claude Code 2.1.339 (was 2.1.311)"]]);
     expect(pushed).toEqual(["a", "b", "c", "a", "b", "c"]);
   });
 });

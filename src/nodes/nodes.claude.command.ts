@@ -1,7 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { DEFAULT_CLAUDE_BIN } from "../claude/claude.bin.ts";
 import { callerOf } from "../control/control.caller.ts";
-import { updateClaude, versionOf, type ClaudeUpdateResult } from "../host/claude.update.ts";
+import { updateClaude, versionOf, versionOrNull, type ClaudeUpdateResult } from "../host/claude.update.ts";
 import { HostDownError, hostCall } from "../host/host.client.ts";
 
 // `nodes claude-update` on a node: the laptop's "Update Claude Code on remotes" runs it over ssh. The node's own host runs
@@ -21,7 +21,7 @@ async function updateHere(): Promise<ClaudeUpdateResult> {
     return await hostCall<ClaudeUpdateResult>({ verb: "claude.update", args: {} });
   } catch (err) {
     if (!(err instanceof HostDownError)) throw err;
-    const before = await versionOf([DEFAULT_CLAUDE_BIN]).catch(() => null);
+    const before = await versionOrNull(versionOf([DEFAULT_CLAUDE_BIN]), "nodes claude-update: reading the version before the update");
     return updateClaude({ claudeBin: [DEFAULT_CLAUDE_BIN], before });
   }
 }
