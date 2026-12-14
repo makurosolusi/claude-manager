@@ -116,6 +116,6 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/telegram/unpair", reason: "owner only, dashboard only: it cuts the owner's own Telegram channel; an agent must not change who it reaches" },
   { method: "POST", path: "/api/telegram/test", reason: "dashboard only: the setup wizard's Send test to the owner's own phone; agents have no path to send on Telegram" },
   { method: "POST", path: "/api/telegram/afk", reason: "owner only: the owner says they are away and messages go to Telegram; from Telegram itself the owner uses /afk" },
-  { method: "PUT", path: "/api/telegram/settings", reason: "owner only: the telegram.* keys are owner-only; from Terminal the owner runs `claude-manager config set telegram.<key>` (refused in an agent session)" },
+  { method: "PUT", path: "/api/telegram/settings", reason: "owner only: the telegram.* keys are owner-only; from Terminal the owner runs `claude-manager config set telegram.enabled false` (refused in an agent session)" },
   { method: "POST", path: "/api/managers/host/claude-update", reason: "dashboard only, this computer only: it installs software for the owner; from Terminal the owner runs `claude update`" },
 ];
