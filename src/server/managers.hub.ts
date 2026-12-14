@@ -90,8 +90,10 @@ export function createFeeds(opts: FeedOptions = {}) {
     const onEvent = (event: HostEvent) => {
       if (feed.gen !== gen) return;
       if (event.type === "snapshot") [feed.synced, feed.delay] = [true, o.minMs];
-      const frame: ServerFrame = event.type === "health" ? { ...event, health: withHealthLinks(event.health) } : event;
-      for (const ws of feed.clients) send(ws, frame);
+      // Health is masked per client: another device sees Claude Code binaries by file name only.
+      const frameFor = (local: boolean): ServerFrame => (event.type === "health" ? { ...event, health: withHealthLinks(event.health, local) } : event);
+      const [here, away] = [frameFor(true), frameFor(false)];
+      for (const ws of feed.clients) send(ws, ws.data.deviceId === null ? here : away);
     };
     feed.stop = o.subscribe(id, onEvent, {
       onError(err) {

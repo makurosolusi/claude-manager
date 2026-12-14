@@ -47,7 +47,7 @@ export function isManagersWriteRoute(method: string, pathname: string): boolean 
 }
 
 /** GET /api/managers, /outside, /:id, /:id/transcript (alias /:id/messages). */
-export async function routeManagersRead(db: Database, url: URL): Promise<Response> {
+export async function routeManagersRead(db: Database, url: URL, req?: Request, _session?: WriteSession, port?: number): Promise<Response> {
   const path = trim(url.pathname);
   try {
     if (path === OUTSIDE_PATH) return Response.json({ items: await outsideNow(db) });
@@ -61,7 +61,7 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
       return Response.json({ managers: rows, others, max: managersSettings(config).settings.hostMaxManagers, hostHealth: ping.health, hostStartedAt: ping.startedAt, ...stoppedFlag() } satisfies ManagersList);
     }
     if (path === DIVISIONS_PATH) return Response.json(await divisionChoices(url.searchParams.get("cwd")));
-    const idRes = await routeIdRead(path, url);
+    const idRes = await routeIdRead(path, url, req, port);
     if (idRes) return idRes;
     return fail(HTTP.notFound, `unknown endpoint ${path}`);
   } catch (err) {
