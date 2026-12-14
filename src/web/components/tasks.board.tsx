@@ -4,6 +4,7 @@ import { TASK_DRAG_TYPE, TaskCard } from "@/components/tasks.board.card.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
 import { boardColumns, boardKey, columnOrder, dropAction, type BoardAction } from "@/lib/tasks.board.keys.ts";
+import { ApiWriteError } from "@/lib/api.write.ts";
 import { setPriority, setStatus, whyFailed } from "@/lib/tasks.client.ts";
 import { BOARD_COLUMNS, DONE_SHOWN, mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, STATUS_TONE } from "@/lib/tasks.view.ts";
 import { PRIORITY_LABELS, taskRef, type TaskListItem, type TaskStatus } from "../../tasks/tasks.types.ts";
@@ -20,6 +21,7 @@ export function TaskChips({ t, now }: { t: Pick<TaskListItem, "priority" | "assi
   );
 }
 
+const CONFLICT = 409;
 /** Pixels from a scroll edge under which that edge counts as reached (no fade there). */
 const EDGE_PX = 4;
 const FADE = "2rem";
@@ -48,6 +50,8 @@ export function TasksBoard({ items, counts, href, now, readOnly = true, onMoved 
   const cancelled = useMemo(() => columnOrder(items.filter((t) => t.status === "cancelled")), [items]);
   const [focusId, setFocusId] = useState<number | null>(null);
   const [said, setSaid] = useState("");
+  /** A failed move, shown until the next move. */
+  const [notice, setNotice] = useState<string | null>(null);
   const [edges, setEdges] = useState({ start: true, end: false });
   const [over, setOver] = useState<TaskStatus | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -63,13 +67,18 @@ export function TasksBoard({ items, counts, href, now, readOnly = true, onMoved 
     const t = items.find((x) => x.id === a.id);
     if (!t || a.kind === "focus") return;
     const what = a.kind === "status" ? `to ${STATUS_LABEL[a.to]}` : `to ${PRIORITY_LABELS[a.to]} priority`;
+    setNotice(null);
     try {
-      if (a.kind === "status") await setStatus(a.id, a.to);
+      if (a.kind === "status") await setStatus(a.id, a.to, t.status);
       else await setPriority(a.id, a.to);
       setSaid(`Moved ${taskRef(a.id)} ${what}.`);
       onMoved?.();
     } catch (e) {
-      setSaid(`Could not move ${taskRef(a.id)} ${what}: ${whyFailed(e)}`);
+      // 409: the task moved after this board was drawn (manager, ticker, another tab). Show its real place, move nothing.
+      if (e instanceof ApiWriteError && e.status === CONFLICT) {
+        setNotice(`${taskRef(a.id)} changed meanwhile and was not moved. The board now shows where it is.`);
+        onMoved?.();
+      } else setNotice(`Could not move ${taskRef(a.id)} ${what}: ${whyFailed(e)}`);
     }
   }, [items, onMoved]);
 
@@ -122,6 +131,7 @@ export function TasksBoard({ items, counts, href, now, readOnly = true, onMoved 
   return (
     <div ref={root} className="flex min-h-80 flex-1 flex-col gap-3" onKeyDown={onKey}>
       <p role="status" aria-live="polite" className="sr-only">{said}</p>
+      {notice && <p role="alert" className="text-xs text-tone-danger-fg">{notice}</p>}
       <div ref={scroller} role="list" aria-label="Task board" aria-describedby={readOnly ? undefined : "board-keys"} onScroll={onScroll} data-start={edges.start || undefined} data-end={edges.end || undefined}
         style={{ maskImage: fadeMask(edges.start, edges.end), WebkitMaskImage: fadeMask(edges.start, edges.end) }}
         className="grid min-h-0 flex-1 auto-cols-[minmax(14rem,1fr)] grid-flow-col gap-3 overflow-auto overscroll-x-contain pb-2">

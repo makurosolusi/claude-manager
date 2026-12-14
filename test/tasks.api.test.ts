@@ -87,11 +87,11 @@ describe("POST /api/tasks", () => {
   test("priority and comments go to their verbs", async () => {
     const { sent, mod } = fakeHost();
     await post(mod, "/api/tasks/9/priority", { priority: 0 });
-    await post(mod, "/api/tasks/9/status", { status: "cancelled" });
+    await post(mod, "/api/tasks/9/status", { status: "cancelled", from: "todo" });
     await post(mod, "/api/tasks/9/comments", { text: "hello" });
     expect(sent).toEqual([
       { verb: "tasks.priority", args: { id: 9, priority: 0, by: "owner:loopback" } },
-      { verb: "tasks.status", args: { id: 9, status: "cancelled", by: "owner:loopback" } },
+      { verb: "tasks.status", args: { id: 9, status: "cancelled", from: "todo", by: "owner:loopback" } },
       { verb: "tasks.comment", args: { id: 9, text: "hello", by: "owner:loopback" } },
     ]);
   });
@@ -101,7 +101,7 @@ describe("POST /api/tasks", () => {
       ["/api/tasks", { cwd: "/p", managerId: MID }], ["/api/tasks", { cwd: "/p", managerId: "../x", title: "t" }],
       ["/api/tasks", { cwd: "/p", managerId: MID, title: "t", priority: 7 }], ["/api/tasks", { cwd: "/p", managerId: MID, title: "t", parentId: "1" }],
       ["/api/tasks/9/priority", {}], ["/api/tasks/9/priority", { priority: 4 }], ["/api/tasks/9/comments", { text: "" }],
-      ["/api/tasks/9/status", {}], ["/api/tasks/9/status", { status: "finished" }],
+      ["/api/tasks/9/status", {}], ["/api/tasks/9/status", { status: "finished", from: "todo" }], ["/api/tasks/9/status", { status: "done" }], ["/api/tasks/9/status", { status: "done", from: "x" }],
     ];
     for (const [p, b] of cases) expect([p, JSON.stringify(b), (await post(mod, p, b)).status]).toEqual([p, JSON.stringify(b), 400]);
     expect(sent).toEqual([]);

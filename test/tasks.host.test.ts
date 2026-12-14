@@ -190,19 +190,25 @@ describe("API → host, no mocks on either side", () => {
     expect(listHistory(s.db, 1).items.map((h) => [h.kind, h.by])).toEqual([["comment", "owner:loopback"], ["field", "owner:loopback"], ["created", "owner:loopback"]]);
 
     // The owner's board move: recorded as the owner, the manager gets a note, Done stamps done_at; a same-status move writes nothing.
-    const moved = await post("/api/tasks/1/status", { status: "done" });
+    const moved = await post("/api/tasks/1/status", { status: "done", from: "todo" });
     expect([moved.status, (await moved.json()).task.status]).toEqual([200, "done"]);
-    expect(getTask(s.db, 1)!.doneAt).not.toBeNull();
-    expect((await post("/api/tasks/1/status", { status: "done" })).status).toBe(200);
-    expect((await post("/api/tasks/1/status", { status: "bogus" })).status).toBe(400);
-    expect((await post("/api/tasks/9/status", { status: "todo" })).status).toBe(404);
+    const doneAt = getTask(s.db, 1)!.doneAt;
+    expect(doneAt).not.toBeNull();
+    expect((await post("/api/tasks/1/status", { status: "done", from: "done" })).status).toBe(200);
+    // A stale board (it still shows To do) must not reopen the Done task: 409, status and done_at kept.
+    const stale = await post("/api/tasks/1/status", { status: "in_progress", from: "todo" });
+    expect([stale.status, (await stale.json()).error]).toEqual([409, "task T-1 is done now, not todo; reload and try again"]);
+    expect([getTask(s.db, 1)!.status, getTask(s.db, 1)!.doneAt]).toEqual(["done", doneAt]);
+    expect((await post("/api/tasks/1/status", { status: "todo" })).status).toBe(400); // no from
+    expect((await post("/api/tasks/1/status", { status: "bogus", from: "done" })).status).toBe(400);
+    expect((await post("/api/tasks/9/status", { status: "todo", from: "todo" })).status).toBe(404);
     await flush();
     expect(s.reg.notes).toHaveLength(3);
     expect(s.reg.notes.at(-1)!.text).toContain("Owner moved task T-1 \"Fix the login\" from todo to done");
     const h = listHistory(s.db, 1).items[0]!;
     expect([h.kind, h.old, h.new, h.by]).toEqual(["status", "todo", "done", "owner:loopback"]);
     // Without the dashboard key (an agent's curl) the move is refused before the host.
-    const agent = await mod.write(new Request(`${BASE}/api/tasks/1/status`, { method: "POST", body: JSON.stringify({ status: "cancelled" }),
+    const agent = await mod.write(new Request(`${BASE}/api/tasks/1/status`, { method: "POST", body: JSON.stringify({ status: "cancelled", from: "done" }),
       headers: { origin: BASE, "content-type": "application/json" } }), undefined as never, "/api/tasks/1/status", { readOnly: false, token: TOKEN }, 5759);
     expect(agent.status).toBe(403);
     expect(getTask(s.db, 1)!.status).toBe("done");

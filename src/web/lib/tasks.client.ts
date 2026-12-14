@@ -24,7 +24,8 @@ const write = <T>(path: string, body: unknown) => sendJson<T>("POST", path, body
 export interface NewTaskInput { title: string; body: string; priority: TaskPriority; cwd: string; parentId?: number; managerId?: string }
 export const createTask = (input: NewTaskInput) => write<{ task: Task }>(TASKS_PATH, input);
 export const setPriority = (id: number, priority: TaskPriority) => write<{ task: Task }>(`${TASKS_PATH}/${id}/priority`, { priority });
-export const setStatus = (id: number, status: TaskStatus) => write<{ task: Task }>(`${TASKS_PATH}/${id}/status`, { status });
+/** `from` is the status the board showed: the host answers 409 when the task moved since. */
+export const setStatus = (id: number, status: TaskStatus, from: TaskStatus) => write<{ task: Task }>(`${TASKS_PATH}/${id}/status`, { status, from });
 export const addComment = (id: number, text: string) => write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text });
 
 export interface TasksState {

@@ -104,10 +104,10 @@ test("writes post to the three task routes with the owner's input", async () => 
   const { calls } = stub();
   await createTask({ title: "A", body: "", priority: 1, cwd: "/p", managerId: "m1" });
   await setPriority(9, 0);
-  await setStatus(9, "done");
+  await setStatus(9, "done", "review");
   await addComment(9, "please hurry");
   expect(calls.map((c) => [c.method, c.url])).toEqual([["POST", "/api/tasks"], ["POST", "/api/tasks/9/priority"], ["POST", "/api/tasks/9/status"], ["POST", "/api/tasks/9/comments"]]);
-  expect(calls[2]!.body).toEqual({ status: "done" });
+  expect(calls[2]!.body).toEqual({ status: "done", from: "review" });
   expect(calls[0]!.body).toMatchObject({ title: "A", priority: 1, cwd: "/p", managerId: "m1" });
   expect(calls[3]!.body).toEqual({ text: "please hurry" });
 });

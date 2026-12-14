@@ -104,11 +104,16 @@ export function ownerHandlers(d: OwnerDeps) {
     return { task };
   };
 
-  /** The owner's board move: any status, the owner's choice (no guard), a compare-and-set so a move racing the ticker fails as 409. */
+  /**
+   * The owner's board move: any status, the owner's choice (no guard). `from` is the status the owner's board showed; when the
+   * task has moved since (the ticker, the manager or another tab), 409 instead of overwriting the newer status.
+   */
   const status = (a: Args<"tasks.status">): Result<"tasks.status"> => {
     const by = byOf(a.by);
     const t = taskOf(d.db, a.id);
     const to = statusOf(a.status);
+    const from = statusOf(a.from);
+    if (t.status !== from) throw new CliError(`task ${taskRef(t.id)} is ${t.status} now, not ${from}; reload and try again`, 1, "conflict");
     if (t.status === to) return { task: t };
     const step = { status: to, why: null, history: [{ kind: "status" as const, field: "status", old: t.status, new: to }] };
     if (!applyStep(d.db, t, step, by, d.now())) throw new CliError(`task ${taskRef(t.id)} changed meanwhile; reload and try again`, 1, "conflict");
