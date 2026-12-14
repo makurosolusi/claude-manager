@@ -11,6 +11,8 @@ import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
 import { RegistrySwitch } from "./manager.switch.ts";
+import type { HandoffSummary } from "./host.handoff.types.ts";
+import { handoffChildren, type HandoffOptions } from "./manager.reattach.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
 
@@ -229,6 +231,17 @@ export class ManagerRegistry extends RegistrySwitch {
     const done = await Promise.allSettled(ids.map((id) => this.locks.withWriter(id, () => this.stopLocked(id, busy.has(id) ? "host-restart" : "owner"))));
     done.forEach((r, i) => r.status === "rejected" && this.log(`stopping manager ${ids[i]} at shutdown failed: ${msg(r.reason)}`));
     for (const id of ids) this.saveWorkers(id);
+  }
+
+  /**
+   * Host restart: refuses new spawns and hands every chat child to the next host (`handoff.json`, never a signal; see
+   * manager.reattach.ts), giving busy terminal children up to `PTY_DRAIN_MAX_MS` to go quiet. Workers are saved.
+   */
+  async handoffAll(o: HandoffOptions = {}): Promise<HandoffSummary> {
+    this.closing = true;
+    const sum = await handoffChildren({ live: this.live, terms: () => [...this.terms.keys()], stopWhenQuiet: (id) => this.stopWhenQuiet(id, "owner"), log: this.log }, o);
+    for (const m of this.state.managers) this.saveWorkers(m.id);
+    return sum;
   }
 
   /** Forced stop: SIGKILL to every child's group (Windows: taskkill /T), up to `waitMs` for their exits to be recorded, then workers saved. */

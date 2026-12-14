@@ -74,8 +74,8 @@ export interface ChildSnapshot {
   permissionMode: string;
   capabilities: string[] | null;
   stderrTail: string;
-  /** User-message uuids written to stdin and not yet echoed by the child. */
-  unechoed: string[];
+  /** User turns written to stdin and not yet echoed by the child (re-queued to the next child if it exits). */
+  unechoed: { uuid: string; text: string }[];
 }
 
 /** `handoff.json`. */

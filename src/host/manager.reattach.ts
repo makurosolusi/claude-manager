@@ -1,0 +1,159 @@
+import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { ChatProcess, type ChatTimeouts } from "./chat.process.ts";
+import { chatRoot, childPaths, sameProcess } from "./chat.stdio.ts";
+import { HANDOFF_VERSION, type BootReport, type ChildMeta, type HandoffFile, type HandoffSummary } from "./host.handoff.types.ts";
+import { PTY_DRAIN_MAX_MS } from "./host.busy.ts";
+import type { ManagerRecord } from "./host.types.ts";
+import type { WriterLocks } from "./host.writer.ts";
+import { mcpConfigPath } from "./manager.spawn.ts";
+import type { LiveChild } from "./manager.types.ts";
+
+// The registry's side of a lossless host restart: the old host hands each chat child off (`handoff.json`, never a
+// signal), the new host adopts it at boot and handles its output from the saved byte offset on.
+
+/** How long a handoff waits for a child's queued stdin writes; one not drained by then is cut (fits the daemon's deadline). */
+export const HANDOFF_WRITER_DRAIN_MS = 10_000;
+/** How often a busy terminal child is re-checked for quiet during a handoff. */
+export const PTY_QUIET_POLL_MS = 1_000;
+/** Cap of the note that carries turns a dead child never read to the next one (the registry's note cap). */
+const REQUEUE_NOTE_MAX_CHARS = 8 * 1024;
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
+
+/** The text that hands turns a child never read (no `--replay-user-messages` echo) to the next child, appended to `note`. */
+export function requeueNote(note: string | undefined, texts: string[]): string {
+  const add = `[claude-manager] These messages reached your previous session but it ended before reading them:\n\n${texts.join("\n\n---\n\n")}`;
+  return (note ? `${note}\n\n${add}` : add).slice(-REQUEUE_NOTE_MAX_CHARS);
+}
+
+/**
+ * Boot: the valid `handoff.json` of each record, keyed by id. Every other chat dir (no record, no handoff, a bad file)
+ * is removed: its child, if any, is reaped as after a crash. Windows has no handoff.
+ */
+export function loadHandoffs(records: Pick<ManagerRecord, "id">[], log: (line: string) => void, platform = process.platform): Map<string, HandoffFile> {
+  const out = new Map<string, HandoffFile>();
+  if (platform === "win32") return out;
+  let names: string[];
+  try {
+    names = readdirSync(chatRoot());
+  } catch (err) {
+    if (errCode(err) !== "ENOENT") log(`boot: listing ${chatRoot()} failed, no child is reattached: ${msg(err)}`);
+    return out;
+  }
+  const ids = new Set(records.map((r) => r.id));
+  for (const id of names) {
+    const p = childPaths(id);
+    try {
+      const f = ids.has(id) ? (JSON.parse(readFileSync(p.handoff, "utf8")) as HandoffFile) : null;
+      if (f?.v === HANDOFF_VERSION && f.id === id) {
+        out.set(id, f);
+        continue;
+      }
+    } catch (err) {
+      if (errCode(err) !== "ENOENT") log(`boot: manager ${id}: handoff file unreadable, its child is reaped: ${msg(err)}`);
+    }
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+  return out;
+}
+
+/** What `handoffChildren` needs of the registry. */
+export interface HandoffHost {
+  live: ReadonlyMap<string, LiveChild>;
+  terms: () => string[];
+  /** Stops a terminal child if it is quiet; true when stopped. */
+  stopWhenQuiet: (id: string) => Promise<boolean>;
+  log: (line: string) => void;
+}
+
+/** Test seams of `handoffChildren`. */
+export interface HandoffOptions {
+  writerDrainMs?: number;
+  ptyDrainMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Hands every chat child to the next host: awaits its stdin writes, stops reading, writes `handoff.json`. Never signals
+ * a child. A child that can't be handed off (pipes, writes not drained, no `meta.json`) is left as after a crash: the
+ * next host reaps it and resumes it with the host-restart note. Terminal children get up to `ptyDrainMs` to be quiet
+ * and are stopped then; the rest are cut (they die with the host, which owns their PTY).
+ */
+export async function handoffChildren(h: HandoffHost, o: HandoffOptions = {}): Promise<HandoffSummary> {
+  const now = o.now ?? Date.now;
+  const t0 = now();
+  const handedOff: string[] = [];
+  const cut: string[] = [];
+  await Promise.all([...h.live].map(async ([id, l]) => {
+    try {
+      const meta = JSON.parse(readFileSync(childPaths(id).meta, "utf8")) as ChildMeta;
+      const snap = await l.child.handoff(o.writerDrainMs ?? HANDOFF_WRITER_DRAIN_MS);
+      if (!snap) throw new Error("its stdin writes did not drain in time, or it runs on pipes");
+      const file: HandoffFile = {
+        ...snap, v: HANDOFF_VERSION, id, pid: meta.pid, startMs: meta.startMs, notified: snap.pending.map((r) => r.requestId),
+        turnOpen: l.turnOpen, activeAt: l.activeAt, savedAt: Date.now(),
+      };
+      const p = childPaths(id);
+      writeFileSync(`${p.handoff}.tmp`, JSON.stringify(file), { mode: 0o600 });
+      renameSync(`${p.handoff}.tmp`, p.handoff);
+      handedOff.push(id);
+    } catch (err) {
+      h.log(`handoff: manager ${id} is cut and resumed by the next host: ${msg(err)}`);
+      cut.push(id);
+    }
+  }));
+  let terms = h.terms();
+  for (const end = t0 + (o.ptyDrainMs ?? PTY_DRAIN_MAX_MS); terms.length; ) {
+    const left: string[] = [];
+    for (const id of terms) if (!(await h.stopWhenQuiet(id))) left.push(id);
+    terms = left;
+    if (!terms.length || now() >= end) break;
+    await (o.sleep ?? Bun.sleep)(PTY_QUIET_POLL_MS);
+  }
+  for (const id of terms) h.log(`handoff: terminal manager ${id} still busy after ${o.ptyDrainMs ?? PTY_DRAIN_MAX_MS} ms; cut, resumed by the next host`);
+  return { handedOff, cut: [...cut, ...terms], ms: now() - t0 };
+}
+
+/** What `reattachChildren` needs of the registry. */
+export interface ReattachHost {
+  handoffs: ReadonlyMap<string, HandoffFile>;
+  locks: WriterLocks;
+  /** The record, or null when it is gone. */
+  find: (id: string) => ManagerRecord | null;
+  /** Registers `child` as the manager's live child (events, approvals, exit) with the handed-off flags. */
+  adopt: (rec: ManagerRecord, child: ChatProcess, f: HandoffFile) => void;
+  log: (line: string) => void;
+  timeouts?: Partial<ChatTimeouts>;
+  /** Test seams: the identity check and the reattach itself. */
+  alive?: (f: HandoffFile) => boolean;
+  reattach?: (f: HandoffFile, alive: boolean) => ChatProcess;
+}
+
+/**
+ * Boot: adopts every handed-off child. A live one (same pid, start time and `--mcp-config` in its argv) carries on; one
+ * that died in the gap is drained and then goes through the normal exit path, so its last output is kept. The handoff
+ * file is removed once used, so a later crash never adopts from a stale snapshot.
+ */
+export async function reattachChildren(h: ReattachHost): Promise<BootReport> {
+  const t0 = performance.now();
+  const r: BootReport = { reattached: 0, resumed: 0, replayMs: 0, lost: 0 };
+  for (const [id, f] of h.handoffs) {
+    await h.locks.withWriter(id, async () => {
+      rmSync(childPaths(id).handoff, { force: true });
+      const rec = h.find(id);
+      try {
+        if (!rec) throw new Error("its record is gone");
+        const alive = (h.alive ?? ((x) => sameProcess({ pid: x.pid, startMs: x.startMs }, mcpConfigPath(id))))(f);
+        h.adopt(rec, (h.reattach ?? ((x, a) => ChatProcess.reattach(id, x.pid, x, a, h.timeouts)))(f, alive), f);
+        if (alive) r.reattached++;
+        else r.resumed++;
+      } catch (err) {
+        r.lost += f.unechoed.length;
+        h.log(`boot: manager ${id}: reattaching pid ${f.pid} failed, ${f.unechoed.length} unread turn(s) lost: ${msg(err)}`);
+      }
+    });
+  }
+  r.replayMs = Math.round(performance.now() - t0);
+  return r;
+}

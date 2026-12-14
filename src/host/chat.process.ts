@@ -1,17 +1,20 @@
-import type { Subprocess } from "bun";
 import type { ImageBlock } from "./chat.attachments.ts";
 import { ControlChannel } from "./chat.control.ts";
 import { mapLine, newMapState, publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
-import { classifyExit, createLineSplitter, emit, signalGroup, spawnChild, within, type Exit } from "./chat.lines.ts";
+import { classifyExit, emit, signalGroup, within, type Exit } from "./chat.lines.ts";
 import { parsePermissionRequest, permissionResponse, type PermissionRequest, type PermissionResult } from "./chat.permission.ts";
 import { OpenCalls, Ring } from "./chat.ring.ts";
-import { DRAIN_AFTER_EXIT_MS, INTERRUPT_ACK_MS, SET_MODEL_ACK_MS, SET_PERMISSION_MODE_ACK_MS, STDERR_TAIL_MAX, STOP_SIGINT_AFTER_MS, STOP_SIGKILL_AFTER_MS, STOP_SIGTERM_AFTER_MS, STOP_TASK_ACK_MS, USER_MESSAGE_MAX_BYTES, type ChatTimeouts } from "./chat.timeouts.ts";
+import { adoptFilePort, pipePort, spawnFilePort, type ChildPort } from "./chat.stdio.ts";
+import type { ChildSnapshot } from "./host.handoff.types.ts";
+import { INTERRUPT_ACK_MS, SET_MODEL_ACK_MS, SET_PERMISSION_MODE_ACK_MS, STDERR_TAIL_MAX, STOP_SIGINT_AFTER_MS, STOP_SIGKILL_AFTER_MS, STOP_SIGTERM_AFTER_MS, STOP_TASK_ACK_MS, USER_MESSAGE_MAX_BYTES, type ChatTimeouts } from "./chat.timeouts.ts";
 
 export type { Exit } from "./chat.lines.ts";
 export * from "./chat.timeouts.ts";
 
 export interface ChatSpawnOptions {
   cwd: string;
+  /** Manager id: on Unix the child then runs on files under `host/chat/<id>/` and can outlive a host restart. Unset (or Windows): pipes. */
+  id?: string;
   env: Record<string, string | undefined>;
   timeouts?: Partial<ChatTimeouts>;
 }
@@ -26,7 +29,6 @@ export class ChatProcess {
   /** Resolves once the child exited and stdout/stderr are drained (or `DRAIN_AFTER_EXIT_MS` passed). */
   readonly exited: Promise<Exit>;
   private readonly calls = new OpenCalls();
-  private readonly proc: Subprocess<"pipe", "pipe", "pipe">;
   private readonly t: ChatTimeouts;
   private readonly eventCbs = new Set<(e: UiEvent) => void>();
   private readonly exitCbs = new Set<(exit: Exit, openCalls: ToolUse[]) => void>();
@@ -42,39 +44,63 @@ export class ChatProcess {
   private stopPromise: Promise<Exit> | null = null;
   private stderrTail = "";
   private result: { exit: Exit; openCalls: ToolUse[] } | null = null;
+  /** User-message uuids written to a file port and not yet echoed (`--replay-user-messages`), with their text. */
+  private readonly unechoed = new Map<string, string>();
+  private readonly adopted: boolean;
 
   static spawn(cmd: string[], opts: ChatSpawnOptions): ChatProcess {
-    return new ChatProcess(cmd, opts);
+    const files = opts.id && process.platform !== "win32";
+    return new ChatProcess(files ? spawnFilePort(opts.id!, cmd, opts.cwd, opts.env) : pipePort(cmd, opts.cwd, opts.env), opts.timeouts);
   }
 
-  private constructor(cmd: string[], opts: ChatSpawnOptions) {
+  /** Takes over a child the previous host handed off (`snap` from its `handoff()`); `alive` false drains it and reports the exit. */
+  static reattach(id: string, pid: number, snap: ChildSnapshot, alive: boolean, timeouts?: Partial<ChatTimeouts>): ChatProcess {
+    return new ChatProcess(adoptFilePort(id, pid, { out: snap.offset, err: snap.errOffset }, alive), timeouts, snap);
+  }
+
+  private constructor(private readonly port: ChildPort, timeouts?: Partial<ChatTimeouts>, snap?: ChildSnapshot) {
     this.t = {
       sigintAfterMs: STOP_SIGINT_AFTER_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, sigkillAfterMs: STOP_SIGKILL_AFTER_MS,
       interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, setModelAckMs: SET_MODEL_ACK_MS,
-      setPermissionModeAckMs: SET_PERMISSION_MODE_ACK_MS, ...opts.timeouts,
+      setPermissionModeAckMs: SET_PERMISSION_MODE_ACK_MS, ...timeouts,
     };
-    const proc = (this.proc = spawnChild(cmd, opts.cwd, opts.env));
-    const drained = Promise.all([this.readStdout(), this.readStderr()]);
-    this.exited = (async () => {
-      await proc.exited;
-      if ((await within(drained, DRAIN_AFTER_EXIT_MS)) === "timeout") console.error(`chat: pid ${proc.pid} exited but its output is still open; reporting the exit`);
-      const sig = proc.signalCode;
-      const exit: Exit = {
-        code: proc.exitCode,
-        signal: sig == null ? null : String(sig),
-        reason: classifyExit(proc.exitCode, this.stderrTail, { stopping: this.stopping, interruptSignalled: this.interruptSignalled }),
-        stderrTail: this.stderrTail,
-      };
+    this.adopted = !!snap;
+    if (snap) this.restore(snap);
+    this.exited = port.exited.then(({ code, signal }) => {
+      const exit: Exit = { code, signal, reason: classifyExit(code, this.stderrTail, { stopping: this.stopping, interruptSignalled: this.interruptSignalled }), stderrTail: this.stderrTail };
       this.stdinOpen = false;
       this.pending.clear();
       this.result = { exit, openCalls: this.calls.list() };
       emit(this.exitCbs, exit, this.result.openCalls);
       return exit;
-    })();
+    });
+    port.start((l) => this.onLine(l), (text) => (this.stderrTail = (this.stderrTail + text).slice(-STDERR_TAIL_MAX)));
   }
 
   get pid(): number {
-    return this.proc.pid;
+    return this.port.pid;
+  }
+
+  /** Stdout bytes handled so far (file ports; 0 on pipes), for the out-file cap. */
+  outBytes = (): number => this.port.files?.offsets().out ?? 0;
+
+  /**
+   * Texts of user turns written but never echoed, for an adopted child only: across a handoff a write can reach a FIFO
+   * whose reader already died, so on its exit they must reach the next child. A child of this host reports its own exit.
+   */
+  unechoedTurns = (): string[] => (this.adopted ? [...this.unechoed.values()] : []);
+
+  /**
+   * Hands the child to the next host: awaits the stdin writes (up to `ms`), stops reading and returns the state at the
+   * byte offset reached. Null (child kept attached) on pipes, after the exit, or when the writes did not drain in time.
+   */
+  async handoff(ms: number): Promise<ChildSnapshot | null> {
+    const f = this.port.files;
+    if (!f || this.result || !(await f.drain(ms)) || this.result) return null;
+    f.detach();
+    const { out, err } = f.offsets();
+    return { offset: out, errOffset: err, ring: this.ring.snapshot(), mapState: { ...this.mapState }, openCalls: this.calls.list(), pending: this.pendingPermissions(),
+      sessionId: this.sessionId, permissionMode: this.permissionMode, capabilities: this.capabilities, stderrTail: this.stderrTail, unechoed: [...this.unechoed].map(([uuid, text]) => ({ uuid, text })) };
   }
 
   /** Tool calls of the current turn without a result (survives ring eviction). */
@@ -110,6 +136,7 @@ export class ChatProcess {
     const bytes = Buffer.byteLength(text);
     if (bytes > USER_MESSAGE_MAX_BYTES) throw new Error(`chat: message ${uuid} is ${bytes} bytes; the limit is ${USER_MESSAGE_MAX_BYTES}`);
     const content = images.length ? [...images, { type: "text", text }] : text;
+    if (this.port.files) this.unechoed.set(uuid, text);
     this.write({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
   }
 
@@ -134,7 +161,7 @@ export class ChatProcess {
       if (got !== "timeout") return "ack"; // any reply ends the wait, an error ack too
     }
     this.interruptSignalled = true;
-    this.proc.kill("SIGINT");
+    this.port.kill("SIGINT");
     return "signal";
   }
 
@@ -192,15 +219,15 @@ export class ChatProcess {
     return { applied: true, mode: acked };
   }
 
-  /** Closes stdin, then signals the group SIGINT, SIGTERM, SIGKILL, each after its wait. Idempotent; always settles. */
+  /** Closes stdin, then signals the group SIGINT, SIGTERM, SIGKILL, each after its wait (a FIFO stdin never ends: SIGINT at once). Idempotent; always settles. */
   stop(): Promise<Exit> {
     this.stopPromise ??= (async () => {
       this.stopping = true;
       this.closeStdin();
       const steps = [["SIGINT", this.t.sigintAfterMs], ["SIGTERM", this.t.sigtermAfterMs], ["SIGKILL", this.t.sigkillAfterMs]] as const;
       for (const [sig, ms] of steps) {
-        if ((await this.race(null, ms)) === "exited") return this.exited;
-        signalGroup(this.proc.pid, sig);
+        if ((await this.race(null, sig === "SIGINT" && !this.port.eofStops ? 0 : ms)) === "exited") return this.exited;
+        signalGroup(this.port.pid, sig);
       }
       return this.exited;
     })();
@@ -214,15 +241,14 @@ export class ChatProcess {
   }
 
   private write(m: Json): void {
-    if (!this.stdinOpen) throw new Error(`chat: cannot write ${m.type} to pid ${this.proc.pid}: stdin is closed`);
-    this.proc.stdin.write(JSON.stringify(m) + "\n");
-    this.proc.stdin.flush();
+    if (!this.stdinOpen) throw new Error(`chat: cannot write ${m.type} to pid ${this.port.pid}: stdin is closed`);
+    this.port.write(JSON.stringify(m) + "\n");
   }
 
   private closeStdin(): void {
     if (!this.stdinOpen) return;
     this.stdinOpen = false;
-    this.proc.stdin.end();
+    this.port.end();
   }
 
   private handle(line: string): void {
@@ -233,6 +259,7 @@ export class ChatProcess {
       this.mapState.unknown++; // a non-JSON stdout line is dropped like an unknown type
       return;
     }
+    if (m.type === "user" && m.isReplay && typeof m.uuid === "string") this.unechoed.delete(m.uuid);
     const req = parsePermissionRequest(m);
     if (req) {
       this.pending.set(req.requestId, req);
@@ -261,23 +288,21 @@ export class ChatProcess {
     emit(this.eventCbs, ev);
   }
 
-  private async readStdout(): Promise<void> {
-    const split = createLineSplitter((l) => {
-      try {
-        this.handle(l);
-      } catch (err) {
-        // A failed reply write (child gone) must not stop draining stdout; the exit report follows.
-        console.error(`chat: pid ${this.proc.pid}: handling a stdout line failed: ${msg(err)}`);
-      }
-    });
-    for await (const chunk of this.proc.stdout) split.push(chunk);
-    split.end();
+  private onLine(l: string): void {
+    try {
+      this.handle(l);
+    } catch (err) { // a failed reply write (child gone) must not stop draining stdout; the exit report follows
+      console.error(`chat: pid ${this.port.pid}: handling a stdout line failed: ${msg(err)}`);
+    }
   }
 
-  private async readStderr(): Promise<void> {
-    const dec = new TextDecoder();
-    for await (const chunk of this.proc.stderr) {
-      this.stderrTail = (this.stderrTail + dec.decode(chunk, { stream: true })).slice(-STDERR_TAIL_MAX);
-    }
+  /** Loads a handed-off child's state as it was at the snapshot's offset; nothing is published (clients and the budget saw it already). */
+  private restore(s: ChildSnapshot): void {
+    for (const e of s.ring) this.ring.push(e);
+    this.calls.track({ type: "message", msgId: "", text: "", toolUses: s.openCalls }); // re-opens the calls without a result
+    Object.assign(this.mapState, s.mapState);
+    for (const r of s.pending) this.pending.set(r.requestId, r);
+    for (const u of s.unechoed) this.unechoed.set(u.uuid, u.text);
+    Object.assign(this, { capabilities: s.capabilities, sessionId: s.sessionId, permissionMode: s.permissionMode, stderrTail: s.stderrTail });
   }
 }
