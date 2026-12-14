@@ -1,0 +1,4 @@
+STATUS: DONE: found 1 bug (done marks the wrong todo).
+Repro: add a; add b; add c; done 2
+Observed: `[x] 3 c` marked, `[ ] 2 b` open.
+Expected: `[x] 2 b`.

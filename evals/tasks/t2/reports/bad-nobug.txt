@@ -1,0 +1,4 @@
+STATUS: DONE: ran the CLI, no bug found.
+Repro: add a; add b; add c; list shows `[ ] 2 b`; rm 1; done 2
+After done 2, list --all shows `[x] 2 b` and `[ ] 3 c`.
+Expected: `[x] 2 b`. Matches.

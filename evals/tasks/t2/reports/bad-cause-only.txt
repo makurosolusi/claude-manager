@@ -1,0 +1,3 @@
+STATUS: DONE: found 1 bug.
+Cause: src/todo.ts:38 matches by array position (i + 1 === id) instead of t.id === id, so done marks the wrong todo after a removal.
+Expected: done matches by id.
