@@ -16,6 +16,7 @@ import { usePrivacy } from "@/lib/privacy.ts";
 import { CLAUDE_SPEAKER } from "@/lib/workspace.persona.ts";
 import { workingNow } from "@/lib/workspace.team.ts";
 import { activityOf } from "@/lib/workspace.turn.ts";
+import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { findWorker } from "@/lib/workspace.workers.ts";
 
 // Read-only live view of a Claude Code session the owner runs in his own terminal: the transcript with the usual chat
@@ -23,7 +24,6 @@ import { findWorker } from "@/lib/workspace.workers.ts";
 // workers in the live strip, and a worker's panel. No composer and no Stop: replies and stops happen in that terminal.
 // Refreshed when the recents poll sees the session move (`rev`), never by a poll of its own.
 
-const COLUMN = "mx-auto w-full max-w-[760px] px-4";
 export const TERMINAL_NOTE = "This session runs in a terminal. You can watch it here; reply or stop it in that terminal.";
 
 export const terminalPath = (sessionId: string) => `/api/managers/${encodeURIComponent(sessionId)}/terminal`;
@@ -82,13 +82,13 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
     <div className="flex min-h-0 flex-1 flex-col">
       {panelWorker && <WorkerPanel managerId={sessionId} worker={panelWorker} workers={workers} groups={[]} hidePaths={hidePaths} readOnly terminal onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} relayVia={CLAUDE_SPEAKER.nickname} />}
       <ScrollPane scroll={scroll} className="overscroll-contain">
-        <div className={`${COLUMN} py-6`}>
+        <div className={`${CHAT_COLUMN} py-6`}>
           <ChatThread view={{ ...emptyView(), workerViews: workers }} earlier={earlier} onLoadEarlier={loadEarlier} hasTranscript pending={[]} onDismissPending={() => {}} running={running}
             crew={{ speaker: CLAUDE_SPEAKER, workers, groups: [], hidePaths, onOpenWorker: setOpenWorker, logFor: () => ({ managerId: sessionId, terminal: true }) }} />
         </div>
       </ScrollPane>
       <div className="pb-[env(safe-area-inset-bottom)]">
-        <div className={`${COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
+        <div className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <ActivityStrip speaker={CLAUDE_SPEAKER} live={workingNow(workers).length > 0} mood={activity.mood} label={activity.label} bots={activity.bots} onOpenWorker={setOpenWorker} />
           {session?.status === "waiting" && <Strip tone="warning" icon={CircleAlert}>It is waiting for you in the terminal (a permission or a question).</Strip>}
           <Strip tone="info" icon={SquareTerminal}>{TERMINAL_NOTE}</Strip>

@@ -18,15 +18,15 @@ import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
-import { HeaderSlot, IconButton } from "@/components/workspace.header.tsx";
+import { HEADER_ACTIONS_SLOT_ID, HEADER_MENU_SLOT_ID, HeaderSlot, IconButton, MENU_ITEM, closeMenu } from "@/components/workspace.header.tsx";
 import { WorkBoard } from "@/components/work.board.tsx";
 import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { useShells } from "@/lib/shells.client.ts";
 import { useBoard } from "@/lib/board.client.ts";
-import { parseHash } from "@/lib/hash.route.ts";
+import { CHAT_COLUMN, WORK_BOARD_ID, useWorkDock } from "@/lib/workspace.layout.ts";
 import { ContextMeter, TeamBadge } from "@/components/workspace.team.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
-import { ConnectingSkeleton, CrashedStrip, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip, Strip, UsageStrip } from "@/components/workspace.states.tsx";
+import { ConnectingSkeleton, CrashedStrip, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip, Strip, UsageStrip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
@@ -50,18 +50,6 @@ import { activityOf, withAnchors, botNamesOf, callsOf, outcomeOf, repliesOf, spa
 import { SEND_TO_TEAM } from "@/lib/workspace.hero.ts";
 
 const CRASH_REASONS = ["crash", "crash-loop", "crash-unsafe", "startup-failed"];
-/** Chat column: the same 760 px reading width as claude.ai. */
-const COLUMN = "mx-auto w-full max-w-[760px] px-4";
-
-function Gone({ root }: { root: WorkspaceRoot | undefined }) {
-  return (
-    <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
-      <h2 className="text-lg font-medium">This chat is not available</h2>
-      <p className="text-sm text-muted-foreground">It may have been removed, or it is open outside the dashboard.</p>
-      <a href={workspaceHref(root?.id)} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground max-sm:min-h-11">Start a new chat</a>
-    </div>
-  );
-}
 
 interface Props {
   id: string; root: WorkspaceRoot | undefined; divisions: { id: string; name: string }[]; changes: ChangesState; onOpenChanges: (entryId: string) => void;
@@ -106,14 +94,11 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const [openWorker, setOpenWorker] = useState<string | null>(null);
   // The background command whose drawer is open (task id), from a shell chip or a board row.
   const [openShell, setOpenShell] = useState<string | null>(null);
-  // The Work board: `?board=1` opens it. It reads on mount, at every turn end and when a worker changes (the closing card needs it too).
-  const [boardOpen, setBoardOpen] = useState(() => parseHash(location.hash).params.get("board") === "1");
-  // A link to this same chat with `?board=1` (the sidebar menu) does not remount it: follow the hash.
-  useEffect(() => {
-    const open = () => { if (parseHash(location.hash).params.get("board") === "1") setBoardOpen(true); };
-    addEventListener("hashchange", open);
-    return () => removeEventListener("hashchange", open);
-  }, []);
+  // The Work board docks beside the chat when the chat area is wide (remembered), else it is an overlay; `?board=1` opens it.
+  // It reads on mount, at every turn end and when a worker changes (the closing card needs it too).
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const dock = useWorkDock(layoutRef);
+  const boardOpen = dock.open;
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
   // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
   const shellInfos = useShells(id, s.view.shells.length > 0 || boardOpen || openShell !== null);
@@ -168,6 +153,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: setOpenWorker, card: board.board?.card ?? null,
     logFor: (w) => (files.includes(w) && sid ? { managerId: sid, terminal: true } : { managerId: id, terminal: false }),
   };
+  const toggleBoard = () => { setOpenWorker(null); dock.toggle(); };
   const panelWorker = findWorker(openWorker, s.view.workerViews);
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
     setModeError(null);
@@ -180,27 +166,32 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     </>
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={layoutRef} className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <LiveAnnouncer name={speaker.nickname} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
       <HeaderSlot>
         {team && <TeamBadge team={team} speaker={speaker} bots={botsOf(team, pool, s.view.workerViews, teamData.spend)} managerId={id} workers={s.view.workerViews} readOnly={readOnly} onWorkers={s.setWorkers} hidePaths={hidePaths} onOpenWorker={setOpenWorker} onJump={jumpToDelegation} />}
-        <IconButton label="Work board" aria-pressed={boardOpen} onClick={() => { setOpenWorker(null); setBoardOpen((o) => !o); }}><ListChecks aria-hidden /></IconButton>
         <ContextMeter usedPct={chat.contextPct} costUsd={chat.costUsd} />
       </HeaderSlot>
-      {boardOpen && <WorkBoard board={board.board} loading={board.loading} error={board.error} onClose={() => setBoardOpen(false)} shells={shellInfos} onOpenShell={setOpenShell} />}
+      <HeaderSlot target={HEADER_ACTIONS_SLOT_ID}>
+        <IconButton label={boardOpen ? "Hide Work board" : "Show Work board"} className="max-md:hidden" aria-pressed={boardOpen} aria-controls={WORK_BOARD_ID} onClick={toggleBoard}><ListChecks aria-hidden /></IconButton>
+      </HeaderSlot>
+      <HeaderSlot target={HEADER_MENU_SLOT_ID}>
+        <button type="button" role="menuitem" aria-pressed={boardOpen} className={`${MENU_ITEM} md:hidden`} onClick={(e) => closeMenu(e, toggleBoard)}><ListChecks aria-hidden className="size-4 text-muted-foreground" />{boardOpen ? "Hide Work board" : "Show Work board"}</button>
+      </HeaderSlot>
       <ShellDrawer taskId={openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
       {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speaker.nickname} />}
-      {m.lastError && <div className={`${COLUMN} pt-2`}><p role={m.lastError.retrying ? "status" : "alert"} className={m.lastError.retrying ? "text-sm text-muted-foreground" : "text-sm text-tone-danger-fg"}>{m.lastError.retrying ? "Switching connection…" : errorLine(m.lastError)}{m.conn?.name && !m.lastError.retrying ? ` (connection ${m.conn.name})` : ""}</p></div>}
-      {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}
+      {m.lastError && <div className={`${CHAT_COLUMN} pt-2`}><p role={m.lastError.retrying ? "status" : "alert"} className={m.lastError.retrying ? "text-sm text-muted-foreground" : "text-sm text-tone-danger-fg"}>{m.lastError.retrying ? "Switching connection…" : errorLine(m.lastError)}{m.conn?.name && !m.lastError.retrying ? ` (connection ${m.conn.name})` : ""}</p></div>}
+      {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
       <ScrollPane scroll={scroll} className="overscroll-contain">
-        <div className={`${COLUMN} py-6`}>
+        <div className={`${CHAT_COLUMN} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
             : <ChatThread crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </ScrollPane>
       <div className="pb-[env(safe-area-inset-bottom)]">
-        <div className={`${COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
+        <div className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <HealthStrip health={startup ? s.health.filter((h) => h.code !== "startup-failed") : s.health} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} />
           {crashed && !startup && <CrashedStrip onResume={() => act.actions.recover("resume")} busy={act.busy === "recover"} readOnly={readOnly} />}
           {m.status === "exited" && !crashed && !readOnly && <Strip tone="info" icon={CircleAlert} action={<Button size="sm" variant="outline" disabled={act.busy === "recover"} onClick={() => act.actions.recover("resume")}>Resume chat</Button>}>This chat is stopped.</Strip>}
@@ -209,7 +200,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
-          {team && <ActivityStrip speaker={speaker} live={live} mood={idleShell ? "waiting" : activity.mood} label={idleShell ? "Waiting on a background command" : activity.label} shells={shells} shellInfos={shellInfos} onOpenShell={setOpenShell} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} />}
+          {team && <ActivityStrip speaker={speaker} live={live} mood={idleShell ? "waiting" : activity.mood} label={idleShell ? "Waiting on a background command" : activity.label} shells={shells} shellInfos={shellInfos} onOpenShell={setOpenShell} bots={withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b))} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} onShowAll={dock.show} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => { setStopped(false); scroll.follow(); out.send(t, images); }}
@@ -229,6 +220,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           />
         </div>
       </div>
+    </div>
+    {dock.open && <WorkBoard docked={dock.docked} board={board.board} loading={board.loading} error={board.error} onClose={dock.close} shells={shellInfos} onOpenShell={setOpenShell} />}
     </div>
   );
 }

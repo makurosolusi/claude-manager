@@ -1,6 +1,6 @@
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Ellipsis, ExternalLink, Pencil, Trash2 } from "lucide-react";
+import { Ellipsis, ExternalLink, PanelRight, Pencil, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -14,10 +14,15 @@ export const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 px-3 text-left
 /** DOM id of the header spot a live chat fills with its own items (team badge, context meter). */
 export const HEADER_SLOT_ID = "workspace-header-slot";
 
-/** Renders a chat's header items into the frame header: the page draws the header before the chat (and its data) exists. */
-export function HeaderSlot({ children }: { children: ReactNode }) {
+/** DOM id of the header's action group (before Files and More): the live chat puts its Work board button there. */
+export const HEADER_ACTIONS_SLOT_ID = "workspace-header-actions";
+/** DOM id of the More menu's extra-items spot: the live chat adds the Work board item that the narrow header folds in. */
+export const HEADER_MENU_SLOT_ID = "workspace-header-menu";
+
+/** Renders a chat's header items into the frame header (the status group, or `target`): the page draws the header before the chat (and its data) exists. */
+export function HeaderSlot({ children, target = HEADER_SLOT_ID }: { children: ReactNode; target?: string }) {
   const [el, setEl] = useState<HTMLElement | null>(null);
-  useEffect(() => setEl(document.getElementById(HEADER_SLOT_ID)), []);
+  useEffect(() => setEl(document.getElementById(target)), [target]);
   return el ? createPortal(children, el) : null;
 }
 
@@ -42,7 +47,7 @@ export const closeMenu = (e: { currentTarget: Element }, then: () => void) => {
 
 /** Click-to-rename title: a button that turns into a text box (Enter or leaving saves, Esc cancels). */
 export function EditableTitle({ title, onRename, editing, setEditing, className }: { title: string; onRename?: (name: string) => void; editing: boolean; setEditing: (on: boolean) => void; className?: string }) {
-  if (!onRename) return <h1 className={cn("truncate text-sm font-medium", className)}><MentionText text={title} /></h1>;
+  if (!onRename) return <h1 className={cn("min-w-0 text-sm font-medium", className)}><Tooltip side="bottom" content={title} className="max-w-full"><span className="block truncate"><MentionText text={title} /></span></Tooltip></h1>;
   if (editing) {
     const done = (el: HTMLInputElement, save: boolean) => {
       setEditing(false);
@@ -64,13 +69,13 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
   }
   return (
     <h1 className={cn("min-w-0", className)}>
-      <button type="button" title="Rename chat" onClick={() => setEditing(true)} className={`block h-8 max-w-full truncate rounded-md px-1.5 text-left text-sm font-medium hover:bg-accent max-sm:min-h-11 ${FOCUS}`}><MentionText text={title} /></button>
+      <Tooltip side="bottom" content={title} className="max-w-full"><button type="button" aria-label={`Rename chat: ${title}`} onClick={() => setEditing(true)} className={`block h-8 max-w-full truncate rounded-md px-1.5 text-left text-sm font-medium hover:bg-accent max-sm:min-h-11 ${FOCUS}`}><MentionText text={title} /></button></Tooltip>
     </h1>
   );
 }
 
-/** Header "More" menu of a live chat: Rename, the technical view, and Delete (asks first). */
-export function ChatMenu({ details, onRename, onDelete }: { details?: string; onRename?: () => void; onDelete?: () => void }) {
+/** Header "More" menu: Rename, the technical view, Delete (asks first), and what a narrow header folds in (the Files panel, plus the live chat's Work board item). */
+export function ChatMenu({ details, onRename, onDelete, files }: { details?: string; onRename?: () => void; onDelete?: () => void; /** The Files panel: its button leaves the header below `md` and appears here. */ files?: { open: boolean; toggle: () => void } }) {
   const [asking, setAsking] = useState(false);
   return (
     <>
@@ -80,6 +85,8 @@ export function ChatMenu({ details, onRename, onDelete }: { details?: string; on
         </Tooltip>
       )}>
         <div role="menu" aria-label="Chat actions" className="py-1">
+          <div id={HEADER_MENU_SLOT_ID} className="empty:hidden" />
+          {files && <button type="button" role="menuitem" className={`${MENU_ITEM} md:hidden`} onClick={(e) => closeMenu(e, files.toggle)}><PanelRight aria-hidden className="size-4 text-muted-foreground" />{files.open ? "Hide files" : "Show files"}</button>}
           {onRename && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onRename)}><Pencil aria-hidden className="size-4 text-muted-foreground" />Rename</button>}
           {details && <a role="menuitem" href={details} className={MENU_ITEM}><ExternalLink aria-hidden className="size-4 text-muted-foreground" />Open technical view</a>}
           {onDelete && <button type="button" role="menuitem" className={`${MENU_ITEM} text-tone-danger-fg`} onClick={(e) => closeMenu(e, () => setAsking(true))}><Trash2 aria-hidden className="size-4" />Delete</button>}

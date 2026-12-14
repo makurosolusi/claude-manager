@@ -7,12 +7,15 @@ import { cn } from "@/lib/cn.ts";
 import { listManagers, startHost, stop } from "@/lib/managers.client.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { Problem } from "@/lib/workspace.model.ts";
+import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
+import { workspaceHref } from "@/components/workspace.rail.tsx";
+import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { announcement, type TurnSignal } from "@/lib/workspace.turn.ts";
 
 /** Placeholder shaped like a chat while it connects. */
 export function ConnectingSkeleton() {
   return (
-    <div role="status" aria-busy aria-label="Connecting to your chat" className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 py-6">
+    <div role="status" aria-busy aria-label="Connecting to your chat" className={`flex flex-col gap-5 py-6 ${CHAT_COLUMN}`}>
       <div className="ml-auto h-10 w-2/3 animate-pulse rounded-2xl bg-muted" />
       <div className="flex flex-col gap-2"><div className="h-4 w-full animate-pulse rounded bg-muted" /><div className="h-4 w-11/12 animate-pulse rounded bg-muted" /><div className="h-4 w-2/3 animate-pulse rounded bg-muted" /></div>
       <span className="sr-only">Connecting…</span>
@@ -143,6 +146,17 @@ export function CapCard({ max, onRetry }: { max: number; onRetry: () => void }) 
         ))}
       </ul>
       {failure && <p role="alert" className="text-xs text-tone-danger-fg">{failure}</p>}
+    </div>
+  );
+}
+
+/** The chat is gone (removed, or open outside the dashboard): a way to start a new one. */
+export function Gone({ root }: { root: WorkspaceRoot | undefined }) {
+  return (
+    <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
+      <h2 className="text-lg font-medium">This chat is not available</h2>
+      <p className="text-sm text-muted-foreground">It may have been removed, or it is open outside the dashboard.</p>
+      <a href={workspaceHref(root?.id)} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground max-sm:min-h-11">Start a new chat</a>
     </div>
   );
 }

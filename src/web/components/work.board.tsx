@@ -7,6 +7,7 @@ import { timeTone } from "@/components/worker.watch.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { WORK_BOARD_ID } from "@/lib/workspace.layout.ts";
 import { shellOfRow } from "@/lib/shells.view.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 
@@ -73,23 +74,27 @@ interface Props {
   /** The shells the host lists; a shell row that matches one opens its drawer. */
   shells?: readonly ShellInfo[];
   onOpenShell?: (taskId: string) => void;
+  /** Docked beside the chat (static, no focus grab, no Esc) instead of the fixed overlay. */
+  docked?: boolean;
 }
 
-/** The Work board beside the chat: what runs now, the tasks, the debt and the last closing card. */
-export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenShell }: Props) {
+/** The Work board beside the chat: what runs now, the tasks, the debt and the last closing card. Docked it is a column of the chat area; otherwise an overlay that takes focus and closes on Esc. */
+export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenShell, docked = false }: Props) {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
+    if (docked) return;
     close.current?.focus();
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [onClose]);
+  }, [onClose, docked]);
+  const frame = docked ? "w-[360px] flex-none min-h-0" : "fixed inset-y-0 right-0 z-40 w-[min(420px,100vw)] shadow-xl";
   return (
-    <aside aria-label="Work board" className="fixed inset-y-0 right-0 z-40 flex w-[min(420px,100vw)] flex-col border-l bg-background shadow-xl">
+    <aside id={WORK_BOARD_ID} aria-label="Work board" className={`flex flex-col border-l bg-background ${frame}`}>
       <header className="flex items-center gap-2 border-b p-3">
         <ListChecks aria-hidden className="size-4 text-muted-foreground" />
         <h2 className="flex-1 text-sm font-semibold">Work board</h2>
-        <button ref={close} type="button" aria-label="Close" onClick={onClose} className={`inline-flex size-8 items-center justify-center rounded-md hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-4" /></button>
+        <button ref={close} type="button" aria-label={docked ? "Hide Work board" : "Close"} onClick={onClose} className={`inline-flex size-8 items-center justify-center rounded-md hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-4" /></button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
         {error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the board: {error}</p>}
