@@ -13,7 +13,7 @@ export const markMessage = (t: unknown, caller: Caller): string => `[claude-mana
 const NOTE_LABELS: readonly (readonly [RegExp, string])[] = [
   [/^Approval /, "Approval request"], [/^Reminder /, "Reminder"], [/^Connection /, "Connection switched"],
   [/^(The host restarted|You were restarted)/, "Restarted"], [/^Owner (allowed|approved|denied)/, "Policy answer"],
-  [/^Job /, "Scheduled job"], [/^You are taking over/, "Taking over"], [/^(Task T-|Owner (comment|set) )/, "Task"],
+  [/^Job /, "Scheduled job"], [/^Message from the owner via Telegram/, "Telegram"], [/^You are taking over/, "Taking over"], [/^(Task T-|Owner (comment|set) )/, "Task"],
 ];
 const HOST_PREFIX = "[claude-manager] ";
 /** The mark as a title may hold it: Claude's own title or a session name can carry it on one line, its newline collapsed. */

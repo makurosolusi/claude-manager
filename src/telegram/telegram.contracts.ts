@@ -1,0 +1,170 @@
+import type { Database } from "bun:sqlite";
+import type { BotInfo, Clock, OutItem, OutRow, SentRecord, TgApi, TgCallbackQuery, TgChat, TgMessage, TgUpdate, TgUser, TokenState } from "./telegram.types.ts";
+
+// Service contracts between the groups (M12). Group A implements the transport (outbox, poller), Group B the state and
+// security (store, pairing, callbacks, token), Group C wires them in telegram.host.ts. Change a contract only with the manager.
+
+/** Keys of the `tg_state` table. `offset` is owned by `TelegramStore.offset`; the rest are plain strings. */
+export type TgStateKey =
+  | "ownerUserId" | "chatId" | "ownerName" | "ownerUsername" | "pairedAt"
+  | "botId" | "botUsername" | "botName" | "offset" | "afk" | "tokenState" | "lastPollAt" | "testAt";
+
+/** telegram.db access (Group B, telegram.store.ts). All times epoch ms. */
+export interface TelegramStore {
+  get(key: TgStateKey): string | null;
+  /** null deletes the key. */
+  set(key: TgStateKey, value: string | null): void;
+  /** Next getUpdates offset (last update_id + 1); 0 = none yet. Saved before an update is handled (M5). */
+  offset(): number;
+  setOffset(next: number): void;
+  /** Queues an item; null when its dedupe is already queued or sent. */
+  enqueue(item: OutItem, now: number): number | null;
+  /** Items due at `now`, oldest first. */
+  due(now: number, limit: number): OutRow[];
+  /** Counts a failed attempt and schedules the next one. */
+  retry(id: number, nextAt: number, error: string): void;
+  /** Removes the row; `sent` (Telegram accepted it) is recorded in tg_sent when the item has a dedupe. */
+  finish(id: number, sent: { chatId: number; messageId: number } | null, now: number): void;
+  sent(dedupe: string): SentRecord | null;
+  /** Queued rows. */
+  size(): number;
+  /** Drops tg_sent rows older than 7 days and expired callback nonces. */
+  prune(now: number): void;
+  close(): void;
+}
+
+/** A one-time pairing code with its deep link `https://t.me/<bot>?start=<code>`. */
+export interface PairOffer {
+  code: string;
+  link: string;
+  expiresAt: number;
+}
+
+/** A Telegram user who sent the right code; bound only after the owner confirms in the dashboard (H3). */
+export interface PairCandidate {
+  userId: number;
+  chatId: number;
+  name: string;
+  username: string | null;
+  at: number;
+}
+
+/** The paired owner. */
+export interface PairedOwner {
+  userId: number;
+  chatId: number;
+  name: string;
+  username: string | null;
+  pairedAt: number;
+}
+
+/** Pairing (Group B, telegram.pairing.ts): codes are single use, valid 15 min; 5 wrong tries silence a sender until expiry. */
+export interface TelegramPairing {
+  /** Replaces any open offer with a new code. */
+  open(botUsername: string): PairOffer;
+  /** The open, unexpired offer. */
+  offer(): PairOffer | null;
+  /** A private-chat `/start <code>` or `/pair <code>` from a non-owner; returns the candidate on a match, else null (no reply is sent). */
+  claim(msg: TgMessage): PairCandidate | null;
+  candidate(): PairCandidate | null;
+  /** The owner's dashboard confirmation binds the candidate; throws when there is none. */
+  confirm(): PairedOwner;
+  owner(): PairedOwner | null;
+  /** Clears the owner; returns who was paired, so they can be told (H3). */
+  unpair(): PairedOwner | null;
+  /** True only for the paired owner in their private chat. */
+  isOwner(from: TgUser | undefined, chat: TgChat): boolean;
+}
+
+/** What an inline button does; the action is looked up server-side by nonce, never read from callback data (H4). */
+export type CallbackAction =
+  | "approval.allow" | "approval.deny" | "policy.approve" | "policy.deny"
+  | "order.confirm" | "order.cancel" | "stop.confirm" | "stop.cancel";
+
+/** A redeemed button press. `target` = the approval, request or order id the action applies to. */
+export interface CallbackGrant {
+  nonce: string;
+  action: CallbackAction;
+  target: string;
+  chatId: number;
+  messageId: number;
+}
+
+/** Button nonces (Group B, telegram.callbacks.ts), stored in tg_callbacks. */
+export interface TelegramCallbacks {
+  /** A fresh random nonce (≤64 bytes) for one button. */
+  issue(action: CallbackAction, target: string, ttlMs: number): string;
+  /** Ties issued nonces to the message that carries them, once Telegram returns its id. */
+  bind(nonces: string[], chatId: number, messageId: number): void;
+  /** Checks owner, chat, message, expiry and single use, then marks it used; null on any mismatch (forgery, replay). */
+  redeem(q: TgCallbackQuery, ownerUserId: number): CallbackGrant | null;
+}
+
+/** The bot token (Group B, telegram.token.ts). The value never leaves the host process. */
+export interface TelegramToken {
+  state(): TokenState;
+  /** The stored token, or null when missing or unreadable. */
+  read(): Promise<string | null>;
+  /** Cleans a paste, validates it with getMe, stores it; a different bot resets pairing and the offset. */
+  set(raw: string): Promise<BotInfo>;
+  remove(): Promise<boolean>;
+  /** Telegram answered 401: the token is revoked. */
+  markDead(): void;
+}
+
+/** Dependencies of the outbox (Group A, telegram.outbox.ts). */
+export interface OutboxDeps {
+  store: TelegramStore;
+  /** null while there is no usable token. */
+  api: () => TgApi | null;
+  /** The paired owner's chat; null = not paired, nothing is sent. */
+  chatId: () => number | null;
+  /** Masks secrets (vault values, maskText, token patterns) before anything leaves (M9). */
+  redact: (text: string) => string;
+  now: Clock;
+  /** Called with the message ids Telegram returned (one per part), e.g. to bind callback nonces. */
+  onSent?: (item: OutItem, messageIds: number[]) => void;
+}
+
+/** Sends queued items 1/s to the owner, honouring 429 retry_after and retrying other failures with backoff. */
+export interface TelegramOutbox {
+  /** false when dropped (disabled kind, full, duplicate). */
+  push(item: OutItem): boolean;
+  start(): void;
+  stop(): Promise<void>;
+  size(): number;
+}
+
+/** Dependencies of the poller (Group A, telegram.poller.ts). */
+export interface PollerDeps {
+  store: TelegramStore;
+  api: () => TgApi | null;
+  /** Called after the offset moved past `u` (M5). */
+  onUpdate: (u: TgUpdate) => void | Promise<void>;
+  /** 401: the token is dead; polling stops. */
+  onDead: () => void;
+  /** A 409 that outlived the retry window (on) or cleared (off) (M6). */
+  onConflict: (on: boolean) => void;
+  now: Clock;
+}
+
+/** The long-polling loop: deleteWebhook at start, then getUpdates with allowed_updates [message, callback_query]. */
+export interface TelegramPoller {
+  start(): void;
+  stop(): Promise<void>;
+  lastPollAt(): number | null;
+  conflict(): boolean;
+}
+
+/** What Group B's factories receive: the open telegram.db and the clock. */
+export interface TelegramDbDeps {
+  db: Database;
+  now: Clock;
+}
+
+/** What `createTokenService` receives. `apiFor` builds a client for a candidate token (tests pass the fake's base URL there). */
+export interface TokenDeps {
+  store: TelegramStore;
+  apiFor: (token: string) => TgApi;
+  now: Clock;
+}

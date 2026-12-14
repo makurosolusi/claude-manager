@@ -109,5 +109,13 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/workspace/worktree", reason: "dashboard only: the owner removes a clean, merged git worktree from the sidebar; the route refuses agent callers" },
   { method: "POST", path: "/api/managers/:id/permission-mode", reason: "dashboard only in v1: the Workspace chat's mode chip; an agent session sets its own mode with Shift+Tab or --permission-mode" },
   { method: "POST", path: "/api/devices/pair-code", reason: "pairing: the code is a credential, shown only by `claude-manager devices pair`" },
+  { method: "PUT", path: "/api/telegram/token", reason: "owner only: the Telegram bot token, which an agent must neither set nor read; the owner pastes it in Settings › Telegram or runs `claude-manager secret set telegram-bot-token` in their own terminal" },
+  { method: "DELETE", path: "/api/telegram/token", reason: "owner only: the owner's own removal of the Telegram bot token (Replace token in Settings › Telegram)" },
+  { method: "POST", path: "/api/telegram/pair", reason: "owner only, dashboard only: the one-time link binds a Telegram account to the owner channel, so an agent must not start it" },
+  { method: "POST", path: "/api/telegram/pair/confirm", reason: CONSENT },
+  { method: "POST", path: "/api/telegram/unpair", reason: "owner only, dashboard only: it cuts the owner's own Telegram channel; an agent must not change who it reaches" },
+  { method: "POST", path: "/api/telegram/test", reason: "dashboard only: the setup wizard's Send test to the owner's own phone; agents have no path to send on Telegram" },
+  { method: "POST", path: "/api/telegram/afk", reason: "owner only: the owner says they are away and messages go to Telegram; from Telegram itself the owner uses /afk" },
+  { method: "PUT", path: "/api/telegram/settings", reason: "owner only: the telegram.* keys are owner-only; from Terminal the owner runs `claude-manager config set telegram.enabled false` (refused in an agent session)" },
   { method: "POST", path: "/api/managers/host/claude-update", reason: "dashboard only, this computer only: it installs software for the owner; from Terminal the owner runs `claude update`" },
 ];

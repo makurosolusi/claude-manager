@@ -1,0 +1,65 @@
+import type { Config } from "../config/config.store.ts";
+import type { Setting } from "../control/config.settings.ts";
+import { CliError } from "../cli.error.ts";
+import { TG_KINDS, type TelegramSettings, type TgKind } from "./telegram.types.ts";
+
+const MINUTES_PER_DAY = 1440;
+/** Inclusive [min, max] of `telegram.summaryEveryMin`. */
+export const TELEGRAM_RANGES = { summaryEveryMin: [30, MINUTES_PER_DAY] } as const;
+
+/** Defaults: on, every kind but `other`, no quiet hours, a summary every 4 h, the most recent manager. */
+export const TELEGRAM_DEFAULTS: TelegramSettings = {
+  enabled: true,
+  kinds: TG_KINDS.filter((k) => k !== "other"),
+  quietHours: null,
+  summaryEveryMin: 240,
+  managerId: null,
+};
+
+const QUIET_RE = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/;
+
+/** Start and end minute of day of a valid "HH:MM-HH:MM", else null. */
+function quietSpan(v: unknown): [number, number] | null {
+  const m = typeof v === "string" ? QUIET_RE.exec(v) : null;
+  return m ? [Number(m[1]) * 60 + Number(m[2]), Number(m[3]) * 60 + Number(m[4])] : null;
+}
+
+const isKind = (v: unknown): v is TgKind => (TG_KINDS as readonly unknown[]).includes(v);
+const inRange = (v: unknown, [lo, hi]: readonly [number, number]): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
+
+/** The effective settings: a saved value of the wrong shape reads as the default; unknown kinds are dropped. */
+export function telegramSettings(c: Config): TelegramSettings {
+  const raw = c.telegram ?? {};
+  const D = TELEGRAM_DEFAULTS;
+  return {
+    enabled: typeof raw.enabled === "boolean" ? raw.enabled : D.enabled,
+    kinds: Array.isArray(raw.kinds) ? raw.kinds.filter(isKind) : D.kinds,
+    quietHours: quietSpan(raw.quietHours) ? raw.quietHours! : raw.quietHours === null ? null : D.quietHours,
+    summaryEveryMin: raw.summaryEveryMin === null ? null : inRange(raw.summaryEveryMin, TELEGRAM_RANGES.summaryEveryMin) ? raw.summaryEveryMin : D.summaryEveryMin,
+    managerId: typeof raw.managerId === "string" && raw.managerId ? raw.managerId : D.managerId,
+  };
+}
+
+/** True when `now` (local time) falls in the quiet hours; the span may wrap past midnight; an empty span is never quiet. */
+export function inQuietHours(s: Pick<TelegramSettings, "quietHours">, now: Date): boolean {
+  const span = quietSpan(s.quietHours);
+  if (!span) return false;
+  const [from, to] = span;
+  const at = now.getHours() * 60 + now.getMinutes();
+  return from < to ? at >= from && at < to : from > to ? at >= from || at < to : false;
+}
+
+async function checkQuietHours(v: string): Promise<void> {
+  if (!quietSpan(v)) throw new CliError(`telegram.quietHours: expected HH:MM-HH:MM (24 h, local time), got "${v}"`);
+}
+
+const OWNER = "the dashboard's Telegram settings";
+
+/** Settings table rows for `config list|get|set`. All owner-only (H1): they decide what reaches the owner's phone and who answers. */
+export const TELEGRAM_SETTINGS: readonly Setting[] = [
+  { key: "telegram.enabled", type: "bool", default: TELEGRAM_DEFAULTS.enabled, summary: "Use the Telegram owner channel (notifications and messages to the manager)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).enabled },
+  { key: "telegram.kinds", type: "list", values: TG_KINDS, default: TELEGRAM_DEFAULTS.kinds, summary: `Message kinds sent to Telegram (${TG_KINDS.join(", ")})`, applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).kinds },
+  { key: "telegram.quietHours", type: "text", nullable: true, default: null, summary: "Quiet hours, HH:MM-HH:MM local time: only urgent messages, silently (none = off)", applies: "now", ownerOnly: OWNER, check: checkQuietHours, get: (c) => telegramSettings(c).quietHours },
+  { key: "telegram.summaryEveryMin", type: "int", range: TELEGRAM_RANGES.summaryEveryMin, nullable: true, default: TELEGRAM_DEFAULTS.summaryEveryMin, summary: "Minutes between progress summaries on Telegram (none = off)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).summaryEveryMin },
+  { key: "telegram.managerId", type: "text", nullable: true, default: null, summary: "Manager that receives your Telegram messages (none = the most recently active one)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).managerId },
+];

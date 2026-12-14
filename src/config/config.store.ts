@@ -12,6 +12,7 @@ import { pickRoleOverrides, type RoleOverrides } from "./config.roles.ts";
 import { type DivisionsConfig, pickDivisions } from "./config.divisions.ts";
 import type { MarketEntry } from "../market/market.types.ts";
 import type { NodesSettings } from "../nodes/nodes.config.ts";
+import type { TelegramSettings } from "../telegram/telegram.types.ts";
 
 export { DEFAULT_TIER_MODELS, isTier, TIER_ALIAS, TIER_ENV, TIERS, type Tier } from "./config.tiers.ts";
 
@@ -78,6 +79,8 @@ export interface Config extends Partial<ManagersSettings> {
   nodes?: Partial<NodesSettings>;
   /** Server of the feedback channel (src/feedback); absent = the default. The device token is sent there, so only the owner sets it. */
   feedbackUrl?: string;
+  /** Telegram owner channel (src/telegram/telegram.config.ts), kept raw; `telegramSettings` validates. Owner-only. Absent = defaults. */
+  telegram?: Partial<TelegramSettings>;
 }
 
 export type StatusLineMode = "standard" | "minimal" | "off";
@@ -117,6 +120,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(isLogDetail(saved.logDetail) ? { logDetail: saved.logDetail } : {}), // a bad hand-edit reads as the default; doctor warns
     ...(saved.nodes !== undefined ? { nodes: saved.nodes } : {}), // raw; `nodesSettings` validates
     ...(typeof saved.feedbackUrl === "string" && saved.feedbackUrl ? { feedbackUrl: saved.feedbackUrl } : {}),
+    ...(saved.telegram !== undefined ? { telegram: saved.telegram } : {}), // raw; `telegramSettings` validates
     ...pickManagers(saved), // raw; `managersSettings` validates
   };
 }

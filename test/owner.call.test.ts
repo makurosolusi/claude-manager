@@ -19,7 +19,9 @@ test("a write to every API route asks; off says nothing; reads stay free", () =>
   expect(writes.length).toBeGreaterThan(40);
   for (const { method, path } of writes) {
     for (const cmd of [`curl -s -X ${method} "$BASE${path}" -d '{}'`, `curl -sX${method} ${API}${path}`]) {
-      expect([cmd, asks(cmd), decision(cmd, "off").decision]).toEqual([cmd, true, "default"]);
+      // The Telegram owner channel is denied to agents outright, at every level (policy.telegram.ts, H3)
+      const want = path.startsWith("/api/telegram") ? [false, "deny"] : [true, "default"];
+      expect([cmd, asks(cmd), decision(cmd, "off").decision]).toEqual([cmd, ...want]);
     }
     expect([path, asks(`curl -s ${API}${path}`)]).toEqual([path, false]);
   }

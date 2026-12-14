@@ -6,7 +6,8 @@ import { auditExec, hasTerminal } from "../secrets/secrets.audit.ts";
 import { execWithSecret } from "../secrets/secrets.exec.ts";
 import { readIndex, updateIndex } from "../secrets/secrets.index.ts";
 import { readSecretValue } from "../secrets/secrets.input.ts";
-import { assertSecretName } from "../secrets/secrets.names.ts";
+import { assertSecretName, HOST_ONLY_SECRETS } from "../secrets/secrets.names.ts";
+import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
 import type { Command } from "./command.types.ts";
 
 const USAGE = `Usage: claude-manager secret <set|list|rm|exec> ...
@@ -34,8 +35,7 @@ async function setSecret(rest: string[], d: SecretDeps, backend: Backend): Promi
   const note = flags[0] === "--note" ? flags[1] : undefined;
   if (flags.length && (flags.length !== 2 || note === undefined)) throw usage('secret set: expected <name> [--note "..."]');
   assertSecretName(name);
-  await backend.put(name!, await (d.readValue ?? readSecretValue)());
-  await updateIndex((idx) => { idx[name!] = { created: (Object.hasOwn(idx, name!) ? idx[name!]!.created : undefined) ?? new Date().toISOString(), ...(note ? { note } : Object.hasOwn(idx, name!) && idx[name!]!.note ? { note: idx[name!]!.note } : {}) }; });
+  await storeSecret(name!, await (d.readValue ?? readSecretValue)(), { note, backend });
   (d.out ?? console.log)(`Stored secret ${name} in ${backend.label}. Use it with: claude-manager secret exec ${name} --env SECRET -- your-command`);
 }
 
@@ -45,6 +45,7 @@ async function execSecret(rest: string[], d: SecretDeps, backend: Backend, calle
   const [name, ...flags] = rest.slice(0, split);
   const cmd = rest.slice(split + 1);
   assertSecretName(name);
+  if (HOST_ONLY_SECRETS.includes(name!)) throw new CliError(`Secret ${name} is read only by the claude-manager host, never by secret exec.`, 1, "conflict");
   const viaStdin = flags.length === 1 && flags[0] === "--stdin";
   if (!viaStdin && flags.length && !(flags.length === 2 && flags[0] === "--env" && ENV_NAME_RE.test(flags[1]!))) throw usage("secret exec: expected [--env VAR | --stdin]");
   if (!Object.hasOwn(await readIndex(), name!)) throw new CliError(`No secret named ${name}. Run: claude-manager secret list`, 1, "not_found");
@@ -78,9 +79,7 @@ export async function runSecret(args: string[], d: SecretDeps = {}): Promise<num
   }
   const name = assertSecretName(rest[0]);
   if (rest.length !== 1) throw usage("secret rm: expected <name>");
-  if (!Object.hasOwn(await readIndex(), name)) throw new CliError(`No secret named ${name}.`, 1, "not_found");
-  await backend.remove(name);
-  await updateIndex((idx) => { delete idx[name]; });
+  if (!(await removeSecret(name, backend))) throw new CliError(`No secret named ${name}.`, 1, "not_found");
   out(`Removed secret ${name}.`);
   return 0;
 }

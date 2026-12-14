@@ -225,6 +225,19 @@ By default the build is signed ad hoc, so on another Mac right-click the app and
 
 With an identity only, the app is signed but not notarized. See [docs/native.md](docs/native.md).
 
+### Telegram
+
+Settings › Managers › Telegram connects one Telegram bot as your own channel: notifications reach your phone and your messages reach the main manager. A step-by-step setup guides you:
+
+1. Open BotFather (link or QR code), send `/newbot`, pick a name and a username ending in `bot`.
+2. Paste the token BotFather sends. The field is masked; the token is stored in the secret store and never shown again. As an alternative, run `claude-manager secret set telegram-bot-token` in a terminal.
+3. The dashboard checks the token with Telegram and shows the bot's name.
+4. Open the one-time link (or scan its QR code) and tap Start, then confirm your account in the dashboard.
+5. Send a test message; a checklist shows token, polling, account and test.
+
+You also choose which manager gets your messages, which kinds are sent, quiet hours and an away (AFK) mode. Only you, on this computer or through your own ssh tunnel, can change these; agents cannot.
+Limit: pairing and token changes are guarded by a per-boot dashboard key that agents are blocked from reading; any other program running as your user can read it.
+
 ## Usage analytics
 
 `sync` imports Claude Code transcripts into a local SQLite database. `stats` prints tokens and estimated cost by model, role, project or day. The Usage page shows the same data with cost per day, top projects, top sessions and cost by tier. Costs are estimates at public list prices, not your bill.

@@ -1,0 +1,152 @@
+import type { Approval } from "../host/approvals.ts";
+import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
+import type { Card } from "../board/board.types.ts";
+import type { CallbackAction } from "./telegram.contracts.ts";
+import type { OutItem, TelegramSettings, TgButton, TgKind } from "./telegram.types.ts";
+
+// Outbound notifications: host events become outbox items for the paired owner. Approvals and questions carry inline
+// buttons that answer through the existing approval path; done and failed reports carry their verified or unverified
+// label; quiet hours hold everything but urgent approvals until they end, then one digest goes out.
+
+/** Button lifetime when the approval has no timeout of its own. */
+export const BUTTON_TTL_MS = 24 * 60 * 60_000;
+/** Longest preview of a tool's input in an approval message. */
+const PREVIEW_MAX = 300;
+/** Options of a single-choice question offered as buttons; more need the dashboard. */
+const OPTIONS_MAX = 6;
+/** Lines of a closing card per section. */
+const CARD_LINES = 5;
+/** Quiet-hours items kept for the digest. */
+const HELD_MAX = 20;
+
+export interface NotifyDeps {
+  push: (item: OutItem) => boolean;
+  issue: (action: CallbackAction, target: string, ttlMs: number) => string;
+  settings: () => TelegramSettings;
+  afk: () => boolean;
+  /** The dashboard is open on this manager: unless AFK, the owner is there and Telegram stays quiet. */
+  watching: (managerId: string) => boolean;
+  nameOf: (managerId: string) => string;
+  inQuiet: (now: number) => boolean;
+  now: () => number;
+}
+
+export interface TelegramNotifier {
+  onEvent(e: HostEvent): void;
+  onCard(managerId: string, card: Card): void;
+  /** Flushes the quiet-hours digest once they end, and sends the periodic summary while AFK. */
+  tick(summary: () => string | null): void;
+}
+
+type AskQuestion = { question?: unknown; multiSelect?: unknown; options?: { label?: unknown }[] };
+
+/** One line about what the tool wants to do: its command, path or URL, else a JSON preview. The outbox redacts it. */
+export function inputPreview(input: Record<string, unknown>): string {
+  const pick = ["command", "file_path", "path", "url", "pattern"].map((k) => input[k]).find((v) => typeof v === "string") as string | undefined;
+  const text = pick ?? JSON.stringify(input);
+  return text.length <= PREVIEW_MAX ? text : `${text.slice(0, PREVIEW_MAX - 1)}…`;
+}
+
+/** The single, single-choice question of an AskUserQuestion input, or null when it needs the dashboard. */
+function singleQuestion(input: Record<string, unknown>): { question: string; labels: string[] } | null {
+  const qs = Array.isArray(input.questions) ? (input.questions as AskQuestion[]) : [];
+  const q = qs.length === 1 ? qs[0]! : null;
+  if (!q || typeof q.question !== "string" || q.multiSelect === true || !Array.isArray(q.options)) return null;
+  const labels = q.options.map((o) => o?.label).filter((l): l is string => typeof l === "string" && !!l);
+  return labels.length && labels.length <= OPTIONS_MAX ? { question: q.question, labels } : null;
+}
+
+/** "verified" when no unverified debt is left on the card, else "unverified (N)". */
+export function cardLabel(card: Card): string {
+  const n = card.debt.filter((x) => x.kind === "unverified").length;
+  return n ? `unverified (${n})` : "verified";
+}
+
+const failedExit = (m: ManagerRecord) => !!m.exit && ["crash", "crash-loop", "startup-failed", "crash-unsafe"].includes(m.exit.reason);
+
+/** Creates the notifier; every send decision (kind on, AFK, watching, quiet hours) is made here, the outbox only sends. */
+export function createNotifier(d: NotifyDeps): TelegramNotifier {
+  const held: string[] = [];
+  let heldDropped = 0;
+  let wasQuiet = false;
+  let lastSummary = d.now();
+  let inbox = 0;
+
+  /** The kind is on and the owner is not at this manager's dashboard (or is AFK). */
+  function wanted(kind: TgKind, managerId: string | null): boolean {
+    const s = d.settings();
+    return s.enabled && s.kinds.includes(kind) && !(managerId && !d.afk() && d.watching(managerId));
+  }
+
+  /** Sends `item` when wanted; holds non-urgent items in quiet hours for the digest. */
+  function send(kind: TgKind, managerId: string | null, item: Omit<OutItem, "kind">): void {
+    if (!wanted(kind, managerId)) return;
+    if (!item.urgent && d.inQuiet(d.now())) {
+      if (held.length < HELD_MAX) held.push(item.text.split("\n")[0]!);
+      else heldDropped++;
+      return;
+    }
+    d.push({ kind, ...item });
+  }
+
+  function onApproval(a: Approval): void {
+    if (!wanted(a.kind === "question" ? "questions" : "approvals", a.managerId)) return; // no button nonces for nothing
+    const name = d.nameOf(a.managerId);
+    const ttl = a.expiresAt ? Math.max(1, Date.parse(a.expiresAt) - d.now()) : BUTTON_TTL_MS;
+    const btn = (text: string, action: CallbackAction, target = a.id): TgButton => ({ text, callback_data: d.issue(action, target, ttl) });
+    const who = a.agentId ? `a worker of ${name}` : name;
+    if (a.kind === "terminal") {
+      return send("approvals", a.managerId, { text: `${who} waits for you in the terminal: ${a.tool}. Answer it there.`, urgent: true, dedupe: `approval:${a.id}` });
+    }
+    if (a.kind === "question") {
+      const q = singleQuestion(a.input);
+      const text = q ? `${who} asks: ${q.question}` : `${who} asks you a question. Answer it in the dashboard.`;
+      const buttons = q ? [...q.labels.map((l, i) => [btn(l, "approval.allow", `${a.id}#${i}`)]), [btn("Skip", "approval.deny")]] : [[btn("Skip", "approval.deny")]];
+      return send("questions", a.managerId, { text, buttons, urgent: true, dedupe: `approval:${a.id}` });
+    }
+    const what = a.kind === "plan" ? "wants to start its plan" : `asks to use ${a.tool}`;
+    const text = `Approval needed: ${who} ${what}.${a.kind === "plan" ? "" : `\n${inputPreview(a.input)}`}`;
+    send("approvals", a.managerId, { text, buttons: [[btn("Allow once", "approval.allow"), btn("Deny", "approval.deny")]], urgent: true, dedupe: `approval:${a.id}` });
+  }
+
+  return {
+    onEvent(e) {
+      if (e.type === "approval") return onApproval(e.approval as Approval);
+      if (e.type === "inbox") {
+        // Policy changes are dashboard-only (M11): the owner is told, with no buttons.
+        if (e.count > inbox) send("approvals", null, { text: `${e.count} policy request(s) wait for you in the dashboard. Policy changes are answered there only.`, urgent: false });
+        inbox = e.count;
+        return;
+      }
+      if (e.type === "status" && e.status === "exited" && failedExit(e.manager)) {
+        const exit = e.manager.exit!;
+        send("failed", e.managerId, { text: `Failed: ${d.nameOf(e.managerId)} stopped (${exit.reason}${exit.detail ? `: ${exit.detail}` : ""}).`, urgent: false, dedupe: `failed:${e.managerId}:${exit.at}` });
+      }
+    },
+    onCard(managerId, card) {
+      const name = d.nameOf(managerId);
+      const lines = (title: string, xs: string[]) => (xs.length ? [`${title}:`, ...xs.slice(0, CARD_LINES).map((x) => `• ${x}`), ...(xs.length > CARD_LINES ? [`• and ${xs.length - CARD_LINES} more`] : [])] : []);
+      const debt = card.debt.map((x) => x.text);
+      const head = card.state === "open" ? `Turn ended: ${name}, ${card.open} still open [${cardLabel(card)}]` : `Done: ${name} [${cardLabel(card)}]`;
+      const text = [head, ...lines("Done", card.done), ...lines("Debt", debt), ...lines("Next", card.next)].join("\n");
+      send("done", managerId, { text, urgent: false, dedupe: `card:${managerId}:${card.at}` });
+    },
+    tick(summary) {
+      const now = d.now();
+      const quiet = d.inQuiet(now);
+      if (wasQuiet && !quiet && (held.length || heldDropped)) {
+        const more = heldDropped ? `\n• and ${heldDropped} more` : "";
+        send("summary", null, { text: `While quiet hours were on:\n${held.map((h) => `• ${h}`).join("\n")}${more}`, urgent: true });
+        held.length = 0;
+        heldDropped = 0;
+      }
+      wasQuiet = quiet;
+      const every = d.settings().summaryEveryMin;
+      // Periodic summaries go out only while AFK is on: off by default, the dashboard shows the same.
+      if (!every || now - lastSummary < every * 60_000) return;
+      lastSummary = now;
+      const text = d.afk() ? summary() : null;
+      if (text) send("summary", null, { text, urgent: false });
+    },
+  };
+}
