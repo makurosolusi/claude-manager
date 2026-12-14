@@ -23,6 +23,8 @@ export interface ConnectionVerbs {
   "connections.hostEnv": { args: Record<string, never>; result: { found: HostEnvFound[] } };
   /** The owner's "Move to Connections": a list entry from the host env's token. 409 none, API key only, or already listed. */
   "connections.importHostEnv": { args: Record<string, never>; result: { id: string; name: string; fp: Fingerprint } };
+  /** The owner's Test (or Switch now's check) ran one real call on entry `id`: its result is recorded; ok clears its exhausted mark. 404 unknown. */
+  "connections.checked": { args: { id: string; ok: boolean; errorClass: ConnErrorClass | null }; result: { recorded: true } };
 }
 
 /** What ConnectionFailover (connection.failover.ts) needs from the registry. */

@@ -4,9 +4,11 @@ import { writeSecretFile } from "../claude/connection.file.ts";
 import { appendHistory, hostLabel } from "../claude/connections.history.ts";
 import type { ConnEntry, ConnRef, ConnSwitchEvent } from "../claude/connections.types.ts";
 import { findEntry } from "../claude/connections.use.ts";
+import { testConnection } from "../claude/connection.check.ts";
 import { CliError } from "../cli.error.ts";
 import { announce } from "./connection.announce.ts";
 import { ConnectionFailover } from "./connection.failover.ts";
+import { ConnectionRecheck } from "./connection.recheck.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
 import { fileConnections, type ConnectionsPort, type Env } from "./connections.port.ts";
@@ -17,7 +19,7 @@ import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 
 // `host serve` wiring of the Claude connections: every spawn picks from the owner's list, a real failure switches the
-// chat (connection.failover.ts), and the connection verbs, health warnings and daily expiry reminder.
+// chat (connection.failover.ts), and the connection verbs, health warnings, daily expiry reminder and exhausted recheck.
 
 /** The day each entry was last reminded of its expiry, kept by the host so a restart doesn't remind twice the same day. */
 export interface RemindedStore { read(): Record<string, string>; write(days: Record<string, string>): void }
@@ -94,6 +96,8 @@ export function wireConnections(reg: ManagerRegistry, o: { notify: (title: strin
   reg.useConnections(port);
   const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify });
   failover.boot(); // chats a previous host run stopped for a switch
+  const recheck = new ConnectionRecheck({ port, probe: (e) => testConnection({ id: e.id }), onOk: () => failover.release(true), log: o.log });
+  const later = (what: string, p: Promise<void>) => void p.catch((err: unknown) => o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`));
   const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
     try {
       return fn();
@@ -104,18 +108,28 @@ export function wireConnections(reg: ManagerRegistry, o: { notify: (title: strin
   return {
     onEvent: (e) => failover.onEvent(e),
     health: (rec) => guarded(`health of manager ${rec.id}`, [], () => connectionHealth(rec, connectionFacts(port, rec, new Date(), hostEnvIgnored(env, port)))),
-    expiryTick: () => guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify)),
+    expiryTick: () => {
+      guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify));
+      later("the exhausted recheck", recheck.tick());
+    },
     dispose: () => failover.dispose(),
     handlers: {
       "connection.restart": async ({ managerId }) => ({ outcome: await reg.restartWhenIdle(managerId) }),
       "connections.apply": async () => {
         const applied = await reg.applyConnections();
         failover.release(true); // the owner fixed the list: chats parked with no usable connection go now
+        later("the recheck after an owner change", recheck.ownerChanged());
         return applied;
       },
       "connections.use": ({ id }) => useConnection(port, reg, id, { notify: o.notify, log: o.log, release: () => failover.release(true) }),
       "connections.hostEnv": () => ({ found: hostEnvUnlisted(env, port) }),
       "connections.importHostEnv": () => importHostEnv(env),
+      "connections.checked": ({ id, ok, errorClass }) => {
+        const entry = findEntry(port.list(), id);
+        port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date());
+        if (ok) failover.release(true); // its exhausted mark is gone: parked chats go now
+        return { recorded: true as const };
+      },
       "connections.usedBy": () => ({ usedBy: connectionsUsedBy(port, reg.list(), (id) => failover.runningWorkers(id), new Date()) }),
     },
   };

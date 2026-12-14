@@ -6,7 +6,7 @@ import { TAP } from "@/components/claude.ui.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { expiryText, hostOf, HELP, stateChip, usedByText } from "@/lib/claude.connection.ts";
+import { expiryText, hostOf, HELP, lastCallText, stateChip, usedByText } from "@/lib/claude.connection.ts";
 
 /** Drag state the card owns: which row is dragged and which edge of which row it is over. */
 export interface RowDrag {
@@ -22,10 +22,12 @@ interface Props {
   e: ConnEntryView; usedByKnown: boolean; index: number; count: number; active: boolean; manual: boolean; preferred: boolean; canWrite: boolean; busy: boolean;
   drag: RowDrag; testNote: { ok: boolean; text: string } | null;
   onMove: (by: -1 | 1) => void; onPrefer: () => void; onEdit: () => void; onRemove: () => void; onTest: () => void; onSwitch: () => void;
+  /** Merge (keep the original) or Replace (keep this row) for a duplicate; unset = not offered. */
+  onDedupe?: (how: "merge" | "replace") => void;
 }
 
 /** One connection of the list: name, host, fingerprint, state chip, expiry, who uses it, and its actions. */
-export function ConnectionRow({ e, usedByKnown, index, count, active, manual, preferred, canWrite, busy, drag, testNote, onMove, onPrefer, onEdit, onRemove, onTest, onSwitch }: Props) {
+export function ConnectionRow({ e, usedByKnown, index, count, active, manual, preferred, canWrite, busy, drag, testNote, onMove, onPrefer, onEdit, onRemove, onTest, onSwitch, onDedupe }: Props) {
   const chip = stateChip(e, active);
   const expiry = expiryText(e);
   const edge = drag.over?.id === e.id && drag.dragging !== e.id ? drag.over.edge : null;
@@ -59,14 +61,25 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
         {expiry && <span className={expiry.warn ? "text-tone-warning-fg" : undefined}>{expiry.warn && "! "}{expiry.text}</span>}
         <span>Quota: {e.quota}</span>
       </div>
-      <p className="text-xs text-muted-foreground">Used by: {usedByText(e, usedByKnown)}</p>
+      <p className="text-xs text-muted-foreground">Used by: {usedByText(e, usedByKnown)} · {lastCallText(e)}</p>
+      {e.duplicateOf && (
+        <p role="note" className="flex flex-wrap items-center gap-2 text-xs text-tone-warning-fg">
+          <span>Duplicate of {e.duplicateOf.name}: the same {e.kind === "login" ? "Claude login" : "token"}. Keep one.</span>
+          {canWrite && onDedupe && (
+            <>
+              <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={() => onDedupe("merge")}>Merge into {e.duplicateOf.name}</Button>
+              <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={() => onDedupe("replace")}>Replace {e.duplicateOf.name}</Button>
+            </>
+          )}
+        </p>
+      )}
       {e.health.status === "dead" && <p role="note" className="text-xs text-tone-danger-fg">The token was refused. Replace it here; it stays red until you do.</p>}
       {testNote && <p role={testNote.ok ? "status" : "alert"} className={cn("text-xs", testNote.ok ? "text-tone-success-fg" : "text-tone-danger-fg")}>{testNote.text}</p>}
       {canWrite && (
         <div className="flex flex-wrap gap-1.5">
           {manual && !preferred && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onPrefer}>Prefer</Button>}
           {!active && e.health.status !== "dead" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onSwitch}>Switch now</Button>}
-          {e.kind === "token" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onTest}>Test</Button>}
+          {e.kind === "token" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onTest}>{e.health.status === "exhausted" ? "Recheck" : "Test"}</Button>}
           <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onEdit}>{e.kind === "token" ? "Replace token" : "Edit"}</Button>
           <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onRemove}>Remove</Button>
         </div>

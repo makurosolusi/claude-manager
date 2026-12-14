@@ -7,7 +7,7 @@ import { readList } from "../src/claude/connection.store.ts";
 import { hostEnvFound, hostEnvIgnored, importHostEnv } from "../src/host/connection.hostenv.ts";
 import { connectionFacts } from "../src/host/connection.views.ts";
 import { connectionHealth } from "../src/host/health.ts";
-import { expiryTick, fileReminded, useConnection } from "../src/host/connection.wiring.ts";
+import { expiryTick, fileReminded, useConnection, wireConnections } from "../src/host/connection.wiring.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { managersLine, managerTurns } from "../src/nodes/nodes.managers.ts";
@@ -137,5 +137,22 @@ describe("the host's own env", () => {
     expect(readList().entries.map((e) => [e.id, e.baseUrl, e.token === HOST.ANTHROPIC_AUTH_TOKEN])).toEqual([[made.id, HOST.ANTHROPIC_BASE_URL, true]]);
     expect(() => importHostEnv(HOST)).toThrow("already listed as Host environment");
     expect(() => importHostEnv({ ANTHROPIC_API_KEY: "sk-host-api-key-KK" })).toThrow("an API key can't become a token connection");
+  });
+});
+
+describe("connections.checked (the owner's Test, recorded by the host)", () => {
+  test("an ok call clears the exhausted mark; a failed one is recorded and keeps it; an unknown id is refused", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const mark = () => port.health_.set("a", { fp: "fp-AA", status: "exhausted", until: new Date(Date.now() + 3_600_000).toISOString() });
+    mark();
+    const reg = { useConnections: () => undefined, list: () => [] };
+    const w = wireConnections(reg as never, { notify: () => undefined, log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {} });
+    expect(await w.handlers["connections.checked"]({ id: "a", ok: false, errorClass: "rate_limit" })).toEqual({ recorded: true });
+    expect(port.health_.has("a")).toBe(true);
+    expect(await w.handlers["connections.checked"]({ id: "a", ok: true, errorClass: null })).toEqual({ recorded: true });
+    expect(port.health_.has("a")).toBe(false);
+    expect(port.results).toEqual([{ id: "a", ok: false }, { id: "a", ok: true }]);
+    expect(() => w.handlers["connections.checked"]({ id: "zz", ok: true, errorClass: null })).toThrow("no connection named");
+    w.dispose();
   });
 });

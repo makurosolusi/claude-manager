@@ -104,6 +104,21 @@ describe("failover on a rejected token (stub proxy answers 401)", () => {
   });
 });
 
+describe("a single connection marked exhausted (the owner's 2026-12-14 deadlock)", () => {
+  test("the owner's message tries one real call, gets through, and the good turn clears the mark", async () => {
+    const w = world({ port: (url) => memPort([tokenEntry("a", TOKENS.a, { baseUrl: url })]), rejected: [] });
+    w.port.health_.set("a", { fp: "fp-AA", status: "exhausted", until: new Date(Date.now() + 10 * 3_600_000).toISOString() });
+    expect(w.port.pick(new Date()).entry).toBeNull(); // the mark alone would block every spawn
+    const m = await w.reg.start({ cwd: projectIn(ctx.home), prompt: "are you there?" });
+    await w.until(() => w.rec(m.id).lastTurnOk === true, "the owner's turn");
+    expect(w.copies(TOKENS.a, "are you there?")).toEqual([1]);
+    expect(w.rec(m.id).conn).toMatchObject({ id: "a", source: "list" });
+    expect(w.port.results).toEqual([{ id: "a", ok: true }]);
+    expect(w.port.health(w.port.entries[0]!, new Date()).status).toBe("ok");
+    expect(w.logs.some((l) => l.includes("trying A for the owner's message"))).toBe(true);
+  });
+});
+
 describe("the noc-1 case: the host env holds expired X, the saved list holds A", () => {
   test("a new spawn uses A, never the inherited X", async () => {
     const w = world({ port: (url) => memPort([tokenEntry("a", TOKENS.a, { baseUrl: url })]), rejected: [TOKENS.x] });

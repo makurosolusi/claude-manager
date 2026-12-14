@@ -130,6 +130,8 @@ export interface ConnEntryView {
   usedBy: ConnUsedBy;
   /** Proxy quota polling is not done (owner order): always "unknown". */
   quota: "unknown";
+  /** An earlier entry with the same token (compared by full hash) or the same login, or null: offer Merge or Replace. */
+  duplicateOf: { id: string; name: string } | null;
 }
 
 /** A Claude settings file that sets a connection variable under `env`; names only, never values. */

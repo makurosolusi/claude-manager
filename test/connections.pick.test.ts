@@ -18,6 +18,16 @@ describe("pick", () => {
     expect(pickConnection(list(), state({ a: h(A, "exhausted", later(-1)) }), NOW).entry).toBe(A); // reset time passed
   });
 
+  test("tryExhausted (the owner's message): with none usable an exhausted entry is tried, current first; a dead one never", () => {
+    const one = list({ entries: [A] });
+    const marked = state({ a: h(A, "exhausted", later(600)) });
+    expect(pickConnection(one, marked, NOW)).toMatchObject({ entry: null, allUnusable: true });
+    expect(pickConnection(one, marked, NOW, { tryExhausted: true }).entry).toBe(A);
+    expect(pickConnection(list(), state({ a: h(A, "dead"), b: h(B, "exhausted", later(5)), c: h(C, "exhausted", later(5)) }, "c"), NOW, { tryExhausted: true }).entry).toBe(C);
+    expect(pickConnection(one, state({ a: h(A, "dead") }), NOW, { tryExhausted: true }).entry).toBeNull();
+    expect(pickConnection(list(), state({ c: h(C, "exhausted", later(5)) }), NOW, { tryExhausted: true }).entry).toBe(A); // usable still wins
+  });
+
   test("manual: preferred first, still failing over when it dies", () => {
     const m = list({ mode: "manual", preferred: "b" });
     expect(pickConnection(m, state(), NOW)).toMatchObject({ entry: B, failedOver: false });

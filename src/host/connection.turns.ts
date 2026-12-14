@@ -41,10 +41,13 @@ export class TurnResults {
     return false;
   }
 
-  /** The latest real call result of an entry (state file); a run of good turns on one token writes once. */
+  /**
+   * The latest real call result of an entry (state file); a run of good turns on one token writes once, unless the entry
+   * got marked meanwhile (a recheck or another process): then the good turn is written again and clears that mark.
+   */
   result(entry: ConnEntry, outcome: Outcome): void {
     const key = `${entry.id}|${this.d.port.fp(entry) ?? ""}`;
-    if (outcome.ok && this.okRecorded.has(key)) return;
+    if (outcome.ok && this.okRecorded.has(key) && this.d.port.health(entry, new Date(this.d.now())).status === "ok") return;
     try {
       this.d.port.result(entry, outcome, new Date(this.d.now()));
     } catch (err) {

@@ -1,5 +1,7 @@
-import { ownerPick } from "../claude/connections.use.ts";
-import type { ConnUsedBy, Fingerprint } from "../claude/connections.types.ts";
+import { readList } from "../claude/connection.store.ts";
+import { recordResult } from "../claude/connections.state.ts";
+import { findEntry, ownerPick } from "../claude/connections.use.ts";
+import type { ConnTestResult, ConnUsedBy, Fingerprint } from "../claude/connections.types.ts";
 import { hostCall, HostDownError } from "../host/host.client.ts";
 import type { HostEnvFound } from "../host/connection.hostenv.ts";
 
@@ -35,6 +37,19 @@ export async function useConnection(id: string): Promise<void> {
   } catch (err) {
     if (!(err instanceof HostDownError)) throw err;
     ownerPick(id);
+  }
+}
+
+/**
+ * A real call's result on entry `id` (Test, Switch now's check): the host records it (ok clears the exhausted mark and
+ * resumes parked chats); with the host down it is written here, as `useConnection` does. Host refusals pass through.
+ */
+export async function recordCheck(id: string, r: Pick<ConnTestResult, "ok" | "errorClass">): Promise<void> {
+  try {
+    await hostCall({ verb: "connections.checked", args: { id, ok: r.ok, errorClass: r.errorClass } });
+  } catch (err) {
+    if (!(err instanceof HostDownError)) throw new Error(`connections.checked ${id}: ${(err as Error).message}`, { cause: err });
+    recordResult(findEntry(readList(), id), r.ok ? { ok: true } : { ok: false, errorClass: r.errorClass ?? "unknown" });
   }
 }
 

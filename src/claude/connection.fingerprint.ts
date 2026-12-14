@@ -16,6 +16,23 @@ export function fingerprint(token: string): Fingerprint {
   return `${tail}·${sha256(token).slice(0, HASH_HEX_CHARS)}`;
 }
 
+/**
+ * Entry id → the first earlier entry with the same identity: the full sha256 of the token (never the token itself), or
+ * the login. Entries without a token have no identity and are never duplicates.
+ */
+export function duplicatesOf(entries: readonly ConnEntry[]): Map<string, { id: string; name: string }> {
+  const first = new Map<string, ConnEntry>();
+  const out = new Map<string, { id: string; name: string }>();
+  for (const e of entries) {
+    const key = e.kind === "login" ? LOGIN_FP : e.token ? sha256(e.token) : null;
+    if (key === null) continue;
+    const orig = first.get(key);
+    if (orig) out.set(e.id, { id: orig.id, name: orig.name });
+    else first.set(key, e);
+  }
+  return out;
+}
+
 /** The fingerprint health is keyed on: the token's for a token entry, LOGIN_FP for a login, null for a token entry without one. */
 export function entryFp(e: Pick<ConnEntry, "kind" | "token">): Fingerprint | null {
   if (e.kind === "login") return LOGIN_FP;

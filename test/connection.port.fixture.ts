@@ -32,7 +32,8 @@ export function memPort(entries: ConnEntry[]): MemPort {
     pick: (now, o): ConnPick => {
       const usable = (e: ConnEntry) => p.health(e, now).status === "ok";
       const cur = o?.fromTop ? undefined : p.entries.find((e) => e.id === p.current);
-      const entry = (cur && usable(cur) ? cur : p.entries.find(usable)) ?? null;
+      const exhausted = (e: ConnEntry) => p.health(e, now).status === "exhausted";
+      const entry = (cur && usable(cur) ? cur : p.entries.find(usable)) ?? (o?.tryExhausted ? p.entries.find(exhausted) : undefined) ?? null;
       if (entry) return { entry, failedOver: entry !== p.entries[0], waitUntil: null, allUnusable: false };
       const untils = p.entries.map((e) => p.health(e, now).until).filter((u): u is string => !!u).sort();
       return { entry: null, failedOver: true, waitUntil: untils[0] ?? null, allUnusable: true };
@@ -44,7 +45,10 @@ export function memPort(entries: ConnEntry[]): MemPort {
       p.health_.set(e.id, { fp: fp(e), status: failure.kind === "rate_limit" ? "exhausted" : "dead", ...(until ? { until } : {}) });
       return { fp: fp(e), status: failure.kind === "rate_limit" ? "exhausted" : "dead", strikes: 1, at: now.toISOString(), ...(until ? { until } : {}) };
     },
-    result: (e, outcome) => void p.results.push({ id: e.id, ok: outcome.ok }),
+    result: (e, outcome) => {
+      p.results.push({ id: e.id, ok: outcome.ok });
+      if (outcome.ok) p.health_.delete(e.id); // as recordResult: a call that went through clears the mark
+    },
     setCurrent: (id) => void (p.current = id),
     env: (base: Env, e: ConnEntry) => ({ ...p.bare(base), ...(e.kind === "token" ? { ANTHROPIC_BASE_URL: e.baseUrl, ANTHROPIC_AUTH_TOKEN: e.token } : {}) }),
     bare: (base) => Object.fromEntries(Object.entries(base).filter(([k]) => !["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"].includes(k))),

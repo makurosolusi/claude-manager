@@ -53,7 +53,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       const withNote = !!rec.note && rec.note !== text;
       const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
       if (!turn) return;
-      const live = await this.ensureLive(rec);
+      const live = await this.asOwner(from === "owner", rec.id, () => this.ensureLive(rec));
       // The note's unread turns had images: they go first, as they came before this turn.
       const carried = withNote && rec.noteImages?.length ? this.resent(rec, rec.noteImages, uuid) : undefined;
       delete rec.note;
@@ -114,6 +114,17 @@ export abstract class RegistryDelivery extends TerminalChildren {
     delete rec.resumeAt;
     this.persist();
     for (const cb of this.cancelHooks) cb(id);
+  }
+
+  /** Runs `spawn` with `id` marked as spawning for the owner's own words (`ownerTries`) when `owner`. */
+  private async asOwner<T>(owner: boolean, id: string, spawn: () => Promise<T>): Promise<T> {
+    if (!owner) return spawn();
+    this.ownerTries.add(id);
+    try {
+      return await spawn();
+    } finally {
+      this.ownerTries.delete(id);
+    }
   }
 
   /** Call under the writer lock. The new child's chat gets a system note for a vault restore, a crash or a host restart. */
@@ -199,7 +210,8 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.state.managers.push(rec);
       this.syncOwned();
       await this.locks.withWriter(rec.id, async () => {
-        const live = this.spawn(rec, mode, await this.modFor(rec.id));
+        const mod = await this.modFor(rec.id);
+        const live = await this.asOwner(!!prompt && !rec.unattended, rec.id, async () => this.spawn(rec, mode, mod)); // the start verb's prompt is the owner's
         if (prompt) {
           const uuid = crypto.randomUUID();
           await this.d.beforeTurn?.(rec, uuid);

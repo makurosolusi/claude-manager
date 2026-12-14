@@ -5,13 +5,13 @@ import type { ConnEntryView, ConnectionsView, ConnSwitchEvent } from "../src/cla
 import { ConnectionBanners } from "../src/web/components/claude.connection.tsx";
 import { ConnectionRow, type RowDrag } from "../src/web/components/claude.connections.row.tsx";
 import { ConnectionFormDialog } from "../src/web/components/claude.connections.form.tsx";
-import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, movedText, nudge, reorder, stateChip, switchText, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
+import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, movedText, nudge, reorder, stateChip, switchText, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
 
 // test-only fixtures; the token below must never appear in any output
 const SECRET = "sk-test-SECRET-token-value-1234567890";
 const entry = (o: Partial<ConnEntryView> = {}): ConnEntryView => ({
   id: "a", name: "Proxy A", kind: "token", baseUrl: "https://proxy.example.test/v1", fingerprint: "…7890·1a2b3c4d", tokenSetAt: "2026-12-01T00:00:00Z",
-  expiresOn: null, expiresInDays: null, connected: null, lastOk: null, lastError: null, expiredAt: null, health: { status: "ok", until: null, reason: null }, usedBy: { host: false, managers: [], workers: [] }, quota: "unknown", ...o,
+  expiresOn: null, expiresInDays: null, connected: null, lastOk: null, lastError: null, expiredAt: null, health: { status: "ok", until: null, reason: null }, usedBy: { host: false, managers: [], workers: [] }, quota: "unknown", duplicateOf: null, ...o,
 });
 const view = (entries: ConnEntryView[], o: Partial<ConnectionsView> = {}): ConnectionsView => ({
   mode: "auto", preferred: null, setAt: null, source: null, entries, usedByKnown: true, active: entries[0]?.id ?? null, allUnusable: false, expiry: [], etag: "e1", envApiKey: false, settingsEnv: [], ...o,
@@ -21,10 +21,31 @@ const drag: RowDrag = { dragging: null, over: null, onStart: noop, onOver: noop,
 const row = (e: ConnEntryView, o: { canWrite?: boolean; manual?: boolean; preferred?: boolean; index?: number; count?: number; active?: boolean; known?: boolean } = {}) =>
   renderToStaticMarkup(createElement(ConnectionRow, {
     e, usedByKnown: o.known ?? true, index: o.index ?? 0, count: o.count ?? 2, active: o.active ?? false, manual: o.manual ?? false, preferred: o.preferred ?? false, canWrite: o.canWrite ?? true, busy: false,
-    drag, testNote: null, onMove: noop, onPrefer: noop, onEdit: noop, onRemove: noop, onTest: noop, onSwitch: noop,
+    drag, testNote: null, onMove: noop, onPrefer: noop, onEdit: noop, onRemove: noop, onTest: noop, onSwitch: noop, onDedupe: noop,
   }));
 
 describe("connection row", () => {
+  test("shows the last real call: when, ok or failed, and the error kind (the newer of the two)", () => {
+    const ok = "2026-12-14T12:00:00Z", bad = "2026-12-14T11:00:00Z";
+    expect(lastCallText(entry())).toBe("Last real call: none yet");
+    expect(row(entry({ lastOk: ok, lastError: { class: "rate_limit", at: bad } }))).toContain(`Last real call: ok at ${clock(ok)}`);
+    expect(row(entry({ lastOk: bad, lastError: { class: "rate_limit", at: ok } }))).toContain(`Last real call: failed (rate_limit) at ${clock(ok)}`);
+  });
+
+  test("an exhausted token entry offers Recheck; a duplicate names its original with Merge and Replace (owner only)", () => {
+    const ex = row(entry({ health: { status: "exhausted", until: "2026-12-14T20:55:00Z", reason: "rate_limit" } }));
+    expect(ex).toContain(">Recheck</button>");
+    expect(ex).not.toContain(">Test</button>");
+    const dup = row(entry({ id: "b", name: "dua", duplicateOf: { id: "a", name: "Default" } }));
+    expect(dup).toContain("Duplicate of Default: the same token.");
+    expect(dup).toContain("Merge into Default");
+    expect(dup).toContain("Replace Default");
+    const ro = row(entry({ id: "b", name: "dua", duplicateOf: { id: "a", name: "Default" } }), { canWrite: false });
+    expect(ro).toContain("Duplicate of Default");
+    expect(ro).not.toContain("Merge into");
+    expect(dup + ex).not.toContain(SECRET);
+  });
+
   test("shows name, host, fingerprint, state, used by and quota unknown; never a token", () => {
     const out = row(entry({ usedBy: { host: true, managers: [{ id: "m1", name: "Max" }], workers: [{ id: "w1", name: "Dev", managerId: "m1" }] } }), { active: true });
     expect(out).toContain("Proxy A");

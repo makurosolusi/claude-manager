@@ -106,7 +106,10 @@ export function resultNow(e: ConnEntry, state: ConnStateFile): ConnResult | null
   return r && r.fp === entryFp(e) ? r : null;
 }
 
-/** Host only: records a real call's outcome on `e` (ok, or the error class). Keeps the first 401/403 time per token. */
+/**
+ * Host only: records a real call's outcome on `e` (ok, or the error class). Keeps the first 401/403 time per token. An ok
+ * call also drops `e`'s health mark: the mark is a prediction, and a call that went through proves `e` usable now.
+ */
 export function recordResult(e: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now = new Date()): void {
   const fp = entryFp(e);
   if (fp === null) return;
@@ -117,5 +120,6 @@ export function recordResult(e: ConnEntry, outcome: { ok: true } | { ok: false; 
     ? { ...prev, lastOk: at }
     : { ...prev, lastError: { class: outcome.errorClass, at }, ...(outcome.errorClass === "auth" && !prev.first401At ? { first401At: at } : {}) };
   state.results = { ...state.results, [e.id]: next };
+  if (outcome.ok) delete state.entries[e.id];
   writeState(state);
 }

@@ -14,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.t
 import type { ApiState } from "@/lib/api.client.ts";
 import { claudeError } from "@/lib/claude.api.ts";
 import {
-  APPLIES_NEW, bodyOf, CONN_NOTE, HELP, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, reorder, restoreBackup, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
+  APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, reorder, restoreBackup, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
 } from "@/lib/claude.connection.ts";
 
 type Notice = { tone: "success" | "danger"; text: string; reload?: boolean };
@@ -37,7 +37,7 @@ export function ConnectionBanners({ view, canWrite, busy, onMove, hostEnv = [], 
       {hostEnvError && <p role="status" className="text-xs text-muted-foreground">{hostEnvError}</p>}
       {view.allUnusable && view.entries.length > 0 && (
         <p role="alert" className="rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
-          Every connection is exhausted or rejected. Chats wait for the earliest reset. Replace a rejected token below to continue now.
+          Every connection is exhausted or rejected. Chats wait for the earliest reset, but a message you send still tries one. Recheck an exhausted one or replace a rejected token below to continue now.
         </p>
       )}
       {view.settingsEnv.map((f) => (
@@ -145,8 +145,13 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
       setTests((t) => ({ ...t, [e.id]: { ok: false, text: claudeError(err).text } }));
     } finally {
       setBusy(false);
+      reload(); // the call's result is recorded on the entry (an ok one clears its exhausted mark)
     }
   })();
+  const dedupe = (v: ConnectionsView, e: ConnEntryView, how: "merge" | "replace") => {
+    const [gone, kept] = how === "merge" ? [e.id, e.duplicateOf!.id] : [e.duplicateOf!.id, e.id];
+    void put(v, how === "merge" ? `Merged ${e.name} into ${e.duplicateOf!.name}.` : `${e.name} replaced ${e.duplicateOf!.name}.`, { preferred: v.preferred === gone ? kept : v.preferred }, dedupeInputs(v, e.id, how));
+  };
 
   const canWrite = !readOnly;
   return (
@@ -192,7 +197,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
                       drag={drag(v)} testNote={tests[e.id] ?? null}
                       onMove={(by) => order(v, e.id, by)}
                       onPrefer={() => void put(v, `${e.name} is preferred. ${APPLIES_NEW}`, { preferred: e.id })}
-                      onEdit={() => setEdit({ entry: e })} onRemove={() => setRemove(e)} onTest={() => test(v, e)} onSwitch={() => void run(`Switched to ${e.name}.`, () => switchNow(e.id, v.etag))}
+                      onEdit={() => setEdit({ entry: e })} onRemove={() => setRemove(e)} onTest={() => test(v, e)} onDedupe={(how) => dedupe(v, e, how)} onSwitch={() => void run(`Switched to ${e.name}.`, () => switchNow(e.id, v.etag))}
                     />
                   ))}
                 </ul>
