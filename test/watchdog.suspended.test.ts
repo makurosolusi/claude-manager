@@ -76,6 +76,15 @@ describe("suspended with open tasks", () => {
     expect(tg).toEqual([{ kind: "failed", text: "Still suspended: noc has 3 open task(s) (cut).", urgent: false, dedupe: `still:m1:${m.exit!.at}` }]);
   });
 
+  test("an episode marked alerted on the record (exit.stillOpen) is not alerted again after a host restart", () => {
+    const s = setup(); // a fresh watch, as after a restart
+    const m = s.add("m1", "cut");
+    m.exit = { ...m.exit!, stillOpen: 2 };
+    s.open.set("m1", 2);
+    s.at(60 * MIN);
+    expect(s.watch.tick()).toEqual([]);
+  });
+
   test("a budget stop or a host restart that stays suspended counts", () => {
     const s = setup();
     for (const [id, why] of [["b", "budget"], ["h", "host-restart"]] as const) (s.add(id, why), s.open.set(id, 1));

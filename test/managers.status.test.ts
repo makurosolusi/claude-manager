@@ -42,7 +42,7 @@ describe("status vocabulary", () => {
   });
   test("suspended mid-work, not by the owner, is Interrupted with the rule, the resume countdown and since when", () => {
     const cut = { ...exit("budget", { at: ago(20) }), problem: "interrupted" as const };
-    const lastError = { class: "interrupted" as const, message: "suspended mid-work by budget guard: runaway; no person rejected it", at: ago(20) };
+    const lastError = { class: "interrupted" as const, message: "suspended mid-work by the budget guard (runaway); no person rejected it", at: ago(20) };
     const s = managerStatus(src("suspended", { exit: cut, lastError, lastTurnOk: false, resumeAt: new Date(NOW + 10_000).toISOString() }), NOW);
     expect(s).toMatchObject({ key: "stopped", label: "Interrupted", tone: "danger", reason: `${lastError.message} · resuming in 10s · since ${clock(ago(20))}` });
   });

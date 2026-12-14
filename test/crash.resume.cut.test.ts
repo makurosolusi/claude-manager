@@ -21,9 +21,11 @@ function setup(o: { unattended?: boolean; paused?: boolean; sendFails?: boolean 
   const turns: ({ ok: true } | { ok: false; error: TurnError })[] = [];
   const sends: string[] = [];
   const notes: string[] = [];
+  /** The registry's cancel hooks: it runs them on every send, resume, stop, forget and unpin. */
+  const cancels: ((id: string) => void)[] = [];
   const reg = {
     onChildExit: (cb: ChildExitHook) => void exits.push(cb),
-    onResumeCancel: () => undefined,
+    onResumeCancel: (cb: (id: string) => void) => void cancels.push(cb),
     list: () => [{ ...rec }],
     noteTurn: (_id: string, r: { ok: true } | { ok: false; error: TurnError }) => {
       turns.push(r);
@@ -70,7 +72,9 @@ function setup(o: { unattended?: boolean; paused?: boolean; sendFails?: boolean 
   };
   /** A host interrupt's SIGINT fallback ends the child, and the chat does not carry on within the settle time. */
   const cut = (by: CutBy) => (end(sigint, null, by), fire(CUT_SETTLE_MS));
-  return { rec, turns, sends, notes, notified, reports, logs, live, end, sigint, stopped, info, fire, cut };
+  /** The owner presses Stop (the registry runs its cancel hooks). */
+  const ownerStop = () => cancels.forEach((cb) => cb(rec.id));
+  return { rec, turns, sends, notes, notified, reports, logs, live, end, sigint, stopped, info, fire, cut, ownerStop };
 }
 
 describe("a manager suspended mid-work, not by its owner", () => {
@@ -85,6 +89,15 @@ describe("a manager suspended mid-work, not by its owner", () => {
     expect(s.logs.some((l) => l.includes("carried on after the interrupt"))).toBe(true);
   });
 
+  test("an owner Stop during the settle wait cancels it: no alert, no note, no automatic resume", () => {
+    const s = setup({ unattended: true });
+    s.end(s.sigint, null, { by: "send-now" });
+    expect(s.live().map((t) => t.ms)).toEqual([CUT_SETTLE_MS]);
+    s.ownerStop();
+    expect(s.live()).toHaveLength(0);
+    expect([s.notified, s.notes, s.turns, s.reports, s.sends]).toEqual([[], [], [], [], []]);
+  });
+
   test("send-now, and the chat stays suspended with its turn requeued: the alert", () => {
     const s = setup({ unattended: false });
     s.cut({ by: "send-now" });
@@ -96,7 +109,8 @@ describe("a manager suspended mid-work, not by its owner", () => {
     const s = setup({ unattended: true });
     s.cut({ by: "send-now", rule: `a new message sent with "now"` });
     expect(s.rec).toMatchObject({ status: "suspended", lastTurnOk: false, lastError: { class: "interrupted" }, exit: { reason: "cut", problem: "interrupted" } });
-    expect(s.notes[0]).toStartWith(`[claude-manager] No person rejected this: a new message sent with "now"`);
+    expect(s.notes[0]).toStartWith(`[claude-manager] No person rejected this. A new message sent with "now" stopped your turn`);
+    expect(s.notes[0]).toEndWith("follow the owner's new message sent with this interrupt, not the task you were on.");
     expect(s.notified).toEqual(["suspended"]);
     expect(s.reports).toEqual([`Manager m1 suspended mid-work by a new message sent with "now"`]);
     expect(s.live().map((t) => t.ms)).toEqual([CUT_RESUME_DELAY_MS]);
@@ -148,9 +162,9 @@ describe("a manager suspended mid-work, not by its owner", () => {
 
   test("a budget halt (interrupt, then the budget stop) gets the note and the alert, never a resume while paused", () => {
     const s = setup({ unattended: true, paused: true });
-    s.end(s.stopped, "budget", { by: "budget", rule: "budget guard: runaway" }, s.info({ turnOpen: false }));
-    expect(s.rec).toMatchObject({ status: "suspended", exit: { reason: "budget", problem: "interrupted" }, lastError: { class: "interrupted", message: "suspended mid-work by budget guard: runaway; no person rejected it" } });
-    expect(s.notes[0]).toContain("No person rejected this: budget guard: runaway");
+    s.end(s.stopped, "budget", { by: "budget", rule: "the budget guard (runaway)" }, s.info({ turnOpen: false }));
+    expect(s.rec).toMatchObject({ status: "suspended", exit: { reason: "budget", problem: "interrupted" }, lastError: { class: "interrupted", message: "suspended mid-work by the budget guard (runaway); no person rejected it" } });
+    expect(s.notes[0]).toContain("No person rejected this. The budget guard (runaway) stopped your turn");
     expect(s.notified).toEqual(["suspended"]);
     expect(s.reports).toHaveLength(1);
     expect(s.live()).toHaveLength(0);

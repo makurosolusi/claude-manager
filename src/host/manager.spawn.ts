@@ -97,9 +97,9 @@ export function applyEvent(
   live.activeAt = now.getTime();
   if (e.type === "message") for (const t of e.toolUses) if (AGENT_TOOLS.has(t.name)) live.agents.add(t.id);
   if (e.type === "tool_result") live.agents.delete(e.toolUseId);
-  // A new turn really started: an earlier interrupt no longer explains how this child ends. Not at the send: a send-now
-  // writes its turn to the child the SIGINT fallback is ending, and that exit is still the interrupt's.
-  if (e.type === "lifecycle" && e.state === "started") Object.assign(live, { turnOpen: true, interruptBy: undefined });
+  // A new turn really started: an earlier interrupt no longer explains how this child ends. Not on a child the SIGINT
+  // fallback is ending (a turn it starts before dying does not make the owner's interrupt a host cut), and not at the send.
+  if (e.type === "lifecycle" && e.state === "started") Object.assign(live, { turnOpen: true }, live.child.signalled ? {} : { interruptBy: undefined });
   if (e.type === "turn_end") live.turnOpen = false;
   let moved = false;
   if (e.type === "meta" && e.claudeVersion) rec.claudeVersion = e.claudeVersion;

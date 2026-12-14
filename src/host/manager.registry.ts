@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { dropRows } from "../attachments/attachments.store.ts";
 import { storeSent } from "./chat.images.ts";
 import { chatArgv } from "./chat.argv.ts";
-import { MANAGER_NAME_MAX, type CutBy, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
+import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
 import { appendNote, type TurnFrom } from "./manager.delivery.ts";
 import { cleanManagerName } from "./manager.name.ts";
@@ -213,15 +213,6 @@ export class ManagerRegistry extends RegistrySwitch {
   /** Clears a pending automatic resume (`resumeAt`) without touching the child, e.g. when the budget skipped it. */
   dropResume(id: string): void {
     this.cancelResume(id);
-  }
-
-  /** Interrupts the running turn, recording who did it (`by`, and the host rule when not the owner); no-op without a child. */
-  async interrupt(id: string, by: CutBy): Promise<void> {
-    this.get(id);
-    const live = this.live.get(id);
-    if (!live) return;
-    live.interruptBy = by;
-    await live.child.interrupt();
   }
 
   /** Suspends: stops the child (spec §5.3 sequence), keeps the record. */

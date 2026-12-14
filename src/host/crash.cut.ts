@@ -31,11 +31,15 @@ export function cutRule(exit: Pick<Exit, "reason" | "cut">): string {
 
 /**
  * The host note the manager reads on its next turn. Claude Code itself writes "[Request interrupted by user ...]" and
- * "The user doesn't want to proceed" for any interrupt; this names what really did it.
+ * "The user doesn't want to proceed" for any interrupt; this names what really did it. After a send-now the owner's
+ * queued message is the new instruction, so the note points there instead of back to the old task.
  */
 export const cutNote = (exit: Pick<Exit, "reason" | "cut">): string =>
-  `[claude-manager] No person rejected this: ${cutRule(exit)} stopped your turn mid-work. The "interrupted by user" and ` +
-  `"the user doesn't want to proceed" lines come from that interrupt, not from a person. Check the state of your last step, then continue the task you were on.`;
+  `[claude-manager] No person rejected this. ${upper(cutRule(exit))} stopped your turn mid-work. The "interrupted by user" and ` +
+  `"the user doesn't want to proceed" lines come from that interrupt, not from a person. Check the state of your last step, then ` +
+  (exit.cut?.by === "send-now" ? "follow the owner's new message sent with this interrupt, not the task you were on." : "continue the task you were on.");
+
+const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** `lastError` of such a manager: the `nodes status` and dashboard line. */
 export const cutError = (exit: Pick<Exit, "reason" | "cut" | "at">): TurnError =>

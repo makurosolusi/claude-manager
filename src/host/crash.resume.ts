@@ -118,8 +118,9 @@ export class CrashResumer {
   private onCut(m: ManagerRecord, base: NonNullable<ManagerRecord["exit"]>, info: ExitInfo): void {
     if (!info.turnOpen && !info.openCalls.length && !base.cut) return this.d.pushHealth(m);
     if (base.reason === "budget") return this.alertCut(m, base);
-    // A send-now cut by the SIGINT fallback: the sender's turn usually starts the chat again at once (a send also cancels
-    // this check). Only a chat still suspended at the same exit after `CUT_SETTLE_MS` did not continue: then alert.
+    // A send-now cut by the SIGINT fallback: the interrupt waits for this exit, so the sender's turn starts a new child at
+    // once. Any send, resume or stop cancels this check (`cancelResume` always runs the hooks), and it re-checks the state:
+    // only a chat still suspended at the same exit after `CUT_SETTLE_MS` did not continue, and then it alerts.
     this.clear(m.id);
     this.pending.set(m.id, this.timers.set(() => {
       this.pending.delete(m.id);

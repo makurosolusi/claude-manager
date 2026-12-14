@@ -33,7 +33,8 @@ export class SuspendWatch {
       if (m.status !== "suspended" || !m.exit || !WATCHED.includes(m.exit.reason)) continue;
       const key = `${m.id}@${m.exit.at}`;
       episodes.add(key);
-      if (this.alerted.has(key) || now - Date.parse(m.exit.at) < afterMs) continue;
+      // `exit.stillOpen` is the persisted mark of an alert sent (`hostSuspendWatch`): a host restart does not repeat it.
+      if (this.alerted.has(key) || m.exit.stillOpen !== undefined || now - Date.parse(m.exit.at) < afterMs) continue;
       const open = this.d.openTasks(m.id);
       if (open === 0) continue;
       this.alerted.add(key);
