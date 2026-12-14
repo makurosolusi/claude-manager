@@ -62,7 +62,7 @@ describe("ManagerRegistry.switchAgent", () => {
     await Bun.sleep(50);
     expect(s.cmds).toHaveLength(1); // never mid-turn
     expect(one(s.reg, m.id).agent).toBe("manager");
-    await s.reg.interrupt(m.id); // ends the turn
+    await s.reg.interrupt(m.id, { by: "owner" }); // ends the turn
     await s.until(() => (s.cmds.length === 2 ? true : undefined), "restart");
     const argv = s.cmds[1]!;
     expect(argv[argv.indexOf("--resume") + 1]).toBe(m.id);

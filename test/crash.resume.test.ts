@@ -5,6 +5,7 @@ import { MANAGERS_DEFAULTS, type ManagersSettings } from "../src/config/config.m
 import { Approvals } from "../src/host/approvals.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
 import { CrashResumer } from "../src/host/crash.resume.ts";
+import { SuspendWatch } from "../src/host/suspend.watch.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry, NOTE_MAX_CHARS } from "../src/host/manager.registry.ts";
 import { useTempHome } from "./test.home.ts";
@@ -21,12 +22,13 @@ const home = useTempHome();
 
 interface Timer { fn: () => void; ms: number; live: boolean }
 
-function setup(o: { fixture?: string; settings?: Partial<ManagersSettings>; paused?: () => boolean } = {}) {
+function setup(o: { fixture?: string; settings?: Partial<ManagersSettings>; paused?: () => boolean; unattended?: boolean } = {}) {
   const env: Record<string, string> = { PATH: process.env.PATH ?? "", FAKE_CLAUDE_FIXTURE: o.fixture ?? "crash" };
   const sent: string[] = [];
   const children: ChatProcess[] = [];
   const pushed: ManagerRecord[] = [];
   const timers: Timer[] = [];
+  const notified: string[] = [];
   const settings = { ...MANAGERS_DEFAULTS, ...o.settings };
   const reg = new ManagerRegistry({
     claudeBin: ["bun", FAKE], approvals: new Approvals({ timeoutMin: 0, audit: () => null }), env, onEvent: () => undefined,
@@ -42,7 +44,7 @@ function setup(o: { fixture?: string; settings?: Partial<ManagersSettings>; paus
   });
   regs.push(reg);
   const resumer = new CrashResumer({
-    registry: reg, settings, pushHealth: (rec) => pushed.push(rec), notify: () => undefined, log: () => undefined,
+    registry: reg, settings, pushHealth: (rec) => pushed.push(rec), notify: (k) => void notified.push(k), log: () => undefined, unattended: () => !!o.unattended,
     ...(o.paused ? { paused: o.paused } : {}),
     timers: { set: (fn, ms) => (timers.push({ fn, ms, live: true }), timers.at(-1)), clear: (h) => void ((h as Timer).live = false) },
   });
@@ -64,7 +66,7 @@ function setup(o: { fixture?: string; settings?: Partial<ManagersSettings>; paus
     t!.live = false;
     t!.fn();
   };
-  return { reg, env, sent, children, pushed, timers, live, rec, until, exits, fire, resumer };
+  return { reg, env, sent, children, pushed, timers, live, rec, until, exits, fire, resumer, notified };
 }
 
 function project(): string {
@@ -166,16 +168,46 @@ describe("automatic crash resume", () => {
     expect(s.timers).toEqual([]);
   }, 20_000);
 
-  test("a budget stop keeps its reason and is never resumed, even mid-turn on a pinned manager", async () => {
+  test("a budget stop mid-turn keeps its reason, gets the no-person note and lastError, and is never resumed on an attended machine", async () => {
     const s = setup({ fixture: openTurnFixture() });
     const m = await s.reg.start({ cwd: project(), prompt: "write a long essay" });
     expect(m.pinned).toBe(true);
     await s.until(() => s.rec(m.id).status === "working", "an open turn");
     await s.reg.stop(m.id, "budget");
     await s.exits(1);
-    expect(s.rec(m.id)).toMatchObject({ status: "suspended", exit: { reason: "budget" } });
+    expect(s.rec(m.id)).toMatchObject({ status: "suspended", exit: { reason: "budget", problem: "interrupted" }, lastTurnOk: false, lastError: { class: "interrupted" } });
     expect(s.timers).toEqual([]);
+    expect(s.rec(m.id).note).toContain("No person rejected this. The budget guard stopped your turn");
+  }, 20_000);
+
+  test("send-now through the SIGINT fallback carries on: the turn starts a new child, no wait left, no alert", async () => {
+    const s = setup({ fixture: openTurnFixture(), unattended: true });
+    const m = await s.reg.start({ cwd: project(), prompt: "write a long essay" });
+    await s.until(() => s.children[0]?.ring.snapshot().some((e) => e.type === "meta"), "init");
+    await s.reg.interrupt(m.id, { by: "send-now" }); // no ack from the fake: SIGINT, and it waits for the exit
+    expect(s.rec(m.id)).toMatchObject({ pid: null, exit: { reason: "cut", cut: { by: "send-now" } } });
+    await s.reg.send(m.id, "do this instead", crypto.randomUUID(), "owner");
+    expect(s.children).toHaveLength(2);
+    expect(s.sent.at(-1)).toContain("do this instead");
+    expect(s.live()).toEqual([]); // the send cancelled the settle check
+    expect(s.notified).toEqual([]);
     expect(s.rec(m.id).note).toBeUndefined();
+  }, 20_000);
+
+  test("an owner Stop right after a host cut cancels the settle check: no alert, no automatic resume", async () => {
+    const s = setup({ fixture: openTurnFixture(), unattended: true });
+    const m = await s.reg.start({ cwd: project(), prompt: "write a long essay" });
+    await s.until(() => s.children[0]?.ring.snapshot().some((e) => e.type === "meta"), "init");
+    await s.reg.interrupt(m.id, { by: "send-now" });
+    expect(s.live()).toHaveLength(1);
+    await s.reg.stop(m.id);
+    expect(s.live()).toEqual([]);
+    expect(s.notified).toEqual([]);
+    // The owner's Stop re-files the suspended manager's exit as the owner's: the watchdog never alerts on it, open tasks or not.
+    expect(s.rec(m.id)).toMatchObject({ status: "suspended", exit: { reason: "owner", cut: { by: "send-now" } } });
+    const alerts: string[] = [];
+    const watch = new SuspendWatch({ list: () => s.reg.list(), openTasks: () => 3, alert: (r) => void alerts.push(r.id), now: () => Date.now() + 60 * 60_000 });
+    expect([watch.tick(), alerts]).toEqual([[], []]);
   }, 20_000);
 
   test("budget paused: a crash schedules no resume, and a pause during the backoff skips the send", async () => {

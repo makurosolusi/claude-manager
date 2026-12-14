@@ -142,6 +142,8 @@ export class ChatProcess {
     return true;
   }
 
+  /** An interrupt fell back to SIGINT: this child is ending, and anything it still emits belongs to the interrupted run. */
+  get signalled(): boolean { return this.interruptSignalled; }
   /**
    * Interrupts the running turn with the control message, or SIGINT when `init` lacked `interrupt_receipt_v1`
    * or no ack came within `interruptAckMs`.

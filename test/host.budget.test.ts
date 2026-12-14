@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { budgetHealth, checkState, HostBudget } from "../src/host/host.budget.ts";
 import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
-import type { BudgetLevel, BudgetState, HostEvent, ManagerRecord } from "../src/host/host.types.ts";
+import type { BudgetLevel, BudgetState, CutBy, HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
 import type { ModState } from "../src/mod/mod.state.ts";
 import { withHealthLinks } from "../src/server/managers.service.ts";
@@ -27,7 +27,7 @@ function setup(records: Partial<ManagerRecord>[], now = () => NOW) {
   const quietChild = (id: string) => !busy.has(id) && recs.some((r) => r.id === id && r.pid !== null);
   const reg = {
     list: () => recs.map((r) => ({ ...r })),
-    interrupt: async (id: string) => void calls.push(`interrupt ${id}`),
+    interrupt: async (id: string, cut: CutBy) => void calls.push(`interrupt ${id} by ${cut.by}`),
     stop, quietChild,
     stopWhenQuiet: async (id: string, reason: string) => quietChild(id) && (await stop(id, reason), true),
   };
@@ -154,7 +154,7 @@ describe("HostBudget.apply", () => {
     s.budget.apply(state("runaway", { a: entry("runaway"), z: entry("runaway") }));
     s.budget.apply(state("runaway", { a: entry("runaway"), z: entry("runaway") }));
     await settle();
-    expect(s.calls).toEqual(["interrupt a", "stop a budget"]);
+    expect(s.calls).toEqual(["interrupt a by budget", "stop a budget"]);
   });
 
   test("a manager missing from perManager falls back to the global daily level", async () => {

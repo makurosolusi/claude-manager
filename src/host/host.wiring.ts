@@ -1,4 +1,3 @@
-import { basename } from "node:path";
 import { MANAGERS_DEFAULTS, managersSettings, type ManagersSettings } from "../config/config.managers.ts";
 import { smartSettings } from "../config/config.smart.ts";
 import { loadConfig, loadConfigSync } from "../config/config.store.ts";
@@ -11,6 +10,7 @@ import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
 import { AutopilotWake } from "./autopilot.wake.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
+import { hostSuspendWatch } from "./crash.cut.ts";
 import { rebaseDue } from "../jobs/job.store.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { wireConnections, type ConnectionWiring } from "./connection.wiring.ts";
@@ -35,7 +35,7 @@ import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
 import { DEFAULT_CLAUDE_BIN } from "./manager.spawn.ts";
 import { managerMode } from "../policy/preset.facts.ts";
 import { hostWatchDeps, watchdogTicker } from "../supervise/watchdog.tick.ts";
-import { runNotify, type NotifyKind } from "./notify.ts";
+import { managerNotifier, runNotify } from "./notify.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
 import { sweepOrphanBlobs } from "../attachments/attachments.trash.ts";
 import { sweepUploads, UPLOAD_TTL_MS } from "./chat.attachments.ts";
@@ -132,12 +132,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     managers: () => registry?.list() ?? [], emit: (e) => subscribers.emit(e), claudeBin, settings, log, installs: () => installs, ...o.brain,
   });
 
-  const notify = (kind: NotifyKind, managerId: string) => {
-    if (subscribers.has(managerId)) return;
-    const rec = registry?.list().find((m) => m.id === managerId);
-    void runNotify(settings.notifyCommand, { kind, managerId, title: rec ? basename(rec.cwd) : "claude-manager" })
-      .then((r) => !r.ok && log(`notify ${kind} for ${managerId}: ${r.error}`));
-  };
+  const notify = managerNotifier({ command: settings.notifyCommand, watching: (id) => subscribers.has(id), cwdOf: (id) => registry?.list().find((m) => m.id === id)?.cwd, log });
   /** The Claude session a manager runs now: after `/clear` it is `sessionId`, not the record's `id`. */
   const sessionOf = (id: string) => {
     const rec = registry?.list().find((m) => m.id === id);
@@ -240,7 +235,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // No catch-up: jobs that came due while the host was down wait for their next slot.
   void rebaseDue().catch((err: unknown) => log(`jobs: rebase after boot failed: ${msg(err)}`));
   // The watchdog (hang, polling, overtime, long-cmd, pseudo-work, wait-dead) and its ladder: alert, drain or stop, owner.
-  const watch = watchdogTicker(hostWatchDeps(reg, settings.notifyCommand, log));
+  // Plus a manager that stays suspended with open tasks: one alert per episode (suspend.watch.ts).
+  const suspends = hostSuspendWatch({ reg, db: tasks.db, notify: (id) => notify("suspended", id), log }), watchdog = watchdogTicker(hostWatchDeps(reg, settings.notifyCommand, log));
+  const watch = async () => (suspends.tick(), await watchdog());
   sweepUploads(log);
   sweepOrphanBlobs(log, UPLOAD_TTL_MS);
   const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, watch, vaultCopy, refreshInstalls });

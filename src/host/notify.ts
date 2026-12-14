@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { hidden } from "../machine/process.group.ts";
 import { sweepDue } from "../reminders/reminder.store.ts";
 import type { Reminder } from "../reminders/reminder.types.ts";
@@ -11,7 +12,9 @@ export type NotifyKind = "approval" | "policy_request" | "crash" | "crash_loop" 
   /** A Claude connection switch, a rejected token, every connection exhausted, or a token expiring soon (connection.failover.ts). */
   | "connection"
   /** Verification (an unresolved high-risk report) and supervision (a stalled worker the manager did not act on) escalated to the owner. */
-  | "verify" | "supervise";
+  | "verify" | "supervise"
+  /** A manager suspended mid-work by something other than its owner (a budget halt, a host interrupt), or still suspended with open tasks. */
+  | "suspended";
 export interface NotifyEvent {
   kind: NotifyKind;
   managerId: string;
@@ -28,7 +31,7 @@ export const NO_OS_NOTIFY_ENV = "CLAUDE_MANAGER_NO_OS_NOTIFY";
  * Kinds the OS default notifier shows. `turn_end` is left out: whether the owner is away at the end of a whole run (not at
  * every continue) is not known cheaply, and a notification per turn is noise. An explicit `notifyCommand` still gets every kind.
  */
-export const OS_NOTIFY_KINDS: readonly NotifyKind[] = ["approval", "policy_request", "crash", "crash_loop", "job", "node", "sleep_idle", "reminder", "test", "connection", "verify", "supervise"];
+export const OS_NOTIFY_KINDS: readonly NotifyKind[] = ["approval", "policy_request", "crash", "crash_loop", "job", "node", "sleep_idle", "reminder", "test", "connection", "verify", "supervise", "suspended"];
 const OS_TITLE = "claude-manager";
 /** AppleScript that takes the text from argv, so event text is never parsed as script. */
 const MAC_SCRIPT = `on run argv\ndisplay notification (item 1 of argv) with title "${OS_TITLE}"\nend run`;
@@ -86,6 +89,18 @@ export async function runNotify(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The host's per-manager notifier: skipped while the owner watches that manager, titled by its project folder (never
+ * prompt text); a failed delivery is one log line.
+ */
+export function managerNotifier(d: { command: string[] | null; watching: (managerId: string) => boolean; cwdOf: (managerId: string) => string | undefined; log: (line: string) => void }) {
+  return (kind: NotifyKind, managerId: string): void => {
+    if (d.watching(managerId)) return;
+    const cwd = d.cwdOf(managerId);
+    void runNotify(d.command, { kind, managerId, title: cwd ? basename(cwd) : "claude-manager" }).then((r) => !r.ok && d.log(`notify ${kind} for ${managerId}: ${r.error}`));
+  };
 }
 
 /**

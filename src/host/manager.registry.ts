@@ -119,7 +119,7 @@ export class ManagerRegistry extends RegistrySwitch {
       if (midTurn) r.note = appendNote(r.note, MODE_SWITCH_NOTE);
       for (const a of this.pendingFor(id)) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: SWITCHING_MODE_MESSAGE });
       const wasLive = this.live.has(id) || this.terms.has(id);
-      await this.stopLocked(id, "owner");
+      await this.stopLocked(id, "restart");
       r.mode = mode;
       this.persist();
       this.log(`manager ${id}: mode ${mode} (by ${by})`);
@@ -216,17 +216,16 @@ export class ManagerRegistry extends RegistrySwitch {
     this.cancelResume(id);
   }
 
-  /** Interrupts the running turn; no-op without a child. */
-  async interrupt(id: string): Promise<void> {
-    this.get(id);
-    await this.live.get(id)?.child.interrupt();
-  }
-
   /** Suspends: stops the child (spec §5.3 sequence), keeps the record. */
   async stop(id: string, reason: ExitReason = "owner"): Promise<ManagerRecord> {
     const rec = this.get(id);
     this.cancelResume(id);
-    await this.locks.withWriter(id, () => this.stopLocked(id, reason));
+    await this.locks.withWriter(id, async () => {
+      // The owner's Stop on a manager already suspended (a host cut, a budget stop): it is the owner's now, so no watchdog alert follows.
+      const idle = !this.live.has(id) && !this.terms.has(id);
+      if (reason === "owner" && idle && rec.status === "suspended" && rec.exit && rec.exit.reason !== "owner") this.recordExit(id, { exit: { ...rec.exit, reason: "owner", problem: undefined } });
+      await this.stopLocked(id, reason);
+    });
     return { ...rec };
   }
 
