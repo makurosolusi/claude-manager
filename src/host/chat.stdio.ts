@@ -2,7 +2,7 @@ import type { Subprocess } from "bun";
 import { appendFileSync, chmodSync, closeSync, constants, fstatSync, mkdirSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ownGroup } from "../machine/process.group.ts";
-import { createLineSplitter, spawnFailure, within } from "./chat.lines.ts";
+import { createLineSplitter, signalGroup, spawnFailure, within } from "./chat.lines.ts";
 import { DRAIN_AFTER_EXIT_MS } from "./chat.timeouts.ts";
 import type { ChildMeta, ChildPaths } from "./host.handoff.types.ts";
 import { hostDir } from "./host.paths.ts";
@@ -154,6 +154,22 @@ function filePort(p: ChildPaths, pid: number, inFd: number, start: { out: number
   let off = { ...start };
   let poll: ReturnType<typeof setInterval> | undefined;
   let pump: (final: boolean) => void = () => {};
+  let vanish: (exit: PortExit) => void = () => {};
+  const vanished = new Promise<PortExit>((resolve) => (vanish = resolve));
+  let lost = false;
+  /** One read; files that vanished (the host dir removed) mean the host lost the child: it is stopped and its exit reported, once. */
+  const tick = (final: boolean) => {
+    if (lost) return;
+    try {
+      pump(final);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") return void console.error(`chat: pid ${pid}: reading its output failed: ${msg(err)}`);
+      lost = true;
+      console.error(`chat: pid ${pid}: its files under ${p.dir} are gone; stopping it and reporting its exit`);
+      signalGroup(pid, "SIGTERM");
+      vanish({ code: null, signal: null });
+    }
+  };
   const readFrom = (file: string, from: number): Buffer => {
     const fd = openSync(file, "r");
     try {
@@ -188,8 +204,8 @@ function filePort(p: ChildPaths, pid: number, inFd: number, start: { out: number
         }
         off.out += end;
       };
-      setTimeout(() => open && pump(false), 0);
-      poll = setInterval(() => pump(false), OUT_POLL_MS);
+      setTimeout(() => open && tick(false), 0);
+      poll = setInterval(() => tick(false), OUT_POLL_MS);
     },
     write(line) {
       if (!open) throw new Error(`chat: cannot write to pid ${pid}: its stdin fifo is closed`);
@@ -208,9 +224,9 @@ function filePort(p: ChildPaths, pid: number, inFd: number, start: { out: number
       }
     },
     // A detached port's child belongs to the next host: its exit is not ours to report, and its files are not ours to remove.
-    exited: gone.then((exit) => {
+    exited: Promise.race([gone, vanished]).then((exit) => {
       if (detached) return new Promise<PortExit>(() => {});
-      pump(true);
+      tick(true);
       close();
       rmSync(p.dir, { recursive: true, force: true }); // the files hold the whole conversation; nothing needs them now
       return exit;

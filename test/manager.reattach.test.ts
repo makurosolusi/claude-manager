@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import type { ChatProcess } from "../src/host/chat.process.ts";
@@ -11,7 +11,10 @@ import type { HostState } from "../src/host/host.types.ts";
 import { WriterLocks } from "../src/host/host.writer.ts";
 import { handoffChildren, loadHandoffs, PTY_QUIET_POLL_MS, reattachChildren } from "../src/host/manager.reattach.ts";
 import type { LiveChild } from "../src/host/manager.types.ts";
-import { one, projectIn, regs, setup } from "./manager.registry.fixture.ts";
+import { MIN, one, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
+import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
+import { HOST_RESTART_NOTE } from "../src/host/crash.recovery.ts";
+import { WorkerRegistry } from "../src/host/workers.registry.ts";
 import { useTempHome } from "./test.home.ts";
 
 const tmp = useTempHome();
@@ -27,7 +30,8 @@ const writeMeta = (id: string, pid: number) => {
   mkdirSync(childPaths(id).dir, { recursive: true });
   writeFileSync(childPaths(id).meta, JSON.stringify({ pid, startMs: 7 }));
 };
-const fakeLive = (child: Partial<ChatProcess>) => ({ child: child as ChatProcess, turnOpen: true, activeAt: 3 }) as unknown as LiveChild;
+const fakeLive = (child: Partial<ChatProcess>) =>
+  ({ child: child as ChatProcess, turnOpen: true, activeAt: 3, workers: new WorkerRegistry({ managerId: "m", now: () => 0, writeUnsafe: () => undefined }) }) as unknown as LiveChild;
 
 describe("handoffChildren (fake children, fake clock)", () => {
   test("writes handoff.json for a drained child, cuts one that did not drain, and never signals", async () => {
@@ -44,7 +48,7 @@ describe("handoffChildren (fake children, fake clock)", () => {
     expect(sum.cut).toEqual([slow]);
     expect(signals).toEqual([]);
     const f = JSON.parse(readFileSync(childPaths(ok).handoff, "utf8")) as HandoffFile;
-    expect(f).toMatchObject({ v: HANDOFF_VERSION, id: ok, pid: 111, startMs: 7, offset: 42, notified: ["r1"], turnOpen: true, activeAt: 3 });
+    expect(f).toMatchObject({ v: HANDOFF_VERSION, id: ok, pid: 111, startMs: 7, offset: 42, notified: ["r1"], turnOpen: true, activeAt: 3, workers: { recs: [], stopCalls: [] } });
     expect(existsSync(childPaths(slow).handoff)).toBe(false);
   });
 
@@ -74,22 +78,28 @@ describe("boot", () => {
     expect(loadHandoffs([{ id: good }], () => undefined, "win32").size).toBe(0);
   });
 
-  test("reattachChildren adopts live and dead children, removes the file, and counts a failed adoption's unread turns as lost", async () => {
-    const [live, dead, gone] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
-    for (const id of [live, dead, gone]) writeMeta(id, 1);
-    const files = new Map([[live, fileOf(live)], [dead, fileOf(dead)], [gone, fileOf(gone, { unechoed: [{ uuid: "u", text: "t" }] })]]);
+  test("reattachChildren adopts live and dead children, removes the file; a failed adoption is stopped and resumed, lost only if that fails too", async () => {
+    const [live, dead, gone, stuck] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    for (const id of [live, dead, gone, stuck]) writeMeta(id, 1);
+    const files = new Map([[live, fileOf(live)], [dead, fileOf(dead)], [gone, fileOf(gone)], [stuck, fileOf(stuck, { unechoed: [{ uuid: "u", text: "t" }] })]]);
     for (const [id, f] of files) writeFileSync(childPaths(id).handoff, JSON.stringify(f));
     const adopted: [string, boolean][] = [];
+    const failed: [string, boolean][] = [];
     const report = await reattachChildren({
       handoffs: files, locks: new WriterLocks(), log: () => undefined,
-      find: (id) => (id === gone ? null : ({ id } as never)),
+      find: (id) => (id === gone || id === stuck ? null : ({ id } as never)),
       alive: (f) => f.id === live,
       reattach: (f, alive) => (adopted.push([f.id, alive]), { pid: f.pid } as ChatProcess),
       adopt: () => undefined,
+      fail: (id, _f, rec) => {
+        failed.push([id, rec !== null]);
+        if (id === stuck) throw new Error("kill failed");
+      },
     });
     expect(adopted).toEqual([[live, true], [dead, false]]);
-    expect(report).toMatchObject({ reattached: 1, resumed: 1, lost: 1 });
-    for (const id of [live, dead, gone]) expect(existsSync(childPaths(id).handoff)).toBe(false);
+    expect(failed).toEqual([[gone, false], [stuck, false]]);
+    expect(report).toMatchObject({ reattached: 1, resumed: 2, lost: 1 });
+    for (const id of [live, dead, gone, stuck]) expect(existsSync(childPaths(id).handoff)).toBe(false);
   });
 });
 
@@ -126,5 +136,73 @@ describe("registry handoff (real fake-claude child)", () => {
     regs.splice(0);
     await r2.reg.stopAll();
     expect(() => process.kill(pid, 0)).toThrow();
+  }, 20_000);
+});
+
+const pids: number[] = [];
+afterEach(async () => {
+  await Promise.all(regs.splice(0).map((r) => r.stopAll()));
+  for (const pid of pids.splice(0)) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
+    }
+  }
+});
+const req = (requestId: string) => ({ requestId, toolName: "Bash", input: { command: "ls" }, toolUseId: null, agentId: null, suggestions: [] });
+
+/** A real child handed off by one registry; `edit` changes its handoff.json before the next registry boots on the saved state. */
+async function handedOff(edit: (f: HandoffFile) => void = () => undefined) {
+  let saved: HostState | null = null;
+  const save = (st: HostState) => void (saved = structuredClone(st));
+  const r1 = setup({ save });
+  Object.assign(r1.env, { FAKE_CLAUDE_ECHO: "1" });
+  const rec = await r1.reg.start({ cwd: projectIn(tmp.home, "p1") });
+  const pid = one(r1.reg, rec.id).pid!;
+  pids.push(pid);
+  await r1.until(() => (r1.evs().some((e) => e.type === "message") ? true : undefined), "a tick");
+  regs.splice(regs.indexOf(r1.reg), 1); // handed off: this registry must not stop the child
+  expect((await r1.reg.handoffAll()).handedOff).toEqual([rec.id]);
+  const path = childPaths(rec.id).handoff;
+  const f = JSON.parse(readFileSync(path, "utf8")) as HandoffFile;
+  edit(f);
+  writeFileSync(path, JSON.stringify(f));
+  return { r2: setup({ state: saved!, save }), rec, pid };
+}
+
+describe("adoption details", () => {
+  const working = new WorkerRegistry({ managerId: "m", now: () => T0, writeUnsafe: () => undefined });
+  working.onEvent({ type: "message", msgId: "m1", text: "", toolUses: [{ id: "toolu_1", name: "Agent", input: { run_in_background: true, description: "build", prompt: "p" } }] });
+  const idleAt = new Date(T0 + MANAGERS_DEFAULTS.hostIdleSuspendMin * MIN + 1);
+
+  test("an adopted manager keeps its running workers and is not reaped; without them the same idle child is", async () => {
+    const { r2, rec } = await handedOff((f) => Object.assign(f, { workers: working.save(), activeAt: T0, turnOpen: false }));
+    await r2.reg.reattachAll();
+    expect(r2.reg.status(rec.id).workers.map((w) => w.status)).toEqual(["running"]);
+    expect(await r2.reg.reapTick(idleAt)).toEqual([]);
+    const plain = await handedOff((f) => Object.assign(f, { activeAt: T0, turnOpen: false }));
+    await plain.r2.reg.reattachAll();
+    expect(await plain.r2.reg.reapTick(idleAt)).toEqual([plain.rec.id]);
+  }, 20_000);
+
+  test("approvals announced before the handoff are restored without a second approval event; others are announced", async () => {
+    const { r2, rec } = await handedOff((f) => Object.assign(f, { pending: [req("r-old"), req("r-new")], notified: ["r-old"] }));
+    await r2.reg.reattachAll();
+    expect(r2.approvals.pending().filter((a) => a.managerId === rec.id).map((a) => a.requestId).sort()).toEqual(["r-new", "r-old"]);
+    expect(r2.events.flatMap((e) => (e.type === "approval" ? [(e.approval as { requestId: string }).requestId] : []))).toEqual(["r-new"]);
+  }, 20_000);
+
+  test("a failed adoption stops the child and resumes the manager with the host-restart note; nothing is lost", async () => {
+    const { r2, rec, pid } = await handedOff((f) => Object.assign(f, { unechoed: [{ uuid: "u1", text: "unread turn" }] }));
+    rmSync(childPaths(rec.id).inFifo); // the new host cannot open the child's stdin
+    expect(await r2.reg.reattachAll()).toMatchObject({ reattached: 0, resumed: 1, lost: 0 });
+    // This test process spawned the child, so it lingers as a zombie until the event loop reaps it.
+    await r2.until(() => { try { process.kill(pid, 0); return undefined; } catch (err) { return (err as NodeJS.ErrnoException).code === "ESRCH" || undefined; } }, "the child's death");
+    const m = one(r2.reg, rec.id);
+    expect(m).toMatchObject({ status: "suspended", pid: null });
+    expect(m.exit?.reason).toBe("host-restart");
+    expect(m.note).toContain(HOST_RESTART_NOTE);
+    expect(m.note).toContain("unread turn");
   }, 20_000);
 });

@@ -92,7 +92,7 @@ export async function handoffChildren(h: HandoffHost, o: HandoffOptions = {}): P
       if (!snap) throw new Error("its stdin writes did not drain in time, or it runs on pipes");
       const file: HandoffFile = {
         ...snap, v: HANDOFF_VERSION, id, pid: meta.pid, startMs: meta.startMs, notified: snap.pending.map((r) => r.requestId),
-        turnOpen: l.turnOpen, activeAt: l.activeAt, savedAt: Date.now(),
+        workers: l.workers.save(), turnOpen: l.turnOpen, activeAt: l.activeAt, savedAt: Date.now(),
       };
       const p = childPaths(id);
       writeFileSync(`${p.handoff}.tmp`, JSON.stringify(file), { mode: 0o600 });
@@ -123,6 +123,8 @@ export interface ReattachHost {
   find: (id: string) => ManagerRecord | null;
   /** Registers `child` as the manager's live child (events, approvals, exit) with the handed-off flags. */
   adopt: (rec: ManagerRecord, child: ChatProcess, f: HandoffFile) => void;
+  /** An adoption failed: stop the child and leave the manager to resume as after a host-restart cut (`rec` null: its record is gone). */
+  fail: (id: string, f: HandoffFile, rec: ManagerRecord | null) => void;
   log: (line: string) => void;
   timeouts?: Partial<ChatTimeouts>;
   /** Test seams: the identity check and the reattach itself. */
@@ -133,7 +135,8 @@ export interface ReattachHost {
 /**
  * Boot: adopts every handed-off child. A live one (same pid, start time and `--mcp-config` in its argv) carries on; one
  * that died in the gap is drained and then goes through the normal exit path, so its last output is kept. The handoff
- * file is removed once used, so a later crash never adopts from a stale snapshot.
+ * file is removed once used, so a later crash never adopts from a stale snapshot. A failed adoption stops the child and
+ * counts as resumed: the manager comes back with the host-restart note (and any turn the child never read).
  */
 export async function reattachChildren(h: ReattachHost): Promise<BootReport> {
   const t0 = performance.now();
@@ -149,8 +152,14 @@ export async function reattachChildren(h: ReattachHost): Promise<BootReport> {
         if (alive) r.reattached++;
         else r.resumed++;
       } catch (err) {
-        r.lost += f.unechoed.length;
-        h.log(`boot: manager ${id}: reattaching pid ${f.pid} failed, ${f.unechoed.length} unread turn(s) lost: ${msg(err)}`);
+        h.log(`boot: manager ${id}: reattaching pid ${f.pid} failed, so it is stopped and resumed: ${msg(err)}`);
+        try {
+          h.fail(id, f, rec);
+          r.resumed++;
+        } catch (failErr) {
+          r.lost += f.unechoed.length; // its unread turns could not be carried to a note
+          h.log(`boot: manager ${id}: stopping pid ${f.pid} after a failed reattach failed too: ${msg(failErr)}`);
+        }
       }
     });
   }

@@ -6,6 +6,7 @@ import { parsePermissionRequest, permissionResponse, type PermissionRequest, typ
 import { OpenCalls, Ring } from "./chat.ring.ts";
 import { adoptFilePort, pipePort, spawnFilePort, type ChildPort } from "./chat.stdio.ts";
 import type { ChildSnapshot } from "./host.handoff.types.ts";
+import { restoreState, snapshotOf, type ChildState } from "./chat.handoff.ts";
 import { INTERRUPT_ACK_MS, SET_MODEL_ACK_MS, SET_PERMISSION_MODE_ACK_MS, STDERR_TAIL_MAX, STOP_SIGINT_AFTER_MS, STOP_SIGKILL_AFTER_MS, STOP_SIGTERM_AFTER_MS, STOP_TASK_ACK_MS, USER_MESSAGE_MAX_BYTES, type ChatTimeouts } from "./chat.timeouts.ts";
 
 export type { Exit } from "./chat.lines.ts";
@@ -65,7 +66,7 @@ export class ChatProcess {
       setPermissionModeAckMs: SET_PERMISSION_MODE_ACK_MS, ...timeouts,
     };
     this.adopted = !!snap;
-    if (snap) this.restore(snap);
+    if (snap) Object.assign(this, restoreState(this.state(), snap));
     this.exited = port.exited.then(({ code, signal }) => {
       const exit: Exit = { code, signal, reason: classifyExit(code, this.stderrTail, { stopping: this.stopping, interruptSignalled: this.interruptSignalled }), stderrTail: this.stderrTail };
       this.stdinOpen = false;
@@ -84,23 +85,15 @@ export class ChatProcess {
   /** Stdout bytes handled so far (file ports; 0 on pipes), for the out-file cap. */
   outBytes = (): number => this.port.files?.offsets().out ?? 0;
 
-  /**
-   * Texts of user turns written but never echoed, for an adopted child only: across a handoff a write can reach a FIFO
-   * whose reader already died, so on its exit they must reach the next child. A child of this host reports its own exit.
-   */
+  /** Texts of turns written but never echoed, adopted child only (a write across a handoff can reach a dead reader): the next child gets them. */
   unechoedTurns = (): string[] => (this.adopted ? [...this.unechoed.values()] : []);
 
-  /**
-   * Hands the child to the next host: awaits the stdin writes (up to `ms`), stops reading and returns the state at the
-   * byte offset reached. Null (child kept attached) on pipes, after the exit, or when the writes did not drain in time.
-   */
+  /** Hands the child to the next host: awaits stdin writes (up to `ms`), stops reading, returns the state at that offset; null (kept) on pipes, after exit, or undrained. */
   async handoff(ms: number): Promise<ChildSnapshot | null> {
     const f = this.port.files;
     if (!f || this.result || !(await f.drain(ms)) || this.result) return null;
     f.detach();
-    const { out, err } = f.offsets();
-    return { offset: out, errOffset: err, ring: this.ring.snapshot(), mapState: { ...this.mapState }, openCalls: this.calls.list(), pending: this.pendingPermissions(),
-      sessionId: this.sessionId, permissionMode: this.permissionMode, capabilities: this.capabilities, stderrTail: this.stderrTail, unechoed: [...this.unechoed].map(([uuid, text]) => ({ uuid, text })) };
+    return snapshotOf(f.offsets(), this.state());
   }
 
   /** Tool calls of the current turn without a result (survives ring eviction). */
@@ -296,13 +289,9 @@ export class ChatProcess {
     }
   }
 
-  /** Loads a handed-off child's state as it was at the snapshot's offset; nothing is published (clients and the budget saw it already). */
-  private restore(s: ChildSnapshot): void {
-    for (const e of s.ring) this.ring.push(e);
-    this.calls.track({ type: "message", msgId: "", text: "", toolUses: s.openCalls }); // re-opens the calls without a result
-    Object.assign(this.mapState, s.mapState);
-    for (const r of s.pending) this.pending.set(r.requestId, r);
-    for (const u of s.unechoed) this.unechoed.set(u.uuid, u.text);
-    Object.assign(this, { capabilities: s.capabilities, sessionId: s.sessionId, permissionMode: s.permissionMode, stderrTail: s.stderrTail });
+  /** The state a handoff carries; its collections are this child's own (`restoreState` fills them). */
+  private state(): ChildState {
+    return { ring: this.ring, mapState: this.mapState, calls: this.calls, pending: this.pending, unechoed: this.unechoed,
+      scalars: { capabilities: this.capabilities, sessionId: this.sessionId, permissionMode: this.permissionMode, stderrTail: this.stderrTail } };
   }
 }

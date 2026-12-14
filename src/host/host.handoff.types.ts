@@ -1,5 +1,6 @@
 import type { MapState, ToolUse, UiEvent } from "./chat.events.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
+import type { WorkersSaved } from "./workers.rec.ts";
 
 // Shapes of the lossless host restart (handoff): the old host leaves each live chat child running and writes
 // `chat/<id>/handoff.json`; the new host adopts the child and handles its output from the saved offset on.
@@ -27,7 +28,7 @@ export interface RestartReport {
 export interface BootReport {
   /** Chat children adopted live from `handoff.json`. */
   reattached: number;
-  /** Managers resumed or left to resume: a child that died in the gap (drained, then the normal exit path) or a refused adoption. */
+  /** Managers resumed or left to resume: a child that died in the gap (drained, then the normal exit path) or a failed adoption (stopped, resumed with the host-restart note). */
   resumed: number;
   /** Time spent loading snapshots and handling the gap's output. */
   replayMs: number;
@@ -86,6 +87,8 @@ export interface HandoffFile extends ChildSnapshot {
   startMs: number;
   /** Request ids of pending approvals already bridged (and notified) by the old host: the new host must not notify again. */
   notified: string[];
+  /** The child's workers and background shells, so the next host still counts them as busy (older files: none). */
+  workers?: WorkersSaved;
   /** Registry flags of the live child. */
   turnOpen: boolean;
   activeAt: number;

@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
@@ -18,6 +18,25 @@ const until = async (pred: () => boolean, what: string, ms = 5000) => {
   for (const end = Date.now() + ms; !pred(); await Bun.sleep(10)) if (Date.now() > end) throw new Error(`no ${what} within ${ms} ms`);
 };
 
+const pids: number[] = [];
+afterEach(() => {
+  for (const pid of pids.splice(0)) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
+    }
+  }
+});
+const dead = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ESRCH";
+  }
+};
+
 function launch() {
   const id = crypto.randomUUID();
   const log = join(tmp.home, `${id}.log`);
@@ -25,6 +44,7 @@ function launch() {
   const a = ChatProcess.spawn(cmd, { cwd: tmp.home, env: { ...process.env, FAKE_CLAUDE_ECHO: "1", FAKE_CLAUDE_LOG: log }, id });
   const evA: UiEvent[] = [];
   a.onEvent((e) => evA.push(e));
+  pids.push(a.pid);
   return { id, log, a, evA };
 }
 
@@ -86,7 +106,7 @@ describe("chat child handoff (real process)", () => {
     const snap = await a.handoff(5000);
     expect(snap?.unechoed).toEqual([{ uuid: "u-unread", text: "never read" }]);
     process.kill(a.pid, "SIGKILL");
-    await until(() => { try { process.kill(a.pid, 0); return false; } catch { return true; } }, "the child's death");
+    await until(() => dead(a.pid), "the child's death");
     const written = readFileSync(childPaths(id).out, "utf8").split("\n").filter((l) => l.includes('"tick-')).length;
 
     const meta = JSON.parse(readFileSync(childPaths(id).meta, "utf8")) as ChildMeta;
@@ -99,6 +119,14 @@ describe("chat child handoff (real process)", () => {
     expect(exit.code).toBeNull();
     expect(ticks([...evA, ...evB]).length).toBe(written);
     expect(b.unechoedTurns()).toEqual(["never read"]);
+  }, 20_000);
+
+  test("files that vanish mean the child is lost: it is stopped and its exit reported once, and the poll stops", async () => {
+    const { id, a } = launch();
+    await until(() => a.ring.snapshot().length > 0, "a tick");
+    rmSync(childPaths(id).dir, { recursive: true, force: true });
+    expect((await a.exited).code).toBeNull();
+    await until(() => dead(a.pid), "the child's death");
   }, 20_000);
 
   test("a reused pid is never adopted: the argv must carry the manager's --mcp-config", () => {

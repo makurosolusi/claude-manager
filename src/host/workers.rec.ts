@@ -1,0 +1,42 @@
+import { maskText } from "../claude/secret.mask.ts";
+import type { ToolUse } from "./chat.events.ts";
+import type { ShellsSaved } from "./workers.shells.ts";
+import type { WorkerStatus, WorkerView } from "./workers.types.ts";
+
+// The host's record of one worker (WorkerRegistry), its report text, and the JSON a host handoff carries to the next host.
+
+/** Longest worker result a view carries, in characters. */
+export const WORKER_RESULT_MAX = 500;
+/** A worker's report as clients may see it, or null when it says nothing. Masked whole before the cut: half a secret no longer looks like one. */
+export function workerResult(text: string): string | null {
+  // Claude Code's own trailer (agent id, usage) is not part of the report, and neither is its "launched" receipt.
+  const report = text.replace(/(?:^|\n)agentId: [\s\S]*$/, "").trim();
+  if (!report || /^Async agent launched|async_launched/.test(report)) return null;
+  return maskText(report).text.slice(0, WORKER_RESULT_MAX);
+}
+
+export interface Rec {
+  toolUseId: string; taskId: string | null; agentId: string | null; type: string; description: string; prompt: string;
+  background: boolean; status: WorkerStatus; by: WorkerView["by"]; startedAt: string; lastTool: string | null;
+  openBash: ToolUse | null; // latest Bash call of the worker without a result
+  activeAt: number; // its launch, or its last task or worker event (ms)
+  stopTo: "stopped" | "paused" | null; // what a `stopping` worker becomes once a task event or TaskStop result confirms it
+  resumed: boolean; // the host resumed it: a later stop of it is not carried to the next child
+  lastNote: string | null; // why the host put it back to `running` (an unconfirmed stop)
+  runId: string | null; // a SendMessage revival keeps the task id and starts a new run (spike W-F6)
+  callId: string | null; // the real Agent call (a carried worker's `toolUseId` is its task id)
+  endedAt: string | null; result: string | null; // both of the latest run
+  parent: string | null; // the Agent call of the worker that started it (a nested worker); null for the manager's own calls
+  name: string; // the worker's own name from the call input ("wkr-coder-01"), or ""
+}
+
+export const idOf = (r: Rec) => r.taskId ?? r.agentId ?? r.toolUseId;
+export const fresh = (now: number) => ({ openBash: null, activeAt: now, stopTo: null, resumed: false, lastNote: null, runId: null, callId: null, endedAt: null, result: null, parent: null, name: "" });
+
+/** A child's workers as `WorkerRegistry.save` writes them into `handoff.json`. */
+export interface WorkersSaved {
+  recs: Rec[];
+  /** The manager's TaskStop calls on `stopping` workers: [call id, worker tool_use id]. */
+  stopCalls: [string, string][];
+  shells: ShellsSaved;
+}
