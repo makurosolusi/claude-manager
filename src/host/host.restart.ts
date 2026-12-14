@@ -13,7 +13,7 @@ import type { BootReport, ChildMeta, RestartReport } from "./host.handoff.types.
 import { mcpConfigPath } from "./manager.spawn.ts";
 import { HOST_SESSION_ENV } from "./host.owned.ts";
 import { ensureHostDir } from "./host.paths.ts";
-import { clearHandoffSummary, clearRestarting, markRestarting, takeHandoffSummary } from "./host.restart.files.ts";
+import { clearHandoffSummary, clearRestarting, markRestarting, takeHandoffSummary, writeLastRestart } from "./host.restart.files.ts";
 import { hostLog, readPid } from "./host.state.ts";
 import type { ManagerRecord, PingResult } from "./host.types.ts";
 
@@ -173,7 +173,9 @@ export async function restartHostReport(d: RestartHostDeps = REAL_RESTART): Prom
     const next = await d.start();
     const ms = d.now() - t0;
     const summary = handoff ? takeHandoffSummary() : null;
-    return { pid: next.pid, report: buildReport(ms, running, summary, await bootReport(d), !handoff && running > 0) };
+    const report = buildReport(ms, running, summary, await bootReport(d), !handoff && running > 0);
+    writeLastRestart({ at: new Date(d.now()).toISOString(), pid: next.pid, report }); // the dashboard shows it, whoever restarted
+    return { pid: next.pid, report };
   } finally {
     clearRestarting();
   }

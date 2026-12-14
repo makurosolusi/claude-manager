@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { markActor } from "../src/server/access.guard.ts";
 import type { RestartReport } from "../src/host/host.handoff.types.ts";
-import { clearRestarting, markRestarting } from "../src/host/host.restart.files.ts";
+import { clearRestarting, markRestarting, writeLastRestart } from "../src/host/host.restart.files.ts";
 import { markDashboardUpdate } from "../src/server/dashboard.update.ts";
 import { gapDeps, resetRestartStatus, RESTART_SEND_WAIT_MS, restartDeps, restartView, waitRestartedHost } from "../src/server/host.restart.api.ts";
 import { HostDownError } from "../src/host/host.client.ts";
@@ -134,8 +134,15 @@ describe("restart view", () => {
     expect(busy).toMatchObject({ hostRestarting: true, update: { hostLine: "Restarted in 1.0 s · 2 kept running · 0 resumed · work lost 0" } });
   });
 
+  test("a restart run from the terminal (its saved report) is served by GET with its line; an older one never hides a newer dashboard restart", async () => {
+    writeLastRestart({ at: "2026-12-14T08:00:00.000Z", pid: 4321, report: report() }); // what `host restart` writes
+    expect((await call(req("GET", PATH))).body).toMatchObject({ state: "done", pid: 4321, report: report(), line: "Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0" });
+    const v = restartView({ restarting: () => false, openShells: () => 0, supervised: () => true, update: () => null, last: () => ({ at: "2026-12-14T08:00:00.000Z", pid: 1, report: report({ workLost: 1 }) }) });
+    expect(v).toMatchObject({ state: "done", pid: 1, line: "Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 1" });
+  });
+
   test("the live parts come from their sources", () => {
-    const v = restartView({ restarting: () => true, openShells: () => 3, supervised: () => true, update: () => null });
+    const v = restartView({ restarting: () => true, openShells: () => 3, supervised: () => true, update: () => null, last: () => null });
     expect(v).toMatchObject({ state: "idle", hostRestarting: true, openShells: 3, supervised: true, update: null });
   });
 });

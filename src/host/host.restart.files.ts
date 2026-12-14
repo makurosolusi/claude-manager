@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { within } from "./chat.lines.ts";
 import { ensureHostDir, hostDir } from "./host.paths.ts";
-import type { HandoffSummary } from "./host.handoff.types.ts";
+import type { HandoffSummary, RestartReport } from "./host.handoff.types.ts";
 
 // Files a restart handoff passes between processes: the `restarting` marker (callers retry through the gap instead of
 // failing) and the old host's handoff summary (read by the `host restart` that asked for it).
@@ -17,6 +17,26 @@ export const HANDOFF_HOOK_TIMEOUT_MS = 5_000;
 
 export const restartingPath = () => join(hostDir(), "restarting");
 const summaryPath = () => join(hostDir(), "handoff-summary.json");
+const lastPath = () => join(hostDir(), "last-restart.json");
+
+/** The last finished host restart, whoever ran it (CLI, install, dashboard): what the dashboard shows. */
+export interface LastRestart { at: string; pid: number; report: RestartReport }
+
+/** Saves the last restart (0600); the dashboard reads it with `readLastRestart`. */
+export function writeLastRestart(r: LastRestart): void {
+  ensureHostDir();
+  writeFileSync(lastPath(), JSON.stringify(r), { mode: 0o600 });
+}
+
+/** The last restart, or null when none was recorded. */
+export function readLastRestart(): LastRestart | null {
+  try {
+    return JSON.parse(readFileSync(lastPath(), "utf8")) as LastRestart;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error(`reading the last restart ${lastPath()} failed: ${(err as Error).message}`, { cause: err });
+  }
+}
 
 /** Marks a restart in flight (0600, ISO time). */
 export function markRestarting(): void {

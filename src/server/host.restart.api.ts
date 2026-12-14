@@ -2,7 +2,7 @@ import { pingHost } from "../host/host.client.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import type { RestartReport } from "../host/host.handoff.types.ts";
 import { restartHostReport, restartLine } from "../host/host.restart.ts";
-import { restartingNow } from "../host/host.restart.files.ts";
+import { readLastRestart, restartingNow, type LastRestart } from "../host/host.restart.files.ts";
 import { defaultDeps } from "../service/service.manager.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import { isLocal } from "./claude.auth.api.ts";
@@ -47,9 +47,25 @@ export const restartDeps = {
 
 export const restartStatus = (): RestartStatus => current;
 
+/** The last restart saved by whoever ran it (`host restart`, install, this dashboard); a broken file is logged and skipped. */
+function lastRestart(): LastRestart | null {
+  try {
+    return readLastRestart();
+  } catch (err) {
+    console.warn(`dashboard: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+/** This dashboard's own restart, or the saved one when that is newer (a restart from the terminal or install). */
+function latest(last: LastRestart | null): RestartStatus {
+  if (!last || current.state === "restarting" || (current.at !== null && Date.parse(last.at) < Date.parse(current.at))) return current;
+  return { state: "done", at: last.at, pid: last.pid, report: last.report, line: restartLine(last.report) };
+}
+
 /** The GET answer; `live` is injectable for tests. */
-export function restartView(live = { restarting: restartingNow, openShells: () => shells.openCount(), supervised: () => defaultDeps(true).supervised, update: () => pendingDashboardUpdate() }): RestartView {
-  return { ...current, hostRestarting: live.restarting(), openShells: live.openShells(), supervised: live.supervised(), update: live.update() };
+export function restartView(live = { restarting: restartingNow, openShells: () => shells.openCount(), supervised: () => defaultDeps(true).supervised, update: () => pendingDashboardUpdate(), last: lastRestart }): RestartView {
+  return { ...latest(live.last()), hostRestarting: live.restarting(), openShells: live.openShells(), supervised: live.supervised(), update: live.update() };
 }
 
 /** Forgets the last restart (tests share one process). */
