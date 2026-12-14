@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { CliError } from "../cli.error.ts";
 import { pickBackend, type Backend } from "../secrets/secrets.backend.ts";
 import { scrub } from "../secrets/secrets.run.ts";
@@ -13,6 +14,8 @@ export const TOKEN_READ_TIMEOUT_MS = 3_000;
 /** A short notice to the old chat gets this long. */
 const NOTICE_TIMEOUT_MS = 5_000;
 const TOKEN_STATES: readonly TokenState[] = ["missing", "ok", "dead", "unreadable"];
+/** Which token Telegram refused, kept with the dead state (`dead:<fp>`) so a replaced value clears it, also across restarts. */
+const fingerprint = (token: string) => createHash("sha256").update(token).digest("hex").slice(0, 16);
 const QUOTES = `"'\`“”‘’<>`;
 const ANCHORED_RE = new RegExp(`^${TELEGRAM_TOKEN_RE.source}$`);
 
@@ -60,6 +63,8 @@ export function createTokenService(deps: TokenServiceDeps): TelegramToken {
   const { store, apiFor, pairing, notify } = deps;
   const backend = () => deps.backend ?? pickBackend();
   const setState = (s: TokenState) => store.set("tokenState", s);
+  /** Fingerprint of the token last read or set in this process. */
+  let current: string | null = null;
 
   const read = async (): Promise<string | null> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -68,8 +73,14 @@ export function createTokenService(deps: TokenServiceDeps): TelegramToken {
       const v = await Promise.race([backend().read(TELEGRAM_TOKEN_SECRET), timeout]);
       if (v === "timeout") { setState("unreadable"); return null; }
       const t = v?.trim() || null;
-      if (!t) setState("missing");
-      else if (store.get("tokenState") !== "dead") setState("ok");
+      if (!t) {
+        setState("missing");
+        return null;
+      }
+      current = fingerprint(t);
+      const was = store.get("tokenState") ?? "";
+      // Still dead only while it is the same value Telegram refused; a new one (CLI `secret set`) is tried again.
+      if (!(was === "dead" || was === `dead:${current}`)) setState("ok");
       return t;
     } catch (err) {
       setState("unreadable"); // the backend's error is already scrubbed of values; the dashboard shows the state
@@ -92,7 +103,7 @@ export function createTokenService(deps: TokenServiceDeps): TelegramToken {
 
   return {
     state() {
-      const s = store.get("tokenState");
+      const s = store.get("tokenState")?.replace(/^dead:.*/, "dead");
       return TOKEN_STATES.includes(s as TokenState) ? (s as TokenState) : "missing";
     },
     read,
@@ -109,6 +120,7 @@ export function createTokenService(deps: TokenServiceDeps): TelegramToken {
         await tellOld(sameBot ? api : oldToken ? apiFor(oldToken) : null, owner.chatId, text);
       }
       await storeSecret(TELEGRAM_TOKEN_SECRET, token, { note: `Telegram bot @${bot.username}`, backend: backend() });
+      current = fingerprint(token);
       if (!sameBot) {
         pairing.reset();
         store.setOffset(0);
@@ -133,7 +145,7 @@ export function createTokenService(deps: TokenServiceDeps): TelegramToken {
       return removed;
     },
     markDead() {
-      setState("dead");
+      store.set("tokenState", current ? `dead:${current}` : "dead");
     },
   };
 }

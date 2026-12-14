@@ -183,6 +183,36 @@ describe("read, remove, dead", () => {
     expect(svc.state()).toBe("ok");
   });
 
+  test("a dead token stays dead across a restart, and a new value set outside the service (CLI secret set) clears it", async () => {
+    await svc.set(fake.token);
+    await svc.read();
+    svc.markDead();
+    const restarted = makeSvc(fake.url);
+    await restarted.read();
+    expect(restarted.state()).toBe("dead"); // the same refused value
+    values.set(TELEGRAM_TOKEN_SECRET, OTHER_TOKEN); // what `claude-manager secret set telegram-bot-token` does
+    const afterCli = makeSvc(fake.url);
+    expect((await afterCli.read()) === OTHER_TOKEN).toBe(true);
+    expect(afterCli.state()).toBe("ok");
+  });
+
+  test("a token replaced through the dashboard clears dead", async () => {
+    await svc.set(fake.token);
+    await svc.read();
+    svc.markDead();
+    const rotated = `${fake.bot.id}:DDrotatedTOKENrotatedTOKENrotatedTO`; // test-only
+    const same = startFakeTelegram({ token: rotated, bot: fake.bot });
+    try {
+      const next = makeSvc(same.url);
+      await next.set(rotated);
+      expect(next.state()).toBe("ok");
+      await next.read();
+      expect(next.state()).toBe("ok");
+    } finally {
+      await same.stop();
+    }
+  });
+
   test("remove tells the paired chat, deletes the secret and the pairing, and reports whether it existed", async () => {
     await svc.set(fake.token);
     pairOwner();
