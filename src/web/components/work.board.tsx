@@ -14,7 +14,8 @@ import type { ShellInfo } from "../../host/shells.types.ts";
 const STATE_LABEL: Record<StepState, { label: string; tone: ToneKey }> = {
   doing: { label: "Doing", tone: "info" }, next: { label: "Next", tone: "neutral" }, blocked: { label: "Blocked", tone: "danger" }, done: { label: "Done", tone: "success" },
 };
-const DEBT_LABEL: Record<Debt["kind"], string> = {
+/** Plain label of a debt kind. */
+export const DEBT_LABEL: Record<Debt["kind"], string> = {
   unverified: "Unverified", unpushed: "Not pushed", unreleased: "Not released", skipped: "Skipped checks", todo: "TODO left", question: "Waits on you",
 };
 
@@ -53,7 +54,8 @@ export function NowItem({ row, onOpen }: { row: NowRow; /** A shell row opens it
   );
 }
 
-const StepItem = ({ step: s }: { step: Step }) => (
+/** One task as a link to the Tasks tab: state badge, id, text, owner and why it is blocked. */
+export const StepItem = ({ step: s }: { step: Step }) => (
   <li className="min-w-0">
     <a href={taskHref(s.id)} className={`flex min-h-8 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>
       <span className="flex items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone}>{STATE_LABEL[s.state].label}</ToneBadge><span className="text-xs text-muted-foreground tabular-nums">{s.id}</span><span className={`truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{s.text}</span></span>
@@ -74,27 +76,23 @@ interface Props {
   /** The shells the host lists; a shell row that matches one opens its drawer. */
   shells?: readonly ShellInfo[];
   onOpenShell?: (taskId: string) => void;
-  /** Docked beside the chat (static, no focus grab, no Esc) instead of the fixed overlay. */
-  docked?: boolean;
 }
 
-/** The Work board beside the chat: what runs now, the tasks, the debt and the last closing card. Docked it is a column of the chat area; otherwise an overlay that takes focus and closes on Esc. */
-export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenShell, docked = false }: Props) {
+/** The Work board as an overlay on the right: what runs now, the tasks, the debt and the last closing card. It takes focus and closes on Esc. */
+export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenShell }: Props) {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (docked) return;
     close.current?.focus();
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [onClose, docked]);
-  const frame = docked ? "w-[360px] flex-none min-h-0" : "fixed inset-y-0 right-0 z-40 w-[min(420px,100vw)] shadow-xl";
+  }, [onClose]);
   return (
-    <aside id={WORK_BOARD_ID} aria-label="Work board" className={`flex flex-col border-l bg-background ${frame}`}>
+    <aside id={WORK_BOARD_ID} aria-label="Work board" className="fixed inset-y-0 right-0 z-40 flex w-[min(420px,100vw)] flex-col border-l bg-background shadow-xl">
       <header className="flex items-center gap-2 border-b p-3">
         <ListChecks aria-hidden className="size-4 text-muted-foreground" />
         <h2 className="flex-1 text-sm font-semibold">Work board</h2>
-        <button ref={close} type="button" aria-label={docked ? "Hide Work board" : "Close"} onClick={onClose} className={`inline-flex size-8 items-center justify-center rounded-md hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-4" /></button>
+        <button ref={close} type="button" aria-label="Close" onClick={onClose} className={`inline-flex size-8 items-center justify-center rounded-md hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-4" /></button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
         {error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the board: {error}</p>}

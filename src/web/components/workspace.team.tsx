@@ -1,12 +1,10 @@
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
 import { divisionHref } from "@/components/division.card.tsx";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
-import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -14,10 +12,9 @@ import { cn } from "@/lib/cn.ts";
 import { colorOf, iconOf } from "@/lib/divisions.view.ts";
 import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
-import type { Speaker } from "@/lib/workspace.persona.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 import { cardOf } from "@/lib/workspace.workers.ts";
-import { contextLeft, taskText, workingFirst, workingNow, type Bot, type BotState } from "@/lib/workspace.team.ts";
+import { contextLeft, taskText, workingFirst, type Bot, type BotState } from "@/lib/workspace.team.ts";
 
 /** Tone and plain word of each bot state; colour is never the only cue. */
 export const STATE_TONE: Record<BotState, { tone: ToneKey; label: string }> = {
@@ -80,7 +77,7 @@ function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act
   );
 }
 
-interface TeamProps {
+export interface TeamProps {
   team: DivisionView;
   bots: Bot[];
   managerId: string;
@@ -91,37 +88,16 @@ interface TeamProps {
   hidePaths?: boolean;
   onOpenWorker?: (taskId: string) => void;
   onJump?: (toolUseId: string) => void;
-}
-
-/** The team as one header control: the manager's face with its bots' faces, "Default · Max + 10 bots", a pulse while bots work;
- *  a click opens the Team view. */
-export function TeamBadge({ speaker, ...props }: TeamProps & { speaker: Speaker }) {
-  const { team, bots, workers } = props;
-  const busy = workingNow(workers).length;
-  return (
-    <Popover align="end" label={`${team.name} team`} trigger={(p) => (
-      <button type="button" aria-haspopup="dialog" aria-label={`Team: ${team.name}, ${speaker.nickname} and ${plural(bots.length, "bot")}${busy ? `, ${busy} working` : ""}`} {...p}
-        className={`inline-flex h-8 max-w-72 flex-none items-center gap-1.5 rounded-full border bg-card py-0.5 pr-2.5 pl-0.5 text-[13px] hover:bg-accent aria-expanded:bg-accent max-sm:min-h-11 max-sm:pr-1 ${FOCUS}`}>
-        <span aria-hidden className="relative flex flex-none -space-x-1.5">
-          <AgentAvatar role={speaker.role} icon={speaker.icon} size={24} manager decorative className="rounded-full ring-2 ring-card" />
-          {workingFirst(bots).slice(0, 3).map((b) => <AgentAvatar key={b.name} role={b.name} size={24} decorative className="rounded-full ring-2 ring-card max-sm:hidden" />)}
-          {busy > 0 && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card bg-tone-info-fg motion-safe:animate-pulse" />}
-        </span>
-        <span className="truncate font-medium max-sm:sr-only">{team.name}<span className="font-normal text-muted-foreground"> · {speaker.nickname} + {plural(bots.length, "bot")}</span></span>
-        <ChevronDown aria-hidden className="size-3 flex-none opacity-60 max-sm:hidden" />
-      </button>
-    )}>
-      <TeamView {...props} />
-    </Popover>
-  );
+  /** Replaces the default 420 px popover width (the dock gives it the card's width). */
+  className?: string;
 }
 
 /** Who is on the team and what each bot is doing; Stop, Pause and Resume come from the Managers page's own worker list. */
-export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump }: TeamProps) {
+export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump, className = "w-[min(420px,calc(100vw-1rem))]" }: TeamProps) {
   const Icon = iconOf(team);
   const busy = bots.filter((b) => b.state === "working").length;
   return (
-    <section aria-label={`${team.name} team`} className="flex w-[min(420px,calc(100vw-1rem))] flex-col">
+    <section aria-label={`${team.name} team`} className={cn("flex flex-col", className)}>
       <header className="flex items-start gap-3 border-b p-3">
         <span aria-hidden className={cn("flex size-10 flex-none items-center justify-center rounded-xl", colorOf(team))}><Icon className="size-5" /></span>
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -142,13 +118,16 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
   );
 }
 
+/** Text colour of the context left: red under 10 %, amber under 30 %, green above, muted when unknown. */
+export const leftTone = (left: number | null) => (left === null ? "text-muted-foreground" : left <= 10 ? "text-tone-danger-fg" : left <= 30 ? "text-tone-warning-fg" : "text-tone-success-fg");
+
 const RING_R = 9;
 const RING_C = 2 * Math.PI * RING_R;
 /** Context left (ring) and this chat's cost, with the details in a tooltip; the ring is hidden until the host reports a turn. */
 export function ContextMeter({ usedPct, costUsd }: { usedPct: number | null; costUsd: number }) {
   const left = contextLeft(usedPct);
   if (left === null && costUsd <= 0) return null;
-  const tone = left === null ? "text-muted-foreground" : left <= 10 ? "text-tone-danger-fg" : left <= 30 ? "text-tone-warning-fg" : "text-tone-success-fg";
+  const tone = leftTone(left);
   const tip = (
     <span className="flex flex-col gap-0.5 text-left">
       {left !== null && <span>Context: {left}% left ({100 - left}% used). Claude compacts the chat when it runs out.</span>}

@@ -3,7 +3,6 @@ import { Brain, Check, ChevronRight, Copy, RotateCcw } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
-import { PROSE_MAX } from "@/lib/workspace.layout.ts";
 import { thoughtLabel } from "@/lib/workspace.model.ts";
 
 /** How long the Copy button shows "Copied", in ms. */
@@ -11,7 +10,7 @@ const COPIED_MS = 1500;
 
 /** A reply in the page's reading style: headings, lists and code from the dashboard's markdown renderer (text nodes only, no HTML). */
 export const Prose = ({ text, caret = false }: { text: string; caret?: boolean }) => (
-  <div className={`flex min-w-0 flex-col gap-3 ${PROSE_MAX} text-[15px] leading-[1.7] break-words [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0`}>
+  <div className="flex min-w-0 flex-col gap-3 text-[15px] leading-[1.7] break-words [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0">
     <Markdown text={text} />
     {caret && <p className="-mt-3"><StreamCaret /></p>}
   </div>
@@ -19,7 +18,7 @@ export const Prose = ({ text, caret = false }: { text: string; caret?: boolean }
 
 /** What the owner said: a right-aligned bubble. */
 export const UserBubble = ({ children }: { children: ReactNode }) => (
-  <div className={`flex w-full min-w-0 flex-col items-end ${PROSE_MAX}`}>
+  <div className="flex w-full min-w-0 flex-col items-end">
     <div className="max-w-[85%] rounded-[10px] bg-secondary px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-secondary-foreground">{children}</div>
   </div>
 );

@@ -11,16 +11,13 @@ export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outli
 /** A 32 px icon button (44 px on phones) with hover and pressed states. */
 export const ICON_BTN = `inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground max-sm:size-11 ${FOCUS}`;
 export const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover sm:min-h-8";
-/** DOM id of the header spot a live chat fills with its own items (team badge, context meter). */
-export const HEADER_SLOT_ID = "workspace-header-slot";
-
-/** DOM id of the header's action group (before Files and More): the live chat puts its Work board button there. */
+/** DOM id of the header's action group (before Files and More): the live chat puts its Activity button there. */
 export const HEADER_ACTIONS_SLOT_ID = "workspace-header-actions";
-/** DOM id of the More menu's extra-items spot: the live chat adds the Work board item that the narrow header folds in. */
+/** DOM id of the More menu's extra-items spot: the live chat adds its Work board item. */
 export const HEADER_MENU_SLOT_ID = "workspace-header-menu";
 
-/** Renders a chat's header items into the frame header (the status group, or `target`): the page draws the header before the chat (and its data) exists. */
-export function HeaderSlot({ children, target = HEADER_SLOT_ID }: { children: ReactNode; target?: string }) {
+/** Renders a chat's header items into the frame header's `target`: the page draws the header before the chat (and its data) exists. */
+export function HeaderSlot({ children, target = HEADER_ACTIONS_SLOT_ID }: { children: ReactNode; target?: string }) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   useEffect(() => setEl(document.getElementById(target)), [target]);
   return el ? createPortal(children, el) : null;
@@ -74,7 +71,7 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
   );
 }
 
-/** Header "More" menu: Rename, the technical view, Delete (asks first), and what a narrow header folds in (the Files panel, plus the live chat's Work board item). */
+/** Header "More" menu: Rename, the technical view, Delete (asks first), and what a narrow header folds in (the Files panel) and the live chat's Work board item. */
 export function ChatMenu({ details, onRename, onDelete, files }: { details?: string; onRename?: () => void; onDelete?: () => void; /** The Files panel: its button leaves the header below `md` and appears here. */ files?: { open: boolean; toggle: () => void } }) {
   const [asking, setAsking] = useState(false);
   return (

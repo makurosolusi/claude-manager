@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Menu, PanelLeft, PanelRight, X } from "lucide-react";
 import { focusComposer } from "@/components/workspace.composer.tsx";
-import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, HEADER_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
+import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
@@ -85,7 +85,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
         </div>
       )}
       <div id={CHAT_COLUMN_ID} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Two zones that never overlap: the left one shrinks (the title truncates), the right one keeps its size; below `md` Files and the Work board fold into More. */}
+        {/* Two zones that never overlap: the left one shrinks (the title truncates), the right one keeps its size (Activity, Files, More); below `md` Files folds into More. */}
         <header className="grid h-12 flex-none grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
           <div className="flex min-w-0 items-center gap-1">
             {wide
@@ -98,7 +98,6 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <div id={HEADER_SLOT_ID} className="flex flex-none items-center gap-1 border-r pr-2 empty:hidden" />
             <div className="flex flex-none items-center gap-1">
               <div id={HEADER_ACTIONS_SLOT_ID} className="flex items-center gap-1 empty:hidden" />
               {panel && (

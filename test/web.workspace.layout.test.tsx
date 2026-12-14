@@ -5,7 +5,7 @@ import type { Board } from "../src/board/board.types.ts";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { ChatMenu, EditableTitle } from "../src/web/components/workspace.header.tsx";
 import { UserBubble } from "../src/web/components/workspace.message.tsx";
-import { boardVisible, CHAT_COLUMN, DOCK_KEY, DOCK_MIN_AREA, dockFits, PROSE_MAX, readDockPref, watchWidth, writeDockPref } from "../src/web/lib/workspace.layout.ts";
+import { CHAT_COLUMN, DOCK_CARDS_KEY, DOCK_KEY, DOCK_MIN_AREA, dockFits, dockVisible, readCollapsed, readDockPref, watchWidth, writeCollapsed, writeDockPref } from "../src/web/lib/workspace.layout.ts";
 
 // test-only fixtures
 const board: Board = { managerId: "m1", at: "2026-12-14T10:00:00Z", now: [], steps: [], debt: [], card: null };
@@ -25,11 +25,11 @@ describe("dock threshold", () => {
     expect(dockFits(390)).toBe(false);
     expect(dockFits(1460)).toBe(true);
   });
-  test("what shows: docked follows the saved choice, the overlay its own", () => {
-    expect(boardVisible(true, true, false)).toBe(true);
-    expect(boardVisible(true, false, true)).toBe(false);
-    expect(boardVisible(false, true, false)).toBe(false);
-    expect(boardVisible(false, false, true)).toBe(true);
+  test("what shows: docked follows the saved choice, the drawer its own", () => {
+    expect(dockVisible(true, true, false)).toBe(true);
+    expect(dockVisible(true, false, true)).toBe(false);
+    expect(dockVisible(false, true, false)).toBe(false);
+    expect(dockVisible(false, false, true)).toBe(true);
   });
 });
 
@@ -78,7 +78,7 @@ describe("measuring the layout element", () => {
   });
   test("a wide chat area with nothing saved docks open; a saved close stays closed; narrow is the overlay", () => {
     g.localStorage = fake;
-    const shows = (area: number, overlay = false) => boardVisible(dockFits(area), readDockPref(), overlay);
+    const shows = (area: number, overlay = false) => dockVisible(dockFits(area), readDockPref(), overlay);
     expect(shows(1700)).toBe(true);
     expect(shows(1100)).toBe(true);
     expect(shows(700)).toBe(false);
@@ -89,23 +89,38 @@ describe("measuring the layout element", () => {
 });
 
 describe("work board placement", () => {
-  test("the overlay is fixed and says Close; docked is a static column that says Hide Work board", () => {
+  test("the board is always the fixed overlay with a Close button", () => {
     const over = html();
     expect(over).toContain("fixed");
     expect(over).toContain('aria-label="Close"');
-    const dock = html({ docked: true });
-    expect(dock).not.toContain("fixed");
-    expect(dock).toContain("w-[360px]");
-    expect(dock).toContain('aria-label="Hide Work board"');
-    expect(dock).toContain('id="work-board"');
+    expect(over).toContain('id="work-board"');
+    expect(over).not.toContain("w-[360px]");
+  });
+});
+
+describe("remembered collapsed cards", () => {
+  test("none, junk or blocked storage means all open; unknown ids are dropped", () => {
+    g.localStorage = fake;
+    expect(readCollapsed()).toEqual([]);
+    store.set(DOCK_CARDS_KEY, "banana,,work");
+    expect(readCollapsed()).toEqual(["work"]);
+    g.localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+    expect(readCollapsed()).toEqual([]);
+    expect(() => writeCollapsed(["team"])).not.toThrow();
+  });
+  test("saved cards are read back in card order", () => {
+    g.localStorage = fake;
+    writeCollapsed(["session", "team"]);
+    expect(store.get(DOCK_CARDS_KEY)).toBe("session,team");
+    expect(readCollapsed()).toEqual(["team", "session"]);
   });
 });
 
 describe("column and top bar", () => {
-  test("column is fluid to 1120, prose is capped at 880", () => {
-    expect(CHAT_COLUMN).toContain("max-w-[1120px]");
-    expect(PROSE_MAX).toBe("max-w-[880px]");
-    expect(renderToStaticMarkup(createElement(UserBubble, null, "hi"))).toContain(PROSE_MAX);
+  test("the chat column keeps the 760 reading width", () => {
+    expect(CHAT_COLUMN).toContain("max-w-[760px]");
+    expect(CHAT_COLUMN).not.toContain("1120");
+    expect(renderToStaticMarkup(createElement(UserBubble, null, "hi"))).not.toContain("880");
   });
   test("the title truncates and carries its full name in a tooltip, renamable or not", () => {
     const t = "A very long chat title that would run under the avatars";
