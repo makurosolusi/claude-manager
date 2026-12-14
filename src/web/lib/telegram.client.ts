@@ -1,8 +1,8 @@
 import type { TelegramView } from "../../server/telegram.api.ts";
 import type { BotInfo, TelegramSettings } from "../../telegram/telegram.types.ts";
 import type { TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
-import { useApi } from "@/lib/api.client.ts";
-import { ApiWriteError, sendJson } from "@/lib/api.write.ts";
+import { useEffect, useState } from "react";
+import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 
 // Client of /api/telegram (src/server/telegram.api.ts) and the pure rules of the Settings › Telegram wizard: which step to
 // show from the server's state (so a reload resumes where the owner left off), the checklist and the recovery texts.
@@ -15,7 +15,43 @@ export const TOKEN_CLI = "claude-manager secret set telegram-bot-token";
 /** getUpdates long-polls for 50 s; a poll older than this means polling is not running. */
 export const POLL_FRESH_MS = 2 * 60_000;
 
-export const useTelegram = (tick: number) => useApi<TelegramView>(TELEGRAM_API, {}, tick);
+const FORBIDDEN = 403;
+
+/** How the read reaches the server; tests pass their own. */
+export interface ReadIo { fetch: (url: string, init: RequestInit) => Promise<Response>; token: () => Promise<string | null> }
+const pageIo: ReadIo = { fetch: (url, init) => fetch(url, init), token: async () => (getSession() ?? (await loadSession())).token };
+
+/** GET /api/telegram with the page token, which the server requires on this read (it holds the pairing link). */
+export async function getTelegram(signal?: AbortSignal, io: ReadIo = pageIo): Promise<TelegramView> {
+  const once = async () => {
+    const token = await io.token();
+    return io.fetch(TELEGRAM_API, { signal, cache: "no-store", headers: token ? { "X-CM-Token": token } : {} });
+  };
+  let res = await once();
+  if (res.status === FORBIDDEN && io === pageIo) {
+    await loadSession(); // the dashboard restarted with a new token
+    res = await once();
+  }
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: unknown };
+    throw new Error(`GET ${TELEGRAM_API} failed (${res.status}): ${typeof err.error === "string" ? err.error : res.statusText}`);
+  }
+  return (await res.json()) as TelegramView;
+}
+
+/** The Telegram view, re-read whenever `tick` changes. */
+export function useTelegram(tick: number): { data: TelegramView | undefined; error: Error | undefined } {
+  const [state, setState] = useState<{ data: TelegramView | undefined; error: Error | undefined }>({ data: undefined, error: undefined });
+  useEffect(() => {
+    const ctrl = new AbortController();
+    getTelegram(ctrl.signal).then(
+      (data) => setState({ data, error: undefined }),
+      (error: unknown) => { if (!ctrl.signal.aborted) setState((s) => ({ data: s.data, error: error instanceof Error ? error : new Error(String(error)) })); },
+    );
+    return () => ctrl.abort();
+  }, [tick]);
+  return state;
+}
 
 export const putToken = (token: string) => sendJson<{ bot: BotInfo; leaked: boolean }>("PUT", `${TELEGRAM_API}/token`, { token }, ANY);
 export const removeToken = () => sendJson<{ removed: boolean }>("DELETE", `${TELEGRAM_API}/token`, undefined, ANY);
@@ -32,11 +68,15 @@ export const putTelegramSetting = <K extends keyof TelegramSettings>(key: K, val
 export type WizardStep = 1 | 2 | 3 | 4 | 5;
 export const STEP_TITLES: Record<WizardStep, string> = { 1: "Create a bot", 2: "Paste its token", 3: "Check the bot", 4: "Connect your account", 5: "Send a test" };
 
-/** Where the wizard resumes from the server's state alone: no token → 1, a dead or unreadable one → 2, no owner yet → 4, else 5. */
+/**
+ * Where the wizard resumes from the server's state alone: no token → 1, a dead or unreadable one → 2, a valid token with no
+ * pairing link yet → 3, a link or a candidate to confirm → 4, paired → 5 (with the settings).
+ */
 export function stepOf(s: TelegramStatus): WizardStep {
   if (s.tokenState === "missing") return 1;
   if (s.tokenState !== "ok" || !s.bot) return 2;
-  return s.owner ? 5 : 4;
+  if (s.owner) return 5;
+  return s.pair ? 4 : 3;
 }
 
 /** What a paste looks like while it is typed: nothing yet, a bot token (already cleaned of spaces and quotes), or not one. */

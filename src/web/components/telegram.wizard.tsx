@@ -42,7 +42,7 @@ function StepBody({ step, status, saved, write, now, go, reload, setStatus, onSa
     case 2: return <TokenStep disabled={!write} onSaved={onSaved} onBack={status.tokenState === "ok" ? () => go(null) : () => go(1)} />;
     case 3: {
       const bot = saved?.bot ?? status.bot;
-      return bot ? <BotStep bot={bot} leaked={saved?.leaked ?? false} onNext={() => go(null)} /> : <TokenStep disabled={!write} onSaved={onSaved} />;
+      return bot ? <BotStep bot={bot} leaked={saved?.leaked ?? false} onNext={() => go(4)} /> : <TokenStep disabled={!write} onSaved={onSaved} />;
     }
     case 4: return <PairStep status={status} disabled={!write} onChange={(s) => { setStatus(s); reload(); }} />;
     case 5: return <TestStep status={status} disabled={!write} now={now} onSent={reload} />;

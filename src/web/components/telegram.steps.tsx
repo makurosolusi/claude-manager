@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { cleanTokenPaste } from "../../server/telegram.leak.ts";
 import type { BotInfo } from "../../telegram/telegram.types.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -37,6 +37,8 @@ function ShapeHint({ id, raw }: { id: string; raw: string }) {
 
 /** Step 2: the masked token field; on success Telegram's answer moves the wizard on. */
 export function TokenStep({ disabled, onSaved, onBack }: { disabled: boolean; onSaved: (bot: BotInfo, leaked: boolean) => void; onBack?: () => void }) {
+  // Uncontrolled: React would mirror a controlled value into the `value` attribute, putting the token in the DOM.
+  const input = useRef<HTMLInputElement>(null);
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +51,7 @@ export function TokenStep({ disabled, onSaved, onBack }: { disabled: boolean; on
     setError(null);
     try {
       const r = await putToken(shape.token);
+      if (input.current) input.current.value = ""; // the secret never stays in the page
       setRaw("");
       onSaved(r.bot, r.leaked);
     } catch (err) {
@@ -60,7 +63,7 @@ export function TokenStep({ disabled, onSaved, onBack }: { disabled: boolean; on
   return (
     <form className="flex flex-col gap-2" onSubmit={submit}>
       <label htmlFor={field} className="text-sm font-medium text-foreground">Bot token</label>
-      <Input id={field} type="password" autoComplete="off" spellCheck={false} value={raw} disabled={disabled || busy}
+      <Input ref={input} id={field} type="password" autoComplete="off" spellCheck={false} disabled={disabled || busy}
         aria-describedby={`${field}-hint`} aria-invalid={shape.kind === "bad" || undefined} onChange={(e) => setRaw(e.target.value)} />
       <ShapeHint id={`${field}-hint`} raw={raw} />
       {error && <NoticeBar tone="danger" onClose={() => setError(null)}>{error}</NoticeBar>}

@@ -8,7 +8,7 @@ import { BotFatherStep, BotStep, TokenStep } from "../src/web/components/telegra
 import { qrPath } from "../src/web/components/telegram.qr.tsx";
 import { Stepper } from "../src/web/components/telegram.wizard.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
-import { checklist, POLL_FRESH_MS, recoveryText, stepOf, tokenShape } from "../src/web/lib/telegram.client.ts";
+import { checklist, getTelegram, POLL_FRESH_MS, recoveryText, stepOf, TELEGRAM_API, tokenShape } from "../src/web/lib/telegram.client.ts";
 import { searchSettings } from "../src/web/lib/settings.registry.ts";
 import type { TelegramStatus } from "../src/telegram/telegram.verbs.types.ts";
 
@@ -26,8 +26,12 @@ describe("wizard state from the server", () => {
     expect(stepOf({ ...base, tokenState: "missing", bot: null })).toBe(1);
     expect(stepOf({ ...base, tokenState: "dead" })).toBe(2);
     expect(stepOf({ ...base, tokenState: "unreadable", bot: null })).toBe(2);
-    expect(stepOf(base)).toBe(4);
+    expect(stepOf(base)).toBe(3); // a valid token, no link yet: the bot check
+    const pair = { link: "https://t.me/my_test_bot?start=abc", expiresAt: new Date(NOW).toISOString(), candidate: null };
+    expect(stepOf({ ...base, pair })).toBe(4);
+    expect(stepOf({ ...base, pair: { ...pair, candidate: { userId: 7, name: "Eve", username: null } } })).toBe(4); // confirm
     expect(stepOf({ ...base, owner: OWNER })).toBe(5);
+    expect(stepOf({ ...base, owner: OWNER, testAt: new Date(NOW).toISOString() })).toBe(5);
   });
 
   test("the checklist ticks token, fresh polling, owner and test", () => {
@@ -86,6 +90,7 @@ describe("wizard render", () => {
     expect(id).toBeDefined();
     expect(out).toMatch(new RegExp(`<input type="password"[^>]*id="${id}"[^>]*autoComplete="off"`));
     expect(out).toContain("claude-manager secret set telegram-bot-token");
+    expect(out).not.toMatch(/<input[^>]*value=/); // uncontrolled: a typed token never lands in the value attribute
   });
 
   test("step 3 shows the bot from getMe and, when leaked, the /revoke advice", () => {
@@ -98,7 +103,7 @@ describe("wizard render", () => {
     const open = html(createElement(PairStep, { status: { ...base, pair }, disabled: false, onChange: noop }));
     expect(open).toContain('href="https://t.me/my_test_bot?start=abc"');
     expect(open).toContain("<svg");
-    const ask = html(createElement(PairStep, { status: { ...base, pair: { ...pair, candidate: { name: "Alice", username: "alice" } } }, disabled: false, onChange: noop }));
+    const ask = html(createElement(PairStep, { status: { ...base, pair: { ...pair, candidate: { userId: 42, name: "Alice", username: "alice" } } }, disabled: false, onChange: noop }));
     expect(ask).toContain("Pair with @alice (Alice)?");
     expect(ask).toContain(">Confirm</button>");
     expect(html(createElement(PairStep, { status: { ...base, owner: OWNER }, disabled: false, onChange: noop }))).toContain("Paired as @alice (Alice).");
@@ -121,5 +126,25 @@ describe("wizard render", () => {
     expect(out).toMatch(/role="switch"[^>]*checked=""/);
     expect(out).toContain(">Replace token</button>");
     expect(out).toContain(">Unpair</button>");
+  });
+});
+
+describe("reading /api/telegram", () => {
+  test("the read carries the page token (the server refuses it without one)", async () => {
+    const seen: { url: string; init: RequestInit }[] = [];
+    const view = { status: base, settings: {} };
+    const got = await getTelegram(undefined, {
+      token: async () => "page-token-for-tests", // test-only
+      fetch: async (url, init) => (seen.push({ url, init }), Response.json(view)),
+    });
+    expect(got).toEqual(view as never);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).toBe(TELEGRAM_API);
+    expect(seen[0]!.init.headers).toEqual({ "X-CM-Token": "page-token-for-tests" });
+  });
+
+  test("a refused read throws with the server's message", async () => {
+    const io = { token: async () => null, fetch: async () => Response.json({ error: "missing or invalid token" }, { status: 403 }) };
+    await expect(getTelegram(undefined, io)).rejects.toThrow("GET /api/telegram failed (403): missing or invalid token");
   });
 });
