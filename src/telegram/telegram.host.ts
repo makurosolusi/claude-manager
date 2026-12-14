@@ -231,11 +231,11 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   }, TELEGRAM_TICK_MS);
   timer.unref?.(); // never what keeps the host (or a test) alive
 
-  const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs });
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
+  const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links });
 
   return {
-    handlers: { ...verbs, ...photos.handlers, ...links },
+    handlers: { ...verbs, ...photos.handlers, ...links.handlers },
     onEvent(e) {
       try {
         relay.onEvent(e);

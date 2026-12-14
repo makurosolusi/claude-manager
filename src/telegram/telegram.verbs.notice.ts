@@ -8,8 +8,9 @@ import type { TgApi } from "./telegram.types.ts";
 export const CHANGE_NOTICE_MS = 2_500;
 
 /** What the paired owner reads before the dashboard changes their link. */
-export const changeNotice = (at: number): string =>
-  `Your claude-manager Telegram link was changed from the dashboard on ${hostname()} at ${new Date(at).toLocaleString()}. If this wasn't you, open the dashboard and check Settings › Telegram.`;
+export const changeNotice = (at: number, remotes: readonly string[] = []): string =>
+  `Your claude-manager Telegram link was changed from the dashboard on ${hostname()} at ${new Date(at).toLocaleString()}. If this wasn't you, open the dashboard and check Settings › Telegram.` +
+  (remotes.length ? ` The remotes linked to this bot (${remotes.join(", ")}) are unlinked now; link them again in Settings › Telegram › Remotes.` : "");
 
 export interface NoticeDeps {
   owner: () => PairedOwner | null;
@@ -18,6 +19,8 @@ export interface NoticeDeps {
   log: (line: string) => void;
   /** test-only: replaces CHANGE_NOTICE_MS. */
   ms?: number;
+  /** Linked remotes this change unlinks; named in the message. */
+  remotes?: readonly string[];
 }
 
 /** Tells the paired owner through the current bot. Best effort, at most `ms`, and never throws, so it cannot block the change. */
@@ -28,7 +31,7 @@ export async function warnOwner(d: NoticeDeps): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<"timeout">((r) => { timer = setTimeout(() => r("timeout"), ms); });
   try {
-    const r = await Promise.race([api.call("sendMessage", { chat_id: o.chatId, text: changeNotice(d.now()) }, ms), limit]);
+    const r = await Promise.race([api.call("sendMessage", { chat_id: o.chatId, text: changeNotice(d.now(), d.remotes) }, ms), limit]);
     if (r === "timeout") d.log(`telegram: the paired owner was not warned of a link change within ${ms} ms; going ahead`);
   } catch (err) {
     d.log(`telegram: warning the paired owner of a link change failed; going ahead: ${err instanceof Error ? err.message : String(err)}`);

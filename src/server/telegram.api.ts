@@ -4,6 +4,7 @@ import { HostDownError, hostCall, type CallOptions } from "../host/host.client.t
 import type { HostCall } from "../host/host.types.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
 import { telegramSettings } from "../telegram/telegram.config.ts";
+import { NODE_LINK_TIMEOUT_MS } from "../telegram/telegram.nodes.link.ts";
 import type { TelegramSettings } from "../telegram/telegram.types.ts";
 import type { TelegramStatus } from "../telegram/telegram.verbs.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -30,6 +31,8 @@ const UNPAIR_PATH = "/api/telegram/unpair";
 const TEST_PATH = "/api/telegram/test";
 const AFK_PATH = "/api/telegram/afk";
 const SETTINGS_PATH = "/api/telegram/settings";
+/** Unpair and token changes also unlink the remotes over ssh (in parallel, one round each). */
+const UNLINKING_TIMEOUT_MS = TELEGRAM_CALL_TIMEOUT_MS + NODE_LINK_TIMEOUT_MS;
 
 /** GET /api/telegram. `status` is null while the host is down; settings come from config.json either way. */
 export interface TelegramView { status: TelegramStatus | null; hostDown?: true; settings: TelegramSettings }
@@ -60,14 +63,14 @@ export function makeTelegramModule(call: TelegramHostCaller, readKey: () => Prom
   };
 
   async function token(req: Request, db: Database, body: Record<string, unknown>): Promise<Response> {
-    if (req.method === "DELETE") return Response.json(await verb("telegram.token.remove", {}, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
+    if (req.method === "DELETE") return Response.json(await verb("telegram.token.remove", {}, { timeoutMs: UNLINKING_TIMEOUT_MS }));
     if (typeof body.token !== "string") return fail(STATUS.badRequest, "token: required");
     const clean = cleanTokenPaste(body.token);
     if (!clean) return Response.json({ error: "That does not look like a bot token (digits, a colon, then 35 letters, digits, _ or -)", code: "token-format" }, { status: STATUS.badRequest });
     const leaked = tokenSeenInPrompts(db, clean);
     try {
-      const r = (await verb("telegram.token.set", { token: clean }, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS })) as { bot: unknown };
-      return Response.json({ bot: r.bot, leaked });
+      const r = (await verb("telegram.token.set", { token: clean }, { timeoutMs: UNLINKING_TIMEOUT_MS })) as { bot: unknown; remotes?: unknown };
+      return Response.json({ bot: r.bot, leaked, ...(r.remotes ? { remotes: r.remotes } : {}) });
     } catch (err) {
       return hostFailure(err, `PUT ${TOKEN_PATH}`, clean);
     }
@@ -91,7 +94,7 @@ export function makeTelegramModule(call: TelegramHostCaller, readKey: () => Prom
         // The candidate the owner saw: the host refuses when another one has replaced it meanwhile.
         if (typeof body.userId !== "number" || !Number.isSafeInteger(body.userId)) return fail(STATUS.badRequest, "userId: the candidate's Telegram user id is required");
         return Response.json(await verb("telegram.pair.confirm", { userId: body.userId }, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
-      case "POST unpair": return Response.json(await verb("telegram.unpair", {}, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
+      case "POST unpair": return Response.json(await verb("telegram.unpair", {}, { timeoutMs: UNLINKING_TIMEOUT_MS }));
       case "POST test": return Response.json(await verb("telegram.test", {}, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
       case "POST afk":
         if (typeof body.on !== "boolean") return fail(STATUS.badRequest, "on: expected true or false");

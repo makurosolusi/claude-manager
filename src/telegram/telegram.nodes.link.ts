@@ -81,8 +81,17 @@ function pick(all: { name: string; alias: string }[], nodes: unknown): { found: 
   };
 }
 
+/** The link verbs, plus what an unpair or a token change uses to take every link back. */
+export interface NodeLinks {
+  handlers: HostHandlers;
+  /** Names of the remotes holding a link, as recorded. */
+  linked(): string[];
+  /** Unlinks every recorded remote over ssh, best effort; per-remote results, empty when none was linked. */
+  unlinkAll(): Promise<Row[]>;
+}
+
 /** `telegram.nodes.link` and `telegram.nodes.unlink`. */
-export function nodeLinkVerbs(c: NodeLinkContext): HostHandlers {
+export function nodeLinkVerbs(c: NodeLinkContext): NodeLinks {
   const ssh = c.ssh ?? runSsh;
   const remotes = c.nodes ?? registered;
 
@@ -129,15 +138,26 @@ export function nodeLinkVerbs(c: NodeLinkContext): HostHandlers {
     return { results: [...rows, ...unknown] };
   };
 
-  const unlink: HostHandler<"telegram.nodes.unlink"> = async (a) => {
-    requireDashboardKey(c.dashKey, a);
-    const { found, unknown } = pick(remotes(), a?.nodes);
+  async function unlinkNodes(nodes: unknown): Promise<NodeLinkResult> {
+    const { found, unknown } = pick(remotes(), nodes);
     const rows = await Promise.all(found.map((n) => call("telegram-unlink", n, undefined, null)));
     record(rows, null);
     c.log(`telegram: send-only link removed from ${rows.filter((r) => r.ok).length} of ${rows.length} remote(s)`);
     return { results: [...rows, ...unknown] };
+  }
+
+  const unlink: HostHandler<"telegram.nodes.unlink"> = async (a) => {
+    requireDashboardKey(c.dashKey, a);
+    return unlinkNodes(a?.nodes);
   };
 
   const handlers: { [V in keyof TelegramNodeVerbs]: HostHandler<V> } = { "telegram.nodes.link": link, "telegram.nodes.unlink": unlink };
-  return handlers as HostHandlers;
+  return {
+    handlers: handlers as HostHandlers,
+    linked: () => Object.keys(readLinks(c)).sort(),
+    async unlinkAll() {
+      const names = Object.keys(readLinks(c));
+      return names.length ? (await unlinkNodes(names)).results : [];
+    },
+  };
 }

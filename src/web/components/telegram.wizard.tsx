@@ -93,7 +93,7 @@ export function TelegramWizard({ write }: { write: boolean }) {
         <TelegramPrefs status={status} settings={view.data.settings} disabled={!write} onChange={reload} onReplaceToken={() => setManual(2)} />
       )}
       {!setup && status.owner && view.data.settings && <TelegramScreenshots settings={view.data.settings} disabled={!write} onChange={reload} />}
-      {!setup && status.owner && <TelegramRemotes status={status} disabled={!write} onChange={reload} />}
+      {((!setup && status.owner) || status.remoteLinks.length > 0) && <TelegramRemotes status={status} disabled={!write} onChange={reload} />}
     </div>
   );
 }

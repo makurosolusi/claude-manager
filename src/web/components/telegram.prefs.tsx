@@ -1,5 +1,4 @@
 import { useId, useState, type ReactNode } from "react";
-import type { ManagersList } from "../../server/managers.types.ts";
 import { TG_KINDS, type TelegramSettings, type TgKind } from "../../telegram/telegram.types.ts";
 import type { TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
 import { SELECT } from "@/components/budget.panel.tsx";
@@ -8,7 +7,7 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { managerLabel } from "@/lib/needs.group.ts";
-import { putTelegramSetting, recoveryText, setAfk, unpair, who } from "@/lib/telegram.client.ts";
+import { managerChoices, putTelegramSetting, recoveryText, setAfk, TELEGRAM_HOST_DOWN_TEXT, unpair, who, type ManagersReply } from "@/lib/telegram.client.ts";
 
 // The Telegram channel once it is set up: who gets the owner's messages, which kinds go out, quiet hours, AFK, Unpair and Replace token.
 
@@ -33,7 +32,8 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
   const [confirmUnpair, setConfirmUnpair] = useState(false);
   const [quiet, setQuiet] = useState<readonly string[]>(settings.quietHours?.split("-") ?? DEFAULT_QUIET);
   const ids = { target: useId(), from: useId(), to: useId(), afk: useId() };
-  const managers = useApi<ManagersList>("/api/managers").data?.managers.filter((m) => !m.unattended) ?? [];
+  const choices = managerChoices(useApi<ManagersReply>("/api/managers").data);
+  const managers = choices === "host-down" ? [] : choices;
   const save = (fn: () => Promise<unknown>) => fn().then(onChange, (err: unknown) => setError(recoveryText(err)));
   const toggleKind = (k: TgKind, on: boolean) => save(() => putTelegramSetting("kinds", on ? [...settings.kinds, k] : settings.kinds.filter((x) => x !== k)));
   return (
@@ -46,6 +46,7 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
           {managers.map((m) => <option key={m.id} value={m.id}>{m.name ?? managerLabel(m.id, m.cwd)}</option>)}
         </select>
       </Row>
+      {choices === "host-down" && <p role="status" className="pb-2 text-xs text-muted-foreground">{TELEGRAM_HOST_DOWN_TEXT}</p>}
       <fieldset className="flex flex-col gap-1.5 py-2">
         <legend className="pb-1 text-sm font-medium text-foreground">What to send</legend>
         {TG_KINDS.map((k) => (
@@ -75,7 +76,7 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
         {status.owner && <Button type="button" variant="outline" disabled={disabled} onClick={() => setConfirmUnpair(true)}>Unpair</Button>}
       </div>
       <ConfirmDialog open={confirmUnpair} destructive title="Disconnect your Telegram account?" confirmLabel="Unpair"
-        body={`${status.owner ? who(status.owner) : "The account"} stops getting notifications and can no longer reach your manager. You can connect again later.`}
+        body={`${status.owner ? who(status.owner) : "The account"} stops getting notifications and can no longer reach your manager. You can connect again later.${status.remoteLinks.length ? ` The linked remotes (${status.remoteLinks.map((l) => l.node).join(", ")}) are unlinked too.` : ""}`}
         onCancel={() => setConfirmUnpair(false)} onConfirm={() => { setConfirmUnpair(false); void save(unpair); }} />
     </div>
   );

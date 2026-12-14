@@ -1,0 +1,51 @@
+import { describe, expect, test } from "bun:test";
+import type { OutboxItem } from "../src/nodes/nodes.types.ts";
+import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
+import { createNotifier, NODE_REPORTS_PER_HOUR } from "../src/telegram/telegram.notify.ts";
+import type { OutItem, TelegramSettings } from "../src/telegram/telegram.types.ts";
+
+// Node reports relayed to Telegram: at most NODE_REPORTS_PER_HOUR per node and rolling hour, then one "N more" line an hour.
+
+const HOUR = 3_600_000;
+const item = (id: string, o: Partial<OutboxItem> = {}): OutboxItem => ({ id, v: 1, kind: "blocker", title: `t ${id}`, body: "", refs: [], createdAt: 1, rowid: 1, ...o }); // test-only
+
+function notifier(settings: Partial<TelegramSettings> = {}) {
+  let now = Date.parse("2026-12-14T10:00:00Z");
+  const pushed: OutItem[] = [];
+  const n = createNotifier({
+    push: (i) => (pushed.push(i), true), issue: () => "nonce", settings: () => ({ ...TELEGRAM_DEFAULTS, ...settings }), afk: () => false,
+    watching: () => false, nameOf: (id) => id, inQuiet: () => false, now: () => now,
+  });
+  return { n, pushed, at: (ms: number) => void (now += ms) };
+}
+const batch = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => item(`${prefix}${i}`));
+
+describe("node report relay limit", () => {
+  test("past the hourly limit the rest are counted in one N more line, once an hour", () => {
+    const { n, pushed, at } = notifier();
+    n.onNodeReports("box", batch("a", NODE_REPORTS_PER_HOUR + 5));
+    expect(pushed.filter((p) => p.dedupe?.startsWith("node:box:"))).toHaveLength(NODE_REPORTS_PER_HOUR);
+    expect(pushed.at(-1)).toMatchObject({ kind: "summary", text: "[node box] 5 more report(s) this hour are not sent here; read them in the dashboard." });
+    at(60_000);
+    n.onNodeReports("box", batch("b", 3)); // still over: no second "more" line within the hour
+    expect(pushed).toHaveLength(NODE_REPORTS_PER_HOUR + 1);
+    at(HOUR);
+    n.onNodeReports("box", batch("c", 2)); // the hour has rolled: sent again
+    expect(pushed.slice(-2).map((p) => p.dedupe)).toEqual(["node:box:c0", "node:box:c1"]);
+  });
+
+  test("the limit is per node", () => {
+    const { n, pushed } = notifier();
+    n.onNodeReports("box", batch("a", NODE_REPORTS_PER_HOUR));
+    n.onNodeReports("lab", batch("a", 2));
+    expect(pushed.filter((p) => p.dedupe?.startsWith("node:lab:"))).toHaveLength(2);
+    expect(pushed.some((p) => p.text.includes("more report"))).toBe(false);
+  });
+
+  test("kinds map to the owner's kinds; urgent are approvals, questions and blockers; a kind turned off is dropped", () => {
+    const { n, pushed } = notifier({ kinds: ["approvals", "questions", "failed"] });
+    n.onNodeReports("box", [item("1", { kind: "approval" }), item("2", { kind: "ask" }), item("3", { kind: "alert" }), item("4", { kind: "done" }), item("5", { kind: "progress" })]);
+    expect(pushed.map((p) => [p.kind, p.urgent])).toEqual([["approvals", true], ["questions", true], ["failed", false]]);
+    expect(pushed.every((p) => !p.buttons && p.text.startsWith("[node box, unverified]"))).toBe(true);
+  });
+});

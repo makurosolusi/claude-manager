@@ -25,6 +25,8 @@ export interface ScreenshotFile {
   size: number;
   dev: number;
   ino: number;
+  /** Last change of the content (ms), so a file rewritten in place at the same size is told apart. */
+  mtimeMs: number;
   bytes: Uint8Array<ArrayBuffer>;
 }
 
@@ -157,5 +159,5 @@ export function readScreenshot(path: string, dirs: readonly string[], o: Screens
   }
   if (after.dev !== st.dev || after.ino !== st.ino || bytes.length !== st.size) throw bad("the file changed while it was read");
   if (!magicMatches(ext, bytes)) throw bad(`the content is not a ${ext.slice(1)} image`);
-  return { real, name: real.split(sep).pop()!, mime, size: st.size, dev: st.dev, ino: st.ino, bytes };
+  return { real, name: real.split(sep).pop()!, mime, size: st.size, dev: st.dev, ino: st.ino, mtimeMs: st.mtimeMs, bytes };
 }

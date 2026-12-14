@@ -2,9 +2,11 @@ import { CliError } from "../cli.error.ts";
 import type { HostHandler, HostHandlers } from "../host/host.socket.ts";
 import { keyMatches, requireDashboardKey } from "./telegram.dashkey.ts";
 import type { TelegramServices } from "./telegram.host.ts";
+import type { NodeLinks } from "./telegram.nodes.link.ts";
 import type { OutItem, TelegramSettings, TgApi, TgMessage } from "./telegram.types.ts";
 import { warnOwner as warn } from "./telegram.verbs.notice.ts";
-import type { TelegramOwnerVerbs, TelegramStatus } from "./telegram.verbs.types.ts";
+import { cleanToken } from "./telegram.token.ts";
+import type { NodeLinkResult, TelegramOwnerVerbs, TelegramStatus } from "./telegram.verbs.types.ts";
 
 // The owner's `telegram.*` host verbs. Pairing, unpairing and token changes are dashboard-only (H3): they need this boot's
 // dashboard key, which only the dashboard server can read, so an agent reaching the socket cannot pair or swap the token.
@@ -27,6 +29,21 @@ export interface VerbContext {
   log: (line: string) => void;
   /** test-only: replaces CHANGE_NOTICE_MS. */
   noticeMs?: number;
+  /** The remotes holding the send-only link: an unpair or a token change takes every link back. */
+  remotes?: Pick<NodeLinks, "linked" | "unlinkAll">;
+}
+
+type Row = NodeLinkResult["results"][number];
+
+/** The paste is the stored token (a re-save): the remotes keep their link. A paste that is no token is a change (it fails anyway). */
+function sameToken(raw: string, stored: string | null): boolean {
+  if (stored === null) return false;
+  try {
+    return cleanToken(raw) === stored;
+  } catch (err) {
+    if (err instanceof CliError) return false;
+    throw err;
+  }
 }
 
 const iso = (ms: number | null) => (ms ? new Date(ms).toISOString() : null);
@@ -68,23 +85,38 @@ function statusOf(c: VerbContext, withPair: boolean): TelegramStatus {
 export function telegramVerbs(c: VerbContext): HostHandlers {
   const { svc, dashKey, useToken, push, now } = c;
   const requireKey = (a: { key?: unknown } | undefined) => requireDashboardKey(dashKey, a);
-  const warnOwner = () => warn({ owner: () => svc.pairing.owner(), api: c.api, now, log: c.log, ms: c.noticeMs });
+  /** `remotes`: the linked remotes this change unlinks, named in the warning. */
+  const warnOwner = (remotes: string[] = []) => warn({ owner: () => svc.pairing.owner(), api: c.api, now, log: c.log, ms: c.noticeMs, remotes });
+  const linked = () => c.remotes?.linked() ?? [];
+  /** Unlinks every remote after an unpair or a token change, best effort; an unexpected failure is reported per remote. */
+  async function takeBack(): Promise<{ remotes?: Row[] }> {
+    if (!c.remotes || !linked().length) return {};
+    try {
+      return { remotes: await c.remotes.unlinkAll() };
+    } catch (err) {
+      const reason = `unlinking failed: ${err instanceof Error ? err.message : String(err)}`;
+      c.log(`telegram: ${reason}`);
+      return { remotes: linked().map((node) => ({ node, ok: false, reason })) };
+    }
+  }
   const status = (withPair: boolean) => statusOf(c, withPair);
   const verbs: { [V in keyof TelegramOwnerVerbs]: HostHandler<V> } = {
     "telegram.status": (a) => status(keyMatches(dashKey, a?.key)),
     "telegram.token.set": async (a) => {
       requireKey(a);
-      await warnOwner();
-      const bot = await svc.token.set(String(a?.token ?? ""));
+      const raw = String(a?.token ?? "");
+      const changes = !sameToken(raw, await svc.token.read());
+      await warnOwner(changes ? linked() : []);
+      const bot = await svc.token.set(raw);
       await useToken();
-      return { bot };
+      return { bot, ...(changes ? await takeBack() : {}) };
     },
     "telegram.token.remove": async (a) => {
       requireKey(a);
-      await warnOwner();
+      await warnOwner(linked());
       const removed = await svc.token.remove();
       await useToken();
-      return { removed };
+      return { removed, ...(await takeBack()) };
     },
     "telegram.pair": async (a) => {
       requireKey(a);
@@ -108,9 +140,10 @@ export function telegramVerbs(c: VerbContext): HostHandlers {
     },
     "telegram.unpair": async (a) => {
       requireKey(a);
-      await warnOwner();
+      await warnOwner(linked());
       svc.pairing.unpair();
-      return status(true);
+      const taken = await takeBack();
+      return { ...status(true), ...taken };
     },
     "telegram.test": async (a) => {
       requireKey(a);

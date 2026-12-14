@@ -25,14 +25,16 @@ function start(o: { token?: string | null; paired?: boolean; reply?: (c: SshCall
   const state = new Map<TgStateKey, string>([["botId", "123456789"], ["botUsername", "my_bot"]]);
   const calls: SshCall[] = [];
   const logs: string[] = [];
-  const token = o.token === undefined ? TOKEN : o.token;
+  let token = o.token === undefined ? TOKEN : o.token;
+  const sent: string[] = [];
   const services = (): TelegramServices => ({
     store: { get: (k) => state.get(k) ?? null, set: (k, v) => void (v === null ? state.delete(k) : state.set(k, v)), offset: () => 0, setOffset: () => undefined,
       enqueue: () => 1, due: () => [], retry: () => undefined, finish: () => undefined, sent: () => null, size: () => 0, prune: () => undefined, close: () => undefined },
     pairing: { open: () => { throw new Error("not used"); }, offer: () => null, claim: () => null, candidate: () => null, confirm: () => OWNER,
       owner: () => (o.paired === false ? null : OWNER), unpair: () => null, isOwner: () => false },
     callbacks: { issue: (a, t) => `${a}:${t}`, bind: () => undefined, redeem: () => null },
-    token: { state: () => (token ? "ok" : "missing"), read: async () => token, set: async () => { throw new Error("not used"); }, remove: async () => false, markDead: () => undefined },
+    token: { state: () => (token ? "ok" : "missing"), read: async () => token,
+      set: async (raw) => ((token = raw.trim()), { id: 123456789, username: "my_bot", name: "Bot" }), remove: async () => ((token = null), true), markDead: () => undefined },
     outbox: { push: () => true, start: () => undefined, stop: async () => undefined, size: () => 0 },
     poller: { start: () => undefined, stop: async () => undefined, lastPollAt: () => null, conflict: () => false },
   });
@@ -43,11 +45,11 @@ function start(o: { token?: string | null; paired?: boolean; reply?: (c: SshCall
   };
   host = startTelegram({
     reg: { list: () => [], send: async () => undefined }, handlers: () => ({}), watching: () => false, log: (l) => void logs.push(l), osNotify: () => undefined,
-    settings: () => TELEGRAM_DEFAULTS, services, apiFor: () => ({ call: async () => ({}) as never }), secrets: async () => [], dashboardKey: KEY,
+    settings: () => TELEGRAM_DEFAULTS, services, apiFor: () => ({ call: async (_m: string, p: unknown) => (sent.push(String((p as { text?: unknown }).text)), { message_id: 1 }) as never }), secrets: async () => [], dashboardKey: KEY, changeNoticeMs: 30,
     nodeLink: { ssh, nodes: () => NODES, laptop: "laptop" },
   });
   const verb = (v: string, args: Record<string, unknown>) => ((host!.handlers as Record<string, unknown>)[v] as (a: unknown, c: HandlerContext) => Promise<any>)(args, CTX);
-  return { state, calls, logs, verb };
+  return { state, calls, logs, verb, sent, ready: host.ready };
 }
 
 describe("telegram.nodes.link", () => {
@@ -108,5 +110,42 @@ describe("telegram.nodes.link", () => {
     ]);
     expect(JSON.stringify(r)).not.toContain(TOKEN);
     expect(s.state.get("nodeLinks")).toBeUndefined();
+  });
+});
+
+describe("unpair and token changes take every link back", () => {
+  const unlinks = (s: ReturnType<typeof start>) => s.calls.filter((c) => c.remote[1] === "telegram-unlink").map((c) => c.alias).sort();
+
+  test("unpair unlinks every linked remote, names them in the goodbye message and reports a failure", async () => {
+    const s = start({ reply: (c) => (c.remote[1] === "telegram-unlink" && c.alias === "old.lan" ? { code: 255, stdout: "", stderr: "", timedOut: true, authFailed: false } : ok(c.remote[1] === "telegram-link" ? '{"stored":true}' : '{"removed":true}')) });
+    await s.ready;
+    await s.verb("telegram.nodes.link", { key: KEY });
+    const r = await s.verb("telegram.unpair", { key: KEY });
+    expect(unlinks(s)).toEqual(["box.lan", "old.lan"]);
+    expect(r.remotes).toEqual([{ node: "box", ok: true }, { node: "old", ok: false, reason: "nodes telegram-unlink on old.lan: timed out" }]);
+    expect(s.sent.at(-1)).toContain("The remotes linked to this bot (box, old) are unlinked now");
+    expect((await s.verb("telegram.status", {})).remoteLinks.map((l: { node: string }) => l.node)).toEqual(["old"]); // the failed one stays listed
+  });
+
+  test("a new token or a removed token unlinks; saving the same token again does not", async () => {
+    const s = start();
+    await s.ready;
+    await s.verb("telegram.nodes.link", { key: KEY });
+    expect((await s.verb("telegram.token.set", { key: KEY, token: ` "${TOKEN}" ` })).remotes).toBeUndefined();
+    expect(unlinks(s)).toEqual([]);
+    const other = `987654321:${"Z".repeat(35)}`; // test-only
+    expect((await s.verb("telegram.token.set", { key: KEY, token: other })).remotes).toHaveLength(2);
+    expect(unlinks(s)).toEqual(["box.lan", "old.lan"]);
+    expect(JSON.stringify(s.calls.map((c) => c.opts.stdin ?? "").filter((x) => x.includes(other)))).toBe("[]");
+    await s.verb("telegram.nodes.link", { key: KEY });
+    expect((await s.verb("telegram.token.remove", { key: KEY })).remotes).toEqual([{ node: "box", ok: true }, { node: "old", ok: true }]);
+  });
+
+  test("with no remote linked nothing runs over ssh and the answer has no remotes", async () => {
+    const s = start();
+    await s.ready;
+    expect((await s.verb("telegram.unpair", { key: KEY })).remotes).toBeUndefined();
+    expect(s.calls).toEqual([]);
+    expect(s.sent.at(-1)).not.toContain("remotes linked");
   });
 });

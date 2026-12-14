@@ -237,7 +237,7 @@ Settings › Managers › Telegram connects one Telegram bot as your own channel
 
 You also choose which manager gets your messages, which kinds are sent, quiet hours and an away (AFK) mode. Only you, on this computer or through your own ssh tunnel, can change these; agents cannot.
 
-- **Screenshots:** the main manager can send you a screenshot from the folders you list under Screenshots. The default is Ask me first: you get the file name with Send and Discard buttons. Off and Send are the other modes. Workers can never send one.
+- **Screenshots:** the main manager can send you a screenshot from the folders you list under Screenshots. The default is Ask me first: you get the file name with Send and Discard buttons. Off and Send are the other modes. The hook denies workers the command and the tool, but a worker that runs it from a script file is not seen (the host cannot tell a worker from its main session), so keep Ask me first unless you trust every worker; see [docs/policy.md](docs/policy.md).
 - **AFK:** while you are away, each message you send carries a note that asks the manager for a short, phone-sized answer.
 - **Remotes:** Link gives a remote this bot, send-only, so it can tell you about blockers and approvals while this computer is offline. The token goes over ssh on stdin. Your replies still come to this computer. Unlink takes the link back.
 Limit: pairing and token changes are guarded by a per-boot dashboard key that agents are blocked from reading; any other program running as your user can read it.

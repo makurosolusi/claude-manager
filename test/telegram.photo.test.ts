@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
@@ -150,6 +150,17 @@ describe("telegram.photo, ask mode", () => {
     const path = shot();
     await photo({ path });
     renameSync(shot("other.png"), path);
+    expect(await photos.answer(grant("photo.send"), "telegram:7")).toMatch(/changed/);
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  test("a file rewritten in place at the same size (same inode, new mtime) is not sent", async () => {
+    const path = shot();
+    await photo({ path });
+    const other = PNG.slice();
+    other[PNG.length - 1] = 9;
+    writeFileSync(path, other);
+    utimesSync(path, new Date(Date.now() + 5_000), new Date(Date.now() + 5_000)); // a distinct mtime even on a coarse clock
     expect(await photos.answer(grant("photo.send"), "telegram:7")).toMatch(/changed/);
     expect(fake.calls).toHaveLength(0);
   });

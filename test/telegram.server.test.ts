@@ -58,7 +58,7 @@ describe("PUT /api/telegram/token", () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ bot: BOT, leaked: false });
     expect(r.text).not.toContain(TOKEN);
-    expect(calls).toEqual([{ verb: "telegram.token.set", args: { token: TOKEN, key: DASH_KEY }, opts: { timeoutMs: 15_000 } }]);
+    expect(calls).toEqual([{ verb: "telegram.token.set", args: { token: TOKEN, key: DASH_KEY }, opts: { timeoutMs: 45_000 } }]);
   });
 
   test("a paste without a token shape is refused before the host is asked", async () => {
@@ -114,8 +114,8 @@ describe("pairing, test, AFK", () => {
     await send("POST", "/api/telegram/unpair", {});
     await send("DELETE", "/api/telegram/token");
     expect(calls.map((c) => [c.verb, c.opts?.timeoutMs])).toEqual([
-      ["telegram.pair", 15_000], ["telegram.pair.confirm", 15_000], ["telegram.unpair", 15_000], ["telegram.token.remove", 15_000],
-    ]);
+      ["telegram.pair", 15_000], ["telegram.pair.confirm", 15_000], ["telegram.unpair", 45_000], ["telegram.token.remove", 45_000],
+    ]); // unpair and token changes also unlink the remotes over ssh (NODE_LINK_TIMEOUT_MS more)
     expect(15_000).toBeGreaterThan(CHANGE_NOTICE_MS + HOST_CALL_TIMEOUT_MS);
   });
 

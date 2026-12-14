@@ -37,6 +37,10 @@ export function resultText(r: Results[number], action: "link" | "unlink"): strin
   return r.reachable === false ? `${r.node}: linked, but it could not reach Telegram just now; it retries when it needs to.` : `${r.node}: linked.`;
 }
 
+/** Remotes still holding a link to an old bot or account (an unlink after unpair or a token change that failed). */
+export const staleText = (nodes: readonly string[]): string =>
+  `${nodes.join(", ")} still ${nodes.length === 1 ? "holds" : "hold"} a link to an old bot or account and may still message it while this computer is offline. Press Unlink, or Link again once you are paired.`;
+
 interface Props { status: TelegramStatus; disabled: boolean; onChange: () => void }
 
 export function TelegramRemotes({ status, disabled, onChange }: Props) {
@@ -45,6 +49,7 @@ export function TelegramRemotes({ status, disabled, onChange }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string[]>([]);
   const rows = remoteRows(nodes, status.remoteLinks);
+  const stale = status.remoteLinks.filter((l) => !l.current).map((l) => l.node);
   const run = (action: "link" | "unlink", names?: string[]) => {
     setBusy(true);
     setError(null);
@@ -56,7 +61,8 @@ export function TelegramRemotes({ status, disabled, onChange }: Props) {
   return (
     <section aria-label="Remotes" className="flex flex-col gap-3 border-t pt-4">
       <h3 className="text-sm font-medium text-foreground">Remotes</h3>
-      <p className="text-xs text-muted-foreground">A linked remote can message you here while this computer is offline. It only sends; your replies still come to this computer.</p>
+      <p className="text-xs text-muted-foreground">A linked remote can message you here while this computer is offline. It only sends; your replies still come to this computer. Unpair or a new token unlinks every remote.</p>
+      {stale.length > 0 && <p role="alert" className="text-sm text-tone-warning-fg">{staleText(stale)}</p>}
       {error && <NoticeBar tone="danger" onClose={() => setError(null)}>{error}</NoticeBar>}
       {rows.length === 0
         ? <p className="text-sm text-muted-foreground">No remotes yet. Add one in Settings › Remotes.</p>

@@ -106,7 +106,9 @@ export async function changeSetting(key: string | undefined, raw: { value: unkno
     return { ...out, ...(smart ? { to: s.get(withSmart(config, s.key, raw ? to : null)) } : {}), dryRun: true };
   }
   // After the dry run: a check may run the value (claudePath runs `<path> --version`), which a dry run must not.
-  if (s.check) for (const v of typeof to === "string" ? [to] : Array.isArray(to) ? to : []) await s.check(v); // a list: every entry
+  // A list: only the entries being added, so removing one entry never fails on another kept entry that went stale.
+  const kept = Array.isArray(from) ? new Set<unknown>(from) : new Set<unknown>();
+  if (s.check) for (const v of typeof to === "string" ? [to] : Array.isArray(to) ? to.filter((x) => !kept.has(x)) : []) await s.check(v);
   if (s.op) {
     let hostNotified: boolean | undefined;
     if (out.changed || !raw) {

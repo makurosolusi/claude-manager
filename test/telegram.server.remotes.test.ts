@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config/config.store.ts";
@@ -102,6 +102,16 @@ describe("screenshot settings", () => {
     expect((await put("screenshotDirs", [process.env.HOME!])).status).toBe(400);
     expect((await put("screenshotDirs", [join(shots, "missing")])).status).toBe(400);
     expect((await loadConfig()).telegram?.screenshotDirs).toBeUndefined();
+  });
+
+  test("removing a folder works while another kept folder is gone from disk; only added folders are checked", async () => {
+    const a = join(shots, "a"), b = join(shots, "b"), c = join(shots, "c");
+    for (const d of [a, b, c]) mkdirSync(d);
+    expect((await put("screenshotDirs", [a, b, c])).status).toBe(200);
+    rmSync(a, { recursive: true });
+    const r = await put("screenshotDirs", [a, b]); // c removed; a is stale but kept
+    expect([r.status, r.body.settings?.screenshotDirs]).toEqual([200, [a, b]]);
+    expect((await put("screenshotDirs", [a, b, join(shots, "new-missing")])).status).toBe(400);
   });
 
   test("an agent is refused on the route and through config set", async () => {

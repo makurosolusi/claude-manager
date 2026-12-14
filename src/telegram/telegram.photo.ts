@@ -11,7 +11,9 @@ import type { TelegramPhotoVerbs } from "./telegram.verbs.types.ts";
 // Screenshots to the owner (`telegram.photo`). The main manager names a file; it is checked (telegram.photo.file.ts) and,
 // in `ask` mode (the default: an image cannot be redacted), the owner first gets Send / Discard buttons. Only the file's
 // name and size are shown or logged and its bytes are never stored: a Send reads the file again and sends only when it is
-// still the same file. Workers never get here: the policy hook denies them (`worker:owner-channel`).
+// still the same file (device, inode, size and mtime). The policy hook denies workers the command and the tool
+// (`worker:owner-channel`), but not a script file that wraps it, and this host cannot tell a worker from its main session
+// (they share the session id): the allowed folders and ask mode are the guard (docs/policy.md).
 
 /** Telegram's sendPhoto limit; a larger file goes as a document. */
 export const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
@@ -30,7 +32,7 @@ const TOO_MANY = 429;
 /** A screenshot waiting for the owner: the file as checked, never its bytes. */
 interface Ask {
   path: string;
-  file: Pick<ScreenshotFile, "dev" | "ino" | "size" | "name">;
+  file: Pick<ScreenshotFile, "dev" | "ino" | "size" | "mtimeMs" | "name">;
   caption: string;
   managerId: string;
   expiresAt: number;
@@ -102,7 +104,7 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
       throw new CliError("the owner's Telegram settings do not take approval messages, so nobody can say Send; nothing was sent", 1, "conflict");
     }
     recent.push(now);
-    asks.set(id, { path: f.real, file: { dev: f.dev, ino: f.ino, size: f.size, name: f.name }, caption, managerId: m.id, expiresAt });
+    asks.set(id, { path: f.real, file: { dev: f.dev, ino: f.ino, size: f.size, mtimeMs: f.mtimeMs, name: f.name }, caption, managerId: m.id, expiresAt });
     return { status: "asked", expiresAt: new Date(expiresAt).toISOString() };
   };
 
@@ -114,7 +116,7 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
     try {
       ready();
       const f = read(ask.path);
-      if (f.dev !== ask.file.dev || f.ino !== ask.file.ino || f.size !== ask.file.size) return "The file changed after the request; nothing was sent.";
+      if (f.dev !== ask.file.dev || f.ino !== ask.file.ino || f.size !== ask.file.size || f.mtimeMs !== ask.file.mtimeMs) return "The file changed after the request; nothing was sent.";
       const sent = await deliver(f, ask.caption);
       d.log(`telegram: screenshot ${f.name} (${sizeText(f.size)}) sent as a ${sent.as} after ${by} tapped Send`);
       return "Sent.";

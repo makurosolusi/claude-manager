@@ -19,6 +19,8 @@ export interface TelegramStatus {
 }
 
 type Empty = Record<string, never>;
+/** The remotes an unpair or a token change unlinked, per remote; absent when none was linked. */
+type TakenBack = { remotes?: NodeLinkResult["results"] };
 /** The per-boot dashboard key (`dashboard.key`, read by the dashboard server only): proof a call comes from the dashboard (H3). */
 type Keyed = { key?: string };
 
@@ -30,16 +32,16 @@ type Keyed = { key?: string };
 export interface TelegramOwnerVerbs {
   /** Without the dashboard key `pair` is null (the pairing link is the dashboard's alone). */
   "telegram.status": { args: Keyed; result: TelegramStatus };
-  /** Validates with getMe and stores it; never echoes the token. 403 without the dashboard key. */
-  "telegram.token.set": { args: Keyed & { token: string }; result: { bot: BotInfo } };
-  /** 403 without the dashboard key. */
-  "telegram.token.remove": { args: Keyed; result: { removed: boolean } };
+  /** Validates with getMe and stores it; never echoes the token. A new token unlinks every remote (`remotes`). 403 without the dashboard key. */
+  "telegram.token.set": { args: Keyed & { token: string }; result: { bot: BotInfo } & TakenBack };
+  /** Also unlinks every remote. 403 without the dashboard key. */
+  "telegram.token.remove": { args: Keyed; result: { removed: boolean } & TakenBack };
   /** Opens a new pairing offer. 403 without the dashboard key. */
   "telegram.pair": { args: Keyed; result: TelegramStatus };
   /** The owner confirms the candidate the dashboard showed (`userId`); 409 when the candidate changed meanwhile, 403 without the key. */
   "telegram.pair.confirm": { args: Keyed & { userId: number }; result: TelegramStatus };
-  /** 403 without the dashboard key. */
-  "telegram.unpair": { args: Keyed; result: TelegramStatus };
+  /** Also unlinks every remote. 403 without the dashboard key. */
+  "telegram.unpair": { args: Keyed; result: TelegramStatus & TakenBack };
   /** 403 without the dashboard key. */
   "telegram.test": { args: Keyed; result: { messageId: number } };
   /** 403 without the dashboard key. */

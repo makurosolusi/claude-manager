@@ -1,3 +1,4 @@
+import type { ManagersList } from "../../server/managers.types.ts";
 import type { TelegramView } from "../../server/telegram.api.ts";
 import type { BotInfo, TelegramSettings } from "../../telegram/telegram.types.ts";
 import type { NodeLinkResult, TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
@@ -113,6 +114,17 @@ export function recoveryText(err: unknown): string {
   if (err.status === 503) return "The claude-manager host isn't running. Start it from the Managers page, then try again.";
   if (err.status === 409 && err.path.endsWith("/test")) return `Not ready to send yet: ${err.serverMessage}`;
   return err.serverMessage;
+}
+
+/** GET /api/managers: the list, or `{ hostDown: true }` while the host is stopped (hostDownOk turns its 503 into a 200). */
+export type ManagersReply = ManagersList | { hostDown: true };
+export const TELEGRAM_HOST_DOWN_TEXT = "The claude-manager host isn't running, so the manager list can't be read. Start it from the Managers page to pick one.";
+
+/** The managers "Messages go to" may name (job runs left out), or "host-down"; still loading reads as none. */
+export function managerChoices(reply: ManagersReply | undefined): ManagersList["managers"] | "host-down" {
+  if (!reply) return [];
+  if ("hostDown" in reply && reply.hostDown) return "host-down";
+  return Array.isArray((reply as ManagersList).managers) ? (reply as ManagersList).managers.filter((m) => !m.unattended) : [];
 }
 
 /** "@user (Name)" or just the name when the account has no username. */
