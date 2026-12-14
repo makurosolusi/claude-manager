@@ -38,8 +38,10 @@ export interface TelegramVerbs {
   "telegram.pair.confirm": { args: Keyed & { userId: number }; result: TelegramStatus };
   /** 403 without the dashboard key. */
   "telegram.unpair": { args: Keyed; result: TelegramStatus };
-  "telegram.test": { args: Empty; result: { messageId: number } };
-  "telegram.afk": { args: { on: boolean }; result: TelegramStatus };
+  /** 403 without the dashboard key. */
+  "telegram.test": { args: Keyed; result: { messageId: number } };
+  /** 403 without the dashboard key. */
+  "telegram.afk": { args: Keyed & { on: boolean }; result: TelegramStatus };
 }
 
 /** Every Telegram verb, for `HOST_VERBS`. */

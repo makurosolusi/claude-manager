@@ -94,7 +94,8 @@ export function telegramVerbs(c: VerbContext): HostHandlers {
       return status(true);
     },
     "telegram.unpair": (a) => (requireKey(a), svc.pairing.unpair(), status(true)),
-    "telegram.test": async () => {
+    "telegram.test": async (a) => {
+      requireKey(a);
       const o = svc.pairing.owner();
       const api = c.api();
       if (!api || !o) throw new CliError(api ? "not paired yet" : "no usable bot token", 1, "conflict");
@@ -103,9 +104,10 @@ export function telegramVerbs(c: VerbContext): HostHandlers {
       return { messageId: m.message_id };
     },
     "telegram.afk": (a) => {
+      requireKey(a);
       if (typeof a?.on !== "boolean") throw new CliError("on must be true or false");
       svc.store.set("afk", a.on ? "1" : "0");
-      return status(keyMatches(dashKey, (a as { key?: unknown }).key));
+      return status(true);
     },
   };
   return verbs as HostHandlers;

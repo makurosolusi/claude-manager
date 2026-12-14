@@ -85,7 +85,7 @@ describe("telegram host: start and verbs", () => {
     const s = start({ managers: [rec({ id: "old", lastEventAt: "2026-12-10T00:00:00.000Z" }), rec({ id: "new", lastEventAt: "2026-12-12T00:00:00.000Z", name: "Main" })] });
     await s.host.ready;
     s.state.set("botId", "1").set("botUsername", "my_bot").set("botName", "Bot");
-    await s.host.handlers["telegram.afk"]!({ on: true }, CTX);
+    await s.host.handlers["telegram.afk"]!({ on: true, key: KEY }, CTX);
     const st = await s.host.handlers["telegram.status"]!({}, CTX);
     expect(st).toMatchObject({ tokenState: "ok", bot: { id: 1, username: "my_bot", name: "Bot" }, owner: { id: 42, name: "Owner" }, afk: true, target: { pinned: null, resolved: "new" } });
   });
@@ -105,10 +105,10 @@ describe("telegram host: start and verbs", () => {
     await expect(Promise.resolve().then(() => s.host.handlers["telegram.pair"]!({ key: KEY }, CTX))).rejects.toThrow("set the bot token first");
     s.state.set("botUsername", "my_bot");
     await s.host.handlers["telegram.pair"]!({ key: KEY }, CTX);
-    expect(await s.host.handlers["telegram.test"]!({}, CTX)).toEqual({ messageId: 77 });
+    expect(await s.host.handlers["telegram.test"]!({ key: KEY }, CTX)).toEqual({ messageId: 77 });
     expect(s.apiCalls).toEqual([{ method: "sendMessage", params: { chat_id: 42, text: "claude-manager: test message. Telegram works." } }]);
     expect(s.state.get("testAt")).toBeString();
-    await expect(Promise.resolve().then(() => s.host.handlers["telegram.afk"]!({ on: "yes" as unknown as boolean }, CTX))).rejects.toThrow("on must be true or false");
+    await expect(Promise.resolve().then(() => s.host.handlers["telegram.afk"]!({ on: "yes" as unknown as boolean, key: KEY }, CTX))).rejects.toThrow("on must be true or false");
   });
 
   test("token.set restarts the loops; token.remove stops them", async () => {
@@ -136,7 +136,7 @@ describe("telegram host: dashboard-only verbs (H3)", () => {
     expect(err!.message).not.toContain(KEY);
   };
 
-  test("without the dashboard key pair, confirm, unpair and token changes answer 403", async () => {
+  test("without the dashboard key pair, confirm, unpair, token changes, test and AFK answer 403", async () => {
     const s = start({ offer: true });
     await s.host.ready;
     s.state.set("botUsername", "my_bot");
@@ -147,9 +147,13 @@ describe("telegram host: dashboard-only verbs (H3)", () => {
       await forbidden(() => h["telegram.unpair"]!({ key }, CTX));
       await forbidden(() => h["telegram.token.set"]!({ key, token: FAKE_TOKEN }, CTX));
       await forbidden(() => h["telegram.token.remove"]!({ key }, CTX));
+      await forbidden(() => h["telegram.test"]!({ key }, CTX));
+      await forbidden(() => h["telegram.afk"]!({ key, on: true }, CTX));
     }
     expect(s.confirmed()).toBe(false);
     expect(s.loops.stopped).toBe(0);
+    expect(s.apiCalls).toEqual([]);
+    expect(s.state.has("afk")).toBe(false);
   });
 
   test("status shows the pairing link and candidate only with the key", async () => {
