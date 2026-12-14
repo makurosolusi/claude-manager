@@ -1,0 +1,142 @@
+// Telegram owner channel (phase 1): the Bot API wire types and the shared constants every group codes against.
+// Only the host talks to Telegram; workers and agents never see the token or a send path.
+
+/** Secret-store name of the bot token; only the host reads it, in-process (H2). */
+export const TELEGRAM_TOKEN_SECRET = "telegram-bot-token";
+
+/**
+ * Bot API base URL. Fixed on purpose (H1): it is never read from config.json or env, which agents can write. Tests pass
+ * a loopback URL as a function parameter (`createTgApi(token, baseUrl)`).
+ */
+export const TELEGRAM_API_BASE = "https://api.telegram.org";
+
+/**
+ * A bot token anywhere in text: `<bot id>:<35-char secret>`, not inside a longer word. Shared by the masker, the paste
+ * cleaner and the leak check; use `new RegExp(TELEGRAM_TOKEN_RE.source, "g")` to find every one.
+ */
+export const TELEGRAM_TOKEN_RE = /(?<![A-Za-z0-9_-])\d{6,12}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/;
+
+/** Message kinds the owner can switch on or off; `other` is off by default. */
+export const TG_KINDS = ["approvals", "questions", "done", "failed", "connection", "summary", "other"] as const;
+export type TgKind = (typeof TG_KINDS)[number];
+
+/** missing = no secret stored; dead = Telegram answered 401; unreadable = the secret store did not answer in time. */
+export type TokenState = "missing" | "ok" | "dead" | "unreadable";
+
+/** Effective `telegram.*` settings of config.json (owner-only writes, H1); see telegram.config.ts. */
+export interface TelegramSettings {
+  enabled: boolean;
+  kinds: TgKind[];
+  /** "HH:MM-HH:MM" local time, may wrap past midnight; null = none. */
+  quietHours: string | null;
+  /** Minutes between periodic summaries; null = off. */
+  summaryEveryMin: number | null;
+  /** Manager that receives owner messages; null = the most recently active chat manager. */
+  managerId: string | null;
+}
+
+/** Epoch-ms clock, injected so tests control time. */
+export type Clock = () => number;
+
+/** Bot API `User`. */
+export interface TgUser {
+  id: number;
+  is_bot: boolean;
+  first_name: string;
+  last_name?: string;
+  username?: string;
+}
+
+/** Bot API `Chat`; only `private` chats are served. */
+export interface TgChat {
+  id: number;
+  type: "private" | "group" | "supergroup" | "channel";
+}
+
+/** Bot API `Message`, the fields this app reads. `date` is in epoch seconds. */
+export interface TgMessage {
+  message_id: number;
+  from?: TgUser;
+  chat: TgChat;
+  date: number;
+  text?: string;
+  caption?: string;
+  /** Present on a forwarded message; its text is data, never an order. */
+  forward_origin?: unknown;
+}
+
+/** Bot API `CallbackQuery` (an inline-button press). */
+export interface TgCallbackQuery {
+  id: string;
+  from: TgUser;
+  message?: { message_id: number; chat: TgChat };
+  data?: string;
+}
+
+/** Bot API `Update`, limited to the `allowed_updates` this app asks for. */
+export interface TgUpdate {
+  update_id: number;
+  message?: TgMessage;
+  callback_query?: TgCallbackQuery;
+}
+
+/** One inline button; `callback_data` is an opaque nonce (≤64 bytes, H4), never the action itself. */
+export interface TgButton {
+  text: string;
+  callback_data: string;
+}
+
+/** Bot API error reply (`ok: false`): `code` is the HTTP-like error_code, `retryAfter` comes with 429 (seconds). */
+export class TgApiError extends Error {
+  constructor(
+    readonly method: string,
+    readonly code: number,
+    readonly description: string,
+    readonly retryAfter?: number,
+  ) {
+    super(`telegram ${method}: ${code} ${description}`);
+    this.name = "TgApiError";
+  }
+}
+
+/** A Bot API client bound to one token; errors are `TgApiError` (API) or `Error` with the token scrubbed (network). */
+export interface TgApi {
+  call<T>(method: string, params: Record<string, unknown> | FormData, timeoutMs?: number): Promise<T>;
+}
+
+/** Bot identity from getMe. `name` = first_name. */
+export interface BotInfo {
+  id: number;
+  username: string;
+  name: string;
+}
+
+/** A message waiting to be sent to the paired owner. */
+export interface OutItem {
+  kind: TgKind;
+  /** Plain text; the outbox redacts, splits and escapes it. */
+  text: string;
+  buttons?: TgButton[][];
+  /** Same dedupe = sent at most once (tg_sent), also across restarts (M7). */
+  dedupe?: string;
+  /** Urgent items go out during quiet hours (silently); others wait for the digest. */
+  urgent: boolean;
+}
+
+/** An outbox row of telegram.db. Times in epoch ms. */
+export interface OutRow extends OutItem {
+  id: number;
+  attempts: number;
+  nextAt: number;
+  createdAt: number;
+  lastError: string | null;
+}
+
+/** A message Telegram accepted, kept so it can be edited after a button press. */
+export interface SentRecord {
+  dedupe: string;
+  chatId: number;
+  messageId: number;
+  kind: TgKind;
+  sentAt: number;
+}
