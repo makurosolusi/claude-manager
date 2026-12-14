@@ -1,8 +1,8 @@
 import type { Config } from "../config/config.store.ts";
 import type { Setting } from "../control/config.settings.ts";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute } from "node:path";
 import { CliError } from "../cli.error.ts";
+import { checkScreenshotDir, expandHome } from "./telegram.photo.file.ts";
 import { SCREENSHOT_MODES, TG_KINDS, type ScreenshotMode, type TelegramSettings, type TgKind } from "./telegram.types.ts";
 
 const MINUTES_PER_DAY = 1440;
@@ -50,12 +50,6 @@ export function telegramSettings(c: Config): TelegramSettings {
   };
 }
 
-/** `~` and `~/x` as the home folder; any other string as is; a non-string as null. */
-export function expandHome(v: unknown, home = process.env.HOME || homedir()): string | null {
-  if (typeof v !== "string" || v.includes("\0")) return null;
-  return v === "~" ? home : v.startsWith("~/") ? join(home, v.slice(2)) : v;
-}
-
 /** True when `now` (local time) falls in the quiet hours; the span may wrap past midnight; an empty span is never quiet. */
 export function inQuietHours(s: Pick<TelegramSettings, "quietHours">, now: Date): boolean {
   const span = quietSpan(s.quietHours);
@@ -78,4 +72,6 @@ export const TELEGRAM_SETTINGS: readonly Setting[] = [
   { key: "telegram.quietHours", type: "text", nullable: true, default: null, summary: "Quiet hours, HH:MM-HH:MM local time: only urgent messages, silently (none = off)", applies: "now", ownerOnly: OWNER, check: checkQuietHours, get: (c) => telegramSettings(c).quietHours },
   { key: "telegram.summaryEveryMin", type: "int", range: TELEGRAM_RANGES.summaryEveryMin, nullable: true, default: TELEGRAM_DEFAULTS.summaryEveryMin, summary: "Minutes between progress summaries on Telegram (none = off)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).summaryEveryMin },
   { key: "telegram.managerId", type: "text", nullable: true, default: null, summary: "Manager that receives your Telegram messages (none = the most recently active one)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).managerId },
+  { key: "telegram.screenshots", type: "text", values: SCREENSHOT_MODES, default: TELEGRAM_DEFAULTS.screenshots, summary: "Screenshots a manager sends you: off, ask (you tap Send first) or send", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).screenshots },
+  { key: "telegram.screenshotDirs", type: "list", default: TELEGRAM_DEFAULTS.screenshotDirs, summary: `Folders a screenshot may be sent from (absolute, up to ${SCREENSHOT_DIRS_MAX})`, applies: "now", ownerOnly: OWNER, check: async (d) => void checkScreenshotDir(d), get: (c) => telegramSettings(c).screenshotDirs },
 ];

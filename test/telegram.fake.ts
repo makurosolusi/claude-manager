@@ -58,6 +58,7 @@ export interface FakeTelegram {
 
 const MAX_TEXT = 4096;
 const MAX_CAPTION = 1024;
+const MAX_DOCUMENT = 50 * 1024 * 1024;
 const DEFAULT_TOKEN = "123456789:AAtestTOKENtestTOKENtestTOKENtest12"; // test-only
 
 async function readParams(req: Request, url: URL): Promise<Record<string, unknown>> {
@@ -146,6 +147,14 @@ export function startFakeTelegram(o: FakeTelegramOptions = {}): FakeTelegram {
         const caption = typeof p.caption === "string" ? p.caption : undefined;
         if (caption && caption.length > MAX_CAPTION) return fail({ code: 400, description: "Bad Request: message caption is too long" });
         return ok({ ...message(p.chat_id, caption ? { caption } : {}), photo: [{ file_id: `photo-${nextMessageId}`, width: 1, height: 1 }] });
+      }
+      case "sendDocument": {
+        if (!p.chat_id) return fail({ code: 400, description: "Bad Request: chat_id is empty" });
+        if (!(p.document instanceof Blob) && typeof p.document !== "string") return fail({ code: 400, description: "Bad Request: there is no document in the request" });
+        if (p.document instanceof Blob && p.document.size > MAX_DOCUMENT) return fail({ code: 413, description: "Request Entity Too Large" });
+        const caption = typeof p.caption === "string" ? p.caption : undefined;
+        if (caption && caption.length > MAX_CAPTION) return fail({ code: 400, description: "Bad Request: message caption is too long" });
+        return ok({ ...message(p.chat_id, caption ? { caption } : {}), document: { file_id: `doc-${nextMessageId}`, file_name: p.document instanceof File ? p.document.name : "file" } });
       }
       default:
         return fail(fakeError.notFound());

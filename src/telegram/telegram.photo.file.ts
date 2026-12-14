@@ -1,0 +1,161 @@
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { extname, isAbsolute, join, relative, sep } from "node:path";
+import { appDir } from "../app.paths.ts";
+import { CliError } from "../cli.error.ts";
+
+// The screenshot file checks. A manager names a file; only an image inside a folder the owner chose may leave, read once
+// through a descriptor opened without following links, and checked again afterwards (same file, same place), so a link or
+// a swap between the check and the read sends nothing. Folders are checked again on every send: config.json can be hand-edited.
+
+/** Telegram's limit for any file a bot sends (sendDocument). */
+export const SCREENSHOT_MAX_BYTES = 50 * 1024 * 1024;
+/** Longest path accepted (PATH_MAX on Linux). */
+const PATH_MAX = 4096;
+
+const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG = [0xff, 0xd8, 0xff];
+
+/** A screenshot read and checked; `dev`/`ino`/`size` let a later send see that it is still the same file. */
+export interface ScreenshotFile {
+  real: string;
+  name: string;
+  mime: string;
+  size: number;
+  dev: number;
+  ino: number;
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
+export interface ScreenshotOptions {
+  /** test-only: the app folder (default `appDir()`). */
+  appDir?: string;
+  /** test-only: the home folder (default `$HOME`). */
+  home?: string;
+  log?: (line: string) => void;
+  /** test-only: runs after the bytes are read, before the file is checked again (a swap in between). */
+  afterRead?: () => void;
+}
+
+/** `~` and `~/x` as the home folder; any other string as is; a non-string or one with NUL as null. */
+export function expandHome(v: unknown, home = process.env.HOME || homedir()): string | null {
+  if (typeof v !== "string" || v.includes("\0")) return null;
+  return v === "~" ? home : v.startsWith("~/") ? join(home, v.slice(2)) : v;
+}
+
+const bad = (why: string) => new CliError(`screenshot refused: ${why}`, 1, "invalid", "screenshot-refused");
+const errText = (err: unknown) => (err as NodeJS.ErrnoException).code ?? (err instanceof Error ? err.message : String(err));
+
+/** `child` is `dir` or inside it, by whole path segments. */
+function within(dir: string, child: string): boolean {
+  const rel = relative(dir, child);
+  return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel));
+}
+
+/** The real path of `p`, or `p` itself when it does not exist (yet). */
+function realOr(p: string): string {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return p; // a missing app folder still guards the path it would have
+  }
+}
+
+/** True when the bytes start like the image type the extension names. */
+function magicMatches(ext: string, b: Uint8Array): boolean {
+  const starts = (sig: number[], at = 0) => sig.every((v, i) => b[at + i] === v);
+  if (ext === ".png") return starts(PNG);
+  if (ext === ".jpg" || ext === ".jpeg") return starts(JPEG);
+  return new TextDecoder().decode(b.subarray(0, 4)) === "RIFF" && new TextDecoder().decode(b.subarray(8, 12)) === "WEBP";
+}
+
+/**
+ * A folder the owner may allow: `~` expanded; it must exist and be a folder, and may be neither `/`, the home folder,
+ * the app folder (or inside it) nor a folder that holds the app folder. Returns its real path.
+ */
+export function checkScreenshotDir(dir: string, o: ScreenshotOptions = {}): string {
+  const home = o.home ?? (process.env.HOME || homedir());
+  const abs = expandHome(dir, home);
+  if (!abs || !isAbsolute(abs)) throw bad(`folder "${dir}" is not an absolute path`);
+  let real: string;
+  try {
+    real = realpathSync.native(abs);
+    if (!statSync(real).isDirectory()) throw bad(`"${dir}" is not a folder`);
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw bad(`folder "${dir}" cannot be read (${errText(err)})`);
+  }
+  const app = realOr(o.appDir ?? appDir());
+  if (real === sep || real === realOr(home)) throw bad(`"${dir}" is too wide: pick the folder the screenshots are saved in`);
+  if (within(app, real) || within(real, app)) throw bad(`"${dir}" holds claude-manager's own files`);
+  return real;
+}
+
+/** Reads `fd` to its end, at most `size` bytes. */
+function readAll(fd: number, size: number): Uint8Array<ArrayBuffer> {
+  const buf = new Uint8Array(size);
+  let at = 0;
+  while (at < size) {
+    const n = readSync(fd, buf, at, size - at, at);
+    if (n === 0) break;
+    at += n;
+  }
+  return buf.subarray(0, at);
+}
+
+/** Checks and reads the screenshot `path` (absolute) against the allowed folders `dirs`; throws a 400 CliError naming why. */
+export function readScreenshot(path: string, dirs: readonly string[], o: ScreenshotOptions = {}): ScreenshotFile {
+  if (typeof path !== "string" || !path || path.includes("\0") || path.length > PATH_MAX || !isAbsolute(path)) throw bad("give the absolute path of an image file");
+  let real: string;
+  try {
+    if (lstatSync(path).isSymbolicLink()) throw bad("the path is a link; give the file itself");
+    real = realpathSync.native(path);
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw bad(`the file cannot be read (${errText(err)})`);
+  }
+  const ext = extname(real).toLowerCase();
+  const mime = MIME[ext];
+  if (!mime) throw bad("only .png, .jpg, .jpeg and .webp files are sent");
+  const allowed = dirs.flatMap((d) => {
+    try {
+      return [checkScreenshotDir(d, o)];
+    } catch (err) {
+      o.log?.(`telegram: screenshot folder skipped: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  });
+  if (!allowed.length) throw bad("no screenshot folder is set; the owner adds one in Settings › Telegram");
+  if (!allowed.some((d) => within(d, real))) throw bad("the file is not inside a screenshot folder the owner allowed");
+  if (within(realOr(o.appDir ?? appDir()), real)) throw bad("the file is inside claude-manager's own folder");
+
+  let fd: number;
+  try {
+    fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (err) {
+    throw bad(`the file cannot be opened (${errText(err)})`);
+  }
+  let st: ReturnType<typeof fstatSync>, bytes: Uint8Array<ArrayBuffer>;
+  try {
+    st = fstatSync(fd);
+    if (!st.isFile()) throw bad("not a regular file");
+    if (st.nlink !== 1) throw bad("the file has more than one name (a hard link)");
+    if (st.size === 0 || st.size > SCREENSHOT_MAX_BYTES) throw bad(`the file is empty or over ${SCREENSHOT_MAX_BYTES / 1024 / 1024} MB`);
+    bytes = readAll(fd, st.size);
+  } finally {
+    closeSync(fd);
+  }
+  o.afterRead?.();
+  let after: ReturnType<typeof statSync>;
+  try {
+    if (realpathSync.native(path) !== real) throw bad("the file moved while it was read");
+    after = statSync(real);
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw bad(`the file changed while it was read (${errText(err)})`);
+  }
+  if (after.dev !== st.dev || after.ino !== st.ino || bytes.length !== st.size) throw bad("the file changed while it was read");
+  if (!magicMatches(ext, bytes)) throw bad(`the content is not a ${ext.slice(1)} image`);
+  return { real, name: real.split(sep).pop()!, mime, size: st.size, dev: st.dev, ino: st.ino, bytes };
+}

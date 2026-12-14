@@ -1,0 +1,129 @@
+import { randomUUID } from "node:crypto";
+import { CliError } from "../cli.error.ts";
+import type { HostHandler, HostHandlers } from "../host/host.socket.ts";
+import type { CallbackGrant, PhotoDeps, TelegramPhotos } from "./telegram.contracts.ts";
+import { sendPhoto } from "./telegram.outbox.ts";
+import { readScreenshot, type ScreenshotFile } from "./telegram.photo.file.ts";
+import { clipText } from "./telegram.text.ts";
+import { TgApiError } from "./telegram.types.ts";
+import type { TelegramPhotoVerbs } from "./telegram.verbs.types.ts";
+
+// Screenshots to the owner (`telegram.photo`). The main manager names a file; it is checked (telegram.photo.file.ts) and,
+// in `ask` mode (the default: an image cannot be redacted), the owner first gets Send / Discard buttons. Only the file's
+// name and size are shown or logged and its bytes are never stored: a Send reads the file again and sends only when it is
+// still the same file. Workers never get here: the policy hook denies them (`worker:owner-channel`).
+
+/** Telegram's sendPhoto limit; a larger file goes as a document. */
+export const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+/** Screenshots sent or asked about per rolling hour. */
+export const PHOTOS_PER_HOUR = 30;
+/** Screenshots waiting for the owner's Send at once. */
+export const PHOTO_ASKS_MAX = 10;
+/** How long Send / Discard stay valid. */
+export const PHOTO_ASK_TTL_MS = 30 * 60_000;
+/** One upload's timeout; two fit in the host call timeout of `telegram.photo` (host.client.ts). */
+export const PHOTO_UPLOAD_TIMEOUT_MS = 45_000;
+const HOUR_MS = 3_600_000;
+const FORBIDDEN = 403;
+const TOO_MANY = 429;
+
+/** A screenshot waiting for the owner: the file as checked, never its bytes. */
+interface Ask {
+  path: string;
+  file: Pick<ScreenshotFile, "dev" | "ino" | "size" | "name">;
+  caption: string;
+  managerId: string;
+  expiresAt: number;
+}
+
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+export function createPhotos(d: PhotoDeps): TelegramPhotos {
+  const asks = new Map<string, Ask>();
+  const recent: number[] = [];
+  const read = (path: string) => readScreenshot(path, d.settings().screenshotDirs, { appDir: d.appDir, home: d.home, log: d.log });
+
+  /** Refuses when screenshots are off or there is nobody to send to. */
+  function ready(): void {
+    if (d.settings().screenshots === "off") throw new CliError("screenshots are off; the owner turns them on in Settings › Telegram", 1, "conflict", "screenshots-off");
+    if (!d.api()) throw new CliError("Telegram has no usable bot token", 1, "conflict");
+    if (!d.owner()) throw new CliError("Telegram is not paired with the owner yet", 1, "conflict");
+  }
+
+  /** Sends as a photo up to PHOTO_MAX_BYTES (a 400, e.g. its dimensions, is retried once as a file), else as a file. */
+  async function deliver(f: ScreenshotFile, caption: string): Promise<{ messageId: number; as: "photo" | "document" }> {
+    const deps = { api: d.api, chatId: () => d.owner()?.chatId ?? null, redact: d.redact };
+    const blob = new Blob([f.bytes], { type: f.mime });
+    const o = { filename: f.name, silent: d.quiet(d.now()), timeoutMs: PHOTO_UPLOAD_TIMEOUT_MS };
+    if (f.size <= PHOTO_MAX_BYTES) {
+      try {
+        return { messageId: await sendPhoto(deps, blob, caption, o), as: "photo" };
+      } catch (err) {
+        if (!(err instanceof TgApiError && err.code === 400)) throw new CliError(`sending the screenshot ${f.name} failed: ${msg(err)}`, 1, "server");
+        d.log(`telegram: ${f.name} (${sizeText(f.size)}) refused as a photo (${err.description}); sending it as a file`);
+      }
+    }
+    try {
+      return { messageId: await sendPhoto(deps, blob, caption, { ...o, method: "sendDocument" }), as: "document" };
+    } catch (err) {
+      throw new CliError(`sending the screenshot ${f.name} as a file failed: ${msg(err)}`, 1, "server");
+    }
+  }
+
+  function prune(now: number): void {
+    while (recent.length && now - recent[0]! >= HOUR_MS) recent.shift();
+    for (const [id, a] of asks) if (a.expiresAt <= now) asks.delete(id);
+  }
+
+  const photo: HostHandler<"telegram.photo"> = async (a) => {
+    const managerId = typeof a?.managerId === "string" ? a.managerId : "";
+    const m = managerId ? d.managers().find((x) => x.id === managerId || x.sessionId === managerId) : undefined;
+    if (!m) throw new CliError("only a manager chat of this host may send a screenshot", FORBIDDEN, "invalid", "not-a-manager");
+    if (a.caption !== undefined && typeof a.caption !== "string") throw new CliError("caption must be text");
+    ready();
+    const now = d.now();
+    prune(now);
+    if (recent.length >= PHOTOS_PER_HOUR) throw new CliError(`at most ${PHOTOS_PER_HOUR} screenshots an hour; try again later`, TOO_MANY, "conflict", "rate-limited");
+    const f = read(String(a.path ?? ""));
+    const caption = clipText(a.caption ?? "");
+    if (d.settings().screenshots === "send") {
+      recent.push(now);
+      const sent = await deliver(f, caption);
+      d.log(`telegram: screenshot ${f.name} (${sizeText(f.size)}) sent as a ${sent.as} for ${d.nameOf(m.id)}`);
+      return { status: "sent", ...sent };
+    }
+    if (asks.size >= PHOTO_ASKS_MAX) throw new CliError(`${PHOTO_ASKS_MAX} screenshots already wait for the owner's answer`, TOO_MANY, "conflict", "rate-limited");
+    const id = randomUUID();
+    const expiresAt = now + PHOTO_ASK_TTL_MS;
+    const button = (text: string, action: "photo.send" | "photo.discard") => ({ text, callback_data: d.issue(action, id, PHOTO_ASK_TTL_MS) });
+    const text = `${d.nameOf(m.id)} wants to send you a screenshot: ${f.name} (${sizeText(f.size)}).${caption ? `\nCaption: ${caption}` : ""}`;
+    if (!d.push({ kind: "approvals", urgent: true, dedupe: `photo:${id}`, text, buttons: [[button("Send", "photo.send"), button("Discard", "photo.discard")]] })) {
+      throw new CliError("the owner's Telegram settings do not take approval messages, so nobody can say Send; nothing was sent", 1, "conflict");
+    }
+    recent.push(now);
+    asks.set(id, { path: f.real, file: { dev: f.dev, ino: f.ino, size: f.size, name: f.name }, caption, managerId: m.id, expiresAt });
+    return { status: "asked", expiresAt: new Date(expiresAt).toISOString() };
+  };
+
+  async function answer(g: CallbackGrant, by: string): Promise<string> {
+    const ask = asks.get(g.target);
+    asks.delete(g.target);
+    if (!ask || ask.expiresAt <= d.now()) return "This screenshot request expired; nothing was sent.";
+    if (g.action === "photo.discard") return "Discarded; nothing was sent.";
+    try {
+      ready();
+      const f = read(ask.path);
+      if (f.dev !== ask.file.dev || f.ino !== ask.file.ino || f.size !== ask.file.size) return "The file changed after the request; nothing was sent.";
+      const sent = await deliver(f, ask.caption);
+      d.log(`telegram: screenshot ${f.name} (${sizeText(f.size)}) sent as a ${sent.as} after ${by} tapped Send`);
+      return "Sent.";
+    } catch (err) {
+      d.log(`telegram: screenshot ${ask.file.name} was not sent after ${by} tapped Send: ${msg(err)}`);
+      return `Not sent: ${msg(err)}`;
+    }
+  }
+
+  const handlers: { [V in keyof TelegramPhotoVerbs]: HostHandler<V> } = { "telegram.photo": photo };
+  return { handlers: handlers as HostHandlers, answer };
+}

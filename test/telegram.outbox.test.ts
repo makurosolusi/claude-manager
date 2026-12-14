@@ -223,4 +223,15 @@ describe("sendPhoto", () => {
     expect(fake.callsTo("sendPhoto").map((c) => [c.params.caption, c.params.parse_mode])).toEqual([["a &amp; b", "HTML"], ["a & b", undefined]]);
     await expect(sendPhoto({ ...s.deps, chatId: () => null }, new Blob([]), "x")).rejects.toThrow(/no paired owner/);
   });
+
+  test("as a document: the file goes in the document field under its name, silently when asked", async () => {
+    fake = startFakeTelegram();
+    const s = setup();
+    await sendPhoto(s.deps, new Blob([new Uint8Array([1, 2])]), "cap", { method: "sendDocument", filename: "shot.webp", silent: true });
+    const call = fake.callsTo("sendDocument")[0]!;
+    expect(call.params.document).toBeInstanceOf(File);
+    expect((call.params.document as File).name).toBe("shot.webp");
+    expect([call.params.photo, call.params.disable_notification, call.params.caption]).toEqual([undefined, "true", "cap"]);
+    expect(fake.callsTo("sendPhoto")).toHaveLength(0);
+  });
 });

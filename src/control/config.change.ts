@@ -106,7 +106,7 @@ export async function changeSetting(key: string | undefined, raw: { value: unkno
     return { ...out, ...(smart ? { to: s.get(withSmart(config, s.key, raw ? to : null)) } : {}), dryRun: true };
   }
   // After the dry run: a check may run the value (claudePath runs `<path> --version`), which a dry run must not.
-  if (s.check && typeof to === "string") await s.check(to);
+  if (s.check) for (const v of typeof to === "string" ? [to] : Array.isArray(to) ? to : []) await s.check(v); // a list: every entry
   if (s.op) {
     let hostNotified: boolean | undefined;
     if (out.changed || !raw) {

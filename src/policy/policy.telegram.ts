@@ -6,6 +6,7 @@ import { HOST_ONLY_SECRETS, SECRET_CODE_NAMES } from "../secrets/secrets.names.t
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
 import { cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
+import { isPhotoCli, PHOTO_TOOL } from "./policy.telegram.photo.ts";
 
 // The owner channel (Telegram) is the owner's alone (H2, H3): no agent session, main or worker, may run the telegram
 // verbs (pair, unpair, token, status with the pairing link, test), call the dashboard's /api/telegram, or read the bot
@@ -116,19 +117,24 @@ export function inTelegramState(word: string, cwd: string | undefined, home = pr
 }
 
 /** Owner-only `nodes` verbs that run on a remote without the CLAUDECODE guard (nodes.ssh.ts OWNER_REMOTE). */
-const OWNER_NODE_VERBS = new Set(["feedback-token", "claude-update"]);
+const OWNER_NODE_VERBS = new Set(["feedback-token", "claude-update", "telegram-link", "telegram-unlink"]);
 
-/** The CLI's own words name the channel: `telegram …`, an owner-only `nodes` verb, or `secret exec|get` of a host-only secret. */
-function channelCli(argv: string[]): boolean {
+/**
+ * The CLI's own words name the channel: `telegram …` (but `telegram photo` when `photo`, the main session's screenshot),
+ * an owner-only `nodes` verb, or `secret exec|get` of a host-only secret.
+ */
+function cliNamesChannel(argv: string[], photo: boolean): boolean {
   const words = cliWords(argv);
   if (!words) return false;
-  if (words[0] === "telegram" || (words[0] === "nodes" && OWNER_NODE_VERBS.has(words[1] ?? ""))) return true;
+  if (words[0] === "telegram") return !(photo && isPhotoCli(argv));
+  if (words[0] === "nodes" && OWNER_NODE_VERBS.has(words[1] ?? "")) return true;
   return words[0] === "secret" && (words[1] === "exec" || words[1] === "get") && words.slice(2).some((w) => HOST_ONLY_SECRETS.includes(w));
 }
 
 /** One shell call that reaches the owner channel, its state folder or its token; `net` = the command can make a request. */
-function channelCall(call: Call, cwd: string | undefined, net: boolean): boolean {
+function channelCall(call: Call, cwd: string | undefined, net: boolean, photo: boolean): boolean {
   const { argv, raw } = call;
+  const channelCli = (words: string[]) => cliNamesChannel(words, photo);
   if (channelCli(argv)) return true;
   if (net && argv.some(namesApi)) return true; // the words the shell passes: quotes and `\` removed, curl globs expanded
   if ([...raw, ...call.ins, ...call.outs].some((w) => inTelegramState(w, cwd))) return true;
@@ -173,7 +179,7 @@ function scriptNamesSecretCode(call: Call, cwd: string | undefined): boolean {
 }
 
 /** A shell command that reaches the channel: per call (following `cd`/`pushd`/`popd`), then over its whole text. */
-function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | undefined): boolean {
+function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | undefined, photo: boolean): boolean {
   const calls = shellCalls(command, dialect);
   const home = process.env.HOME || homedir();
   const stack: (string | undefined)[] = [];
@@ -185,7 +191,7 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
       if (name === "pushd") stack.push(at);
       at = moveTo(c.argv.slice(1).find((w) => !w.startsWith("-")), at, home);
     } else if (name === "popd") at = stack.pop() ?? at;
-    if (channelCall(c, at, net)) return true;
+    if (channelCall(c, at, net, photo)) return true;
     if (runsCode(c) && scriptNamesSecretCode(c, at)) return true; // a script file that imports what reads the vault
   }
   const text = normalisePaths(command.replace(/(?<![\w.-])(?:~|\$HOME|\$\{HOME\})(?=[\\/])/g, home));
@@ -195,18 +201,23 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
   return SECRET_CODE_RE.test(text) && calls.some(runsCode); // inline runtime code (`-e`, `-c`, a heredoc) that imports what reads the vault
 }
 
-/** True when the tool call would drive the Telegram owner channel, touch its state folder or read its token, reach the feedback tokens, or update Claude Code on a remote. */
-export function usesOwnerChannel(input: HookInput): boolean {
+/**
+ * True when the tool call would drive the Telegram owner channel, touch its state folder or read its token, reach the
+ * feedback tokens, or update Claude Code on a remote. `photo` (the main manager session): sending a screenshot
+ * (`telegram photo`, the MCP `telegram_photo`) is not counted; everything else still is.
+ */
+export function usesOwnerChannel(input: HookInput, o: { photo?: boolean } = {}): boolean {
+  const photo = o.photo === true;
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
   const cwd = typeof input.cwd === "string" && isAbsolute(input.cwd) ? input.cwd : undefined;
-  if (SHELLS.includes(tool)) return typeof ti.command === "string" && channelCommand(ti.command, tool === "PowerShell" ? "ps" : "sh", cwd);
+  if (SHELLS.includes(tool)) return typeof ti.command === "string" && channelCommand(ti.command, tool === "PowerShell" ? "ps" : "sh", cwd, photo);
   if (FILE_TOOLS.includes(tool)) {
     const base = typeof ti.path === "string" ? resolve(cwd ?? "/", ti.path.replace(HOME_RE, process.env.HOME || homedir())) : cwd;
     if (tool === "Glob" && typeof ti.pattern === "string" && inTelegramState(ti.pattern, base)) return true; // the pattern runs under `path`
     return [...PATH_FIELDS, ...(tool === "Glob" ? ["pattern"] : [])].some((k) => typeof ti[k] === "string" && inTelegramState(ti[k], cwd)); // Grep's pattern is a regex
   }
-  if (tool.startsWith("mcp__cm__")) return /telegram/i.test(tool) || (typeof ti.op === "string" && ti.op.startsWith("telegram."));
+  if (tool.startsWith("mcp__cm__")) return (/telegram/i.test(tool) && !(photo && tool === PHOTO_TOOL)) || (typeof ti.op === "string" && ti.op.startsWith("telegram."));
   return false;
 }
 

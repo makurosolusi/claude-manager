@@ -30,6 +30,7 @@ import { nodesCommand } from "../nodes/nodes.command.ts";
 import { remotesCommand } from "./remotes.command.ts";
 import { feedbackCommand } from "../feedback/feedback.command.ts";
 import { remindCommand } from "./remind.command.ts";
+import { telegramCommand } from "./telegram.command.ts";
 import { divisionsCommand } from "./divisions.command.ts";
 import { rolesCommand } from "./roles.command.ts";
 import { runCommand } from "./run.command.ts";
@@ -54,7 +55,7 @@ import { workersCommand } from "./workers.command.ts";
 export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, hireCommand, fireCommand, exportCommand, marketCommand, divisionsCommand, tierCommand, connectionCommand, statuslineCommand, soundsCommand] },
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand, secretCommand] },
-  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, lessonsCommand, remindCommand, jobsCommand, nodesCommand, remotesCommand]},
+  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, lessonsCommand, remindCommand, jobsCommand, nodesCommand, remotesCommand, telegramCommand]},
   { title: "Feedback", commands: [feedbackCommand] },
   { title: "Analytics", commands: [evalCommand, dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, housekeepCommand, setupCommand] },

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Config } from "../src/config/config.store.ts";
 import { parseConfig } from "../src/config/config.store.ts";
 import { findSetting } from "../src/control/config.settings.ts";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { inQuietHours, SCREENSHOT_DIRS_MAX, TELEGRAM_DEFAULTS, TELEGRAM_SETTINGS, telegramSettings } from "../src/telegram/telegram.config.ts";
 import { TELEGRAM_TOKEN_RE } from "../src/telegram/telegram.types.ts";
@@ -34,10 +35,18 @@ describe("telegram settings", () => {
   });
 
   test("every telegram.* row is owner-only and has no apiUrl (H1)", () => {
-    expect(TELEGRAM_SETTINGS.map((s) => s.key)).toEqual(["telegram.enabled", "telegram.kinds", "telegram.quietHours", "telegram.summaryEveryMin", "telegram.managerId"]);
+    expect(TELEGRAM_SETTINGS.map((s) => s.key)).toEqual(["telegram.enabled", "telegram.kinds", "telegram.quietHours", "telegram.summaryEveryMin", "telegram.managerId", "telegram.screenshots", "telegram.screenshotDirs"]);
     for (const s of TELEGRAM_SETTINGS) expect([s.key, typeof s.ownerOnly]).toEqual([s.key, "string"]);
     expect(findSetting("telegram.apiUrl")).toBeUndefined();
     expect(findSetting("telegram.kinds")).toBeDefined();
+  });
+
+  test("screenshotDirs check refuses the home folder and accepts a real folder", async () => {
+    const d = findSetting("telegram.screenshotDirs")!;
+    await expect(d.check!("~")).rejects.toThrow(/too wide/);
+    const dir = join(process.env.HOME!, "shots-check");
+    mkdirSync(dir, { recursive: true });
+    await d.check!(dir);
   });
 
   test("quietHours check refuses a malformed span", async () => {

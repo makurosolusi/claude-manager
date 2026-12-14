@@ -85,6 +85,18 @@ describe("fake Telegram API", () => {
     expect([photo.name, photo.size]).toEqual(["shot.png", 4]);
   });
 
+  test("sendDocument takes a file and enforces the caption limit; no file is a 400", async () => {
+    fake = startFakeTelegram();
+    const form = new FormData();
+    form.set("chat_id", "42");
+    form.set("document", new File([new Uint8Array([1, 2, 3])], "big.png"));
+    const { body } = await call("sendDocument", form);
+    expect(body.result.document.file_name).toBe("big.png");
+    form.set("caption", "c".repeat(1025));
+    expect((await call("sendDocument", form)).status).toBe(400);
+    expect((await call("sendDocument", { chat_id: 42 })).body.description).toMatch(/no document/);
+  });
+
   test("answerCallbackQuery, setMyCommands and deleteWebhook answer true", async () => {
     fake = startFakeTelegram();
     expect((await call("answerCallbackQuery", { callback_query_id: "q1", text: "Done" })).body).toEqual({ ok: true, result: true });
