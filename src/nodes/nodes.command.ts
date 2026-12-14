@@ -91,6 +91,9 @@ async function status(v: Values): Promise<number> {
 
 function join(v: Values): number {
   ownerOnly("join");
+  // Create nodes.db (WAL, schema) before role.json exists: every node-side opener waits for the role, so they never race
+  // on a fresh file, where SQLite fails the WAL switch with "database is locked" instead of waiting out busy_timeout.
+  openNodesDb().close();
   const role = joinRole(need(v.name, "name"), { id: need(v.principal, "principal"), name: need(v["principal-name"], "principal-name") });
   out(v, role, `Joined as node ${role.nodeName}; principals: ${role.principals.map((p) => p.name).join(", ")}`);
   return 0;
