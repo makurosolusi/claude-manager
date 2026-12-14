@@ -17,9 +17,8 @@ describe("QA-1 starting a chat while the host is down", () => {
   // Repro: stop the host, open #/workspace, type a message, Enter. The page shows "Something went wrong ... claude-manager host is not
   // running (/…/host.sock): ENOENT" with a Try again button, instead of the "Claude is not running / Start Claude" card the chat view uses.
   test("NewChat recognises the host-down error (ManagersApiError.startHost) and shows HostDownCard", () => {
-    const src = web("components/workspace.new.tsx");
-    expect(src).toContain("startHost");
-    expect(src).toContain("HostDownCard");
+    expect(web("lib/workspace.new.start.ts")).toContain("startHost"); // the start helper keeps the host-down flag
+    expect(web("components/workspace.new.tsx")).toContain("HostDownCard");
   });
 });
 

@@ -24,6 +24,7 @@ import { mentionToken } from "@/lib/workspace.mention.ts";
 import { usePanelController } from "@/lib/workspace.panel.ts";
 import { classifyProblem } from "@/lib/workspace.model.ts";
 import { useNewChatAgent } from "@/lib/workspace.agent.use.ts";
+import { DraftCarry } from "@/lib/workspace.draft.ts";
 import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
 import { terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.model.ts";
 import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot } from "@/lib/workspace.restore.ts";
@@ -96,11 +97,9 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   }, [opened, roots, reload]);
   // Until the opened folder is known the page still points at the previous project: wait instead of offering a chat there.
   const awaitingOpen = openPending(opened, unfound, !!refreshError);
-  // The new-chat draft, carried over to the folder Open folder lands on (the box is remounted for each project).
-  const draft = useRef("");
-  const carried = useRef<string | undefined>(undefined);
-  if (awaitingOpen && carried.current === undefined) carried.current = draft.current;
-  useEffect(() => { if (!awaitingOpen) carried.current = undefined; }, [awaitingOpen]);
+  // The new-chat draft goes with an Open folder to the folder it lands on; an abandoned one is dropped (see DraftCarry).
+  const drafts = useRef(new DraftCarry()).current;
+  const carried = drafts.carry(awaitingOpen);
 
   const live = chat ? recents.live.find((m) => m.id === chat) : undefined;
   // A chat whose session the owner resumed in a terminal shows that terminal's live view until the host runs it again.
@@ -141,7 +140,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       )}
     </div>
   );
-  else body = <NewChat key={root.id} root={root} agent={agent} draft={carried.current} onDraft={(t) => { draft.current = t; }} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
+  else body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
 
   return (
     <WorkspaceFrame
