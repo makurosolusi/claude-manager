@@ -49,15 +49,10 @@ export function useTempHome() {
   let spawnsAtStart = 0;
   const saved = { ...process.env };
   beforeEach(async () => {
-    if (ctx.home) {
-      const prev = ctx.home;
-      ctx.home = "";
-      try {
-        await leakGuard(prev, spawnsAtStart);
-      } finally {
-        removeTempDir(prev);
-      }
-    }
+    // The new home is made before the previous one is checked: a timed-out test whose body still runs reads ctx.home during
+    // the awaited leak guard, and an empty value there made `join(ctx.home, …)` write into the cwd (the repo root).
+    const prev = ctx.home;
+    const prevSpawns = spawnsAtStart;
     ctx.home = mkdtempSync(join(tmpdir(), "cm-home-"));
     spawnsAtStart = spawnCount();
     ctx.claude = join(ctx.home, ".claude");
@@ -73,6 +68,12 @@ export function useTempHome() {
     process.env.CLAUDE_MANAGER_DEV_POLICY = "1";
     process.env.CLAUDE_MANAGER_TEST_PID = String(process.pid); // fake-claude exits once this test process is gone
     assertTestWriteSafe(appDir()); // a test must never resolve the app dir into the real home
+    if (!prev) return;
+    try {
+      await leakGuard(prev, prevSpawns);
+    } finally {
+      removeTempDir(prev);
+    }
   });
   afterAll(async () => {
     try {

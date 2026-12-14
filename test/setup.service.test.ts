@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { liveBinPath } from "../src/install/live.binary.ts";
 import { isOurLink, linkPath } from "../src/install/live.link.ts";
@@ -11,13 +11,18 @@ import { useTempHome } from "./test.home.ts";
 import { posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
+/** The test's temp HOME; refuses an empty or relative one, which would make every `join(home(), …)` write into the cwd. */
+function home(): string {
+  if (!isAbsolute(ctx.home)) throw new Error(`setup tests need an absolute temp HOME, got ${JSON.stringify(ctx.home)}; refusing to write into the cwd`);
+  return ctx.home;
+}
 // The macOS app's setup: a ~/.local/bin link and shell profile lines (setup.rc.ts has none on Windows, which puts the
 // live folder on the user PATH instead: live.link.test.ts). The injected-platform checks run on the Unix hosts.
 const unix = posixOnly("the app's ~/.local/bin link and shell profiles");
 
 /** A stand-in for the app's bundled binary: bare semver for --version, the banner for --help. */
 function bundled(version = "1.2.3", app = "Applications/claude-manager.app"): string {
-  const path = join(ctx.home, app, "Contents", "MacOS", "claude-manager");
+  const path = join(home(), app, "Contents", "MacOS", "claude-manager");
   mkdirSync(join(path, ".."), { recursive: true });
   const body = `if (process.argv[2] === "--help") console.log("claude-manager ${version} — stand-in"); else console.log("${version}");`;
   writeFileSync(path, `#!${process.execPath}\n${body}\n`);
@@ -26,7 +31,13 @@ function bundled(version = "1.2.3", app = "Applications/claude-manager.app"): st
 }
 
 const deps = (binary: string, extra: object = {}) => ({ binary, shell: "/bin/zsh", pathEnv: "/usr/bin:/bin", findClaude: async () => undefined, ...extra });
-const zshrc = () => join(ctx.home, ".zshrc");
+const zshrc = () => join(home(), ".zshrc");
+
+test("every path here is under an absolute temp HOME, never the cwd", () => {
+  expect(isAbsolute(home())).toBe(true);
+  expect(home().startsWith(process.cwd())).toBe(false);
+  expect(process.env.HOME).toBe(home());
+});
 
 unix.test("apply --cli links ~/.local/bin to the live copy and adds one marked profile line, once", async () => {
   const bin = bundled();
@@ -41,7 +52,7 @@ unix.test("apply --cli links ~/.local/bin to the live copy and adds one marked p
 
 unix.test("no profile line when the folder is already on PATH or an existing profile line names it", async () => {
   const bin = bundled();
-  const dir = join(ctx.home, ".local", "bin");
+  const dir = join(home(), ".local", "bin");
   await setupApply({ cli: true, claudeSetup: false }, deps(bin, { pathEnv: `${dir}:/usr/bin` }));
   expect(existsSync(zshrc())).toBe(false);
   rmSync(linkPath());
@@ -61,7 +72,7 @@ unix.test("remove-cli deletes the link and only its own marked line", async () =
 
 unix.test("an existing manual install is reported and left alone until the owner chooses the app's", async () => {
   const bin = bundled();
-  const manual = join(ctx.home, ".local", "bin", "claude-manager");
+  const manual = join(home(), ".local", "bin", "claude-manager");
   mkdirSync(join(manual, ".."), { recursive: true });
   writeFileSync(manual, readFileSync(bundled("0.9.0", "old")), { mode: 0o755 });
   const kept = await setupApply({ cli: true, claudeSetup: false }, deps(bin));
@@ -94,15 +105,15 @@ unix.test("someone else's dangling link is reported and left alone, never delete
   const bin = bundled();
   await setupApply({ cli: true, claudeSetup: false }, deps(bin));
   rmSync(linkPath());
-  symlinkSync(join(ctx.home, "gone"), linkPath());
+  symlinkSync(join(home(), "gone"), linkPath());
   const r = await setupRepair(deps(bin));
   expect(r.repaired).toEqual([]);
   expect(r.notes[0]).toContain("left alone");
-  expect(readlinkSync(linkPath())).toBe(join(ctx.home, "gone"));
+  expect(readlinkSync(linkPath())).toBe(join(home(), "gone"));
   expect((await setupStatus(deps(bin))).cli.state).toBe("blocked");
   const applied = await setupApply({ cli: true, claudeSetup: false, replace: true }, deps(bin));
   expect(applied.notes.join()).toContain("left alone");
-  expect(readlinkSync(linkPath())).toBe(join(ctx.home, "gone"));
+  expect(readlinkSync(linkPath())).toBe(join(home(), "gone"));
 });
 
 unix.test("a file at the link spot that is not claude-manager is blocked, not replaced, not marked done", async () => {
@@ -163,7 +174,7 @@ unix.test("update hands over to the app only for the app's own program; --check 
   expect(err).toBeInstanceOf(CliError);
   expect((err as Error).message).toContain("the app brings new versions");
   await expect(assertUpdatableHere(true, liveBinPath())).resolves.toBeUndefined(); // --check only reports
-  const foreign = join(ctx.home, "elsewhere", "claude-manager"); // installed another way: the owner's to update
+  const foreign = join(home(), "elsewhere", "claude-manager"); // installed another way: the owner's to update
   mkdirSync(join(foreign, ".."), { recursive: true });
   writeFileSync(foreign, "#!/bin/sh\n", { mode: 0o755 });
   await expect(assertUpdatableHere(false, foreign)).resolves.toBeUndefined();
@@ -183,8 +194,8 @@ unix.test("findClaude falls back to ~/.local/bin/claude and ~/.claude/local/clau
 unix.test("findClaude on Windows (injected) asks no login shell: the resolver's answer is the whole answer", async () => {
   const path = process.env.PATH;
   process.env.PATH = "/usr/bin:/bin"; // test-only: no claude on PATH
-  const marker = join(ctx.home, "shell-ran");
-  const shell = join(ctx.home, "fake-shell");
+  const marker = join(home(), "shell-ran");
+  const shell = join(home(), "fake-shell");
   writeFileSync(shell, `#!/bin/sh\n: > ${JSON.stringify(marker)}\necho /opt/claude/bin/claude\n`, { mode: 0o755 }); // test-only
   try {
     expect(await findClaude(shell, "darwin")).toBe("/opt/claude/bin/claude"); // the fake shell does answer elsewhere
@@ -198,12 +209,12 @@ unix.test("findClaude on Windows (injected) asks no login shell: the resolver's 
 
 async function findsUnderTempHome() {
   expect(await findClaude("/usr/bin/false")).toBeUndefined();
-  const local = join(ctx.home, ".local", "bin", "claude");
+  const local = join(home(), ".local", "bin", "claude");
   mkdirSync(join(local, ".."), { recursive: true });
   writeFileSync(local, "#!/bin/sh\n", { mode: 0o755 });
   expect(await findClaude("/usr/bin/false")).toBe(local);
   rmSync(local);
-  const old = join(ctx.home, ".claude", "local", "claude");
+  const old = join(home(), ".claude", "local", "claude");
   mkdirSync(join(old, ".."), { recursive: true });
   writeFileSync(old, "#!/bin/sh\n", { mode: 0o755 });
   expect(await findClaude("/usr/bin/false")).toBe(old);
@@ -239,21 +250,21 @@ unix.test("repair never downgrades and never records a disk image or translocate
 });
 
 unix.test("bash profile: .bash_profile when it exists, else .profile; fish gets none", () => {
-  expect(rcFile("/bin/bash")).toBe(join(ctx.home, ".profile"));
-  writeFileSync(join(ctx.home, ".bash_profile"), "");
-  expect(rcFile("/bin/bash")).toBe(join(ctx.home, ".bash_profile"));
+  expect(rcFile("/bin/bash")).toBe(join(home(), ".profile"));
+  writeFileSync(join(home(), ".bash_profile"), "");
+  expect(rcFile("/bin/bash")).toBe(join(home(), ".bash_profile"));
 });
 
 unix.test("remove-cli looks in every profile, edits a symlinked one in place and keeps the rest byte for byte", async () => {
   await setupApply({ cli: true, claudeSetup: false }, deps(bundled()));
   // zsh line moves into a dotfiles repo behind a symlink, and a bash .profile has one with no trailing newline
-  const repo = join(ctx.home, "dotfiles", "zshrc");
+  const repo = join(home(), "dotfiles", "zshrc");
   mkdirSync(join(repo, ".."), { recursive: true });
   writeFileSync(repo, `alias a=b\n${readFileSync(zshrc(), "utf8")}export Z=1\n`);
   rmSync(zshrc());
   symlinkSync(repo, zshrc());
-  const profile = join(ctx.home, ".profile");
-  addRcLine(profile, join(ctx.home, ".local", "bin"));
+  const profile = join(home(), ".profile");
+  addRcLine(profile, join(home(), ".local", "bin"));
   writeFileSync(profile, `export A=1\n${readFileSync(profile, "utf8").trimEnd()}`); // marked line is last, no newline
   expect(await removeCli()).toEqual({ removedLink: true, removedRcLine: true });
   expect(lstatSync(zshrc()).isSymbolicLink()).toBe(true);
@@ -264,10 +275,10 @@ unix.test("remove-cli looks in every profile, edits a symlinked one in place and
 });
 
 unix.test("the profile line quotes a folder name with special characters", () => {
-  const dir = join(ctx.home, 'we"ird $dir');
+  const dir = join(home(), 'we"ird $dir');
   addRcLine(zshrc(), dir);
   expect(readFileSync(zshrc(), "utf8")).toBe(`export PATH="$HOME/we\\"ird \\$dir:$PATH" ${RC_MARK}\n`);
-  expect(() => addRcLine(join(ctx.home, ".profile"), `${ctx.home}/a\nb`)).toThrow("line break");
+  expect(() => addRcLine(join(home(), ".profile"), `${home()}/a\nb`)).toThrow("line break");
 });
 
 unix.test("repair rewrites a service unit without Claude Code's folders, before anything else, even when the app set up nothing", async () => {
