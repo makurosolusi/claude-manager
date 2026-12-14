@@ -27,6 +27,10 @@ describe("PaginatedList", () => {
     expect(html).toContain("Showing 20 of 20+ rows");
   });
 
+  test("total replaces the loaded count in the footer", () => {
+    expect(render(rows(20), 20, { hasMore: true, more: () => {}, total: 135 })).toContain("Showing 20 of 135 rows");
+  });
+
   test("inList makes the footer a list item", () => {
     expect(render(rows(30), 20, { inList: true })).toContain("<li ");
   });

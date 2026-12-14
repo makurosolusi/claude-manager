@@ -33,10 +33,18 @@ describe("GET /api/brain limit, total and truncated", () => {
 });
 
 describe("GET /api/brain/:key/archive limit", () => {
-  test("reads a bounded number of history lines: default 100, ?limit, 400 out of range", async () => {
-    seed("proj-d", 3);
-    expect((await get("/api/brain/proj-d/archive")).status).toBe(200);
-    expect((await get("/api/brain/proj-d/archive?limit=1")).status).toBe(200);
-    for (const bad of ["0", "1001", "x"]) expect((await get(`/api/brain/proj-d/archive?limit=${bad}`)).status).toBe(400);
+  const rolled = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `b${i}`, text: `Old ${i}`, src: "model" as const, at: "2026-11-01T00:00:00.000Z", section: "risks" as const }));
+
+  test("?limit counts archived notes: items are cut, total and truncated say what is left; 400 out of range", async () => {
+    seed("proj-d");
+    appendHistory("proj-d", { ts: "2026-11-28T00:00:01.000Z", source: "checkpoint", ops: [], inverse: [], rolled: rolled(3) });
+    const all = (await (await get("/api/brain/proj-d/archive")).json()) as { items: unknown[]; total: number; truncated: boolean };
+    expect(all).toMatchObject({ total: 3, truncated: false });
+    expect(all.items).toHaveLength(3);
+    const cut = (await (await get("/api/brain/proj-d/archive?limit=2")).json()) as { items: unknown[]; total: number; truncated: boolean };
+    expect(cut.items).toHaveLength(2);
+    expect(cut).toMatchObject({ total: 3, truncated: true });
+    expect((await get("/api/brain/proj-d/archive?limit=10000")).status).toBe(200);
+    for (const bad of ["0", "10001", "x"]) expect((await get(`/api/brain/proj-d/archive?limit=${bad}`)).status).toBe(400);
   });
 });

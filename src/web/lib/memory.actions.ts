@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { BRAIN_SECTIONS, emptySections, type ArchivedItem, type BrainSectionId } from "../../brain/brain.types.ts";
-import { brainApi, memoryApi, type BrainApi, type MemoryApi, type MergeResult } from "@/lib/brain.client.ts";
+import { BRAIN_SECTIONS, emptySections, type BrainSectionId } from "../../brain/brain.types.ts";
+import { brainApi, memoryApi, type ArchivePage, type BrainApi, type MemoryApi, type MergeResult } from "@/lib/brain.client.ts";
 import { saveEdit, type BrainEdit } from "@/lib/brain.model.ts";
 import { useBrain } from "@/lib/brain.use.ts";
-import { lineThatRemoved } from "@/lib/memory.model.ts";
+import { ARCHIVE_STEP, lineThatRemoved } from "@/lib/memory.model.ts";
 
 export interface MemoryNotice {
   text: string;
@@ -42,16 +42,22 @@ export async function undoMerge(api: Pick<BrainApi, "undo">, parentKey: string, 
 /** One project's brain on the Memory page, with its archive and every inline action (add, edit, done, pin, delete + undo). */
 export function useMemoryDetail(key: string, api: BrainApi = brainApi, mem: MemoryApi = memoryApi, refresh = 0) {
   const { load, reload, set } = useBrain(key, api, refresh);
-  const [archive, setArchive] = useState<ArchivedItem[] | null>(null);
+  const [archive, setArchive] = useState<ArchivePage | null>(null);
   const [notice, setNotice] = useState<MemoryNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   useEffect(() => {
     let alive = true;
     setArchive(null);
-    mem.archive(key).then((r) => alive && setArchive(r.items), (e: unknown) => alive && console.warn(`archive of brain ${key} unavailable: ${msg(e)}`));
+    mem.archive(key).then((r) => alive && setArchive(r), (e: unknown) => alive && console.warn(`archive of brain ${key} unavailable: ${msg(e)}`));
     return () => { alive = false; };
   }, [key, mem, refresh]);
+
+  /** Show more of the archive: asks for one more page of notes, so none stay hidden behind the server's default cap. */
+  const moreArchive = () => {
+    const have = archive?.items.length ?? 0;
+    mem.archive(key, have + ARCHIVE_STEP).then(setArchive, (e: unknown) => setError(`Couldn't load more archived notes: ${msg(e)}`));
+  };
 
   const run = useCallback(async (what: string, call: () => Promise<unknown>, done?: MemoryNotice) => {
     setError(null);
@@ -74,7 +80,7 @@ export function useMemoryDetail(key: string, api: BrainApi = brainApi, mem: Memo
   };
   const undoOf = (id: string, what: string): MemoryNotice["undo"] => () => void run(`undo the ${what}`, () => undoRemoval(api, key, id), { text: `Restored the ${what}` });
   return {
-    load, archive, notice, error, stale,
+    load, archive, moreArchive, notice, error, stale,
     closeNotice: () => setNotice(null),
     reload: () => { setStale(false); setError(null); reload(); },
     add: (section: BrainSectionId, text: string) => edit({ kind: "add", section, text }),

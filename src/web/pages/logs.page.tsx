@@ -38,10 +38,10 @@ export function ActivityRedirect({ params }: { params: URLSearchParams }) {
 /** Links, not buttons: the source lives in the hash, so a reload or a shared link opens it. */
 export function LogSources({ source, range }: { source: LogSource; range: Range }) {
   return (
-    <nav aria-label="Log source" className="flex gap-1 border-b">
+    <nav aria-label="Log source" className="flex gap-1 overflow-x-auto border-b">
       {SOURCES.map(([id, label]) => (
         <a key={id} href={hashHref(LOGS_PATH, { source: id === "notices" ? undefined : id, range: source === "notices" ? rangeParam(range) : undefined })} aria-current={source === id ? "page" : undefined}
-          className={cn("inline-flex min-h-11 items-center rounded-t-md px-4 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+          className={cn("inline-flex min-h-11 shrink-0 items-center rounded-t-md px-4 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
             source === id ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground hover:text-foreground")}>
           {label}
         </a>

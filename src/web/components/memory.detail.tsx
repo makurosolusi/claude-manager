@@ -108,7 +108,7 @@ export function MemoryDetail({ brainKey, row, readOnly, params, refresh, onListC
           )}
           {row && <MemoryWorktrees row={row} readOnly={readOnly} d={d} onChanged={onListChanged} />}
           <MemorySections sections={d.load.view.sections} readOnly={readOnly} focusSection={focusSection} focusNote={focusNote} composing={composing} onCompose={setComposing} d={d} />
-          <MemoryArchive items={d.archive} />
+          <MemoryArchive items={d.archive?.items ?? null} total={d.archive?.total} more={d.moreArchive} />
         </>
       )}
     </div>

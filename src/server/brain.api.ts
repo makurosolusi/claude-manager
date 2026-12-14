@@ -30,9 +30,11 @@ const SEARCH = `${BRAIN}/_search`;
 const ITEM_ACTIONS = ["pin", "unpin", "done"];
 const CHECKPOINT_ROUTE = /^\/api\/managers\/([^/]+)\/checkpoint$/;
 const HISTORY_MAX = 200;
-/** Project rows `GET /api/brain` returns at most (also its default), and history lines the archive reads by default. */
+/** Project rows `GET /api/brain` returns at most (also its default), and archived notes the archive route sends by default (`total` and `truncated` tell the rest). */
 const LIST_MAX = 1000;
 const ARCHIVE_DEFAULT_LIMIT = 100;
+/** Most archived notes one request may ask for; Show more raises `limit` step by step up to it. */
+const ARCHIVE_MAX = 10_000;
 const HTTP = { badRequest: 400, notFound: 404 } as const;
 
 /** Sends one verb to the host; injectable so tests need no socket. */
@@ -86,9 +88,10 @@ function readRoute(url: URL): Response {
   const archive = ARCHIVE_ROUTE.exec(path);
   if (archive) {
     const key = keyOfPage(archive[1]!);
-    const limit = limitOf(url, ARCHIVE_DEFAULT_LIMIT, LIST_MAX);
+    const limit = limitOf(url, ARCHIVE_DEFAULT_LIMIT, ARCHIVE_MAX);
     if (limit instanceof Response) return limit;
-    return Response.json({ items: archivedIn(readHistory(key, limit), readBrain(key)) });
+    const all = archivedIn(readHistory(key, Infinity), readBrain(key));
+    return Response.json({ items: all.slice(0, limit), total: all.length, truncated: all.length > limit });
   }
   const view = KEY_ROUTE.exec(path);
   if (view) return Response.json(hideCwd(readBrain(keyOfPage(view[1]!))));
