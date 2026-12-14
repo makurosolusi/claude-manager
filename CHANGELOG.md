@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Deleting chats from the chat list works again.** Deleting an open chat (alone or selected with others) no longer shows a raw "400: ids: name at least one chat" after stopping it. Chats that are still working are kept and named, ones already gone are counted, the confirm says how many open and earlier chats go, and errors are in plain words with Undo after a delete.
 - **Sidebar rows stay where you put them.** Chats under a project, projects, worktrees, the Managers list, Home and the dock's Work card no longer jump when a chat gets busy or finishes: activity shows as a marker and a light highlight. Drag chats, projects and groups by their handle (or Alt+↑/↓, or Move up/down in the menu) and the order is saved for every device; new chats appear on top. "Sort by recent activity" in the filter menu sorts once, and "+N more" stays open.
 - **A CLI message sent right after "Context compacted" no longer disappears.** The compaction summary is now told apart by its text, so a message the CLI replays right after the boundary shows as itself, and the "Context compacted" row keeps the real summary.
 - **A chat started by a CLI or peer message is titled by the message text**, in the top bar and the sidebar, not by the `[claude-manager] Message sent with the command line by cli:` prefix. Older chats read clean too.
