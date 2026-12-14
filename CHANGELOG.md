@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A new chat starts as your Manager and stays one.** The team you picked is no longer lost when you switch projects or open a folder; a project's default team is honoured, plain Claude runs only when you choose it, and if the team cannot start you see why and choose Retry or plain Claude yourself.
 - **A CLI message sent right after "Context compacted" no longer disappears.** The compaction summary is now told apart by its text, so a message the CLI replays right after the boundary shows as itself, and the "Context compacted" row keeps the real summary.
 - **A chat started by a CLI or peer message is titled by the message text**, in the top bar and the sidebar, not by the `[claude-manager] Message sent with the command line by cli:` prefix. Older chats read clean too.
 

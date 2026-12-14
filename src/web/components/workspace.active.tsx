@@ -40,7 +40,7 @@ import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { useChatMeta } from "@/lib/workspace.meta.ts";
 import { errorLine } from "@/lib/managers.status.ts";
-import { agentKeyOf, classifyProblem, pausedNote, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
+import { agentKeyOf, classifyProblem, pausedNote, rememberAgent, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
 import { useWorkspaceSend } from "@/lib/workspace.send.ts";
 import { mentionCandidates } from "@/lib/workspace.mention.ts";
 import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
@@ -221,7 +221,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             sendLabel={team ? SEND_TO_TEAM : undefined}
             onBrowse={onBrowse}
             blockedReason={readOnly ? "This dashboard is read-only, so messages cannot be sent here." : m.status === "exited" && !startup ? "This chat is stopped. Resume it to continue." : undefined}
-            chips={<>{!team && <AgentChip value={agentKeyOf(m, divisions)} cwd={m.cwd} confirm onPick={(k: AgentKey) => { location.hash = workspaceHref(root?.id, undefined, { agent: k }); }} />}<ModelChip model={m.model} busy={smart.modelBusy} onPick={(pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); }} /><ModeChip mode={mode ?? meta.permissionMode} onPick={changeMode} /></>}
+            chips={<><AgentChip value={agentKeyOf(m, divisions)} cwd={m.cwd} confirm onPick={(k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); }} /><ModelChip model={m.model} busy={smart.modelBusy} onPick={(pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); }} /><ModeChip mode={mode ?? meta.permissionMode} onPick={changeMode} /></>}
           />
         </div>
       </div>

@@ -44,7 +44,7 @@ interface AgentProps {
   onPick: (key: AgentKey) => void;
 }
 
-/** Who answers: Claude, the manager, or one of the divisions. */
+/** Who answers: the manager, one of the divisions, or plain Claude (last: only by choice). */
 export function AgentChip({ value, cwd, confirm, onPick }: AgentProps) {
   const [divisions, setDivisions] = useState<{ id: string; name: string }[]>([]);
   const [asking, setAsking] = useState<AgentKey | null>(null);
@@ -54,11 +54,12 @@ export function AgentChip({ value, cwd, confirm, onPick }: AgentProps) {
     return () => { alive = false; };
   }, [cwd]);
   const rows: { key: AgentKey; label: string; hint: string }[] = [
-    { key: "claude", label: "Claude", hint: "Chat and work on your files" },
     { key: "manager", label: "Manager", hint: "Plans the work and hands it to workers" },
     ...divisions.map((d) => ({ key: `division:${d.id}` as AgentKey, label: d.name, hint: "A team you hired" })),
+    { key: "claude", label: "Plain Claude", hint: "One Claude, no team" },
   ];
-  const current = rows.find((r) => r.key === value)?.label ?? "Claude";
+  // A team not listed yet (still loading) is never shown as plain Claude.
+  const current = rows.find((r) => r.key === value)?.label ?? "Team";
   const choose = (key: AgentKey) => (key === value ? undefined : confirm ? setAsking(key) : onPick(key));
   return (
     <>

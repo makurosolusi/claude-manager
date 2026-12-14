@@ -33,3 +33,10 @@ export function workspaceNavHref(extra: Record<string, string | undefined> = {},
   const root = readLastRoot(store);
   return hashHref("/workspace", { ...extra, root, chat: root ? readLastChat(root, store) : undefined });
 }
+
+/**
+ * True while an Open folder link (`?opened=`) is not resolved yet: the page still points at the previous project then, so it shows
+ * a loading state instead of that project's new chat. Ends when the folder is found (the link is replaced), was not found after one
+ * re-read (`unfound`), or the re-read failed.
+ */
+export const awaitingOpen = (opened: string | null, unfound: string | null, refreshFailed: boolean): boolean => !!opened && unfound !== opened && !refreshFailed;
