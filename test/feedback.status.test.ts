@@ -45,6 +45,15 @@ test("a stopped server gives reason unreachable", async () => {
   expect(await readQueueStatus()).toMatchObject({ waiting: 1, reason: "unreachable" });
 });
 
+test("an unusable server URL gives reason bad-url, not unreachable, and no request is made", async () => {
+  restore = setupFeedbackEnv("ftp://feedback.example.invalid", { "cm-feedback-token": DEVICE }).restore;
+  await sendFeedback({ kind: "bug", title: "x" });
+  const q = await readQueueStatus();
+  expect(q).toMatchObject({ waiting: 1, reason: "bad-url" });
+  expect(q.lastError).toContain("https");
+  expect(fake.hits).toBe(0);
+});
+
 test("without a device token the reason is no-token", async () => {
   env({});
   await sendFeedback({ kind: "idea", title: "x" });

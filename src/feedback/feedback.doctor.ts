@@ -14,6 +14,7 @@ const FIX: Record<Exclude<QueueReason, "server-error">, string> = {
   unauthorized: `Fix: the server does not know this device token (401); in ${SETTINGS} press Generate (or Test), put the lines in the server env and restart it`,
   "rate-limited": "Fix: none needed, the server is rate-limiting this device (429) and the host retries after its wait",
   unreachable: `Fix: check the server URL and this machine's network with Test in ${SETTINGS}`,
+  "bad-url": `Fix: the server URL is not usable (https only, http for localhost); correct it in ${SETTINGS}`,
 };
 
 /**

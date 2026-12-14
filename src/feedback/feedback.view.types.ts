@@ -2,7 +2,7 @@
 // GeneratedTokens and DeviceTokensAdded, which are shown once to the owner and never stored by the page.
 
 /** Why queued reports are not leaving: set by the last send attempt, or "no-token" while no device token is set. */
-export type QueueReason = "no-token" | "unauthorized" | "rate-limited" | "unreachable" | "server-error";
+export type QueueReason = "no-token" | "unauthorized" | "rate-limited" | "unreachable" | "bad-url" | "server-error";
 
 /** The queue as the banner, the Settings card, doctor and the CLI show it. Times are epoch ms. */
 export interface QueueStatus {

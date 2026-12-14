@@ -44,6 +44,12 @@ export function failureOf(status: number, headers: Headers, now: number): SendFa
 async function post(url: string, token: string, it: { id: string; kind: string; title: string; body: string; fingerprint: string }, now: number): Promise<"ok" | "drop" | SendFailure> {
   try {
     assertUrlUsable(url);
+  } catch (err) {
+    // A URL that is not https, not a URL, or not loopback under test: no network was tried, so the fix is the address.
+    if (err instanceof CliError) return { reason: "bad-url", error: err.message, retryAfterMs: 0 };
+    throw new Error(`feedback send: checking the URL failed: ${(err as Error).message}`);
+  }
+  try {
     const res = await fetch(`${url}/v1/feedback`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },

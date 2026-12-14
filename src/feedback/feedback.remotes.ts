@@ -17,12 +17,13 @@ const ERR_MAX = 300;
 /** Nodes meta key holding the reason last reported, so a stuck queue is reported once per change, not every tick. */
 const ALERT_KEY = "feedbackAlertReason";
 /** Reasons the owner must act on; "server-error" is the server's own trouble and clears by itself. */
-const STUCK: readonly QueueReason[] = ["no-token", "unauthorized", "rate-limited", "unreachable"];
+const STUCK: readonly QueueReason[] = ["no-token", "unauthorized", "rate-limited", "unreachable", "bad-url"];
 const FIX: Record<QueueReason, string> = {
   "no-token": "no device token here: on the laptop open Settings › Feedback and press Apply to all remotes",
   unauthorized: "the server refused this device token (401): add the device line to the server env, or press Apply to all remotes again",
   "rate-limited": "the server is rate-limiting this device (429); it retries by itself",
   unreachable: "the feedback server cannot be reached from this node; check its network or the server URL",
+  "bad-url": "the feedback server URL on this node is not usable (https only); fix feedbackUrl in its Settings › Feedback",
   "server-error": "the feedback server answered an error; it retries by itself",
 };
 

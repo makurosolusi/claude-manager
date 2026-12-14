@@ -89,6 +89,7 @@ export const REASON_TEXT: Record<QueueReason, string> = {
   unauthorized: "The server doesn't know this computer's device token.",
   "rate-limited": "The server asked this computer to slow down.",
   unreachable: "The feedback server can't be reached.",
+  "bad-url": "The feedback server address can't be used.",
   "server-error": "The feedback server answered with an error.",
 };
 
@@ -98,6 +99,7 @@ export const REASON_FIX: Record<QueueReason, string> = {
   unauthorized: "Put the lines from Generate into the server env and restart it, then press Send now.",
   "rate-limited": "Nothing to do: they are sent again automatically.",
   unreachable: "Check the server address and this computer's internet connection, then press Test.",
+  "bad-url": "Correct the server address in Settings › Feedback: it must start with https:// (http:// only for this computer).",
   "server-error": "Check the feedback server is running, then press Send now.",
 };
 
