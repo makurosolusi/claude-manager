@@ -70,7 +70,7 @@ export function RemoteAddWizard({ notify, onAdded, onClose }: { notify: Notify; 
         )}
         {step === "named" && (
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-tone-success-fg"><CircleCheck aria-hidden className="size-4" />Connected.
-            <span className="text-muted-foreground">{st?.version ? `claude-manager v${st.version}` : "claude-manager found"}{st?.signedIn === true ? ", Claude signed in" : st?.signedIn === false ? ", Claude not signed in there" : ""}{st?.dashboardPort ? `, dashboard on port ${st.dashboardPort}` : ""}</span></p>
+            <span className="text-muted-foreground">{st?.version ? `Found claude-manager v${st.version}` : "Found claude-manager"}{st?.signedIn === true ? ", Claude signed in" : st?.signedIn === false ? ", Claude not signed in there" : ""}{st?.dashboardPort ? `, dashboard on port ${st.dashboardPort}` : ""}</span></p>
         )}
       </div>
       {step === "named" && (

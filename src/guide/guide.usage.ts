@@ -23,6 +23,7 @@ const FILL: Record<string, string> = {
   key: "-work-shop", model: "claude-opus-5-5", color: "blue", code: "orphans-stopped", event: "Stop", "file id": "0123456789abcdef", "plugin@marketplace": "tool@market", NAME: "FOO",
   "claude set key": "language", "claude set value": "Indonesian", days: "90", batch: "all", "pid,...": "4242", "config key": "hostMaxManagers", "config path": "/bin/sh", "config value": "8", "agents create text": "Designs UI layouts", "agents create name": "ui-ux", "agents edit name": "ui-ux", "claude new name": "deploy",
   "preset show preset": "plan", "preset use preset": "plan", "preset create preset": "plan", "preset edit preset": "Review", "preset delete preset": "Review", "preset name": "Review", "permission mode": "plan", "agent.cap=decision,...|none": "coder.push=deny",
+  remote: "noc-1", node: "noc-1", local: "3000", "remote-port": "3000", h: "localhost",
   "0-1": "0.5", file: "./ding.mp3", "event|sound": "confirm", "sound|off": "system:Glass", "sounds set event": "confirm", "hire ref": "my-plugin:code-reviewer", "market url": "https://agents.example.com", "market query": "review", "market author/slug": "acme/code-reviewer", "market name": "ghost", "fire name": "ghost", tab: "memory","open page": "claude", "name=value": "view=advanced",
 };
 /** Optional flags an example needs to work as it is (off a terminal, or with something to change). */
@@ -128,6 +129,7 @@ export function fill(s: Synopsis, o: FillOptions = {}): string {
       return value ? `"${value}"` : w;
     }
     const ph = /^<([^>]+)>(?:\|.*)?$/.exec(w);
+    if (!ph && /<[^>]+>/.test(w)) { if (positional) pos++; return w.replace(/<([^>]+)>/g, (_, raw: string) => placeholder(raw)); } // `<local>:<remote-port>`: each part
     if (!ph) return w.includes("|") ? w.split("|")[0]! : w;
     const typed = positional ? given[pos++] : undefined;
     const value = placeholder(ph[1]!);
