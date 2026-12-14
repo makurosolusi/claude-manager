@@ -73,7 +73,7 @@ describe("hooks", () => {
   test("session-start reaches every main session, however started; the brain only managers; subagents and brain runs get nothing", () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "cm-id-proj-")));
     const brain = emptyBrain();
-    brain.sections.goal = [{ id: "b1", text: "Ship it", src: "owner", at: "2026-11-28T00:00:00.000Z" }];
+    brain.sections.goal = [{ id: "b1", text: "Ship it", src: "owner", at: new Date().toISOString() }]; // real clock: the hook subprocess drops notes older than 120d
     writeBrain(projectKeyOf(dir), brain, readBrain(projectKeyOf(dir)).etag);
     const start = (more: object = {}, env = {}) => handleLifecycle("session-start", { session_id: SID, cwd: dir, ...more }, env, {});
     for (const broken of [false, true]) {

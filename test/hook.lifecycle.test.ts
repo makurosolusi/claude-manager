@@ -41,7 +41,7 @@ const queued = () => {
     throw err;
   }
 };
-const item = (n: number, text: string): BrainItem => ({ id: `b${n}`, text, src: "owner", at: "2026-11-28T00:00:00.000Z" });
+const item = (n: number, text: string): BrainItem => ({ id: `b${n}`, text, src: "owner", at: new Date().toISOString() }); // real clock: the hook subprocess drops notes older than 120d
 function seed(cwd: string, sections: Partial<Record<BrainSectionId, string[]>>) {
   const brain = emptyBrain();
   let n = 0;
