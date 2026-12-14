@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Telegram owner channel.** Talk to your manager from your phone: set it up in Settings › Managers › Telegram (paste the bot token from BotFather, scan the pairing code, confirm on the dashboard). You get approvals, questions and done/failed reports with buttons; your messages reach the main manager chat and replies come back. Push or release from Telegram always asks for a Confirm button; policy changes stay dashboard-only, and agents can never use the channel or see the token.
+
 ### Changed
 - **Restart engine is instant and keeps your work.** Running chats keep going through a restart, the System card shows "Restarting…" and then what was kept, resumed and lost, and install leaves the dashboard running while you have terminals open in it (Update ready, Restart dashboard).
 
