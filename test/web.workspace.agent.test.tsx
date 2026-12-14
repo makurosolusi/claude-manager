@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AgentChip } from "../src/web/components/workspace.chips.tsx";
 import { TeamHero } from "../src/web/components/workspace.hero.tsx";
 import { NewChat } from "../src/web/components/workspace.new.tsx";
-import { resolveAgent, type TeamChoices } from "../src/web/lib/workspace.agent.ts";
+import { AGENTS_MIGRATED_KEY, migrateSavedAgents, newChatAgent, resolveAgent, type TeamChoices } from "../src/web/lib/workspace.agent.ts";
+import { DraftCarry } from "../src/web/lib/workspace.draft.ts";
+import { failureActions, startFirstChat, type StartDeps } from "../src/web/lib/workspace.new.start.ts";
+import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { heroOf, PLAIN } from "../src/web/lib/workspace.hero.ts";
 import { agentKeyOf, readLastAgent, rememberAgent, startFields } from "../src/web/lib/workspace.model.ts";
 import { awaitingOpen, pickRoot } from "../src/web/lib/workspace.restore.ts";
@@ -94,5 +97,84 @@ describe("new-chat screen", () => {
   test("the agent chip names plain Claude as such, and an unlisted team as a team", () => {
     expect(renderToStaticMarkup(<AgentChip value="claude" cwd="/p" confirm={false} onPick={() => {}} />)).toContain("Agent: Plain Claude");
     expect(renderToStaticMarkup(<AgentChip value="division:web" cwd="/p" confirm={false} onPick={() => {}} />)).toContain("Agent: Team");
+  });
+});
+
+describe("useNewChatAgent state (newChatAgent)", () => {
+  const saved = (m: Record<string, string>) => (id: string) => m[id] as never;
+  test("an on-screen pick beats the link; another project's pick and teams are never borrowed", () => {
+    const c = { root: "a", value: choices({ projectDefault: "web" }) };
+    expect(newChatAgent("a", "manager", { choices: c }, saved({}))).toBe("manager"); // the link
+    expect(newChatAgent("a", "manager", { choices: c, picked: { root: "a", key: "claude" } }, saved({}))).toBe("claude"); // picked after it
+    expect(newChatAgent("b", null, { choices: c, picked: { root: "a", key: "claude" } }, saved({}))).toBeNull(); // b's teams not read yet
+    expect(newChatAgent("b", null, { choices: c }, saved({ b: "claude" }))).toBe("claude"); // b's own saved pick
+    expect(newChatAgent("a", null, { choices: c }, saved({}))).toBe("division:web");
+    expect(newChatAgent(undefined, "manager", {}, saved({}))).toBeNull();
+  });
+
+  test("one-time migration clears saved Manager values the old page wrote from links, keeps real picks, runs once", () => {
+    const m = new Map<string, string>([["cm-workspace-agent:a", "manager"], ["cm-workspace-agent:b", "division:web"], ["cm-workspace-agent:c", "claude"], ["other", "manager"]]);
+    const store = { get length() { return m.size; }, key: (i: number) => [...m.keys()][i] ?? null, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+    migrateSavedAgents(store);
+    expect([...m.entries()]).toEqual([["cm-workspace-agent:b", "division:web"], ["cm-workspace-agent:c", "claude"], ["other", "manager"], [AGENTS_MIGRATED_KEY, "1"]]);
+    m.set("cm-workspace-agent:a", "manager"); // a real pick made after the migration
+    migrateSavedAgents(store);
+    expect(m.get("cm-workspace-agent:a")).toBe("manager");
+  });
+});
+
+describe("a failed first message", () => {
+  const deps = (fail: "start" | "send" | null, asked: string[]): StartDeps => ({
+    startChat: async (_cwd, key) => { asked.push(key); if (fail === "start") throw new ManagersApiError("POST", "/api/managers", 500, "manager agent failed to start"); return { id: "m1" } as never; },
+    setManagerModel: async () => ({}) as never, setPermissionMode: async () => ({}) as never,
+    send: async () => { if (fail === "send") throw new Error("send failed"); return { uuid: "u" }; },
+    rename: async () => ({}) as never,
+  });
+  const msg = { text: "plan it", images: [], mode: null };
+
+  test("keeps its agent; Retry reuses it; plain Claude only on a click, for that message", async () => {
+    const asked: string[] = [];
+    const r = await startFirstChat("/p", "manager", msg, deps("start", asked));
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.failure).toMatchObject({ key: "manager", started: false, detail: "manager agent failed to start" });
+    const reruns: string[] = [];
+    const act = failureActions(r.failure, (k) => reruns.push(k));
+    expect(reruns).toEqual([]); // nothing switches on its own
+    act.retry();
+    act.plain!();
+    expect(reruns).toEqual(["manager", "claude"]);
+    expect(asked).toEqual(["manager"]);
+  });
+
+  test("no plain offer once the team started (the send failed) or when plain was the agent", async () => {
+    const r = await startFirstChat("/p", "manager", msg, deps("send", []));
+    expect(!r.ok && r.failure.started).toBe(true);
+    if (!r.ok) expect(failureActions(r.failure, () => {}).plain).toBeUndefined();
+    expect(failureActions({ detail: "x", key: "claude", started: false }, () => {}).plain).toBeUndefined();
+    expect(await startFirstChat("/p", "division:web", msg, deps(null, []))).toEqual({ ok: true, id: "m1" });
+  });
+});
+
+describe("draft carry (DraftCarry)", () => {
+  test("Open folder carries the typed draft to the folder it lands on, once", () => {
+    const d = new DraftCarry();
+    d.typed("plan the login feature");
+    expect(d.carry(true)).toBe("plan the login feature"); // ?opened= pending: captured before the screen unmounts
+    d.left(); // the new-chat screen made way for the loading state
+    expect(d.carry(false)).toBe("plan the login feature"); // the opened folder's screen starts with it
+    d.settled();
+    expect(d.carry(false)).toBeUndefined();
+  });
+
+  test("an abandoned draft (project switched, chat opened, sent) never shows up in a folder opened later", () => {
+    const d = new DraftCarry();
+    d.typed("old idea");
+    d.left(); // switched project: the screen unmounted
+    expect(d.carry(true)).toBeUndefined();
+    d.settled();
+    d.typed("sent text");
+    d.typed(""); // a send clears the box
+    expect(d.carry(true)).toBeUndefined();
   });
 });
