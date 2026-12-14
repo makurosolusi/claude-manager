@@ -16,6 +16,7 @@ import { ensureHostDir, hostDir } from "./host.paths.ts";
 import type { ExitReason, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import type { LiveChild, ModLaunch } from "./manager.types.ts";
 import { projectKeyOf } from "./pins.ts";
+import { SESSION_NAME_ENV, SESSION_NAME_ID_ENV } from "./session.name.ts";
 
 /** Main agent of a new manager. */
 export const DEFAULT_AGENT = "manager";
@@ -156,14 +157,17 @@ export function childLaunch(
     settingsJson?: string;
     /** The active preset's mode; undefined = no flag, Claude Code's own default. */
     permissionMode?: PermissionMode;
+    /** The generated session name (`recordSessionName`): `--name` on a new session or fork, and the env for the SessionStart hook, which names a resumed session only when it has no name yet. */
+    name?: string;
   },
 ): { cmd: string[]; env: Record<string, string | undefined> } {
   if (o.maxBudgetUsd != null && o.maxBudgetUsd <= 0) throw new CliError(`manager ${o.id} has no budget left today`, 1, "conflict");
   const base = { permissionMode: o.permissionMode, agent: o.agent, model: o.model, mcpConfig: o.mcpConfig, addDirs: o.addDirs, pluginDir: o.mod?.pluginDir, settingsJson: o.settingsJson };
-  const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.sessionId ?? o.id, mode: o.mode });
+  const name = o.mode === "resume" ? undefined : o.name;
+  const argv = typeof o.mode === "object" ? chatArgv({ ...base, name, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, name, id: o.sessionId ?? o.id, mode: o.mode });
   if (o.maxBudgetUsd != null) argv.push("--max-budget-usd", o.maxBudgetUsd.toFixed(MAX_BUDGET_DIGITS));
   const bin = claudeArgv(o.claudeBin);
-  return { cmd: [...bin, ...argv], env: withClaudeDir(bin[0]!, { ...(o.connEnv ?? ((e) => e))({ ...o.env, ...o.mod?.env }), [HOST_SESSION_ENV]: o.id, [HOST_AGENT_ENV]: o.agent }) };
+  return { cmd: [...bin, ...argv], env: withClaudeDir(bin[0]!, { ...(o.connEnv ?? ((e) => e))({ ...o.env, ...o.mod?.env }), [HOST_SESSION_ENV]: o.id, [HOST_AGENT_ENV]: o.agent, ...(o.name ? { [SESSION_NAME_ENV]: o.name, [SESSION_NAME_ID_ENV]: typeof o.mode === "object" ? o.id : o.sessionId ?? o.id } : {}) }) };
 }
 
 const MAX_BUDGET_DIGITS = 4;

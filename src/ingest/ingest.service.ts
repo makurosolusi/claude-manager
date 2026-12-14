@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { claudeDir } from "../app.paths.ts";
 import { loadConfig, type Config } from "../config/config.store.ts";
 import { forgottenIds } from "../db/sessions.archive.repository.ts";
+import { loadState } from "../host/host.state.ts";
 import { readJson } from "../storage/json.file.ts";
 import { withWriteLock } from "./ingest.lock.ts";
 import { isCandidate, parseEntry, type ParseContext, type RequestRow } from "./ingest.parser.ts";
@@ -239,6 +240,16 @@ async function syncPolicyAudit(db: Database, warnings: string[]): Promise<Policy
   }
 }
 
+/** The names the host generated for its sessions, so an owner's /rename is told apart exactly; null (custom titles skipped) when the host state can't be read. */
+function generatedSessionNames(warnings: string[]): ReadonlySet<string> | null {
+  try {
+    return new Set(loadState().managers.flatMap((m) => (typeof m.sessionName === "string" ? [m.sessionName] : [])));
+  } catch (err) {
+    warnings.push(`session renames not read: ${(err as Error).message}`);
+    return null;
+  }
+}
+
 /** Incrementally ingests every Claude Code transcript, then the policy audit, into the analytics DB; `config` spares a re-read. */
 export async function sync(db: Database, opts: { config?: Config } = {}): Promise<SyncResult> {
   const t0 = performance.now();
@@ -246,18 +257,19 @@ export async function sync(db: Database, opts: { config?: Config } = {}): Promis
   const root = join(claudeDir(), "projects");
   const files = existsSync(root) ? await listLogFiles(root) : [];
   const before = maxRowid(db);
+  const warnings: string[] = [];
+  const generatedNames = generatedSessionNames(warnings);
   let changed = 0;
   let badLines = 0;
   for (const f of files) {
     // One lock turn per file, so a dashboard write waits for at most one file's commit, never the whole sync.
-    const r = await withWriteLock(db, () => ingestFile(db, f, pricing, { agentId: f.agentId, storePromptText: config.storePromptText }));
+    const r = await withWriteLock(db, () => ingestFile(db, f, pricing, { agentId: f.agentId, storePromptText: config.storePromptText, generatedNames }));
     if (r.changed) changed++;
     badLines += r.bad;
   }
   // Nothing changed means nothing inserted: skip even the rowid range count.
   const newRequests = changed ? insertedSince(db, before) : 0;
   const { recomputed, unpriced } = await repriceIfNeeded(db, pricing, newRequests, before);
-  const warnings: string[] = [];
   const policyAudit = await syncPolicyAudit(db, warnings);
   return { files: files.length, changed, newRequests, badLines, recomputed, unpriced, policyAudit, warnings, ms: Math.round(performance.now() - t0) };
 }

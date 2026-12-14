@@ -127,7 +127,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
               {chatGlyph(c, c.terminal ? c.bots : h.workingOf?.(c.id), c.terminal ? undefined : h.lineOf?.(c.id))}
               <ChatMark c={c} teams={h.teams} />
               {c.terminal && <SquareTerminal role="img" aria-label="In terminal" className="size-3 flex-none text-muted-foreground"><title>Runs in a terminal</title></SquareTerminal>}
-              <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : c.id === chatId ? "font-medium text-foreground" : "text-muted-foreground")}>{c.title}</span>
+              <span title={c.title} className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : c.id === chatId ? "font-medium text-foreground" : "text-muted-foreground")}>{c.title}</span>
               {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
               {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}
               <span className="flex-1" />

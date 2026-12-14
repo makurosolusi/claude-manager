@@ -30,6 +30,7 @@ export interface TermOpts {
 export function termSetup(regs: ManagerRegistry[], homeDir: string, o: TermOpts = {}) {
   const events: HostEvent[] = [];
   const ptyCmds: string[][] = [];
+  const ptyEnvs: Record<string, string | undefined>[] = [];
   const ptys: PtyProcess[] = [];
   const clock = { t: T0 };
   let out = "";
@@ -43,6 +44,7 @@ export function termSetup(regs: ManagerRegistry[], homeDir: string, o: TermOpts 
     state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null),
     ptySpawn: (cmd, opts) => {
       ptyCmds.push(cmd);
+      ptyEnvs.push(opts.env ?? {});
       const p = PtyProcess.spawn(["bun", FAKE_TUI], opts);
       let seen = false;
       p.onData((d) => ((seen = true), (out += new TextDecoder().decode(d))));
@@ -79,7 +81,7 @@ export function termSetup(regs: ManagerRegistry[], homeDir: string, o: TermOpts 
   const pending = () => approvals.pending();
   const evs = () => events.flatMap((e) => (e.type === "ev" ? [e.ev as UiEvent] : []));
   return {
-    reg, events, ptyCmds, ptys, clock, approvals, until, typed, terminal, ledger, rec, pending, evs, dir,
+    reg, events, ptyCmds, ptyEnvs, ptys, clock, approvals, until, typed, terminal, ledger, rec, pending, evs, dir,
     saved: () => saved, writesBeforeOutput: () => writesBeforeOutput,
   };
 }

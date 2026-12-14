@@ -152,6 +152,8 @@ describe("continue fork", () => {
     expect(m).toMatchObject({ forkedFrom: SID, pinned: true });
     const cmd = s.cmds[0]!;
     expect(cmd.slice(cmd.indexOf("--resume"), cmd.indexOf("--resume") + 5)).toEqual(["--resume", SID, "--fork-session", "--session-id", m.id]);
+    expect(cmd[cmd.indexOf("--name") + 1]).toBe(m.sessionName!); // the manager.lifecycle spawn names a fork
+    expect(m.sessionName).toEndWith(" (fork)");
     await s.reg.send(m.id, "hi", "u-1");
     const meta = await until(() => s.events.flatMap((e) => (e.type === "ev" && (e.ev as UiEvent).type === "meta" ? [e.ev as UiEvent] : []))[0]);
     expect(meta).toMatchObject({ type: "meta", sessionId: m.id }); // the fake reports the --session-id it got, like init does

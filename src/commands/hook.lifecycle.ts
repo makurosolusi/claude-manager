@@ -4,6 +4,7 @@ import { INJECT_MAX_CHARS, ownerLanguageLine, summaryFor, type InjectSource } fr
 import { readBrain } from "../brain/brain.store.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
+import { SESSION_NAME_ENV, SESSION_NAME_ID_ENV, validSessionName } from "../host/session.name.ts";
 import { isManagerAgent } from "../managers/manager.kind.ts";
 import { beatKey, readBeats, type Beat } from "../policy/heartbeat.ts";
 import { capsule, runningWorkers } from "../policy/resume.capsule.ts";
@@ -26,6 +27,8 @@ import { eventsBlock, prepareReminders, remindersBlock } from "./hook.reminders.
 
 interface LifecycleInput extends HookInput {
   source?: unknown;
+  /** SessionStart: the session's current custom title (`--name`, /rename or an earlier hook), if any. */
+  session_title?: unknown;
 }
 
 export type LifecycleEvent = "session-start" | "subagent-start" | "pre-compact" | "stop" | "session-end";
@@ -137,7 +140,23 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  return context("SessionStart", [ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
+  return startOutput(startTitle(input, env), [ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
+}
+
+/**
+ * The name the host asked for (SESSION_NAME_ENV), only for the session it started (SESSION_NAME_ID_ENV; a `claude` run from
+ * that child's Bash tool inherits the env) and only while the session has none: an owner's /rename is never overwritten.
+ */
+export function startTitle(input: LifecycleInput, env: Env): string | null {
+  const name = env[SESSION_NAME_ENV];
+  if (!name || !validSessionName(name) || !input.session_id || input.session_id !== env[SESSION_NAME_ID_ENV]) return null;
+  return typeof input.session_title === "string" && input.session_title.trim() ? null : name;
+}
+
+/** SessionStart stdout: `additionalContext` and `sessionTitle`, each only when set; "" when neither is. */
+function startOutput(title: string | null, text: string): string {
+  if (!title) return context("SessionStart", text);
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", ...(text ? { additionalContext: text } : {}), sessionTitle: title } });
 }
 
 /** A session the running host owns was opened here too: both write one transcript. Never blocked, only recorded once per start. */

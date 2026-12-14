@@ -1,4 +1,5 @@
 import type { LiveSession } from "../server/dashboard.types.ts";
+import { titleText } from "../control/message.mark.ts";
 import { isManagerAgent } from "./manager.kind.ts";
 
 /** Without `claude agents`, a session is offered a plain resume only after this much silence. */
@@ -63,6 +64,9 @@ export interface OutsideSession {
 /** What the sessions table knows of a session the live window did not return (it was idle for a while). */
 export type KnownAgent = { title: string | null; project_cwd: string | null; main_agent: string | null; last_ts: string | null };
 
+/** A title without a command's mark (Claude's title or the session name can start with it); null when nothing is left. */
+const cleanTitle = (t: string | null | undefined): string | null => (t ? titleText(t).trim() || null : null);
+
 function statusOf(a: AgentEntry): OutsideStatus {
   if (a.status === "busy") return "busy";
   if (a.status === "waiting" || a.waitingFor != null || a.state === "blocked") return "waiting";
@@ -104,7 +108,7 @@ export function outsideSessions(
     const canResume = agentsJson ? !alive : quietFor(s.last_ts, now);
     rows.set(s.id, {
       sessionId: s.id,
-      title: s.title ?? a?.name ?? null,
+      title: cleanTitle(s.title ?? a?.name),
       cwd: s.project_cwd ?? a?.cwd ?? null,
       source: alive ? "both" : "live",
       alive,
@@ -125,7 +129,7 @@ export function outsideSessions(
     const k = known[id];
     rows.set(id, {
       sessionId: id,
-      title: k?.title ?? a.name ?? null,
+      title: cleanTitle(k?.title ?? a.name),
       cwd: a.cwd ?? k?.project_cwd ?? null,
       source: "agents",
       alive: true,
