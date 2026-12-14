@@ -1,67 +1,76 @@
-import { useState } from "react";
-import { RotateCcw } from "lucide-react";
-import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { NodeAddForm } from "@/components/node.add.form.tsx";
-import { RemoteEditDialog } from "@/components/remote.edit.dialog.tsx";
-import { NodeCard } from "@/components/node.card.tsx";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page.header.tsx";
-import { Panel } from "@/components/panel.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { RemoteAddWizard } from "@/components/remote.add.wizard.tsx";
+import { RemoteCard } from "@/components/remote.card.tsx";
+import { RemoteOnly } from "@/components/remote.only.tsx";
+import { RemoteSkeleton } from "@/components/remote.skeleton.tsx";
+import { useRemoteToasts } from "@/components/remote.toasts.tsx";
+import { RemotesEmpty } from "@/components/remotes.empty.tsx";
+import { RemotesFilterBar, RemotesSummaryStrip } from "@/components/remotes.summary.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { fetchNodes, removeNode, useNodeRead, type NodeSummary } from "@/lib/nodes.client.ts";
+import { fetchNodes, type NodeSummary } from "@/lib/nodes.client.ts";
+import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { useRemotesStream } from "@/lib/remotes.client.ts";
+import { summarize, visibleRemotes, type RemoteFilter } from "@/lib/remotes.view.ts";
 
-export const NO_NODES = "No nodes yet. Add a machine you can reach over SSH and it reports here.";
+/** A burst of stream pushes (one per probe or state change) makes one reload of the list this long after the last. */
+export const PUSH_RELOAD_DEBOUNCE_MS = 1_000;
+/** Safety net: the list is read again this often while the tab is visible, in case a push was missed. */
+export const LIST_POLL_MS = 60_000;
+const SKELETONS = 3;
 
-/** `#/remotes` (`#/nodes` too): remote machines the manager works with and their managed dashboard tunnel; add, see their state, read and ack their reports, switch attended mode, start or stop the tunnel, remove. Tunnel state is pushed by the stream; no polling: Refresh and every action reload. */
+const HEADER = <PageHeader icon={NAV_ICON.nodes} title="Remotes" description="Remote machines that report to this one, and the tunnel that opens their dashboard here. Their reports are text they wrote, shown as data." />;
+
+/** `#/remotes` (`#/nodes` too): the remote machines as collapsed cards under a summary and a sticky search; it follows the engine's stream, so there is no Refresh. On a tunnelled dashboard it says remotes are managed from the laptop. */
 export function RemotesPage({ dataVersion }: { dataVersion: number }) {
-  const { tunnels, hostRunning } = useRemotesStream();
-  const [version, setVersion] = useState(0);
-  const { data, error, loading, loadedTick } = useNodeRead(fetchNodes, dataVersion + version);
-  const [removing, setRemoving] = useState<NodeSummary | null>(null);
-  const [editing, setEditing] = useState<NodeSummary | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const refresh = () => setVersion((n) => n + 1);
-  const [liveTick, setLiveTick] = useState(0);
-  const pressRefresh = () => { setLiveTick((n) => n + 1); refresh(); };
-  // Cards follow the tick their list was loaded for: after a rename the old card must not ask for its reports under the old name while the new list is still loading.
-  const tick = loadedTick ?? dataVersion + version;
+  const place = useDashboardPlace();
+  if (place.local === false) return <div className="flex flex-col gap-4">{HEADER}<RemoteOnly /></div>;
+  return <RemotesBoard dataVersion={dataVersion} />;
+}
 
-  const confirmRemove = async () => {
-    if (!removing) return;
-    setBusy(true);
-    setProblem(null);
+function RemotesBoard({ dataVersion }: { dataVersion: number }) {
+  const { tunnels, forwards, pushes, hostRunning } = useRemotesStream();
+  const { notify, toasts } = useRemoteToasts();
+  const [nodes, setNodes] = useState<NodeSummary[] | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<RemoteFilter>("all");
+  const [adding, setAdding] = useState(false);
+
+  const load = useCallback(async () => {
     try {
-      const r = await removeNode(removing.name);
-      if (r.warning) setProblem(r.warning);
-      setRemoving(null);
-      refresh();
+      setNodes((await fetchNodes()).nodes);
+      setError(null);
     } catch (e) {
-      setProblem(couldnt("remove the node", e instanceof Error ? e.message : String(e)));
-      setRemoving(null);
-    } finally {
-      setBusy(false);
+      setError(e instanceof Error ? e : new Error(String(e)));
     }
-  };
+  }, []);
+  useEffect(() => { void load(); }, [load, dataVersion]);
+  useEffect(() => startVisiblePoll(load, LIST_POLL_MS), [load]);
+  useEffect(() => {
+    if (pushes === 0) return;
+    const t = setTimeout(() => void load(), PUSH_RELOAD_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [pushes, load]);
 
+  const shown = useMemo(() => (nodes ? visibleRemotes(nodes, tunnels, query, filter) : []), [nodes, tunnels, query, filter]);
+  const summary = useMemo(() => summarize(nodes ?? []), [nodes]);
+
+  if (error && isLocalOnly(error)) return <div className="flex flex-col gap-4">{HEADER}<RemoteOnly /></div>;
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.nodes} title="Remotes" description="Remote machines that report to this one, and the tunnel that opens their dashboard here. Their reports are text they wrote, shown as data."
-        actions={<Button variant="outline" className="max-sm:min-h-11" disabled={loading} onClick={pressRefresh}><RotateCcw aria-hidden />Refresh</Button>} />
-      <Panel title="Add a remote"><NodeAddForm onAdded={refresh} /></Panel>
-      <Panel title="Remotes" count={data?.nodes.length}>
-        {error && !data ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load remotes", error.message)}</p>
-          : !data ? <p className="text-sm text-muted-foreground">Loading…</p>
-          : data.nodes.length === 0 ? <p className="text-sm text-muted-foreground">{NO_NODES}</p>
-          : <ul className="flex flex-col gap-3">{data.nodes.map((n) => <NodeCard key={n.name} node={n} tunnel={tunnels.get(n.name)} hostRunning={hostRunning} tick={tick} liveTick={liveTick} onChanged={refresh} onRemove={setRemoving} onEdit={setEditing} />)}</ul>}
-        {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
-      </Panel>
-      <RemoteEditDialog node={editing} onClose={() => setEditing(null)} onSaved={(w) => { setEditing(null); setProblem(w); refresh(); }} />
-      <ConfirmDialog open={removing !== null} title="Remove this node?" destructive busy={busy} confirmLabel="Remove"
-        body={<>{removing?.name} leaves the list and its unacknowledged reports are dropped. The remote machine is told to stop reporting if it can be reached.</>}
-        onConfirm={() => void confirmRemove()} onCancel={() => setRemoving(null)} />
+      {HEADER}
+      {nodes && <RemotesSummaryStrip summary={summary} />}
+      <RemotesFilterBar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} onAdd={() => setAdding(true)} shown={shown.length} total={nodes?.length ?? 0} />
+      {adding && <RemoteAddWizard notify={notify} onAdded={() => void load()} onClose={() => setAdding(false)} />}
+      {error && !nodes ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load remotes", error.message)}</p>
+        : !nodes ? <div role="status" aria-label="Loading remotes" className="flex flex-col gap-2">{Array.from({ length: SKELETONS }, (_, i) => <RemoteSkeleton key={i} />)}</div>
+        : nodes.length === 0 ? (adding ? null : <RemotesEmpty onAdd={() => setAdding(true)} />)
+        : shown.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No remote matches. Clear the search or pick All.</p>
+        : <ul className="flex flex-col gap-2">{shown.map((n) => <RemoteCard key={n.name} node={n} tunnel={tunnels.get(n.name)} hostRunning={hostRunning} forwards={forwards ? (forwards.get(n.name) ?? []) : null} notify={notify} onChanged={() => void load()} />)}</ul>}
+      {toasts}
     </div>
   );
 }

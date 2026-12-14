@@ -50,3 +50,9 @@ export function useNameProbe(label: string | null, port: number, connected: bool
   }, [label, port, connected]);
   return probe;
 }
+
+/** `url` with `?home=<port>` of this dashboard, so the remote dashboard it opens can link back here; unchanged without a port. */
+export function withHome(url: string, port: string | number): string {
+  const p = String(port);
+  return p ? `${url}${url.includes("?") ? "&" : "?"}home=${p}` : url;
+}

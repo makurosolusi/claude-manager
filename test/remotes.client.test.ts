@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { parseRemoteLines, readRemotesStream, RECONNECT_MIN_MS, retryAtText, setTunnel, tunnelBadge, waitAfterPush, type TunnelView } from "../src/web/lib/remotes.client.ts";
+import { groupForwards, parseRemoteLines, testRemote, readRemotesStream, RECONNECT_MIN_MS, retryAtText, setTunnel, tunnelBadge, waitAfterPush, type TunnelView } from "../src/web/lib/remotes.client.ts";
 
 const tv = (over: Partial<TunnelView> = {}): TunnelView => ({ name: "a", localPort: 5858, remotePort: 5858, state: "connected", reason: null, nextRetryAt: null, outageSince: null, latencyMs: 12, ...over });
 
@@ -65,4 +65,17 @@ test("editRemote PATCHes /api/remotes/:name with the token and the changed field
   expect(call?.url).toBe("/api/remotes/a%20b");
   expect(call?.token).toBe("tok-1");
   expect(JSON.parse(call?.body ?? "{}")).toEqual({ alias: "h2", localPort: 5900 });
+});
+
+test("parseRemoteLines keeps forwards when the push has them and omits the field for an older engine", () => {
+  const f = { node: "a", localPort: 3000, remoteHost: "127.0.0.1", remotePort: 3000, label: null, state: "connected", reason: null, nextRetryAt: null, listening: true, blocked: null, suggested: null } as const;
+  const withF = parseRemoteLines(`${JSON.stringify({ type: "remotes", remotes: [], forwards: [f] })}\n`).lists[0]!;
+  expect(withF.forwards).toEqual([f]);
+  expect("forwards" in parseRemoteLines(`${JSON.stringify({ type: "remotes", remotes: [] })}\n`).lists[0]!).toBe(false);
+  expect([...groupForwards([f, { ...f, localPort: 3001 }, { ...f, node: "b" }])].map(([k, v]) => [k, v.length])).toEqual([["a", 2], ["b", 1]]);
+});
+
+test("testRemote posts the alias to /api/remotes/_test with the token", async () => {
+  await testRemote("me@box");
+  expect(seen).toEqual([{ url: "/api/remotes/_test", method: "POST", token: "tok-1", body: JSON.stringify({ alias: "me@box" }) }]);
 });

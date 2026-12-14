@@ -1,23 +1,24 @@
 import { useEffect, useState } from "react";
-import type { NodeLive, NodeSummary, ReportView } from "../../nodes/nodes.view.types.ts";
+import type { NodeLive, NodeReports, NodeSummary, ReportView } from "../../nodes/nodes.view.types.ts";
 import { sendJson } from "./api.write.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtRelative } from "./format.ts";
 import { fmtBytes } from "./machine.ts";
 import { apiJson } from "./workspace.files.ts";
+import { withQuery } from "./api.client.ts";
 
 export const NODES_PATH = "/api/nodes";
-export type { NodeLive, NodeSummary, ReportView };
-
-/** Answer of GET /api/nodes/:name/reports: text the remote machine wrote, with the server's notice line. */
-export interface NodeReports { untrusted: true; notice: string; reports: ReportView[]; total: number }
+export type { NodeLive, NodeReports, NodeSummary, ReportView };
 
 export const nodePathOf = (name: string, tail = "") => `${NODES_PATH}/${encodeURIComponent(name)}${tail}`;
 /** The store has no etag, so If-Match is the wildcard the header check needs (as in jobs.client). */
 const write = <T>(method: "POST" | "DELETE", path: string, body?: unknown) => sendJson<T>(method, path, body, "*");
 
 export const fetchNodes = () => apiJson<{ nodes: NodeSummary[] }>("GET", NODES_PATH);
-export const fetchNodeReports = (name: string) => apiJson<NodeReports>("GET", nodePathOf(name, "/reports"));
+/** Which page of a node's reports to read; no query = the server's defaults. */
+export interface ReportsQuery { limit?: number; offset?: number; kind?: string; status?: "unread" | "all" }
+/** One page of a node's reports (unread first); text the remote wrote. */
+export const fetchNodeReports = (name: string, q: ReportsQuery = {}) => apiJson<NodeReports>("GET", withQuery(nodePathOf(name, "/reports"), { ...q }));
 export const fetchNodeStatus = (name: string) => apiJson<NodeLive>("GET", nodePathOf(name, "/status"));
 export const addNode = (name: string, alias: string) => write<{ node: NodeSummary; warning: string | null }>("POST", NODES_PATH, { name, alias });
 export const removeNode = (name: string) => write<{ removed: string; warning: string | null }>("DELETE", nodePathOf(name));
