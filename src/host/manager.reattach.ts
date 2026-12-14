@@ -63,6 +63,8 @@ export interface HandoffHost {
   terms: () => string[];
   /** Stops a terminal child if it is quiet; true when stopped. */
   stopWhenQuiet: (id: string) => Promise<boolean>;
+  /** The manager's pending approvals: request id -> approval id. */
+  approvalIds?: (id: string) => Record<string, string>;
   log: (line: string) => void;
 }
 
@@ -91,7 +93,7 @@ export async function handoffChildren(h: HandoffHost, o: HandoffOptions = {}): P
       const snap = await l.child.handoff(o.writerDrainMs ?? HANDOFF_WRITER_DRAIN_MS);
       if (!snap) throw new Error("its stdin writes did not drain in time, or it runs on pipes");
       const file: HandoffFile = {
-        ...snap, v: HANDOFF_VERSION, id, pid: meta.pid, startMs: meta.startMs, notified: snap.pending.map((r) => r.requestId),
+        ...snap, v: HANDOFF_VERSION, id, pid: meta.pid, startMs: meta.startMs, notified: snap.pending.map((r) => r.requestId), approvalIds: h.approvalIds?.(id) ?? {},
         workers: l.workers.save(), turnOpen: l.turnOpen, activeAt: l.activeAt, savedAt: Date.now(),
       };
       const p = childPaths(id);

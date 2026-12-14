@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import type { ChatProcess } from "../src/host/chat.process.ts";
@@ -152,8 +152,8 @@ afterEach(async () => {
 });
 const req = (requestId: string) => ({ requestId, toolName: "Bash", input: { command: "ls" }, toolUseId: null, agentId: null, suggestions: [] });
 
-/** A real child handed off by one registry; `edit` changes its handoff.json before the next registry boots on the saved state. */
-async function handedOff(edit: (f: HandoffFile) => void = () => undefined) {
+/** A real child handed off by one registry (`before` runs on it first); `edit` changes its handoff.json before the next registry boots on the saved state. */
+async function handedOff(edit: (f: HandoffFile) => void = () => undefined, before?: (r1: ReturnType<typeof setup>, id: string) => Promise<void>) {
   let saved: HostState | null = null;
   const save = (st: HostState) => void (saved = structuredClone(st));
   const r1 = setup({ save });
@@ -162,6 +162,7 @@ async function handedOff(edit: (f: HandoffFile) => void = () => undefined) {
   const pid = one(r1.reg, rec.id).pid!;
   pids.push(pid);
   await r1.until(() => (r1.evs().some((e) => e.type === "message") ? true : undefined), "a tick");
+  await before?.(r1, rec.id);
   regs.splice(regs.indexOf(r1.reg), 1); // handed off: this registry must not stop the child
   expect((await r1.reg.handoffAll()).handedOff).toEqual([rec.id]);
   const path = childPaths(rec.id).handoff;
@@ -191,6 +192,21 @@ describe("adoption details", () => {
     await r2.reg.reattachAll();
     expect(r2.approvals.pending().filter((a) => a.managerId === rec.id).map((a) => a.requestId).sort()).toEqual(["r-new", "r-old"]);
     expect(r2.events.flatMap((e) => (e.type === "approval" ? [(e.approval as { requestId: string }).requestId] : []))).toEqual(["r-new"]);
+  }, 20_000);
+
+  test("an approval raised before the handoff keeps its id: answered by that id after adopt, the answer reaches the child", async () => {
+    let oldId = "";
+    const { r2, rec } = await handedOff(undefined, async (r1, id) => {
+      const ask = { type: "control_request", request_id: "r-1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } } };
+      appendFileSync(childPaths(id).out, `${JSON.stringify(ask)}\n`); // as if the child asked: the host reads its out file
+      oldId = (await r1.approval()).id;
+    });
+    expect(JSON.parse(readFileSync(childPaths(rec.id).handoff, "utf8")).approvalIds).toEqual({ "r-1": oldId });
+    await r2.reg.reattachAll();
+    expect(r2.approvals.get(oldId)).toMatchObject({ status: "pending", requestId: "r-1", managerId: rec.id });
+    r2.approvals.answer(oldId, "owner", "allow"); // what a Telegram or dashboard button sent before the handoff does
+    await r2.until(() => (readFileSync(childPaths(rec.id).inLog, "utf8").includes('"request_id":"r-1"') ? true : undefined), "the answer on the child's stdin");
+    expect(r2.events.some((e) => e.type === "approval")).toBe(false); // announced before: no second fan-out
   }, 20_000);
 
   test("a failed adoption stops the child and resumes the manager with the host-restart note; nothing is lost", async () => {

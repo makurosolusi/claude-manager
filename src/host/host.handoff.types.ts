@@ -87,6 +87,8 @@ export interface HandoffFile extends ChildSnapshot {
   startMs: number;
   /** Request ids of pending approvals already bridged (and notified) by the old host: the new host must not notify again. */
   notified: string[];
+  /** Approval id of each pending request (request id -> approval id), so a restored approval keeps the id its buttons carry. */
+  approvalIds?: Record<string, string>;
   /** The child's workers and background shells, so the next host still counts them as busy (older files: none). */
   workers?: WorkersSaved;
   /** Registry flags of the live child. */
