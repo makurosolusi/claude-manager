@@ -9,16 +9,16 @@ export const senderOf = (it: Pick<AttachmentItem, "kind" | "by">): string => (it
 
 /** The chat's stored images, newest first; read again whenever `refresh` changes (a new message or tool result). */
 export function useChatAttachments(managerId: string, refresh: unknown) {
-  const [state, setState] = useState<{ items: AttachmentItem[]; next: number | null; error: string | null; loading: boolean }>({ items: [], next: null, error: null, loading: true });
+  const [state, setState] = useState<{ items: AttachmentItem[]; next: string | null; error: string | null; loading: boolean }>({ items: [], next: null, error: null, loading: true });
   useEffect(() => {
     let live = true;
-    call<{ items: AttachmentItem[]; next: number | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}`).then(
+    call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}`).then(
       (r) => live && setState({ ...r, error: null, loading: false }),
       (e: unknown) => live && setState((s) => ({ ...s, error: whyOf(e), loading: false })),
     );
     return () => { live = false; };
   }, [managerId, refresh]);
-  const more = () => state.next !== null && call<{ items: AttachmentItem[]; next: number | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}&before=${state.next}`).then(
+  const more = () => state.next !== null && call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}&before=${encodeURIComponent(state.next)}`).then(
     (r) => setState((s) => ({ ...s, items: [...s.items, ...r.items], next: r.next })),
     (e: unknown) => setState((s) => ({ ...s, error: whyOf(e) })),
   );

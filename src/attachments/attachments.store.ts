@@ -109,11 +109,25 @@ export function refOfRow(r: AttachmentRow): AttachmentRef {
   return existsSync(blobPath(r.sha)) ? { key: r.sha, ...base } : { ...base, missing: MISSING.removed };
 }
 
-/** One page of a chat's stored images, newest first; `before` is the previous page's last `at`. */
-export function listFor(managerId: string, o: { before?: number; limit?: number } = {}, db = attachmentsDb()): { items: AttachmentItem[]; next: number | null } {
+/** Where a list page stopped: the last row's (time, message id, index), the order the list is sorted by. */
+export interface ListCursor { at: number; uuid: string; idx: number }
+/** `<at>:<idx>:<uuid>`, the `next` the list API hands out. */
+export const cursorText = (c: ListCursor): string => `${c.at}:${c.idx}:${c.uuid}`;
+/** The cursor in `text`, or null when it is not one. */
+export function parseCursor(text: string): ListCursor | null {
+  const m = /^(\d{1,16}):(\d{1,4}):(.{1,200})$/.exec(text);
+  return m ? { at: Number(m[1]), idx: Number(m[2]), uuid: m[3]! } : null;
+}
+
+/** One page of a chat's stored images, newest first, then by message and index; `before` is the previous page's `next`, so a page boundary inside one message loses nothing. */
+export function listFor(managerId: string, o: { before?: ListCursor; limit?: number } = {}, db = attachmentsDb()): { items: AttachmentItem[]; next: string | null } {
   const limit = Math.min(Math.max(1, Math.trunc(o.limit ?? LIST_MAX)), LIST_MAX);
-  const rows = db.query<AttachmentRow, [string, number, number]>("SELECT * FROM message_attachments WHERE manager_id = ? AND at < ? ORDER BY at DESC, uuid, idx LIMIT ?")
-    .all(managerId, o.before ?? Number.MAX_SAFE_INTEGER, limit + 1);
-  const items = rows.slice(0, limit).map((r) => ({ ...refOfRow(r), key: r.sha, uuid: r.uuid, kind: r.kind, by: r.by, at: r.at }));
-  return { items, next: rows.length > limit ? (items.at(-1)?.at ?? null) : null };
+  const c = o.before ?? { at: Number.MAX_SAFE_INTEGER, uuid: "", idx: -1 };
+  const rows = db.query<AttachmentRow, Record<string, string | number>>(`SELECT * FROM message_attachments WHERE manager_id = $m
+    AND (at < $at OR (at = $at AND (uuid > $uuid OR (uuid = $uuid AND idx > $idx)))) ORDER BY at DESC, uuid, idx LIMIT $n`)
+    .all({ m: managerId, at: c.at, uuid: c.uuid, idx: c.idx, n: limit + 1 });
+  const page = rows.slice(0, limit);
+  const items = page.map((r) => ({ ...refOfRow(r), key: r.sha, uuid: r.uuid, kind: r.kind, by: r.by, at: r.at }));
+  const last = page.at(-1);
+  return { items, next: rows.length > limit && last ? cursorText(last) : null };
 }

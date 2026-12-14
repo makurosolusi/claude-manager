@@ -1,6 +1,6 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { imagesOfContent } from "../attachments/attachments.blocks.ts";
-import { blobPath, listFor } from "../attachments/attachments.store.ts";
+import { blobPath, listFor, parseCursor } from "../attachments/attachments.store.ts";
 import { isLiveBlob } from "../attachments/attachments.trash.ts";
 import { ATTACHMENTS_API, MISSING, SHA256_KEY, TRANSCRIPT_KEY } from "../attachments/attachments.types.ts";
 import { findTranscript, isSafeSessionId } from "../managers/transcript.read.ts";
@@ -82,9 +82,9 @@ function list(url: URL): Response {
   const manager = url.searchParams.get("manager");
   if (!isSafeSessionId(manager)) return fail(HTTP.badRequest, "manager: expected a chat id (UUID)");
   const raw = { before: url.searchParams.get("before"), limit: url.searchParams.get("limit") };
-  const before = raw.before === null ? undefined : Number(raw.before);
+  const before = raw.before === null ? undefined : parseCursor(raw.before);
   const limit = raw.limit === null ? undefined : Number(raw.limit);
-  if (before !== undefined && !Number.isSafeInteger(before)) return fail(HTTP.badRequest, `invalid before "${raw.before}": use the previous page's next`);
+  if (before === null) return fail(HTTP.badRequest, "invalid before: use the previous page's next");
   if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1)) return fail(HTTP.badRequest, `invalid limit "${raw.limit}"`);
   return Response.json(listFor(manager, { before, limit }), { headers: { "cache-control": "no-store" } });
 }
@@ -99,7 +99,13 @@ export const attachmentsModule: ApiModule = {
     if (site && site !== "same-origin" && site !== "none") return fail(HTTP.forbidden, "forbidden origin");
     const path = clean(url.pathname);
     if (path === ATTACHMENTS_API) return list(url);
-    return serve(decodeURIComponent(path.slice(ATTACHMENTS_API.length + 1)));
+    let key: string;
+    try {
+      key = decodeURIComponent(path.slice(ATTACHMENTS_API.length + 1));
+    } catch (err) {
+      return fail(HTTP.badRequest, `attachment key: ${(err as Error).message}`); // a bad % escape
+    }
+    return serve(key);
   },
   write: async () => fail(HTTP.notAllowed, "attachments are read-only"),
 };

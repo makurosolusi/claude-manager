@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolvePage } from "../src/attachments/attachments.resolve.ts";
-import { blobPath, listFor, rowsFor } from "../src/attachments/attachments.store.ts";
+import { blobPath, listFor, recordRows, rowsFor } from "../src/attachments/attachments.store.ts";
 import { MISSING } from "../src/attachments/attachments.types.ts";
 import { sweepUploads, UPLOAD_TTL_MS, uploadsDir } from "../src/host/chat.attachments.ts";
 import { keepEventImages, resendImages, stagedNamePath, storeSent, withImages } from "../src/host/chat.images.ts";
@@ -120,3 +120,27 @@ describe("resend and tool images", () => {
     expect((await get(`/api/attachments/${SHA}`)).status).toBe(200);
   });
 });
+
+describe("the chat's image list", () => {
+  test("a page boundary inside one message loses none of its images", async () => {
+    const at = Date.now();
+    const row = (uuid: string, idx: number, t: number) => ({ uuid, idx, manager_id: MGR, session_id: MGR, kind: "user" as const, sha: SHA, mime: "image/png", name: null, bytes: 70, by: "loopback", at: t });
+    recordRows([row("m-new", 0, at), row("m-new", 1, at), row("m-new", 2, at), row("m-old", 0, at - 1)]); // test-only rows
+    const seen: string[] = [];
+    let next: string | null | undefined;
+    do {
+      const res = await get(`/api/attachments?manager=${MGR}&limit=2${next ? `&before=${encodeURIComponent(next)}` : ""}`);
+      const page = (await res.json()) as { items: { uuid: string; idx?: number }[]; next: string | null };
+      seen.push(...page.items.map((i) => i.uuid));
+      next = page.next;
+    } while (next);
+    expect(seen).toEqual(["m-new", "m-new", "m-new", "m-old"]);
+    expect(listFor(MGR, { limit: 2 }).next).toBe(`${at}:1:m-new`);
+  });
+
+  test("a bad cursor or a bad % escape is a 400, not a 500", async () => {
+    expect((await get(`/api/attachments?manager=${MGR}&before=nope`)).status).toBe(400);
+    expect((await get("/api/attachments/%E0%A4%A")).status).toBe(400);
+  });
+});
+
