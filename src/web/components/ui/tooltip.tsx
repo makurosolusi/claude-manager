@@ -24,21 +24,27 @@ export function Tooltip({ content, children, side = "top", focusable, className 
   const wrap = useRef<HTMLSpanElement>(null);
   const bubble = useRef<HTMLSpanElement>(null);
   const [place, setPlace] = useState({ dx: 0, flip: false });
-  const show = () => {
+  const wanted = useRef(false);
+  const showTop = () => {
     const el = bubble.current;
-    if (!el || !wrap.current) return;
-    if (!hasTopLayer(el)) {
-      // Fallback: the bubble is hidden, not removed, so it can be measured before it shows; hide resets it.
-      setPlace(placeTooltip(el.getBoundingClientRect(), { width: innerWidth, height: innerHeight }, side));
-      return;
-    }
+    if (!wanted.current || !el || !wrap.current) return;
     if (!el.matches(":popover-open")) el.showPopover();
     const at = tooltipAt(wrap.current.getBoundingClientRect(), { width: el.offsetWidth, height: el.offsetHeight }, { width: innerWidth, height: innerHeight }, side);
     el.style.left = `${at.left}px`;
     el.style.top = `${at.top}px`;
   };
+  const show = () => {
+    const el = bubble.current;
+    if (!el) return;
+    wanted.current = true;
+    // Next frame: focus can arrive while the browser is still showing a menu popover, and a nested show throws.
+    if (hasTopLayer(el)) requestAnimationFrame(showTop);
+    // Fallback: the bubble is hidden, not removed, so it can be measured before it shows; hide resets it.
+    else setPlace(placeTooltip(el.getBoundingClientRect(), { width: innerWidth, height: innerHeight }, side));
+  };
   const hide = () => {
     const el = bubble.current;
+    wanted.current = false;
     if (el && hasTopLayer(el) && el.matches(":popover-open")) el.hidePopover();
     setPlace({ dx: 0, flip: false });
   };

@@ -27,7 +27,7 @@ describe("one layer scale", () => {
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
     expect(new Set(steps).size).toBe(5);
     expect(readFileSync(join(WEB, "index.css"), "utf8")).toContain('@import "./layers.css";');
-    for (const [k, cls] of Object.entries(Z)) expect(cls).toBe(`z-(--z-${k})`);
+    for (const [k, cls] of Object.entries(Z)) expect(cls as string).toBe(`z-(--z-${k})`);
   });
 
   test("every menu and listbox sits in the top layer (a popover or a dialog)", () => {
@@ -50,7 +50,7 @@ describe("tooltip in the top layer", () => {
   const size = { width: 60, height: 30 };
 
   test("the bubble is a manual popover, so no page or menu covers it", () => {
-    const html = renderToStaticMarkup(createElement(Tooltip, { content: "More" }, createElement("button", null, "x")));
+    const html = renderToStaticMarkup(createElement(Tooltip, { content: "More", children: createElement("button", null, "x") }));
     expect(html).toContain('popover="manual"');
     expect(html).toContain('role="tooltip"');
   });
