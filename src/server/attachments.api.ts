@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { imagesOfContent } from "../attachments/attachments.blocks.ts";
 import { blobPath, listFor } from "../attachments/attachments.store.ts";
+import { isLiveBlob } from "../attachments/attachments.trash.ts";
 import { ATTACHMENTS_API, MISSING, SHA256_KEY, TRANSCRIPT_KEY } from "../attachments/attachments.types.ts";
 import { findTranscript, isSafeSessionId } from "../managers/transcript.read.ts";
 import { sniffImage } from "../workspace.image.ts";
@@ -57,6 +58,7 @@ async function serve(key: string): Promise<Response> {
   if (SHA256_KEY.test(key)) {
     const file = Bun.file(blobPath(key));
     if (!(await file.exists())) return fail(HTTP.notFound, MISSING.removed);
+    if (!isLiveBlob(key)) return fail(HTTP.notFound, MISSING.trashed); // its chat is in the trash: back on restore
     return image(new Uint8Array(await file.arrayBuffer()), CACHE.blob);
   }
   const m = TRANSCRIPT_KEY.exec(key);

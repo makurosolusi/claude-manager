@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { dirname, join } from "node:path";
 import { appDir, claudeDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
+import { purgeAttachments, restoreAttachments, trashAttachments } from "../attachments/attachments.trash.ts";
 import { archiveSessions, forgetSessions, MANUAL_SQL } from "../db/sessions.archive.repository.ts";
 
 // Delete of a Workspace chat. A chat is a row of claude-manager's database (`sessions`, ingested from Claude Code's transcript
@@ -66,7 +67,7 @@ export function purgeTrash(now = new Date()): number {
     try {
       let at = statSync(dir).mtimeMs;
       try { at = Date.parse((JSON.parse(readFileSync(join(dir, MANIFEST), "utf8")) as Manifest).at) || at; } catch { /* no readable manifest: the folder's age decides */ }
-      if (at < cut) { rmSync(dir, { recursive: true, force: true }); purged++; }
+      if (at < cut) { purgeAttachments(name); rmSync(dir, { recursive: true, force: true }); purged++; } // images first: a failed purge keeps the batch
     } catch (err) {
       console.warn(`trash: could not purge ${dir}: ${(err as Error).message}`);
     }
@@ -122,6 +123,7 @@ export function trashSessions(db: Database, ids: readonly string[], archiveEmpty
     const files = manifest.moved.flatMap((rel) => jsonlUnder(join(projectsDir(), rel)));
     for (const rel of manifest.moved) { move(join(projectsDir(), rel), join(dir, "files", rel)); done.push(rel); }
     const sessions = manifest.sessions;
+    trashAttachments(sessions, batch); // the chats' images go with them (attachments.db; undone below if the database step fails)
     db.transaction(() => {
       // A chat whose transcript sync has not read yet has no sessions row: nothing to archive or forget, only the tombstone so a late sync skips it.
       const known = new Set(db.query<{ id: string }, [string]>("SELECT id FROM sessions WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(sessions)).map((r) => r.id));
@@ -131,7 +133,7 @@ export function trashSessions(db: Database, ids: readonly string[], archiveEmpty
       forgetFileRows(db, files);
     })();
   } catch (err) {
-    try { undoMoves(); rmSync(dir, { recursive: true, force: true }); } catch (back) {
+    try { undoMoves(); restoreAttachments(batch); rmSync(dir, { recursive: true, force: true }); } catch (back) {
       throw new Error(`delete of ${plan.length} chat(s) failed (${(err as Error).message}) and moving their files back failed too (${(back as Error).message}); they are in ${dir}`, { cause: err });
     }
     if (err instanceof CliError) throw err;
@@ -166,6 +168,7 @@ export function restoreTrash(db: Database, batch: string): { sessions: string[] 
     for (const [id, at] of Object.entries(manifest.archived ?? {})) db.query("INSERT OR IGNORE INTO sessions (id, archived_at) VALUES (?, ?)").run(id, at);
     forgetFileRows(db, paths);
   })();
+  restoreAttachments(batch);
   rmSync(dir, { recursive: true, force: true });
   return { sessions: manifest.sessions };
 }

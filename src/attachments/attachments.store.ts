@@ -25,6 +25,15 @@ CREATE TABLE IF NOT EXISTS message_attachments (
 );
 CREATE INDEX IF NOT EXISTS message_attachments_manager ON message_attachments(manager_id, at DESC);
 CREATE INDEX IF NOT EXISTS message_attachments_sha ON message_attachments(sha);
+-- Why: a deleted chat's images go to the trash with it (Undo brings them back) and their blobs may be shared with other
+-- messages, so the rows wait here under their trash batch and a blob is deleted only once no row in either table names it.
+CREATE TABLE IF NOT EXISTS trashed_attachments (
+  batch TEXT NOT NULL, uuid TEXT NOT NULL, idx INTEGER NOT NULL, manager_id TEXT NOT NULL, session_id TEXT NOT NULL,
+  kind TEXT NOT NULL, sha TEXT NOT NULL, mime TEXT NOT NULL, name TEXT, bytes INTEGER NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY (uuid, idx)
+);
+CREATE INDEX IF NOT EXISTS trashed_attachments_batch ON trashed_attachments(batch);
+CREATE INDEX IF NOT EXISTS trashed_attachments_sha ON trashed_attachments(sha);
 `;
 
 /** One stored image row. */

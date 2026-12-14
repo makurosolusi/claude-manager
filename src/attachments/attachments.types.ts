@@ -39,4 +39,5 @@ export const MISSING = {
   removed: "This image was removed from this computer.",
   tooLarge: "This image is too large to keep.",
   unreadable: "This image could not be read.",
+  trashed: "This image is in the trash with its chat.",
 } as const;
