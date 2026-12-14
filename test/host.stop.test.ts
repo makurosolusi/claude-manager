@@ -246,8 +246,21 @@ unix.describe("real host process", () => {
     const r = await cli(env, "start");
     const pid = Number(/host started \(pid (\d+)\)/.exec(r.out)?.[1]);
     expect(r.err).toBe("");
+    expect(pid).toBeGreaterThan(0);
     spawned.push(pid);
     return pid;
+  };
+  /**
+   * A chat manager whose child ignores SIGINT/SIGTERM. A stop sends SIGINT at once (a FIFO stdin never ends), so it must
+   * wait for the child's first event: before it, `sh` may not have run its `trap` yet, and the SIGINT would end it.
+   */
+  const startBusyManager = async () => {
+    const m = await hostCall<ManagerRecord>({ verb: "start", args: { cwd: project(), prompt: "work" } });
+    spawned.push(m.pid!);
+    const seen = () => hostCall<{ managers: ManagerRecord[] }>({ verb: "list", args: {} }).then((l) => l.managers.find((x) => x.id === m.id)?.lastEventAt ?? null);
+    for (const end = Date.now() + 10_000; !(await seen()) && Date.now() < end;) await Bun.sleep(25);
+    expect(await seen()).not.toBeNull();
+    return m;
   };
 
   test("restart with a checkpoint model run in flight: it is killed, the old host exits, one host runs, no one-shot after the stop began", async () => {
@@ -261,7 +274,9 @@ unix.describe("real host process", () => {
     const t0 = Date.now();
     const r = await cli(env, "restart");
     expect(r).toMatchObject({ code: 0, err: "" });
-    const fresh = Number(/host restarted \(pid (\d+)\)/.exec(r.out)?.[1]);
+    // The restart status line (owner order 2026-12-14): a line this misses would leave the new host running unseen.
+    const fresh = Number(/^Restarted in \d+\.\d s · .* \(pid (\d+)\)$/m.exec(r.out)?.[1]);
+    expect(fresh).toBeGreaterThan(0);
     spawned.push(fresh);
     expect(Date.now() - t0).toBeLessThan(PROMPT_MS); // the 60 s one-shot was killed, not waited for
     expect(alive(old)).toBe(false);
@@ -281,8 +296,7 @@ unix.describe("real host process", () => {
     expect(await gone(first, 5000)).toBe(true);
 
     const pid = await startHost(env);
-    const m = await hostCall<ManagerRecord>({ verb: "start", args: { cwd: project(), prompt: "work" } });
-    spawned.push(m.pid!);
+    const m = await startBusyManager();
     expect(alive(m.pid!)).toBe(true);
     await hostCall({ verb: "shutdown", args: {} }); // the child ignores SIGINT/SIGTERM: this stop would take 18 s
     await Bun.sleep(300);
@@ -299,7 +313,7 @@ unix.describe("real host process", () => {
     const { bin } = fakeClaudeBin();
     const env = hostEnv(bin);
     const pid = await startHost(env);
-    spawned.push((await hostCall<ManagerRecord>({ verb: "start", args: { cwd: project(), prompt: "work" } })).pid!);
+    await startBusyManager();
     await hostCall({ verb: "shutdown", args: {} }); // socket closed, still stopping (busy child)
     await Bun.sleep(300);
     const serve = Bun.spawn([process.execPath, join(REPO, "src", "cli.ts"), "host", "serve"], { cwd: REPO, env, stdout: "pipe", stderr: "pipe" });
