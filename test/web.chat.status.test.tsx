@@ -62,12 +62,12 @@ describe("bug 3: the team recap says each worker once", () => {
   const entry = (taskId: string, n: number): ChangeEntry => ({ id: `task:${taskId}`, files: Array.from({ length: n }, (_, i) => ({ path: `f${i}.ts` })) }) as never;
 
   test("the same worker listed twice counts once", () => {
-    expect(recapOf([w("t1"), w("t1")], [entry("t1", 61)])).toBe("Cody wrote 61 files");
+    expect(recapOf([w("t1"), w("t1")], [entry("t1", 61)]).map((r) => [r.nick, r.files])).toEqual([["Cody", 61]]);
   });
 
-  test("three coders with the same project-wide file count collapse to one line with a count, other bots stay", () => {
+  test("three coders that ran side by side stay three items (each opens its own worker), other bots stay", () => {
     const ws = [w("t1"), w("t2"), w("t3"), w("t4", { type: "tester" })];
     const entries = [entry("t1", 61), entry("t2", 61), entry("t3", 61)];
-    expect(recapOf(ws, entries)).toBe("Cody wrote 61 files ×3 · Tess reported back ✓");
+    expect(recapOf(ws, entries).map((r) => [r.taskId, r.nick, r.outcome, r.files])).toEqual([["t1", "Cody", "ok", 61], ["t2", "Cody", "ok", 61], ["t3", "Cody", "ok", 61], ["t4", "Tess", "ok", 0]]);
   });
 });

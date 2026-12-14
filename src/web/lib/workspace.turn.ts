@@ -3,6 +3,7 @@ import type { WorkerView } from "../../host/workers.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import { fmtUsd, plural } from "./format.ts";
 import type { ChatState, ToolCall } from "./managers.model.ts";
+import { stripTaskId } from "./task.title.ts";
 import { andList, botLabel, personaFor, type Speaker } from "./workspace.persona.ts";
 import { botStateOf, delegationOf, workingNow } from "./workspace.team.ts";
 
@@ -116,21 +117,34 @@ export function summaryOf(bots: number, ms: number | undefined, costUsd: number 
 /** The worker's own change entry (the host files it as `task:<taskId>`). */
 export const changesOfWorker = (w: Pick<WorkerView, "taskId">, entries: readonly ChangeEntry[]): ChangeEntry | undefined => entries.find((e) => e.id === `task:${w.taskId}`);
 
+/** How one bot's job in a reply ended: ok, failed, retried (failed, then the same bot finished the same task) or stopped. */
+export type RecapOutcome = "ok" | "failed" | "retried" | "stopped";
+/** One item of the team recap: who, what task, how it ended and how many files it wrote; `taskId` opens that worker. */
+export interface RecapItem { taskId: string; nick: string; task: string; outcome: RecapOutcome; files: number }
+
+const RECAP_OUTCOME = { done: "ok", failed: "failed", stopped: "stopped" } as const;
+
 /**
- * The end-of-turn recap: "Cody wrote 2 files · Tess reported back ✓". Bots still working are left out; empty when none finished.
- * One line per worker (a worker listed twice counts once), and identical lines collapse with a count ("Cody wrote 61 files ×3"):
- * three coders that ran side by side each see the same project-wide changes, and saying it three times reads as three jobs.
+ * The end-of-turn recap, one item per finished worker (a worker listed twice counts once); bots still working are left out.
+ * A bot that failed and then finished the same task (same type and description) is one "retried" item pointing at the run that finished.
  */
-export function recapOf(turnWorkers: readonly WorkerView[], entries: readonly ChangeEntry[], pool: readonly PoolAgent[] = []): string {
-  const lines = new Map<string, number>();
-  for (const w of new Map(turnWorkers.map((x) => [x.taskId, x])).values()) {
-    const nick = personaFor(w.type, pool).nickname;
+export function recapOf(turnWorkers: readonly WorkerView[], entries: readonly ChangeEntry[], pool: readonly PoolAgent[] = []): RecapItem[] {
+  const out: RecapItem[] = [];
+  const failedAt = new Map<string, number>();
+  const unique = [...new Map(turnWorkers.map((x) => [x.taskId, x])).values()].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+  for (const w of unique) {
     const state = botStateOf(w.status);
-    const files = changesOfWorker(w, entries)?.files.length ?? 0;
-    const line = state === "done" ? (files ? `${nick} wrote ${plural(files, "file")}` : `${nick} reported back ✓`) : state === "failed" ? `${nick} hit a problem` : state === "stopped" ? `${nick} was stopped` : null;
-    if (line) lines.set(line, (lines.get(line) ?? 0) + 1);
+    if (state !== "done" && state !== "failed" && state !== "stopped") continue;
+    const key = `${w.type}\u0000${w.description}`;
+    const item: RecapItem = { taskId: w.taskId, nick: personaFor(w.type, pool).nickname, task: stripTaskId(w.description), outcome: RECAP_OUTCOME[state], files: changesOfWorker(w, entries)?.files.length ?? 0 };
+    const failed = failedAt.get(key);
+    if (state === "done" && failed !== undefined) {
+      out[failed] = { ...item, outcome: "retried" };
+      failedAt.delete(key);
+    } else if (state === "failed" && failed === undefined) failedAt.set(key, out.push(item) - 1);
+    else out.push(item);
   }
-  return [...lines].map(([line, n]) => (n > 1 ? `${line} ×${n}` : line)).join(" · ");
+  return out;
 }
 
 /** Tool names a reply used with their counts, most used first (the footer's icons). Delegations are counted as Agent. */
