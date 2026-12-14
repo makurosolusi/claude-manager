@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { assertAlias } from "../nodes/nodes.ssh.ts";
-import { STATUS_TIMEOUT_MS } from "../nodes/nodes.service.ts";
 import { explainSsh } from "../nodes/ssh.explain.ts";
 import type { SshTestResult } from "../nodes/nodes.view.types.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -19,6 +18,11 @@ const METHOD_NOT_ALLOWED = 405;
 export const TEST_REPLY_MAX_BYTES = 64 * 1024;
 const VERSION_MAX = 40;
 const PORT_MAX = 65535;
+/**
+ * Longer than STATUS_TIMEOUT_MS (15 s) for the add wizard's first connection: a bogus or slow alias can take ssh 18 s to 75 s to fail
+ * (resolver retries, then connect), so a 15 s kill left empty stderr and showed "did not answer in time" instead of the real cause.
+ */
+export const TEST_TIMEOUT_MS = 45_000;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -41,7 +45,7 @@ export function parseTestReply(stdout: string): NonNullable<SshTestResult["statu
 }
 
 async function test(alias: string): Promise<SshTestResult> {
-  const r = await nodesApiDeps.runSsh(alias, ["nodes", "status", "--json"], { timeoutMs: STATUS_TIMEOUT_MS });
+  const r = await nodesApiDeps.runSsh(alias, ["nodes", "status", "--json"], { timeoutMs: TEST_TIMEOUT_MS });
   const out = explainSsh(r);
   if (!out.ok) return out;
   const status = parseTestReply(r.stdout);

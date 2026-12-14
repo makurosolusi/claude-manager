@@ -23,11 +23,11 @@ export const FORWARD_WAKE_JITTER_MS = 5_000;
 /** Forward entries are keyed `<node>:<localPort>` (a node name has no colon). */
 const forwardKey = (node: string, localPort: number): string => `${node}:${localPort}`;
 
-/** The forward a supervisor view of a `node:local` entry describes. */
-function forwardView(v: SupervisedView): ForwardView {
+/** The forward a supervisor view of a `node:local` entry describes; the label is the stored one (the supervisor does not carry it). */
+function forwardView(v: SupervisedView, label: string | null): ForwardView {
   const cut = v.name.lastIndexOf(":");
   return {
-    node: v.name.slice(0, cut), localPort: v.localPort, remoteHost: v.remoteHost ?? "", remotePort: v.remotePort, label: null,
+    node: v.name.slice(0, cut), localPort: v.localPort, remoteHost: v.remoteHost ?? "", remotePort: v.remotePort, label,
     state: v.state, reason: v.reason, nextRetryAt: v.nextRetryAt, listening: v.listening ?? null, blocked: v.blocked ?? null, suggested: v.suggested ?? null,
   };
 }
@@ -57,7 +57,11 @@ export function startRemotes(d: RemotesHostDeps): { dispose(): void; handlers: H
   let pending: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<(e: HostEvent) => void>();
   const current = (): TunnelView[] => sup?.views() ?? [];
-  const currentForwards = (): ForwardView[] => fsup?.views().map(forwardView) ?? [];
+  const currentForwards = (): ForwardView[] => {
+    if (!fsup || !db || disposed) return fsup?.views().map((v) => forwardView(v, null)) ?? []; // after dispose the db is closed
+    const labels = new Map(forwardRows(db).map((f) => [forwardKey(f.node, f.localPort), f.label]));
+    return fsup?.views().map((v) => forwardView(v, labels.get(v.name) ?? null)) ?? [];
+  };
 
   function flush(): void {
     pending = undefined;

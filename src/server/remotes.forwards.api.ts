@@ -69,6 +69,7 @@ function read(_db: Database, url: URL, req?: Request, session?: Parameters<typeo
 }
 
 async function apply(req: Request, m: RegExpExecArray, body: Record<string, unknown>): Promise<Response> {
+  if (m[1] !== undefined) return fail(NOT_ALLOWED, "method not allowed");
   const name = decode(m[2]);
   if (name instanceof Response) return name;
   if (req.method === "POST" && m[3] === undefined) {

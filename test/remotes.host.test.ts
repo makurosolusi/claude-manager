@@ -130,6 +130,20 @@ test("a forward runs as its own ssh -L and is pushed as a ForwardView; the dashb
   expect(db.query("SELECT pid FROM remotes WHERE node='a'").get()).toEqual({ pid: 1 });
 });
 
+test("the live push carries the stored label of a forward", () => {
+  db = openNodesDb();
+  host = startRemotes({
+    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
+    supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
+  });
+  addRemote("a", 5858);
+  addForwardRow("a", 3000, 3001);
+  db.run("UPDATE forwards SET label='web' WHERE node='a'");
+  host.handlers["remotes.kick"]!({}, ctx());
+  const state = host.handlers["remotes.state"]!({}, ctx()) as { forwards: { label: string | null }[] };
+  expect(state.forwards.map((f) => f.label)).toEqual(["web"]);
+});
+
 test("removing a forward and kicking stops only that ssh", () => {
   db = openNodesDb();
   host = startRemotes({

@@ -112,6 +112,13 @@ describe("GET /api/remotes/_ports/:port", () => {
     expect((await call(req("GET", "/api/remotes/_ports/99999", undefined, T))).status).toBe(400);
   });
 
+  test("any write on _ports is 405 and stores nothing", async () => {
+    for (const method of ["POST", "DELETE", "PUT"]) {
+      expect((await call(req(method, "/api/remotes/_ports/3000", { localPort: 3000, remotePort: 80 }))).status).toBe(405);
+    }
+    expect(rows()).toEqual([]);
+  });
+
   test("sees a real listener on 127.0.0.1 as busy", async () => {
     remotesForwardsDeps.portFree = portFree;
     blocker = createServer().listen(0, "127.0.0.1");
