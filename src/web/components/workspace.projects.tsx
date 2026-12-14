@@ -24,6 +24,8 @@ import { whyFailed } from "@/lib/workspace.files.ts";
 import { checkWorktree, cleanProjects, isLinkedWorktree, removeWorktree, type WorktreeState } from "@/lib/workspace.worktree.ts";
 import { placeOf, SIDEBAR_ATTR, sidebarKey } from "@/lib/workspace.sidebar.keys.ts";
 import { useProjectFacts, useSidebarDoc, useSidebarPrefs } from "@/lib/workspace.sidebar.use.ts";
+import { prefActions, useHeldModel } from "@/lib/workspace.sidebar.pane.ts";
+import { sortByRecent } from "@/lib/workspace.sidebar.order.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -35,8 +37,6 @@ import type { OutsideSession } from "../../managers/outside.sessions.ts";
 // and filters in this browser. Markers come from the live chats list and the managers socket, never a per-project poll.
 
 const UNDO_MS = 8000;
-/** Key in the folded list that means "Temporary & removed" is open (the group is folded unless it is listed). */
-const TEMP_OPEN = "~temp:open";
 export const FIND_ID = "workspace-find-project";
 
 interface Props {
@@ -68,6 +68,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const firstKey = useRef(true);
   useEffect(() => { if (firstKey.current) { firstKey.current = false; return; } reloadDoc(); }, [rootsKey, reloadDoc]);
   const [prefs, setPrefs] = useSidebarPrefs();
+  const pa = prefActions(prefs, setPrefs);
   const wide = useWide(); // below 1024 px the rail is a drawer: always the full pane
   const facts = useProjectFacts();
   const [q, setQ] = useState("");
@@ -91,7 +92,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const liveWorkers = useLiveWorkers(managers);
   const teams = useTeams();
 
-  const model = buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now });
+  const [pointing, setPointing] = useState(false); // rows never move under the pointer (useHeldModel)
+  const model = useHeldModel(buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now }), doc, pointing || menu !== null);
   const folded = new Set(q.trim() ? [] : prefs.folded); // a search opens every group
   const open = (r: string, chat?: string) => { location.hash = hashHref("/workspace", { root: r, chat }); onNavigate(); };
   const collapse = (on: boolean) => setPrefs((p) => ({ ...p, collapsed: on }));
@@ -174,7 +176,6 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     setCleaning(true);
     cleanProjects().then((r) => setUndo({ text: r.summary ? `${r.summary}.` : "Nothing to clean up." }), (e: unknown) => setUndo({ text: `Could not clean up: ${whyFailed(e)}` })).finally(() => setCleaning(false));
   };
-  const toggleTemp = () => setPrefs((p) => ({ ...p, folded: p.folded.includes(TEMP_OPEN) ? p.folded.filter((k) => k !== TEMP_OPEN) : [...p.folded, TEMP_OPEN] })); // folded by default: "open" is what is stored
 
   const remember = () => { lastFocus.current = document.activeElement as HTMLElement | null; };
 
@@ -195,7 +196,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
         className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[58%] flex-none"}`}>
         <ProjectsHeader attention={model.attention} now={now} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
-          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate} />
+          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
+          onSortRecent={() => { apply(sortByRecent(model)); setPrefs((p) => ({ ...p, sort: "manual" })); }} />
         <div className="px-2 pb-1.5">
           <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
             <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
@@ -205,15 +207,16 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
             <kbd className="hidden flex-none font-sans text-[11px] text-muted-foreground sm:inline">⌘P</kbd>
           </label>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}
+          onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
           {(model.groups.length > 0 || model.temp.length > 0) && (
             <ProjectsTree model={model} selected={root?.id} chatId={chatId} now={now} editable={editable}
-              folded={folded} onFold={(key, on) => setPrefs((p) => ({ ...p, folded: on ? p.folded.filter((k) => k !== key) : [...new Set([...p.folded, key])] }))}
+              folded={folded} onFold={pa.onFold}
               renaming={renaming} setRenaming={setRenaming} apply={apply}
-              onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
+              onReorder={pa.toManual}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), lineOf: (id) => boardLineOf(live, id), teams }}
-              temp={{ open: prefs.folded.includes(TEMP_OPEN), onToggle: toggleTemp, cleaning, onClean: editable ? cleanNow : undefined }} />
+              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), lineOf: (id) => boardLineOf(live, id), teams, isExpanded: pa.isExpanded, onExpand: pa.onExpand }}
+              temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp, cleaning, onClean: editable ? cleanNow : undefined }} />
           )}
           {model.groups.length === 0 && model.temp.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : q.trim() ? `No project matches “${q.trim()}”.` : "No project matches the filters."}</p>
@@ -232,7 +235,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
       <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply} worktree={worktree} onRemoveWorktree={setRemoving}
         onArchiveChat={(c) => onArchiveChat?.(c)} onDeleteChat={(c) => onDeleteChat?.(c)} onHidden={(text, edit) => setUndo({ text, edit })}
         onRenameProject={setRenamingProject} onRemoveProject={setForgetting} onCopied={(text) => setUndo({ text })}
-        onReorder={() => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); }}
+        onReorder={pa.toManual}
         onNewChat={(r) => open(r)} onNewGroup={newGroup} onRename={(id) => setRenaming(id)} onDelete={(g) => setAsk(g)}
         onClosed={() => lastFocus.current?.closest<HTMLElement>("[role=treeitem]")?.focus()} />
       <RenameProjectDialog node={renamingProject} current={renamingProject ? doc.alias[renamingProject.root.id] ?? "" : ""} onCancel={() => setRenamingProject(null)}

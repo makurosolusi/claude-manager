@@ -80,6 +80,17 @@ const besideName = (rel: string, batch: string): string => {
   return rel.endsWith(".jsonl") ? `${rel.slice(0, -".jsonl".length)}${tag}.jsonl` : `${rel}${tag}`;
 };
 
+/** Why an id is skipped when it has no transcript: deleted already (a double click, another tab) or never on this computer. */
+export const MISSING_REASON = "already deleted, or not on this computer";
+
+/** When a session's transcript was last written (ms, newest of its files), or null when it has none on this computer. */
+export function transcriptMtime(id: string): number | null {
+  if (!SESSION_ID.test(id)) return null;
+  const times = transcriptEntries(id).map((rel) => newestMtime(join(projectsDir(), rel)));
+  return times.length ? Math.max(...times) : null;
+}
+const newestMtime = (path: string): number => Math.max(statSync(path).mtimeMs, ...jsonlUnder(path).map((f) => statSync(f).mtimeMs));
+
 /**
  * Moves the sessions' transcripts to the trash and forgets them in the database, as one batch (one Undo). A session with no
  * transcript on disk is skipped, since forgetting it would lose its usage history for good. Throws (after moving the files
@@ -92,7 +103,7 @@ export function trashSessions(db: Database, ids: readonly string[], archiveEmpty
   for (const id of ids) {
     if (!SESSION_ID.test(id)) { skipped.push({ id, reason: "not a session id" }); continue; }
     const rels = transcriptEntries(id);
-    if (rels.length) plan.push({ id, rels }); else skipped.push({ id, reason: "no transcript on this computer to keep" });
+    if (rels.length) plan.push({ id, rels }); else skipped.push({ id, reason: MISSING_REASON });
   }
   const batch = `${now.toISOString().replace(/[-:.]/g, "")}-${crypto.randomUUID().slice(0, 8)}`;
   if (!plan.length) return { batch, trashed: [], skipped };
@@ -111,7 +122,14 @@ export function trashSessions(db: Database, ids: readonly string[], archiveEmpty
     const files = manifest.moved.flatMap((rel) => jsonlUnder(join(projectsDir(), rel)));
     for (const rel of manifest.moved) { move(join(projectsDir(), rel), join(dir, "files", rel)); done.push(rel); }
     const sessions = manifest.sessions;
-    db.transaction(() => { archiveSessions(db, sessions, now); forgetSessions(db, sessions, archiveEmpty, now); forgetFileRows(db, files); })();
+    db.transaction(() => {
+      // A chat whose transcript sync has not read yet has no sessions row: nothing to archive or forget, only the tombstone so a late sync skips it.
+      const known = new Set(db.query<{ id: string }, [string]>("SELECT id FROM sessions WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(sessions)).map((r) => r.id));
+      archiveSessions(db, sessions, now);
+      forgetSessions(db, sessions.filter((id) => known.has(id)), archiveEmpty, now);
+      db.query("INSERT OR IGNORE INTO forgotten_sessions (id, forgotten_at) SELECT value, ? FROM json_each(?)").run(now.toISOString(), JSON.stringify(sessions.filter((id) => !known.has(id))));
+      forgetFileRows(db, files);
+    })();
   } catch (err) {
     try { undoMoves(); rmSync(dir, { recursive: true, force: true }); } catch (back) {
       throw new Error(`delete of ${plan.length} chat(s) failed (${(err as Error).message}) and moving their files back failed too (${(back as Error).message}); they are in ${dir}`, { cause: err });

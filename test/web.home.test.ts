@@ -121,6 +121,13 @@ describe("manager cards and feed", () => {
     expect(html).not.toContain(">writer<");
   });
 
+  test("cards keep a stable order (pinned, then newest created): a running manager does not jump above a newer stopped one", () => {
+    const managers = [rec("older", { status: "working", createdAt: "2026-11-28T09:00:00.000Z" }), rec("newer", { status: "suspended" })];
+    const html = view({ live: liveOf(managers) });
+    expect(html.indexOf("(newer)")).toBeGreaterThan(-1);
+    expect(html.indexOf("(newer)")).toBeLessThan(html.indexOf("(older)"));
+  });
+
   test("an unknown cost is a dash; a suspended manager offers Resume; what it was doing is not shown once idle", () => {
     const html = view({ live: liveOf([rec("app", { status: "suspended" })], { activity: { app: { doing: "Using Read", last: null } } }) });
     expect(html).not.toContain("today"); // no estimate shown until it is known

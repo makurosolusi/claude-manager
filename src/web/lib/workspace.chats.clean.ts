@@ -1,6 +1,6 @@
 import { forget } from "./managers.client.ts";
-import { apiJson } from "./workspace.files.ts";
-import { stopThen, type ChatPick } from "./workspace.recents.ts";
+import { apiJson, FilesError } from "./workspace.files.ts";
+import { ChatActionError, nameOf, stopThen, type ChatPick } from "./workspace.recents.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 
 // Client of /api/workspace/chats/*: Delete (to the trash, with Undo), the clean-up of old chats, and why a chat cannot be deleted.
@@ -13,7 +13,12 @@ export const KEPT_NOTE = `The conversation files are kept in claude-manager's tr
 /** The idle windows the Clean up dialog offers (the server previews the same two). */
 export const CLEANUP_DAYS = [7, 30] as const;
 
-export interface TrashAnswer { batch: string; trashed: string[]; skipped: { id: string; reason: string }[]; /** More archived chats than one call takes. */ more: boolean }
+export interface Skipped { id: string; reason: string }
+export interface TrashAnswer { batch: string; trashed: string[]; skipped: Skipped[]; /** More archived chats than one call takes. */ more: boolean }
+/** The dry run's answer: the ids that would go, the ones that would be skipped with why, and those with no transcript yet. */
+export interface TrashCheck { ids: string[]; skipped: Skipped[]; empty?: string[] }
+/** What a delete with nothing to delete answers: no request is sent. */
+export const NOTHING: TrashAnswer = { batch: "", trashed: [], skipped: [], more: false };
 export interface CleanupPreview { stale: Record<string, number>; archived: number }
 
 /** Why a chat cannot be deleted right now, or null. A working chat (or one with running workers) and one waiting for the owner are refused. */
@@ -23,16 +28,30 @@ export function deleteBlock(c: { status: ManagerRow["status"] }): string | null 
   return null;
 }
 
-/** Deletes chats: the server's checks run first (a refusal stops nothing), open chats are stopped, then the transcripts move to the trash (the answer's `batch` is the Undo). */
-export async function deleteChats(picks: readonly ChatPick[], d: { forget: (id: string) => Promise<unknown>; trash: (ids: string[]) => Promise<TrashAnswer>; check: (ids: string[]) => Promise<unknown> } = { forget, trash: trashChats, check: checkTrash }): Promise<TrashAnswer> {
-  const ids = picks.flatMap((p) => (p.sessionId ? [p.sessionId] : []));
-  if (ids.length) await d.check(ids);
-  return stopThen(picks, { ing: "deleting", ed: "deleted" }, d.forget, d.trash);
+/**
+ * Deletes chats: the server's checks run first, so a running chat is skipped (with its reason) and never stopped; the open
+ * chats that will go are stopped, then the transcripts move to the trash (the answer's `batch` is the Undo). An open chat
+ * with no transcript yet (no message saved) is deleted by stopping it: there is nothing to trash or undo. Nothing picked, or
+ * nothing deletable, sends no delete at all.
+ */
+export async function deleteChats(picks: readonly ChatPick[], d: { forget: (id: string) => Promise<unknown>; trash: (ids: string[]) => Promise<TrashAnswer>; check: (ids: string[]) => Promise<TrashCheck> } = { forget, trash: trashChats, check: checkTrash }): Promise<TrashAnswer> {
+  if (!picks.length) return NOTHING;
+  const plan = await d.check([...new Set(picks.map((p) => p.sessionId))]);
+  const go = new Set(plan.ids);
+  const run = picks.filter((p) => go.has(p.sessionId));
+  if (!run.length) return { ...NOTHING, skipped: plan.skipped };
+  const empty = new Set(plan.empty ?? []);
+  const stopOnly = new Set(run.filter((p) => p.live && empty.has(p.sessionId)).map((p) => p.sessionId));
+  const done = await stopThen(run, d.forget, (ids) => {
+    const rest = ids.filter((id) => !stopOnly.has(id));
+    return rest.length ? d.trash(rest) : Promise.resolve(NOTHING);
+  });
+  return { ...done, trashed: [...stopOnly, ...done.trashed], skipped: [...plan.skipped, ...done.skipped] };
 }
 
 export const trashChats = (ids: string[]): Promise<TrashAnswer> => apiJson<TrashAnswer>("POST", `${BASE}/trash`, { json: { ids } });
 /** Asks the trash route whether it would delete `ids`, without deleting (409 names why not). */
-export const checkTrash = (ids: string[]): Promise<unknown> => apiJson("POST", `${BASE}/trash`, { json: { ids, dryRun: true } });
+export const checkTrash = (ids: string[]): Promise<TrashCheck> => apiJson("POST", `${BASE}/trash`, { json: { ids, dryRun: true } });
 /** "Empty archive": every archived chat of the project goes to the trash. */
 export const emptyArchive = (root: string): Promise<TrashAnswer> => apiJson<TrashAnswer>("POST", `${BASE}/trash`, { json: { root, archived: true } });
 export const undoDelete = (batch: string): Promise<{ sessions: string[] }> => apiJson("POST", `${BASE}/untrash`, { json: { batch } });
@@ -40,9 +59,37 @@ export const cleanupPreview = (root: string): Promise<CleanupPreview> => apiJson
 /** Archives the project's chats idle more than `days`; `ids` is what to unarchive for Undo. */
 export const archiveStale = (root: string, days: number): Promise<{ archived: number; ids: string[] }> => apiJson("POST", `${BASE}/archive-stale`, { json: { root, days } });
 
-/** "Deleted 3 chats." plus what was skipped and why. */
-export function deletedText(a: TrashAnswer): string {
+/** Skipped chats named one by one with their reason (up to SKIP_NAMES, then "and N more"). */
+const SKIP_NAMES = 3;
+
+/** "Deleted 3 chats." plus each chat skipped and why; `titleOf` names a session id (else its short id). Nothing deleted says so plainly. */
+export function deletedText(a: TrashAnswer, titleOf: (id: string) => string | undefined = () => undefined): string {
   const n = a.trashed.length;
-  const skip = a.skipped.length ? ` ${a.skipped.length} kept as they are (${a.skipped[0]!.reason}).` : "";
-  return `Deleted ${n} chat${n === 1 ? "" : "s"}.${skip}${a.more ? " More are left; run it again." : ""}`;
+  const head = n ? `Deleted ${n} chat${n === 1 ? "" : "s"}.` : a.skipped.length ? "Nothing was deleted." : "Nothing to delete.";
+  const named = a.skipped.slice(0, SKIP_NAMES).map((s) => `${nameOf({ id: s.id, title: titleOf(s.id) })} (${s.reason})`);
+  const rest = a.skipped.length - named.length;
+  const skip = named.length ? ` Kept: ${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}.` : "";
+  return `${head}${skip}${a.more ? " More are left; run it again." : ""}`;
+}
+
+/**
+ * Why an archive or delete failed, in the owner's words (it follows "Could not delete the chats: "), never the raw API text:
+ * what happened, what already changed (chats stopped), and what to do. The raw detail goes to the console for a bug report.
+ */
+export function actionFailure(verb: "archive" | "delete", e: unknown): string {
+  console.warn(`workspace: ${verb} failed: ${e instanceof Error ? e.message : String(e)}`);
+  const stage = e instanceof ChatActionError ? e.stage : "act";
+  const stopped = e instanceof ChatActionError && e.stopped.length ? ` Already stopped: ${e.stopped.join(", ")}.` : "";
+  const root = e instanceof ChatActionError ? e.cause : e;
+  const offline = root instanceof FilesError && root.status === 0;
+  const what = stage === "stop" ? `a chat could not be stopped, so nothing was ${verb}d.` : offline ? "the dashboard did not answer." : "the dashboard did not finish it.";
+  return `${what}${stopped} ${offline ? "Check that it is running, then try again." : "Try again; if it keeps failing, Logs has the details."}`;
+}
+
+/** The confirm line of a delete: the exact count and kinds (open chats stop first, earlier ones just go). */
+export function deleteSummary(picks: readonly Pick<ChatPick, "live">[]): string {
+  const open = picks.filter((p) => p.live).length;
+  const past = picks.length - open;
+  const parts = [open && `${open} open chat${open === 1 ? "" : "s"} (stopped first)`, past && `${past} earlier chat${past === 1 ? "" : "s"}`].filter(Boolean);
+  return `${parts.join(" and ")}.`;
 }

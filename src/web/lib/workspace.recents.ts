@@ -10,33 +10,42 @@ const ARCHIVE_CHUNK = 500;
 const ARCHIVED_LIMIT = 100;
 export const NAMES_KEY = "cm-workspace-past-names";
 
-/** A chat the user picked: an open one (has a process to stop) or a past one. `sessionId` is what gets archived; `title` names it in errors. */
-export interface ChatPick { id: string; live: boolean; sessionId: string | null; title?: string }
+/**
+ * A chat the user picked: an open one (has a process to stop) or a past one. `sessionId` is what gets archived or deleted:
+ * for an open chat its record id, or the session that `/clear` started; `title` names it in messages.
+ */
+export interface ChatPick { id: string; live: boolean; sessionId: string; title?: string }
 
-const nameOf = (p: ChatPick) => (p.title ? `"${p.title}"` : `chat ${p.id.slice(0, 8)}`);
+export const nameOf = (p: Pick<ChatPick, "id" | "title">) => (p.title ? `"${p.title}"` : `chat ${p.id.slice(0, 8)}`);
 const whyText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** A failed stop-then-act: `stage` says which step failed, `stopped` names the chats already stopped by then. The page words it, never the raw API text. */
+export class ChatActionError extends Error {
+  constructor(readonly stage: "stop" | "act", readonly stopped: readonly string[], cause: unknown) {
+    super(`${stage === "stop" ? "stopping a chat" : "the change"} failed: ${whyText(cause)}`, { cause });
+  }
+}
 
 /**
  * Stops the open chats of `picks` (the same call as their own Delete), then runs `then` on every session id. Nothing runs when
- * stopping one fails, so nothing half-changes; the error names the chats already stopped by then, so the owner knows what changed.
+ * stopping one fails, so nothing half-changes; the error (ChatActionError) names the chats already stopped by then.
  */
-export async function stopThen<T>(picks: readonly ChatPick[], verb: { ing: string; ed: string }, forgetOne: (id: string) => Promise<unknown>, then: (sessionIds: string[]) => Promise<T>): Promise<T> {
-  const stopped: ChatPick[] = [];
-  const already = () => (stopped.length ? ` Already stopped: ${stopped.map(nameOf).join(", ")}.` : "");
+export async function stopThen<T>(picks: readonly ChatPick[], forgetOne: (id: string) => Promise<unknown>, then: (sessionIds: string[]) => Promise<T>): Promise<T> {
+  const stopped: string[] = [];
   for (const p of picks.filter((x) => x.live)) {
-    try { await forgetOne(p.id); } catch (e) { throw new Error(`stopping ${nameOf(p)} failed: ${whyText(e)}.${already()} Nothing was ${verb.ed}.`, { cause: e }); }
-    stopped.push(p);
+    try { await forgetOne(p.id); } catch (e) { throw new ChatActionError("stop", stopped, e); }
+    stopped.push(nameOf(p));
   }
   try {
-    return await then(picks.flatMap((p) => (p.sessionId ? [p.sessionId] : [])));
+    return await then(picks.map((p) => p.sessionId));
   } catch (e) {
-    throw new Error(`${verb.ing} failed: ${whyText(e)}.${already()}`, { cause: e });
+    throw new ChatActionError("act", stopped, e);
   }
 }
 
 /** Archives chats: an open chat is stopped first, then every session is hidden, which is reversible (the transcript stays on disk). */
 export const removeChats = (picks: readonly ChatPick[], d: { forget: (id: string) => Promise<unknown>; archive: (ids: string[]) => Promise<unknown> } = { forget, archive: archiveSessions }): Promise<void> =>
-  stopThen(picks, { ing: "archiving", ed: "archived" }, d.forget, async (ids) => { for (let i = 0; i < ids.length; i += ARCHIVE_CHUNK) await d.archive(ids.slice(i, i + ARCHIVE_CHUNK)); });
+  stopThen(picks, d.forget, async (ids) => { for (let i = 0; i < ids.length; i += ARCHIVE_CHUNK) await d.archive(ids.slice(i, i + ARCHIVE_CHUNK)); });
 
 /** Brings archived chats back to Recents. */
 export const restoreChats = (ids: readonly string[]): Promise<unknown> => unarchiveSessions(ids);

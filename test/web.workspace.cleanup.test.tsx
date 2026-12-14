@@ -4,7 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SidebarMenus } from "../src/web/components/workspace.projects.menus.tsx";
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import type { ManagerRow } from "../src/server/managers.types.ts";
-import { deleteBlock, deleteChats, deletedText } from "../src/web/lib/workspace.chats.clean.ts";
+import { actionFailure, deleteBlock, deleteChats, deletedText, deleteSummary, type TrashCheck } from "../src/web/lib/workspace.chats.clean.ts";
+import { ChatActionError } from "../src/web/lib/workspace.recents.ts";
+import { claimPicks } from "../src/web/lib/workspace.chats.use.ts";
 import { buildSidebar, isAgentWorktree, NO_FILTERS, OLD_WORKTREE_DAYS, splitWorktrees } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar, hideRows, showRows } from "../src/web/lib/workspace.sidebar.ops.ts";
 
@@ -75,9 +77,11 @@ describe("old agent worktrees fold into one row", () => {
 describe("deleting a chat", () => {
   const picks = [{ id: "m1", live: true, sessionId: "s1", title: "One" }, { id: "s2", live: false, sessionId: "s2", title: "Two" }];
 
+  const allGo = async (ids: string[]): Promise<TrashCheck> => ({ ids, skipped: [] });
+
   test("open chats are stopped first, then every session goes to the trash in one call, and the answer carries the Undo batch", async () => {
     const calls: string[] = [];
-    const answer = await deleteChats(picks, { check: async () => {}, forget: async (id) => void calls.push(`stop ${id}`), trash: async (ids) => (calls.push(`trash ${ids}`), { batch: "b1", trashed: ids, skipped: [], more: false }) });
+    const answer = await deleteChats(picks, { check: allGo, forget: async (id) => void calls.push(`stop ${id}`), trash: async (ids) => (calls.push(`trash ${ids}`), { batch: "b1", trashed: ids, skipped: [], more: false }) });
     expect(calls).toEqual(["stop m1", "trash s1,s2"]);
     expect(answer.batch).toBe("b1");
     expect(deletedText(answer)).toBe("Deleted 2 chats.");
@@ -86,21 +90,61 @@ describe("deleting a chat", () => {
   test("a chat that will not stop leaves everything in place, and the error names what already stopped", async () => {
     let trashed = false;
     const live = [...picks, { id: "m3", live: true, sessionId: "s3", title: "Three" }];
-    const err = await deleteChats(live, { check: async () => {}, forget: async (id) => { if (id === "m3") throw new Error("busy"); }, trash: async () => { trashed = true; throw new Error("unreachable"); } }).catch((e: Error) => e);
-    expect((err as Error).message).toBe('stopping "Three" failed: busy. Already stopped: "One". Nothing was deleted.');
+    const err = await deleteChats(live, { check: allGo, forget: async (id) => { if (id === "m3") throw new Error("busy"); }, trash: async () => { trashed = true; throw new Error("unreachable"); } }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ChatActionError);
+    expect(err).toMatchObject({ stage: "stop", stopped: ['"One"'] });
+    expect(actionFailure("delete", err)).toBe('a chat could not be stopped, so nothing was deleted. Already stopped: "One". Try again; if it keeps failing, Logs has the details.');
     expect(trashed).toBe(false);
   });
 
-  test("when the server's checks refuse the delete, no chat is stopped", async () => {
-    const stopped: string[] = [];
-    const err = await deleteChats(picks, { check: async () => { throw new Error("Not deleted: m1 (it was active a moment ago)"); }, forget: async (id) => void stopped.push(id), trash: async () => { throw new Error("unreachable"); } }).catch((e: Error) => e);
-    expect((err as Error).message).toContain("Not deleted");
-    expect(stopped).toEqual([]);
+  test("a mix: the running chat is skipped and never stopped, the stopped one and the open idle one go, the missing one is counted", async () => {
+    const mix = [
+      { id: "m1", live: true, sessionId: "m1", title: "Idle open" }, { id: "m2", live: true, sessionId: "m2", title: "Running" },
+      { id: "s3", live: false, sessionId: "s3", title: "Stopped" }, { id: "s4", live: false, sessionId: "s4", title: "Gone" },
+    ];
+    const calls: string[] = [];
+    const check = async (ids: string[]): Promise<TrashCheck> => ({ ids: ids.filter((id) => id !== "m2"), skipped: [{ id: "m2", reason: "it is working" }] });
+    const answer = await deleteChats(mix, { check, forget: async (id) => void calls.push(`stop ${id}`),
+      trash: async (ids) => (calls.push(`trash ${ids}`), { batch: "b", trashed: ids.filter((id) => id !== "s4"), skipped: [{ id: "s4", reason: "already deleted, or not on this computer" }], more: false }) });
+    expect(calls).toEqual(["stop m1", "trash m1,s3,s4"]);
+    const titles = new Map(mix.map((p) => [p.sessionId, p.title]));
+    expect(deletedText(answer, (id) => titles.get(id))).toBe('Deleted 2 chats. Kept: "Running" (it is working), "Gone" (already deleted, or not on this computer).');
   });
 
-  test("a failed trash is reported with context, and a skipped chat is said so", async () => {
-    await expect(deleteChats([picks[1]!], { check: async () => {}, forget: async () => {}, trash: async () => { throw new Error("disk full"); } })).rejects.toThrow("deleting failed: disk full.");
-    expect(deletedText({ batch: "b", trashed: ["a"], skipped: [{ id: "g", reason: "no transcript on this computer to keep" }], more: false })).toBe("Deleted 1 chat. 1 kept as they are (no transcript on this computer to keep).");
+  test("nothing picked sends no request; only running chats sends the check but no stop and no delete", async () => {
+    const never = async (): Promise<never> => { throw new Error("no request expected"); };
+    expect(await deleteChats([], { check: never, forget: never, trash: never })).toEqual({ batch: "", trashed: [], skipped: [], more: false });
+    const busy = await deleteChats([picks[0]!], { check: async () => ({ ids: [], skipped: [{ id: "s1", reason: "it is working" }] }), forget: never, trash: never });
+    expect(deletedText(busy, () => "One")).toBe('Nothing was deleted. Kept: "One" (it is working).');
+    expect(deletedText({ batch: "", trashed: [], skipped: [], more: false })).toBe("Nothing to delete.");
+  });
+
+  test("an open chat with no transcript yet is deleted by stopping it (no trash call, no Undo batch); a past one with none is left to the server", async () => {
+    const calls: string[] = [];
+    const mix = [{ id: "m1", live: true, sessionId: "m1", title: "Empty open" }, { id: "s2", live: false, sessionId: "s2", title: "Saved" }];
+    const answer = await deleteChats(mix, { check: async (ids) => ({ ids, skipped: [], empty: ["m1"] }), forget: async (id) => void calls.push(`stop ${id}`),
+      trash: async (ids) => (calls.push(`trash ${ids}`), { batch: "b", trashed: ids, skipped: [], more: false }) });
+    expect(calls).toEqual(["stop m1", "trash s2"]);
+    expect(answer.trashed).toEqual(["m1", "s2"]);
+    const only = await deleteChats([mix[0]!], { check: async (ids) => ({ ids, skipped: [], empty: ids }), forget: async () => {}, trash: async () => { throw new Error("no trash call expected"); } });
+    expect(only).toEqual({ batch: "", trashed: ["m1"], skipped: [], more: false });
+    expect(deletedText(only)).toBe("Deleted 1 chat.");
+  });
+
+  test("double click: a delete already in flight claims its chats, so a repeat claims nothing; others still go", () => {
+    const inFlight = new Set<string>();
+    expect(claimPicks(picks, inFlight).map((p) => p.id)).toEqual(["m1", "s2"]);
+    expect(claimPicks(picks, inFlight)).toEqual([]);
+    expect(claimPicks([...picks, { id: "s9", live: false, sessionId: "s9" }], inFlight).map((p) => p.id)).toEqual(["s9"]);
+  });
+
+  test("a failed trash is worded for the owner, never the raw API text; the confirm counts the kinds", async () => {
+    const err = await deleteChats([picks[1]!], { check: allGo, forget: async () => {}, trash: async () => { throw new Error("POST /api/workspace/chats/trash failed (400): ids: name at least one chat"); } }).catch((e: unknown) => e);
+    const text = actionFailure("delete", err);
+    expect(text).toBe("the dashboard did not finish it. Try again; if it keeps failing, Logs has the details.");
+    expect(text).not.toContain("/api/");
+    expect(deleteSummary(picks)).toBe("1 open chat (stopped first) and 1 earlier chat.");
+    expect(deleteSummary([picks[1]!, picks[1]!])).toBe("2 earlier chats.");
   });
 
   test("a working chat, one starting and one waiting for you cannot be deleted, with the reason; idle ones can", () => {

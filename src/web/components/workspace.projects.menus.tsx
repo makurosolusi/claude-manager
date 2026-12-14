@@ -8,10 +8,11 @@ import {
 } from "@/lib/workspace.sidebar.ops.ts";
 import { deleteBlock } from "@/lib/workspace.chats.clean.ts";
 import { isLinkedWorktree, removeBlock, type WorktreeState } from "@/lib/workspace.worktree.ts";
+import { chatHome, moveChatBy } from "@/lib/workspace.sidebar.order.ts";
 import { nodeById, removeProjectBlock, type ChatLine, type GroupNode, type ProjectNode, type SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 
 // Row menus of the sidebar: project (New chat, Pin, Move to group…, Move up/down; a worktree adds Hide and Remove…), chat (Pin,
-// Mark as unread/read, Archive, Delete) and
+// Move up/down, Mark as unread/read, Archive, Delete) and
 // group (Rename, Change colour…, Move up/down, Delete). "Move to group…" and "Change colour…" open a second menu in place.
 
 export type MenuState =
@@ -74,9 +75,15 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
     ];
   } else if (menu.kind === "chat") {
     const c = menu.chat;
+    const home = chatHome(model, c.id);
+    const moveChat = (d: -1 | 1) => { if (home) apply(moveChatBy(home.root.id, c.id, d, home.chats.map((x) => x.id))); };
     label = `${c.title} actions`;
     items = [{ id: "board", label: "Work board", icon: <ListChecks />, onSelect: () => { location.hash = hashHref("/workspace", { chat: c.id, board: "1" }); } }, ...(editable ? [
       { id: "pin", label: c.pinned ? "Unpin chat" : "Pin chat", icon: c.pinned ? <PinOff /> : <Pin />, onSelect: () => apply(togglePinChat(c.id)) },
+      ...(home && home.chats.length > 1 ? [
+        { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => moveChat(-1) },
+        { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => moveChat(1) },
+      ] : []),
       c.unread
         ? { id: "read", label: "Mark as read", icon: <MailOpen />, onSelect: () => apply(markSeen(c.id, c.at ?? new Date().toISOString())) }
         : { id: "unread", label: "Mark as unread", icon: <Mail />, onSelect: () => apply(markUnread(c.id)) },

@@ -15,7 +15,7 @@ const chip = (branch: string, over: object = {}) => ({ branch, dirty: false, mai
 function model(over: Partial<ModelInput> = {}) {
   return buildSidebar({
     roots: [root("/p/api"), root("/p/api-wt1", "worktree"), root("/p/api-wt2", "worktree"), root("/private/tmp/cwd1", "temp"), root("/private/tmp/old", "temp"), root("/gone/w1", "missing"), root("/gone/w2", "missing")],
-    doc: emptySidebar(), managers: [], titleOf: (m) => m.id, sort: "recent", filters: NO_FILTERS, query: "", now: NOW,
+    doc: emptySidebar(), managers: [], titleOf: (m) => m.id, sort: "manual", filters: NO_FILTERS, query: "", now: NOW,
     git: { "/p/api": { branch: "main", dirty: false, main: true, repo: null }, "/p/api-wt1": chip("feat/a", { merged: true }), "/p/api-wt2": chip("feat/b", { dirty: true }) },
     lastActive: { "/p/api-wt1": ago(1), "/private/tmp/cwd1": ago(2), "/private/tmp/old": ago(TEMP_IDLE_DAYS + 1), "/gone/w1": ago(3) },
     ...over,
@@ -26,7 +26,7 @@ test("worktrees nest under their repo; temp and missing leave the tree for their
   const m = model();
   expect(m.flat.map((p) => p.root.id)).toEqual(["/p/api"]);
   expect(m.flat[0]!.worktrees.map((w) => w.root.id).sort()).toEqual(["/p/api-wt1", "/p/api-wt2"]);
-  expect(m.temp.map((p) => p.root.id)).toEqual(["/private/tmp/cwd1", "/gone/w1"]); // newest first: cwd1 (2d) before w1 (3d)
+  expect(m.temp.map((p) => p.root.id)).toEqual(["/private/tmp/cwd1", "/gone/w1"]); // by name, never by activity
 });
 
 test("temp projects idle over a week, and missing ones with no activity, drop out; a live one stays", () => {
@@ -72,7 +72,7 @@ test("opened, the group lists its projects and a keyboard-reachable Clean up now
 
 test("a worktree whose repo is not listed gets a made-up parent row, never a top-level row of its own", () => {
   const m = buildSidebar({
-    roots: [root("/p/api-wt1", "worktree"), root("/p/api-wt2", "worktree")], doc: emptySidebar(), managers: [], titleOf: (x) => x.id, sort: "recent", filters: NO_FILTERS, query: "", now: NOW,
+    roots: [root("/p/api-wt1", "worktree"), root("/p/api-wt2", "worktree")], doc: emptySidebar(), managers: [], titleOf: (x) => x.id, sort: "manual", filters: NO_FILTERS, query: "", now: NOW,
     git: { "/p/api-wt1": chip("feat/a"), "/p/api-wt2": chip("feat/b") }, lastActive: { "/p/api-wt1": ago(1), "/p/api-wt2": ago(2) },
   });
   expect(m.flat.map((p) => [p.root.id, p.root.name, p.synthetic])).toEqual([["/p/api", "api", true]]);

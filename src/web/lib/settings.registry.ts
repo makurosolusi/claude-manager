@@ -74,6 +74,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("managers", "notifyCommand", "Notification command", "Program and arguments run for a notification; none uses the OS notifier.", ["notify", "alert"], "Notifications"),
   cfg("managers", "feedbackUrl", "Feedback server", "Where `claude-manager feedback` sends bug reports and ideas. The device token goes there, so use a server you trust.", ["feedback", "bug", "idea", "report"], "Feedback"),
   cfg("managers", "nodes.escalateAfterMin", "Escalate node reports", "Minutes before an unread node blocker, approval or alert sends you a notification; none turns it off.", ["node", "remote", "escalate"], "Nodes"),
+  { id: "telegram", section: "managers", label: "Telegram", help: "Get notifications and talk to your manager from Telegram.", keywords: ["telegram", "bot", "chat", "notification", "afk", "quiet hours"], store: "config", scope: "machine", gate: "local", covers: ["telegram.enabled", "telegram.kinds", "telegram.quietHours", "telegram.summaryEveryMin", "telegram.managerId"], group: "Telegram" },
 
   cfg("market", "marketAgentPublish", "Let the manager publish with my token", "The manager can publish and update your bots and divisions under your account, and every publish is logged. On by default.", ["publish", "manager", "market", "token"]),
   { id: "markets", section: "market", label: "Markets", help: "Trusted markets and the key pinned for each.", keywords: ["agents", "signature", "key"], store: "markets", scope: "machine", gate: "write" },

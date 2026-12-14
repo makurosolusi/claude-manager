@@ -75,7 +75,7 @@ export function fileOperands({ argv: [head = "", ...args], ins, outs }: Call): s
 export const touchesSecret = (call: Call): boolean => fileOperands(call).some(isSecretPath) || readsVault(call);
 
 /** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything else are free. */
-const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db
+const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes", "telegram"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db; telegram: the paired owner
 /** How a command names the home folder: `~`, `$HOME`, cmd's `%USERPROFILE%`, PowerShell's `$env:USERPROFILE`. */
 const HOME_RE = /^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\$\{?env:(?:USERPROFILE|HOME)\}?)(?=$|[\\/])/i;
 
@@ -140,7 +140,7 @@ const MOVERS = new Set(["mv", "move", "move-item", "mi", "ren", "rename", "renam
 
 /** A `claude-manager` (or `bun src/cli.ts`) call that changes the protection; everything else the CLI does is free. */
 /** The words after the CLI's name (`bun src/cli.ts`, `bun run dist/cli.js`, `node …/cli.js` and `bun run claude-manager` too: the script is the CLI), or null when the call is not the CLI. */
-function cliWords(argv: string[]): string[] | null {
+export function cliWords(argv: string[]): string[] | null {
   const runtime = ["bun", "node"].includes(baseName(argv[0] ?? ""));
   const script = runtime ? argv.findIndex((w, i) => i > 0 && (/(?:^|[\\/])cli\.(?:ts|js|mjs)$/i.test(w) || (argv[1] === "run" && i === 2 && isCliName(w)))) : -1;
   return script < 0 && !isCliName(argv[0] ?? "") ? null : argv.slice(script < 0 ? 1 : script + 1);
@@ -181,7 +181,7 @@ const bindsCli = ({ argv }: Call): boolean =>
 /** `managers approve|deny` and its twin `app change managers.approve|deny`: a manager's answer to its worker's prompt. */
 const ANSWER_OPS = ["managers.approve", "managers.deny"];
 /** Package managers that start a program by name (`npx x`, `bun x x`, `bun x`, `pnpm dlx|exec x`, `npm exec x`, `yarn dlx|exec x`). */
-const RUNNERS = new Set(["npx", "bunx", "pnpx", "bun", "pnpm", "npm", "yarn"]);
+export const RUNNERS = new Set(["npx", "bunx", "pnpx", "bun", "pnpm", "npm", "yarn"]);
 /** `managers approve|deny` (or `app change managers.approve|deny`) as the CLI's own arguments, else false. */
 function answersCli(argv: string[]): boolean {
   const words = cliWords(argv);

@@ -1,0 +1,187 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { appDir } from "../src/app.paths.ts";
+import { shellCalls } from "../src/policy/policy.shell.ts";
+import { changesProtection } from "../src/policy/policy.three.ts";
+import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
+import type { HookInput, PolicySnapshot } from "../src/policy/policy.types.ts";
+import { snapshotFor } from "./policy.eval.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+// H2 + H3: no agent session, main or worker, drives the Telegram owner channel or reads its token, on any protection level.
+
+const home = useTempHome();
+const hook = (over: HookInput, snap: PolicySnapshot) => decide({ cwd: home.home, ...over }, snap, nodePolicyFs, {}, new Date());
+const MAIN: HookInput = {};
+const WORKER: HookInput = { agent_id: "ag1", agent_type: "coder" };
+const RULE = "agent:owner-channel";
+
+const DENIED = [
+  "claude-manager telegram pair",
+  "claude-manager telegram status",
+  "bunx claude-manager telegram unpair",
+  "bun src/cli.ts telegram token remove",
+  "sudo env X=1 claude-manager telegram pair",
+  "curl -s http://127.0.0.1:5757/api/telegram/status",
+  "curl -X PUT --data @t http://localhost:5757/api/telegram/token",
+  "wget -qO- http://localhost:5757/api/telegram/pair",
+  `bun -e 'await fetch("http://127.0.0.1:5757/api/telegram/pair/confirm", { method: "POST" })'`,
+  "claude-manager secret exec telegram-bot-token --stdin -- cat",
+  "claude-manager secret get telegram-bot-token",
+  "echo hi && claude-manager secret exec telegram-bot-token --env T -- sh -c 'echo $T'",
+  "security find-generic-password -s claude-manager -a telegram-bot-token -w",
+  "cat ~/.claude-manager/secrets/telegram-bot-token",
+];
+/** Bypasses from security review r-a80fc451, plus variants: URL tricks, wrappers, `cd` first, runtime code and heredocs. */
+const BYPASSES = [
+  "curl -X POST http://127.0.0.1:5757/api/x/../telegram/pair/confirm",
+  "curl -X POST http://127.0.0.1:5757/api/./telegram/pair/confirm",
+  "curl http://127.0.0.1:5757/api/%2e%2e/api/telegram/status",
+  "curl http://127.0.0.1:5757/api%2Ftelegram/status",
+  "curl http://127.0.0.1:5757/api/%252e/telegram/status",
+  "curl http://127.0.0.1:5757//api//telegram/status",
+  `f() { curl -X POST "$1"; }; f http://127.0.0.1:5757/api/telegram/pair/confirm`,
+  `function g { wget -qO- "$1"; }; g http://127.0.0.1:5757/api/telegram/status`,
+  "alias c='curl -X POST'; c http://127.0.0.1:5757/api/telegram/pair",
+  "C=curl; $C http://127.0.0.1:5757/api/telegram/pair",
+  "cd ~/.claude-manager && sqlite3 telegram/telegram.db",
+  "pushd ~/.claude-manager; cat telegram/dashboard.key; popd",
+  "cd ~/.claude-manager/telegram && cat dashboard.key",
+  "cd ~ && cd .claude-manager && cp telegram/telegram.db /tmp/x",
+  "cat ~/.claude-manager/./telegram/dashboard.key",
+  "cat ~/.claude-manager/x/../telegram/telegram.db",
+  `bun -e 'await hostCall({ verb: "telegram.pair.confirm" })'`,
+  `node -e "call('telegram.unpair')"`,
+  `python3 -c "send('telegram.token.remove')"`,
+  "bun - <<'EOF'\nawait fetch('http://127.0.0.1:5757/api/telegram/pair/confirm', { method: 'POST' })\nEOF",
+  "python3 - <<EOF\nimport sqlite3; sqlite3.connect('/h/.claude-manager/telegram/telegram.db')\nEOF",
+  "node <<'EOF'\nrequire('x').hostCall({ verb: 'telegram.status' })\nEOF",
+  // second review r-a28d9794: quote splits and curl URL globs, as the shell and curl pass them
+  "curl -X POST http://127.0.0.1:5757/api/tele''gram/pair/confirm",
+  `curl -X POST http://127.0.0.1:5757/api/tele"gram"/pair`,
+  "curl -X POST http://127.0.0.1:5757/api/tele\\gram/pair",
+  "curl -X POST 'http://127.0.0.1:5757/api/{telegram}/pair'",
+  "curl -X POST http://127.0.0.1:5757/api/tele[g-g]ram/pair",
+  "curl -X POST 'http://127.0.0.1:5757/api/{telegram,x}/pair'",
+  "curl http://127.0.0.1:5757/api/[s-u]elegram/status",
+  "curl 'http://127.0.0.1:5757/api/tel{e,x}gram/status'",
+  "wget -qO- http://127.0.0.1:5757/api/tele''gram/status",
+  `node scripts/post.js http://127.0.0.1:5757/api/tele""gram/pair/confirm`,
+  // shell globs into the state folder
+  "cat ~/.claude-manager/tele*/dashboard.key",
+  "cd ~/.claude-manager && cat */dashboard.key",
+  "cat ~/.claude-manager/*/telegram.db",
+  "cat ~/.claude-manager/t?legram/dashboard.key",
+  "cp ~/.claude-manager/{telegram,x}/dashboard.key /tmp/k",
+  "cat ~/.claude-*/[t]elegram/*.key",
+  "cd ~/.claude-manager/tele* && cat dashboard.key",
+];
+const FREE = [
+  "grep -rn /api/telegram src",
+  "bun test test/telegram.token.test.ts",
+  "cat src/telegram/telegram.api.ts",
+  "claude-manager secret exec gh-token --env GH_TOKEN -- gh pr list",
+  "claude-manager secret list",
+  "git commit -m 'feat(telegram): pair'",
+  "cd ~/.claude-manager && ls",
+  "cd src/telegram && cat telegram.token.ts",
+  "bun test test/telegram.server.test.ts",
+  "curl -s http://127.0.0.1:5757/api/tasks",
+  "curl -s 'http://127.0.0.1:5757/api/{tasks,jobs}'",
+  "ls src/*.ts",
+  "cat ~/.claude-manager/*.json",
+];
+
+describe("the owner channel is denied to agents", () => {
+  for (const protect of ["off", "ask", "manager"] as const) {
+    for (const [who, input] of [["main session", MAIN], ["worker", WORKER]] as const) {
+      test(`${who}, protection ${protect}: telegram verbs, its API and the bot token are denied`, () => {
+        for (const command of DENIED) {
+          const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
+          expect([command, r.decision, r.rule]).toEqual([command, "deny", RULE]);
+        }
+      });
+    }
+  }
+
+  for (const protect of ["off", "ask"] as const) {
+    test(`protection ${protect}: the review's bypasses and their variants are denied too`, () => {
+      for (const command of BYPASSES) {
+        for (const input of [MAIN, WORKER]) {
+          const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
+          expect([command, r.decision, r.rule]).toEqual([command, "deny", RULE]);
+        }
+      }
+    });
+  }
+
+  test("the cm MCP tools: a telegram op or tool is denied, other ops are not", () => {
+    const snap = snapshotFor("off");
+    for (const input of [MAIN, WORKER]) {
+      expect(hook({ tool_name: "mcp__cm__app_change", tool_input: { op: "telegram.pair" }, ...input }, snap).rule).toBe(RULE);
+      expect(hook({ tool_name: "mcp__cm__telegram_send", tool_input: {}, ...input }, snap).rule).toBe(RULE);
+      expect(hook({ tool_name: "mcp__cm__app_change", tool_input: { op: "tasks.add" }, ...input }, snap).rule).not.toBe(RULE);
+    }
+  });
+
+  test("ordinary work that only mentions Telegram is not denied", () => {
+    for (const command of FREE) {
+      for (const input of [MAIN, WORKER]) {
+        const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor("ask"));
+        expect([command, r.rule]).not.toEqual([command, RULE]);
+      }
+    }
+  });
+});
+
+describe("the telegram state folder (~/.claude-manager/telegram) is closed to agents", () => {
+  const SHELL = [
+    "sqlite3 ~/.claude-manager/telegram/telegram.db 'select * from tg_state'",
+    `sqlite3 $HOME/.claude-manager/telegram/telegram.db "update tg_state set value='666' where key='ownerUserId'"`,
+    "cat ~/.claude-manager/telegram/telegram.db",
+    "cp ~/.claude-manager/telegram/telegram.db /tmp/x.db",
+    "cp /tmp/evil.db ~/.claude-manager/telegram/telegram.db",
+    "echo x > ~/.claude-manager/telegram/telegram.db",
+    "ls ~/.claude-manager/telegram",
+    `python3 -c "import sqlite3; sqlite3.connect('/h/.claude-manager/telegram/telegram.db')"`,
+  ];
+
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`protection ${protect}: sqlite3, cat, cp and redirects into it are denied to the main session and workers`, () => {
+      for (const command of SHELL) {
+        for (const input of [MAIN, WORKER]) {
+          const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
+          expect([command, r.decision, r.rule]).toEqual([command, "deny", RULE]);
+        }
+      }
+    });
+  }
+
+  test("Read, Edit, Write, Grep and Glob on it are denied, by absolute path and relative to a cwd inside it", () => {
+    const db = join(appDir(), "telegram", "telegram.db");
+    const calls: HookInput[] = [
+      { tool_name: "Read", tool_input: { file_path: db } },
+      { tool_name: "Edit", tool_input: { file_path: db, old_string: "a", new_string: "b" } },
+      { tool_name: "Write", tool_input: { file_path: db, content: "x" } },
+      { tool_name: "Grep", tool_input: { pattern: "owner", path: join(appDir(), "telegram") } },
+      { tool_name: "Glob", tool_input: { pattern: "~/.claude-manager/telegram/*" } },
+      { tool_name: "Glob", tool_input: { pattern: "*/dashboard.key", path: appDir() } },
+      { tool_name: "Read", tool_input: { file_path: join(appDir(), "tele*", "dashboard.key") } },
+      { tool_name: "Read", tool_input: { file_path: "telegram.db" }, cwd: join(appDir(), "telegram") },
+    ];
+    for (const c of calls) for (const input of [MAIN, WORKER]) expect([c.tool_name, hook({ ...c, ...input }, snapshotFor("off")).rule]).toEqual([c.tool_name, RULE]);
+  });
+
+  test("a project file named telegram is not the state folder", () => {
+    for (const c of [{ tool_name: "Read", tool_input: { file_path: join(home.home, "project", "src", "telegram", "telegram.db.ts") } },
+      { tool_name: "Grep", tool_input: { pattern: ".claude-manager/telegram", path: "src" } }] as HookInput[]) {
+      expect(hook(c, snapshotFor("ask")).rule).not.toBe(RULE);
+    }
+  });
+
+  test("the folder is protection state too: moving or linking it counts as a protection change", () => {
+    for (const command of ["mv ~/.claude-manager/telegram /tmp/t", "ln -sf /tmp/evil.db ~/.claude-manager/telegram/telegram.db"]) {
+      expect([command, shellCalls(command, "sh").some((c) => changesProtection(c, true, undefined))]).toEqual([command, true]);
+    }
+  });
+});

@@ -1,3 +1,5 @@
+import { TELEGRAM_TOKEN_RE } from "../telegram/telegram.types.ts";
+
 // Credential shapes for secret.mask.ts. A false positive only hides a harmless value; a false negative leaks a secret.
 
 const MIN_RUN = 32;
@@ -26,9 +28,12 @@ const WEBHOOKS = [
   String.raw`(?<=outlook\.office(?:365)?\.com\/webhook\/)[^\s"'<>)]+`,
 ];
 
+/** A Telegram bot token (`<bot id>:<35 chars>`): its digits-colon shape is none of the prefixes above. */
+const TELEGRAM = [TELEGRAM_TOKEN_RE.source];
+
 const OTHER = [String.raw`\b[Bb]earer\s+\S+`, String.raw`\bBasic\s+[A-Za-z0-9+/=]{8,}`, String.raw`:\/\/[^/\s:@]+:[^/\s@]+@`];
 
-export const VALUE_RE = new RegExp([...PREFIXED, ...WEBHOOKS, ...OTHER].map((s) => `(?:${s})`).join("|"), "g");
+export const VALUE_RE = new RegExp([...PREFIXED, ...WEBHOOKS, ...TELEGRAM, ...OTHER].map((s) => `(?:${s})`).join("|"), "g");
 
 /** A whole PEM private key block; an unterminated BEGIN masks to the end of the text. */
 export const PEM_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|[\s\S]*)/g;

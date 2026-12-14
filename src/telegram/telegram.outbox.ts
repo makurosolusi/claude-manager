@@ -1,0 +1,190 @@
+import { hostLog } from "../host/host.state.ts";
+import { backoffDelay } from "../nodes/nodes.supervisor.stream.ts";
+import { isParseError } from "./telegram.api.ts";
+import type { OutboxDeps, TelegramOutbox } from "./telegram.contracts.ts";
+import { clipText, escapeHtml, splitText, TG_TEXT_MAX } from "./telegram.text.ts";
+import { TgApiError, type OutItem, type OutRow, type TgApi, type TgMessage } from "./telegram.types.ts";
+
+// The outbox keeps every item in tg_outbox (M7) until Telegram accepts it, so a restart re-sends what is pending; the
+// dedupe key (tg_sent) keeps a re-sent approval from arriving twice. One loop sends to the owner's chat at most 1/s.
+
+/** Telegram's per-chat rate: one message per second. */
+export const PER_CHAT_GAP_MS = 1000;
+/** Queue cap; beyond it new items are dropped rather than flooding the owner later. */
+export const OUTBOX_MAX = 200;
+/** Attempts before a failing item is dropped. */
+export const OUTBOX_MAX_ATTEMPTS = 5;
+/** Parts one item may take; the rest is cut with a note pointing at the dashboard. */
+export const OUTBOX_MAX_PARTS = 5;
+/** Idle wait between queue checks when nothing is due (push wakes it early). */
+export const OUTBOX_IDLE_MS = 5_000;
+/** Wait while there is no usable token or no paired chat. */
+export const OUTBOX_PARKED_MS = 30_000;
+
+const CUT_NOTE = "\n\n(cut here; the full text is in the dashboard)";
+
+/** Thrown by `pace` when the outbox stopped before an item's first part: nothing went out, the row stays due as stored. */
+class Stopped extends Error {}
+
+/** Test seams: a clock-driven sleep, the jitter source and the log. */
+export interface OutboxOptions {
+  sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
+  log?: (line: string) => void;
+  /** True in the owner's quiet hours: what still goes out then (urgent items) is sent silently. */
+  quiet?: (now: number) => boolean;
+}
+
+/** A 4xx the item itself causes (bad request, bot blocked); network, 5xx and a dead token (401) are worth waiting out. */
+const permanent = (err: unknown): boolean => err instanceof TgApiError && err.code >= 400 && err.code < 500 && err.code !== 401;
+
+/** Sends `text` as HTML parts (buttons on the last part); a part Telegram cannot parse is resent as plain text. */
+async function sendParts(api: TgApi, chatId: number, item: OutItem, paceBefore: (first: boolean) => Promise<void>, silent: boolean): Promise<number[]> {
+  let parts = splitText(item.text);
+  if (parts.length > OUTBOX_MAX_PARTS) parts = [...parts.slice(0, OUTBOX_MAX_PARTS - 1), clipText(parts[OUTBOX_MAX_PARTS - 1]!, TG_TEXT_MAX - CUT_NOTE.length) + CUT_NOTE];
+  const ids: number[] = [];
+  for (const [i, part] of parts.entries()) {
+    const markup = { ...(i === parts.length - 1 && item.buttons?.length ? { reply_markup: { inline_keyboard: item.buttons } } : {}), ...(silent ? { disable_notification: true } : {}) };
+    await paceBefore(i === 0);
+    let msg: TgMessage;
+    try {
+      msg = await api.call<TgMessage>("sendMessage", { chat_id: chatId, text: escapeHtml(part), parse_mode: "HTML", ...markup });
+    } catch (err) {
+      if (!isParseError(err)) throw err;
+      await paceBefore(false);
+      msg = await api.call<TgMessage>("sendMessage", { chat_id: chatId, text: part, ...markup });
+    }
+    ids.push(msg.message_id);
+  }
+  return ids;
+}
+
+/** The persistent outbox that sends queued items to the paired owner. */
+export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): TelegramOutbox {
+  const random = opts.random ?? Math.random;
+  const log = opts.log ?? hostLog;
+  let running = false;
+  let loop: Promise<void> | null = null;
+  let lastSentAt = -Infinity;
+  let pausedUntil = 0;
+  let wake: (() => void) | null = null;
+
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => {
+    const timer = setTimeout(() => { wake = null; resolve(); }, ms);
+    wake = () => { clearTimeout(timer); wake = null; resolve(); };
+  }));
+
+  /**
+   * Waits out the per-chat gap and any 429 pause, then stamps the send. A stop before an item's first part throws
+   * `Stopped` (the next host sends the row); once a part went out the item is finished, so no part is ever sent twice.
+   */
+  async function pace(first: boolean): Promise<void> {
+    const at = Math.max(lastSentAt + PER_CHAT_GAP_MS, pausedUntil);
+    for (let wait = at - deps.now(); ; wait = at - deps.now()) {
+      if (first && !running) throw new Stopped("telegram outbox: stopped before sending");
+      if (wait <= 0) break;
+      await sleep(wait); // stop() wakes it early: the loop re-checks, and a later part waits out the rest of the gap
+    }
+    lastSentAt = deps.now();
+  }
+
+  function failed(row: OutRow, err: unknown): void {
+    const why = err instanceof Error ? err.message : String(err);
+    if (err instanceof TgApiError && err.code === 429 && err.retryAfter !== undefined) {
+      pausedUntil = deps.now() + err.retryAfter * 1000;
+      deps.store.retry(row.id, pausedUntil, why); // a rate limit is not the item's fault: it never leads to a drop
+      return;
+    }
+    if (permanent(err) && row.attempts + 1 >= OUTBOX_MAX_ATTEMPTS) {
+      log(`telegram outbox: dropped item ${row.id} (${row.kind}) after ${row.attempts + 1} attempts: ${why}`);
+      deps.store.finish(row.id, null, deps.now());
+      return;
+    }
+    deps.store.retry(row.id, deps.now() + backoffDelay(row.attempts, random), why);
+  }
+
+  async function sendRow(api: TgApi, chatId: number, row: OutRow): Promise<void> {
+    if (row.dedupe && deps.store.sent(row.dedupe)) {
+      deps.store.finish(row.id, null, deps.now()); // sent before a restart; the row outlived it
+      return;
+    }
+    const item: OutItem = { kind: row.kind, text: deps.redact(row.text), urgent: row.urgent, ...(row.buttons ? { buttons: row.buttons } : {}), ...(row.dedupe ? { dedupe: row.dedupe } : {}) };
+    try {
+      const ids = await sendParts(api, chatId, item, pace, opts.quiet?.(deps.now()) ?? false);
+      deps.store.finish(row.id, { chatId, messageId: ids[ids.length - 1]! }, deps.now());
+      deps.onSent?.(item, ids);
+    } catch (err) {
+      if (!(err instanceof Stopped)) failed(row, err);
+    }
+  }
+
+  async function run(): Promise<void> {
+    while (running) {
+      const api = deps.api();
+      const chatId = deps.chatId();
+      if (!api || chatId === null) {
+        await sleep(OUTBOX_PARKED_MS);
+        continue;
+      }
+      if (pausedUntil > deps.now()) {
+        await sleep(pausedUntil - deps.now());
+        continue;
+      }
+      const [row] = deps.store.due(deps.now(), 1);
+      if (!row) {
+        await sleep(OUTBOX_IDLE_MS);
+        continue;
+      }
+      await sendRow(api, chatId, row);
+    }
+  }
+
+  return {
+    push(item) {
+      if (deps.chatId() === null || deps.store.size() >= OUTBOX_MAX || !item.text.trim()) return false;
+      // Redacted before it is stored, so a secret never reaches telegram.db; redacted again at send time (M9).
+      const id = deps.store.enqueue({ ...item, text: deps.redact(item.text) }, deps.now());
+      if (id === null) return false;
+      wake?.();
+      return true;
+    },
+    start() {
+      if (running) return;
+      running = true;
+      loop = run().catch((err: unknown) => {
+        running = false;
+        log(`telegram outbox: loop stopped: ${(err as Error).message}`);
+      });
+    },
+    /** Resolves once the loop returned: a send in flight is finished and recorded, an item not yet started stays due. */
+    async stop() {
+      running = false;
+      wake?.();
+      await loop;
+      loop = null;
+    },
+    size: () => deps.store.size(),
+  };
+}
+
+/** Sends a photo with a redacted caption cut to 1024 characters; not queued (phase 2 screenshots). Returns the message id. */
+export async function sendPhoto(deps: Pick<OutboxDeps, "api" | "chatId" | "redact">, photo: Blob, caption: string): Promise<number> {
+  const api = deps.api();
+  const chatId = deps.chatId();
+  if (!api || chatId === null) throw new Error("telegram sendPhoto: no usable token or no paired owner");
+  const form = new FormData();
+  form.set("chat_id", String(chatId));
+  form.set("photo", photo, "screenshot.png");
+  const text = clipText(deps.redact(caption));
+  if (!text) return (await api.call<TgMessage>("sendPhoto", form)).message_id;
+  form.set("caption", escapeHtml(text));
+  form.set("parse_mode", "HTML");
+  try {
+    return (await api.call<TgMessage>("sendPhoto", form)).message_id;
+  } catch (err) {
+    if (!isParseError(err)) throw err;
+    form.set("caption", text);
+    form.delete("parse_mode");
+    return (await api.call<TgMessage>("sendPhoto", form)).message_id;
+  }
+}
