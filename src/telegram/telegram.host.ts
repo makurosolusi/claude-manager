@@ -75,6 +75,8 @@ export interface TelegramHostDeps {
   secrets?: () => Promise<string[]>;
   /** test-only: the dashboard key, instead of writing a fresh one to `dashboard.key`. */
   dashboardKey?: string;
+  /** test-only: the longest wait for the link-change warning. */
+  changeNoticeMs?: number;
 }
 
 export interface TelegramHost {
@@ -219,7 +221,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   }, TELEGRAM_TICK_MS);
   timer.unref?.(); // never what keeps the host (or a test) alive
 
-  const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now });
+  const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs });
 
   return {
     handlers: verbs,

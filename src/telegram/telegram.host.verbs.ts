@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { CliError } from "../cli.error.ts";
 import type { HostHandler, HostHandlers } from "../host/host.socket.ts";
 import { keyMatches, writeDashboardKey } from "./telegram.dashkey.ts";
@@ -12,6 +13,11 @@ import type { TelegramStatus, TelegramVerbs } from "./telegram.verbs.types.ts";
 /** Socket status of a dashboard-only verb called without the dashboard key. */
 const DASHBOARD_ONLY_STATUS = 403;
 const TEST_TEXT = "claude-manager: test message. Telegram works.";
+/** Longest wait for the warning to the paired owner; the change goes ahead after it either way. */
+export const CHANGE_NOTICE_MS = 5_000;
+/** What the paired owner reads before the dashboard changes their link (defense in depth next to H3). */
+export const changeNotice = (at: number): string =>
+  `Your claude-manager Telegram link was changed from the dashboard on ${hostname()} at ${new Date(at).toLocaleString()}. If this wasn't you, open the dashboard and check Settings › Telegram.`;
 const PAIRED_TEXT = "claude-manager: paired. Messages you send here go to your manager chat; /help lists the commands.";
 
 /** This boot's dashboard key: `given` (tests) or a fresh one in `dashboard.key`; when that write fails, one nobody holds. */
@@ -38,6 +44,9 @@ export interface VerbContext {
   useToken: () => Promise<void>;
   push: (item: OutItem) => boolean;
   now: () => number;
+  log: (line: string) => void;
+  /** test-only: replaces CHANGE_NOTICE_MS. */
+  noticeMs?: number;
 }
 
 /** The `telegram.*` handlers. */
@@ -47,6 +56,25 @@ export function telegramVerbs(c: VerbContext): HostHandlers {
   const requireKey = (a: { key?: unknown } | undefined) => {
     if (!keyMatches(dashKey, a?.key)) throw new CliError("only the dashboard can do this (Settings > Telegram)", DASHBOARD_ONLY_STATUS, "invalid", "dashboard-only");
   };
+  /**
+   * Before a token or pairing change while an owner is paired: tells that owner through the current bot. Best effort, at
+   * most `noticeMs`, and never throws, so it cannot block the change.
+   */
+  async function warnOwner(): Promise<void> {
+    const o = svc.pairing.owner(), api = c.api();
+    if (!o || !api) return;
+    const ms = c.noticeMs ?? CHANGE_NOTICE_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<"timeout">((r) => { timer = setTimeout(() => r("timeout"), ms); });
+    try {
+      const r = await Promise.race([api.call("sendMessage", { chat_id: o.chatId, text: changeNotice(now()) }, ms), limit]);
+      if (r === "timeout") c.log(`telegram: the paired owner was not warned of a link change within ${ms} ms; going ahead`);
+    } catch (err) {
+      c.log(`telegram: warning the paired owner of a link change failed; going ahead: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   const iso = (ms: number | null) => (ms ? new Date(ms).toISOString() : null);
   /** `withPair`: the pairing link and candidate are shown to the dashboard only. */
   const status = (withPair: boolean): TelegramStatus => {
@@ -66,34 +94,44 @@ export function telegramVerbs(c: VerbContext): HostHandlers {
     "telegram.status": (a) => status(keyMatches(dashKey, a?.key)),
     "telegram.token.set": async (a) => {
       requireKey(a);
+      await warnOwner();
       const bot = await svc.token.set(String(a?.token ?? ""));
       await useToken();
       return { bot };
     },
     "telegram.token.remove": async (a) => {
       requireKey(a);
+      await warnOwner();
       const removed = await svc.token.remove();
       await useToken();
       return { removed };
     },
-    "telegram.pair": (a) => {
+    "telegram.pair": async (a) => {
       requireKey(a);
       const bot = svc.store.get("botUsername");
       if (!bot) throw new CliError("set the bot token first", 1, "conflict");
+      await warnOwner();
       svc.pairing.open(bot);
       return status(true);
     },
-    "telegram.pair.confirm": (a) => {
+    "telegram.pair.confirm": async (a) => {
       requireKey(a);
       if (typeof a?.userId !== "number") throw new CliError("userId: the candidate the dashboard showed is required");
-      const c = svc.pairing.candidate();
-      if (!c) throw new CliError("nobody has sent the pairing code yet", 1, "not_found");
-      if (c.userId !== a.userId) throw new CliError("the pairing request changed; check who it is and confirm again", 1, "conflict", "candidate-changed");
+      const cand = svc.pairing.candidate();
+      if (!cand) throw new CliError("nobody has sent the pairing code yet", 1, "not_found");
+      if (cand.userId !== a.userId) throw new CliError("the pairing request changed; check who it is and confirm again", 1, "conflict", "candidate-changed");
+      await warnOwner();
+      if (svc.pairing.candidate()?.userId !== a.userId) throw new CliError("the pairing request changed; check who it is and confirm again", 1, "conflict", "candidate-changed");
       svc.pairing.confirm();
       push({ kind: "other", text: PAIRED_TEXT, urgent: true });
       return status(true);
     },
-    "telegram.unpair": (a) => (requireKey(a), svc.pairing.unpair(), status(true)),
+    "telegram.unpair": async (a) => {
+      requireKey(a);
+      await warnOwner();
+      svc.pairing.unpair();
+      return status(true);
+    },
     "telegram.test": async (a) => {
       requireKey(a);
       const o = svc.pairing.owner();

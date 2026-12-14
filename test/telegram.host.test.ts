@@ -26,6 +26,7 @@ function fakes(o: { token?: string | null; paired?: boolean; offer?: boolean } =
   let wiring: ServiceWiring | undefined;
   let paired = o.paired ?? true;
   let confirmed = false;
+  const order: string[] = [];
   let token = o.token === undefined ? FAKE_TOKEN : o.token;
   const services = (w: ServiceWiring): TelegramServices => {
     wiring = w;
@@ -33,15 +34,15 @@ function fakes(o: { token?: string | null; paired?: boolean; offer?: boolean } =
       store: { get: (k) => state.get(k) ?? null, set: (k, v) => void (v === null ? state.delete(k) : state.set(k, v)), offset: () => 0, setOffset: () => undefined,
         enqueue: () => 1, due: () => [], retry: () => undefined, finish: () => undefined, sent: () => null, size: () => 0, prune: () => undefined, close: () => undefined },
       pairing: { open: (bot) => ({ code: "c", link: `https://t.me/${bot}?start=c`, expiresAt: 5 }), offer: () => (o.offer ? OFFER : null), claim: () => null,
-        candidate: () => (o.offer ? CANDIDATE : null), confirm: () => ((confirmed = true), owner), owner: () => (paired ? owner : null), unpair: () => ((paired = false), owner), isOwner: (f) => paired && f?.id === owner.userId },
+        candidate: () => (o.offer ? CANDIDATE : null), confirm: () => ((confirmed = true), owner), owner: () => (paired ? owner : null), unpair: () => (order.push("unpair"), (paired = false), owner), isOwner: (f) => paired && f?.id === owner.userId },
       callbacks: { issue: (a, t) => `${a}:${t}`, bind: (nonces, _c, messageId) => void bound.push({ nonces, messageId }), redeem: () => null },
       token: { state: () => (token ? "ok" : "missing"), read: async () => token, set: async () => ((token = FAKE_TOKEN), { id: 1, username: "my_bot", name: "Bot" }),
-        remove: async () => ((token = null), true), markDead: () => state.set("tokenState", "dead") },
+        remove: async () => (order.push("remove"), (token = null), true), markDead: () => state.set("tokenState", "dead") },
       outbox: { push: (i) => (pushed.push(i), true), start: () => void loops.outbox++, stop: async () => void loops.stopped++, size: () => pushed.length },
       poller: { start: () => void loops.poller++, stop: async () => void loops.stopped++, lastPollAt: () => null, conflict: () => false },
     };
   };
-  return { services, state, pushed, bound, loops, wiring: () => wiring!, confirmed: () => confirmed };
+  return { services, state, pushed, bound, loops, wiring: () => wiring!, confirmed: () => confirmed, order };
 }
 
 const rec = (p: Partial<ManagerRecord>): ManagerRecord => ({ id: "x", cwd: "/p/app", mode: "chat", createdAt: "2026-12-01T00:00:00.000Z", lastEventAt: null, status: "waiting", ...p } as ManagerRecord);
@@ -50,16 +51,23 @@ useTempHome();
 let host: TelegramHost | undefined;
 afterEach(() => host?.dispose());
 
-function start(o: { token?: string | null; paired?: boolean; offer?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean } = {}) {
+function start(o: { token?: string | null; paired?: boolean; offer?: boolean; hang?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean } = {}) {
   const f = fakes(o);
   const apiCalls: { method: string; params: unknown }[] = [];
-  const api: TgApi = { call: async <T,>(method: string, params: unknown) => (apiCalls.push({ method, params }), { message_id: 77 } as T) };
+  const api: TgApi = {
+    call: async <T,>(method: string, params: unknown) => {
+      apiCalls.push({ method, params });
+      f.order.push(`api:${method}`);
+      if (o.hang) await new Promise(() => undefined);
+      return { message_id: 77 } as T;
+    },
+  };
   const sent: { id: string; text: string; from?: string }[] = [];
   const os: string[] = [];
   host = startTelegram({
     reg: { list: () => o.managers ?? [], send: async (id, text, _uuid, from) => void sent.push({ id, text, from }) },
     handlers: () => ({}), watching: () => o.watching ?? false, log: () => undefined, osNotify: (t) => void os.push(t),
-    settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"], dashboardKey: KEY,
+    settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"], dashboardKey: KEY, changeNoticeMs: 30,
   });
   return { ...f, host, apiCalls, sent, os };
 }
@@ -106,7 +114,8 @@ describe("telegram host: start and verbs", () => {
     s.state.set("botUsername", "my_bot");
     await s.host.handlers["telegram.pair"]!({ key: KEY }, CTX);
     expect(await s.host.handlers["telegram.test"]!({ key: KEY }, CTX)).toEqual({ messageId: 77 });
-    expect(s.apiCalls).toEqual([{ method: "sendMessage", params: { chat_id: 42, text: "claude-manager: test message. Telegram works." } }]);
+    // the first call is the link-change warning that a new pairing link sends the paired owner
+    expect(s.apiCalls.map((c) => (c.params as { text: string }).text.slice(0, 40))).toEqual(["Your claude-manager Telegram link was ch", "claude-manager: test message. Telegram w"]);
     expect(s.state.get("testAt")).toBeString();
     await expect(Promise.resolve().then(() => s.host.handlers["telegram.afk"]!({ on: "yes" as unknown as boolean, key: KEY }, CTX))).rejects.toThrow("on must be true or false");
   });
@@ -179,6 +188,37 @@ describe("telegram host: dashboard-only verbs (H3)", () => {
     expect(readFileSync(path, "utf8")).toBe(b);
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect([keyMatches(b, b), keyMatches(b, a), keyMatches(b, undefined), keyMatches(b, "")]).toEqual([true, false, false, false]);
+  });
+});
+
+describe("telegram host: link-change warning (defense in depth)", () => {
+  test("the paired owner is told through the current bot before the token is removed or the pairing dropped", async () => {
+    const s = start();
+    await s.host.ready;
+    await s.host.handlers["telegram.token.remove"]!({ key: KEY }, CTX);
+    const s2 = start();
+    await s2.host.ready;
+    await s2.host.handlers["telegram.unpair"]!({ key: KEY }, CTX);
+    expect(s.order).toEqual(["api:sendMessage", "remove"]);
+    expect(s2.order).toEqual(["api:sendMessage", "unpair"]);
+    expect(s.apiCalls[0]).toEqual({ method: "sendMessage", params: { chat_id: 42, text: expect.stringContaining("Your claude-manager Telegram link was changed from the dashboard on ") } });
+    expect((s.apiCalls[0]!.params as { text: string }).text).toContain("If this wasn't you, open the dashboard and check Settings › Telegram.");
+  });
+
+  test("a Telegram that never answers delays the change by the short limit only", async () => {
+    const s = start({ hang: true });
+    await s.host.ready;
+    const t0 = Date.now();
+    await s.host.handlers["telegram.unpair"]!({ key: KEY }, CTX);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(s.order).toEqual(["api:sendMessage", "unpair"]);
+  });
+
+  test("nobody paired: no warning is sent", async () => {
+    const s = start({ paired: false });
+    await s.host.ready;
+    await s.host.handlers["telegram.token.remove"]!({ key: KEY }, CTX);
+    expect(s.order).toEqual(["remove"]);
   });
 });
 
