@@ -57,4 +57,4 @@ export type AgentPatch = Partial<Omit<AgentInput, "name" | "model">> & {
   reset?: true | ResetField[];
 };
 export interface AgentWriteResult { agent: AgentDetail; applied: number /* installs re-applied */; etag: string }
-export interface SessionInfo { write: boolean; token: string | null }
+export interface SessionInfo { write: boolean; token: string | null; local?: boolean; tunnel?: boolean }

@@ -40,6 +40,11 @@ CREATE TABLE IF NOT EXISTS remotes (
   node TEXT PRIMARY KEY, localPort INTEGER NOT NULL UNIQUE, remotePort INTEGER NOT NULL,
   tunnelOn INTEGER NOT NULL DEFAULT 1, pid INTEGER, addedAt INTEGER NOT NULL, localhostNames INTEGER NOT NULL DEFAULT 0, label TEXT
 );
+-- Port forwards of a remote (one ssh -L each). No user_version bump: the table is new in the same unreleased schema; a LEFT JOIN with remotes keeps forwards of a node that has no tunnel row.
+CREATE TABLE IF NOT EXISTS forwards (
+  node TEXT NOT NULL, localPort INTEGER NOT NULL UNIQUE, remoteHost TEXT NOT NULL DEFAULT '127.0.0.1', remotePort INTEGER NOT NULL,
+  label TEXT, pid INTEGER, addedAt INTEGER NOT NULL, PRIMARY KEY (node, localPort)
+);
 `;
 
 /** Opens nodes.db (owner-only, WAL), creates the schema and the instanceId on first open; refuses a newer schema. */

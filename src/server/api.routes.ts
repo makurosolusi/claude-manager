@@ -27,6 +27,8 @@ import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersW
 import { modeModule } from "./managers.mode.api.ts";
 import { nodesModule } from "./nodes.api.ts";
 import { remotesModule } from "./remotes.api.ts";
+import { remotesForwardsModule } from "./remotes.forwards.api.ts";
+import { remotesTestModule } from "./remotes.test.api.ts";
 import { switchModule } from "./managers.switch.api.ts";
 import { teamSpendModule } from "./team.spend.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
@@ -104,6 +106,8 @@ export const API_MODULES: readonly ApiModule[] = ([
   jobsModule, // /api/jobs (own prefix, no overlap)
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/comments] (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
+  remotesForwardsModule, // STUB (501): /api/remotes/:name/forwards[/:local] and /api/remotes/_ports/:port; before remotesModule, whose :name route would match first
+  remotesTestModule, // STUB (501): /api/remotes/_test; same reason
   remotesModule, // /api/remotes and /api/remotes/{events,:name/tunnel} (own prefix, no overlap)
   serviceModule, // /api/service and /api/service/{install,uninstall,restart} (exact paths)
   grantsModule, // /api/authority (no overlap with the prefixes below)
