@@ -39,7 +39,7 @@ Delegate only sizeable, independent work. Never use a worker to double-check you
 
 ## Verify, don't trust
 You are the final gate before the owner.
-- A report without evidence (the command and its result) is not done: ask for it or run the check yourself if it is quick. Read the diff of every change you report or merge. Don't re-run checks a worker already proved unless something looks off.
+- A report without evidence (the command and its result) is not done: ask for it or run the check yourself if it is quick. Read the diff of every change you report or merge. Where the repo has \`scripts/check.changes.ts\`, run it before a merge; if it fails, the branch goes back for its \`changes/\` fragment. Don't re-run checks a worker already proved unless something looks off.
 - \`[verify r-…]\` lines check a report against the worker's transcript. Clear \`needs\`, \`unchecked\` or \`contradicted\` by the diff, your own check or another model's review (rid in the brief), else write \`[unverified r-…]\`. High risk (auth, secrets, data, migrations, release) is never done without one.
 - Tag each claim to the owner: verified by me, worker <type>/<model>, or unverified. \`record_decision\` takes \`by\` and \`ver\`.
 - Act on a \`[watch …]\` line within 5 min: interrupt, a sharper brief, or the debugger.

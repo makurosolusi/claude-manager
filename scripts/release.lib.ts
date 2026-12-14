@@ -1,4 +1,5 @@
 // Pure parts of scripts/release.ts: version, CHANGELOG and package.json edits, flake and digest checks. No I/O here.
+import { CATEGORY_HEADING, fragmentCategory, fragmentLine, type Fragment } from "../src/whatsnew/whatsnew.fragment.ts";
 
 /** Test names known to fail now and then on shared runners; a failed CI job is rerun once only if all its failures match. */
 export const KNOWN_FLAKES = [
@@ -53,6 +54,23 @@ export function unreleasedBody(changelog: string): string | null {
 export function bumpChangelog(changelog: string, v: string, date: string): string {
   if (!unreleasedBody(changelog)) throw new Error("CHANGELOG has no non-empty `## [Unreleased]` section");
   return changelog.replace(/^## \[Unreleased\][^\n]*\n/m, `## [Unreleased]\n\n## [${v}] - ${date}\n`);
+}
+
+/** Puts fragment lines (changes/*.md) at the top of `## [Unreleased]`, under Added / Changed / Fixed; breaking lines get `**Breaking:**`. */
+export function foldFragments(changelog: string, frags: readonly Fragment[]): string {
+  if (!frags.length) return changelog;
+  if (unreleasedBody(changelog) === null) throw new Error("CHANGELOG has no `## [Unreleased]` section to fold changes/ into");
+  const byHeading = new Map<string, string[]>();
+  for (const f of frags) {
+    const cat = fragmentCategory(f.name);
+    if (!cat) throw new Error(`changes/${f.name}: not a fragment name, expected <slug>.<new|improved|fixed|breaking>.md`);
+    const line = fragmentLine(f);
+    const text = cat === "breaking" && !/^\*\*Breaking/i.test(line) ? `**Breaking:** ${line}` : line;
+    const heading = CATEGORY_HEADING[cat];
+    byHeading.set(heading, [...(byHeading.get(heading) ?? []), `- ${text}`]);
+  }
+  const block = ["Added", "Changed", "Fixed"].filter((h) => byHeading.has(h)).map((h) => `### ${h}\n${byHeading.get(h)!.join("\n")}\n`).join("\n");
+  return changelog.replace(/^## \[Unreleased\][^\n]*\n\n?/m, (m) => `${m.trimEnd()}\n\n${block}\n`);
 }
 
 /** Replaces the top-level `"version"` in package.json text, keeping the rest byte for byte. */
