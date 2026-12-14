@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ShellChip } from "../src/web/components/shell.chip.tsx";
-import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { NowItem } from "../src/web/components/work.board.tsx";
 import { chipText, chipTone, cmdSummary, groupHolds, jumpToTool, REVEAL_TOOL_EVENT, shellOfRow, toolAnchor } from "../src/web/lib/shells.view.ts";
 import type { ShellInfo } from "../src/host/shells.types.ts";
@@ -67,14 +66,6 @@ test("the chip is one real button with the full command in its name; a click ope
 test("without an opener the chip stays plain text, not a dead button", () => {
   const html = renderToStaticMarkup(<ShellChip shell={run} info={shell()} />);
   expect(html).not.toContain("<button");
-});
-
-test("the strip lists each shell chip as a button when it can open them", () => {
-  const strip = (open?: (id: string) => void) => renderToStaticMarkup(
-    <ActivityStrip speaker={{ name: "max", nickname: "Max" } as never} live mood="waiting" label="Waiting on a background command" bots={[]} shells={[run]} shellInfos={[shell({ progress: { done: 3, total: 9 } })]} onOpenShell={open} />);
-  expect(strip(() => {})).toContain("3/9");
-  expect(strip(() => {})).toContain("<button");
-  expect(strip()).not.toContain("Open details");
 });
 
 test("the accessible name keeps at most 300 characters of a long command", () => {

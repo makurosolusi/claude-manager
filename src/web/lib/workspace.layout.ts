@@ -65,7 +65,7 @@ export function watchWidth(el: Pick<HTMLElement, "clientWidth">, onWidth: (px: n
  * that starts closed. `?board=1` opens the overlay Work board, also on a hash change within the same chat.
  * Put the returned `layoutRef` on the element: a callback ref, because that element mounts only after the chat has
  * loaded (earlier renders return a skeleton), so a ref object read in a mount effect would measure nothing, once.
- * `focusN` counts the "focus the Running card" requests (the status line).
+ * `focus` is true from an explicit status-line or Activity action until the dock has moved the focus (`focused`); a plain remount never steals it.
  */
 export function useChatDock() {
   const [layout, layoutRef] = useState<HTMLElement | null>(null);
@@ -73,7 +73,7 @@ export function useChatDock() {
   const [pref, setPref] = useState(readDockPref);
   const [drawer, setDrawer] = useState(false);
   const [board, setBoard] = useState(wantsBoard);
-  const [focusN, setFocusN] = useState(0);
+  const [focus, setFocus] = useState(false);
   useEffect(() => (layout ? watchWidth(layout, (px) => setFits(dockFits(px))) : undefined), [layout]);
   useEffect(() => {
     const onHash = () => { if (wantsBoard()) setBoard(true); };
@@ -83,12 +83,13 @@ export function useChatDock() {
   const set = useCallback((next: boolean) => {
     if (fits) { setPref(next); writeDockPref(next); } else setDrawer(next);
   }, [fits]);
+  const focused = useCallback(() => setFocus(false), []);
   const open = dockVisible(fits, pref, drawer);
   return {
-    layoutRef, docked: fits, open, drawerOpen: !fits && drawer, focusN, board, setBoard,
+    layoutRef, docked: fits, open, drawerOpen: !fits && drawer, focus, focused, board, setBoard,
     /** Opens the overlay Work board; the drawer steps aside first (a modal dialog would sit over it). */
     openBoard: () => { setDrawer(false); setBoard(true); },
-    toggle: () => set(!open), close: () => set(false),
-    focusRunning: () => { set(true); setFocusN((n) => n + 1); },
+    toggle: () => { if (!open) setFocus(true); set(!open); }, close: () => set(false),
+    focusRunning: () => { set(true); setFocus(true); },
   };
 }

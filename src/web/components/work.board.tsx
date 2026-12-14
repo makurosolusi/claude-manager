@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { AlertTriangle, Hourglass, ListChecks, SquareTerminal, User, X } from "lucide-react";
 import type { Board, Debt, NowRow, Step, StepState } from "../../board/board.types.ts";
 import { WorkCard } from "@/components/work.card.tsx";
+import { DebtLine } from "@/components/work.card.debt.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { timeTone } from "@/components/worker.watch.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -59,16 +60,9 @@ export function NowItem({ row, onOpen }: { row: NowRow; /** A shell row opens it
 export const StepItem = ({ step: s }: { step: Step }) => (
   <li className="min-w-0">
     <a href={taskHref(s.id)} className={`flex min-h-8 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>
-      <span className="flex items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone}>{STATE_LABEL[s.state].label}</ToneBadge><span className="text-xs text-muted-foreground tabular-nums">{s.id}</span><span className={`truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{stripTaskId(s.text)}</span></span>
+      <span className="flex items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone}>{STATE_LABEL[s.state].label}</ToneBadge><span className={`truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{stripTaskId(s.text)}</span></span>
       {(s.owner || (s.state === "blocked" && s.why)) && <span className="truncate pl-1 text-xs text-muted-foreground">{[s.owner, s.state === "blocked" ? s.why : undefined].filter(Boolean).join(" · ")}</span>}
     </a>
-  </li>
-);
-
-const DebtItem = ({ debt: d }: { debt: Debt }) => (
-  <li className="flex min-w-0 flex-col gap-0.5 rounded-md border px-2 py-1.5 text-xs">
-    <span className="flex items-center gap-1.5"><ToneBadge tone="warning">{DEBT_LABEL[d.kind]}</ToneBadge><span className="truncate">{d.text}</span></span>
-    {d.kind === "unverified" && d.ref && <code className="truncate text-muted-foreground">verify show {d.ref}</code>}
   </li>
 );
 
@@ -82,12 +76,16 @@ interface Props {
 /** The Work board as an overlay on the right: what runs now, the tasks, the debt and the last closing card. It takes focus and closes on Esc. */
 export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenShell }: Props) {
   const close = useRef<HTMLButtonElement>(null);
+  // The latest onClose without re-running the effect (a new function each render would grab the focus again every time).
+  const closeNow = useRef(onClose);
+  closeNow.current = onClose;
   useEffect(() => {
     close.current?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    // A dialog stacked over the board (Verify Details) takes the Esc; the board closes on the next one.
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) closeNow.current(); };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [onClose]);
+  }, []);
   return (
     <aside id={WORK_BOARD_ID} aria-label="Work board" className="fixed inset-y-0 right-0 z-40 flex w-[min(420px,100vw)] flex-col border-l bg-background shadow-xl">
       <header className="flex items-center gap-2 border-b p-3">
@@ -102,7 +100,7 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
           <>
             <Section title="Now" count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => { const sh = r.kind === "shell" && onOpenShell ? shellOfRow(shells, r.last, r.taskId) : undefined; return <NowItem key={i} row={r} onOpen={sh && (() => onOpenShell!(sh.taskId))} />; })}</ul> : <p className="text-sm text-muted-foreground">Nothing is running.</p>}</Section>
             <Section title="Tasks" count={board.steps.length}>{board.steps.length ? <ul className="flex flex-col">{board.steps.map((s) => <StepItem key={s.id} step={s} />)}</ul> : <p className="text-sm text-muted-foreground">No tasks yet.</p>}</Section>
-            <Section title="Debt" count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-1.5">{board.debt.map((d, i) => <DebtItem key={i} debt={d} />)}</ul> : <p className="text-sm text-muted-foreground">No debt.</p>}</Section>
+            <Section title="Debt" count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-3">{board.debt.map((d, i) => <DebtLine key={i} debt={d} at={board.at} />)}</ul> : <p className="text-sm text-muted-foreground">No debt.</p>}</Section>
             <Section title="Last card">{board.card ? <WorkCard card={board.card} /> : <p className="text-sm text-muted-foreground">No closing card yet.</p>}</Section>
           </>
         )}

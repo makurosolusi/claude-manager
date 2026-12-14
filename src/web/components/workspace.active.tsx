@@ -226,8 +226,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         </div>
       </div>
     </div>
-    {dock.docked && dock.open && <ChatDock docked {...dockData} focusN={dock.focusN} />}
-    <SidePanel open={dock.drawerOpen} title="Team and status" onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focusN={dock.focusN} /></div></SidePanel>
+    {dock.docked && dock.open && <ChatDock docked {...dockData} focus={dock.focus} onFocused={dock.focused} />}
+    <SidePanel open={dock.drawerOpen} title="Team and status" onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focus={dock.focus} onFocused={dock.focused} /></div></SidePanel>
     {dock.board && <WorkBoard board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} />}
     </div>
   );

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MoreChip, StripChips } from "../src/web/components/workspace.activity.tsx";
+import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { CHIP_GAP, CHIP_W, FACE_W, fitCount, MORE_W } from "../src/web/lib/workspace.strip.ts";
 import type { ActiveBot } from "../src/web/lib/workspace.turn.ts";
 
@@ -29,25 +29,10 @@ describe("fitCount", () => {
 });
 
 describe("strip render", () => {
-  const props = { bots: six, shells: [], shellInfos: [] };
-  test("6 chips with limit 3 render +3 more as a labelled button", () => {
-    const html = renderToStaticMarkup(<StripChips {...props} limit={3} onShowAll={() => {}} />);
-    expect(html).toContain("+3 more");
-    expect(html).toContain('aria-label="Show 3 more in the Work board"');
-    expect(html).toContain("Bot2");
-    expect(html).not.toContain("Bot3");
-  });
-  test("without onShowAll there is no +N button; before measuring every chip shows", () => {
-    expect(renderToStaticMarkup(<StripChips {...props} limit={3} />)).not.toContain("more");
-    const all = renderToStaticMarkup(<StripChips {...props} onShowAll={() => {}} />);
-    expect(all).toContain("Bot5");
-    expect(all).not.toContain("more");
-  });
-  test("the +N chip calls onShowAll", () => {
-    let calls = 0;
-    const el = MoreChip({ count: 3, onShowAll: () => { calls += 1; } }) as { type: string; props: { onClick: () => void } };
-    expect(el.type).toBe("button");
-    el.props.onClick();
-    expect(calls).toBe(1);
+  test("the terminal view's bots are chips that wrap, with no +N folding", () => {
+    const html = renderToStaticMarkup(<ActivityStrip speaker={{ nickname: "Claude", role: "claude", title: "Claude", manager: false }} live mood="waiting" label="Waiting" bots={six} onOpenWorker={() => {}} />);
+    expect(html).toContain("flex-wrap");
+    expect(html).toContain("Bot5");
+    expect(html).not.toContain("more");
   });
 });

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board, Step } from "../src/board/board.types.ts";
+import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
 import { sessionMeta, workMeta, workSummary } from "../src/web/components/workspace.dock.cards.tsx";
@@ -81,6 +82,45 @@ describe("the dock", () => {
   });
 });
 
+describe("no ids for the owner", () => {
+  const steps = [{ ...step("T-12", "doing"), text: "T-12 Add login" }, { ...step("T-13", "next"), text: "Write docs" }];
+  const debt: Board["debt"] = [{ kind: "unverified", text: "[verify r-a0ffe33c · risk low]", ref: "r-a0ffe33c" }, { kind: "unreleased", text: "177 unreleased changes" }];
+  test("neither the board nor the dock's Work card prints T-n, report ids or the verify command", () => {
+    const b = { ...board(steps, debt), now: [{ kind: "worker" as const, who: "coder", task: "T-12 Add login", last: "Edit", stalled: false }] };
+    const full = renderToStaticMarkup(createElement(WorkBoard, { board: b, loading: false, error: null, onClose: () => {} }));
+    // Visible text only: a task link's href may carry the id.
+    for (const out of [full, dock(true, { board: b })].map((h) => h.replace(/<[^>]*>/g, " "))) {
+      expect(out).not.toMatch(/T-\d/);
+      expect(out).not.toContain("verify show");
+      expect(out).not.toContain("r-a0ffe33c");
+      expect(out).toContain("Add login");
+    }
+  });
+  test("a single debt says its plain words in the dock, as on the board", () => {
+    const out = dock(true, { board: board([], debt) });
+    expect(out).toContain("177 unreleased changes");
+    expect(out).not.toContain("Not released");
+  });
+});
+
+describe("compact team card", () => {
+  const bot = (name: string, state: "idle" | "working") => ({ name, job: "", model: "opus", state });
+  // test-only: the fields TeamView reads
+  const team = { id: "default", name: "Default", implicit: true, manager: "manager", roster: [], purpose: "" } as unknown as NonNullable<DockData["team"]>["team"];
+  test("working bots are listed with their status; idle ones fold into one summary row", () => {
+    const bots = [bot("coder", "working"), ...Array.from({ length: 9 }, (_, i) => bot(`idle${i}`, "idle"))];
+    const out = dock(true, { team: { team, bots, managerId: "m1", workers: null, readOnly: false } });
+    expect(out).toContain('aria-label="Bots at work"');
+    expect(out).toContain(">Working<");
+    expect(out).toContain("9 idle");
+    expect(out).toContain("max-h-56");
+  });
+  test("an all-idle team is one quiet row", () => {
+    const out = dock(true, { team: { team, bots: [bot("a", "idle"), bot("b", "idle")], managerId: "m1", workers: null, readOnly: false } });
+    expect(out).toContain("2 bots · all quiet");
+  });
+});
+
 describe("work summary", () => {
   const steps = [step("T-1", "next"), step("T-2", "done"), step("T-3", "blocked"), step("T-4", "doing"), step("T-5", "next"), step("T-6", "next")];
   test("counts by state and shows the 3 most pressing open tasks, doing first", () => {
@@ -93,7 +133,7 @@ describe("work summary", () => {
   });
   test("debt is counted per kind", () => {
     const w = workSummary(board([], [{ kind: "todo", text: "a" }, { kind: "todo", text: "b" }, { kind: "question", text: "c" }]));
-    expect(w.debt).toEqual([["todo", 2], ["question", 1]]);
+    expect(w.debt.map((d) => [d.kind, d.n, d.label])).toEqual([["todo", 2, "TODO left 2"], ["question", 1, "c"]]);
   });
 });
 

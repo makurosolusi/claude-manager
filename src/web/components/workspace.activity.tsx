@@ -1,13 +1,9 @@
-import { useRef } from "react";
 import { ChevronRight, CircleAlert, CircleCheck, CircleStop } from "lucide-react";
-import { CHIP_CLICKABLE, ShellChip } from "@/components/shell.chip.tsx";
+import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { Elapsed, Face } from "@/components/workspace.team.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import type { Speaker } from "@/lib/workspace.persona.ts";
 import { DOCK_ID } from "@/lib/workspace.layout.ts";
-import { CHIP_GAP, CHIP_W, FACE_W, useFitCount, usePhone } from "@/lib/workspace.strip.ts";
-import type { ShellRun } from "@/lib/workspace.background.ts";
-import type { ShellInfo } from "../../host/shells.types.ts";
 import type { ActiveBot, Mood, Outcome } from "@/lib/workspace.turn.ts";
 
 /** The ended turn's line: a green check only when it really finished. */
@@ -60,61 +56,21 @@ interface Props {
   label: string;
   /** The working bots as chips; none (the status button) leaves them to the dock. */
   bots?: ActiveBot[];
-  /** Background commands running (a full test run): listed next to the bots. */
-  shells?: readonly ShellRun[];
-  /** What the host knows of those shells (progress, expected time, state); a chip without an entry shows its plain clock. */
-  shellInfos?: readonly ShellInfo[];
-  /** Opens a shell's drawer; without it a shell chip is plain text. */
-  onOpenShell?: (taskId: string) => void;
   /** The last turn in one line ("3 bots · 4m 12s · $0.38"), shown once nothing runs, with how it ended. */
   summary?: string;
   outcome?: Outcome | null;
   /** Opens a working bot's live panel; without it a chip jumps to the bot's card. */
   onOpenWorker?: (taskId: string) => void;
-  /** Opens the Work board; the "+N more" chip shows only with it. */
-  onShowAll?: () => void;
   /** Makes the whole strip one calm status button (no chips) that focuses the dock, or opens its drawer when narrow. */
   onOpen?: () => void;
 }
 
-type ChipsProps = Pick<Props, "onOpenShell" | "onOpenWorker" | "onShowAll"> & { bots: ActiveBot[]; shells: readonly ShellRun[]; shellInfos: readonly ShellInfo[]; limit?: number };
-
-/** The "+N more" chip: a real button that opens the Work board. */
-export const MoreChip = ({ count, onShowAll }: { count: number; onShowAll: () => void }) => (
-  <button type="button" onClick={onShowAll} aria-label={`Show ${count} more in the Work board`} title="Open the Work board" className={`flex h-7 shrink-0 items-center rounded-full border bg-background px-3 text-muted-foreground max-sm:h-11 ${CHIP_CLICKABLE}`}>+{count} more</button>
-);
-
-/**
- * Shells, then bots, on one line: each chip a fixed size, the ones that do not fit (measured, or `limit` when given) folded into a "+N more" chip.
- * Before measuring every chip shows.
- */
-export function StripChips({ bots, shells, shellInfos, onOpenShell, onOpenWorker, onShowAll, limit }: ChipsProps) {
-  const box = useRef<HTMLDivElement>(null);
-  const phone = usePhone();
-  const widths = [...shells.map(() => CHIP_W), ...bots.map(() => (phone ? FACE_W : CHIP_W))];
-  const measured = useFitCount(box, widths);
-  const fit = Math.min(limit ?? measured, widths.length);
-  const shownShells = shells.slice(0, fit);
-  const shownBots = bots.slice(0, Math.max(0, fit - shells.length));
-  const hidden = widths.length - fit;
+/** The working bots as chips; they wrap onto more lines rather than hide. */
+function StripChips({ bots, onOpenWorker }: { bots: ActiveBot[]; onOpenWorker?: (taskId: string) => void }) {
   return (
-    <div ref={box} className="flex min-w-0 flex-1 items-center overflow-hidden" style={{ gap: CHIP_GAP }}>
-      {shownShells.length > 0 && (
-        <ul aria-label="Background commands" className="flex shrink-0 items-center gap-2">
-          {shownShells.map((s) => <li key={s.taskId}><ShellChip shell={s} info={shellInfos.find((i) => i.taskId === s.taskId)} onOpen={onOpenShell} /></li>)}
-        </ul>
-      )}
-      {shownBots.length > 0 && (
-        <ul aria-label="Bots working" className="flex shrink-0 items-center gap-2 max-sm:-space-x-1.5 max-sm:gap-0">
-          {shownBots.map((b) => (
-            <li key={b.taskId} className="shrink-0">
-              <WorkerChip bot={b} onOpenWorker={onOpenWorker} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {hidden > 0 && onShowAll && <MoreChip count={hidden} onShowAll={onShowAll} />}
-    </div>
+    <ul aria-label="Bots working" className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:-space-x-1.5 max-sm:gap-0">
+      {bots.map((b) => <li key={b.taskId} className="shrink-0"><WorkerChip bot={b} onOpenWorker={onOpenWorker} /></li>)}
+    </ul>
   );
 }
 
@@ -122,7 +78,7 @@ export function StripChips({ bots, shells, shellInfos, onOpenShell, onOpenWorker
  * Above the composer: while the team works, the manager's state and each working bot (face, step, time; a click jumps to its
  * card); after, the turn in one line and how it ended. On phones the bots fold into their faces. The page's one announcer speaks for it.
  */
-export function ActivityStrip({ speaker, live, mood, label, bots = [], shells = [], shellInfos = [], onOpenShell, summary, outcome, onOpenWorker, onShowAll, onOpen }: Props) {
+export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, outcome, onOpenWorker, onOpen }: Props) {
   if (!live && (!summary || !outcome)) return null;
   const end = ENDED[outcome ?? "done"];
   if (onOpen) {
@@ -142,7 +98,7 @@ export function ActivityStrip({ speaker, live, mood, label, bots = [], shells = 
         <>
           <SpeakerFace speaker={speaker} size={22} mood={mood} />
           <span className="shrink-0 font-medium max-sm:max-w-[40%] max-sm:shrink max-sm:truncate">{speaker.nickname}<span className="font-normal text-muted-foreground"> · {label}</span></span>
-          <StripChips bots={bots} shells={shells} shellInfos={shellInfos} onOpenShell={onOpenShell} onOpenWorker={onOpenWorker} onShowAll={onShowAll} />
+          <StripChips bots={bots} onOpenWorker={onOpenWorker} />
         </>
       ) : (
         <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground tabular-nums">
