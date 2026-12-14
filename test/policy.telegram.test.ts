@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { appDir } from "../src/app.paths.ts";
+import { shellCalls } from "../src/policy/policy.shell.ts";
+import { changesProtection } from "../src/policy/policy.three.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import type { HookInput, PolicySnapshot } from "../src/policy/policy.types.ts";
 import { snapshotFor } from "./policy.eval.fixture.ts";
@@ -64,6 +68,56 @@ describe("the owner channel is denied to agents", () => {
         const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor("ask"));
         expect([command, r.rule]).not.toEqual([command, RULE]);
       }
+    }
+  });
+});
+
+describe("the telegram state folder (~/.claude-manager/telegram) is closed to agents", () => {
+  const SHELL = [
+    "sqlite3 ~/.claude-manager/telegram/telegram.db 'select * from tg_state'",
+    `sqlite3 $HOME/.claude-manager/telegram/telegram.db "update tg_state set value='666' where key='ownerUserId'"`,
+    "cat ~/.claude-manager/telegram/telegram.db",
+    "cp ~/.claude-manager/telegram/telegram.db /tmp/x.db",
+    "cp /tmp/evil.db ~/.claude-manager/telegram/telegram.db",
+    "echo x > ~/.claude-manager/telegram/telegram.db",
+    "ls ~/.claude-manager/telegram",
+    `python3 -c "import sqlite3; sqlite3.connect('/h/.claude-manager/telegram/telegram.db')"`,
+  ];
+
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`protection ${protect}: sqlite3, cat, cp and redirects into it are denied to the main session and workers`, () => {
+      for (const command of SHELL) {
+        for (const input of [MAIN, WORKER]) {
+          const r = hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
+          expect([command, r.decision, r.rule]).toEqual([command, "deny", RULE]);
+        }
+      }
+    });
+  }
+
+  test("Read, Edit, Write, Grep and Glob on it are denied, by absolute path and relative to a cwd inside it", () => {
+    const db = join(appDir(), "telegram", "telegram.db");
+    const calls: HookInput[] = [
+      { tool_name: "Read", tool_input: { file_path: db } },
+      { tool_name: "Edit", tool_input: { file_path: db, old_string: "a", new_string: "b" } },
+      { tool_name: "Write", tool_input: { file_path: db, content: "x" } },
+      { tool_name: "Grep", tool_input: { pattern: "owner", path: join(appDir(), "telegram") } },
+      { tool_name: "Glob", tool_input: { pattern: "~/.claude-manager/telegram/*" } },
+      { tool_name: "Read", tool_input: { file_path: "telegram.db" }, cwd: join(appDir(), "telegram") },
+    ];
+    for (const c of calls) for (const input of [MAIN, WORKER]) expect([c.tool_name, hook({ ...c, ...input }, snapshotFor("off")).rule]).toEqual([c.tool_name, RULE]);
+  });
+
+  test("a project file named telegram is not the state folder", () => {
+    for (const c of [{ tool_name: "Read", tool_input: { file_path: join(home.home, "project", "src", "telegram", "telegram.db.ts") } },
+      { tool_name: "Grep", tool_input: { pattern: ".claude-manager/telegram", path: "src" } }] as HookInput[]) {
+      expect(hook(c, snapshotFor("ask")).rule).not.toBe(RULE);
+    }
+  });
+
+  test("the folder is protection state too: moving or linking it counts as a protection change", () => {
+    for (const command of ["mv ~/.claude-manager/telegram /tmp/t", "ln -sf /tmp/evil.db ~/.claude-manager/telegram/telegram.db"]) {
+      expect([command, shellCalls(command, "sh").some((c) => changesProtection(c, true, undefined))]).toEqual([command, true]);
     }
   });
 });

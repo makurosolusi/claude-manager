@@ -75,7 +75,7 @@ export function fileOperands({ argv: [head = "", ...args], ins, outs }: Call): s
 export const touchesSecret = (call: Call): boolean => fileOperands(call).some(isSecretPath) || readsVault(call);
 
 /** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything else are free. */
-const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db
+const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes", "telegram"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db; telegram: the paired owner
 /** How a command names the home folder: `~`, `$HOME`, cmd's `%USERPROFILE%`, PowerShell's `$env:USERPROFILE`. */
 const HOME_RE = /^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\$\{?env:(?:USERPROFILE|HOME)\}?)(?=$|[\\/])/i;
 
