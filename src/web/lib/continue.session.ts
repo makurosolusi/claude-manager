@@ -5,17 +5,17 @@ import { continueSession, stop } from "@/lib/managers.client.ts";
 import { continueOf } from "@/lib/managers.list.ts";
 
 export type ContinueOutcome = { ok: true; id: string } | { ok: false; fail: Failure };
-type Target = Pick<OutsideSession, "sessionId" | "cwd" | "continueOptions"> & { agent?: string; workspace?: boolean; mainAgent?: string | null };
+type Target = Pick<OutsideSession, "sessionId" | "cwd" | "continueOptions"> & Partial<Pick<OutsideSession, "mainAgent" | "recorded">> & { agent?: string; workspace?: boolean };
 
 /** Agent name of a plain Claude chat (the host's `claude`: no `--agent`). */
 const PLAIN = "claude";
 
 /**
- * The agent a continued session runs as: the caller's, else the session's recorded agent, so nothing changes kind silently. A session
- * listed with no recorded agent (`mainAgent: null`) was plain Claude and stays plain; a target with no record at all is left to the host.
+ * The agent a continued session runs as: the caller's, else the session's known agent, so nothing changes kind silently. A session the
+ * db has with no agent was plain Claude and stays plain; one not indexed yet (agent unknown) is left to the host's default.
  */
-export const continueAgent = (o: Pick<Target, "agent" | "mainAgent">): string | undefined =>
-  o.agent ?? (o.mainAgent === undefined ? undefined : o.mainAgent ?? PLAIN);
+export const continueAgent = (o: Pick<Target, "agent" | "mainAgent" | "recorded">): string | undefined =>
+  o.agent ?? o.mainAgent ?? (o.recorded ? PLAIN : undefined);
 export interface ContinueOpts { forceFork?: boolean; suspend?: string | null }
 interface Deps { continueSession: typeof continueSession; stop: typeof stop }
 
