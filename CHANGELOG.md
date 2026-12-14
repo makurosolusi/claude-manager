@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Restart engine is instant and keeps your work.** Running chats keep going through a restart, the System card shows "Restarting…" and then what was kept, resumed and lost, and install leaves the dashboard running while you have terminals open in it (Update ready, Restart dashboard).
+
 ### Fixed
 - **A CLI message sent right after "Context compacted" no longer disappears.** The compaction summary is now told apart by its text, so a message the CLI replays right after the boundary shows as itself, and the "Context compacted" row keeps the real summary.
 - **A chat started by a CLI or peer message is titled by the message text**, in the top bar and the sidebar, not by the `[claude-manager] Message sent with the command line by cli:` prefix. Older chats read clean too.
