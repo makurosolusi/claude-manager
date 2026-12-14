@@ -49,6 +49,7 @@ import { uninstallCommand } from "./uninstall.command.ts";
 import { updateCommand } from "./update.command.ts";
 import { verifyCommand } from "./verify.command.ts";
 import { workersCommand } from "./workers.command.ts";
+import { whatsnewCommand } from "./whatsnew.command.ts";
 
 /** The `--help` sections, in order; every command is in exactly one. */
 export const commandGroups: { title: string; commands: Command[] }[] = [
@@ -57,7 +58,7 @@ export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, lessonsCommand, remindCommand, jobsCommand, nodesCommand, remotesCommand]},
   { title: "Feedback", commands: [feedbackCommand] },
   { title: "Analytics", commands: [evalCommand, dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
-  { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, housekeepCommand, setupCommand] },
+  { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, whatsnewCommand, housekeepCommand, setupCommand] },
 ];
 
 commandGroups.push({ title: "Control the app", commands: [appCommand, ...groupCommands, configCommand, usageCommand, openCommand] });

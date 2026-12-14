@@ -64,6 +64,7 @@ import { openModule } from "./workspace.open.api.ts";
 import { previewModule } from "./workspace.preview.api.ts";
 import { shellsModule } from "./workspace.shells.api.ts";
 import { sidebarModule } from "./workspace.sidebar.api.ts";
+import { whatsnewModule } from "./whatsnew.api.ts";
 import { chatsModule } from "./workspace.chats.api.ts";
 import { worktreeModule } from "./workspace.worktree.api.ts";
 import { cleanModule } from "./workspace.clean.api.ts";
@@ -139,6 +140,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   autopilotModule, // /api/autopilot (exact path)
   configModule, // /api/config (exact path)
   updateModule, // /api/update (exact path, read-only)
+  whatsnewModule, // /api/whatsnew, /api/whatsnew/seen and /api/whatsnew/media/:name (own prefix, no overlap)
   workspaceModule, // /api/workspace/{roots,upload,history} (exact paths, no overlap)
   filesModule, // /api/workspace/files/* (own prefix, no overlap)
   changesModule, // /api/workspace/changes{,/diff,/undo} (exact paths)

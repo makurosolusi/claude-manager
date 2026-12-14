@@ -222,6 +222,8 @@ claude-manager doctor                 # health checks (incl. whether Claude Code
 claude-manager update --check         # is a newer release available?
 claude-manager update                 # download, verify SHA256, replace the binary
 claude-manager update --yes           # when this build is newer than the installed one, run its install
+claude-manager whatsnew               # what changed: the latest release plus Unreleased work in this build
+claude-manager whatsnew --since 3.20.0  # every change after a version
 claude-manager help stats             # show the options for one command
 ```
 
