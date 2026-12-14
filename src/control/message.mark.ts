@@ -9,9 +9,6 @@ export const MARK_RE = /^\[claude-manager\] Message sent with the command line b
  */
 export const markMessage = (t: unknown, caller: Caller): string => `[claude-manager] Message sent with the command line by ${caller.by}:\n${String(t)}`;
 
-/** The text of a marked message without its mark; any other text is returned as it is. */
-export const unmarkMessage = (text: string): string => text.replace(MARK_RE, "");
-
 /** Short names for the notes the host writes into a chat, by how each starts (after the `[claude-manager] ` prefix). */
 const NOTE_LABELS: readonly (readonly [RegExp, string])[] = [
   [/^Approval /, "Approval request"], [/^Reminder /, "Reminder"], [/^Connection /, "Connection switched"],
@@ -19,13 +16,15 @@ const NOTE_LABELS: readonly (readonly [RegExp, string])[] = [
   [/^Job /, "Scheduled job"], [/^You are taking over/, "Taking over"], [/^(Task T-|Owner (comment|set) )/, "Task"],
 ];
 const HOST_PREFIX = "[claude-manager] ";
+/** The mark as a title may hold it: Claude's own title or a session name can carry it on one line, its newline collapsed. */
+const TITLE_MARK_RE = /^\[claude-manager\] Message sent with the command line by (cli|manager:[^\s:]{1,56}):\s*/;
 
 /**
  * The text a chat or session title is made from: a command's message without its mark, a host note (approval, reminder,
  * restart…) as a short label instead of its raw text, anything else as it is. Pure, so old stored titles read clean too.
  */
 export function titleText(text: string): string {
-  const own = unmarkMessage(text);
+  const own = text.replace(TITLE_MARK_RE, "");
   if (own !== text || !text.startsWith(HOST_PREFIX)) return own;
   const rest = text.slice(HOST_PREFIX.length);
   return NOTE_LABELS.find(([re]) => re.test(rest))?.[1] ?? "Host note";

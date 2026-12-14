@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { loadConfig, type Config } from "../src/config/config.store.ts";
 import type { Approval } from "../src/host/approvals.ts";
@@ -41,7 +41,7 @@ describe("terminal children", () => {
     expect(s.writesBeforeOutput()).toBe(0);
     const cmd = s.ptyCmds[0]!;
     expect(cmd.slice(0, 6)).toEqual(["bun", FAKE_CLAUDE, "--session-id", m.id, "--agent", "manager"]);
-    expect(cmd.slice(6, 8)).toEqual(["--permission-mode", "default"]);
+    expect(cmd.slice(6, 10)).toEqual(["--name", `manager ${basename(realpathSync(s.dir))}`, "--permission-mode", "default"]);
     expect(JSON.parse(cmd[cmd.indexOf("--settings") + 1]!).hooks.PermissionRequest).toHaveLength(1); // the relay
     expect(s.rec(m.id).pid).toBe(s.ptys[0]!.pid);
     expect(s.reg.status(m.id).manager.pid).not.toBeNull();

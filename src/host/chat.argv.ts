@@ -2,6 +2,7 @@ import { isAbsolute } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import { PERMISSION_ARGV } from "./chat.permission.ts";
+import { checkSessionName } from "./session.name.ts";
 
 /** The agent name of a plain Claude chat: the CLI starts with no `--agent`, so no manager prompt. */
 export const PLAIN_AGENT = "claude";
@@ -35,6 +36,8 @@ export interface ChatArgvOptions {
   /** The claude-manager mod dir (`modSpawnExtras`), passed as `--plugin-dir`; absolute. */
   pluginDir?: string;
   permissionMode?: PermissionMode;
+  /** `--name`: the session's display name (session.name.ts); the caller leaves it out on a resume, so an owner rename stays. */
+  name?: string;
 }
 
 /** An absolute plugin dir, so the value can never be read as a flag. */
@@ -50,18 +53,20 @@ function checkName(what: "agent" | "model", v: string): void {
 }
 
 /**
- * Builds the `claude` arguments (without the binary) for a chat-mode child (spec §5.1). Pure. 400 on a bad agent or model.
+ * Builds the `claude` arguments (without the binary) for a chat-mode child (spec §5.1). Pure. 400 on a bad agent, model or name.
  * Values stay separate argv entries (the spike verified that form, not `--agent=<v>`); validation keeps them from being flags.
  */
 export function chatArgv(o: ChatArgvOptions): string[] {
   if (o.agent) checkName("agent", o.agent);
   if (o.model) checkName("model", o.model);
   if (o.pluginDir) checkPluginDir(o.pluginDir);
+  if (o.name !== undefined) checkSessionName(o.name);
   const out: string[] = [...CHAT_BASE_ARGV];
   if (o.mode === "new") out.push("--session-id", o.id);
   else out.push("--resume", o.id);
   if (o.mode === "fork") out.push("--fork-session", ...(o.forkId ? ["--session-id", o.forkId] : []));
   if (o.agent && o.agent !== PLAIN_AGENT) out.push("--agent", o.agent);
+  if (o.name !== undefined) out.push("--name", o.name);
   if (o.model) out.push("--model", o.model);
   if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);
   out.push(...PERMISSION_ARGV, ...(o.permissionMode ? ["--permission-mode", o.permissionMode] : []));

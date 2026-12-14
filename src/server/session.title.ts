@@ -24,7 +24,7 @@ const folder = (cwd: string | null) => cwd?.replace(/\/+$/, "").split("/").pop()
  * also hides prompt text stored before), else "<role> in <project> · <first tool>". Never empty.
  */
 export function deriveTitle(r: TitleInputs, storePromptText: boolean): { title: string; title_source: TitleSource } {
-  const own = r.title?.trim();
+  const own = titleText(r.title ?? "").trim();
   if (own) return { title: own, title_source: "claude" };
   const prompt = storePromptText ? promptLine(r.first_prompt) : "";
   if (prompt) return { title: prompt, title_source: "prompt" };
