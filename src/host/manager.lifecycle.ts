@@ -204,6 +204,8 @@ export abstract class RegistryCore extends RegistryBase {
     const prev = this.lastWorkers.get(rec.id);
     if (prev) this.guard(rec.id, "carrying over stopped workers", () => workers.carryFrom(prev));
     const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false, workers };
+    // A new child runs the binary resolved now; the old child's version must not mark it "still on an old version" until its init.
+    delete rec.claudeVersion;
     // A resumed session already has its transcript; the CLI prints `init` only after the first turn, and until then clients would show an empty chat.
     if (mode === "resume") adoptTranscript(rec, this.d.findTranscript);
     return this.wire(rec, live);

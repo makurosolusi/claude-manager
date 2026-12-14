@@ -1,7 +1,6 @@
-import { realpathSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { DEFAULT_CLAUDE_BIN, resolveClaudeBin } from "../claude/claude.bin.ts";
-import { installMethod, scanClaudeInstalls, type InstallMethod } from "../claude/claude.installs.ts";
+import { installMethod, realOf, scanClaudeInstalls, type InstallMethod } from "../claude/claude.installs.ts";
 import { CLAUDE_TESTED_FLOOR, versionRule, type VersionRule } from "../claude/claude.versions.ts";
 import { binaryPath, CLAUDE_VERSION_REFRESH_MS, updateClaude, versionOf, type ClaudeRun, type ClaudeUpdateResult } from "./claude.update.ts";
 import { childOld } from "./health.claude.ts";
@@ -43,14 +42,6 @@ export interface ClaudeVersionDeps {
   now?: () => Date;
 }
 
-const realOf = (p: string): string => {
-  try {
-    return realpathSync(p);
-  } catch {
-    return p; // a dangling link compares by its own path
-  }
-};
-
 /**
  * Chats to move to the installed version: running chat children older than it, each once per installed version (a
  * child that still reports the old one after its restart is not restarted again). `done` remembers id → version.
@@ -83,6 +74,8 @@ export class HostClaudeVersion {
   private updating: Promise<ClaudeUpdateResult> | null = null;
   private abort: AbortController | null = null;
   private closed = false;
+  /** Bumped by each check and each update result: a check that started earlier never overwrites a later one. */
+  private gen = 0;
   private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly d: ClaudeVersionDeps) {}
@@ -101,6 +94,7 @@ export class HostClaudeVersion {
    * records the error, so no outdated banner is shown from a value older than this check; a missing claude clears it.
    */
   async refresh(): Promise<void> {
+    const gen = ++this.gen;
     if (this.isDefault) resolveClaudeBin(true);
     const f = this.d.facts;
     const before = f.claudeVersion;
@@ -115,8 +109,16 @@ export class HostClaudeVersion {
       this.d.log(`claude version unknown, keeping ${before ?? "none"} but no outdated warning from it: ${error}`);
     }
     const installs = await this.scan(path, version);
-    if (this.closed) return;
+    if (this.closed || gen !== this.gen) return; // a later check (timer, Re-check, update) holds the newer answer
     Object.assign(f, { claudeVersion: version, claudePath: path, claudeCheckedAt: (this.d.now?.() ?? new Date()).toISOString(), claudeReadError: error, claudeInstalls: installs });
+    this.d.onChange(before);
+  }
+
+  /** Records a version read outside a check (the update's own) as the newest answer, and pushes fresh health. */
+  private apply(p: Pick<HostFacts, "claudeVersion" | "claudeReadError">): void {
+    this.gen++;
+    const before = this.d.facts.claudeVersion;
+    Object.assign(this.d.facts, { ...p, claudeCheckedAt: (this.d.now?.() ?? new Date()).toISOString() });
     this.d.onChange(before);
   }
 
@@ -152,8 +154,15 @@ export class HostClaudeVersion {
     if (this.closed) throw new CliError("the host is shutting down", 1, "conflict");
     this.abort = new AbortController();
     const others = this.d.installs?.();
-    this.updating = updateClaude({ claudeBin: this.d.claudeBin, before: this.d.facts.claudeVersion, signal: this.abort.signal, ...(this.d.run ? { run: this.d.run } : {}), ...(others ? { others } : this.isDefault ? {} : { others: [] }) })
-      .then(async (r) => (this.closed || (await this.refresh()), r))
+    this.updating = updateClaude({ claudeBin: this.d.claudeBin, before: this.d.facts.claudeVersion, signal: this.abort.signal, log: this.d.log, ...(this.d.run ? { run: this.d.run } : {}), ...(others ? { others } : this.isDefault ? {} : { others: [] }) })
+      .then((r) => {
+        if (this.closed) return r;
+        // The update's own read shows at once; the full check (path, other installs) follows in the background, so the
+        // call stays within its budget (host.client.ts CLAUDE_UPDATE_CALL_MS).
+        if (r.after !== null) this.apply({ claudeVersion: r.after, claudeReadError: null });
+        void this.refresh();
+        return r;
+      })
       .finally(() => {
         this.updating = null;
         this.abort = null;

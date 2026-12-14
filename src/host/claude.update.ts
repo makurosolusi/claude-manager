@@ -1,8 +1,7 @@
 import { hidden } from "../machine/process.group.ts";
-import { realpathSync } from "node:fs";
 import { basename } from "node:path";
 import { claudeArgv, DEFAULT_CLAUDE_BIN, resolveClaudeBin } from "../claude/claude.bin.ts";
-import { installMethod, scanClaudeInstalls, updaterArgv, type InstallMethod } from "../claude/claude.installs.ts";
+import { installMethod, realOf, scanClaudeInstalls, updaterArgv, type InstallMethod } from "../claude/claude.installs.ts";
 import { versionRule } from "../claude/claude.versions.ts";
 import { SEMVER_RE } from "../policy/policy.hook.ts";
 import { versionBelow } from "./health.ts";
@@ -105,13 +104,6 @@ export function binaryPath(bin: string): string | null {
   const r = resolveClaudeBin();
   return r.found ? r.path : null;
 }
-const real = (p: string) => {
-  try {
-    return realpathSync(p);
-  } catch {
-    return p; // a dangling link compares by its own path
-  }
-};
 
 export interface ClaudeUpdateResult {
   ok: boolean;
@@ -138,6 +130,8 @@ export interface UpdateDeps {
   signal?: AbortSignal;
   /** test-only: the other installs to compare with (default: every `claude` on PATH and in the install folders). */
   others?: string[];
+  /** Where a failed read of another install is reported (it then shows as unknown); default stderr. */
+  log?: (line: string) => void;
   /** test-only: the updater argv (default: picked from how the binary was installed). */
   updater?: (path: string, method: InstallMethod) => string[];
 }
@@ -150,7 +144,17 @@ export function updaterProblem(out: string): string | null {
   return null;
 }
 
-const otherInstalls = (binary: string): string[] => scanClaudeInstalls().map((i) => i.path).filter((p) => real(p) !== real(binary));
+/** Another install's version for the comparison; a failed spawn there must not fail an update that worked, so it is logged and unknown. */
+async function otherVersion(path: string, run: ClaudeRun, log: (line: string) => void): Promise<string | null> {
+  try {
+    return await versionOrNull(versionOf([path], run), `reading the version of another install (${path})`);
+  } catch (err) {
+    log(`claude update: ${(err as Error).message}; that install shows as unknown`);
+    return null;
+  }
+}
+
+const otherInstalls = (binary: string): string[] => scanClaudeInstalls().map((i) => i.path).filter((p) => realOf(p) !== realOf(binary));
 
 /** Runs the updater that owns the host's binary, re-reads the version, and says plainly what changed and which binary it was. */
 export async function updateClaude(d: UpdateDeps): Promise<ClaudeUpdateResult> {
@@ -176,7 +180,7 @@ export async function updateClaude(d: UpdateDeps): Promise<ClaudeUpdateResult> {
   } catch (err) {
     readError = (err as Error).message;
   }
-  const others = await Promise.all((d.others ?? otherInstalls(binary)).map(async (p) => ({ binary: p, version: await versionOrNull(versionOf([p], run), `reading the version of another install (${p})`) })));
+  const others = await Promise.all((d.others ?? otherInstalls(binary)).map(async (p) => ({ binary: p, version: await otherVersion(p, run, d.log ?? ((l) => console.error(`claude-manager: ${l}`))) })));
   const other = others.find((o) => o.version !== null && after !== null && versionBelow(after, o.version)) ?? others.find((o) => o.version !== after);
   const otherNote = other ? ` Another Claude Code install reports ${other.version ?? "an unknown version"}, but the host uses this one. Point PATH or CLAUDE_MANAGER_CLAUDE_BIN at the one you keep updated.` : "";
   const res = { ...base, method, after, output, other };

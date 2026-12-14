@@ -93,6 +93,16 @@ posix.describe("updateClaude", () => {
     expect(r).toMatchObject({ ok: false, message: "Could not run x update: spawn failed" });
   });
 
+  test("a spawn error reading another install is logged and shown as unknown; the update still succeeds", async () => {
+    const fake = fakeClaude("2.1.331", "2.1.335");
+    const other = join(home.home, "other-claude");
+    const logs: string[] = [];
+    const run: ClaudeRun = (argv, t, signal) => (argv[0] === other ? Promise.reject(Object.assign(new Error("EACCES"), { code: "EACCES" })) : runClaude(argv, t, signal));
+    const r = await updateClaude({ claudeBin: [fake.bin], before: "2.1.331", others: [other], run, log: (l) => logs.push(l) });
+    expect(r).toMatchObject({ ok: true, after: "2.1.335", other: { binary: other, version: null } });
+    expect(logs).toEqual([`claude update: reading the version of another install (${other}): ${other} --version: EACCES; that install shows as unknown`]);
+  });
+
   test("under bun test a real claude update is refused without an injected run", async () => {
     expect(updateClaude({ claudeBin: ["claude"], before: null })).rejects.toThrow("refused under bun test");
   });
@@ -198,6 +208,29 @@ posix.describe("HostClaudeVersion", () => {
     const again = v.update();
     finish();
     await again;
+  });
+
+  test("two checks at once: the one that started later wins, even when it finishes first", async () => {
+    const reads: ((v: string) => void)[] = [];
+    const { v, facts } = make({ read: () => new Promise((r) => reads.push(r)) });
+    const older = v.refresh();
+    const newer = v.refresh();
+    reads[1]!("2.1.340");
+    await newer;
+    reads[0]!("2.1.311");
+    await older;
+    expect(facts.claudeVersion).toBe("2.1.340");
+  });
+
+  test("an update shows its own read at once and still re-checks in the background", async () => {
+    let reads = 0;
+    const run: ClaudeRun = async (argv) => (argv.at(-1) === "update" ? { code: 0, out: "" } : { code: 0, out: "2.1.335 (Claude Code)" });
+    const { v, facts, changes } = make({ claudeBin: [fakeClaude("2.1.331").bin], run, read: async () => (reads++, "2.1.335") });
+    await v.update();
+    expect(facts.claudeVersion).toBe("2.1.335");
+    expect(changes()).toBeGreaterThanOrEqual(1);
+    for (let i = 0; i < 50 && reads === 0; i++) await Bun.sleep(10);
+    expect(reads).toBe(1);
   });
 
   test("shutdown kills an update in flight and ignores a version read that lands later", async () => {

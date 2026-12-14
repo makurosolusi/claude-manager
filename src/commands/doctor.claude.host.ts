@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
 import { resolveClaudeBin } from "../claude/claude.bin.ts";
+import { realOf } from "../claude/claude.installs.ts";
 import type { ClaudeStatus } from "../host/claude.version.host.ts";
 import { hostCall } from "../host/host.client.ts";
 import { type DoctorCheck, fixRun } from "./doctor.types.ts";
@@ -7,13 +7,6 @@ import { type DoctorCheck, fixRun } from "./doctor.types.ts";
 // Doctor runs in the owner's shell; the host runs with the PATH the service was installed with, so the two can find a
 // different `claude` (the stale-banner case: doctor OK, chats on an old binary). This line names the host's binary.
 
-const realOf = (p: string): string => {
-  try {
-    return realpathSync(p);
-  } catch {
-    return p; // a missing path compares by its own text
-  }
-};
 
 /** The host's binary against the one this shell resolves; null when they agree (the Claude Code section shows the version). */
 export function compareHostClaude(host: Pick<ClaudeStatus, "path" | "version" | "error" | "checkedAt">, own: string | null): DoctorCheck | null {

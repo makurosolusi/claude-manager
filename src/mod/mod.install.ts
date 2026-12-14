@@ -4,13 +4,14 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import type { Tier } from "../config/config.store.ts";
 import type { SmartSettings } from "../config/config.smart.ts";
+import { CLAUDE_TESTED_FLOOR } from "../claude/claude.versions.ts";
 import { claudeVersionAtLeast } from "../policy/policy.hook.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { MOD_DIR_NAME, MOD_FILES } from "./mod.manifest.ts";
 import { MOD_DIR_MODE, MOD_FILE_MODE, modStatePath, writePrivateFile } from "./mod.state.ts";
 
-/** Mods load from `--plugin-dir` and `turn.step`/`agent.spawn` rewrites were verified on this build (PLAN/14). */
-export const MOD_MIN_CLAUDE_VERSION = "2.1.332";
+/** Mods load from `--plugin-dir` and `turn.step`/`agent.spawn` rewrites were verified on the tested floor (PLAN/14); the table's "mod stays off" row relies on it. */
+export const MOD_MIN_CLAUDE_VERSION = CLAUDE_TESTED_FLOOR;
 /** Read by `register.js` to find the state file. */
 export const MOD_STATE_ENV = "CLAUDE_MANAGER_MOD_STATE";
 /** Claude Code's model for the auto-mode classifier (documented >= 2.1.302, full id); a guard for the plan-mode path. */

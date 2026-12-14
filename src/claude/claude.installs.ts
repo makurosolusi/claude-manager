@@ -15,7 +15,8 @@ const NPM_PACKAGE = "@anthropic-ai/claude-code";
 /** Homebrew ships Claude Code as the `claude-code` cask. */
 const BREW_NAME = "claude-code";
 
-const realOf = (p: string): string => {
+/** Where `p` really is (links followed); a dangling or missing path compares by its own text. */
+export const realOf = (p: string): string => {
   try {
     return realpathSync(p);
   } catch {

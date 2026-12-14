@@ -1,4 +1,4 @@
-import { CLAUDE_UPDATE_TIMEOUT_MS } from "../host/claude.update.ts";
+import { CLAUDE_UPDATE_CALL_MS } from "../host/host.client.ts";
 import type { NodeClaudeAnswer } from "../nodes/nodes.claude.command.ts";
 import { allNodes, parseRemoteJson, sshFail, type NodesCtx } from "../nodes/nodes.service.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
@@ -6,8 +6,8 @@ import { cleanLine } from "../nodes/nodes.text.ts";
 // "Update Claude Code on remotes" (Settings › Claude, owner only): `nodes claude-update` on each registered remote over
 // the existing ssh channel, in parallel, the way feedback's Apply to all remotes works. Results are per remote.
 
-/** One ssh call: the remote's update gets its full time, plus the connect and the version re-reads. */
-export const REMOTE_UPDATE_TIMEOUT_MS = CLAUDE_UPDATE_TIMEOUT_MS + 60_000;
+/** One ssh call: the node's own `claude.update` budget plus the ssh connect (ConnectTimeout=10). Under Bun's 255 s idle cut. */
+export const REMOTE_UPDATE_TIMEOUT_MS = CLAUDE_UPDATE_CALL_MS + 10_000;
 const ERR_MAX = 300;
 
 export interface RemoteClaudeResult { node: string; ok: boolean; before?: string | null; after?: string | null; message: string }
