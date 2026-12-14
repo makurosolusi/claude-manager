@@ -28,6 +28,7 @@ import { RemotesPage } from "@/pages/remotes.page.tsx";
 import { ManagersPage } from "@/pages/managers.page.tsx";
 import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 import { WorkspacePage } from "@/pages/workspace.page.tsx";
+import { WhatsnewPage } from "@/pages/whatsnew.page.tsx";
 import SettingsPage from "@/pages/settings.page.tsx";
 import { isSettingsSection } from "@/lib/settings.registry.ts";
 import { settingsRedirect, SettingsRedirect, SETTINGS_PATH } from "@/lib/settings.routes.ts";
@@ -85,6 +86,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/remotes" || path === "/nodes") page = <RemotesPage dataVersion={dataVersion} />;
   else if (path.startsWith("/activity")) page = <ActivityRedirect params={params} />;
   else if (path === "/logs") page = <LogsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/whatsnew") page = <WhatsnewPage dataVersion={dataVersion} />;
   else if (path === "/reminders") page = <RemindersPage dataVersion={dataVersion} params={params} />;
   else if (jobId) page = <JobDetailPage id={decodeURIComponent(jobId)} dataVersion={dataVersion} />;
   else if (path === "/jobs") page = <JobsPage dataVersion={dataVersion} />;

@@ -10,7 +10,7 @@ import { loadConfig } from "../config/config.store.ts";
 import { HostDownError } from "../host/host.client.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
-import { requestInfo } from "./access.guard.ts";
+import { callerOfRequest, requestInfo } from "./access.guard.ts";
 import { beginRestart, refuseRestart, restartView, waitRestartedHost } from "./host.restart.api.ts";
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
@@ -140,9 +140,9 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
     if (path === DISMISS_PATH) return Response.json(await dismissHostWarning(body));
     // Installing software on this Mac is for the owner at the keyboard, never a paired phone.
     if (path === CLAUDE_UPDATE_PATH) return requestInfo(req).loopback ? Response.json(await updateClaudeCode()) : fail(FORBIDDEN, "update Claude Code from the computer running the dashboard");
-    if (path === BASE) return Response.json(await withHost(() => callRecord({ verb: "start", args: startArgs(body) })), { status: HTTP.created });
+    if (path === BASE) return Response.json(await withHost(() => callRecord({ verb: "start", args: { ...startArgs(body), owner: !callerOfRequest(req)?.agent } })), { status: HTTP.created });
     if (path === CONTINUE_PATH) return Response.json(await withHost(() => callRecord({ verb: "continue", args: continueArgs(body) })), { status: HTTP.created });
-    const act = () => routeIdAction(path, body, actedBy(req));
+    const act = () => routeIdAction(path, body, actedBy(req), !callerOfRequest(req)?.agent); // owner: an agent never gets the exhausted override
     return await (isConnRestart(req.method, path) ? connRestart(req, path) : idPath(path)?.sub === "messages" ? withHost(act, ensureHost, false) : act());
   } catch (err) {
     return hostErrorResponse(err, `${req.method} ${path}`);

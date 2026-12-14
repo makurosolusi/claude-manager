@@ -6,6 +6,7 @@ import { FeedbackBanner } from "@/components/feedback.banner.tsx";
 import { Drawer } from "@/components/shell.drawer.tsx";
 import { Sidebar } from "@/components/shell.sidebar.tsx";
 import { Topbar } from "@/components/shell.topbar.tsx";
+import { WhatsnewToast } from "@/components/whatsnew.toast.tsx";
 import { bindNote } from "@/lib/app.bind.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { setDivisionOrder } from "@/lib/division.persona.ts";
@@ -75,6 +76,7 @@ export function App() {
       </div>
       <CommandPalette state={palette} dispatch={dispatchPalette} />
       <AgentFileHost />
+      <WhatsnewToast dataVersion={dataVersion} />
     </div>
   );
 }

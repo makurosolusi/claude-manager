@@ -4,7 +4,7 @@ import type {
 import { cloudRouted, entryEnv, stripInherited } from "../claude/connection.env.ts";
 import { entryFp } from "../claude/connection.fingerprint.ts";
 import { readList } from "../claude/connection.store.ts";
-import { expiryWarnings, pickConnection } from "../claude/connections.pick.ts";
+import { expiryWarnings, pickConnection, type PickOptions } from "../claude/connections.pick.ts";
 import { settingsEnvFindings } from "../claude/connections.settings.ts";
 import { healthNow, markFailure, readState, recordResult, setCurrent } from "../claude/connections.state.ts";
 
@@ -18,8 +18,8 @@ export interface ConnectionsPort {
   list(): ConnList;
   /** Health of `entry` now (stored health whose fp matches and whose `until` has not passed, else ok). */
   health(entry: ConnEntry, now: Date): ConnHealthNow;
-  /** The entry for the next spawn: the sticky current one while usable, else from the top; `fromTop` skips current. */
-  pick(now: Date, o?: { fromTop?: boolean }): ConnPick;
+  /** The entry for the next spawn: the sticky current one while usable, else from the top (PickOptions). */
+  pick(now: Date, o?: PickOptions): ConnPick;
   /** Records a real failure of `entry`; idempotent per (id, fp): null when it was already marked (nothing to announce). */
   mark(entry: ConnEntry, failure: ConnFailure, now: Date): ConnHealth | null;
   /** Records a real call's outcome on `entry` (the honest "connected" state the Connections card shows). */
@@ -46,10 +46,7 @@ export function fileConnections(): ConnectionsPort {
   return {
     list: readList,
     health: (entry, now) => healthNow(entry, readState(), now),
-    pick: (now, o) => {
-      const state = readState();
-      return pickConnection(readList(), o?.fromTop ? { ...state, current: undefined } : state, now);
-    },
+    pick: (now, o) => pickConnection(readList(), readState(), now, o),
     mark: (entry, failure, now) => markFailure(byId(entry.id) ?? entry, failure, now),
     setCurrent,
     result: (entry, outcome, now) => recordResult(byId(entry.id) ?? entry, outcome, now),

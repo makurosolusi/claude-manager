@@ -38,6 +38,8 @@ export abstract class RegistryConnection extends TerminalLedger {
   private readonly lastTurns = new Map<string, LastTurn>();
   /** Chats waiting to restart once quiet, with the note their chat shows then (unset = the connection note). */
   private readonly pendingRestart = new Map<string, string | undefined>();
+  /** Managers spawning for the owner's own message: an exhausted mark never blocks it, the turn is the real call. */
+  protected readonly ownerTries = new Set<string>();
 
   protected abstract ensureLive(rec: ManagerRecord, restored?: boolean): Promise<Live>;
   protected abstract hasTranscript(rec: ManagerRecord): boolean;
@@ -68,9 +70,11 @@ export abstract class RegistryConnection extends TerminalLedger {
       stamp({ id: null, name: null, fp: null, source: outside() ?? "login" });
       return port.bare(env);
     }
-    const pick = port.pick(this.now());
+    const owner = this.ownerTries.has(rec.id);
+    const pick = port.pick(this.now(), owner ? { tryExhausted: true } : undefined);
     if (!pick.entry) throw new CliError(noConnectionMessage(pick.waitUntil), 1, "conflict");
     const e = pick.entry;
+    if (owner && port.health(e, this.now()).status === "exhausted") this.log(`manager ${rec.id}: every connection is marked exhausted; trying ${e.name} for the owner's message`);
     stamp({ id: e.id, name: e.name, fp: port.fp(e), source: outside() ?? (e.kind === "login" ? "login" : "list") });
     return port.env(env, e);
   }
@@ -206,7 +210,7 @@ export abstract class RegistryConnection extends TerminalLedger {
   /** Under the writer lock with the child quiet: stop it and start it again on the same session. */
   private async restartLocked(r: ManagerRecord, note?: string): Promise<void> {
     const restarted: UiEvent = { type: "system", kind: "restarted", text: note ?? RESTARTED_TEXT };
-    await this.stopLocked(r.id, "owner");
+    await this.stopLocked(r.id, "restart");
     const release = await this.reserve();
     try {
       const [launch, mod] = [this.hasTranscript(r) ? "resume" : "new", await this.modFor(r.id)] as const;

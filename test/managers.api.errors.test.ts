@@ -55,7 +55,7 @@ describe("managers REST, errors", () => {
     const id = stageImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]));
     const r = await call(req("POST", `/api/managers/${ID}/messages`, { text: "look", uuid: UUID, attachments: [id] }));
     expect(r.status).toBe(202);
-    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "look", uuid: UUID, by: "loopback", imageIds: [id] } });
+    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "look", uuid: UUID, by: "loopback", owner: true, imageIds: [id] } });
   });
 
   test("bypassPermissions needs confirm: true; without it a 409 and the host is not called, with it the confirm is passed on", async () => {

@@ -130,7 +130,15 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         inbox = e.count;
         return;
       }
-      if (e.type === "status" && e.status === "exited" && failedExit(e.manager)) {
+      // A manager the watchdog found still suspended with open tasks (suspend.watch.ts): once per suspend.
+      const still = e.type === "status" && e.status === "suspended" ? e.manager.exit?.stillOpen : undefined;
+      if (still !== undefined && e.type === "status") {
+        const exit = e.manager.exit!;
+        return send("failed", e.managerId, { text: `Still suspended: ${d.nameOf(e.managerId)} has ${still} open task(s) (${exit.reason}).`, urgent: false, dedupe: `still:${e.managerId}:${exit.at}` });
+      }
+      // A suspend mid-work that was not the owner's (crash.resume.ts `onCut`) is a failure too.
+      const cut = e.type === "status" && e.status === "suspended" && e.manager.exit?.problem === "interrupted";
+      if (e.type === "status" && ((e.status === "exited" && failedExit(e.manager)) || cut)) {
         const exit = e.manager.exit!;
         send("failed", e.managerId, { text: `Failed: ${d.nameOf(e.managerId)} stopped (${exit.reason}${exit.detail ? `: ${exit.detail}` : ""}).`, urgent: false, dedupe: `failed:${e.managerId}:${exit.at}` });
       }

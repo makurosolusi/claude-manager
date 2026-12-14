@@ -105,18 +105,18 @@ export async function routeIdRead(path: string, url: URL, req?: Request, port?: 
 const PERMISSION_MODES = SETTABLE_MODES;
 
 // Host-verb adapter for the workspace verbs (docs/workspace.interfaces.md): `send` with `imageIds`, `permissionMode`.
-const hostSend = (managerId: string, text: string, uuid: string, by: string, imageIds: string[], now: boolean) =>
-  call({ verb: "send", args: { managerId, text, uuid, by, ...(imageIds.length ? { imageIds } : {}), ...(now ? { now } : {}) } });
+const hostSend = (managerId: string, text: string, uuid: string, by: string, imageIds: string[], now: boolean, owner: boolean) =>
+  call({ verb: "send", args: { managerId, text, uuid, by, owner, ...(imageIds.length ? { imageIds } : {}), ...(now ? { now } : {}) } });
 const hostPermissionMode = (managerId: string, mode: PermissionMode, by: string, confirm: boolean) => call({ verb: "permissionMode", args: { managerId, mode, by, ...(confirm ? { confirm } : {}) } });
 
-async function action(id: string, sub: Action, body: Record<string, unknown>, by: string): Promise<Response> {
+async function action(id: string, sub: Action, body: Record<string, unknown>, by: string, owner: boolean): Promise<Response> {
   const managerId = id;
   if (sub === "messages") {
     const uuid = str(body, "uuid");
     if (!isSafeSessionId(uuid)) throw new CliError("uuid: must be a UUID");
     const imageIds = body.attachments === undefined ? [] : stagedImageIds(body.attachments);
     if (body.now !== undefined && typeof body.now !== "boolean") throw new CliError("now: expected true or false");
-    return Response.json(await hostSend(managerId, str(body, "text"), uuid, by, imageIds, body.now === true), { status: HTTP.accepted });
+    return Response.json(await hostSend(managerId, str(body, "text"), uuid, by, imageIds, body.now === true, owner), { status: HTTP.accepted });
   }
   if (sub === "permission-mode") {
     if (typeof body.mode !== "string" || !(PERMISSION_MODES as readonly string[]).includes(body.mode)) throw new CliError(`mode: use one of ${PERMISSION_MODES.join(", ")}`);
@@ -144,7 +144,7 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
 }
 
 /** POST /:id/<action> (the path was checked by isManagersWriteRoute). `by` = "loopback" or the paired device id. */
-export async function routeIdAction(path: string, body: Record<string, unknown>, by: string): Promise<Response> {
+export async function routeIdAction(path: string, body: Record<string, unknown>, by: string, owner = false): Promise<Response> {
   const m = idPath(path)!;
-  return await action(m.id, m.sub as Action, body, by);
+  return await action(m.id, m.sub as Action, body, by, owner);
 }

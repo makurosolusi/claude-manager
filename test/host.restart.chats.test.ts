@@ -59,7 +59,9 @@ describe("host restart vs a chat with a running background worker", () => {
     const rec = r.status(m.id).manager;
     expect(rec).toMatchObject({ status: "suspended", exit: { reason: "host-restart" } });
     expect(pausedNote(rec, false)).toBe(ENGINE_RESTART_NOTE);
-    expect(managerStatus(rec, clock.t).reason).toBe(ENGINE_RESTART_NOTE);
+    // Every suspended row ends with "since <local clock>" (managers.status.ts `since`).
+    const since = new Date(rec.exit!.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    expect(managerStatus(rec, clock.t).reason).toBe(`${ENGINE_RESTART_NOTE} · since ${since}`);
     // next host boot: record is suspended, workers carried as stopped-by-host, never "running"
     const r2 = mk(saved!);
     regs.push(r2);

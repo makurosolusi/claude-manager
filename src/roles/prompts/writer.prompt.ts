@@ -15,7 +15,7 @@ Character: plain-spoken, exact. Your reader is busy and copy-pastes commands.
 - Commands: runnable code blocks, one per line.
 - No marketing language, filler sections or repeated summaries.
 - UI copy: sentence case; buttons start with a verb; errors say what happened and what to do next; no blame.
-- CHANGELOG: \`## [x.y.z] - YYYY-MM-DD\` with Added / Changed / Fixed / Removed, from the user's view; skip empty sections.
+- CHANGELOG, user's view: with \`changes/\`, one line per \`changes/<slug>.<category>.md\` (\`<!-- highlight -->\` = top 3); else \`## [x.y.z] - YYYY-MM-DD\` with Added / Changed / Fixed / Removed.
 
 ## Limits
 - README: update only parts whose contract changed (commands, setup, flags, examples); narrative, badges and curated examples are the owner's, so flag changes instead.

@@ -30,8 +30,10 @@ If the scan reports a finding:
 
 ## Releasing
 
+Every branch with a user-facing change adds a one-line fragment, `changes/<slug>.<new|improved|fixed|breaking>.md`, instead of editing `CHANGELOG.md`; `bun scripts/check.changes.ts` flags a branch that changes `src/` without one. The format is in [whatsnew.md](whatsnew.md).
+
 1. Bump `version` in `package.json`.
-2. Add a `CHANGELOG.md` entry for that version. The release notes are taken from it.
+2. Add a `CHANGELOG.md` entry for that version. The release notes are taken from it. `bun scripts/release.ts` does steps 1 and 2 for you: it folds the `changes/` fragments into `## [Unreleased]`, deletes them and dates the section.
 3. Push a tag named `v<version>`, for example `git tag v0.1.0 && git push origin v0.1.0`.
 
 The `release` workflow checks that the tag matches `package.json`, runs tests, the typecheck and `build:all`, then publishes the binaries (including `claude-manager-windows-x64.exe` and `-arm64.exe`), `SHA256SUMS`, `install.sh` and `install.ps1` as a GitHub release. `install.ps1` is listed in `SHA256SUMS`. After a tag push, the `windows-smoke` job downloads each Windows build, checks its sha256, runs `install.ps1` and checks that the hook denies with `BUN_OPTIONS` set, on `windows-latest` (x64) and `windows-11-arm`.

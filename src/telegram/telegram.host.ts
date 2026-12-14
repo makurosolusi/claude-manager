@@ -62,7 +62,7 @@ export interface ServiceWiring {
 }
 
 export interface TelegramHostDeps {
-  reg: { list(): ManagerRecord[]; send(id: string, text: string, uuid: string, from?: TurnFrom): Promise<void> };
+  reg: { list(): ManagerRecord[]; send(id: string, text: string, uuid: string, from?: TurnFrom, imageIds?: readonly string[], by?: string, o?: { ownerTry?: boolean }): Promise<void> };
   /** The host's verb handlers (approvals, interrupt, workers.control, tasks.digest), called like the socket does. */
   handlers: () => HostHandlers;
   /** The dashboard is subscribed to this manager. */
@@ -193,7 +193,8 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   inbound = createInbound({
     pairing: svc.pairing, callbacks: svc.callbacks, api: () => api, push: (i) => void push(i), target, managers: () => d.reg.list(), nameOf,
     sessionOf: (id) => d.reg.list().find((m) => m.id === id)?.sessionId ?? id,
-    deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app"), call,
+    // The paired owner's words: an "app" turn for policy, but a spawn may try an exhausted connection (ownerTry).
+    deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,
     recordOrder: (session, text, by) => recordHostOrder(session, text, by, d.log),
     track: (id, uuid) => relay.track(id, uuid), setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,

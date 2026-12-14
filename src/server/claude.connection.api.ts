@@ -1,14 +1,15 @@
 import type { Database } from "bun:sqlite";
-import { testConnection, TestThrottledError, type TestInput } from "../claude/connection.check.ts";
+import { testConnection, TestThrottledError } from "../claude/connection.check.ts";
 import { loadList, StaleConnectionError, writeList } from "../claude/connection.store.ts";
 import { HISTORY_DEFAULT_LIMIT, readHistory } from "../claude/connections.history.ts";
 import { importSettingsEnv } from "../claude/connections.import.ts";
 import { listFromInput } from "../claude/connections.input.ts";
+import { healthNow, readState } from "../claude/connections.state.ts";
 import { findEntry } from "../claude/connections.use.ts";
 import type { ConnectionsInput } from "../claude/connections.types.ts";
 import { backupsView, connectionsView, restoreBackup } from "../claude/connections.view.ts";
 import { HostCallError, HostDownError } from "../host/host.client.ts";
-import { applyNow, hostEnvNow, importHostEnvNow, usedByNow, useConnection } from "./claude.connections.host.ts";
+import { applyNow, hostEnvNow, importHostEnvNow, recordCheck, usedByNow, useConnection } from "./claude.connections.host.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
@@ -53,8 +54,28 @@ const applied = async (cwd: string | null = null) => {
   return Response.json(connectionsView(cwd, await usedByNow()));
 };
 
+type Run = Parameters<typeof testConnection>[1];
+
+/** Test: one real call, recorded on the entry (ok clears its exhausted mark), then answered. */
+async function testAndRecord(id: unknown, run?: Run) {
+  const r = await testConnection({ id }, run);
+  await recordCheck(id as string, r);
+  return r;
+}
+
+/** Switch now: an exhausted token entry gets a real call first, so a stale mark never makes the pick a silent no-op. 409 when it still fails. */
+async function switchTo(id: unknown, run?: Run): Promise<Response> {
+  const entry = findEntry(loadList().list, id);
+  if (entry.kind === "token" && healthNow(entry, readState()).status === "exhausted") {
+    const r = await testAndRecord(entry.id, run);
+    if (!r.ok) return fail(STATUS.conflict, `${entry.name} is still unusable: ${r.message}`);
+  }
+  await useConnection(entry.id);
+  return Response.json(connectionsView(null, await usedByNow()));
+}
+
 /** Routes one write after the guard; `etag` is the If-Match the caller read. */
-async function routeWrite(path: string, method: string, body: Record<string, unknown>, etag: string, run?: Parameters<typeof testConnection>[1]): Promise<Response> {
+async function routeWrite(path: string, method: string, body: Record<string, unknown>, etag: string, run?: Run): Promise<Response> {
   if (method === "PUT") {
     const cur = loadList();
     if (cur.etag !== etag) throw new StaleConnectionError();
@@ -63,7 +84,7 @@ async function routeWrite(path: string, method: string, body: Record<string, unk
   }
   if (path === TEST) {
     if (etag !== loadList().etag) throw new StaleConnectionError();
-    return Response.json(await testConnection(body as TestInput, run));
+    return Response.json(await testAndRecord(body.id, run));
   }
   if (path === RESTORE) {
     restoreBackup(body.id, etag);
@@ -71,8 +92,7 @@ async function routeWrite(path: string, method: string, body: Record<string, unk
   }
   if (path === USE) {
     if (etag !== loadList().etag) throw new StaleConnectionError();
-    await useConnection(findEntry(loadList().list, body.id).id);
-    return Response.json(connectionsView(null, await usedByNow()));
+    return switchTo(body.id, run);
   }
   if (path === IMPORT_HOST_ENV) {
     if (etag !== loadList().etag) throw new StaleConnectionError();
@@ -83,7 +103,7 @@ async function routeWrite(path: string, method: string, body: Record<string, unk
   return applied(typeof body.cwd === "string" ? body.cwd : null);
 }
 
-export function makeClaudeConnectionModule(run?: Parameters<typeof testConnection>[1]): ApiModule {
+export function makeClaudeConnectionModule(run?: Run): ApiModule {
   const isWrite = (m: string, p: string) => (m === "PUT" && trim(p) === CONNECTIONS_PATH) || (m === "POST" && POSTS.includes(trim(p)));
   return {
     matches: (p) => PATHS.includes(trim(p)),

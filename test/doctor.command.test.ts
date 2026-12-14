@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { checkClaude, claudeVersionOnce } from "../src/commands/doctor.command.ts";
 import { useTempHome } from "./test.home.ts";
@@ -34,6 +34,8 @@ posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/F
   const { dir, calls } = await stubClaude();
   // doctor adds a "Leftover processes" section when the host runs a QA browser; an empty `ps` keeps this test off the machine's process list.
   writeFileSync(join(dir, "ps"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  // The stub's `#!/usr/bin/env bun` needs a `bun` on this narrow PATH; the npm package names its binary `bun.exe`.
+  symlinkSync(process.execPath, join(dir, "bun"));
   const env = {
     ...process.env, HOME: ctx.home, CLAUDE_CONFIG_DIR: ctx.claude, CLAUDE_MANAGER_HOME: ctx.app,
     PATH: `${dir}:${dirname(process.execPath)}:/usr/bin:/bin`,

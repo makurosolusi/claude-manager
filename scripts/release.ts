@@ -2,9 +2,11 @@
 // Every command has a hard timeout; each step prints one line with its elapsed time and any failure exits non-zero.
 // Verification reads the release through the API and SHA256SUMS only: binaries are never downloaded.
 import {
-  bumpChangelog, bumpPackageJson, classifyFailures, failedTestNames, parseSemver, semverGreater, unreleasedBody,
+  bumpChangelog, bumpPackageJson, classifyFailures, failedTestNames, foldFragments, foldProblem, parseSemver, semverGreater, unreleasedBody,
   verifyAssets, type ReleaseAsset,
 } from "./release.lib";
+import { CHANGES_DIR } from "../src/whatsnew/whatsnew.fragment.ts";
+import { readFragments } from "../src/whatsnew/whatsnew.source.ts";
 
 const MIN = 60_000;
 const GIT_MS = 60_000; // also covers push and fetch over a slow link
@@ -55,7 +57,11 @@ async function preconditions({ v, tag }: Ctx): Promise<string[]> {
   await git(["fetch", "origin", "main"]);
   const behind = Number(await git(["rev-list", "--count", "HEAD..origin/main"]));
   if (branch === "main" && behind > 0) bad.push(`main is ${behind} commit(s) behind origin/main`);
-  if (!unreleasedBody(await Bun.file("CHANGELOG.md").text())) bad.push("CHANGELOG has no non-empty `## [Unreleased]`");
+  const changelog = await Bun.file("CHANGELOG.md").text();
+  const frags = readFragments(".");
+  if (!unreleasedBody(changelog) && !frags.length) bad.push("CHANGELOG has no non-empty `## [Unreleased]` and changes/ has no fragments");
+  const unfoldable = foldProblem(changelog, frags); // before any checkout or bump, so a bad fragment never stops a release halfway
+  if (unfoldable) bad.push(unfoldable);
   if (await git(["tag", "-l", tag])) bad.push(`tag ${tag} already exists locally`);
   if (await git(["ls-remote", "--tags", "origin", `refs/tags/${tag}`])) bad.push(`tag ${tag} already exists on origin`);
   return bad;
@@ -65,7 +71,10 @@ async function branchAndBump({ v, branch }: Ctx) {
   await git(["checkout", "-b", branch]);
   const today = new Date().toISOString().slice(0, 10);
   await Bun.write("package.json", bumpPackageJson(await Bun.file("package.json").text(), v));
-  await Bun.write("CHANGELOG.md", bumpChangelog(await Bun.file("CHANGELOG.md").text(), v, today));
+  const frags = readFragments(".");
+  const folded = foldFragments(await Bun.file("CHANGELOG.md").text(), frags);
+  await Bun.write("CHANGELOG.md", bumpChangelog(folded, v, today));
+  if (frags.length) await git(["rm", "-q", ...frags.map((f) => `${CHANGES_DIR}/${f.name}`)]); // folded into CHANGELOG.md
   await git(["add", "package.json", "CHANGELOG.md"]); // never `add -A`: untracked files stay out
   await git(["commit", "-m", `chore(release): bump version to ${v}`, "-m", TRAILER]);
 }

@@ -75,9 +75,10 @@ export function explain(detail: string): string {
 
 /**
  * Proves Claude Code works through saved token connection `input.id`: one isolated `claude -p` turn (no tools, no
- * settings, no session saved) with its URL and token. Never returns or logs the token. Health is not marked here.
+ * settings, no session saved) with its URL and token. Never returns or logs the token. Health is not marked here (the
+ * caller records the result). `signal` kills the turn (the host is stopping).
  */
-export async function testConnection(input: TestInput, o: { claudeBin?: string; run?: OneshotRun } = {}): Promise<TestResult> {
+export async function testConnection(input: TestInput, o: { claudeBin?: string; run?: OneshotRun; signal?: AbortSignal } = {}): Promise<TestResult> {
   if (typeof input.id !== "string" || !input.id) throw new CliError("id: expected a connection id from the list");
   const entry = readList().entries.find((e) => e.id === input.id);
   if (!entry) throw new CliError(`connection ${input.id} not found; reload the list`, 1, "not_found");
@@ -98,7 +99,7 @@ export async function testConnection(input: TestInput, o: { claudeBin?: string; 
   stamp(); // another process starting a test now sees this one
   running = true;
   try {
-    const res = await (o.run ?? defaultRun)(argv, { cwd, env, stdin: "ping", timeoutMs: TEST_TIMEOUT_MS });
+    const res = await (o.run ?? defaultRun)(argv, { cwd, env, stdin: "ping", timeoutMs: TEST_TIMEOUT_MS, ...(o.signal ? { signal: o.signal } : {}) });
     let envelope: { is_error?: boolean; result?: unknown } | undefined;
     try {
       envelope = JSON.parse(res.stdout);

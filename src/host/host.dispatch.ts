@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import type { Approvals } from "./approvals.ts";
 import type { Warning } from "./health.ts";
 import type { HostHandler, HostHandlers } from "./host.socket.ts";
-import { SHUTDOWN_SAFE_VERBS, type HostEvent, type HostVerb, type ManagerRecord, type RecoverHow } from "./host.types.ts";
+import { SHUTDOWN_SAFE_VERBS, suspendedSince, type HostEvent, type HostVerb, type ManagerRecord, type RecoverHow } from "./host.types.ts";
 import { continueCwd, type ContinueDeps } from "./manager.continue.ts";
 import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
@@ -110,6 +110,8 @@ function str(args: unknown, key: string): string {
 }
 const bad = (message: string): never => { throw new CliError(message); };
 const optStr = (args: Record<string, unknown>, key: string): string | undefined => (args[key] === undefined ? undefined : str(args, key));
+/** `owner: true` = an owner channel (dashboard owner, owner CLI, Telegram) sent it: a spawn may try an exhausted connection. */
+const ownerArg = (args: Record<string, unknown>): boolean => (args.owner === undefined ? false : typeof args.owner === "boolean" ? args.owner : bad("owner must be true or false"));
 const HOW: Record<RecoverHow, RecoverHow> = { vault: "vault", resume: "resume", new: "new", brain: "brain" };
 
 /** Handlers for every manager verb. `ping`, `shutdown` are the daemon's; policy verbs come from `policyHandlers`. */
@@ -148,11 +150,11 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...permissionModeHandlers(reg),
     ...d.grants?.handlers(),
     ...d.changes?.handlers(),
-    list: () => ({ managers: reg.list().map((m) => ({ ...m, waitingOn: reg.waitingOn(m.id), board: d.board?.summary(m.id) })) }),
+    list: () => ({ managers: reg.list().map((m) => ({ ...m, suspendedSince: suspendedSince(m), waitingOn: reg.waitingOn(m.id), board: d.board?.summary(m.id) })) }),
     busy: () => ({ chats: reg.busyChats() }),
     start: async (args) => {
       const a = args as Record<string, unknown>;
-      const o = { cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true, model: optStr(a, "model"), ...(a.workspace === true ? { workspace: true } : {}) };
+      const o = { cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true, model: optStr(a, "model"), ...(a.workspace === true ? { workspace: true } : {}), ownerTry: ownerArg(a) };
       const division = optStr(a, "division");
       if (division) {
         if (!d.loadConfig) throw new CliError("this host cannot resolve divisions", 1, "conflict");
@@ -176,12 +178,13 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const a = args as Record<string, unknown>;
       const imageIds = a.imageIds === undefined ? undefined : Array.isArray(a.imageIds) && a.imageIds.every((x) => typeof x === "string") ? (a.imageIds as string[]) : bad("imageIds must be an array of strings");
       if (a.now !== undefined && typeof a.now !== "boolean") bad("now must be true or false");
-      if (a.now) await reg.interrupt(id);
-      await reg.send(id, text, uuid, "owner", imageIds, by);
+      if (a.now) await reg.interrupt(id, { by: "send-now", rule: `a new message sent with "now"` });
+      await reg.send(id, text, uuid, "owner", imageIds, by, { ownerTry: ownerArg(a) });
       const images = imageIds?.length ? (rowsFor([uuid]).get(uuid) ?? []).map(refOfRow) : [];
       return { accepted: true, ...(images.length ? { images } : {}) };
     },
-    interrupt: async (args) => (await reg.interrupt(str(args, "managerId")), { accepted: true }),
+    // Every caller of the verb is the owner's own action: the dashboard button, Telegram, Ctrl-C in `run`.
+    interrupt: async (args) => (await reg.interrupt(str(args, "managerId"), { by: "owner" }), { accepted: true }),
     stop: (args) => reg.stop(str(args, "managerId")),
     forget: async (args) => {
       const id = str(args, "managerId");
@@ -209,7 +212,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     pin: (args) => reg.pin(str(args, "managerId"), args.pinned !== false),
     status: (args) => {
       const view = reg.status(str(args, "managerId"));
-      return { ...view, health: d.health(view.manager), ...(d.brain ? { brain: d.brain.status(view.manager) } : {}) };
+      return { ...view, manager: { ...view.manager, suspendedSince: suspendedSince(view.manager) }, health: d.health(view.manager), ...(d.brain ? { brain: d.brain.status(view.manager) } : {}) };
     },
     recover,
     subscribe: (args, ctx) => {

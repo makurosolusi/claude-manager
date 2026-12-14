@@ -266,7 +266,7 @@ Managers send bug reports and ideas to a feedback server. Set it up in Settings 
 - **Claude Code:** the `claude` CLI, on your `PATH` or in its usual install folder (`~/.local/bin`, Homebrew, ...); otherwise set its location in Settings, Claude Code or with `claude-manager config set claudePath <path>` ([details](docs/configuration.md#finding-claude-code)). Managers need version 2.1.332 or newer (the tested version). `claude-manager doctor` warns on older versions.
 - **Install script:** `curl`, and `sha256sum` or `shasum` (Windows: PowerShell 5.1, which ships with Windows).
 - **Dashboard:** a modern web browser.
-- **Development:** Bun 1.4.2.
+- **Development:** Bun 1.4.5.
 
 ## Docs
 

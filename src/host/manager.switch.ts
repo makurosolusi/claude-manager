@@ -114,7 +114,7 @@ export abstract class RegistrySwitch extends RegistryWorkers {
     if (!p) return;
     this.pendingSwitch.delete(r.id);
     const wasLive = this.hasChild(r.id);
-    await this.stopLocked(r.id, "owner");
+    await this.stopLocked(r.id, "restart");
     r.agent = p.agent;
     this.persist();
     this.log(`manager ${r.id}: agent ${p.agent} (by ${p.by})`);

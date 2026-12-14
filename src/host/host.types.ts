@@ -26,7 +26,7 @@ import type { HostEvent } from "./host.event.types.ts";
 
 export type { BudgetLevel, BudgetState } from "./host.smart.types.ts";
 
-export { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./manager.record.ts";
+export { MANAGER_NAME_MAX, suspendedSince, type CutBy, type ExitReason, type ManagerRecord, type ManagerStatus, type StopSource } from "./manager.record.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 
 /** `host/state.json` (PLAN/10 §4.2). */
@@ -78,13 +78,13 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
   busy: { args: Empty; result: { chats: { id: string; name: string | null; workers: string[] }[] } };
   /** Continues the project's pinned manager unless `separate`; `model` is stored on a new record only. 400 bad cwd or model, 409 cap. */
   /** `division` (not with `agent`) starts that division's manager; "default" is the plain manager. */
-  start: { args: { cwd: string; prompt?: string; agent?: string; division?: string; separate?: boolean; model?: string; workspace?: boolean }; result: ManagerRecord & { /** Set when a quiet manager was suspended to make room at the cap. */ note?: string } };
+  start: { args: { cwd: string; prompt?: string; agent?: string; division?: string; separate?: boolean; model?: string; workspace?: boolean; /** An owner channel sent it: may try an exhausted connection. */ owner?: boolean }; result: ManagerRecord & { /** Set when a quiet manager was suspended to make room at the cap. */ note?: string } };
   /**
    * Restores and resumes a manager without a child first. 404, 409 cap. `by` = who typed it ("loopback" or a device
    * id, default "loopback"); an explicit order in `text` becomes the session's owner order.
    */
   /** `now`: the running turn is interrupted first, so the message is the next thing the manager reads. */
-  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[]; now?: boolean }; result: { accepted: true; /** Refs of the stored images, for the sender's bubble. */ images?: AttachmentRef[] } };
+  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[]; now?: boolean; /** An owner channel sent it: may try an exhausted connection. */ owner?: boolean }; result: { accepted: true; /** Refs of the stored images, for the sender's bubble. */ images?: AttachmentRef[] } };
   interrupt: { args: ById; result: { accepted: true } };
   stop: { args: ById; result: ManagerRecord };
   /** Stops the child and drops the record, its pin and its MCP config. */
@@ -220,7 +220,7 @@ export const HOST_VERBS = [
   "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.recheck", "claude.status", "claude.auth", "workers.list", "workers.control", "board", "board.close", "shells.list", "shells.tail", "shells.stop", "shutdown",
-  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv",
+  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv", "connections.checked",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state", "tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
   ...TELEGRAM_VERBS,

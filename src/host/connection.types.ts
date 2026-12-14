@@ -7,8 +7,11 @@ import type { ManagerRegistry } from "./manager.registry.ts";
 // Host-side shapes of the Claude connections (connection.failover.ts, manager.connection.ts): the turn result a manager
 // record carries and the connection verbs. `HostVerbs` extends `ConnectionVerbs`, so they are in `HOST_VERBS` like the rest.
 
-/** Why a manager's last turn failed. `retrying`: the host is switching connection and runs the turn again by itself. */
-export interface TurnError { class: ConnErrorClass; message: string; at: string; retrying?: boolean }
+/**
+ * Why a manager's last turn failed. `retrying`: the host is switching connection and runs the turn again by itself.
+ * `interrupted`: the host cut the turn mid-work (budget, send-now, a host rule); no person rejected anything.
+ */
+export interface TurnError { class: ConnErrorClass | "interrupted"; message: string; at: string; retrying?: boolean }
 
 export interface ConnectionVerbs {
   /** Restarts the child on the same session once quiet, so it picks the connection again ("Restart when idle", "Restart with <next>"). */
@@ -23,6 +26,8 @@ export interface ConnectionVerbs {
   "connections.hostEnv": { args: Record<string, never>; result: { found: HostEnvFound[] } };
   /** The owner's "Move to Connections": a list entry from the host env's token. 409 none, API key only, or already listed. */
   "connections.importHostEnv": { args: Record<string, never>; result: { id: string; name: string; fp: Fingerprint } };
+  /** The owner's Test (or Switch now's check) ran one real call on entry `id`: its result is recorded; ok clears its exhausted mark. 404 unknown. */
+  "connections.checked": { args: { id: string; ok: boolean; errorClass: ConnErrorClass | null }; result: { recorded: true } };
 }
 
 /** What ConnectionFailover (connection.failover.ts) needs from the registry. */

@@ -9,12 +9,18 @@ import type { TaskDigest } from "../tasks/tasks.types.ts";
 /** How long `nodes status` waits for the host's manager list. */
 export const MANAGERS_LIST_MS = 1500;
 
-/** `board` = the Work board summary the host's `list` carries; absent when the host could not build one. */
-export interface NodeManagerTurn { id: string; name: string | null; status: ManagerRecord["status"]; lastTurnOk: boolean | null; lastError: TurnError | null; board?: BoardSummary }
+/**
+ * `board` = the Work board summary the host's `list` carries; absent when the host could not build one. `suspendedSince`
+ * = when a suspended manager stopped (ISO); absent unless it is suspended.
+ */
+export interface NodeManagerTurn { id: string; name: string | null; status: ManagerRecord["status"]; lastTurnOk: boolean | null; lastError: TurnError | null; board?: BoardSummary; suspendedSince?: string }
 
 /** Each manager's status and last turn result, from the records the host lists. */
 export const managerTurns = (managers: (ManagerRecord & { board?: BoardSummary })[]): NodeManagerTurn[] =>
-  managers.map((m) => ({ id: m.id, name: m.name ?? null, status: m.status, lastTurnOk: m.lastTurnOk ?? null, lastError: m.lastError ?? null, ...(m.board ? { board: m.board } : {}) }));
+  managers.map((m) => ({
+    id: m.id, name: m.name ?? null, status: m.status, lastTurnOk: m.lastTurnOk ?? null, lastError: m.lastError ?? null,
+    ...(m.board ? { board: m.board } : {}), ...(m.suspendedSince ? { suspendedSince: m.suspendedSince } : {}),
+  }));
 
 /** The host's managers as `managerTurns`; null when the host is not running or did not answer in time. */
 export async function nodeManagers(list: () => Promise<(ManagerRecord & { board?: BoardSummary })[]> = async () => (await hostCall<{ managers: (ManagerRecord & { board?: BoardSummary })[] }>({ verb: "list", args: {} }, { timeoutMs: MANAGERS_LIST_MS })).managers): Promise<NodeManagerTurn[] | null> {
@@ -31,7 +37,8 @@ export async function nodeManagers(list: () => Promise<(ManagerRecord & { board?
 export function managersLine(turns: NodeManagerTurn[] | null): string {
   if (turns === null) return "Managers: unknown (host not answering)";
   const failed = turns.filter((t) => t.lastTurnOk === false && t.lastError);
-  return `Managers: ${turns.length}${failed.length ? ` · last turn failed: ${failed.map((t) => `${t.name ?? t.id.slice(0, 8)} (${t.lastError!.class})`).join(", ")}` : ""}`;
+  const since = (t: NodeManagerTurn) => (t.suspendedSince ? `, suspended since ${t.suspendedSince}` : "");
+  return `Managers: ${turns.length}${failed.length ? ` · last turn failed: ${failed.map((t) => `${t.name ?? t.id.slice(0, 8)} (${t.lastError!.class}${since(t)})`).join(", ")}` : ""}`;
 }
 
 /** The host's open tasks (`tasks.digest`, open only, at most DIGEST_OPEN_MAX); null when the host is stopped, silent or too old to know the verb. */

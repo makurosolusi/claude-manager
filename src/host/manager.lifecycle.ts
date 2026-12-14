@@ -283,7 +283,7 @@ export abstract class RegistryCore extends RegistryBase {
     const pending = this.pendingFor(rec.id);
     for (const a of pending) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
     if (!this.state.managers.includes(rec)) return; // forgotten: no status, no crash recovery
-    const { status, record } = exitRecord(exit, live.stopReason, this.now());
+    const { status, record } = exitRecord(exit, live.stopReason, this.now(), live.interruptBy);
     const unread = live.child.unechoedTurns();
     Object.assign(rec, { exit: record, pid: null });
     if (unread.length) requeueTurns(rec, rec.note, unread, this.log);

@@ -8,7 +8,7 @@ useManagersApi();
 describe("POST messages with now", () => {
   test("`now` reaches the host send verb; without it the args are unchanged", async () => {
     expect((await call(req("POST", `/api/managers/${ID}/messages`, { text: "go", uuid: UUID, now: true }))).status).toBe(202);
-    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "go", uuid: UUID, by: "loopback", now: true } });
+    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "go", uuid: UUID, by: "loopback", owner: true, now: true } });
     await call(req("POST", `/api/managers/${ID}/messages`, { text: "go", uuid: UUID }));
     expect(lastCall().args).not.toHaveProperty("now");
   });

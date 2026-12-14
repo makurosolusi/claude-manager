@@ -14,7 +14,7 @@ export const TERMS_NOTE = "Meant for your own proxy tokens and API keys. Rotatin
 export const APPLIES_NEW = "Applies to new chats and restarts. Chats already running move over only if their connection fails.";
 export const HELP = {
   mode: "Auto uses the first healthy connection from the top. Manual prefers the one you pick; if it fails, claude-manager still switches to the next healthy one and tells you.",
-  state: "Health comes from real errors. Rejected (401/403) stays red until you replace the token. Exhausted (usage limit or 429) clears at its reset time. Proxy down or 5xx is just retried. Active is the connection in use: it stays until it fails or you pick another, so chats do not flip back and forth.",
+  state: "Health comes from real errors. Rejected (401/403) stays red until you replace the token. Exhausted (usage limit or 429) is rechecked at its reset time and clears at once when a real call works (Test, Recheck, Switch now or a chat turn); your own message always tries it. Proxy down or 5xx is just retried. Active is the connection in use: it stays until it fails or you pick another, so chats do not flip back and forth.",
   fingerprint: "The last 4 characters and a short hash of the token, so you can tell tokens apart. The token itself is never shown.",
 } as const;
 /** Days before an expiry date from which the card warns (the server notifies from the same point). */
@@ -113,6 +113,34 @@ export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone;
   if (active && e.connected === false) return { tone: "danger", text: `Failing: ${e.lastError?.class ?? "error"}` };
   if (active && e.connected === true) return { tone: "success", text: "Connected" };
   return active ? { tone: "info", text: "Active, no call yet" } : { tone: "neutral", text: "OK" };
+}
+
+/** "Last real call: ok at HH:MM" or "Last real call: failed (rate_limit) at HH:MM", the newer of the two; "none yet" without one. */
+export function lastCallText(e: ConnEntryView): string {
+  const failed = e.lastError && (!e.lastOk || e.lastError.at > e.lastOk);
+  if (failed) return `Last real call: failed (${e.lastError!.class}) at ${clock(e.lastError!.at)}`;
+  return e.lastOk ? `Last real call: ok at ${clock(e.lastOk)}` : "Last real call: none yet";
+}
+
+/** ISO time of the entry's latest real call, ok or failed ("" when none). */
+const lastCallAt = (e: ConnEntryView): string => [e.lastOk ?? "", e.lastError?.at ?? ""].sort().at(-1)!;
+
+/**
+ * Merge or Replace of duplicate `dupId` with its original: the PUT entries and which id stays. Replace keeps the
+ * duplicate in the original's place. Merge keeps the original's name and place, but under the id with the newer real
+ * call, so its state (an ok call, not a stale exhausted mark) is what remains.
+ */
+export function dedupeInputs(v: ConnectionsView, dupId: string, how: "merge" | "replace"): { entries: ConnEntryInput[]; kept: string; gone: string } {
+  const cur = inputsOf(v);
+  const dupView = v.entries.find((e) => e.id === dupId);
+  const origView = v.entries.find((e) => e.id === dupView?.duplicateOf?.id);
+  const dup = cur.find((e) => e.id === dupId);
+  const orig = cur.find((e) => e.id === origView?.id);
+  if (!dupView || !origView || !dup || !orig) return { entries: cur, kept: dupId, gone: dupId };
+  const keepDup = how === "replace" || lastCallAt(dupView) > lastCallAt(origView);
+  const stay = keepDup ? (how === "merge" ? { ...dup, name: orig.name } : dup) : orig;
+  const entries = cur.filter((e) => e.id !== dupId).map((e) => (e.id === orig.id ? stay : e));
+  return { entries, kept: stay.id as string, gone: keepDup ? orig.id as string : dupId };
 }
 
 /** "Expires 2026-12-20 (in 3 days)" with a warning flag from EXPIRY_WARN_DAYS before; null without a date. */

@@ -98,6 +98,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/workspace/changes/undo", reason: "dashboard only: Undo restores the owner's files from the shadow history after the owner has seen the diff; an agent must not roll back files itself" },
   { method: "POST", path: "/api/workspace/open", reason: "dashboard only: the browser's Open folder dialog on this computer; from Terminal `claude-manager projects add <dir>` does the same" },
   { method: "POST", path: "/api/workspace/create", reason: "dashboard only: New project creates a folder the owner named and picked on this computer; an agent creates folders with its own tools" },
+  { method: "PUT", path: "/api/whatsnew/seen", reason: "dashboard only: the owner's Mark all as seen and the update toast on the What's new page; the route refuses agent callers, and `claude-manager whatsnew` only reads" },
   { method: "PUT", path: "/api/workspace/sidebar", reason: "dashboard only: the owner arranges the Workspace projects sidebar (groups, order, pins, unread); the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/chats/trash", reason: "dashboard only: the owner deletes Workspace chats to the trash; the route refuses agent callers and running chats" },
   { method: "POST", path: "/api/workspace/shells", reason: "dashboard only: interactive terminal, the owner types into it on this computer; an agent runs commands with its own tools" },

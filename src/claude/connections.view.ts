@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { listBackupFiles, readBackupText } from "./connection.backup.ts";
-import { entryFp } from "./connection.fingerprint.ts";
+import { duplicatesOf, entryFp } from "./connection.fingerprint.ts";
 import { connectionPath, loadList, parseListText, writeList, type LoadedList } from "./connection.store.ts";
 import { daysUntil, expiryWarnings, pickConnection } from "./connections.pick.ts";
 import { settingsEnvFindings } from "./connections.settings.ts";
@@ -16,11 +16,11 @@ export const connectedOf = (r: ConnResult | null): boolean | null =>
   !r || (!r.lastOk && !r.lastError) ? null : Boolean(r.lastOk && (!r.lastError || r.lastOk >= r.lastError.at));
 
 /** One entry as shown. */
-export function entryView(e: ConnEntry, health: ConnEntryView["health"], result: ConnResult | null, usedBy: ConnUsedBy, now = new Date()): ConnEntryView {
+export function entryView(e: ConnEntry, health: ConnEntryView["health"], result: ConnResult | null, usedBy: ConnUsedBy, now = new Date(), duplicateOf: ConnEntryView["duplicateOf"] = null): ConnEntryView {
   return {
     id: e.id, name: e.name, kind: e.kind, baseUrl: e.baseUrl ?? null, fingerprint: e.kind === "token" ? entryFp(e) : null, tokenSetAt: e.tokenSetAt,
     expiresOn: e.expiresOn ?? null, expiresInDays: e.expiresOn ? daysUntil(e.expiresOn, now) : null, health,
-    connected: connectedOf(result), lastOk: result?.lastOk ?? null, lastError: result?.lastError ?? null, expiredAt: result?.first401At ?? null, usedBy, quota: "unknown",
+    connected: connectedOf(result), lastOk: result?.lastOk ?? null, lastError: result?.lastError ?? null, expiredAt: result?.first401At ?? null, usedBy, quota: "unknown", duplicateOf,
   };
 }
 
@@ -32,11 +32,12 @@ export function viewOfLoaded({ list, text, etag }: LoadedList, cwd: string | nul
   const state = readState();
   const pick = pickConnection(list, state, now);
   const used = usedBy ?? {};
+  const dups = duplicatesOf(list.entries);
   return {
     mode: list.mode, preferred: list.preferred ?? null, setAt: text === undefined ? null : list.setAt || null, source: text === undefined ? null : list.source,
     entries: list.entries.map((e) => {
       const u = used[e.id] ?? nobody();
-      return entryView(e, healthNow(e, state, now), resultNow(e, state), { ...u, host: u.host || pick.entry?.id === e.id }, now);
+      return entryView(e, healthNow(e, state, now), resultNow(e, state), { ...u, host: u.host || pick.entry?.id === e.id }, now, dups.get(e.id) ?? null);
     }),
     usedByKnown: usedBy !== null, active: pick.entry?.id ?? null, allUnusable: pick.allUnusable, expiry: expiryWarnings(list, now), etag,
     envApiKey: Boolean(process.env.ANTHROPIC_API_KEY), settingsEnv: settingsEnvFindings(cwd),

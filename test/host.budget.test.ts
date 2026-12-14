@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { budgetHealth, checkState, HostBudget } from "../src/host/host.budget.ts";
 import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
-import type { BudgetLevel, BudgetState, HostEvent, ManagerRecord } from "../src/host/host.types.ts";
+import type { BudgetLevel, BudgetState, CutBy, HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
 import type { ModState } from "../src/mod/mod.state.ts";
 import { withHealthLinks } from "../src/server/managers.service.ts";
@@ -27,7 +27,7 @@ function setup(records: Partial<ManagerRecord>[], now = () => NOW) {
   const quietChild = (id: string) => !busy.has(id) && recs.some((r) => r.id === id && r.pid !== null);
   const reg = {
     list: () => recs.map((r) => ({ ...r })),
-    interrupt: async (id: string) => void calls.push(`interrupt ${id}`),
+    interrupt: async (id: string, cut: CutBy) => void calls.push(`interrupt ${id} by ${cut.by}`),
     stop, quietChild,
     stopWhenQuiet: async (id: string, reason: string) => quietChild(id) && (await stop(id, reason), true),
   };
@@ -154,7 +154,7 @@ describe("HostBudget.apply", () => {
     s.budget.apply(state("runaway", { a: entry("runaway"), z: entry("runaway") }));
     s.budget.apply(state("runaway", { a: entry("runaway"), z: entry("runaway") }));
     await settle();
-    expect(s.calls).toEqual(["interrupt a", "stop a budget"]);
+    expect(s.calls).toEqual(["interrupt a by budget", "stop a budget"]);
   });
 
   test("a manager missing from perManager falls back to the global daily level", async () => {
@@ -268,7 +268,7 @@ describe("budget verbs in dispatch", () => {
     const h = buildHandlers({ registry, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null });
     await h.start!({ cwd: "/p", model: "haiku" }, {} as HandlerContext);
     await h.start!({ cwd: "/p" }, {} as HandlerContext);
-    expect(starts).toEqual([{ cwd: "/p", separate: false, model: "haiku", prompt: undefined, agent: undefined }, { cwd: "/p", separate: false, model: undefined, prompt: undefined, agent: undefined }]);
+    expect(starts).toEqual([{ cwd: "/p", separate: false, model: "haiku", prompt: undefined, agent: undefined, ownerTry: false }, { cwd: "/p", separate: false, model: undefined, prompt: undefined, agent: undefined, ownerTry: false }]);
     expect(() => h.start!({ cwd: "/p", model: 5 } as never, {} as HandlerContext)).toThrow("model must be a non-empty string");
   });
 

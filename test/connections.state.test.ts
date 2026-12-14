@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fingerprint } from "../src/claude/connection.fingerprint.ts";
-import { BACKOFF_MS, getCurrent, healthNow, markFailure, markOk, nextHealth, readState, setCurrent, statePath } from "../src/claude/connections.state.ts";
+import { BACKOFF_MS, getCurrent, healthNow, markFailure, markOk, nextHealth, readState, recordResult, setCurrent, statePath } from "../src/claude/connections.state.ts";
 import type { ConnEntry } from "../src/claude/connections.types.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode } from "./test.platform.ts";
@@ -46,6 +46,16 @@ describe("connection health", () => {
     expect(healthNow(entry(), readState(), min(6)).status).toBe("ok");
     markOk(entry());
     expect(readState().entries).toEqual({});
+  });
+
+  test("a real call that went through clears the exhausted mark at once, before its reset time; a failed one keeps it", () => {
+    markFailure(entry(), { kind: "rate_limit", resetsAt: min(600).toISOString() }, NOW);
+    recordResult(entry(), { ok: false, errorClass: "rate_limit" }, min(1));
+    expect(healthNow(entry(), readState(), min(2)).status).toBe("exhausted");
+    recordResult(entry(), { ok: true }, min(3));
+    expect(healthNow(entry(), readState(), min(4)).status).toBe("ok");
+    expect(readState().entries).toEqual({});
+    expect(readState().results?.a?.lastOk).toBe(min(3).toISOString());
   });
 
   test("setCurrent keeps a sticky id beside the health records", () => {

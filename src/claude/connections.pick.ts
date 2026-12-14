@@ -13,16 +13,23 @@ export function tryOrder(list: ConnList): ConnEntry[] {
   return pref ? [pref, ...list.entries.filter((e) => e !== pref)] : list.entries;
 }
 
+/** `fromTop`: skip the sticky current entry; `tryExhausted`: fall back to an exhausted entry rather than none. */
+export interface PickOptions { fromTop?: boolean; tryExhausted?: boolean }
+
 /**
  * The sticky `state.current` while it is in the list and usable, else the first usable entry in try order (dead ones
  * skipped, exhausted ones only once their reset time passed). Only listed entries are ever picked. `failedOver` when the
  * pick is not the first in try order; `fromTop` ignores `current` (after it failed); with none usable, `waitUntil` is when the earliest one frees up.
+ * `tryExhausted` (the owner's own message): with none usable, an exhausted entry (current first) is tried anyway, since
+ * its mark is only a prediction and the turn itself is the real call that proves or refutes it.
  */
-export function pickConnection(list: ConnList, state: ConnStateFile, now = new Date(), o: { fromTop?: boolean } = {}): ConnPick {
+export function pickConnection(list: ConnList, state: ConnStateFile, now = new Date(), o: PickOptions = {}): ConnPick {
   const order = tryOrder(list);
   const usable = (e: ConnEntry) => healthNow(e, state, now).status === "ok";
+  const exhausted = (e: ConnEntry) => healthNow(e, state, now).status === "exhausted";
   const current = o.fromTop ? undefined : order.find((e) => e.id === state.current);
-  const entry = (current && usable(current) ? current : order.find(usable)) ?? null;
+  const entry = (current && usable(current) ? current : order.find(usable))
+    ?? (o.tryExhausted ? (current && exhausted(current) ? current : order.find(exhausted)) : undefined) ?? null;
   if (entry) return { entry, failedOver: entry !== order[0], waitUntil: null, allUnusable: false };
   const untils = order.map((e) => healthNow(e, state, now)).filter((h) => h.status === "exhausted" && h.until).map((h) => h.until!).sort();
   return { entry: null, failedOver: order.length > 0, waitUntil: untils[0] ?? null, allUnusable: order.length > 0 };

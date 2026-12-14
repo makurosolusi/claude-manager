@@ -121,7 +121,9 @@ export class ConnectionFailover {
   private onTurnEnd(id: string, isError: boolean): void {
     const connId = this.connIdOf(id);
     const entry = connId ? this.d.port.list().entries.find((e) => e.id === connId) : undefined;
-    if (this.turns.end(id, isError, entry, this.handling.has(id) || this.waiting.has(id))) this.switches.delete(id);
+    if (!this.turns.end(id, isError, entry, this.handling.has(id) || this.waiting.has(id))) return;
+    this.switches.delete(id);
+    if (entry && this.waiting.size) this.release(true); // a turn went through, so its mark is gone: parked chats go now
   }
 
   /** Clears the timers; later events and fires are ignored (host shutdown). */
