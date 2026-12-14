@@ -1,4 +1,6 @@
 import { devNull } from "node:os";
+import { resolveClaudeBin } from "../claude/claude.bin.ts";
+import { hidden } from "../machine/process.group.ts";
 import { basename, resolve } from "node:path";
 import { wrapHook } from "../install/hook.command.form.ts";
 import { liveExecPath } from "../install/live.binary.ts";
@@ -86,18 +88,21 @@ export function sleepHooks(execPath?: string, devHook?: boolean, guard = true): 
   ];
 }
 
-const CLAUDE_VERSION_TIMEOUT_MS = 3000;
+/** Same budget as the host's read (claude.update.ts): a cold `--version` can take seconds. */
+const CLAUDE_VERSION_TIMEOUT_MS = 15_000;
 export const SEMVER_RE = /(\d+)\.(\d+)\.(\d+)/;
 
-/** `claude --version` stdout; null when claude isn't on PATH. Other spawn errors throw with context. */
+/** `<the one resolved claude> --version` stdout (claude.bin.ts); null when it isn't found. Other spawn errors throw with context. */
 async function runClaudeVersion(): Promise<string | null> {
+  const bin = resolveClaudeBin();
+  if (!bin.found) return null;
   try {
-    const proc = Bun.spawn(["claude", "--version"], { stdout: "pipe", stderr: "ignore", timeout: CLAUDE_VERSION_TIMEOUT_MS });
+    const proc = Bun.spawn([bin.path, "--version"], { stdout: "pipe", stderr: "ignore", timeout: CLAUDE_VERSION_TIMEOUT_MS, ...hidden() });
     const [out] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
     return out;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error(`claude --version: ${(err as Error).message}`, { cause: err });
+    throw new Error(`${bin.path} --version: ${(err as Error).message}`, { cause: err });
   }
 }
 

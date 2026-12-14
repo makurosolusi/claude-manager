@@ -1,21 +1,78 @@
+import { realpathSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
-import { CLAUDE_VERSION_REFRESH_MS, updateClaude, versionOf, type ClaudeRun, type ClaudeUpdateResult } from "./claude.update.ts";
-import type { HostFacts } from "./health.context.ts";
+import { DEFAULT_CLAUDE_BIN, resolveClaudeBin } from "../claude/claude.bin.ts";
+import { installMethod, scanClaudeInstalls, type InstallMethod } from "../claude/claude.installs.ts";
+import { CLAUDE_TESTED_FLOOR, versionRule, type VersionRule } from "../claude/claude.versions.ts";
+import { binaryPath, CLAUDE_VERSION_REFRESH_MS, updateClaude, versionOf, type ClaudeRun, type ClaudeUpdateResult } from "./claude.update.ts";
+import { childOld } from "./health.claude.ts";
+import type { ClaudeInstallFact, HostFacts } from "./health.context.ts";
+import type { ManagerRecord } from "./host.types.ts";
 
-// The host's view of its `claude` version: read at start, every CLAUDE_VERSION_REFRESH_MS and right after
-// `claude.update`, so an update made while the host runs clears the claude-outdated warning without a restart.
+// The host's view of its `claude`: the one binary every chat, terminal and worker spawns (claude.bin.ts), its version, when
+// it was checked, and every other install with its version. Read at start, every CLAUDE_VERSION_REFRESH_MS, right after
+// `claude.update` and on demand (`claude.recheck`), so the banner follows the real version without a reload.
+
+/** What `claude.status` and `claude.recheck` answer (Settings › Claude and the banner's "Last checked"). */
+export interface ClaudeStatus {
+  path: string | null;
+  version: string | null;
+  method: InstallMethod | null;
+  /** The last check (ISO), whether or not it read a version. */
+  checkedAt: string | null;
+  /** Why the last check read no version; the version then is older than the check and no outdated banner shows. */
+  error: string | null;
+  /** The tested-versions row the version falls under; null = fine. */
+  rule: VersionRule | null;
+  floor: string;
+  installs: ClaudeInstallFact[];
+}
 
 export interface ClaudeVersionDeps {
   facts: HostFacts;
   claudeBin: string[];
   /** test-only: replaces the version read. */
   read?: () => Promise<string | null>;
-  /** test-only: replaces the spawn behind `claude update` and the version reads. */
+  /** test-only: replaces the spawn behind the updater and the version reads. */
   run?: ClaudeRun;
+  /** test-only: the other installs to scan (default: PATH and the install folders, only for the default `claude`). */
+  installs?: () => string[];
   refreshMs?: number;
-  /** Called when the known version changed (the host pushes fresh health). */
-  onChange: () => void;
+  /** Called after every check (the host pushes fresh health); `before` is the version known until now. */
+  onChange: (before: string | null) => void;
   log: (line: string) => void;
+  now?: () => Date;
+}
+
+const realOf = (p: string): string => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p; // a dangling link compares by its own path
+  }
+};
+
+/**
+ * Chats to move to the installed version: running chat children older than it, each once per installed version (a
+ * child that still reports the old one after its restart is not restarted again). `done` remembers id → version.
+ */
+export function childrenToRestart(list: ManagerRecord[], installed: string | null, done: Map<string, string>): string[] {
+  if (installed === null) return [];
+  const ids = list.filter((m) => childOld(m, installed) && done.get(m.id) !== installed).map((m) => m.id);
+  for (const id of ids) done.set(id, installed);
+  return ids;
+}
+
+/** After each check: fresh health for every chat, and chats still on an older child restart on the new one once idle. */
+export function afterClaudeCheck(o: { list: () => ManagerRecord[]; push: (m: ManagerRecord) => void; restart: (id: string) => Promise<string>; version: () => string | null; log: (line: string) => void }): () => void {
+  const done = new Map<string, string>();
+  return () => {
+    const list = o.list();
+    list.forEach(o.push);
+    const v = o.version();
+    for (const id of childrenToRestart(list, v, done)) {
+      o.restart(id).then((r) => o.log(`manager ${id}: moving to Claude Code ${v}: ${r}`), (err: unknown) => o.log(`manager ${id}: restart onto Claude Code ${v} failed: ${(err as Error).message}`));
+    }
+  };
 }
 
 export class HostClaudeVersion {
@@ -31,21 +88,58 @@ export class HostClaudeVersion {
     this.timer = setInterval(() => void this.refresh(), this.d.refreshMs ?? CLAUDE_VERSION_REFRESH_MS);
   }
 
-  /** A failed read keeps the last known version (and logs why); a missing claude is reported and clears it. */
-  async refresh(): Promise<void> {
-    try {
-      const v = await (this.d.read ?? (() => versionOf(this.d.claudeBin, this.d.run)))();
-      if (v === null && this.d.facts.claudeVersion !== null) this.d.log(`claude version: Claude Code is not found (${this.d.claudeBin.join(" ")}; checked config claudePath, CLAUDE_MANAGER_CLAUDE_BIN, PATH and the install folders)`);
-      this.set(v);
-    } catch (err) {
-      this.d.log(`claude version unknown, keeping ${this.d.facts.claudeVersion ?? "none"}: ${(err as Error).message}`);
-    }
+  private get isDefault(): boolean {
+    return this.d.claudeBin.length === 1 && this.d.claudeBin[0] === DEFAULT_CLAUDE_BIN;
   }
 
-  private set(v: string | null): void {
-    if (this.closed || v === this.d.facts.claudeVersion) return;
-    this.d.facts.claudeVersion = v;
-    this.d.onChange();
+  /**
+   * One check: the path is resolved afresh, the version read (with a retry). A failed read keeps the old version but
+   * records the error, so no outdated banner is shown from a value older than this check; a missing claude clears it.
+   */
+  async refresh(): Promise<void> {
+    if (this.isDefault) resolveClaudeBin(true);
+    const f = this.d.facts;
+    const before = f.claudeVersion;
+    const path = this.d.claudeBin.length === 1 ? binaryPath(this.d.claudeBin[0]!) : this.d.claudeBin.join(" ");
+    let version = before;
+    let error: string | null = null;
+    try {
+      version = await (this.d.read ?? (() => versionOf(this.d.claudeBin, this.d.run)))();
+      if (version === null && before !== null) this.d.log(`claude version: Claude Code is not found (${this.d.claudeBin.join(" ")}; checked config claudePath, CLAUDE_MANAGER_CLAUDE_BIN, PATH and the install folders)`);
+    } catch (err) {
+      error = (err as Error).message;
+      this.d.log(`claude version unknown, keeping ${before ?? "none"} but no outdated warning from it: ${error}`);
+    }
+    const installs = await this.scan(path, version);
+    if (this.closed) return;
+    Object.assign(f, { claudeVersion: version, claudePath: path, claudeCheckedAt: (this.d.now?.() ?? new Date()).toISOString(), claudeReadError: error, claudeInstalls: installs });
+    this.d.onChange(before);
+  }
+
+  /** Every other install with its version; the host's own binary is first and marked `wins`. */
+  private async scan(path: string | null, version: string | null): Promise<ClaudeInstallFact[]> {
+    const own: ClaudeInstallFact[] = path ? [{ path, method: this.d.claudeBin.length === 1 ? installMethod(path) : "unknown", version, wins: true }] : [];
+    const list = this.d.installs ? this.d.installs() : this.isDefault ? scanClaudeInstalls().map((i) => i.path) : [];
+    const ownReal = path ? realOf(path) : null;
+    const others = list.filter((p) => realOf(p) !== ownReal);
+    const read = (p: string) => versionOf([p], this.d.run).catch((err: unknown) => (this.d.log(`claude version of ${p}: ${(err as Error).message}`), null));
+    return [...own, ...(await Promise.all(others.map(async (p) => ({ path: p, method: installMethod(p), version: await read(p), wins: false }))))];
+  }
+
+  /** The `claude.status` verb. */
+  status(): ClaudeStatus {
+    const f = this.d.facts;
+    return {
+      path: f.claudePath ?? null, version: f.claudeVersion, method: f.claudeInstalls?.find((i) => i.wins)?.method ?? null, checkedAt: f.claudeCheckedAt ?? null,
+      error: f.claudeReadError ?? null, rule: f.claudeReadError ? null : versionRule(f.claudeVersion), floor: CLAUDE_TESTED_FLOOR, installs: f.claudeInstalls ?? [],
+    };
+  }
+
+  /** The `claude.recheck` verb (Re-check button): a fresh check now, answered with the new status. */
+  async recheck(): Promise<ClaudeStatus> {
+    if (this.closed) throw new CliError("the host is shutting down", 1, "conflict");
+    await this.refresh();
+    return this.status();
   }
 
   /** The `claude.update` verb: one at a time (409 while one runs), then the version is read again. */
@@ -53,13 +147,19 @@ export class HostClaudeVersion {
     if (this.updating) throw new CliError("claude update is already running", 1, "conflict");
     if (this.closed) throw new CliError("the host is shutting down", 1, "conflict");
     this.abort = new AbortController();
-    this.updating = updateClaude({ claudeBin: this.d.claudeBin, before: this.d.facts.claudeVersion, signal: this.abort.signal, ...(this.d.run ? { run: this.d.run } : {}) })
+    const others = this.d.installs?.();
+    this.updating = updateClaude({ claudeBin: this.d.claudeBin, before: this.d.facts.claudeVersion, signal: this.abort.signal, ...(this.d.run ? { run: this.d.run } : {}), ...(others ? { others } : this.isDefault ? {} : { others: [] }) })
       .then(async (r) => (this.closed || (await this.refresh()), r))
       .finally(() => {
         this.updating = null;
         this.abort = null;
       });
     return this.updating;
+  }
+
+  /** Host verbs: `claude.update`, `claude.recheck`, `claude.status`. */
+  handlers() {
+    return { "claude.update": () => this.update(), "claude.recheck": () => this.recheck(), "claude.status": async () => this.status() };
   }
 
   /** Host shutdown: stops the timer, kills an update in flight and ignores any read that lands later. */

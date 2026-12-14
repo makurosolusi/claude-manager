@@ -1,5 +1,8 @@
 import { APPROVAL_TIMEOUT_MIN } from "../config/config.managers.limits.ts";
-import { CLAUDE_UPDATE_TIMEOUT_MS } from "./claude.update.ts";
+import { CLAUDE_UPDATE_TIMEOUT_MS, VERSION_TIMEOUT_MS } from "./claude.update.ts";
+
+/** Re-check: two version reads (one retry), then the other installs read in parallel, plus a margin. */
+const CLAUDE_RECHECK_TIMEOUT_MS = VERSION_TIMEOUT_MS * 4;
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { hostSockPath } from "./host.paths.ts";
 import { hostKeyPath, IDENTITY_FAILED, readHostKey } from "./host.key.ts";
@@ -41,6 +44,7 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   model: MODEL_TIMEOUT_MS,
   "changes.undo": UNDO_TIMEOUT_MS,
   "claude.update": CLAUDE_UPDATE_TIMEOUT_MS + SPAWN_TIMEOUT_MS, // the download, then the version re-reads
+  "claude.recheck": CLAUDE_RECHECK_TIMEOUT_MS,
   // grants.* stay on the plain default: config read + DB write, no child round trip.
 };
 

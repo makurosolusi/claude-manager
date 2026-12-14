@@ -11,7 +11,7 @@ const rec = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
 });
 const ctx = (over: Partial<HealthContext> = {}): HealthContext => ({
   now: NOW, transcriptExists: true, vaultCopy: true, cleanupPeriodDays: 30, transcriptMtimeMs: NOW - DAY, contextPct: 10,
-  resumeBroken: false, brainFailure: null, claudeVersion: "2.1.300", minClaudeVersion: "2.1.100",
+  resumeBroken: false, brainFailure: null, claudeVersion: "2.1.400",
   managedBlocking: [], crashMaxResumes: 3, ...over,
 });
 const exit = (reason: NonNullable<ManagerRecord["exit"]>["reason"], detail?: string) => ({ code: 1, signal: null, at: "2026-11-28T11:00:00Z", reason, detail });
@@ -110,6 +110,7 @@ describe("health", () => {
   test("claude version below minimum", () => {
     const [w] = health(rec(), ctx({ claudeVersion: "2.0.9" }));
     expect(w?.code).toBe("claude-outdated");
+    expect(w?.severity).toBe("error"); // known-breaking (tested-versions table); slightly below the floor is only a warning
     expect(w?.primaryAction.label).toBe("Update Claude Code");
     expect(health(rec(), ctx({ claudeVersion: null }))).toEqual([]);
   });

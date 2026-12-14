@@ -70,6 +70,8 @@ export interface ManagerRecord {
   conn?: ConnStamp;
   lastTurnOk?: boolean;
   lastError?: TurnError;
+  /** Claude Code version of the current (or last) chat child, from its init; a host update reaches it only by a restart. */
+  claudeVersion?: string;
 }
 
 /** Longest owner-given manager name (`rename`). */

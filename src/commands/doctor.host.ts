@@ -8,6 +8,7 @@ import { vaultSize } from "../host/vault.ts";
 import { isLoopbackBind } from "../server/access.guard.ts";
 import { listDevices } from "../server/devices.store.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
+import { checkHostClaude } from "./doctor.claude.host.ts";
 import { type DoctorCheck, fixRun, tryFix } from "./doctor.types.ts";
 
 const MIB = 1024 * 1024;
@@ -63,6 +64,7 @@ async function hostChecks(config: Config, fix: boolean): Promise<DoctorCheck[]> 
       ? { ok: true, label: `host running (pid ${live.pid}, ${live.managers} manager${live.managers === 1 ? "" : "s"})` }
       : { ok: true, label: "host not running (starts on demand with claude-manager run)" },
     ...checkModes(),
+    ...(live ? await checkHostClaude() : []),
   ];
   const pid = readPid();
   if (!live && pid !== null && !pidAlive(pid)) {

@@ -40,7 +40,7 @@ export type UiEvent =
    * `skills` and `permissionMode` are init's `slash_commands`, `skills` and `permissionMode` (real, claude 2.1.335).
    * `/clear` ends in a new init, so a new `sessionId` here is the cleared conversation.
    */
-  | { type: "meta"; sessionId: string; model: string; toolsCount: number; capabilities: string[]; cwd: string; unknown: number; memoryDir?: string; slashCommands?: string[]; skills?: string[]; permissionMode?: string }
+  | { type: "meta"; sessionId: string; model: string; toolsCount: number; capabilities: string[]; cwd: string; unknown: number; memoryDir?: string; slashCommands?: string[]; skills?: string[]; permissionMode?: string; claudeVersion?: string }
   /** The permission mode changed (`system/status` with `permissionMode`, e.g. after an "always" with a `setMode` suggestion, or the host's own switch). */
   | { type: "mode"; permissionMode: string }
   | { type: "lifecycle"; commandUuid: string; state: string }
@@ -135,6 +135,7 @@ function mapSystem(m: Json, st: MapState): UiEvent | null {
         skills: strings(m.skills),
         ...(typeof m.permissionMode === "string" && m.permissionMode ? { permissionMode: m.permissionMode } : {}),
         ...(typeof memoryDir === "string" && memoryDir ? { memoryDir } : {}),
+        ...(typeof m.claude_code_version === "string" && m.claude_code_version ? { claudeVersion: m.claude_code_version } : {}),
       };
     }
     case "compact_boundary":

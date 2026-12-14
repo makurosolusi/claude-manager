@@ -100,6 +100,7 @@ export function applyEvent(
   if (e.type === "lifecycle" && e.state === "started") live.turnOpen = true;
   if (e.type === "turn_end") live.turnOpen = false;
   let moved = false;
+  if (e.type === "meta" && e.claudeVersion) rec.claudeVersion = e.claudeVersion;
   if (e.type === "meta" && e.sessionId && e.sessionId !== (rec.sessionId ?? rec.id)) {
     // `/clear` (or a resume under another id) starts a new Claude session: resume and the transcript follow it, the record id stays.
     o.log(`manager ${rec.id}: claude runs session ${e.sessionId} instead`);

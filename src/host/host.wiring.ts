@@ -17,7 +17,7 @@ import { wireConnections, type ConnectionWiring } from "./connection.wiring.ts";
 import { healthContext, type HostFacts } from "./health.context.ts";
 import { hostAuthStatus } from "../claude/claude.auth.ts";
 import type { ClaudeRun } from "./claude.update.ts";
-import { HostClaudeVersion } from "./claude.version.host.ts";
+import { afterClaudeCheck, HostClaudeVersion } from "./claude.version.host.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
 import { budgetHealth, budgetStatePath, HostBudget } from "./host.budget.ts";
 import { roleDefaultModel } from "./host.model.verbs.ts";
@@ -68,6 +68,8 @@ export interface ManagerHostOptions {
   claudeVersionRefreshMs?: number;
   /** test-only: replaces the spawn behind `claude update` and the version reads it makes. */
   claudeRun?: ClaudeRun;
+  /** test-only: the other `claude` installs to scan (default: none when `claudeVersion` is injected, else PATH and the install folders). */
+  claudeInstalls?: () => string[];
   /** test-only: policy-request overrides (apply, loadConfig, audit). */
   policy?: Partial<PolicyDeps>;
   /** test-only: replaces `claude agents --json` for `continue`. */
@@ -163,8 +165,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     }
   };
   const facts: HostFacts = { claudeVersion: null, crashMaxResumes: settings.crashMaxResumes };
-  const claude = new HostClaudeVersion({ facts, claudeBin, read: o.claudeVersion, run: o.claudeRun, refreshMs: o.claudeVersionRefreshMs, log,
-    onChange: () => registry?.list().forEach((m) => pushHealth(m)) });
+  const claude = new HostClaudeVersion({ facts, claudeBin, read: o.claudeVersion, run: o.claudeRun, installs: o.claudeInstalls ?? (o.claudeVersion && (() => [])), refreshMs: o.claudeVersionRefreshMs, log,
+    onChange: afterClaudeCheck({ list: () => registry?.list() ?? [], push: (m) => pushHealth(m), restart: (id) => registry!.restartWhenIdle(id), version: () => facts.claudeVersion, log }) });
   claude.start();
   const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec), ...(conns?.health(rec) ?? [])];
   const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
@@ -254,7 +256,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   });
   tg = startTelegram({ reg, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.update": () => claude.update(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
     managers: () => reg.list(),
     health: () => hostWarnings,
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
