@@ -37,14 +37,21 @@ export interface ConfigPutResult extends ConfigView { change: ConfigChange }
 // Loaded on first use: config.settings.ts imports dashboard.api.ts (the default port), which imports this module through api.routes.ts.
 const control = () => Promise.all([import("../control/config.change.ts"), import("../control/config.settings.ts")]);
 
-const holdsPath = (v: unknown): boolean => (typeof v === "string" ? v.includes("/") : Array.isArray(v) && v.some(holdsPath));
+/** `https://host/…`, `ssh://…`: an address on the network, not a place on this computer. Two letters or more, so `C://` stays a drive; `file://` names a local file, so it stays a path. */
+const NETWORK_URL = /^(?!file:)[a-z][a-z\d+.-]+:\/\//i;
+/** True when a value (or a list entry) names a place on this computer: `/abs`, `~/x`, `a/b`, `C:\x`, `file://…`; never a network URL. */
+export const holdsPath = (v: unknown): boolean =>
+  typeof v === "string" ? /[/\\]/.test(v) && !NETWORK_URL.test(v) : Array.isArray(v) && v.some(holdsPath);
 const maskDeep = (v: unknown): unknown => (typeof v === "string" ? maskPaths(v) : Array.isArray(v) ? v.map(maskDeep) : v);
 
 // Keys that name a program or who may type into a terminal: only this computer sees them, and privacy mode hides them too.
 const SENSITIVE_KEYS: ReadonlySet<string> = new Set(["notifyCommand", "terminalInput"]);
+// Network addresses that hold no secret: every dashboard shows them, read-only away from this computer, even when the key
+// is owner-only (the owner must see which feedback server a remote uses). Other owner-only keys stay hidden there.
+const SHOWN_EVERYWHERE: ReadonlySet<string> = new Set(["feedbackUrl", "allowedOrigins"]);
 
 function rowView(s: Setting, row: SettingRow, local: boolean): ConfigRowView {
-  const sensitive = s.ownerOnly !== undefined || SENSITIVE_KEYS.has(s.key);
+  const sensitive = SENSITIVE_KEYS.has(s.key) || (s.ownerOnly !== undefined && !SHOWN_EVERYWHERE.has(s.key));
   const hidden = (!local && (sensitive || holdsPath(row.value) || holdsPath(row.default))) || (isPrivacy() && sensitive);
   const show = (v: unknown) => (hidden ? null : isPrivacy() ? maskDeep(v) : v);
   return {

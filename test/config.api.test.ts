@@ -6,7 +6,7 @@ import pkg from "../package.json" with { type: "json" };
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { checkAccess, markActor } from "../src/server/access.guard.ts";
-import type { ConfigPutResult, ConfigView } from "../src/server/config.api.ts";
+import { holdsPath, type ConfigPutResult, type ConfigView } from "../src/server/config.api.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { clearUpdateCache, updateView } from "../src/server/update.api.ts";
@@ -161,6 +161,40 @@ test("a GET from a remote peer with a forged Host is not local: values that name
   expect(v.local).toBe(false);
   for (const key of ["notifyCommand", "terminalInput", "logDetail", "claudePath"]) expect(row(v, key)).toMatchObject({ hidden: true, value: null, default: null });
   expect(row(v, "dashboardPort").value).toBe(6000);
+});
+
+test("holdsPath: a network URL is not a path; /abs, ~/, a/b, C:\\ and file:// are", () => {
+  for (const url of ["https://cm-feedback.example.com", "https://proxy.example/a/b", "http://127.0.0.1:8080/x", "ssh://box/path", ["https://a.example"]]) expect([url, holdsPath(url)]).toEqual([url, false]);
+  for (const path of ["/usr/bin/notify", "~/bin/x", "bin/notify", "C:\\Tools\\notify.exe", "C:/Tools", "C://Tools", "file:///Users/me/x", ["notify", "/tmp/x"]]) expect([path, holdsPath(path)]).toEqual([path, true]);
+  for (const plain of ["paired", "", 3, null, ["a", "b"]]) expect(holdsPath(plain)).toBe(false);
+});
+
+test("a remote dashboard sees the URL rows read-only, while a real path row stays hidden", async () => {
+  const url = "http://127.0.0.1:9"; // test-only
+  seed({ feedbackUrl: url, allowedOrigins: ["https://proxy.example"], claudePath: "/opt/claude/bin/claude", notifyCommand: ["/usr/bin/notify"] });
+  const remote = fromPeer(new Request(`${BASE}/api/config`, { headers: { origin: BASE, host: `127.0.0.1:${PORT}` } }));
+  const v = (await (await handleRequest(remote, db, PORT, undefined, RW))!.json()) as ConfigView;
+  expect(v.local).toBe(false); // the page draws every row read-only
+  expect(row(v, "feedbackUrl")).toMatchObject({ hidden: false, value: url, default: expect.stringMatching(/^https:\/\//), ownerOnly: true });
+  expect(row(v, "allowedOrigins")).toMatchObject({ hidden: false, value: ["https://proxy.example"] });
+  for (const key of ["claudePath", "notifyCommand", "logDetail"]) expect(row(v, key)).toMatchObject({ hidden: true, value: null, default: null });
+  const phone = await put({ key: "feedbackUrl", value: "http://127.0.0.1:10" }, { origin: PHONE });
+  expect(phone.status).toBe(403); // and the server refuses a write from there
+  expect(saved().feedbackUrl).toBe(url);
+});
+
+test("on this computer the feedback server is editable, and Reset puts the default back", async () => {
+  const local = await get();
+  expect(local.local).toBe(true);
+  expect(row(local, "feedbackUrl")).toMatchObject({ hidden: false, value: row(local, "feedbackUrl").default });
+  const set = await put({ key: "feedbackUrl", value: "http://127.0.0.1:9" });
+  expect(set.status).toBe(200);
+  expect(saved().feedbackUrl).toBe("http://127.0.0.1:9");
+  expect((await put({ key: "feedbackUrl", value: "ftp://example.invalid" })).status).toBe(400);
+  const reset = (await (await put({ key: "feedbackUrl", reset: true })).json()) as ConfigPutResult;
+  expect(reset.change).toMatchObject({ key: "feedbackUrl", changed: true });
+  expect(saved()).not.toHaveProperty("feedbackUrl");
+  expect(row(reset, "feedbackUrl").value).toBe(row(reset, "feedbackUrl").default);
 });
 
 test("on this computer notifyCommand and terminalInput show, unless privacy mode is on", async () => {

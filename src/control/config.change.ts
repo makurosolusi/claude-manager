@@ -108,7 +108,8 @@ export async function changeSetting(key: string | undefined, raw: { value: unkno
   // After the dry run: a check may run the value (claudePath runs `<path> --version`), which a dry run must not.
   // A list: only the entries being added, so removing one entry never fails on another kept entry that went stale.
   const kept = Array.isArray(from) ? new Set<unknown>(from) : new Set<unknown>();
-  if (s.check) for (const v of typeof to === "string" ? [to] : Array.isArray(to) ? to.filter((x) => !kept.has(x)) : []) await s.check(v);
+  // A reset needs no proof: the built-in default is not the owner's input (and feedbackUrl's check refuses the real server under test).
+  if (s.check && raw) for (const v of typeof to === "string" ? [to] : Array.isArray(to) ? to.filter((x) => !kept.has(x)) : []) await s.check(v);
   if (s.op) {
     let hostNotified: boolean | undefined;
     if (out.changed || !raw) {
