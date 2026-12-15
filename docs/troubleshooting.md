@@ -44,6 +44,12 @@ Config lock limits: the lock checks the holder's pid, which only works on the sa
 
 A warn instead of a fail means `claude auth status` gave no answer within 10 seconds; run it by hand to see why.
 
+## Secrets are saved in the file store on macOS
+
+Settings › Telegram and the doctor's "Secrets" line say where secrets are saved. Normally that is the login keychain. A host started from an SSH session (for example by `claude-manager host restart` over SSH) often can't use it: the login keychain is locked there, or macOS refuses writes from that session. Secrets then go to `~/.claude-manager/secrets/<name>` (mode 600, folder 700). These files are not encrypted: any program running as your user can read them. Secrets saved earlier in the keychain are still read, and nothing is lost.
+
+To go back to the keychain: run `security unlock-keychain ~/Library/Keychains/login.keychain-db`, then `claude-manager host restart`, or restart the host from the Mac's own screen. The store is checked again at least once a minute, so the next save after unlocking goes to the keychain. While the keychain is locked, `secret rm` fails with the unlock command instead of leaving an older keychain copy behind.
+
 ## A chat says a connection was rejected, or all connections are exhausted
 
 Where to look: Settings, Claude, Connections (`#/settings/claude`). Each entry shows its state and, under Failover history, why and when claude-manager switched.
