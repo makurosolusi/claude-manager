@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { recordDelivered } from "../policy/policy.orders.delivered.ts";
+import { mergeTitle, type ChatTitle } from "../server/chat.title.ts";
 import type { Approval } from "./approvals.ts";
 import type { Exit } from "./chat.process.ts";
 import { writeOwned } from "./host.owned.ts";
@@ -101,6 +102,13 @@ export abstract class RegistryBase {
     rec.status = status;
     this.persist();
     this.d.onEvent({ type: "status", managerId: rec.id, status, manager: { ...rec } });
+  }
+
+  /** Saves a better title for `id` (`mergeTitle`: never empty, never lower-ranked) and pushes the record when it changed. 404. */
+  setTitle(id: string, next: ChatTitle): ManagerRecord {
+    const rec = this.get(id);
+    if (mergeTitle(rec, next)) this.setStatus(rec, rec.status, true);
+    return { ...rec };
   }
 
   protected syncOwned(): void {

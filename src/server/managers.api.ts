@@ -15,8 +15,8 @@ import { beginRestart, refuseRestart, restartView, waitRestartedHost } from "./h
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { connRestart, isConnRestart } from "./managers.connection.api.ts";
-import { heldOutside, dismissHostWarning, updateClaudeCode, hostErrorResponse, hostPingNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
-import type { DivisionChoices, ManagerRow, ManagersList } from "./managers.types.ts";
+import { heldOutside, dismissHostWarning, updateClaudeCode, hostErrorResponse, hostPingNow, isObject, outsideNow, str, stoppedFlag, titledManagers, workerCounts } from "./managers.service.ts";
+import type { DivisionChoices, ManagersList } from "./managers.types.ts";
 import { pathOfId, privateRecord } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
@@ -53,7 +53,7 @@ export async function routeManagersRead(db: Database, url: URL, req?: Request, _
     if (path === OUTSIDE_PATH) return Response.json({ items: await outsideNow(db) });
     if (path === RESTART_PATH) return Response.json(restartView(), { headers: { "Cache-Control": "no-store" } });
     if (path === BASE) {
-      const [{ managers }, others, config, ping] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig(), hostPingNow()]);
+      const [managers, others, config, ping] = await Promise.all([titledManagers(db), outsideNow(db), loadConfig(), hostPingNow()]);
       const now = Date.now();
       const held = await heldOutside(managers, now);
       const divisionOf = new Map((config.divisions?.list ?? []).map((d) => [divisionAgentName(d.id), d.name]));

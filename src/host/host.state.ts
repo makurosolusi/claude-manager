@@ -3,6 +3,7 @@ import {
 } from "node:fs";
 import { basename } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
+import { backfillTitles } from "../server/chat.title.ts";
 import type { HostState, ManagerRecord } from "./host.types.ts";
 import { ensureHostDir, hostLogPath, hostPidPath, hostStartsPath, hostStatePath } from "./host.paths.ts";
 
@@ -77,7 +78,9 @@ export function loadBootState(path = hostStatePath()): HostState {
   const bad = s.managers.findIndex((m) => !isBootRecord(m));
   if (bad >= 0) throw new Error(`invalid host state in ${path}: manager #${bad} needs an id, a cwd and restarts[]`);
   if (Object.values(s.pins).some((id) => typeof id !== "string")) throw new Error(`invalid host state in ${path}: pins must map to session ids`);
-  return { ...s, managers: s.managers.map((m) => ({ ...m, restarts: m.restarts ?? [] })) };
+  const managers = s.managers.map((m) => ({ ...m, restarts: m.restarts ?? [] }));
+  backfillTitles(managers); // chats saved before titles were kept on the record
+  return { ...s, managers };
 }
 
 /**

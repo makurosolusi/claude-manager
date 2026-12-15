@@ -24,6 +24,7 @@ import { managerAnswer } from "./approvals.manager.ts";
 import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { switchNote, switchTarget } from "./manager.switch.ts";
 import type { BoardSummary } from "../board/board.types.ts";
+import { titleArgs } from "../server/chat.title.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -198,6 +199,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (name !== null && typeof name !== "string") throw new CliError("name must be a string or null");
       return reg.rename(str(args, "managerId"), name, optStr(args as Record<string, unknown>, "by") ?? "loopback");
     },
+    title: (args) => reg.setTitle(str(args, "managerId"), titleArgs(args as Record<string, unknown>)),
     switch: async (args) => {
       const a = args as Record<string, unknown>;
       const id = str(a, "managerId");

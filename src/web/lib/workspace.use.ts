@@ -1,3 +1,4 @@
+import { fallbackTitle } from "../../control/chat.title.fallback.ts";
 import { titleText } from "../../control/message.mark.ts";
 import { useCallback, useEffect, useState } from "react";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -38,15 +39,12 @@ export interface Recents {
   all?: ManagerRow[];
   /** Claude Code sessions running outside the host (the owner's terminal), every project; absent in older callers' fixtures. */
   terminal?: OutsideSession[];
-  /** History titles by session id (Claude's title, else the first prompt): names a live chat that was never named. */
-  titles?: Readonly<Record<string, string>>;
 }
 
-/** Placeholder of a chat with no name and no recorded first message yet. */
-export const UNTITLED = "Untitled chat";
-/** A live chat's name: its own, else its first message from history. */
-export const chatTitle = (m: Pick<ManagerRow, "id" | "name" | "sessionId">, titles?: Readonly<Record<string, string>>): string =>
-  titleText(m.name ?? titles?.[m.sessionId ?? m.id] ?? titles?.[m.id] ?? "").trim() || UNTITLED;
+const folderOf = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? cwd;
+/** A live chat's name everywhere (sidebar, chat header, tasks view): the owner's, else the title the host keeps on the record (server/chat.title.ts), else "<folder> · <day>" until it has one. */
+export const chatTitle = (m: Pick<ManagerRow, "name" | "title" | "cwd" | "createdAt">): string =>
+  titleText(m.name ?? m.title ?? "").trim() || fallbackTitle(folderOf(m.cwd), m.createdAt);
 
 const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h.title, cwd: null, lastTs: h.lastTs, agent: h.agent, continueOptions: ["resume", "fork"], workspace: true });
 
@@ -73,7 +71,6 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
   const held = new Set(live.flatMap((m) => [m.id, m.sessionId ?? m.id]));
   return {
     live, all, terminal, past: hist.items.filter((h) => !held.has(h.sessionId)).map(asPast), loaded, more: hist.next !== null,
-    titles: Object.fromEntries(hist.items.map((h) => [h.sessionId, h.title])),
     loadMore: () => hist.next && void loadHistory(hist.next), reload: () => void Promise.all([loadLive(), loadHistory()]),
   };
 }
