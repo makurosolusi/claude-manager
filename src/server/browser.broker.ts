@@ -4,16 +4,21 @@ import type { TerminalInput } from "../config/config.managers.ts";
 import { browserApiDeps } from "./browser.api.ts";
 import { createControlHub } from "./browser.control.hub.ts";
 import { handleBrowserFrame } from "./browser.dispatch.ts";
+import { watchCdp } from "./browser.cdp.ts";
 import { createNav } from "./browser.nav.ts";
 import { toUpstream } from "./browser.input.ts";
+import { createOps } from "./browser.ops.ts";
 import { Pacer, STAGE_FPS, THUMB_INTERVAL_MS, type ViewMode } from "./browser.pacing.ts";
+import { cdpUrlOf, followPopup, tabAction } from "./browser.tabs.ts";
 import { createUpstreams } from "./browser.upstream.ts";
+import { createOwnerWatch, dialogFrame } from "./browser.watch.ts";
 import { configTerminalInput, inputRefusal, type TermWs } from "./managers.term.ts";
 import type { ClientFrame, ServerFrame } from "./managers.types.ts";
 
 // Browser frames on /api/managers/ws (decision 8, amendments 1-3; v2 plan wave 1): bsub/bunsub fan one ack-paced
 // upstream per watched session out to its viewers, each paced on its own (`back` acks, browser.pacing.ts); bstate
-// tells them the page's url, tabs and stream state; binput needs input rights and the owner in control. The feeds and
+// tells them the page's url, tabs and stream state; binput, bnav and the page ops (btab, bcopy, bdialog, bresize: browser.ops.ts) need
+// input rights and the owner in control, who also gets popups followed and dialogs shown (browser.watch.ts). The feeds and
 // their upstreams live in browser.upstream.ts; control, bevent and the reap tick in browser.control.hub.ts. Frames for
 // a backed-up socket are dropped, the shared socket is never closed from here.
 
@@ -33,7 +38,13 @@ export interface BrokerOptions {
   /** The navigation timeout (tests). */
   navMs?: number;
   terminalInput?: () => TerminalInput;
+  /** The resize debounce (tests). */
+  resizeMs?: number;
+  /** The CDP watcher and tab calls (tests stub them). */
+  owner?: Partial<typeof OWNER_DEPS>;
 }
+
+const OWNER_DEPS = { watchCdp, cdpUrlOf, followPopup, tabAction };
 
 type Send = (ws: TermWs, frame: ServerFrame) => void;
 
@@ -57,6 +68,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     feeds: () => [...feeds].map(([id, f]) => ({ id, viewers: f.viewers.size })),
     gone,
     present: (id) => [...(feeds.get(id)?.viewers.keys() ?? [])].some(canDrive),
+    onControl,
   });
 
   function join(ws: TermWs, id: string, mode: unknown, maxFps: unknown) {
@@ -77,6 +89,8 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     if (!v) feed.viewers.set(ws, (v = new Pacer(ws, m, null, { remote: ws.data.by !== LOOPBACK, thumbMs: o.thumbMs, ackMs: opts.ackMs, latest: () => feed.last, onDrop: () => feed.dropped++ })));
     [v.mode, v.maxFps] = [m, (maxFps as number | undefined) ?? null];
     sendState(ws, id, feed.state);
+    const open = watch.dialogOf(id);
+    if (open && canDrive(ws)) send(ws, dialogFrame(id, open));
     v.offer();
     retune(feed);
     return sync(id, feed);
@@ -97,7 +111,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     feeds.get(id)?.viewers.get(ws)?.ack(seq as number); // a late ack after bunsub is fine
   }
 
-  /** Null when this socket may drive the session (input rights, owner in control), else the refusal for binput and bnav. */
+  /** Null when this socket may drive the session (input rights, owner in control), else the refusal for binput, bnav and the page ops. */
   function gate(ws: TermWs, id: string): { status: number; error: string } | null {
     const why = inputRefusal(readOnly, ws.data.by, o.terminalInput);
     if (why) return { status: STATUS.forbidden, error: why };
@@ -118,6 +132,31 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     timeoutMs: opts.navMs,
   });
 
+  const od = { ...OWNER_DEPS, ...opts.owner };
+  const run = () => o.deps().run;
+  const ops = createOps({ send, run, gate, tabAction: od.tabAction, ownerHolds: (id) => readSession(id)?.control === "owner", debounceMs: opts.resizeMs });
+  const watch = createOwnerWatch({
+    ...od,
+    run,
+    followed(id, tab) {
+      const feed = feeds.get(id);
+      if (!feed) return;
+      const tabs = feed.state.tabs.some((t) => t.id === tab) ? feed.state.tabs : [...feed.state.tabs, { id: tab, title: "", url: "", active: false }];
+      setState(id, feed, { tabs: tabs.map((t) => ({ ...t, active: t.id === tab })) }); // the stream's own tabs message follows
+    },
+    dialog(id, d) {
+      for (const ws of feeds.get(id)?.viewers.keys() ?? []) if (canDrive(ws)) send(ws, dialogFrame(id, d));
+    },
+  });
+
+  /** Popups and dialogs are followed only while the owner holds the page; a hand-back also restores the agent's size. */
+  function onControl(id: string, control: "owner" | "agent" | null) {
+    if (control === "owner") return void (readOnly || watch.start(id));
+    watch.stop(id);
+    if (control === "agent") void ops.handBack(id);
+    else ops.end(id);
+  }
+
   function input(ws: TermWs, id: string, event: unknown) {
     const denied = gate(ws, id);
     if (denied) return refuse(ws, id, denied.status, denied.error);
@@ -136,7 +175,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     void sync(id, feed).then(() => feeds.get(id) === feed && !feed.viewers.size && !feed.upstream && feeds.delete(id));
   }
 
-  const actions = { refuse, join, leave, ack, input, nav, control: hub.control };
+  const actions = { refuse, join, leave, ack, input, nav, tab: ops.tab, copy: ops.copy, dialog: ops.dialog, resize: ops.resize, control: hub.control };
 
   return {
     /** One frame from a socket past hello: true when it was a browser frame (handled here), false to let the hub go on. */
@@ -154,6 +193,8 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     settled: () => Promise.all([...feeds.values()].map((f) => f.chain)).then(() => undefined),
     stop() {
       hub.stop();
+      watch.stopAll();
+      ops.stop();
       for (const [id, feed] of feeds) {
         for (const v of feed.viewers.values()) v.stop();
         feed.viewers.clear();
