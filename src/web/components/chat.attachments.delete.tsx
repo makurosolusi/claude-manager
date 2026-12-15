@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { DeleteResult } from "../../attachments/storage.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Toast } from "@/components/toaster.tsx";
@@ -7,22 +7,31 @@ import { plural } from "@/lib/format.ts";
 import { machineError } from "@/lib/machine.ts";
 import { deleteConfirmText, deleteImages, deletedUntil, restoreImages, type ImageId } from "@/lib/storage.client.ts";
 
-// Delete from the Files card: a dry run for the confirm text, the delete, then a toast with Undo. The toast lives in a store
-// and is shown by UndoDeleteToast outside the dock: the Files card may sit in a drawer, and closing it must not lose Undo.
+// Delete from the Files card: a dry run for the confirm text, the delete, then an Undo offer. The offer lives in a store: the
+// Files card shows it inline while it sits in the open drawer, and UndoDeleteToast (on the chat page) shows it otherwise, so
+// closing the drawer moves it to the toast instead of losing it.
 
 interface Ask { items: ImageId[]; check: DeleteResult }
 /** The last delete Undo can take back. */
 export interface UndoOffer { text: string; batch: string }
 
-let offer: UndoOffer | null = null;
+// One offer, shown once: inline in the Files card while that card is in the open drawer (a modal dialog blocks clicks on the
+// page toast), as the page toast otherwise. `hosts` counts the mounted inline places.
+let state: { offer: UndoOffer | null; hosts: number } = { offer: null, hosts: 0 };
 const listeners = new Set<() => void>();
-/** Offers Undo for a delete (null takes the offer away). */
-export function setUndoOffer(next: UndoOffer | null): void {
-  offer = next;
+const update = (next: Partial<typeof state>) => {
+  state = { ...state, ...next };
   for (const l of listeners) l();
+};
+/** Offers Undo for a delete (null takes the offer away). */
+export const setUndoOffer = (next: UndoOffer | null): void => update({ offer: next });
+/** Registers an inline place for the offer (the Files card in the drawer) while it is mounted; returns the unregister. */
+export function addUndoHost(): () => void {
+  update({ hosts: state.hosts + 1 });
+  return () => update({ hosts: state.hosts - 1 });
 }
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
-const current = () => offer;
+const current = () => state;
 
 /** The delete flow of one Files card; `onDeleted` runs after a delete. */
 export function useImageDelete(onDeleted: () => void) {
@@ -71,28 +80,47 @@ export function DeleteFlowView({ flow }: { flow: ImageDelete }) {
   );
 }
 
-/** The Undo toast of the last delete; mount it where it outlives the Files card (the chat page). */
-export function UndoDeleteToast() {
-  const shown = useSyncExternalStore(subscribe, current, current);
+/** The offer, its Undo and Dismiss, shared by the inline bar and the toast. */
+function useUndoOffer() {
+  const s = useSyncExternalStore(subscribe, current, current);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Stable: the toast restarts its timer when onClose changes.
   const close = useCallback(() => { setError(null); setUndoOffer(null); }, []);
-  if (!shown) return null;
-  const undo = () => {
+  const undo = (offer: UndoOffer) => {
     setBusy(true);
     setError(null);
-    restoreImages(shown.batch).then(
-      () => { markRestored(shown.batch); setUndoOffer(null); },
+    restoreImages(offer.batch).then(
+      () => { markRestored(offer.batch); setUndoOffer(null); },
       (e: unknown) => setError(`Could not undo: ${machineError(e)}`),
     ).finally(() => setBusy(false));
   };
+  return { offer: s.offer, hosts: s.hosts, busy, error, close, undo };
+}
+
+const UndoLine = ({ u, offer }: { u: ReturnType<typeof useUndoOffer>; offer: UndoOffer }) => (
+  <span className="flex flex-wrap items-center gap-2">
+    {u.error ?? offer.text}
+    <button type="button" disabled={u.busy} onClick={() => u.undo(offer)} className="font-medium underline disabled:opacity-60">Undo</button>
+  </span>
+);
+
+/** The offer inline at the top of the Files card while the card is in the open drawer; the page toast steps aside meanwhile. */
+export function UndoDeleteBar() {
+  const u = useUndoOffer();
+  useEffect(addUndoHost, []);
+  if (!u.offer) return null;
   return (
-    <Toast tone={error ? "danger" : "success"} wide onClose={close}>
-      <span className="flex flex-wrap items-center gap-2">
-        {error ?? shown.text}
-        <button type="button" disabled={busy} onClick={undo} className="font-medium underline disabled:opacity-60">Undo</button>
-      </span>
-    </Toast>
+    <div role="status" className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs ${u.error ? "border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg" : "bg-card"}`}>
+      <span className="min-w-0 flex-1"><UndoLine u={u} offer={u.offer} /></span>
+      <button type="button" aria-label="Dismiss" onClick={u.close} className="rounded px-1.5 text-muted-foreground hover:bg-accent">✕</button>
+    </div>
   );
+}
+
+/** The Undo toast of the last delete; mount it where it outlives the Files card (the chat page). Hidden while the bar shows it. */
+export function UndoDeleteToast() {
+  const u = useUndoOffer();
+  if (!u.offer || u.hosts > 0) return null;
+  return <Toast tone={u.error ? "danger" : "success"} wide onClose={u.close}><UndoLine u={u} offer={u.offer} /></Toast>;
 }

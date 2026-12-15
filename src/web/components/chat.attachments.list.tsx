@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ATTACHMENTS_API, type AttachmentItem } from "../../attachments/attachments.types.ts";
-import { DeleteFlowView, useImageDelete } from "@/components/chat.attachments.delete.tsx";
+import { DeleteFlowView, UndoDeleteBar, useImageDelete } from "@/components/chat.attachments.delete.tsx";
 import { itemKey, PickBox, pickedItems, SelectBar, useImageSelection } from "@/components/chat.attachments.select.tsx";
 import { ImageGrid, imageLabel } from "@/components/chat.images.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
@@ -63,7 +63,7 @@ export function FileRow({ it, canWrite, selecting, picked, busy, onToggle, onDel
 }
 
 /** The chat's files: every image sent or returned by a tool, with who and when; Show in chat, and Delete (one or a selection) for the owner. */
-export function ChatAttachments({ managerId, refresh, onLocate }: { managerId: string; refresh: unknown; onLocate?: (t: LocateTarget) => void }) {
+export function ChatAttachments({ managerId, refresh, onLocate, inDrawer = false }: { managerId: string; refresh: unknown; onLocate?: (t: LocateTarget) => void; /** In the modal drawer: Undo shows here, not as the page toast. */ inDrawer?: boolean }) {
   // Read again after a new message, and after any delete, restore or Undo in this tab (the chat's thumbnails, the toast, this card).
   const changed = useImagesVersion();
   const a = useChatAttachments(managerId, filesRefresh(refresh, changed));
@@ -89,6 +89,7 @@ export function ChatAttachments({ managerId, refresh, onLocate }: { managerId: s
     );
   return (
     <div className="flex flex-col gap-3">
+      {canWrite && inDrawer && <UndoDeleteBar />}
       {body}
       {canWrite && <DeleteFlowView flow={flow} />}
     </div>

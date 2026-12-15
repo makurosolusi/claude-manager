@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DeleteResult } from "../src/attachments/storage.types.ts";
-import { FileRow, filesRefresh } from "../src/web/components/chat.attachments.list.tsx";
-import { DeleteFlowView, setUndoOffer, UndoDeleteToast, type ImageDelete } from "../src/web/components/chat.attachments.delete.tsx";
+import { ChatAttachments, FileRow, filesRefresh } from "../src/web/components/chat.attachments.list.tsx";
+import { addUndoHost, DeleteFlowView, setUndoOffer, UndoDeleteBar, UndoDeleteToast, type ImageDelete } from "../src/web/components/chat.attachments.delete.tsx";
 import { raiseRegion } from "../src/web/components/toaster.tsx";
 import { imagesChanged, markRestored, useImagesVersion } from "../src/web/lib/attachments.deleted.ts";
 import { pickAll, pickedItems, SelectBar, togglePick } from "../src/web/components/chat.attachments.select.tsx";
@@ -110,6 +110,36 @@ describe("delete", () => {
       setUndoOffer(null);
     }
     expect(renderToStaticMarkup(<UndoDeleteToast />)).toBe("");
+  });
+  test("while the Files card is in the open drawer the offer shows there, inline and clickable, and the page toast steps aside", () => {
+    setUndoOffer({ text: "Deleted 2 images.", batch: "B2" });
+    const removeHost = addUndoHost(); // what the bar's mount effect does in the drawer
+    try {
+      const bar = renderToStaticMarkup(<UndoDeleteBar />);
+      expect(bar).toContain("Deleted 2 images.");
+      expect(bar).toContain(">Undo</button>");
+      expect(bar).toContain('role="status"');
+      expect(renderToStaticMarkup(<UndoDeleteToast />)).toBe("");
+    } finally {
+      removeHost();
+    }
+    // The drawer closed (the card unmounted): the same offer moves to the page toast, once.
+    const toast = renderToStaticMarkup(<UndoDeleteToast />);
+    expect(toast).toContain("Deleted 2 images.");
+    expect(toast.split(">Undo</button>")).toHaveLength(2);
+    setUndoOffer(null);
+    expect(renderToStaticMarkup(<UndoDeleteBar />)).toBe("");
+  });
+  test("only the drawer's Files card hosts the offer; the docked card leaves it to the toast", async () => {
+    globalThis.fetch = (async () => Response.json({ write: true, token: "t" })) as unknown as typeof fetch; // test-only token
+    await loadSession();
+    setUndoOffer({ text: "Deleted 1 image.", batch: "B3" });
+    try {
+      expect(renderToStaticMarkup(<ChatAttachments managerId="m1" refresh={0} inDrawer />)).toContain("Deleted 1 image.");
+      expect(renderToStaticMarkup(<ChatAttachments managerId="m1" refresh={0} />)).not.toContain("Deleted 1 image.");
+    } finally {
+      setUndoOffer(null);
+    }
   });
 });
 

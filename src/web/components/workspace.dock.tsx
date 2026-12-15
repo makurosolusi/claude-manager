@@ -31,7 +31,7 @@ export function focusRunningCard(): void {
 interface DockFocus { focus?: boolean; onFocused?: () => void }
 
 /** The cards, collapsible one by one (the choice is remembered); `focus` (an explicit request) moves the focus to the Running card once. */
-function DockCards({ team, run, session, board, onOpenBoard, files, focus, onFocused }: DockData & DockFocus) {
+function DockCards({ team, run, session, board, onOpenBoard, files, focus, onFocused, docked }: DockData & DockFocus & { docked: boolean }) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   // One frame later: in the drawer the dialog opens after its children mount, and a closed dialog cannot take focus.
   useEffect(() => {
@@ -55,7 +55,7 @@ function DockCards({ team, run, session, board, onOpenBoard, files, focus, onFoc
       <DockCard {...card("running")} title="Running" meta={runMeta(run)}><RunningBody run={run} /></DockCard>
       <DockCard {...card("session")} title="Session" meta={sessionMeta(session)}><SessionBody session={session} /></DockCard>
       <DockCard {...card("work")} title="Work" meta={workMeta(board)}><WorkBody board={board} onOpenBoard={onOpenBoard} /></DockCard>
-      {files && <DockCard {...card("files")} title="Files"><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} /></DockCard>}
+      {files && <DockCard {...card("files")} title="Files"><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} inDrawer={!docked} /></DockCard>}
     </>
   );
 }
@@ -65,7 +65,7 @@ function DockCards({ team, run, session, board, onOpenBoard, files, focus, onFoc
  * gutter beside the chat; otherwise it is the plain body of the drawer. Both carry the id the status line and the Activity button control.
  */
 export function ChatDock({ docked, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean }) {
-  const cards = <DockCards {...data} focus={focus} onFocused={onFocused} />;
+  const cards = <DockCards {...data} focus={focus} onFocused={onFocused} docked={docked} />;
   if (!docked) return <div id={DOCK_ID} className="flex flex-col gap-3 p-4">{cards}</div>;
   return <aside id={DOCK_ID} aria-label="Team and status" className="flex min-h-0 w-70 flex-none flex-col gap-3 overflow-y-auto border-l p-3">{cards}</aside>;
 }
