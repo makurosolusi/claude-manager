@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { parseHash } from "@/lib/hash.route.ts";
 import { profilesOf, sessionsOf, type BrowserSession } from "@/lib/browser.view.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
@@ -14,6 +15,20 @@ import { useBrowserFeed } from "@/lib/use.browser.feed.ts";
 
 const SUBTITLE = "What your agents have open in their browsers. Click one to watch it, take over and hand it back.";
 const PROFILES = "/api/browser/profiles";
+/** Hash param naming the session whose stage opens (browser.attention.ts `browserLink`). */
+const SESSION_PARAM = "session";
+const linkedNow = () => (typeof location === "undefined" ? null : parseHash(location.hash).params.get(SESSION_PARAM));
+
+/** The `session` param of the hash, kept current on hashchange; null where there is no location (server render). */
+function useLinkedSession(): string | null {
+  const [linked, setLinked] = useState(linkedNow);
+  useEffect(() => {
+    const onChange = () => setLinked(linkedNow());
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, []);
+  return linked;
+}
 type Notice = { tone: "success" | "danger"; text: string } | null;
 const enc = encodeURIComponent;
 
@@ -35,6 +50,14 @@ export function BrowserPage() {
   // The session ended under an open stage: close it instead of showing a frozen picture.
   useEffect(() => { if (stageId && fetched.data !== undefined && !staged) setStageId(null); }, [stageId, staged, fetched.data]);
   const openStage = (id: string) => { clearError(); setStageId(id); };
+  // `#/browser?session=<id>` (the owner's needs-you link) opens that session's stage once it is listed, once per link.
+  const linked = useLinkedSession();
+  const [opened, setOpened] = useState<string | null>(null);
+  useEffect(() => {
+    if (!linked || linked === opened || !sessions.some((s) => s.id === linked)) return;
+    setOpened(linked);
+    setStageId(linked);
+  }, [linked, opened, sessions]);
   const closeStage = useCallback(() => setStageId(null), []);
 
   const act = async (fn: () => Promise<string>) => {

@@ -15,6 +15,8 @@ export interface ParsedVerb {
   sessions: string[];
   /** argv without any --session flag: the caller adds its own. */
   rest: string[];
+  /** Index of the verb inside `rest`; -1 when there is none. */
+  verbAt: number;
 }
 
 /** Finds the verb of an agent-browser command line past the global flags and their values. */
@@ -23,6 +25,7 @@ export function parseVerb(argv: string[]): ParsedVerb {
   const rest: string[] = [];
   let verb = "";
   let known = true;
+  let verbAt = -1;
   for (let i = 0; i < argv.length; i++) {
     const tok = argv[i]!;
     const eq = tok.startsWith("--") ? tok.indexOf("=") : -1;
@@ -36,11 +39,12 @@ export function parseVerb(argv: string[]): ParsedVerb {
     if (verb) continue;
     if (!tok.startsWith("-")) {
       verb = tok;
+      verbAt = rest.length - 1;
     } else if (VALUE_FLAGS.has(name)) {
       if (eq === -1 && i + 1 < argv.length) rest.push(argv[++i]!);
     } else if (!BOOL_FLAGS.has(name)) {
       known = false;
     }
   }
-  return { verb, known, sessions, rest };
+  return { verb, known, sessions, rest, verbAt };
 }

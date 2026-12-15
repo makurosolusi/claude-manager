@@ -19,6 +19,17 @@ claude-manager browser close
 - `browser list` shows open sessions, `browser shot` saves a screenshot under `browser/shots/`.
 - The guide for agents is `claude-manager guide browser`, and the same rules are in the claude-manager skill.
 
+## When a page needs you
+
+On a CAPTCHA, a "verify you are human" page or a login wall, the agent runs `browser needs-you "why"` and then `browser wait`; agents never try to solve a CAPTCHA themselves. After `open` and any action that may load a page, claude-manager also checks the page for the usual checks (the reCAPTCHA, hCaptcha and Cloudflare challenge addresses, and titles such as "Just a moment..." or "verify you are human") and does the same on its own, once per page. A page that only talks about CAPTCHAs is not flagged.
+
+For each such state you get one dashboard notice, linking to the session on the Browser page, and one Telegram message. Telegram treats it like a permission question: it is sent only when Telegram is on and the "questions" kind is selected, it is urgent so quiet hours do not hold it back, and it is not sent while you have the agent's manager open in the dashboard unless AFK is on. At most 5 Telegram alerts per agent go out in an hour; past that, only the dashboard notice shows them. The tile shows **Needs you: <reason>** and a **Take over** button. When you hand back, the mark clears, its notice goes away and the agent's `browser wait` returns. If the host is not running, the tile still shows it and the next `needs-you` tells you.
+
+```bash
+claude-manager browser needs-you "a CAPTCHA on the login page"
+claude-manager browser wait
+```
+
 ## Profiles and logins
 
 A profile is a named Chrome folder (`browser/profiles/<name>/`, names `[a-z0-9][a-z0-9_-]`, up to 32 characters). Log in once by hand:
@@ -31,6 +42,19 @@ claude-manager browser profiles                          # list, note, rm
 Cookies and logins stay in the profile and are reused by later sessions. Passwords are never stored by claude-manager.
 
 One Chrome can use a profile at a time. When a profile is busy, a new session works on a **copy** (the tile says "admin (copy)"), deleted when that session closes. The caveat: Chrome writes cookies lazily, so a login made less than about 35 seconds before the copy may be missing from it.
+
+## Secrets
+
+An agent that must type a password uses the secret path, so the value is on no command line (`ps` shows argv), in no audit line, session file, log, dashboard API or error text:
+
+```bash
+claude-manager secret exec site-pw --env PW -- claude-manager browser fill @e3 --secret-env PW
+printf %s "$VALUE" | claude-manager browser type @e3 --secret-stdin   # the value from stdin instead
+```
+
+- `fill` and `type` hand their text to agent-browser on its standard input (through `batch`), never as an argument. This holds for plain text too.
+- Whatever agent-browser prints back is scrubbed: the secret, and any typed text of 4+ characters, shows as `***`. On a password field (checked with `get attr type`) all typed text is masked and the agent is warned to use `--secret-env`.
+- The audit line says `fill ... secret` and nothing more. Limits: the agent's own `claude-manager browser fill @e3 hunter2` is visible in `ps` for its short life, and `get value` on a field reads the page back. Keep passwords out of agents' hands with `secret exec`.
 
 ## Staying undetected
 

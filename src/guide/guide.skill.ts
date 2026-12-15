@@ -23,6 +23,11 @@ export const SKILL_DESCRIPTION =
   "agents and roles, the decision log, brain notes, a web browser or logged-in web page, other machines (nodes, remotes, ssh) or the dashboard; before running or suggesting any claude-manager command; and when asked who you " +
   "are here or what you can do, how many tokens or how much money something used, to show or open a page, or to change a setting. Also in Indonesian: izin, diblokir, pekerja, manajer, tidur, biaya, agen, dasbor.";
 
+/** What to do at a human check (browser.attention.ts). */
+const NEEDS_YOU_RULE = "At a CAPTCHA, a \"verify you are human\" page or a login wall run `claude-manager browser needs-you \"a CAPTCHA on the login page\"`, then `claude-manager browser wait`; the owner is told and takes over. Never try to solve a CAPTCHA yourself.";
+/** The browser section with NEEDS_YOU_RULE joined to its last rule: the skill has a line budget. */
+const withNeedsYou = (lines: string[]): string[] => [...lines.slice(0, -1), `${lines.at(-1) ?? ""} ${NEEDS_YOU_RULE}`];
+
 /** The whole SKILL.md for these commands. */
 export function renderSkill(commands: readonly Command[], absolute: string): string {
   const ex = examples(commands);
@@ -66,7 +71,7 @@ export function renderSkill(commands: readonly Command[], absolute: string): str
     ...line("decisions add"),
     "Save plans, decisions and conventions that must survive this session. Never secrets:",
     ...line("brain add"),
-    ...browserSkillSection(),
+    ...withNeedsYou(browserSkillSection()),
     "", "# Where to look",
     "`claude-manager guide <topic>`:",
     ...Object.entries(TOPICS).map(([name, t]) => `- ${name}: ${t.summary}`),

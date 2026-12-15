@@ -6,7 +6,10 @@ import { fmtRelative } from "./format.ts";
 // Pure view logic of the Browser page: what a tile says, how a stage click becomes a page coordinate, what the owner's input looks like on the wire.
 
 /** A session as `bevent` and GET /api/browser/sessions send it: the stored record plus when the owner's control ends by itself (epoch ms, null while the agent holds it or someone is still watching). */
-export type BrowserSession = SessionRec & { handBackAt?: number | null };
+export type BrowserSession = SessionRec & { handBackAt?: number | null; needsYou?: { reason: string; at: number } | null };
+
+/** Why the agent waits for the owner to take over, or null: nothing asked, or the owner already holds it. */
+export const needsYouReason = (s: Pick<BrowserSession, "attention" | "control" | "headed">): string | null => (s.attention && s.control !== "owner" && !s.headed ? s.attention : null);
 
 /** One `bframe`: a base64 JPEG and the page size it was taken at. */
 export interface BrowserFrame { id: string; data: string; w: number; h: number }

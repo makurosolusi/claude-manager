@@ -7,6 +7,7 @@ import { closeSession, keepRelease } from "./browser.close.ts";
 import { claimHandBack, handBackNote, isReadOnly, pausedMessage, PAUSED_EXIT } from "./browser.control.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { buildLaunchArgs, ensureLaunchConfig } from "./browser.launch.ts";
+import { batchCall, hiddenValues, isPasswordType, mask, parseTyping, passwordWarning } from "./browser.secret.ts";
 import { parseVerb } from "./browser.verb.ts";
 import { claimSession, readSession, readSessions, removeSession, updateSession, type StoredSession } from "./browser.registry.ts";
 
@@ -147,12 +148,15 @@ async function currentUrl(id: string, fallback: string, deps: BrowserDeps): Prom
  * Runs one agent-browser verb in a session. Read-only verbs (snapshot, get, screenshot) always run; any other verb exits
  * 75 while the owner has control. The first command after a hand-back starts with the one "Owner used this browser" note.
  */
-export async function execVerb(id: string, argv: string[], caller: Caller, deps: BrowserDeps): Promise<ExecResult> {
+export async function execVerb(id: string, argv: string[], caller: Caller, deps: BrowserDeps, secret?: string): Promise<ExecResult> {
   const rec = readSession(id);
   if (!rec) return { code: 1, out: "", err: `no browser session ${id}; list them with \`claude-manager browser list\`` };
   const parsed = parseVerb(argv);
   if (parsed.sessions.some((s) => s !== id)) return { code: 1, out: "", err: `--session must be ${id} here; use the session you opened` };
   const verb = parsed.verb;
+  // Typed text (fill, type) travels on stdin through `batch`, never on argv, and is masked in everything we return.
+  const typing = parseTyping(parsed, secret);
+  if (secret !== undefined && !typing) throw new CliError("--secret-env and --secret-stdin work with fill and type only");
   const readOnly = parsed.known && isReadOnly(verb);
   const audit = (decision: "allow" | "deny", note?: string) =>
     auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, note });
@@ -172,14 +176,24 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
   try {
     const handBackMs = claimHandBack(id);
     const note = handBackMs === null ? "" : `${handBackNote(handBackMs, await currentUrl(id, rec.url, deps))}\n`;
-    const r = await deps.run(["--session", id, ...parsed.rest]);
+    const password = typing && secret === undefined ? isPasswordType((await deps.run(["--session", id, "get", "attr", typing.selector, "type"])).out) : false;
+    let r: ExecResult;
+    if (typing) {
+      const call = batchCall(id, typing);
+      const raw = await deps.run(call.argv, call.stdin);
+      const hide = hiddenValues(typing, secret !== undefined, password);
+      r = { code: raw.code, out: mask(raw.out, hide), err: mask(raw.err, hide) };
+      if (password) r.err = `${r.err.trim() ? `${r.err.trim()}\n` : ""}${passwordWarning(typing.selector)}`;
+    } else {
+      r = await deps.run(["--session", id, ...parsed.rest]);
+    }
     const url = r.code === 0 && !readOnly ? await currentUrl(id, rec.url, deps) : null;
     updateSession(id, (s) => {
       s.lastBeat = deps.now();
       s.lastAction = verb;
       if (url) s.url = url;
     });
-    audit("allow");
+    audit("allow", secret === undefined ? undefined : "secret");
     return { code: r.code, out: note + r.out, err: r.err };
   } finally {
     if (!readOnly) updateSession(id, (s) => void (s.acting === stamp && (s.acting = null)));
