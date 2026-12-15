@@ -21,6 +21,8 @@ export interface AttachmentItem extends AttachmentRef {
   key: string;
   /** Message uuid (an owner image) or tool call id (a tool's image). */
   uuid: string;
+  /** Index of the image in its message; with `uuid` it names the image for Delete. */
+  idx: number;
   kind: "user" | "tool";
   /** "loopback", a paired device id, or "tool". */
   by: string;

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanPlan, runClean, storageLockPath, storageTick } from "../src/attachments/attachments.clean.ts";
 import { deleteImages } from "../src/attachments/attachments.delete.ts";
-import { markOrphans } from "../src/attachments/attachments.orphans.ts";
+import { markOrphans, ORPHAN_MASS_MIN_CHATS } from "../src/attachments/attachments.orphans.ts";
 import { presentSessions } from "../src/attachments/attachments.present.ts";
 import { attachmentsDb, blobPath, putBlob, rowsFor } from "../src/attachments/attachments.store.ts";
 import { sha256Of } from "../src/attachments/attachments.blocks.ts";
@@ -79,13 +79,26 @@ describe("orphans", () => {
     expect(rowsFor(["a1"]).size).toBe(1);
   });
 
-  test("more than half the chats turning orphan at once marks nothing and logs why", () => {
-    transcript(ctx.claude, P);
-    for (const [i, s] of [A, sid(4), sid(5), P].entries()) image(s, `m${i}`, blob(i + 1));
+  /** `chats` chats with one image each; all but `present` of them are gone. */
+  function chatsWithImages(chats: number, present: number) {
+    for (let i = 0; i < chats; i++) {
+      if (i < present) transcript(ctx.claude, sid(100 + i));
+      image(sid(100 + i), `m${i}`, blob(i + 1));
+    }
+  }
+
+  test(`from ${ORPHAN_MASS_MIN_CHATS} chats with images, more than half turning orphan at once marks nothing and logs why`, () => {
+    chatsWithImages(ORPHAN_MASS_MIN_CHATS, 4);
     logs.length = 0;
-    expect(markOrphans(presentSessions(log), log, T0).skipped).toContain("3 of 4 chats");
+    expect(markOrphans(presentSessions(log), log, T0).skipped).toContain(`6 of ${ORPHAN_MASS_MIN_CHATS} chats`);
     expect(marks()).toEqual([]);
     expect(logs.join("\n")).toContain("orphan sweep skipped");
+  });
+
+  test(`below ${ORPHAN_MASS_MIN_CHATS} chats with images the share check does not apply: the orphans are marked`, () => {
+    chatsWithImages(ORPHAN_MASS_MIN_CHATS - 1, 3);
+    expect(markOrphans(presentSessions(log), log, T0)).toEqual({ marked: 6, unmarked: 0, skipped: null });
+    expect(marks()).toHaveLength(6);
   });
 });
 

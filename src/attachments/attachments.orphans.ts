@@ -9,6 +9,8 @@ import type { FileTotals } from "./storage.types.ts";
 
 /** Marking is skipped when more than this share of the chats with images would turn orphan in one tick (the Claude folder moved). */
 export const ORPHAN_MASS_SHARE = 0.5;
+/** The share check applies only from this many chats with images; below it the ORPHAN_KEEP_DAYS wait is the protection. */
+export const ORPHAN_MASS_MIN_CHATS = 10;
 
 /** What one marking pass did; `skipped` says why nothing was marked. */
 export interface OrphanMarks { marked: number; unmarked: number; skipped: string | null }
@@ -34,7 +36,7 @@ export function markOrphans(present: ReadonlySet<string> | null, log: (m: string
   const known = new Set(db.query<{ uuid: string; idx: number }, []>("SELECT uuid, idx FROM attachment_orphans").all().map(keyOf));
   const withImages = new Set(rows.map((r) => r.session));
   const turning = new Set([...orphans].filter(([key]) => !known.has(key)).flatMap(([, shown]) => shown.map((r) => r.session)));
-  if (turning.size > withImages.size * ORPHAN_MASS_SHARE) {
+  if (withImages.size >= ORPHAN_MASS_MIN_CHATS && turning.size > withImages.size * ORPHAN_MASS_SHARE) {
     const why = `${turning.size} of ${withImages.size} chats with images would turn orphan at once (did the Claude folder move?)`;
     log(`attachments: orphan sweep skipped: ${why}`);
     return { marked: 0, unmarked: 0, skipped: why };

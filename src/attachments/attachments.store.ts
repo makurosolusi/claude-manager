@@ -171,11 +171,8 @@ export function parseCursor(text: string): ListCursor | null {
   return m ? { at: Number(m[1]), idx: Number(m[2]), uuid: m[3]! } : null;
 }
 
-/** A list item with its index in the message, which Delete names it by ({uuid, idx}). */
-export type ListedItem = AttachmentItem & { idx: number };
-
 /** One page of a chat's stored images, newest first, then by message and index; `before` is the previous page's `next`, so a page boundary inside one message loses nothing. */
-export function listFor(managerId: string, o: { before?: ListCursor; limit?: number } = {}, db = attachmentsDb()): { items: ListedItem[]; next: string | null } {
+export function listFor(managerId: string, o: { before?: ListCursor; limit?: number } = {}, db = attachmentsDb()): { items: AttachmentItem[]; next: string | null } {
   const limit = Math.min(Math.max(1, Math.trunc(o.limit ?? LIST_MAX)), LIST_MAX);
   const c = o.before ?? { at: Number.MAX_SAFE_INTEGER, uuid: "", idx: -1 };
   const rows = db.query<AttachmentRow, Record<string, string | number>>(`SELECT * FROM message_attachments WHERE manager_id = $m
