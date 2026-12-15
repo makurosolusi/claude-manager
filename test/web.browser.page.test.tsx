@@ -33,6 +33,12 @@ describe("owner tile", () => {
     expect(html).not.toContain("No task given");
     expect(renderToStaticMarkup(<BrowserTile session={ownerSession({ attached: { callerId: null, agent: "tester" } })} feed={null} staged={false} onOpen={noop} />)).toContain("tester attached");
   });
+  test("an attached agent asks for the owner: Needs you with Hand over, not Take over", () => {
+    const html = renderToStaticMarkup(<BrowserTile session={ownerSession({ attached: { callerId: null, agent: "coder" }, attention: "confirm the order" })} feed={null} staged={false} onOpen={noop} />);
+    expect(html).toContain("Needs you: confirm the order");
+    expect(html).toContain("Hand over");
+    expect(html).not.toContain("Take over");
+  });
   test("an agent's tile says which agent started it", () => {
     expect(renderToStaticMarkup(<BrowserTile session={session()} feed={null} staged={false} onOpen={noop} />)).toContain("Started by coder");
   });
@@ -106,6 +112,15 @@ describe("stage", () => {
     const html = stage({ control: "owner" }, { id: "b-ab12cd34-1", error: "no input rights", status: 403 } as never);
     expect(html).toContain("Esc closes this view");
     expect(html).not.toContain("Keyboard input for the page");
+  });
+  test("the owner's browser with an attached agent: Hand over, like the tile", () => {
+    const html = renderToStaticMarkup(<BrowserStage session={ownerSession({ attached: { callerId: null, agent: "coder" } })} feed={null} now={0} error={null} onClose={noop} />);
+    expect(html).toContain(">Hand over<");
+    expect(html).not.toContain(">Hand back<");
+    expect(html).toContain("Hand over or Close to leave");
+    const asked = renderToStaticMarkup(<BrowserStage session={ownerSession({ attached: { callerId: null, agent: "coder" }, attention: "confirm" })} feed={null} now={0} error={null} onClose={noop} />);
+    expect(asked).toContain("Needs you: confirm. Hand over when you are done");
+    expect(asked).not.toContain("Hand back");
   });
   test("a login session: Done", () => {
     const html = renderToStaticMarkup(<BrowserStage session={ownerSession({ login: true })} feed={null} now={0} error={null} onClose={noop} />);

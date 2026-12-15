@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ProfileInfo } from "../src/browser/browser.profiles.ts";
-import { browserName, deleteBlock, handBackText, lastLoginText, mouseInput, openRequest, pasteInput, profileLabel, profilesOf, scalePoint, sessionsOf, stageMode, startedByText, statusOf, wheelInput, whoOf, type BrowserSession } from "../src/web/lib/browser.view.ts";
+import { browserName, deleteBlock, needsYouReason, handBackText, lastLoginText, mouseInput, openRequest, pasteInput, profileLabel, profilesOf, scalePoint, sessionsOf, stageMode, startedByText, statusOf, wheelInput, whoOf, type BrowserSession } from "../src/web/lib/browser.view.ts";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import type { SocketLike } from "../src/web/lib/managers.socket.ts";
 
@@ -26,6 +26,14 @@ describe("tile text", () => {
     expect(statusOf(ownerSession({ login: true })).label).toBe("Logging in");
     expect(statusOf(ownerSession({ attached: { callerId: null, agent: "coder" } })).label).toBe("Paused");
     expect(statusOf(ownerSession({ attached: { callerId: null, agent: "coder" }, control: "agent" })).label).toBe("Working");
+  });
+  test("an attached agent's needs-you shows on the owner's browser although the owner holds control", () => {
+    const asked = ownerSession({ attached: { callerId: null, agent: "coder" }, attention: "confirm the order" });
+    expect(needsYouReason(asked)).toBe("confirm the order");
+    expect(statusOf(asked)).toMatchObject({ label: "Needs you", reason: "confirm the order" });
+    expect(needsYouReason(ownerSession({ attention: "x" }))).toBeNull(); // nobody attached: nobody waits
+    expect(needsYouReason(session({ attention: "x", control: "owner" }))).toBeNull(); // the agent's browser: taking over answered it
+    expect(statusOf(session({ attention: "x", control: "owner" })).label).toBe("Paused");
   });
   test("who started it: you or the agent, and who is attached", () => {
     expect(startedByText(session())).toBe("Started by coder");

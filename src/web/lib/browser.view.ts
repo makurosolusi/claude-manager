@@ -12,8 +12,14 @@ import { fmtRelative } from "./format.ts";
  */
 export type BrowserSession = SessionRec & { handBackAt?: number | null; needsYou?: { reason: string; at: number } | null };
 
-/** Why the agent waits for the owner to take over, or null: nothing asked, or the owner already holds it. */
-export const needsYouReason = (s: Pick<BrowserSession, "attention" | "control" | "headed">): string | null => (s.attention && s.control !== "owner" && !s.headed ? s.attention : null);
+/**
+ * Why the agent waits for the owner, or null. On an agent's browser the owner taking over answers it. On the owner's
+ * browser the owner holds control from the start, so an attached agent's request shows until it is withdrawn (it waits for the hand-over).
+ */
+export function needsYouReason(s: Pick<BrowserSession, "attention" | "control" | "headed" | "startedBy" | "attached">): string | null {
+  if (!s.attention || s.headed) return null;
+  return s.control !== "owner" || (s.startedBy === "owner" && s.attached) ? s.attention : null;
+}
 
 /** One `bframe`: a base64 JPEG, the page size it was taken at and the broker's rising frame number (acked with `back`). */
 export interface BrowserFrame { id: string; seq?: number; data: string; w: number; h: number }
@@ -48,13 +54,14 @@ function listOf<T>(body: unknown, key: string): T[] {
 export const sessionsOf = (body: unknown): BrowserSession[] => listOf<BrowserSession>(body, "sessions");
 export const profilesOf = (body: unknown): ProfileInfo[] => listOf<ProfileInfo>(body, "profiles");
 
-/** The pill of a tile: a login window beats everything, then the owner holding it, then the agent asking for the owner. */
+/** The pill of a tile: a login window beats everything, then the owner's own browser, then the agent asking for the owner, then the owner holding it. */
 export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login">): RowStatus {
   if (s.headed) return { key: "working", label: "Login window", tone: "info" };
   if (s.login) return { key: "working", label: "Logging in", tone: "info" };
   if (stageMode(s) === "own") return { key: "working", label: "Yours", tone: "info" };
+  const needs = needsYouReason(s);
+  if (needs) return { key: "needs_you", label: "Needs you", tone: "warning", reason: needs };
   if (s.control === "owner") return { key: "paused", label: "Paused", tone: "neutral" };
-  if (s.attention) return { key: "needs_you", label: "Needs you", tone: "warning", reason: s.attention };
   return { key: "working", label: "Working", tone: "success" };
 }
 

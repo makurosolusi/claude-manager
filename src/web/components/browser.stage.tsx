@@ -14,10 +14,14 @@ export const escCloses = (key: string, driving: boolean): boolean => key === "Es
 export const inputRefused = (error: BrowserError | null): boolean => error?.status === 403;
 
 /** The line under the picture. */
-export function stageHint(mode: StageMode, driving: boolean, profile: string): string {
+/** The give-control verb: "Hand over" on the owner's own browser (the agent never had it), "Hand back" on an agent's. */
+export const handVerb = (s: Pick<BrowserSession, "startedBy">): string => (s.startedBy === "owner" ? "Hand over" : "Hand back");
+
+/** The line under the picture; `hand` is the give-control verb of this browser. */
+export function stageHint(mode: StageMode, driving: boolean, profile: string, hand = "Hand back"): string {
   if (mode === "login") return `Log in on the page, then press Done. The login is kept in profile ${profile}.`;
   if (!driving) return "You are watching. Take over to click and type. Esc closes this view.";
-  return mode === "own" ? "You are driving. Click the page, then type or paste. Close browser ends it." : "You are driving. Click the page, then type or paste. Hand back or Close to leave.";
+  return mode === "own" ? "You are driving. Click the page, then type or paste. Close browser ends it." : `You are driving. Click the page, then type or paste. ${hand} or Close to leave.`;
 }
 
 export interface BrowserStageProps {
@@ -62,11 +66,11 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
         {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)}>Done</Button>}
         {mode === "own" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onEnd?.(s)}>Close browser</Button>}
         {mode === "shared" && (mine
-          ? <Button size="sm" variant="secondary" onClick={() => feed?.control(s.id, false)}>Hand back</Button>
+          ? <Button size="sm" variant="secondary" onClick={() => feed?.control(s.id, false)}>{handVerb(s)}</Button>
           : <Button size="sm" onClick={() => feed?.control(s.id, true)}>Take over</Button>)}
         <Button size="sm" variant="outline" onClick={onClose} aria-label="Close this view" className={light}><X aria-hidden />Close</Button>
       </div>
-      {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine ? ". Hand back when you are done; the agent waits for it." : ""}</p>}
+      {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine ? `. ${handVerb(s)} when you are done; the agent waits for it.` : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <BrowserCanvas
@@ -79,7 +83,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
           placeholder="Waiting for a picture…"
         />
       </div>
-      <p className="text-xs text-white/60">{stageHint(mode, driving, s.profile)}</p>
+      <p className="text-xs text-white/60">{stageHint(mode, driving, s.profile, handVerb(s))}</p>
     </div>
   );
 }

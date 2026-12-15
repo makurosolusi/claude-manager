@@ -94,7 +94,9 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   const now = deps.now();
   const make = (id: string): StoredSession => ({
     id, owner: { callerId: o.owner ? null : caller.id, agent, task: o.task ?? "" }, profile, clone: null, streamPort: null, daemonPid: null,
-    createdAt: now, lastBeat: now, lastAction: "open", url: href === BLANK_URL ? BLANK_URL : hostPath(href), control: "agent", attention: null, headed: !!o.headed,
+    // `acting` stays set until the launch and its `stream disable` are done: a dashboard viewer that turned the stream on
+    // meanwhile waits for it and turns it on again (wave 1 acceptance bug A); a takeover waits for it like for any verb.
+    createdAt: now, lastBeat: now, lastAction: "open", acting: now, url: href === BLANK_URL ? BLANK_URL : hostPath(href), control: "agent", attention: null, headed: !!o.headed,
     ...(o.owner && { control: "owner" as const, controlBy: `dashboard:${o.owner.by}`, ownerSince: now, startedBy: "owner" as const, attached: null, login: o.owner.login }),
   });
   // The cap check and the claim are one locked step; if full, make room (a slow close, outside the lock) and claim again.
@@ -131,6 +133,7 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     r.clone = held.clone;
     r.warning = held.warning ?? null;
     r.daemonPid = readDaemonPid(sid, deps);
+    r.acting = null;
   });
   auditBrowser({ verb: "open", decision: "allow", session: sid, profile, agent, target: rec.url, callerId: caller.id });
   return done ?? rec;

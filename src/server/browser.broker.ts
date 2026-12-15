@@ -1,4 +1,5 @@
 import { hostPath } from "../browser/browser.audit.ts";
+import { ACTING_STALE_MS } from "../browser/browser.control.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { isSessionId, readSession } from "../browser/browser.registry.ts";
 import type { TerminalInput } from "../config/config.managers.ts";
@@ -56,6 +57,21 @@ interface Feed {
 }
 
 type Send = (ws: TermWs, frame: ServerFrame) => void;
+
+/** How often a viewer of a session still being opened checks whether the open is done. */
+const OPEN_POLL_MS = 100;
+
+/** True while the session's own open runs (browser.session.ts keeps `acting` set through its launch and `stream disable`); a crashed open counts as done after ACTING_STALE_MS. */
+function opening(id: string): boolean {
+  const r = readSession(id);
+  if (!r) throw new Error(`browser session ${id} was closed`);
+  return r.lastAction === "open" && !!r.acting && Date.now() - r.acting < ACTING_STALE_MS;
+}
+
+/** Resolves once the session's own open is done; throws if the session went away meanwhile. */
+async function opened(id: string): Promise<void> {
+  while (opening(id)) await Bun.sleep(OPEN_POLL_MS);
+}
 
 /** The browser side of the hub. `sockets` = every connected socket (bevent goes to each one past hello). */
 export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<TermWs>, opts: BrokerOptions = {}) {
@@ -131,16 +147,27 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     for (;;) {
       if (feed.viewers.size > 0 && !feed.upstream) {
         setState(id, feed, { stream: "connecting" });
+        // While the session's own open runs, its `stream disable` may land after our enable (acceptance bug A): a
+        // failure or an end then is not final; wait for the open to finish and connect again (enable is idempotent).
+        const early = opening(id);
         const fps = upstreamFps(feed.viewers.values());
-        const up = await openUpstream(id, o.deps().run, {
-          frame: (f) => feed.upstream === up && onFrame(id, feed, f),
-          state: (s) => feed.upstream === up && setState(id, feed, s),
-          ended: (why) => {
-            if (feed.upstream !== up) return;
-            feed.upstream = null;
-            endViews(id, feed, STATUS.badGateway, `live view ended: ${why}`);
-          },
-        }, { maxFps: fps });
+        let up: Upstream;
+        try {
+          up = await openUpstream(id, o.deps().run, {
+            frame: (f) => feed.upstream === up && onFrame(id, feed, f),
+            state: (s) => feed.upstream === up && setState(id, feed, s),
+            ended: (why) => {
+              if (feed.upstream !== up) return;
+              feed.upstream = null;
+              if (early) return void sync(id, feed);
+              endViews(id, feed, STATUS.badGateway, `live view ended: ${why}`);
+            },
+          }, { maxFps: fps });
+        } catch (err) {
+          if (!early) throw err;
+          await opened(id);
+          continue;
+        }
         [feed.upstream, feed.fps] = [up, fps];
         setState(id, feed, { stream: "live" });
         retune(feed);

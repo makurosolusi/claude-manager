@@ -55,7 +55,9 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected }: Bro
       {needs && (
         <div role="alert" className="flex items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2 py-1.5">
           <p className="min-w-0 flex-1 text-xs font-medium text-tone-warning-fg">Needs you: {needs}</p>
-          <Button size="xs" onClick={() => { feed?.control(s.id, true); onOpen(s.id); }}>Take over</Button>
+          {s.control === "owner"
+            ? <Button size="xs" onClick={() => feed?.control(s.id, false)}>Hand over</Button>
+            : <Button size="xs" onClick={() => { feed?.control(s.id, true); onOpen(s.id); }}>Take over</Button>}
         </div>
       )}
       <p className="text-xs text-muted-foreground">{startedByText(s)}</p>
