@@ -31,6 +31,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/sessions/:id": { page: "session", what: "One session: requests, agents, prompts", command: "app read sessions.show", needs: "session id" },
   "/roles": { what: "Usage per role and model, tiers", command: "app read roles.usage" },
   "/workspace": { what: "Workspace: a claude.ai-like chat over Claude Code for any project", command: "managers list" },
+  "/browser": { what: "Browser: agents' browsers live, take over and hand back, profiles and logins", command: "browser list" },
   "/managers": { what: "Host managers: start, stop, rename, message", command: "managers list" },
   "/managers/needs-you": { page: "needs-you", what: "Approvals and permission requests", command: "managers approvals" },
   "/managers/work": { page: "work", what: "Work overview: what every manager on every machine is doing now, its step, debt and closing card", command: "managers list" },

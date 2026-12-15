@@ -1,6 +1,8 @@
 // The guide's topics: what to do, in plain words, plus the commands to show (their syntax comes from the usage text).
 // Nothing here states a permission rule: those are read from the live state (guide.state.ts).
 
+import { BROWSER_TOPIC } from "./guide.browser.ts";
+
 export interface Topic {
   summary: string;
   text: string[];
@@ -11,6 +13,7 @@ export interface Topic {
 }
 
 export const TOPICS: Record<string, Topic> = {
+  browser: BROWSER_TOPIC,
   manager: {
     summary: "What a manager is and does",
     text: [

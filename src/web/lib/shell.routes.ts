@@ -11,6 +11,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: "work", label: "Work", items: [
     { path: "/", label: "Home", icon: NAV_ICON.home },
     { path: "/workspace", label: "Workspace", icon: NAV_ICON.workspace },
+    { path: "/browser", label: "Browser", icon: NAV_ICON.browser },
   ] },
   { id: "team", label: "Team", items: [
     { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: "needs" },

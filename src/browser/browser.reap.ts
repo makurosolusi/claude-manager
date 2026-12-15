@@ -1,0 +1,92 @@
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { auditBrowser } from "./browser.audit.ts";
+import { closeSession, sweepLeftovers } from "./browser.close.ts";
+import type { BrowserDeps } from "./browser.deps.ts";
+import { shotsDir } from "./browser.paths.ts";
+import { readSessions, type StoredSession } from "./browser.registry.ts";
+
+/** A session with no action for this long, and the owner not in control, is closed. */
+export const IDLE_CLOSE_MS = 15 * 60_000;
+/** A session younger than this may still be launching: its pid file and stream are not there yet. */
+export const LAUNCH_GRACE_MS = 60_000;
+/** Screenshots older than this are deleted. */
+export const SHOT_MAX_AGE_MS = 7 * 24 * 3_600_000;
+/** Our own session ids: agent sessions, and the doctor's b-probe-* and b-check-* runs. */
+const SESSION_ID_FILE_RE = /^(b-(?:[a-z0-9]{1,8}-\d+|probe-[a-z0-9]+|check-[a-z0-9]+))\.(lock|target)$/;
+
+export type ReapReason = "unreachable" | "idle";
+
+/** Why a session should go, or null. */
+export async function reapReason(rec: StoredSession, deps: BrowserDeps): Promise<ReapReason | null> {
+  const now = deps.now();
+  if (now - rec.createdAt >= LAUNCH_GRACE_MS) {
+    if (rec.daemonPid === null || !deps.pidAlive(rec.daemonPid)) return "unreachable";
+    if (rec.streamPort !== null && !(await deps.portOpen(rec.streamPort))) return "unreachable";
+  }
+  if (rec.control !== "owner" && now - rec.lastBeat >= IDLE_CLOSE_MS) return "idle";
+  return null;
+}
+
+/** Deletes screenshots older than 7 days; returns how many. */
+function sweepShots(deps: BrowserDeps): number {
+  if (!existsSync(shotsDir())) return 0;
+  let n = 0;
+  for (const f of readdirSync(shotsDir())) {
+    const file = join(shotsDir(), f);
+    const st = statSync(file, { throwIfNoEntry: false });
+    if (st?.isFile() && deps.now() - st.mtimeMs > SHOT_MAX_AGE_MS) {
+      rmSync(file, { force: true });
+      n++;
+    }
+  }
+  return n;
+}
+
+/** True when the session's pid file names a live process: a doctor run in flight has no session file but must keep its files. */
+function daemonRunning(id: string, deps: BrowserDeps): boolean {
+  const file = join(deps.abHome(), `${id}.pid`);
+  if (!existsSync(file)) return false;
+  const pid = Number.parseInt(readFileSync(file, "utf8").trim(), 10);
+  return Number.isInteger(pid) && pid > 0 && deps.pidAlive(pid);
+}
+
+/** agent-browser's .lock and .target files for sessions of ours that are no longer registered (a close leaves them). */
+function sweepOrphanFiles(live: Set<string>, deps: BrowserDeps): void {
+  if (!existsSync(deps.abHome())) return;
+  for (const f of readdirSync(deps.abHome())) {
+    const id = SESSION_ID_FILE_RE.exec(f)?.[1];
+    if (id && !live.has(id) && !daemonRunning(id, deps)) sweepLeftovers(id, deps);
+  }
+}
+
+export interface ReapResult {
+  closed: { id: string; reason: ReapReason }[];
+  /** Sessions that could not be closed this pass (error text, no secrets). */
+  failed: { id: string; error: string }[];
+  shots: number;
+}
+
+/**
+ * Housekeeping, on every browser CLI call and on the dashboard's 60 s tick: closes unreachable and idle sessions (by
+ * exact session id only), sweeps agent-browser's leftover files, profile clones with no live session, and old shots.
+ */
+export async function reap(deps: BrowserDeps): Promise<ReapResult> {
+  const closed: ReapResult["closed"] = [];
+  const failed: ReapResult["failed"] = [];
+  for (const rec of readSessions()) {
+    try {
+      const reason = await reapReason(rec, deps);
+      if (!reason) continue;
+      await closeSession(rec, deps);
+      auditBrowser({ verb: "close", decision: "allow", session: rec.id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: null, note: reason });
+      closed.push({ id: rec.id, reason });
+    } catch (e) {
+      failed.push({ id: rec.id, error: (e as Error).message }); // one stuck session must not stop the rest; the next pass retries it
+    }
+  }
+  const live = readSessions().map((s) => s.id);
+  sweepOrphanFiles(new Set(live), deps);
+  await deps.profiles.sweepClones(live);
+  return { closed, failed, shots: sweepShots(deps) };
+}

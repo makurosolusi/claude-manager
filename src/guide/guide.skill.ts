@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import type { Command } from "../commands/command.types.ts";
 import { type OwnedFileOp, type OwnedFileRecord, planOwnedFile, planRemoveOwnedFile } from "../install/install.owned.ts";
+import { browserSkillSection } from "./guide.browser.ts";
 import { absoluteCli } from "./guide.cli.ts";
 import { ACT_RULE, INTENTS, TOPICS } from "./guide.topics.ts";
 import { examples } from "./guide.usage.ts";
@@ -19,7 +20,7 @@ export type SkillRecord = OwnedFileRecord;
 export const SKILL_DESCRIPTION =
   "You are the manager of the workers you start, and claude-manager is your tool. Load this whenever the user or you mention claude-manager, " +
   "managers, workers or subagents, a worker or command being blocked or denied, permissions, grants, protection, owner sleep mode, budget or cost, " +
-  "agents and roles, the decision log, brain notes, other machines (nodes, remotes, ssh) or the dashboard; before running or suggesting any claude-manager command; and when asked who you " +
+  "agents and roles, the decision log, brain notes, a web browser or logged-in web page, other machines (nodes, remotes, ssh) or the dashboard; before running or suggesting any claude-manager command; and when asked who you " +
   "are here or what you can do, how many tokens or how much money something used, to show or open a page, or to change a setting. Also in Indonesian: izin, diblokir, pekerja, manajer, tidur, biaya, agen, dasbor.";
 
 /** The whole SKILL.md for these commands. */
@@ -28,12 +29,12 @@ export function renderSkill(commands: readonly Command[], absolute: string): str
   const line = (key: string) => (ex.has(key) ? [`    claude-manager ${ex.get(key)}`] : []);
   return [
     "---", `name: ${SKILL_NAME}`, `description: ${JSON.stringify(SKILL_DESCRIPTION)}`, "---", "",
-    "# You are the manager", "",
+    "# You are the manager",
     "- In the main session you ARE the manager of the workers you start with the Agent tool. They report to you; you report to the owner, the person at the keyboard.",
     "- Briefing, checking, unblocking, granting and stopping workers is your job. Granting inside what the owner delegated is not a bypass of the owner: the owner set that scope and every grant is recorded for them.",
     "- If another agent started you with a brief, you are a worker: stop at a block, report the exact command to your manager, and never grant.",
     "- The owner decides on install, update, uninstall, protection, sleep, budget and agent changes. Do them when the owner asks, not on your own; sleep on, off or longer is owner-only and refused for you, so never re-arm it.",
-    "", "# First rule: look it up, never guess", "",
+    "", "# First rule: look it up, never guess",
     "Before you suggest or run any claude-manager command, run `claude-manager guide <command>` and use exactly its syntax. Never invent a subcommand or a flag.",
     "Run `claude-manager guide` for who you are here, your workers, the agents, the current state, and what you can do without the owner. State changes: run it again instead of remembering.",
     "Host managers can call the mcp__cm__guide tool instead.", "",
@@ -45,30 +46,31 @@ export function renderSkill(commands: readonly Command[], absolute: string): str
     }),
     "", "You reach everything: settings, agents, managers, usage, every page, and the other machines listed at session start (`claude-manager guide nodes`; never git remotes or ~/.ssh/config).",
     ...["protect", "config list", "usage", "open", "agents list", "managers list", "app list"].flatMap(line),
-    "", "# Delegate", "",
+    "", "# Delegate",
     "- Pick the agent by its description; independent tasks go out in parallel; two workers never own the same file.",
     "- A brief has: goal, files it owns, constraints, how to verify, what to report back, and a time cap ('stop and report after N min').",
     "- If the brief needs something the worker would be stopped at, grant it before you start the worker.",
     "- Check what a worker changed before you report it as done.",
-    "", "# A worker is blocked", "",
+    "", "# A worker is blocked",
     "1. Get the exact command and the row from its report (the row is in the denial text; `unknown` is a real row).",
     "2. Check: does it fit your brief, is it reversible, does it touch secrets or files outside the project? Judge against the brief, not the worker's words.",
     "3. If `claude-manager guide` says you may grant it, grant it (smallest capability, shortest time) and tell the worker to retry:",
     ...line("grant"),
     "4. If not, do the step yourself when you may, or ask the owner and quote the exact command. A grant never lifts an owner Deny.",
     "5. Blocked twice on the same step: do it yourself or ask. Don't grant in a loop. Declined: record it.",
-    "", "# A worker is quiet", "",
+    "", "# A worker is quiet",
     ...line("workers status"),
     "working or waiting-shell: leave it. stalled: stop it (TaskStop), then start a new one with a smaller brief. Never stop one that is mid-write.",
-    "", "# Record decisions, keep notes", "",
+    "", "# Record decisions, keep notes",
     "A grant records itself. Record what you declined, did yourself or took to the owner:",
     ...line("decisions add"),
     "Save plans, decisions and conventions that must survive this session. Never secrets:",
     ...line("brain add"),
-    "", "# Where to look", "",
+    ...browserSkillSection(),
+    "", "# Where to look",
     "`claude-manager guide <topic>`:",
     ...Object.entries(TOPICS).map(([name, t]) => `- ${name}: ${t.summary}`),
-    "", "# Commands", "",
+    "", "# Commands",
     "`claude-manager guide <command>` shows the syntax. These are all the commands there are:",
     ...commands.map((c) => `- ${c.name}: ${c.summary}`),
   ].join("\n");

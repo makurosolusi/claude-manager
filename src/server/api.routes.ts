@@ -47,6 +47,7 @@ import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from 
 import { jobsModule } from "./jobs.api.ts";
 import { tasksModule } from "./tasks.api.ts";
 import { boardModule } from "./board.api.ts";
+import { browserModule } from "./browser.api.ts";
 import { shellsApiModule } from "./shells.api.ts";
 import { remindersModule } from "./reminders.api.ts";
 import { selfWorkModule } from "./selfwork.api.ts";
@@ -115,6 +116,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   jobsModule, // /api/jobs (own prefix, no overlap)
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
+  browserModule, // /api/browser/{sessions,profiles}[/:id|/:name[/login]] (own prefix, no overlap)
   remotesForwardsModule, // /api/remotes/:name/forwards[/:local] and /api/remotes/_ports/:port; before remotesModule, whose :name route would match first
   remotesTestModule, // /api/remotes/_test; same reason
   remotesModule, // /api/remotes and /api/remotes/{events,:name/tunnel} (own prefix, no overlap)

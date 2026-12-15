@@ -1,0 +1,33 @@
+import { describe, expect, test } from "bun:test";
+import { commands } from "../src/commands/commands.registry.ts";
+import { BROWSER_RULES, browserSkillSection } from "../src/guide/guide.browser.ts";
+import { renderSkill } from "../src/guide/guide.skill.ts";
+import { TOPICS, topicOf } from "../src/guide/guide.topics.ts";
+
+describe("browser guide", () => {
+  test("the topic exists and its aliases open it", () => {
+    expect(TOPICS.browser?.text.length).toBeGreaterThan(1);
+    expect(topicOf("browser")).toBe("browser");
+    expect(topicOf("chrome")).toBe("browser");
+  });
+
+  test("the rules state the exit-75 flow, the safety rules and the one-time login", () => {
+    const text = BROWSER_RULES.join("\n");
+    expect(text).toContain("browser open <url> --profile <name> --task");
+    expect(text).toContain("Exit 75");
+    expect(text).toContain("browser wait");
+    expect(text).toContain("Never call agent-browser directly");
+    expect(text).toContain("stream port");
+    expect(text).toContain("http and https");
+    expect(text).toContain("browser login <profile>");
+    expect(text).toContain("browser close");
+  });
+
+  test("the skill carries the browser section and stays one skill within its line limit", () => {
+    const skill = renderSkill(commands, "/opt/claude-manager");
+    expect(skill).toContain("# Browse the web");
+    for (const line of browserSkillSection().filter(Boolean)) expect(skill).toContain(line);
+    expect(skill.match(/^name: /gm)).toHaveLength(1);
+    expect(skill.split("\n").length).toBeLessThan(160);
+  });
+});

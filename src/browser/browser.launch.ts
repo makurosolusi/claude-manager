@@ -1,0 +1,66 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { agentBrowserConfigPath, browserDir } from "./browser.paths.ts";
+import type { ChromeInfo, LaunchOpts, Stealth } from "./browser.types.ts";
+
+/** Chrome flag that hides navigator.webdriver's automation hint. */
+export const AUTOMATION_FLAG = "--disable-blink-features=AutomationControlled";
+/** Window size for headless runs. */
+export const HEADLESS_WINDOW = "--window-size=1440,900";
+/** Headless Chrome reports an 800x600 screen; this makes it report 1440x900 like a real display (spike S1). */
+export const HEADLESS_SCREEN = "--screen-info={0,0 1440x900 workAreaTop=25}";
+const ENV_PREFIX = "AGENT_BROWSER_";
+/** The one AGENT_BROWSER_* variable we set: where the daemon keeps its <session>.pid, .sock, .lock and .target files. */
+export const SOCKET_DIR_ENV = "AGENT_BROWSER_SOCKET_DIR";
+
+/** Our own agent-browser runtime dir, so the pid files are where we look whatever XDG_RUNTIME_DIR or HOME say. Kept short: it holds unix sockets. */
+export const runtimeDir = () => join(browserDir(), "run");
+
+/** Stealth is on only when a real Chrome was found. */
+export const stealthOf = (chrome: ChromeInfo | null): Stealth => (chrome ? "on" : "off");
+
+/**
+ * OS part of Chrome's reduced user agent. Chromium's components/embedder_support/user_agent_utils.cc
+ * (GetUnifiedPlatform, IS_LINUX branch) returns "X11; Linux x86_64" on every Linux CPU, arm64 included.
+ */
+function osToken(platform: string): string {
+  return platform === "darwin" ? "Macintosh; Intel Mac OS X 10_15_7" : "X11; Linux x86_64";
+}
+
+/** The user agent a headed Chrome of this version sends (reduced form: major.0.0.0), so headless looks the same. */
+export function chromeUserAgent(chrome: ChromeInfo, platform: string = process.platform): string {
+  return `Mozilla/5.0 (${osToken(platform)}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chrome.major}.0.0.0 Safari/537.36`;
+}
+
+/**
+ * Global agent-browser flags for one session: its own empty --config, real Chrome, the automation flag, the profile
+ * and the session id. Headless adds the native --user-agent, --window-size and --screen-info inside --args (never
+ * agent-browser's own --user-agent, which CreepJS flags); `headed` is for `browser login` only. Without a Chrome the
+ * run goes on with its default build.
+ */
+export function buildLaunchArgs(o: LaunchOpts): string[] {
+  const chromeArgs = [AUTOMATION_FLAG];
+  if (!o.headed && o.chrome) chromeArgs.push(`--user-agent=${chromeUserAgent(o.chrome, o.platform)}`, HEADLESS_WINDOW, HEADLESS_SCREEN);
+  const argv = ["--config", agentBrowserConfigPath()];
+  if (o.chrome) argv.push("--executable-path", o.chrome.path);
+  argv.push("--args", chromeArgs.join("\n"), "--profile", o.profileDir, "--session", o.session);
+  if (o.headed) argv.push("--headed");
+  return argv;
+}
+
+/** Environment for the runner: `base` without any AGENT_BROWSER_* variable (so the owner's shell cannot change our flags), plus our runtime dir. */
+export function launchEnv(base: Record<string, string | undefined> = process.env): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(base)) if (v !== undefined && !k.startsWith(ENV_PREFIX)) env[k] = v;
+  env[SOCKET_DIR_ENV] = runtimeDir();
+  return env;
+}
+
+/** Writes our empty agent-browser config, which --config loads instead of ~/.agent-browser/config.json or ./agent-browser.json. */
+export function ensureLaunchConfig(): string {
+  const path = agentBrowserConfigPath();
+  mkdirSync(dirname(path), { recursive: true });
+  mkdirSync(runtimeDir(), { recursive: true });
+  writeFileSync(path, "{}\n");
+  return path;
+}
