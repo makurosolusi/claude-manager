@@ -260,7 +260,7 @@ export abstract class RegistryCore extends RegistryBase {
     const session = rec.sessionId ?? rec.id;
     this.guard(rec.id, "storing the event's images", () => keepEventImages(rec.id, session, e));
     if (applyEvent(rec, live, e, this.now(), { log: this.log, find: this.d.findTranscript })) this.persist();
-    if (rec.sessionId && rec.sessionId !== session) this.guard(rec.id, "linking its images to the new session", () => followSession(session, rec.sessionId!));
+    if (rec.sessionId && rec.sessionId !== session) this.guard(rec.id, "linking its images to the session it moved to", () => followSession(session, rec.sessionId!));
     this.guard(rec.id, "worker tracking", () => live.workers.onEvent(e));
     this.d.onEvent({ type: "ev", managerId: rec.id, ev: publicEvent(e) }); // worker tool inputs stay in the host
     const fallback = bypassFallback(rec, e);
