@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { ImageOff } from "lucide-react";
-import { attachmentUrl, type AttachmentRef, type ImageFailure } from "../../attachments/attachments.types.ts";
+import { attachmentUrl, MISSING, SHA256_KEY, type AttachmentRef, type ImageFailure } from "../../attachments/attachments.types.ts";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { deletedOf, imageKey, markRestored, useDeletedMarks } from "@/lib/attachments.deleted.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { machineError } from "@/lib/machine.ts";
+import { restoreImages } from "@/lib/storage.client.ts";
 import { undoDelete } from "@/lib/workspace.chats.clean.ts";
 
 /** Reason a placeholder gives when the image did not load and the server gave none. */
@@ -63,43 +66,93 @@ export function TrashedActions({ failure, onRestored }: { failure: ImageFailure;
 export const LocateLink = ({ session }: { session: string }) =>
   <a href={hashHref(`/sessions/${encodeURIComponent(session)}`)} className="text-xs underline">Locate its chat</a>;
 
+/** A restored image whose ref carries no key: it shows once the chat reads its history again. */
+export const RESTORED_RELOAD = "Restored. Reload the chat to see it.";
+/** The small preview for a stored image; a transcript image has none. */
+export const thumbUrl = (key: string): string => attachmentUrl(key, SHA256_KEY.test(key) ? "thumb" : undefined);
+
+/** Under a deleted image: until when it can come back, and Restore (the owner's write, hidden on a read-only dashboard). */
+export function DeletedActions({ deleted, onRestored }: { deleted: NonNullable<AttachmentRef["deleted"]>; onRestored: () => void }) {
+  const canWrite = useWriteMode() === true;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!canWrite) return null;
+  const restore = () => {
+    setBusy(true);
+    setError(null);
+    restoreImages(deleted.batch).then(onRestored, (e: unknown) => setError(`Not restored: ${machineError(e)}`)).finally(() => setBusy(false));
+  };
+  return (
+    <div className="flex flex-col gap-0.5 text-xs">
+      <button type="button" disabled={busy} onClick={restore} className="w-fit underline disabled:opacity-60">Restore</button>
+      <span className="text-muted-foreground">Until {fmtDay(deleted.until)}</span>
+      {error && <span role="alert" className="text-destructive">{error}</span>}
+    </div>
+  );
+}
+
+const fmtDay = (ms: number): string => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+interface ThumbProps {
+  image: AttachmentRef; index: number; onOpen: () => void;
+  /** Set when the image shows as deleted. */
+  deleted: AttachmentRef["deleted"] | null;
+  /** Called after Restore brought it back. */
+  onRestored: (batch: string) => void;
+}
+
 /** One thumbnail: a skeleton while it loads, the placeholder (with the reason) when it cannot. */
-function Thumb({ image, index, onOpen }: { image: AttachmentRef; index: number; onOpen: () => void }) {
+function Thumb({ image, index, onOpen, deleted: marked, onRestored }: ThumbProps) {
+  // Restored here: an image with no owner has no store key to clear.
+  const [undone, setUndone] = useState(false);
+  const deleted = undone ? null : marked;
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
   const [failure, setFailure] = useState<ImageFailure>({ error: LOAD_FAILED });
   const [attempt, setAttempt] = useState(0);
   const label = imageLabel(image, index);
-  const why = image.missing ?? (!image.key || state === "error" ? failure.error : null);
+  // A ref the server sent as deleted that this tab restored: it shows from its key, else it needs a fresh read.
+  const why = deleted ? MISSING.deleted
+    : image.deleted ? (!image.key ? RESTORED_RELOAD : state === "error" ? failure.error : null)
+    : image.missing ?? (!image.key || state === "error" ? failure.error : null);
   const failed = () => {
     setState("error");
     failReason(attachmentUrl(image.key!)).then(setFailure, (e: unknown) => console.warn(`image ${index + 1}: no reason from the server: ${(e as Error).message}`));
   };
   const [restoredTo, setRestoredTo] = useState<string>();
-  const retry = (sessions: string[]) => { setRestoredTo(sessions[0]); setFailure({ error: LOAD_FAILED }); setState("loading"); setAttempt((n) => n + 1); };
+  const reload = () => { setFailure({ error: LOAD_FAILED }); setState("loading"); setAttempt((n) => n + 1); };
+  const retry = (sessions: string[]) => { setRestoredTo(sessions[0]); reload(); };
   return (
     <figure className="flex w-28 flex-col gap-1 max-sm:w-24">
       {why ? <ImagePlaceholder label={label} why={why} className="size-28 max-sm:size-24" /> : (
         <button type="button" onClick={onOpen} aria-label={`Open ${label}`} className="relative block size-28 overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-24">
           {state === "loading" && <span aria-hidden data-testid="image-skeleton" className="absolute inset-0 animate-pulse bg-muted-foreground/15" />}
-          <img key={attempt} src={attachmentUrl(image.key!)} alt={label} loading="lazy" decoding="async" onLoad={() => setState("ok")} onError={failed}
+          <img key={attempt} src={thumbUrl(image.key!)} alt={label} loading="lazy" decoding="async" onLoad={() => setState("ok")} onError={failed}
             className={cn("size-full object-cover motion-safe:transition-opacity", state !== "ok" && "opacity-0")} />
         </button>
       )}
-      {!image.missing && state === "error" && <TrashedActions failure={failure} onRestored={retry} />}
+      {deleted && <DeletedActions deleted={deleted} onRestored={() => { setUndone(true); onRestored(deleted.batch); reload(); }} />}
+      {!deleted && !image.missing && state === "error" && <TrashedActions failure={failure} onRestored={retry} />}
       {restoredTo && <LocateLink session={restoredTo} />}
       <figcaption className="truncate text-left text-xs text-muted-foreground" title={caption(image, index)}>{caption(image, index)}</figcaption>
     </figure>
   );
 }
 
-/** A message's or a tool result's images: thumbnails with name and size; a click opens the lightbox on the viewable ones. */
-export function ImageGrid({ images, align = "start" }: { images: readonly AttachmentRef[]; align?: "start" | "end" }) {
+/**
+ * A message's or a tool result's images: thumbnails with name and size; a click opens the lightbox on the viewable ones (never a
+ * deleted one). `owner` is the message uuid or tool call id, which names each image (`owner:index`) for Delete and Restore.
+ */
+export function ImageGrid({ images, align = "start", owner }: { images: readonly AttachmentRef[]; align?: "start" | "end"; owner?: string }) {
   const [open, setOpen] = useState<number | null>(null);
-  const viewable = images.flatMap((im, i) => (im.key && !im.missing ? [{ ...im, key: im.key, label: imageLabel(im, i), at: i }] : []));
+  const marks = useDeletedMarks();
+  const deleted = images.map((im, i) => deletedOf(im, owner === undefined ? undefined : marks.get(imageKey(owner, i))));
+  const viewable = images.flatMap((im, i) => (im.key && !deleted[i] && (!im.missing || im.deleted) ? [{ ...im, key: im.key, label: imageLabel(im, i), at: i }] : []));
+  // A Restore brings back every image of its batch on screen, including the ones the server sent as deleted.
+  const restored = (batch: string) => markRestored(batch, owner === undefined ? [] : images.flatMap((im, i) => (im.deleted?.batch === batch ? [imageKey(owner, i)] : [])));
   return (
     <>
       <ul aria-label={images.length === 1 ? "1 image" : `${images.length} images`} className={cn("flex flex-wrap gap-2", align === "end" && "justify-end")}>
-        {images.map((im, i) => <li key={`${im.key ?? "x"}:${i}`}><Thumb image={im} index={i} onOpen={() => setOpen(viewable.findIndex((v) => v.at === i))} /></li>)}
+        {images.map((im, i) => <li key={`${im.key ?? "x"}:${i}`}><Thumb image={im} index={i} deleted={deleted[i] ?? null} onRestored={restored} onOpen={() => setOpen(viewable.findIndex((v) => v.at === i))} /></li>)}
       </ul>
       {open !== null && open >= 0 && <Lightbox images={viewable} start={open} onClose={() => setOpen(null)} />}
     </>
