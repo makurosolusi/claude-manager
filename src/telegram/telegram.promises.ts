@@ -27,8 +27,8 @@ export interface PromiseDeps {
   call: <V extends HostVerb>(verb: V, args: HostArgs<V>) => Promise<HostResult<V>>;
   /** Queues a message to the owner (a due reminder: urgent, it is what he asked for). */
   push: (item: OutItem) => void;
-  /** Sends through the notifier (kind switch, quiet hours): the batched done-tasks notice. */
-  followUp: (text: string, dedupe: string) => void;
+  /** Sends through the notifier (kind switch, quiet hours, the manager's follow-up rate): a manager's batched done-tasks notice. */
+  followUp: (managerId: string, text: string, dedupe: string, keys: string[]) => void;
   /** What was already sent to a manager's chat (persisted). */
   follow: Pick<TelegramFollow, "seen" | "sent">;
   /** The paired chat's ref (`chatRefOf`); null when unpaired. */
@@ -85,10 +85,13 @@ export function createPromises(d: PromiseDeps): TelegramPromises {
         d.push({ kind: "other", urgent: true, text: `Reminder the manager set for you (${r.id}): ${quote(r.text)}`, dedupe: `promise:${key}` });
       }
       const done = (await tasks({ status: ["done"] })).filter((t) => t.managerId && t.doneAt && t.doneAt >= since && ours(t.origin, ref) && !d.follow.seen(t.managerId, `task:${t.id}`));
-      if (!done.length) return;
-      for (const t of done) d.follow.sent(t.managerId!, [`task:${t.id}`]);
-      const lines = done.map((t) => `${taskRef(t.id)} ${quote(t.title)}${t.unverified ? " [unverified]" : ""}`);
-      d.followUp(`Done, as the manager promised: ${listed(lines, "; ")}`, `promise:tasks:${done.map((t) => t.id).join(",")}`);
+      // One notice per manager: each manager's follow-up rate applies to its own notice (telegram.followup.gate.ts).
+      for (const mgr of new Set(done.map((t) => t.managerId!))) {
+        const mine = done.filter((t) => t.managerId === mgr);
+        // Marked sent by the notifier once it went out (`keys`), so a held notice is offered again, never lost.
+        const lines = mine.map((t) => `${taskRef(t.id)} ${quote(t.title)}${t.unverified ? " [unverified]" : ""}`);
+        d.followUp(mgr, `Done, as the manager promised: ${listed(lines, "; ")}`, `promise:tasks:${mine.map((t) => t.id).join(",")}`, mine.map((t) => `task:${t.id}`));
+      }
     },
   };
 }

@@ -1,1 +1,2 @@
 - Telegram no longer repeats the same "Done: … / Debt: … / Next: …" closing card after every manager turn.
+- Without being asked, Telegram now gets only what a manager promised you there or the finished result of work you asked for: never status lines or closing-card recaps, at most one such message per manager every 10 minutes (a later one waits, also across a restart), and never the same text twice within 6 hours. Replies to your own messages and /status are unchanged.

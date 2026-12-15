@@ -11,7 +11,9 @@ export type TgStateKey =
   | "ownerUserId" | "chatId" | "ownerName" | "ownerUsername" | "pairedAt"
   | "botId" | "botUsername" | "botName" | "offset" | "afk" | "tokenState" | "lastPollAt" | "testAt"
   /** JSON `{ [node]: { at: number; fp: "<botId>:<chatId>" } }`: the remotes given the send-only link. */
-  | "nodeLinks";
+  | "nodeLinks"
+  /** JSON `{ sent: { "<chatRef>:<hash>": at }, last: { [managerId]: at } }`: the follow-up gate (telegram.followup.gate.ts). */
+  | "followUps";
 
 /** telegram.db access (Group B, telegram.store.ts). All times epoch ms. */
 export interface TelegramStore {

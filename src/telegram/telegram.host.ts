@@ -26,6 +26,7 @@ import { createPhotos } from "./telegram.photo.ts";
 import { createPoller } from "./telegram.poller.ts";
 import { chatRefOf, createFollow } from "./telegram.follow.ts";
 export { originOrNull, turnOriginFor } from "./telegram.follow.ts"; // for host.wiring (task origins), keeping it within its size limit
+import type { FollowUpItem } from "./telegram.followup.gate.ts";
 import { createPromises } from "./telegram.promises.ts";
 import { createRedactor } from "./telegram.redact.ts";
 import { createRelay } from "./telegram.relay.ts";
@@ -192,11 +193,12 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   const afk = () => svc.store.get("afk") === "1";
   const chatRef = () => { const o = owner(); return o ? chatRefOf(o.chatId) : null; };
   const follow = createFollow({ now, redact, chatRef, log: d.log });
-  const relay = createRelay({ push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null, follow, followUp: (t) => notifier.followUp(t) });
-  const promises = createPromises({ call, push: (i) => void push(i), followUp: (t, k) => notifier.followUp(t, k), follow, chatRef, now });
+  const relay = createRelay({ push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null, follow, followUp: (id, text, s) => notifier.followUp({ managerId: id, text, ...s, window: true }) });
+  const promises = createPromises({ call, push: (i) => void push(i), followUp: (id, text, dedupe, keys) => notifier.followUp({ managerId: id, text, dedupe, keys }), follow, chatRef, now });
+  const followState = { chatRef, load: () => svc.store.get("followUps"), save: (j: string) => svc.store.set("followUps", j), active: (id: string) => follow.active(id), onSent: (i: FollowUpItem) => void (i.keys?.length && follow.sent(i.managerId, i.keys, i.exchange)) };
   const notifier = createNotifier({
     push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
-    inQuiet: (t) => inQuietHours(settings(), new Date(t)),
+    inQuiet: (t) => inQuietHours(settings(), new Date(t)), followState, log: d.log,
   });
   const photos = createPhotos({
     settings, owner, api: () => api, redact, push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), managers: () => d.reg.list(), nameOf, quiet: wiring.quiet, now, log: d.log,

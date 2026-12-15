@@ -42,6 +42,7 @@ const user = (id: string, uuid: string, text: string) => ev(id, { type: "user", 
 const message = (id: string, text: string) => ev(id, { type: "message", msgId: "m", text, toolUses: [] });
 const turnEnd = (id: string, uuid: string | null) => ev(id, { type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: uuid });
 const CONCLUSION = `Kesimpulan: browser-use fits this repo. ${"Details of the analysis. ".repeat(12)}`;
+const SECOND = `The export job finished: all green. ${"What changed in the export. ".repeat(10)}`;
 
 describe("telegram follow-up thread", () => {
   test("a promised result written in a self-started turn after a worker completes reaches the same chat", () => {
@@ -70,7 +71,7 @@ describe("telegram follow-up thread", () => {
     expect(taken.follow.active("a")).toBe(false);
   });
 
-  test("quiet: no empty, no-content or repeated follow-ups and no failed turns; a short real answer still goes", () => {
+  test("quiet: no empty, no-content, status or repeated follow-ups and no failed turns; a short real answer still goes", () => {
     const s = setup();
     s.telegram("u1", "on it");
     s.selfTurn();
@@ -81,6 +82,7 @@ describe("telegram follow-up thread", () => {
     s.relay.onEvent(user("a", "n1", NOTIFY));
     s.relay.onEvent(message("a", "half way"));
     s.relay.onEvent(ev("a", { type: "turn_end", subtype: "error_during_execution", isError: true, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null }));
+    s.selfTurn("Done: claude-manager [verified]\nDebt: 31 unpushed commits, 31 unreleased changes\nNext: stable sidebar order + drag (coder)");
     s.selfTurn("Done.");
     expect(s.texts()).toEqual(["on it", CONCLUSION.trim(), "Done."]);
   });
@@ -105,8 +107,8 @@ describe("telegram follow-up thread", () => {
     s.selfTurn(CONCLUSION);
     const again = setup(s.clock); // a new host over the same follow.json
     again.selfTurn(CONCLUSION);
-    again.selfTurn("Something new.");
-    expect(again.texts()).toEqual(["Something new."]);
+    again.selfTurn(SECOND);
+    expect(again.texts()).toEqual([SECOND.trim()]);
   });
 
   test("a follow-up keeps an unread /more rest: it goes whole with a pointer, and /more still serves the rest", () => {
@@ -114,8 +116,8 @@ describe("telegram follow-up thread", () => {
     const long = `${"a".repeat(1000)}\n\n${"b".repeat(1000)}\n\n${"c".repeat(1000)}`;
     s.telegram("u1", long);
     expect(s.texts()[0]!.endsWith(MORE_HINT)).toBe(true);
-    s.selfTurn("The worker finished: all green.");
-    expect(s.texts()[1]).toBe(`The worker finished: all green.${MORE_STILL}`);
+    s.selfTurn(SECOND);
+    expect(s.texts()[1]).toBe(`${SECOND.trim()}${MORE_STILL}`);
     expect(s.relay.more()).toBe(true);
     expect(s.texts()[2]!.startsWith("b")).toBe(true);
   });
