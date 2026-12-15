@@ -2,14 +2,16 @@ import { useEffect, useState, type RefObject } from "react";
 import { WS_CLOSE } from "../../server/managers.types.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, WS_PATH, type SocketLike } from "./managers.socket.ts";
-import type { BrowserError, BrowserFrame, BrowserNavResult, BrowserSession, BrowserState, NavAction, StageInput, ViewMode } from "./browser.view.ts";
+import type { BrowserClip, BrowserDialogMsg, BrowserError, BrowserFrame, BrowserNavResult, BrowserOpResult, BrowserSession, BrowserState, NavAction, StageInput, TabAction, ViewMode } from "./browser.view.ts";
 
 const OPEN = 1;
+/** How long a copy waits for the page's text before it gives up. */
+export const COPY_WAIT_MS = 5000;
 
 /** Frame rate asked per view: the stage wants smooth motion (the server caps paired devices lower), a thumbnail one picture a second. */
 export const MAX_FPS: Record<ViewMode, number> = { stage: 30, thumb: 1 };
 
-interface Events { frame: BrowserFrame; state: BrowserState; sessions: BrowserSession[]; error: BrowserError; navres: BrowserNavResult; connection: boolean }
+interface Events { frame: BrowserFrame; state: BrowserState; sessions: BrowserSession[]; error: BrowserError; navres: BrowserNavResult; clip: BrowserClip; dialog: BrowserDialogMsg; opres: BrowserOpResult; connection: boolean }
 type Listener<K extends keyof Events> = (value: Events[K]) => void;
 
 export interface FeedOptions {
@@ -37,7 +39,7 @@ export class BrowserFeed {
   private tokenRetried = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly wanted = new Map<string, ViewMode>();
-  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), state: new Set(), sessions: new Set(), error: new Set(), navres: new Set(), connection: new Set() };
+  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), state: new Set(), sessions: new Set(), error: new Set(), navres: new Set(), clip: new Set(), dialog: new Set(), opres: new Set(), connection: new Set() };
   private readonly states = new Map<string, BrowserState>();
   /** True while the dashboard socket is up and said ready. */
   get connected(): boolean { return this.ready; }
@@ -72,6 +74,29 @@ export class BrowserFeed {
 
   /** Back, forward, reload or go to `url` (goto only); the answer comes as a `navres` event. False when the socket is down. */
   nav(id: string, action: NavAction, url?: string): boolean { return this.send(action === "goto" ? { type: "bnav", id, action, url } : { type: "bnav", id, action }); }
+
+  /** Show, open or close a tab of a session; the new tab list comes back in `bstate`. False when the socket is down. */
+  tab(id: string, action: TabAction, tab?: string): boolean { return this.send(tab ? { type: "btab", id, action, tab } : { type: "btab", id, action }); }
+
+  /** Asks for the page's selected text; resolves with the `bclip` text, rejects when the page refuses, the socket is down or nothing comes in COPY_WAIT_MS. */
+  copy(id: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const stops: (() => void)[] = [];
+      const timer = setTimeout(() => done(() => reject(new Error("The page did not answer."))), COPY_WAIT_MS);
+      const done = (fin: () => void) => { clearTimeout(timer); stops.forEach((s) => s()); fin(); };
+      stops.push(
+        this.on("clip", (c) => { if (c.id === id) done(() => resolve(c.text)); }),
+        this.on("opres", (r) => { if (r.id === id && r.op === "copy" && !r.ok) done(() => reject(new Error(r.error || "The page would not copy."))); }),
+      );
+      if (!this.send({ type: "bcopy", id })) done(() => reject(new Error("Not connected.")));
+    });
+  }
+
+  /** Answers the page's open dialog: OK (true) or Cancel (false), with the typed text for a prompt. */
+  dialog(id: string, accept: boolean, text?: string): boolean { return this.send(text === undefined ? { type: "bdialog", id, accept } : { type: "bdialog", id, accept, text }); }
+
+  /** Asks the page to fit a window of w×h CSS pixels. */
+  resize(id: string, w: number, h: number): boolean { return this.send({ type: "bresize", id, w, h }); }
 
   /** Take over (true) or hand back (false). */
   control(id: string, take: boolean): boolean { return this.send({ type: "bcontrol", id, take }); }
@@ -131,6 +156,9 @@ export class BrowserFeed {
     }
     else if (f.type === "bevent" && Array.isArray(f.sessions)) this.emit("sessions", f.sessions as BrowserSession[]);
     else if (f.type === "bnavres" && typeof f.id === "string") this.emit("navres", f as unknown as BrowserNavResult);
+    else if (f.type === "bclip" && typeof f.id === "string" && typeof f.text === "string") this.emit("clip", f as unknown as BrowserClip);
+    else if (f.type === "bdialog" && typeof f.id === "string") this.emit("dialog", f as unknown as BrowserDialogMsg);
+    else if (f.type === "bopres" && typeof f.id === "string") this.emit("opres", f as unknown as BrowserOpResult);
     else if (f.type === "berror") this.emit("error", f as unknown as BrowserError);
   }
 
