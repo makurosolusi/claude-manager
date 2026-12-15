@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventImageOf, sha256Of } from "../attachments/attachments.blocks.ts";
-import { blobPath, putBlob, recordAhead, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
+import { blobPath, linkedUuids, linkRows, putBlob, recordAhead, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
 import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import { MAX_UPLOAD_BYTES } from "../workspace.limits.ts";
 import { imageBlocks, uploadsDir, type ImageBlock } from "./chat.attachments.ts";
@@ -63,6 +63,9 @@ export function resendImages(fromUuids: readonly string[], o: { uuid: string; ma
   recordAhead(o.uuid, rows.map((r) => ({ ...r, uuid: o.uuid, manager_id: o.managerId, session_id: o.sessionId, at: now })));
   return rows.map((r) => ({ type: "image", source: { type: "base64", media_type: r.mime, data: readFileSync(blobPath(r.sha)).toString("base64") } }));
 }
+
+/** A chat moved to a new session (/clear, a resume under another id): the new one shows the old one's messages too, so it links them. */
+export const followSession = (from: string, to: string): void => linkRows(linkedUuids(from), to);
 
 /** Notes a written turn's image refs (with the owner's file names) on the child's map state, for its echo; the blocks' own hashes when the store has no rows. */
 export function noteSentImages(st: MapState, uuid: string, blocks: readonly ImageBlock[]): void {

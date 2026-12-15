@@ -3,33 +3,50 @@ import { join } from "node:path";
 import { attachmentsDb, blobPath, blobsDir } from "./attachments.store.ts";
 import { SHA256_KEY } from "./attachments.types.ts";
 
-// A chat's images follow it through Delete: `trashAttachments` moves its rows to `trashed_attachments` under the trash batch,
-// `restoreAttachments` moves them back, and `purgeAttachments` (the batch is removed for good) drops them and then deletes each
-// blob that no live or trashed row still names (refcount by sha: a blob can be shared by other messages and chats).
+// A chat's images follow it through Delete, by link (attachments.migrate.ts): `trashAttachments` moves the chats' links to
+// `trashed_links` under the trash batch, and a row goes to `trashed_rows` only when no live chat links its message any more.
+// `restoreAttachments` puts the links back with every row they show again, and `purgeAttachments` (the batch is removed for
+// good) drops its links, then each trashed row no link names, then each blob no row names (a blob can be shared by messages).
 
 const COLS = "uuid, idx, manager_id, session_id, kind, sha, mime, name, bytes, by, at";
+const IN_IDS = "IN (SELECT value FROM json_each($ids))";
+const UNLINKED = (t: string) => `NOT EXISTS (SELECT 1 FROM attachment_links l WHERE l.uuid = ${t}.uuid)`;
 
-/** Moves the rows of the given sessions into the trash under `batch`; returns how many moved. */
+/** Moves the given sessions' links into the trash under `batch`, and the rows no live chat links any more; returns how many rows moved. */
 export function trashAttachments(sessions: readonly string[], batch: string, db = attachmentsDb()): number {
-  const ids = JSON.stringify(sessions);
+  const p = { ids: JSON.stringify(sessions), batch };
   return db.transaction(() => {
-    db.query(`INSERT OR REPLACE INTO trashed_attachments (batch, ${COLS}) SELECT ?, ${COLS} FROM message_attachments WHERE session_id IN (SELECT value FROM json_each(?))`).run(batch, ids);
-    return db.query("DELETE FROM message_attachments WHERE session_id IN (SELECT value FROM json_each(?))").run(ids).changes;
+    db.query(`INSERT OR IGNORE INTO trashed_links (batch, uuid, session_id) SELECT $batch, uuid, session_id FROM attachment_links WHERE session_id ${IN_IDS}`).run(p);
+    // A row an older binary recorded has no link: it goes by the session it was recorded under, as before.
+    db.query(`INSERT OR IGNORE INTO trashed_links (batch, uuid, session_id) SELECT $batch, uuid, session_id FROM message_attachments m WHERE session_id ${IN_IDS} AND ${UNLINKED("m")}`).run(p);
+    db.query(`DELETE FROM attachment_links WHERE session_id ${IN_IDS}`).run(p);
+    const mine = "uuid IN (SELECT uuid FROM trashed_links WHERE batch = $batch)";
+    db.query(`INSERT OR IGNORE INTO trashed_rows (batch, ${COLS}) SELECT $batch, ${COLS} FROM message_attachments m WHERE ${mine} AND ${UNLINKED("m")}`).run({ batch });
+    return db.query(`DELETE FROM message_attachments WHERE ${mine} AND ${UNLINKED("message_attachments")}`).run({ batch }).changes;
   })();
 }
 
-/** Brings a batch's rows back to the live table; returns how many came back. */
+/** Puts a batch's links back, with its rows and any trashed row those links show again (a later Delete may hold it); returns how many rows came back. */
 export function restoreAttachments(batch: string, db = attachmentsDb()): number {
   return db.transaction(() => {
+    db.query("INSERT OR IGNORE INTO attachment_links (uuid, session_id) SELECT uuid, session_id FROM trashed_links WHERE batch = ?").run(batch);
+    const back = "batch = $batch OR uuid IN (SELECT uuid FROM trashed_links WHERE batch = $batch)";
+    db.query(`INSERT OR IGNORE INTO message_attachments (${COLS}) SELECT ${COLS} FROM trashed_rows WHERE ${back} ORDER BY batch DESC`).run({ batch });
+    const n = db.query(`DELETE FROM trashed_rows WHERE ${back}`).run({ batch }).changes;
+    db.query("DELETE FROM trashed_links WHERE batch = ?").run(batch);
+    // A batch an older binary trashed after the links came (it only knows the first trash table).
     db.query(`INSERT OR IGNORE INTO message_attachments (${COLS}) SELECT ${COLS} FROM trashed_attachments WHERE batch = ?`).run(batch);
-    return db.query("DELETE FROM trashed_attachments WHERE batch = ?").run(batch).changes;
+    return n + db.query("DELETE FROM trashed_attachments WHERE batch = ?").run(batch).changes;
   })();
 }
 
-/** Drops a purged batch's rows and deletes the blobs no other row references; returns how many blobs went. */
+/** Drops a purged batch's links, then every trashed row no link names, then the blobs no row names; returns how many blobs went. */
 export function purgeAttachments(batch: string, db = attachmentsDb()): number {
   const orphans = db.transaction(() => {
-    const shas = db.query<{ sha: string }, [string]>("SELECT DISTINCT sha FROM trashed_attachments WHERE batch = ?").all(batch).map((r) => r.sha);
+    db.query("DELETE FROM trashed_links WHERE batch = ?").run(batch);
+    const dead = `${UNLINKED("t")} AND NOT EXISTS (SELECT 1 FROM trashed_links k WHERE k.uuid = t.uuid)`;
+    const shas = db.query<{ sha: string }, [string]>(`SELECT sha FROM trashed_rows t WHERE ${dead} UNION SELECT sha FROM trashed_attachments WHERE batch = ?`).all(batch).map((r) => r.sha);
+    db.run(`DELETE FROM trashed_rows AS t WHERE ${dead}`);
     db.query("DELETE FROM trashed_attachments WHERE batch = ?").run(batch);
     return shas.filter((sha) => refs(sha, db) === 0);
   })();
@@ -39,9 +56,18 @@ export function purgeAttachments(batch: string, db = attachmentsDb()): number {
   return gone.length;
 }
 
-/** Rows, live or trashed, that name the blob. */
+/** Rows, live or trashed (either trash table), that name the blob. */
 const refs = (sha: string, db = attachmentsDb()): number =>
-  db.query<{ n: number }, [string, string]>("SELECT (SELECT COUNT(*) FROM message_attachments WHERE sha = ?) + (SELECT COUNT(*) FROM trashed_attachments WHERE sha = ?) AS n").get(sha, sha)!.n;
+  db.query<{ n: number }, { sha: string }>(`SELECT (SELECT COUNT(*) FROM message_attachments WHERE sha = $sha) + (SELECT COUNT(*) FROM trashed_rows WHERE sha = $sha)
+    + (SELECT COUNT(*) FROM trashed_attachments WHERE sha = $sha) AS n`).get({ sha })!.n;
+
+/** Where a trashed blob is: the newest trash batch holding it and the chats (sessions) that showed it; null when none does. */
+export function trashedWhere(sha: string, db = attachmentsDb()): { batch: string; sessions: string[] } | null {
+  const hit = db.query<{ batch: string; uuid: string }, [string]>("SELECT batch, uuid FROM trashed_rows WHERE sha = ? ORDER BY batch DESC LIMIT 1").get(sha);
+  if (!hit) return null;
+  const sessions = db.query<{ session_id: string }, [string, string]>("SELECT DISTINCT session_id FROM trashed_links WHERE uuid = ? AND batch = ? ORDER BY session_id").all(hit.uuid, hit.batch);
+  return { batch: hit.batch, sessions: sessions.map((r) => r.session_id) };
+}
 
 /**
  * Deletes blobs no row names that are older than `graceMs` (a send that failed after storing its images drops its rows, not the

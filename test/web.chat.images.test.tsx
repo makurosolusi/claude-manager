@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MISSING } from "../src/attachments/attachments.types.ts";
 import { senderOf } from "../src/web/components/chat.attachments.list.tsx";
-import { fmtBytes, ImageGrid } from "../src/web/components/chat.images.tsx";
+import { failReason, fmtBytes, ImageGrid, LOAD_FAILED, TrashedActions } from "../src/web/components/chat.images.tsx";
 import { ToolBlocks } from "../src/web/components/chat.tool.blocks.tsx";
 import { UserBubble, withSentNames } from "../src/web/components/workspace.message.tsx";
 import { applyEvent, emptyChat } from "../src/web/lib/managers.model.ts";
@@ -66,3 +66,33 @@ describe("a failed send with images", () => {
   });
 });
 
+
+describe("an image whose chats are all in the trash", () => {
+  const BATCH = "20261215T000000000Z-abcd1234"; // test-only trash batch
+  const SID = "4b0cf840-1111-4222-8333-44445555aaaa"; // test-only session id
+
+  test("the server's answer carries the reason, the batch and the chats; anything else reads as a plain failure", async () => {
+    const real = globalThis.fetch;
+    const answer = (body: unknown) => { globalThis.fetch = (async () => Response.json(body, { status: 404 })) as unknown as typeof fetch; };
+    try {
+      answer({ error: MISSING.trashed, reason: "trashed", batch: BATCH, sessions: [SID, 7] });
+      expect(await failReason("/api/attachments/x")).toEqual({ error: MISSING.trashed, reason: "trashed", batch: BATCH, sessions: [SID] });
+      answer({ nope: 1 });
+      expect(await failReason("/api/attachments/x")).toEqual({ error: LOAD_FAILED });
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  test("the placeholder says why in plain words and offers Restore and Locate", () => {
+    const html = renderToStaticMarkup(<TrashedActions failure={{ error: MISSING.trashed, reason: "trashed", batch: BATCH, sessions: [SID] }} onRestored={() => {}} />);
+    expect(MISSING.trashed).toBe("This image is in the trash: every chat that showed it was deleted.");
+    expect(html).toContain(">Restore</button>");
+    expect(html).toContain(`href="#/sessions/${SID}"`);
+    expect(html).toContain(">Locate</a>");
+  });
+
+  test("no actions for an image that is missing for another reason", () => {
+    expect(renderToStaticMarkup(<TrashedActions failure={{ error: MISSING.removed }} onRestored={() => {}} />)).toBe("");
+  });
+});

@@ -1,5 +1,5 @@
 import type { TranscriptPage } from "../managers/transcript.read.ts";
-import { refOfRow, rowsFor } from "./attachments.store.ts";
+import { linkRows, refOfRow, rowsFor } from "./attachments.store.ts";
 import type { AttachmentRef } from "./attachments.types.ts";
 
 // The history page with the durable store applied: a stored image wins over the transcript's copy (it has the file name and
@@ -17,11 +17,16 @@ function pick(rows: ReturnType<typeof rowsFor>, id: string, fromTranscript: Atta
   });
 }
 
-/** `page` with every owner image and tool image resolved against the store (one query for the page). */
-export function resolvePage(page: TranscriptPage): TranscriptPage {
+/**
+ * `page` with every owner image and tool image resolved against the store (one query for the page). The page's session is
+ * linked to the stored messages it shows: a fork, a resume copy or an outside continue carries the parent's messages, and
+ * their images must live as long as this chat does too.
+ */
+export function resolvePage(page: TranscriptPage, sessionId: string): TranscriptPage {
   const ids = page.items.flatMap((m) => [...(m.role === "user" ? [m.id] : []), ...(m.steps ?? []).map((s) => s.id)]);
   const rows = rowsFor(ids);
   if (!rows.size) return page;
+  linkRows([...rows.keys()], sessionId);
   const items = page.items.map((m) => {
     const images = m.role === "user" ? pick(rows, m.id, m.images) : m.images;
     const steps = m.steps?.map((s) => {

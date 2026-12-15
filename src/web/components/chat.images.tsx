@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { ImageOff } from "lucide-react";
-import { attachmentUrl, type AttachmentRef } from "../../attachments/attachments.types.ts";
+import { attachmentUrl, type AttachmentRef, type ImageFailure } from "../../attachments/attachments.types.ts";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
 import { cn } from "@/lib/cn.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { undoDelete } from "@/lib/workspace.chats.clean.ts";
 
 /** Reason a placeholder gives when the image did not load and the server gave none. */
 export const LOAD_FAILED = "This image could not be loaded.";
@@ -25,32 +28,58 @@ export function ImagePlaceholder({ label, why, className }: { label: string; why
   );
 }
 
-/** The server's reason for an image that failed to load (it answers JSON `{ error }`), else the generic one. */
-export async function failReason(url: string): Promise<string> {
+/** The server's answer for an image that failed to load (JSON `{ error, reason?, batch?, sessions? }`), else the generic one. */
+export async function failReason(url: string): Promise<ImageFailure> {
   const res = await fetch(url, { cache: "no-store" });
-  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-  return typeof body?.error === "string" ? body.error : LOAD_FAILED;
+  const body = (await res.json().catch(() => null)) as Partial<Record<keyof ImageFailure, unknown>> | null;
+  if (typeof body?.error !== "string") return { error: LOAD_FAILED };
+  const sessions = Array.isArray(body.sessions) ? body.sessions.filter((s): s is string => typeof s === "string") : [];
+  return { error: body.error, ...(body.reason === "trashed" ? { reason: "trashed" as const } : {}), ...(typeof body.batch === "string" ? { batch: body.batch } : {}), sessions };
+}
+
+/** Under a trashed image: Restore (the owner's write; it brings back the deleted chats with it) and Locate (the chat that held it). */
+export function TrashedActions({ failure, onRestored }: { failure: ImageFailure; onRestored: () => void }) {
+  const canWrite = useWriteMode() !== false;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const first = failure.sessions?.[0];
+  const restore = (batch: string) => {
+    setBusy(true);
+    setError(null);
+    undoDelete(batch).then(onRestored, (e: unknown) => setError(`Not restored: ${(e as Error).message}`)).finally(() => setBusy(false));
+  };
+  if (failure.reason !== "trashed") return null;
+  return (
+    <div className="flex flex-wrap gap-2 text-xs">
+      {canWrite && failure.batch && <button type="button" disabled={busy} onClick={() => restore(failure.batch!)} className="underline disabled:opacity-60">Restore</button>}
+      {first && <a href={hashHref(`/sessions/${encodeURIComponent(first)}`)} className="underline">Locate</a>}
+      {error && <span role="alert" className="text-destructive">{error}</span>}
+    </div>
+  );
 }
 
 /** One thumbnail: a skeleton while it loads, the placeholder (with the reason) when it cannot. */
 function Thumb({ image, index, onOpen }: { image: AttachmentRef; index: number; onOpen: () => void }) {
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
-  const [reason, setReason] = useState<string>(LOAD_FAILED);
+  const [failure, setFailure] = useState<ImageFailure>({ error: LOAD_FAILED });
+  const [attempt, setAttempt] = useState(0);
   const label = imageLabel(image, index);
-  const why = image.missing ?? (!image.key || state === "error" ? reason : null);
+  const why = image.missing ?? (!image.key || state === "error" ? failure.error : null);
   const failed = () => {
     setState("error");
-    failReason(attachmentUrl(image.key!)).then(setReason, (e: unknown) => console.warn(`image ${index + 1}: no reason from the server: ${(e as Error).message}`));
+    failReason(attachmentUrl(image.key!)).then(setFailure, (e: unknown) => console.warn(`image ${index + 1}: no reason from the server: ${(e as Error).message}`));
   };
+  const retry = () => { setFailure({ error: LOAD_FAILED }); setState("loading"); setAttempt((n) => n + 1); };
   return (
     <figure className="flex w-28 flex-col gap-1 max-sm:w-24">
       {why ? <ImagePlaceholder label={label} why={why} className="size-28 max-sm:size-24" /> : (
         <button type="button" onClick={onOpen} aria-label={`Open ${label}`} className="relative block size-28 overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-24">
           {state === "loading" && <span aria-hidden data-testid="image-skeleton" className="absolute inset-0 animate-pulse bg-muted-foreground/15" />}
-          <img src={attachmentUrl(image.key!)} alt={label} loading="lazy" decoding="async" onLoad={() => setState("ok")} onError={failed}
+          <img key={attempt} src={attachmentUrl(image.key!)} alt={label} loading="lazy" decoding="async" onLoad={() => setState("ok")} onError={failed}
             className={cn("size-full object-cover motion-safe:transition-opacity", state !== "ok" && "opacity-0")} />
         </button>
       )}
+      {!image.missing && state === "error" && <TrashedActions failure={failure} onRestored={retry} />}
       <figcaption className="truncate text-left text-xs text-muted-foreground" title={caption(image, index)}>{caption(image, index)}</figcaption>
     </figure>
   );

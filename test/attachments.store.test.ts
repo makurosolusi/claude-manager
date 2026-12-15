@@ -44,7 +44,7 @@ describe("send → reload → image still there", () => {
     const sent = await storeSent([STAGED], meta);
     expect(sent.blocks[0]!.source.data).toBe(PNG_B64);
     expect(sent.refs).toEqual([{ key: SHA, mime: "image/png", size: PNG.byteLength, name: "screen shot.png" }]);
-    const page = resolvePage(readPage(transcript(false), { showUserText: true }));
+    const page = resolvePage(readPage(transcript(false), { showUserText: true }), MGR);
     expect(page.items[0]!.images).toEqual(sent.refs);
     const res = await get(`/api/attachments/${SHA}`);
     expect(res.status).toBe(200);
@@ -78,7 +78,7 @@ describe("missing images", () => {
     stage();
     await storeSent([STAGED], meta);
     rmSync(blobPath(SHA));
-    const page = resolvePage(readPage(transcript(false), { showUserText: true }));
+    const page = resolvePage(readPage(transcript(false), { showUserText: true }), MGR);
     expect(page.items[0]!.images).toEqual([{ mime: "image/png", size: PNG.byteLength, missing: MISSING.removed }]);
     const res = await get(`/api/attachments/${SHA}`);
     expect(res.status).toBe(404);
@@ -89,7 +89,7 @@ describe("missing images", () => {
     stage();
     await storeSent([STAGED], meta);
     rmSync(blobPath(SHA));
-    const page = resolvePage(readPage(transcript(true), { showUserText: true }));
+    const page = resolvePage(readPage(transcript(true), { showUserText: true }), MGR);
     expect(page.items[0]!.images![0]!.key).toBe(`t.${MGR}.0.0`);
   });
 

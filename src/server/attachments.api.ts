@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { imagesOfContent } from "../attachments/attachments.blocks.ts";
 import { blobPath, listFor, parseCursor } from "../attachments/attachments.store.ts";
-import { isLiveBlob } from "../attachments/attachments.trash.ts";
+import { isLiveBlob, trashedWhere } from "../attachments/attachments.trash.ts";
 import { ATTACHMENTS_API, MISSING, SHA256_KEY, TRANSCRIPT_KEY } from "../attachments/attachments.types.ts";
 import { findTranscript, isSafeSessionId } from "../managers/transcript.read.ts";
 import { sniffImage } from "../workspace.image.ts";
@@ -19,7 +19,13 @@ const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, notAllowed: 405, 
 /** A blob never changes under its sha; a transcript line never changes once written, but its key is not a hash. */
 const CACHE = { blob: "private, max-age=31536000, immutable", transcript: "private, max-age=86400" } as const;
 
-const fail = (status: number, error: string) => Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
+const fail = (status: number, error: string, more: object = {}) => Response.json({ error, ...more }, { status, headers: { "cache-control": "no-store" } });
+
+/** A blob no live chat shows: the trash batch and chats that hold it, so the page offers Restore and Locate. */
+function trashed(sha: string): Response {
+  const where = trashedWhere(sha);
+  return fail(HTTP.notFound, MISSING.trashed, { reason: "trashed", ...(where ?? {}) });
+}
 
 function image(bytes: Uint8Array, cache: string): Response {
   const type = sniffImage(bytes);
@@ -58,7 +64,7 @@ async function serve(key: string): Promise<Response> {
   if (SHA256_KEY.test(key)) {
     const file = Bun.file(blobPath(key));
     if (!(await file.exists())) return fail(HTTP.notFound, MISSING.removed);
-    if (!isLiveBlob(key)) return fail(HTTP.notFound, MISSING.trashed); // its chat is in the trash: back on restore
+    if (!isLiveBlob(key)) return trashed(key); // every chat that showed it is in the trash: back on restore
     return image(new Uint8Array(await file.arrayBuffer()), CACHE.blob);
   }
   const m = TRANSCRIPT_KEY.exec(key);

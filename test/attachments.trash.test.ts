@@ -48,7 +48,7 @@ describe("a chat's images follow it through the trash", () => {
     expect(listFor(A).items).toEqual([]);
     const res = await serve(sha256Of(OTHER));
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: MISSING.trashed });
+    expect(await res.json()).toEqual({ error: MISSING.trashed, reason: "trashed", batch, sessions: [A] });
     expect((await serve(sha256Of(PNG))).status).toBe(200); // still used by B
     restoreTrash(d, batch);
     expect(listFor(A).items.map((i) => i.uuid).sort()).toEqual(["m-a1", "m-a2"]);

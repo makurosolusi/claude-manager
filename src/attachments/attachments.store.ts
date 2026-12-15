@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
+import { migrateLinks } from "./attachments.migrate.ts";
 import { MISSING, type AttachmentItem, type AttachmentRef } from "./attachments.types.ts";
 
 // The durable chat image store: content-addressed blobs (`<appDir>/attachments/blobs/<sha256>`) plus one row per image of a
@@ -25,8 +26,8 @@ CREATE TABLE IF NOT EXISTS message_attachments (
 );
 CREATE INDEX IF NOT EXISTS message_attachments_manager ON message_attachments(manager_id, at DESC);
 CREATE INDEX IF NOT EXISTS message_attachments_sha ON message_attachments(sha);
--- Why: a deleted chat's images go to the trash with it (Undo brings them back) and their blobs may be shared with other
--- messages, so the rows wait here under their trash batch and a blob is deleted only once no row in either table names it.
+-- The first trash table (one batch per message). Kept so an older binary still opens the file; migrateLinks moves its rows
+-- to trashed_rows, which the link model uses instead.
 CREATE TABLE IF NOT EXISTS trashed_attachments (
   batch TEXT NOT NULL, uuid TEXT NOT NULL, idx INTEGER NOT NULL, manager_id TEXT NOT NULL, session_id TEXT NOT NULL,
   kind TEXT NOT NULL, sha TEXT NOT NULL, mime TEXT NOT NULL, name TEXT, bytes INTEGER NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL,
@@ -53,6 +54,7 @@ export function attachmentsDb(): Database {
   db.run("PRAGMA busy_timeout = 5000");
   db.run("PRAGMA journal_mode = WAL");
   db.run(SCHEMA);
+  migrateLinks(db);
   for (const f of [`${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600); // as tasks.db: the WAL holds the same rows
   open.set(path, db);
   return db;
@@ -74,12 +76,30 @@ export function putBlob(sha: string, bytes: Uint8Array): void {
   }
 }
 
-/** Records rows; a row already there (same uuid and index) keeps its name and sender unless it had none. */
+/**
+ * Links `sessionId` to the messages (uuids or tool call ids) it shows, so their images live as long as any linked chat does.
+ * The one place links are made: on record, on a history read, and when a chat moves to a new session.
+ */
+export function linkRows(uuids: readonly string[], sessionId: string, db = attachmentsDb()): void {
+  const put = db.prepare("INSERT OR IGNORE INTO attachment_links (uuid, session_id) VALUES (?, ?)");
+  db.transaction(() => { for (const u of new Set(uuids)) put.run(u, sessionId); })();
+}
+
+/** Messages `sessionId` is linked to (a /clear or a resume under another id links the new session to them). */
+export const linkedUuids = (sessionId: string, db = attachmentsDb()): string[] =>
+  db.query<{ uuid: string }, [string]>("SELECT uuid FROM attachment_links WHERE session_id = ?").all(sessionId).map((r) => r.uuid);
+
+/** Records rows and links each to its session; a row already there (same uuid and index) keeps its name and sender unless it had none, and gains the link. */
 export function recordRows(rows: readonly AttachmentRow[], db = attachmentsDb()): void {
   const put = db.prepare(`INSERT INTO message_attachments (uuid, idx, manager_id, session_id, kind, sha, mime, name, bytes, by, at)
     VALUES ($uuid, $idx, $manager_id, $session_id, $kind, $sha, $mime, $name, $bytes, $by, $at)
     ON CONFLICT (uuid, idx) DO UPDATE SET name = COALESCE(name, excluded.name)`);
-  db.transaction(() => { for (const r of rows) put.run({ ...r }); })();
+  db.transaction(() => {
+    for (const r of rows) {
+      put.run({ ...r });
+      linkRows([r.uuid], r.session_id, db);
+    }
+  })();
 }
 
 /** Records `rows` as the first images of message `uuid` (index 0..n-1), moving the images it already has after them, in one transaction. */
@@ -91,8 +111,13 @@ export function recordAhead(uuid: string, rows: readonly AttachmentRow[], db = a
   })();
 }
 
-/** Removes the rows of one message (a send that failed before it reached Claude). Blobs stay: another row may share them. */
-export const dropRows = (uuid: string, db = attachmentsDb()): void => void db.run("DELETE FROM message_attachments WHERE uuid = ?", [uuid]);
+/** Removes the rows and links of one message (a send that failed before it reached Claude). Blobs stay: another row may share them. */
+export function dropRows(uuid: string, db = attachmentsDb()): void {
+  db.transaction(() => {
+    db.run("DELETE FROM message_attachments WHERE uuid = ?", [uuid]);
+    db.run("DELETE FROM attachment_links WHERE uuid = ?", [uuid]);
+  })();
+}
 
 /** Rows of the given message uuids / tool call ids in one query, grouped by uuid and ordered by index. */
 export function rowsFor(uuids: readonly string[], db = attachmentsDb()): Map<string, AttachmentRow[]> {
