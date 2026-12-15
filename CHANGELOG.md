@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.22.1] - 2026-12-15
+
 ### Added
 - **Chat images no longer pile up on disk.** Delete images from a chat's Files card (one or several at once) with Undo, and see what chat images take on the Machine page (by project and chat, the biggest images with Locate, Empty deleted images, and Delete older than with a preview). Images you delete go after 30 days, images whose chats are gone from this computer go after 7, and a deleted chat's images go when that chat leaves the trash after 30 days; an image a chat still shows is never removed, and cleaning images never removes a chat. `claude-manager storage list` shows the space, and `storage clean --dry-run` previews exactly what `storage clean` frees. Tool screenshots over 7.5 MB stay only in Claude's transcript. [Open Machine](#/machine) <!-- highlight -->
 
