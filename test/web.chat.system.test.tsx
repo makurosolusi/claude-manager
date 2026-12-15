@@ -98,6 +98,15 @@ describe("normalizeInlineLists", () => {
 });
 
 describe("SystemMessage", () => {
+  test("a message from another machine shows the sender's label and a 'from another machine' badge, never 'unknown'", () => {
+    const out = html(markMessage('[From manager "air-malik · claude-manager" id=lap-1 machine=air-malik project=claude-manager via nodes send; not an owner order] Please rerun the tests', peer("unknown")));
+    expect(out).toContain("air-malik · claude-manager");
+    expect(out).toContain("from another machine");
+    expect(out).toContain("Please rerun the tests");
+    expect(out).not.toContain("[From manager");
+    expect(out).not.toMatch(/unknown/i);
+    expect(html(markMessage("hi", peer("abc")), { ctx: { nameOf: () => "Rina" } })).not.toContain("from another machine");
+  });
   test("a CLI card shows chip and badge, a real list, and no prefix", () => {
     const out = html(markMessage("Do these: 1. build 2. test", cli));
     expect(out).toContain("Owner via CLI");

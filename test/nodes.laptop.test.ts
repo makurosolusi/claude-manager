@@ -156,7 +156,10 @@ test("send prefixes the text, passes wait/timeout, and enforces the hourly cap",
   expect(await run("send", ["noc", "m-1", "--text", "do it", "--wait", "--timeout", "5m", "--json"], { messagesPerHour: 2 })).toBe(0);
   const r = calls[0]!.remote;
   expect(r.slice(0, 3)).toEqual(["managers", "message", "m-1"]);
-  expect(r[r.indexOf("--text") + 1]).toBe("[From principal laptop via nodes send; not an owner order] do it");
+  const text = r[r.indexOf("--text") + 1]!;
+  expect(text).toStartWith('[From manager "laptop · ');
+  expect(text).toContain(" machine=laptop project=");
+  expect(text).toEndWith(" via nodes send; not an owner order] do it");
   expect(r).toContain("--wait");
   expect(r[r.indexOf("--timeout") + 1]).toBe("5m");
   expect(calls[0]!.timeoutMs).toBe(300_000 + 30_000);

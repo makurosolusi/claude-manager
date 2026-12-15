@@ -69,6 +69,7 @@ export function openNodesDb(path = join(nodesDir(), "nodes.db")): Database {
     db.run(SCHEMA);
     addRemoteNameColumns(db);
     addOutboxTgColumn(db);
+    addSenderColumns(db);
     db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('instanceId', ?)", [Bun.randomUUIDv7()]);
     db.run(`PRAGMA user_version = ${NODES_SCHEMA_VERSION}`);
   });
@@ -99,6 +100,17 @@ function addRemoteNameColumns(db: Database): void {
 function addOutboxTgColumn(db: Database): void {
   const cols = db.query<{ name: string }, []>("PRAGMA table_info(outbox)").all();
   if (!cols.some((c) => c.name === "tgSentAt")) db.run("ALTER TABLE outbox ADD COLUMN tgSentAt INTEGER");
+}
+
+/**
+ * Who wrote a report: outbox.label on a node (its manager's permanent label), and on the laptop the inbox's managerId,
+ * label and project as the node sent them. Same rule as tgSentAt: added when missing, no user_version bump, NULL for old rows.
+ */
+function addSenderColumns(db: Database): void {
+  const has = (table: string) => new Set(db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  if (!has("outbox").has("label")) db.run("ALTER TABLE outbox ADD COLUMN label TEXT");
+  const inbox = has("inbox");
+  for (const col of ["managerId", "label", "project"]) if (!inbox.has(col)) db.run(`ALTER TABLE inbox ADD COLUMN ${col} TEXT`);
 }
 
 /** v1 keyed the laptop inbox by id alone, so one node could pre-claim another's ids; v2 keys it by (node, id). */

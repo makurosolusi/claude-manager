@@ -9,17 +9,18 @@ import {
   type Envelope, type Kind, type OutboxItem,
 } from "./nodes.types.ts";
 import { readRole } from "./nodes.role.ts";
+import { cleanLabel } from "../control/peer.identity.ts";
 
 const DAY_MS = 86_400_000;
 const MIN_MS = 60_000;
 
-export interface ReportInput { kind: string; title: string; body?: string; refs?: string[]; managerId?: string; project?: string }
+export interface ReportInput { kind: string; title: string; body?: string; refs?: string[]; managerId?: string; project?: string; label?: string }
 
-interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; project: string | null; createdAt: number; tgSentAt: number | null }
+interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; label: string | null; project: string | null; createdAt: number; tgSentAt: number | null }
 
 const toItem = (r: Row): OutboxItem => ({
   id: r.id, v: r.v, kind: r.kind, title: r.title, body: r.body, refs: JSON.parse(r.refs) as string[],
-  ...(r.managerId ? { managerId: r.managerId } : {}), ...(r.project ? { project: r.project } : {}), createdAt: r.createdAt, rowid: r.rowid,
+  ...(r.managerId ? { managerId: r.managerId } : {}), ...(r.label ? { label: r.label } : {}), ...(r.project ? { project: r.project } : {}), createdAt: r.createdAt, rowid: r.rowid,
   ...(r.tgSentAt !== null ? { tgSentAt: r.tgSentAt } : {}),
 });
 
@@ -69,6 +70,8 @@ export function appendReport(db: Database, input: ReportInput, now = Date.now())
   const refs = (input.refs ?? []).slice(0, REFS_MAX).map((r) => maskText(String(r), { prose: true }).text.slice(0, REF_MAX));
   const rowid = immediate(db, () => {
     const id = insert(db, input.kind as Kind, title, body, refs, input.managerId, input.project, now);
+    const label = cleanLabel(input.label);
+    if (label) db.run("UPDATE outbox SET label = ? WHERE rowid = ?", [label, id]);
     prune(db, now);
     return id;
   });

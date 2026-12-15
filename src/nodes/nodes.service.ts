@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import type { NodeLive, NodeReports, NodeSummary } from "./nodes.view.types.ts";
 import { principalId } from "./nodes.db.ts";
-import { ack } from "./nodes.inbox.ts";
+import { ack, reportFrom } from "./nodes.inbox.ts";
+import { cleanLabel } from "../control/peer.identity.ts";
 import { assertAlias, assertNodeName, type RunSsh, type SshResult } from "./nodes.ssh.ts";
 import { appendEvent } from "../events/events.log.ts";
 import { storedOnline } from "./nodes.machines.ts";
@@ -176,7 +177,7 @@ export function ackReports(db: Database, node: string, target: { ids: string[] }
   return "all" in target ? ack(db, { all: true, node }, now) : ack(db, target.ids, now, node);
 }
 
-interface ReportRow { id: string; kind: string; title: string; body: string; refs: string; createdAt: number; ackedAt: number | null }
+interface ReportRow { id: string; node: string; label: string | null; kind: string; title: string; body: string; refs: string; createdAt: number; ackedAt: number | null }
 /** Which reports of a node to page through: `status` "unread" hides handled ones; `kind` keeps one kind. */
 export interface ReportQuery { limit: number; offset?: number; kind?: string; status?: "unread" | "all" }
 /** One page of a node's reports, with counts of the whole set. */
@@ -202,8 +203,8 @@ export function reportsOf(db: Database, node: string, q: ReportQuery): ReportPag
   }
   const where = `node=?${unreadOnly ? " AND ackedAt IS NULL" : ""}${q.kind === undefined ? "" : " AND kind=?"}`;
   const args = q.kind === undefined ? [node, q.limit, offset] : [node, q.kind, q.limit, offset];
-  const rows = db.query<ReportRow, (string | number)[]>(`SELECT id, kind, title, body, refs, createdAt, ackedAt FROM inbox WHERE ${where} ORDER BY ackedAt IS NOT NULL, ${rank}, createdAt DESC, rowid DESC LIMIT ? OFFSET ?`).all(...args);
-  const reports = rows.map((r) => ({ id: r.id, kind: cleanKind(r.kind), title: cleanLine(r.title, TITLE_MAX), body: r.body.split("\n").map((l) => cleanLine(l, BODY_MAX)).join("\n"), refs: (JSON.parse(r.refs) as string[]).map((x) => cleanLine(x, REF_MAX)), createdAt: r.createdAt, ackedAt: r.ackedAt }));
+  const rows = db.query<ReportRow, (string | number)[]>(`SELECT id, node, label, kind, title, body, refs, createdAt, ackedAt FROM inbox WHERE ${where} ORDER BY ackedAt IS NOT NULL, ${rank}, createdAt DESC, rowid DESC LIMIT ? OFFSET ?`).all(...args);
+  const reports = rows.map((r) => ({ id: r.id, kind: cleanKind(r.kind), title: cleanLine(r.title, TITLE_MAX), body: r.body.split("\n").map((l) => cleanLine(l, BODY_MAX)).join("\n"), refs: (JSON.parse(r.refs) as string[]).map((x) => cleanLine(x, REF_MAX)), createdAt: r.createdAt, ackedAt: r.ackedAt, from: cleanLabel(reportFrom(r)) }));
   return { reports, total, unread, byKind, next: offset + reports.length < total ? offset + reports.length : null };
 }
 

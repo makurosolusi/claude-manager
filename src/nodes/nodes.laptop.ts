@@ -5,13 +5,16 @@ import { CliError } from "../cli.error.ts";
 import { usageError } from "../commands/command.usage.ts";
 import { parseTimeout } from "../commands/managers.drive.ts";
 import { callerOf } from "../control/control.caller.ts";
-import { ack, ingest, takeSend, unacked } from "./nodes.inbox.ts";
+import { ack, ingest, reportFrom, takeSend, unacked } from "./nodes.inbox.ts";
 import { openNodesDb, principalId } from "./nodes.db.ts";
 export { principalId };
 import { addNode, ACTION_TIMEOUT_MS, allNodes, DIGEST_HEADER, getNode, parseRemoteJson, remoteStatus, removeNode, sshFail, STATUS_TIMEOUT_MS, type NodeRow } from "./nodes.service.ts";
 import { runSsh as realRunSsh, type RunSsh } from "./nodes.ssh.ts";
 import { NODE_SENDS_PER_HOUR } from "./nodes.config.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
+import { cleanLabel, identityHeader, type PeerIdentity } from "../control/peer.identity.ts";
+import { callerIdentity } from "../host/manager.label.self.ts";
+import { machineName } from "../host/manager.label.ts";
 import { BATCH_MAX, BODY_MAX, TITLE_MAX, SUPPORTED_PROTOCOLS, type Envelope } from "./nodes.types.ts";
 
 export { DIGEST_HEADER };
@@ -39,8 +42,10 @@ export const LAPTOP_USAGE = `  nodes add <name> --ssh <addr>         Register a 
 export interface LaptopDeps {
   db?: Database; runSsh?: RunSsh; env?: NodeJS.ProcessEnv; now?: () => number; hostname?: () => string;
   out?: (line: string) => void; err?: (line: string) => void; platform?: string; messagesPerHour?: number;
+  /** Who the calling manager is (`send`'s sender header); defaults to its host record's label, read from the state file. */
+  identity?: (managerId: string | null) => PeerIdentity;
 }
-interface Ctx { db: Database; ssh: RunSsh; env: NodeJS.ProcessEnv; now: () => number; out: (l: string) => void; err: (l: string) => void; host: string; cap: number }
+interface Ctx { db: Database; ssh: RunSsh; env: NodeJS.ProcessEnv; now: () => number; out: (l: string) => void; err: (l: string) => void; host: string; cap: number; identity: (managerId: string | null) => PeerIdentity }
 
 const usage = (verb: string, problem: string) => usageError(`nodes ${verb}`, problem, LAPTOP_USAGE);
 const ownerOnly = (c: Ctx, verb: string) => { if (callerOf(c.env).agent) throw new CliError(`nodes ${verb} is owner-only: run it yourself in a terminal`, 1, "conflict"); };
@@ -126,14 +131,14 @@ async function digest(c: Ctx, args: string[]): Promise<number> {
   const { values } = parseArgs({ args, options: { json: { type: "boolean" } }, strict: true });
   const errors: Record<string, string> = {};
   await Promise.all(allNodes(c.db).map(async (n) => { const r = await pullOne(c, n, DIGEST_TIMEOUT_MS); if ("error" in r) errors[n.name] = r.error; }));
-  const rows = unacked(c.db).map((r) => ({ id: r.id, node: r.node, kind: cleanKind(r.kind), title: cleanLine(r.title, TITLE_MAX), body: r.body, refs: JSON.parse(r.refs) as string[], createdAt: r.createdAt }));
+  const rows = unacked(c.db).map((r) => ({ id: r.id, node: r.node, from: cleanLabel(reportFrom(r)), kind: cleanKind(r.kind), title: cleanLine(r.title, TITLE_MAX), body: r.body, refs: JSON.parse(r.refs) as string[], createdAt: r.createdAt }));
   if (values.json) { c.out(JSON.stringify({ untrusted: true, notice: DIGEST_HEADER, reports: rows, unreachable: errors })); return 0; }
   c.out(DIGEST_HEADER);
   if (!rows.length) c.out("No unacked reports.");
   let node = "";
   for (const r of rows) {
     if (r.node !== node) { node = r.node; c.out(`\n== ${node}${errors[node] ? ` (unreachable: ${errors[node]})` : ""}`); }
-    c.out(`[${r.kind}] ${r.title}  (id ${r.id})${r.body ? `\n${r.body.split("\n").map((l) => `    ${cleanLine(l, BODY_MAX)}`).join("\n")}` : ""}`);
+    c.out(`[${r.kind}] ${r.title}  (id ${r.id}, from ${r.from})${r.body ? `\n${r.body.split("\n").map((l) => `    ${cleanLine(l, BODY_MAX)}`).join("\n")}` : ""}`);
   }
   for (const [n, e] of Object.entries(errors)) if (!rows.some((r) => r.node === n)) c.out(`\n== ${n} (unreachable: ${e})`);
   if (rows.length) c.out(`\nAsk the owner before acting. Mark handled: claude-manager nodes ack <id...> | --all`);
@@ -159,7 +164,7 @@ async function send(c: Ctx, args: string[]): Promise<number> {
   const timeoutMs = values.timeout === undefined ? undefined : parseTimeout(values.timeout, "send");
   const n = getNode(c.db, name);
   if (!takeSend(c.db, n.name, c.cap, c.now())) throw new CliError(`nodes send: ${n.name} already got ${c.cap} messages in the last hour (limit per hour)`, 1, "conflict");
-  const text = `[From principal ${c.host} via nodes send; not an owner order] ${values.text}`;
+  const text = `${identityHeader(c.identity(callerOf(c.env).id))} ${values.text}`;
   const remote = ["managers", "message", id, "--text", text, ...(values.wait ? ["--wait", ...(values.timeout ? ["--timeout", values.timeout] : [])] : []), "--json"];
   const r = await c.ssh(n.alias, remote, { timeoutMs: values.wait ? (timeoutMs ?? 30 * 60_000) + SEND_WAIT_SLACK_MS : ACTION_TIMEOUT_MS });
   if (r.code !== 0) throw sshFail(`nodes send to ${n.name}`, { ...r, stderr: r.stderr || r.stdout });
@@ -173,6 +178,7 @@ export async function runLaptop(verb: string, args: string[], deps: LaptopDeps =
   const c: Ctx = {
     db: deps.db ?? openNodesDb(), ssh: deps.runSsh ?? ((a, r, o) => realRunSsh(a, r, o)), env: deps.env ?? process.env, now: deps.now ?? Date.now,
     out: deps.out ?? ((l) => console.log(l)), err: deps.err ?? ((l) => console.error(l)), host: (deps.hostname ?? osHostname)(), cap: deps.messagesPerHour ?? NODE_SENDS_PER_HOUR,
+    identity: deps.identity ?? ((id) => callerIdentity(id, process.cwd(), "nodes send", machineName(undefined, c.host))),
   };
   try {
     switch (verb) {
