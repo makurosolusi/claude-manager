@@ -199,7 +199,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (name !== null && typeof name !== "string") throw new CliError("name must be a string or null");
       return reg.rename(str(args, "managerId"), name, optStr(args as Record<string, unknown>, "by") ?? "loopback");
     },
-    title: (args) => reg.setTitle(str(args, "managerId"), titleArgs(args as Record<string, unknown>)),
+    title: (args) => reg.setTitle(str(args, "managerId"), titleArgs(args as Record<string, unknown>), optStr(args as Record<string, unknown>, "by") ?? "loopback"),
     switch: async (args) => {
       const a = args as Record<string, unknown>;
       const id = str(a, "managerId");

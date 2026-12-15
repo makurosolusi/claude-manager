@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { CliError } from "../src/cli.error.ts";
+import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
+import { Approvals } from "../src/host/approvals.ts";
+import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
+import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
 import { TITLE_RANK } from "../src/server/chat.title.ts";
 import { one, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
@@ -23,12 +27,31 @@ describe("host chat titles", () => {
   test("setTitle saves only a better title, pushes the record, and the title survives a reload", () => {
     let saved: HostState | undefined;
     const s = setup({ state: stateOf(rec(projectIn(home.home))), save: (st) => void (saved = structuredClone(st)) });
-    expect(s.reg.setTitle(SID, { title: "fix the invoice", rank: TITLE_RANK.prompt }).title).toBe("Invoice export bug");
+    expect(s.reg.setTitle(SID, { title: "fix the invoice", rank: TITLE_RANK.prompt }, "dashboard").title).toBe("Invoice export bug");
     expect(s.events).toEqual([]);
-    expect(s.reg.setTitle(SID, { title: "Invoice export", rank: TITLE_RANK.sessionName }).title).toBe("Invoice export");
+    expect(s.reg.setTitle(SID, { title: "Invoice export", rank: TITLE_RANK.sessionName }, "dashboard").title).toBe("Invoice export");
     expect(s.events.at(-1)).toMatchObject({ type: "status", managerId: SID, manager: { title: "Invoice export" } });
     expect(one(setup({ state: saved }).reg, SID).title).toBe("Invoice export");
-    expect(() => s.reg.setTitle("nope", { title: "x", rank: TITLE_RANK.prompt })).toThrow(CliError);
+    expect(() => s.reg.setTitle("nope", { title: "x", rank: TITLE_RANK.prompt }, "dashboard")).toThrow(CliError);
+  });
+
+  test("the title verb through dispatch: checked, logged with the caller (never the text), and a dropped prompt title leaves the saved state", async () => {
+    const lines: string[] = [];
+    let saved: HostState | undefined;
+    const reg = new ManagerRegistry({
+      claudeBin: ["false"], approvals: new Approvals({ timeoutMin: 0, audit: () => null }), env: {}, onEvent: () => undefined, settings: MANAGERS_DEFAULTS, loadSnapshot: () => null,
+      save: (st) => void (saved = structuredClone(st)), log: (l) => void lines.push(l),
+      state: stateOf(rec(projectIn(home.home), { title: "secret customer payroll", titleRank: TITLE_RANK.prompt })),
+    });
+    regs.push(reg);
+    const verbs = buildHandlers({ registry: reg, approvals: new Approvals({ timeoutMin: 0 }), subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => [] });
+    const title = (args: Record<string, unknown>) => Promise.resolve().then(() => verbs.title!(args as never, {} as never)) as Promise<ManagerRecord>;
+    await expect(title({ managerId: SID, title: "", rank: 4 })).rejects.toThrow("title: use 1-200 characters");
+    // a plain lower-ranked title never replaces it; the privacy drop does
+    expect((await title({ managerId: SID, title: "web · 2026-11-28", rank: 4, by: "dashboard" })).title).toBe("secret customer payroll");
+    expect((await title({ managerId: SID, title: "web · 2026-11-28", rank: 4, dropPrompt: true, by: "dashboard" })).titleRank).toBe(TITLE_RANK.fallback);
+    expect(JSON.stringify(saved)).not.toContain("secret");
+    expect(lines).toEqual([`manager ${SID}: title set from source rank 4, prompt title dropped (by dashboard)`]);
   });
 
   test("a resume keeps the title", async () => {

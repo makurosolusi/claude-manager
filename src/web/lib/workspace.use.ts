@@ -41,10 +41,9 @@ export interface Recents {
   terminal?: OutsideSession[];
 }
 
-const folderOf = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? cwd;
 /** A live chat's name everywhere (sidebar, chat header, tasks view): the owner's, else the title the host keeps on the record (server/chat.title.ts), else "<folder> · <day>" until it has one. */
 export const chatTitle = (m: Pick<ManagerRow, "name" | "title" | "cwd" | "createdAt">): string =>
-  titleText(m.name ?? m.title ?? "").trim() || fallbackTitle(folderOf(m.cwd), m.createdAt);
+  titleText(m.name ?? m.title ?? "").trim() || fallbackTitle(m.cwd, m.createdAt);
 
 const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h.title, cwd: null, lastTs: h.lastTs, agent: h.agent, continueOptions: ["resume", "fork"], workspace: true });
 

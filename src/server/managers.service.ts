@@ -47,9 +47,10 @@ export function hostCallAs<T>(req: HostCall): Promise<T> {
   return hostCall<T>(req);
 }
 
-/** The host's `list`, every chat titled (chat.title.facts.ts) and each better title saved back with the `title` verb. */
+/** The host's `list`, every chat titled (chat.title.facts.ts, prompts only with "Keep prompt text" on) and each better title saved back with the `title` verb. */
 export const titledManagers = async (db: Database): Promise<ManagerRow[]> =>
-  withTitles(db, (await hostCall<{ managers: ManagerRow[] }>({ verb: "list", args: {} })).managers, (managerId, t) => hostCall({ verb: "title", args: { managerId, ...t } }));
+  withTitles(db, (await hostCall<{ managers: ManagerRow[] }>({ verb: "list", args: {} })).managers, (managerId, t) => hostCall({ verb: "title", args: { managerId, ...t, by: "dashboard" } }),
+    (await loadConfig()).storePromptText);
 
 /** Host down → 503 with `action: "start-host"` (and `hostStoppedByOwner` after `host stop`); a host error reply keeps its status; bad input → 400; anything else 500. */
 export function hostErrorResponse(err: unknown, what: string): Response {

@@ -9,6 +9,7 @@ import { loadBootState } from "../src/host/host.state.ts";
 import type { ManagerRecord } from "../src/host/manager.record.ts";
 import { titleFacts, withTitles } from "../src/server/chat.title.facts.ts";
 import { backfillTitles, forkTitle, mergeTitle, renameTitle, resolveChatTitle, titleArgs, TITLE_RANK, type SavedTitle } from "../src/server/chat.title.ts";
+import { chatTitle } from "../src/web/lib/workspace.use.ts";
 import { useTempHome } from "./test.home.ts";
 
 // test-only: synthetic records, sessions and prompts in a temp HOME; no real logs, no host process.
@@ -27,6 +28,12 @@ describe("resolveChatTitle priority", () => {
     expect(resolveChatTitle(rec(), facts)).toEqual({ title: "Invoice export bug", rank: TITLE_RANK.sessionName });
     expect(resolveChatTitle(rec(), { firstPrompt: facts.firstPrompt })).toEqual({ title: "fix the invoice export please", rank: TITLE_RANK.prompt });
     expect(resolveChatTitle(rec())).toEqual({ title: FALLBACK, rank: TITLE_RANK.fallback });
+  });
+
+  test("the fallback is the one the page shows for an untitled record, also for a chat started in a subfolder", () => {
+    const sub = rec({ cwd: "/w/nguirim/web" });
+    expect(resolveChatTitle(sub).title).toBe("web · 2026-12-09");
+    expect(chatTitle(sub)).toBe(resolveChatTitle(sub).title);
   });
 
   test("the automatic session name (\"manager <project>\", a fork of it) has no topic and never counts", () => {
@@ -74,7 +81,8 @@ describe("mergeTitle", () => {
 
   test("the title verb takes 1-200 characters and ranks 2-4 only", () => {
     expect(titleArgs({ title: " Invoice ", rank: 3 })).toEqual({ title: "Invoice", rank: 3 });
-    for (const bad of [{ title: "", rank: 3 }, { title: "x".repeat(201), rank: 3 }, { title: "x", rank: 1 }, { title: "x", rank: "2" }]) {
+    expect(titleArgs({ title: "x", rank: 4, dropPrompt: true })).toEqual({ title: "x", rank: 4, dropPrompt: true });
+    for (const bad of [{ title: "", rank: 3 }, { title: "x".repeat(201), rank: 3 }, { title: "x", rank: 1 }, { title: "x", rank: "2" }, { title: "x", rank: 3, dropPrompt: true }, { title: "x", rank: 4, dropPrompt: 1 }]) {
       expect(() => titleArgs(bad)).toThrow(CliError);
     }
   });
@@ -128,24 +136,53 @@ describe("titles from the analytics DB", () => {
     prompt("c-1", 1, "fix the invoice export");
     const saved: [string, SavedTitle][] = [];
     const save = async (id: string, t: SavedTitle) => void saved.push([id, t]);
-    const [row] = await withTitles(db, [rec()], save);
+    const [row] = await withTitles(db, [rec()], save, true);
     expect(row).toMatchObject({ title: "fix the invoice export", titleRank: TITLE_RANK.prompt });
     expect(saved).toEqual([["c-1", { title: "fix the invoice export", rank: TITLE_RANK.prompt }]]);
     // the host record now has it; a later refresh where the DB lost the prompt neither empties nor lowers it
     db.run("DELETE FROM prompts");
-    const [again] = await withTitles(db, [row!], save);
+    const [again] = await withTitles(db, [row!], save, true);
     expect(again!.title).toBe("fix the invoice export");
     expect(saved).toHaveLength(1);
   });
 
-  test("after a /clear the chat keeps its first session's facts; a failed save is logged and the row still titled", async () => {
+  test("prompts are read only for chats still untitled or titled by folder and day", async () => {
+    const asked: string[] = [];
+    const spy = spyOn(db, "query").mockImplementation(((sql: string) => (asked.push(sql), Object.getPrototypeOf(db).query.call(db, sql))) as never);
+    try {
+      await withTitles(db, [rec({ title: "Invoice export bug", titleRank: TITLE_RANK.sessionName }), rec({ id: "c-2", title: "fix it", titleRank: TITLE_RANK.prompt })], async () => {}, true);
+      expect(asked.some((q) => q.includes("FROM prompts"))).toBe(false);
+      await withTitles(db, [rec({ id: "c-3", title: FALLBACK, titleRank: TITLE_RANK.fallback })], async () => {}, true);
+      expect(asked.some((q) => q.includes("FROM prompts"))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("with \"Keep prompt text\" off no prompt is read or titled, and a saved prompt title is replaced", async () => {
+    session("c-1");
+    prompt("c-1", 1, "secret customer payroll");
+    const saved: [string, SavedTitle][] = [];
+    const save = async (id: string, t: SavedTitle) => void saved.push([id, t]);
+    const [fresh] = await withTitles(db, [rec()], save, false);
+    expect(fresh).toMatchObject({ title: FALLBACK, titleRank: TITLE_RANK.fallback });
+    const [old] = await withTitles(db, [rec({ id: "c-1", title: "secret customer payroll", titleRank: TITLE_RANK.prompt })], save, false);
+    expect(old).toMatchObject({ title: FALLBACK, titleRank: TITLE_RANK.fallback });
+    expect(saved.at(-1)).toEqual(["c-1", { title: FALLBACK, rank: TITLE_RANK.fallback, dropPrompt: true }]);
+    expect(JSON.stringify(saved)).not.toContain("secret");
+    // turned on again, the prompt may title the chat again
+    expect((await withTitles(db, [old!], save, true))[0]!.title).toBe("secret customer payroll");
+  });
+
+  test("after a /clear the chat keeps its first session's facts; failed saves are logged once per call, the rows still titled", async () => {
     session("c-1", "Invoice export bug");
     session("s-new", "Something else");
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const [row] = await withTitles(db, [rec({ sessionId: "s-new" })], async () => { throw new Error("host down"); });
-      expect(row!.title).toBe("Invoice export bug");
-      expect(warn.mock.calls[0]![0]).toContain("chat title of manager c-1 not saved: host down");
+      const rows = await withTitles(db, [rec({ sessionId: "s-new" }), rec({ id: "c-2" })], async () => { throw new Error("unknown verb"); }, true);
+      expect(rows.map((r) => r.title)).toEqual(["Invoice export bug", FALLBACK]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]![0]).toBe("chat titles not saved for 2 chat(s), first manager c-1: unknown verb");
     } finally {
       warn.mockRestore();
     }

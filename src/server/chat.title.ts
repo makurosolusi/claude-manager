@@ -2,8 +2,7 @@ import { CliError } from "../cli.error.ts";
 import { fallbackTitle } from "../control/chat.title.fallback.ts";
 import { titleText } from "../control/message.mark.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
-import { projectRootOf } from "../host/pins.ts";
-import { projectLabel, recordSessionName } from "../host/session.name.ts";
+import { recordSessionName } from "../host/session.name.ts";
 import { promptLine } from "./session.title.ts";
 
 // One chat title for every view (Workspace sidebar, chat header, tasks view): resolved here in a fixed priority and kept
@@ -15,8 +14,11 @@ export const TITLE_RANK = { rename: 1, sessionName: 2, prompt: 3, fallback: 4 } 
 export type TitleRank = (typeof TITLE_RANK)[keyof typeof TITLE_RANK];
 /** A resolved title and the rank of its source. */
 export interface ChatTitle { title: string; rank: TitleRank }
-/** A title the dashboard may save on the host: any source but the owner's rename (only the `rename` verb sets that). */
-export type SavedTitle = ChatTitle & { rank: Exclude<TitleRank, typeof TITLE_RANK.rename> };
+/**
+ * A title the dashboard may save on the host: any source but the owner's rename (only the `rename` verb sets that).
+ * `dropPrompt`: "Keep prompt text" is off, so a saved prompt title must go even for a lower-ranked one (never with rank 3).
+ */
+export type SavedTitle = ChatTitle & { rank: Exclude<TitleRank, typeof TITLE_RANK.rename>; dropPrompt?: true };
 /** What only the analytics DB knows of a chat's session: its stored name (Claude's title or the owner's /rename) and its first real owner prompt. */
 export interface TitleFacts { sessionTitle?: string | null; firstPrompt?: string | null }
 /** Longest title the host's `title` verb accepts. */
@@ -36,7 +38,7 @@ function sessionTopic(rec: Titled, facts: TitleFacts): string {
   return cut > 0 ? generated.slice(cut + 2).trim() : "";
 }
 
-/** A chat's title: the owner's rename, else a stored session name with a real topic, else the first real owner prompt, else "<project> · <day>". Never empty. */
+/** A chat's title: the owner's rename, else a stored session name with a real topic, else the first real owner prompt, else "<folder> · <day>". Never empty. */
 export function resolveChatTitle(rec: Titled, facts: TitleFacts = {}): ChatTitle {
   const name = titleText(rec.name ?? "").trim();
   if (name) return { title: name, rank: TITLE_RANK.rename };
@@ -44,7 +46,15 @@ export function resolveChatTitle(rec: Titled, facts: TitleFacts = {}): ChatTitle
   if (topic) return { title: topic, rank: TITLE_RANK.sessionName };
   const prompt = promptLine(facts.firstPrompt ?? null);
   if (prompt) return { title: prompt, rank: TITLE_RANK.prompt };
-  return { title: fallbackTitle(projectLabel(projectRootOf(rec.cwd)), rec.createdAt), rank: TITLE_RANK.fallback };
+  return { title: fallbackTitle(rec.cwd, rec.createdAt), rank: TITLE_RANK.fallback };
+}
+
+/** Replaces a title made from a prompt with `next` (another source) when prompt text may not be kept; true when `rec` changed. */
+export function dropPromptTitle(rec: Pick<ManagerRecord, "title" | "titleRank">, next: ChatTitle): boolean {
+  if (rec.titleRank !== TITLE_RANK.prompt || next.rank === TITLE_RANK.prompt || !next.title.trim()) return false;
+  rec.title = next.title.trim();
+  rec.titleRank = next.rank;
+  return true;
 }
 
 /** Takes `next` onto `rec` unless it is empty or ranks below the title `rec` has; true when `rec` changed. */
@@ -86,10 +96,14 @@ export function backfillTitles(managers: ManagerRecord[]): number {
   return n;
 }
 
-/** The `title` verb's args, checked: 1-CHAT_TITLE_MAX characters, and a rank below an owner rename (only `rename` sets that). 400 otherwise. */
+/** The `title` verb's args, checked: 1-CHAT_TITLE_MAX characters, a rank below an owner rename (only `rename` sets that), `dropPrompt` never with rank 3. 400 otherwise. */
 export function titleArgs(a: Record<string, unknown>): SavedTitle {
   const title = typeof a.title === "string" ? a.title.trim() : "";
   if (!title || Array.from(title).length > CHAT_TITLE_MAX) throw new CliError(`title: use 1-${CHAT_TITLE_MAX} characters`);
   if (a.rank !== TITLE_RANK.sessionName && a.rank !== TITLE_RANK.prompt && a.rank !== TITLE_RANK.fallback) throw new CliError("rank: use 2, 3 or 4");
-  return { title, rank: a.rank };
+  if (a.dropPrompt !== undefined && (a.dropPrompt !== true || a.rank === TITLE_RANK.prompt)) throw new CliError("dropPrompt: only true, with rank 2 or 4");
+  return { title, rank: a.rank, ...(a.dropPrompt ? { dropPrompt: true as const } : {}) };
 }
+
+/** Applies a title the dashboard sent (`title` verb): a dropped prompt title is replaced, anything else merged; true when `rec` changed. */
+export const applySavedTitle = (rec: Pick<ManagerRecord, "title" | "titleRank">, t: SavedTitle): boolean => (t.dropPrompt ? dropPromptTitle(rec, t) : mergeTitle(rec, t));

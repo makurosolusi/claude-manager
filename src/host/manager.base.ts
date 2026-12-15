@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { recordDelivered } from "../policy/policy.orders.delivered.ts";
-import { mergeTitle, type ChatTitle } from "../server/chat.title.ts";
+import { applySavedTitle, type SavedTitle } from "../server/chat.title.ts";
 import type { Approval } from "./approvals.ts";
 import type { Exit } from "./chat.process.ts";
 import { writeOwned } from "./host.owned.ts";
@@ -104,10 +104,13 @@ export abstract class RegistryBase {
     this.d.onEvent({ type: "status", managerId: rec.id, status, manager: { ...rec } });
   }
 
-  /** Saves a better title for `id` (`mergeTitle`: never empty, never lower-ranked) and pushes the record when it changed. 404. */
-  setTitle(id: string, next: ChatTitle): ManagerRecord {
+  /** Saves a title the dashboard sent for `id` (`applySavedTitle`: never empty, never lower-ranked unless a prompt title is dropped); pushes and logs a change with `by`. 404. */
+  setTitle(id: string, next: SavedTitle, by: string): ManagerRecord {
     const rec = this.get(id);
-    if (mergeTitle(rec, next)) this.setStatus(rec, rec.status, true);
+    if (applySavedTitle(rec, next)) {
+      this.setStatus(rec, rec.status, true);
+      this.log(`manager ${id}: title set from source rank ${next.rank}${next.dropPrompt ? ", prompt title dropped" : ""} (by ${by})`); // never the text: it may be a prompt
+    }
     return { ...rec };
   }
 

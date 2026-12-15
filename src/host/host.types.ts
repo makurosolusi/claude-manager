@@ -193,8 +193,8 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
   permissionMode: { args: ById & { mode: PermissionMode; by: string; /** Required for bypassPermissions. */ confirm?: boolean }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
   /** Sets (null clears) the manager's display name; trimmed, 1-60 chars. 400 bad name, 404. */
   rename: { args: ById & { name: string | null; by: string }; result: ManagerRecord };
-  /** Saves a better chat title the dashboard resolved (server/chat.title.ts); never an empty or lower-ranked one. 400 bad title or rank, 404. */
-  title: { args: ById & { title: string; rank: 2 | 3 | 4 }; result: ManagerRecord };
+  /** Saves a chat title the dashboard resolved (server/chat.title.ts); never empty or lower-ranked, except `dropPrompt` replacing a prompt title. Logged with `by`. 400, 404. */
+  title: { args: ById & { title: string; rank: 2 | 3 | 4; dropPrompt?: true; by?: string }; result: ManagerRecord };
   /** A manager adds overlays (one per cap) on a worker row for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off. */
   "grants.set": { args: ById & { agentType: string; caps: Capability[]; ttlMin?: number; reason?: string }; result: { overlays: Overlay[] } };
   /** Active overlays: one manager's own with `managerId`, else every source. */

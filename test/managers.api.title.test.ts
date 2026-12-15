@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { loadConfig, saveConfig } from "../src/config/config.store.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
 import { Approvals } from "../src/host/approvals.ts";
 import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
 import { TITLE_RANK } from "../src/server/chat.title.ts";
@@ -20,11 +22,12 @@ afterEach(() => {
   Object.assign(HANDLERS, faked);
 });
 /** The fake host answers list, status and title from a real registry. */
-function realHost() {
-  const s = setup({ state: { version: 1, managers: [record({ cwd: projectIn(home.home), status: "suspended" })], pins: {} } });
+function realHost(over: Partial<ManagerRecord> = {}) {
+  const saved = { state: "" };
+  const s = setup({ state: { version: 1, managers: [record({ cwd: projectIn(home.home), status: "suspended", ...over })], pins: {} }, save: (st) => void (saved.state = JSON.stringify(st)) });
   const real = buildHandlers({ registry: s.reg, approvals: new Approvals({ timeoutMin: 0 }), subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => [] });
   Object.assign(HANDLERS, { list: real.list, status: real.status, title: real.title });
-  return s;
+  return { ...s, saved };
 }
 const seed = (title: string | null, prompt: string) => {
   h.db.run("INSERT INTO sessions (id, project_cwd, title, first_ts, last_ts) VALUES (?, '/tmp/p', ?, '2026-11-28T10:00:00Z', '2026-11-28T10:05:00Z')", [ID, title]);
@@ -52,5 +55,17 @@ describe("chat title through the managers API", () => {
     expect((await listed()).title).toBe("Invoice export bug");
     expect((await opened()).title).toBe("Invoice export bug");
     expect(s.reg.list()[0]!.titleRank).toBe(TITLE_RANK.sessionName);
+  });
+
+  test("\"Keep prompt text\" off: no prompt title in the list or the state file, and a saved one is cleared", async () => {
+    await saveConfig({ ...(await loadConfig()), storePromptText: false });
+    const s = realHost({ title: "secret customer payroll", titleRank: TITLE_RANK.prompt });
+    seed(null, "secret customer payroll");
+    const fallback = s.reg.list()[0]!.cwd.split("/").at(-1)!;
+    expect((await listed()).title).toStartWith(`${fallback} · `);
+    expect((await opened()).title).toStartWith(`${fallback} · `);
+    expect(s.reg.list()[0]!.titleRank).toBe(TITLE_RANK.fallback);
+    expect(s.saved.state).toContain('"titleRank":4');
+    expect(s.saved.state).not.toContain("secret");
   });
 });
