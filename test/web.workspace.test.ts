@@ -148,7 +148,7 @@ describe("attachment validation", () => {
   const f = (name: string, type: string, size: number) => ({ name, type, size });
   test("images over 5 MB and the 11th image are refused", () => {
     expect(validateAttachment(f("a.png", "image/png", IMAGE_MAX_BYTES), 0)).toBeNull();
-    expect(validateAttachment(f("a.png", "image/png", IMAGE_MAX_BYTES + 1), 0)).toContain("over 3.75 MB");
+    expect(validateAttachment(f("a.png", "image/png", IMAGE_MAX_BYTES + 1), 0)).toBe("a.png is 3.8 MB; chat images can be at most 3.75 MB (the model's limit).");
     expect(validateAttachment(f("a.png", "image/png", 10), IMAGES_PER_MESSAGE)).toContain("up to 10 images");
   });
 
