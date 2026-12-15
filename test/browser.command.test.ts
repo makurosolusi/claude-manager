@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { setControl } from "../src/browser/browser.control.ts";
 import { listProfiles } from "../src/browser/browser.profiles.ts";
 import { readSession, readSessions } from "../src/browser/browser.registry.ts";
@@ -183,5 +184,16 @@ describe("browser command: who may do what", () => {
     await run(["goto", "localhost:3000/x"]);
     await run(["goto", "example.com:8080"]);
     expect(rig.fake.calls().filter((c) => c.argv.includes("goto")).map((c) => c.argv.at(-1))).toEqual(["localhost:3000/x", "example.com:8080"]);
+  });
+});
+
+describe("browser command: refusals are audited without the page address", () => {
+  test("a refused address leaves a deny line with the scheme only", async () => {
+    await expect(run(["open", "javascript:1/fetch('sekret-token')"])).rejects.toThrow(/only http and https/);
+    await expect(run(["open", "file:///Users/x/.ssh/id?key=sekret-token"])).rejects.toThrow(/only http and https/);
+    const text = readFileSync(policyAuditFilePath(), "utf8");
+    expect(text).not.toContain("sekret-token");
+    const denies = text.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.decision === "deny");
+    expect(denies.map((l) => l.detail.command)).toEqual(["open scheme:javascript", "open scheme:file"]);
   });
 });

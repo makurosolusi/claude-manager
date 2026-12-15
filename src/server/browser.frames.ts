@@ -84,7 +84,8 @@ export function streamPortOf(out: string): number | null {
   return typeof port === "number" && Number.isInteger(port) && port > 0 ? port : null;
 }
 
-type StreamMsg = { type?: string; data?: unknown; viewportWidth?: unknown; viewportHeight?: unknown };
+type StreamMsg = { type?: string; data?: unknown; viewportWidth?: unknown; viewportHeight?: unknown; metadata?: { deviceWidth?: unknown; deviceHeight?: unknown } | null };
+const positive = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v) && v > 0;
 function parseStreamMsg(raw: string): StreamMsg | null {
   try {
     return JSON.parse(raw) as StreamMsg;
@@ -147,7 +148,13 @@ function wire(id: string, run: Runner, ws: WebSocket, on: UpstreamEvents): Upstr
     const m = parseStreamMsg(String(e.data));
     if (!m) return console.warn(`dashboard: stream of ${id} sent a message that is not JSON; ignored`);
     if (m.type === "status" && typeof m.viewportWidth === "number" && typeof m.viewportHeight === "number") size = { w: m.viewportWidth, h: m.viewportHeight };
-    else if (m.type === "frame" && typeof m.data === "string") on.frame(JSON.stringify({ type: "bframe", id, data: m.data, w: size.w, h: size.h }));
+    else if (m.type === "frame" && typeof m.data === "string") {
+      // The real page size is in each frame's metadata (status says agent-browser's 1280x720 default even when the
+      // window is 1440x813, wave 4); the stage maps clicks with it, so it wins. Status is the fallback only.
+      const d = m.metadata;
+      const own = d && positive(d.deviceWidth) && positive(d.deviceHeight) ? { w: d.deviceWidth as number, h: d.deviceHeight as number } : size;
+      on.frame(JSON.stringify({ type: "bframe", id, data: m.data, w: own.w, h: own.h }));
+    }
   };
   ws.onclose = (e) => {
     if (stopping) return;

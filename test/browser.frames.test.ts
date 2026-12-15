@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readSession } from "../src/browser/browser.registry.ts";
 import { openSession } from "../src/browser/browser.session.ts";
 import type { Runner } from "../src/browser/browser.runner.ts";
-import { FRAME_BUFFER_LIMIT, openUpstream, sendFrame, type FrameWs } from "../src/server/browser.frames.ts";
+import { FRAME_BUFFER_LIMIT, openUpstream, sendFrame, toUpstream, type FrameWs } from "../src/server/browser.frames.ts";
+import { mouseInput, scalePoint } from "../src/web/lib/browser.view.ts";
 import { MAX_BUFFERED_BYTES } from "../src/server/managers.hub.ts";
 import { start as startPage, type PageServer } from "./browser/page.server";
 import { caller, makeRig, type Rig } from "./browser/session.deps";
@@ -60,6 +61,35 @@ test("a status with no port turns the stream off again", async () => {
   const noPort: Runner = async (argv) => (sub(argv) === "status" ? { code: 0, out: "{}", err: "" } : rig.fake.run(argv));
   await expect(openUpstream(s.id, noPort, ignore)).rejects.toThrow(/gave no port/);
   expect(rig.fake.session(s.id)?.streamPort).toBeNull();
+});
+
+test("frame size comes from each frame's metadata, the status size only without it; a stage click maps onto it", async () => {
+  const s = await open();
+  const msgs = [
+    { type: "status", viewportWidth: 1280, viewportHeight: 720 }, // agent-browser's default, not the page's size
+    { type: "frame", data: "AAAA", metadata: { deviceWidth: 1440, deviceHeight: 813 } },
+    { type: "frame", data: "AAAA" }, // no metadata: the status size
+  ];
+  const stream = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (req, srv) => (srv.upgrade(req) ? undefined : new Response("ws only", { status: 426 })),
+    websocket: { open: (ws) => msgs.forEach((m) => ws.send(JSON.stringify(m))), message() {} },
+  });
+  const frames: { w: number; h: number }[] = [];
+  const up = await openUpstream(s.id, lyingStatus(stream.port!), { frame: (json) => void frames.push(JSON.parse(json)), ended: () => {} });
+  try {
+    for (let i = 0; i < 100 && frames.length < 2; i++) await Bun.sleep(20);
+    expect(frames.map(({ w, h }) => ({ w, h }))).toEqual([{ w: 1440, h: 813 }, { w: 1280, h: 720 }]);
+    // The stage shows the 1440x813 frame at half size; a click at the image's centre is the page's centre.
+    const rect = { left: 100, top: 50, width: 720, height: 406.5 };
+    const p = scalePoint({ x: 100 + 360, y: 50 + 203.25 }, rect, frames[0]!);
+    expect(mouseInput("mousePressed", p)).toMatchObject({ type: "input_mouse", x: 720, y: 407 });
+    expect(toUpstream(mouseInput("mousePressed", p))).toEqual([expect.objectContaining({ type: "input_mouse", x: 720, y: 407 })]);
+  } finally {
+    await up.stop();
+    stream.stop(true);
+  }
 });
 
 /** A socket whose buffered amount the test sets. */

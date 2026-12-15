@@ -20,7 +20,7 @@ export async function runProfiles(args: string[], io: BrowserIo): Promise<number
     return 0;
   }
   if (sub === "rm") {
-    ownerOnly(io.caller, "browser profiles rm");
+    ownerOnly(io.caller, "browser profiles rm", "profiles-rm");
     await removeProfile(name);
     io.out(`Removed profile ${name} and its saved logins.`);
     return 0;

@@ -29,7 +29,7 @@ async function windowOpen(id: string, io: BrowserIo): Promise<boolean> {
  * close it, then records the login time. Exit 0 once recorded.
  */
 export async function runLogin(args: string[], io: BrowserIo, o: LoginOpts = {}): Promise<number> {
-  ownerOnly(io.caller, "browser login");
+  ownerOnly(io.caller, "browser login", "login");
   const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
   const [profile, url = DEFAULT_LOGIN_URL, ...extra] = positionals;
   if (!profile || extra.length) throw new CliError("login: expected <profile> [url]. Example: claude-manager browser login admin https://example.com/login");

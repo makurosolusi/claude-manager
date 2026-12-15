@@ -49,6 +49,7 @@ const parse = (args: string[], options: Record<string, { type: "string" | "boole
 async function open(args: string[], io: BrowserIo): Promise<number> {
   const { values, positionals } = parse(args, { profile: { type: "string" }, task: { type: "string" }, agent: { type: "string" }, headed: { type: "boolean" } }, 1, "open");
   if (!positionals[0]) throw usage("open: a URL is needed");
+  guardVerb(["open", positionals[0]], io.caller); // the same scheme check, and its deny line, as a passed-on open
   const rec = await openSession({ url: positionals[0], profile: values.profile as string | undefined, task: values.task as string | undefined, agent: values.agent as string | undefined, headed: values.headed as boolean | undefined }, io.caller, io.deps);
   io.out(`opened ${rec.id} on ${rec.url} (profile ${rec.profile}${rec.clone ? ", a copy" : ""})`);
   if (rec.warning) io.out(`note: ${rec.warning}`);
@@ -68,14 +69,14 @@ async function close(args: string[], io: BrowserIo): Promise<number> {
     io.out(ids.length ? `closed ${ids.join(", ")}` : "You have no open browsers.");
     return 0;
   }
-  const id = sessionIdArg(positionals[0] ?? defaultSession(io.caller), io.caller);
+  const id = sessionIdArg(positionals[0] ?? defaultSession(io.caller), io.caller, "close");
   if (!(await closeById(id, io.caller, io.deps))) throw new CliError(`There is no browser session ${id}. List them with \`claude-manager browser list\`.`);
   io.out(`closed ${id}`);
   return 0;
 }
 
 async function shot(args: string[], io: BrowserIo): Promise<number> {
-  const id = sessionIdArg((parse(args, FLAG_SESSION, 0, "shot").values.session as string | undefined) ?? defaultSession(io.caller), io.caller);
+  const id = sessionIdArg((parse(args, FLAG_SESSION, 0, "shot").values.session as string | undefined) ?? defaultSession(io.caller), io.caller, "shot");
   const path = join(shotsDir(), `${id}-${new Date(io.deps.now()).toISOString().replace(/[:.]/g, "-")}.png`);
   const r = await execVerb(id, ["screenshot", path], io.caller, io.deps);
   if (r.code !== 0) return fail(r, io);
@@ -84,7 +85,7 @@ async function shot(args: string[], io: BrowserIo): Promise<number> {
 }
 
 async function wait(args: string[], io: BrowserIo): Promise<number> {
-  const id = sessionIdArg((parse(args, FLAG_SESSION, 0, "wait").values.session as string | undefined) ?? defaultSession(io.caller), io.caller);
+  const id = sessionIdArg((parse(args, FLAG_SESSION, 0, "wait").values.session as string | undefined) ?? defaultSession(io.caller), io.caller, "wait");
   const r = await waitForAgent(id);
   const secs = Math.round(r.waitedMs / 1000);
   if (r.reason === "gone") io.out(`Browser session ${id} is closed.`);
@@ -105,8 +106,8 @@ function fail(r: { code: number; out: string; err: string }, io: BrowserIo): num
 
 /** Everything else goes to agent-browser in a session: lock check, audit and the session default included. */
 async function passthrough(args: string[], io: BrowserIo): Promise<number> {
-  guardVerb(args);
-  const id = sessionIdArg(parseVerb(args).sessions[0] ?? defaultSession(io.caller), io.caller);
+  guardVerb(args, io.caller);
+  const id = sessionIdArg(parseVerb(args).sessions[0] ?? defaultSession(io.caller), io.caller, parseVerb(args).verb || "other");
   const r = await execVerb(id, args, io.caller, io.deps);
   return fail(r, io);
 }

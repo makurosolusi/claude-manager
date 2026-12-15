@@ -29,8 +29,8 @@ export function defaultSession(caller: Caller): string {
 }
 
 /** The id as given; a not-found error when it cannot be a session id (so nothing odd reaches a file path), forbidden when an agent targets another session. */
-export function sessionIdArg(id: string, caller: Caller): string {
+export function sessionIdArg(id: string, caller: Caller, verb: string): string {
   if (!isSessionId(id)) throw new CliError(`There is no browser session ${JSON.stringify(id.slice(0, 40))}. List them with \`claude-manager browser list\`.`, 1, "not_found");
-  assertMine(id, caller);
+  assertMine(id, caller, verb);
   return id;
 }
