@@ -43,6 +43,7 @@ claude-manager open --list                                  # every page, where 
 - `--json` answers one line: `{"ok":true,"op":...,"result":...}`, or `{"ok":false,"error":...}`. Exit codes: 0 done, 1 failed or refused, 2 wrong usage or `--yes` missing.
 - A change made from an agent session is one notice under "What happened" on the Protection page (`app read audit.list`), rule `manager-change:<operation>`. The host records the same sender.
 - A message or start prompt sent through a command carries its sender and is never read as the owner's order.
+- `managers start` in a project that already has a live manager (running, waiting or suspended) starts nothing: it prints one line naming that manager ("office · shop is already running in this project.") and exits 1. Add `--new` (or `--yes`) to start another one anyway. Archived chats don't count. A start that continues the project's default manager is not refused.
 - These stay with the owner: answering approvals and permission requests, pairing a phone, the values of environment variables, skip permissions, a new `allow`, weakening a cell, and uninstalling while cells are set or protection is on. The owner's own command asks in the terminal before it loosens anything. Everything else a manager may change. Protection and sleep mode keep their own commands (`protect`, `policy set`, `sleep`).
 
 ## Usage numbers

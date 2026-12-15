@@ -1,6 +1,7 @@
 import type { Approval } from "../../host/approvals.ts";
 import type { ClaudeUpdateResult } from "../../host/claude.update.ts";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
+import type { ExistingManager } from "../../managers/manager.live.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { TranscriptPage } from "../../managers/transcript.read.ts";
 import type { PolicyRequest } from "../../policy/policy.types.ts";
@@ -14,7 +15,8 @@ const BASE = "/api/managers";
 
 /** A failed managers call; `startHost` is true for the 503 that asks the UI to offer "Start host". */
 export class ManagersApiError extends Error {
-  constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly startHost = false, readonly stoppedByOwner = false, readonly code?: string) {
+  /** `existing`: on a start refused with code manager-exists, the live manager to open instead. */
+  constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly startHost = false, readonly stoppedByOwner = false, readonly code?: string, readonly existing?: ExistingManager) {
     super(`${method} ${path} failed (${status}): ${serverMessage}`);
     this.name = "ManagersApiError";
   }
@@ -26,7 +28,7 @@ export const NO_ANSWER = "The dashboard did not answer";
 export const whyOf = (e: unknown): string => (e instanceof ManagersApiError ? e.serverMessage : e instanceof Error ? e.message : String(e));
 
 type Method ="GET" | "POST" | "PUT" | "DELETE";
-interface ErrBody { error?: string; code?: string; action?: string; hostStoppedByOwner?: boolean }
+interface ErrBody { error?: string; code?: string; action?: string; hostStoppedByOwner?: boolean; existing?: ExistingManager }
 
 async function once(method: Method, path: string, body: unknown): Promise<Response> {
   const token = method === "GET" ? null : (getSession() ?? (await loadSession())).token;
@@ -52,7 +54,7 @@ export async function call<T>(method: Method, path: string, body?: unknown): Pro
     res = await once(method, path, body);
     err = res.ok ? null : ((await res.json().catch(() => null)) as ErrBody | null);
   }
-  if (!res.ok) throw new ManagersApiError(method, path, res.status, err?.error ?? res.statusText, res.status === 503 && err?.action === "start-host", err?.hostStoppedByOwner === true, err?.code);
+  if (!res.ok) throw new ManagersApiError(method, path, res.status, err?.error ?? res.statusText, res.status === 503 && err?.action === "start-host", err?.hostStoppedByOwner === true, err?.code, err?.existing);
   const data = (await res.json()) as T;
   // A GET answers 200 `{ hostDown: true, ... }` while the host is down; surface it as the same startHost error the 503 gave.
   if (isHostDownBody(data)) throw new ManagersApiError(method, path, 503, data.error ?? "host is down", true, data.hostStoppedByOwner === true);
@@ -71,8 +73,8 @@ export const listOutside = () => call<{ items: OutsideSession[] }>("GET", `${BAS
 /** "Continue here" (`resume`) or "Fork here" (`fork`) for a session outside the host; the new manager's record. */
 export const continueSession = (sessionId: string, mode: "resume" | "fork", cwd?: string, agent?: string, workspace?: boolean) =>
   call<ManagerRecord>("POST", `${BASE}/continue`, { sessionId, mode, ...(cwd ? { cwd } : {}), ...(agent ? { agent } : {}), ...(workspace ? { workspace: true } : {}) });
-/** `division` starts that division's manager (`default` = the plain manager); do not combine it with `agent`. */
-export const startManager = (input: { cwd?: string; agent?: string; division?: string; prompt?: string; separate?: boolean; workspace?: boolean } = {}) => call<ManagerRecord>("POST", BASE, input);
+/** `division` starts that division's manager (`default` = the plain manager); do not combine it with `agent`. `confirmNew`: the owner chose to start another next to a live one (else 409 manager-exists). */
+export const startManager = (input: { cwd?: string; agent?: string; division?: string; prompt?: string; separate?: boolean; workspace?: boolean; confirmNew?: boolean } = {}) => call<ManagerRecord>("POST", BASE, input);
 /** Divisions a manager can start for, and the one set as default for `cwd` (`default` = the implicit Default). */
 export const getDivisionChoices = (cwd?: string) => call<DivisionChoices>("GET", `${BASE}/divisions${cwd ? `?cwd=${enc(cwd)}` : ""}`);
 /** Sends a chat message with a fresh uuid (the host dedupes retries by it); resolves with the uuid used. */

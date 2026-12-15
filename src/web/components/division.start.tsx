@@ -5,7 +5,9 @@ import { Field, Modal } from "@/components/managers.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { useApi } from "@/lib/api.client.ts";
-import { startManager, whyOf } from "@/lib/managers.client.ts";
+import { managerHref, ManagerExistsInline } from "@/components/manager.exists.dialog.tsx";
+import { ManagersApiError, startManager, whyOf } from "@/lib/managers.client.ts";
+import { MANAGER_EXISTS, type ExistingManager } from "../../managers/manager.live.ts";
 
 const PROJECT_CHOICES = 30;
 
@@ -44,15 +46,19 @@ function StartForm({ agent, projects, onClose }: { agent: string; projects: read
   const [cwd, setCwd] = useState(projects[0] ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [existing, setExisting] = useState<ExistingManager | null>(null);
 
-  async function start() {
+  async function start(confirmNew = false) {
     setBusy(true);
     setError(null);
+    setExisting(null);
     try {
-      const m = await startManager({ cwd: cwd.trim(), agent });
-      location.hash = `#/managers/${encodeURIComponent(m.id)}`;
+      const m = await startManager({ cwd: cwd.trim(), agent, ...(confirmNew ? { confirmNew: true } : {}) });
+      location.hash = managerHref(m.id);
     } catch (err) {
-      setError(whyOf(err));
+      const live = err instanceof ManagersApiError && err.code === MANAGER_EXISTS ? err.existing : undefined;
+      if (live) setExisting(live);
+      else setError(whyOf(err));
       setBusy(false);
     }
   }
@@ -64,6 +70,7 @@ function StartForm({ agent, projects, onClose }: { agent: string; projects: read
       </Field>
       <datalist id={list}>{[...projects, ...others].map((p) => <option key={p} value={p} />)}</datalist>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
+      {existing && <ManagerExistsInline existing={existing} busy={busy} onOpen={() => { onClose(); location.hash = managerHref(existing.id); }} onAnother={() => void start(true)} />}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
         <Button type="submit" disabled={busy || !cwd.trim()}>{busy ? "Starting…" : "Start"}</Button>

@@ -36,6 +36,7 @@ import { whyOf } from "@/lib/managers.client.ts";
 import { useSessionSmart } from "@/lib/smart.client.ts";
 import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
+import { takeDraft } from "@/lib/workspace.draft.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { useChatMeta } from "@/lib/workspace.meta.ts";
@@ -84,6 +85,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   // Plain Claude has no team; a manager or division chat reads its division and the bots' spend.
   const teamData = useTeamData(s.manager?.sessionId ?? s.manager?.id, !!s.manager && s.manager.agent !== "claude");
   const [fill, setFill] = useState<ComposerFill>();
+  // A message handed over by Open on the "already running" confirm waits in the box, unsent.
+  useEffect(() => { const d = takeDraft(id); if (d) { setFill({ text: d.text, n: 1 }); attach.restore(d.images); } }, [id]);
   const [mode, setMode] = useState<string | null>(null);
   // The host's own `mode` event is the truth once it arrives.
   useEffect(() => { setMode(null); }, [meta.permissionMode]);

@@ -128,6 +128,7 @@ describe("write replies and questions through the host", () => {
     const rec = (v: string) => [v, reply(v, record)] as const;
     host = serveHost({ handlers: Object.fromEntries([
       ...["start", "continue", "stop", "pin", "rename", "recover", "model"].map(rec),
+      ["list", reply("list", () => ({ managers: [] }))], // the start guard reads the list first
       ["approvals", reply("approvals", () => ({ items: [approval()] }))], ["approval.answer", reply("approval.answer", approval)],
       ["status", reply("status", () => ({ manager: record(), events: [], openCalls: [], approvals: [approval()] }))],
       ["brain.put", reply("brain.put", () => ({ key: "k", cwd: "/srv/demo/app", meta: { cwd: "/srv/demo/app" }, sections: {} }))],
@@ -159,7 +160,7 @@ describe("write replies and questions through the host", () => {
   });
   test("M2: the name of a folder that was shown starts the manager there", async () => {
     await send("POST", "/api/managers", { cwd: privatePath("/srv/demo/app") });
-    expect((calls[0]!.args as { cwd: string }).cwd).toBe("/srv/demo/app");
+    expect((calls.find((c) => c.verb === "start")!.args as { cwd: string }).cwd).toBe("/srv/demo/app");
   });
   test("M3: what an answer is matched by is not masked; the rest is", async () => {
     const sent: string[] = [];

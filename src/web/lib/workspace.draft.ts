@@ -22,3 +22,17 @@ export class DraftCarry {
   /** The opened folder's screen took the text: later screens start empty. */
   settled(): void { this.carried = undefined; }
 }
+
+/** An unsent message handed to a chat that opens next (Open on the "already running" confirm): its text and staged images. */
+export interface HandedDraft { text: string; images: { id: string; name?: string }[] }
+const handed = new Map<string, HandedDraft>();
+
+/** Keeps `draft` for chat `chatId` until that chat's screen takes it. */
+export const handDraft = (chatId: string, draft: HandedDraft): void => void handed.set(chatId, draft);
+
+/** The draft handed to `chatId`, once: a second call returns undefined. */
+export function takeDraft(chatId: string): HandedDraft | undefined {
+  const d = handed.get(chatId);
+  handed.delete(chatId);
+  return d;
+}

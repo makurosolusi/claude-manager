@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError, type ErrorReason, REASON_STATUS } from "../cli.error.ts";
 import { ensureHost } from "../host/host.ensure.ts";
+import { MANAGER_EXISTS } from "../managers/manager.live.ts";
 import { auditChange, type Caller } from "./control.caller.ts";
 import { liveApi, localApi } from "./control.call.ts";
 import { type ApiResult, type Field, isRead, type Op, pathParams, type Values } from "./control.types.ts";
@@ -14,8 +15,9 @@ const reasonOf = (status: number): ErrorReason => (Object.entries(REASON_STATUS)
 
 /** How the caller puts an error right, when the API's own message doesn't say. */
 function hintFor(op: Op, r: ApiResult): string {
-  const b = r.body as { action?: string } | null;
+  const b = r.body as { action?: string; code?: string } | null;
   if (b?.action === "start-host" || (b as { hostDown?: boolean } | null)?.hostDown) return "Start it with: claude-manager host start";
+  if (b?.code === MANAGER_EXISTS) return "Add --new to start another manager anyway.";
   if (r.status === 412) return "Something else changed it meanwhile; run the command again.";
   return `Usage: claude-manager app help ${op.id}`;
 }
@@ -24,7 +26,9 @@ function assertOk(op: Op, r: ApiResult): void {
   if (isOk(r)) return;
   const b = r.body as { error?: unknown } | null;
   const message = typeof b?.error === "string" ? b.error : `${op.method} ${op.path} answered ${r.status}`;
-  throw new CliError(`${op.id}: ${message}\n${hintFor(op, r)}`, 1, reasonOf(r.status));
+  // A start refused for a live manager stays one line: the manager it names, then the flag that overrides it.
+  const sep = (r.body as { code?: string } | null)?.code === MANAGER_EXISTS ? " " : "\n";
+  throw new CliError(`${op.id}: ${message}${sep}${hintFor(op, r)}`, 1, reasonOf(r.status));
 }
 
 const fail = (op: Op, problem: string) => new CliError(`${op.id}: ${problem}\nUsage: claude-manager app help ${op.id}`, 2);
