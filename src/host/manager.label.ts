@@ -9,6 +9,8 @@ import { projectRootOf } from "./pins.ts";
 // It is not the owner's `name` (rename) nor the chat `title`: those stay free to change; the label never does.
 
 const SEP = " · ";
+/** The label part of the owner's own terminal (no manager session): "<machine> · terminal". */
+export const TERMINAL = "terminal";
 
 /** This computer as other machines know it: its node name when it is a node, else the short hostname (first DNS label). */
 export function machineName(role = readRole(), host = hostname()): string {
@@ -39,9 +41,11 @@ export function backfillLabels(managers: ManagerRecord[], machine = machineName(
   return n;
 }
 
-/** Who this process speaks for on another machine: the host record of `managerId` when there is one, else a label made from `cwd`. */
+/** Who this process speaks for on another machine: the host record of `managerId` when there is one, else a label made from `cwd` ("terminal" without a session). */
 export function selfIdentity(managerId: string | null, cwd: string, managers: readonly Pick<ManagerRecord, "id" | "label">[], machine = machineName()): PeerIdentity {
   const rec = managerId ? managers.find((m) => m.id === managerId) : undefined;
   const project = projectPart(cwd);
-  return { label: rec?.label ?? `${machine}${SEP}${project}`, machine, project, ...(managerId ? { managerId } : {}) };
+  // No manager session (the owner's terminal): its own label, so it never reads as that project's manager.
+  const label = rec?.label ?? `${machine}${SEP}${managerId ? project : TERMINAL}`;
+  return { label, machine, project, ...(managerId ? { managerId } : {}) };
 }
