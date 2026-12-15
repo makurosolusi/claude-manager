@@ -12,10 +12,20 @@ export interface RunResult {
 export type Runner = (argv: string[], stdin?: string) => Promise<RunResult>;
 
 /**
+ * Longest one agent-browser call may run before the runner kills it. Generous on purpose: the slowest legitimate
+ * calls (first launch of Chrome, an agent's `wait`, a slow page load) are bounded by agent-browser's own timeouts,
+ * well under this. It only has to end a call that hangs for good, so a session is not stuck behind it forever.
+ */
+export const RUNNER_TIMEOUT_MS = 120_000;
+/** Exit code of a call the runner killed (the same one timeout(1) uses). */
+export const RUNNER_TIMEOUT_CODE = 124;
+
+/**
  * The real runner: the pinned binary (installed on first use), our env (own runtime dir, no owner AGENT_BROWSER_*).
  * A failed install is not remembered: the next call tries again, so a long-running dashboard recovers.
+ * A call that outlives `timeoutMs` has its own child killed (by handle, never by name) and ends with code 124.
  */
-export function realRunner(ensure: () => Promise<string> = ensureAgentBrowser): Runner {
+export function realRunner(ensure: () => Promise<string> = ensureAgentBrowser, timeoutMs = RUNNER_TIMEOUT_MS): Runner {
   let bin: Promise<string> | undefined;
   return async (argv, stdin) => {
     if (!bin) {
@@ -27,7 +37,19 @@ export function realRunner(ensure: () => Promise<string> = ensureAgentBrowser): 
     }
     const exe = await bin;
     const p = Bun.spawn([exe, ...argv], { env: launchEnv(), stdout: "pipe", stderr: "pipe", stdin: stdin === undefined ? "ignore" : new Blob([stdin]) });
-    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-    return { code, out, err };
+    const done = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]).then(([out, err, code]): RunResult => ({ code, out, err }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Not waiting for the pipes after the kill: a grandchild (the daemon) may hold them open.
+    const expired = new Promise<RunResult>((res) => {
+      timer = setTimeout(() => {
+        p.kill("SIGKILL");
+        res({ code: RUNNER_TIMEOUT_CODE, out: "", err: `agent-browser timed out after ${timeoutMs} ms and was stopped` });
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([done, expired]);
+    } finally {
+      clearTimeout(timer);
+    }
   };
 }

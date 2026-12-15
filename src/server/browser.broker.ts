@@ -1,5 +1,3 @@
-import { hostPath } from "../browser/browser.audit.ts";
-import { ACTING_STALE_MS } from "../browser/browser.control.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { readSession } from "../browser/browser.registry.ts";
 import type { TerminalInput } from "../config/config.managers.ts";
@@ -7,20 +5,20 @@ import { browserApiDeps } from "./browser.api.ts";
 import { createControlHub } from "./browser.control.hub.ts";
 import { handleBrowserFrame } from "./browser.dispatch.ts";
 import { createNav } from "./browser.nav.ts";
-import { openUpstream, type StreamTab, type Upstream, type UpstreamFrame } from "./browser.frames.ts";
 import { toUpstream } from "./browser.input.ts";
-import { Pacer, STAGE_FPS, THUMB_INTERVAL_MS, upstreamFps, type Latest, type ViewMode } from "./browser.pacing.ts";
+import { Pacer, STAGE_FPS, THUMB_INTERVAL_MS, type ViewMode } from "./browser.pacing.ts";
+import { createUpstreams } from "./browser.upstream.ts";
 import { configTerminalInput, inputRefusal, type TermWs } from "./managers.term.ts";
 import type { ClientFrame, ServerFrame } from "./managers.types.ts";
 
 // Browser frames on /api/managers/ws (decision 8, amendments 1-3; v2 plan wave 1): bsub/bunsub fan one ack-paced
 // upstream per watched session out to its viewers, each paced on its own (`back` acks, browser.pacing.ts); bstate
-// tells them the page's url, tabs and stream state; binput needs input rights and the owner in control. Control,
-// bevent and the reap tick live in browser.control.hub.ts. Frames for a backed-up socket are dropped, the shared
-// socket is never closed from here.
+// tells them the page's url, tabs and stream state; binput needs input rights and the owner in control. The feeds and
+// their upstreams live in browser.upstream.ts; control, bevent and the reap tick in browser.control.hub.ts. Frames for
+// a backed-up socket are dropped, the shared socket is never closed from here.
 
 export { HAND_BACK_MS, REAP_INTERVAL_MS, SESSION_SCAN_MS } from "./browser.control.hub.ts";
-const STATUS = { badRequest: 400, forbidden: 403, notFound: 404, conflict: 409, tooMany: 429, badGateway: 502 } as const;
+const STATUS = { badRequest: 400, forbidden: 403, notFound: 404, conflict: 409, tooMany: 429 } as const;
 const MODES: readonly string[] = ["thumb", "stage"];
 const LOOPBACK = "loopback";
 
@@ -37,45 +35,7 @@ export interface BrokerOptions {
   terminalInput?: () => TerminalInput;
 }
 
-type StreamState = "connecting" | "live" | "ended";
-interface PageState {
-  url: string;
-  tabs: StreamTab[];
-  stream: StreamState;
-  loading: boolean;
-}
-
-interface Feed {
-  viewers: Map<TermWs, Pacer>;
-  upstream: Upstream | null;
-  /** The newest frame, for a viewer who joins or acks later. */
-  last: Latest | null;
-  /** The broker's own frame counter: it keeps rising across stream reconnects. */
-  seq: number;
-  /** The upstream rate last asked for. */
-  fps: number;
-  state: PageState;
-  /** Upstream opens and stops of this session, one at a time. */
-  chain: Promise<void>;
-  dropped: number;
-}
-
 type Send = (ws: TermWs, frame: ServerFrame) => void;
-
-/** How often a viewer of a session still being opened checks whether the open is done. */
-const OPEN_POLL_MS = 100;
-
-/** True while the session's own open runs (browser.session.ts keeps `acting` set through its launch and `stream disable`); a crashed open counts as done after ACTING_STALE_MS. */
-function opening(id: string): boolean {
-  const r = readSession(id);
-  if (!r) throw new Error(`browser session ${id} was closed`);
-  return r.lastAction === "open" && !!r.acting && Date.now() - r.acting < ACTING_STALE_MS;
-}
-
-/** Resolves once the session's own open is done; throws if the session went away meanwhile. */
-async function opened(id: string): Promise<void> {
-  while (opening(id)) await Bun.sleep(OPEN_POLL_MS);
-}
 
 /** The browser side of the hub. `sockets` = every connected socket (bevent goes to each one past hello). */
 export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<TermWs>, opts: BrokerOptions = {}) {
@@ -84,9 +44,9 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     thumbMs: opts.thumbMs ?? THUMB_INTERVAL_MS,
     terminalInput: opts.terminalInput ?? configTerminalInput,
   };
-  const feeds = new Map<string, Feed>();
   const refuse = (ws: TermWs, id: string, status: number, error: string) => send(ws, { type: "berror", id, error, status });
   const canDrive = (ws: TermWs) => inputRefusal(readOnly, ws.data.by, o.terminalInput) === null;
+  const { feeds, feedOf, sendState, setState, retune, endViews, sync } = createUpstreams({ send, refuse, canDrive, deps: o.deps });
   const hub = createControlHub(send, sockets, {
     deps: o.deps,
     readOnly,
@@ -98,100 +58,6 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     gone,
     present: (id) => [...(feeds.get(id)?.viewers.keys() ?? [])].some(canDrive),
   });
-
-  function feedOf(id: string, url: string): Feed {
-    let f = feeds.get(id);
-    const state: PageState = { url, tabs: [], stream: "connecting", loading: false };
-    if (!f) feeds.set(id, (f = { viewers: new Map(), upstream: null, last: null, seq: 0, fps: 0, state, chain: Promise.resolve(), dropped: 0 }));
-    return f;
-  }
-
-  /** The page state for one socket: full URLs only where it may drive the page, else host and path. */
-  function sendState(ws: TermWs, id: string, s: PageState) {
-    const full = canDrive(ws);
-    const url = (u: string) => (full ? u : hostPath(u));
-    send(ws, { type: "bstate", id, url: url(s.url), tabs: s.tabs.map((t) => ({ ...t, url: url(t.url) })), stream: s.stream, loading: s.loading });
-  }
-
-  function setState(id: string, feed: Feed, patch: Partial<PageState>) {
-    const next = { ...feed.state, ...patch };
-    if (JSON.stringify(next) === JSON.stringify(feed.state)) return;
-    feed.state = next;
-    for (const ws of feed.viewers.keys()) sendState(ws, id, next);
-  }
-
-  function onFrame(id: string, feed: Feed, f: UpstreamFrame) {
-    const seq = ++feed.seq;
-    feed.last = { seq, json: JSON.stringify({ type: "bframe", id, seq, data: f.data, w: f.w, h: f.h }) };
-    for (const v of feed.viewers.values()) v.offer();
-    if (f.seq !== null) feed.upstream?.ack(f.seq); // passed on: the stream may send the next one
-  }
-
-  /** Asks the upstream for the rate its viewers need now (a stage watching or only thumbs). */
-  function retune(feed: Feed) {
-    const fps = upstreamFps(feed.viewers.values());
-    if (!feed.upstream || fps === feed.fps) return;
-    feed.fps = fps;
-    feed.upstream.setFps(fps);
-  }
-
-  /** Ends every view of a session with one berror (stream failed or session gone); the page subscribes again if it wants. */
-  function endViews(id: string, feed: Feed, status: number, error: string) {
-    setState(id, feed, { stream: "ended" });
-    for (const [ws, v] of feed.viewers) {
-      v.stop();
-      refuse(ws, id, status, error);
-    }
-    feed.viewers.clear();
-    feed.last = null;
-  }
-
-  /** Brings the upstream in line with the viewers: open for the first, stop (stream disable) after the last. */
-  async function reconcile(id: string, feed: Feed) {
-    for (;;) {
-      if (feed.viewers.size > 0 && !feed.upstream) {
-        setState(id, feed, { stream: "connecting" });
-        // While the session's own open runs, its `stream disable` may land after our enable (acceptance bug A): a
-        // failure or an end then is not final; wait for the open to finish and connect again (enable is idempotent).
-        const early = opening(id);
-        const fps = upstreamFps(feed.viewers.values());
-        let up: Upstream;
-        try {
-          up = await openUpstream(id, o.deps().run, {
-            frame: (f) => feed.upstream === up && onFrame(id, feed, f),
-            state: (s) => feed.upstream === up && setState(id, feed, s),
-            ended: (why) => {
-              if (feed.upstream !== up) return;
-              feed.upstream = null;
-              if (early) return void sync(id, feed);
-              endViews(id, feed, STATUS.badGateway, `live view ended: ${why}`);
-            },
-          }, { maxFps: fps });
-        } catch (err) {
-          if (!early) throw err;
-          await opened(id);
-          continue;
-        }
-        [feed.upstream, feed.fps] = [up, fps];
-        setState(id, feed, { stream: "live" });
-        retune(feed);
-      } else if (feed.viewers.size === 0 && feed.upstream) {
-        const up = feed.upstream;
-        [feed.upstream, feed.last] = [null, null];
-        await up.stop();
-      } else return;
-    }
-  }
-
-  function sync(id: string, feed: Feed) {
-    feed.chain = feed.chain
-      .then(() => reconcile(id, feed))
-      .catch((err: Error) => {
-        console.warn(`dashboard: browser live view of ${id}: ${err.message}`);
-        endViews(id, feed, STATUS.badGateway, `live view of ${id} failed: ${err.message}`);
-      });
-    return feed.chain;
-  }
 
   function join(ws: TermWs, id: string, mode: unknown, maxFps: unknown) {
     const m = (mode ?? "thumb") as ViewMode;

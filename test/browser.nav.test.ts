@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { openSession } from "../src/browser/browser.session.ts";
 import type { BrowserDeps } from "../src/browser/browser.deps.ts";
 import { readSession } from "../src/browser/browser.registry.ts";
+import { realRunner } from "../src/browser/browser.runner.ts";
+import { slowBinary } from "./browser/slow.ab";
 import type { BrokerOptions } from "../src/server/browser.broker.ts";
 import { createNav } from "../src/server/browser.nav.ts";
 import type { TermWs } from "../src/server/managers.term.ts";
@@ -171,6 +173,17 @@ test("a throw inside the handler answers ok:false instead of an unhandled reject
   const nav = createNav({ send: (_ws, f) => void sent.push(f as Frame), run: () => rig.deps.run, gate: () => { throw new Error("registry unreadable"); }, setLoading: () => {} });
   await nav({} as TermWs, { id: "b-abcdef12-1", action: "reload" });
   expect(sent).toEqual([{ type: "bnavres", id: "b-abcdef12-1", ok: false, error: "navigation of b-abcdef12-1 failed" }]);
+});
+
+test("a hung CLI call is killed by the runner timeout and the session is free again", async () => {
+  const { bin } = slowBinary(30); // test-only: sleeps far longer than any timeout here
+  const sent: Frame[] = [];
+  const nav = createNav({ send: (_ws, f) => void sent.push(f as Frame), run: () => realRunner(async () => bin, 200), gate: () => null, setLoading: () => {}, timeoutMs: 10_000 });
+  await nav({} as TermWs, { id: "b-abcdef12-1", action: "reload" });
+  expect(sent[0]).toMatchObject({ ok: false, error: expect.stringContaining("timed out") });
+  const second = nav({} as TermWs, { id: "b-abcdef12-1", action: "back" });
+  await second;
+  expect(sent[1]).toMatchObject({ ok: false, error: expect.stringContaining("timed out") }); // ran, was not refused as busy
 });
 
 test("a right-button mouse event passes through unchanged", () => {
