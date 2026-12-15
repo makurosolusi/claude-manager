@@ -2,16 +2,33 @@ import type { ConnErrorClass, ConnSwitchEvent, ConnUsedBy, Fingerprint } from ".
 import type { HostEnvFound } from "./connection.hostenv.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
+import type { ManagerRecord } from "./manager.record.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 
 // Host-side shapes of the Claude connections (connection.failover.ts, manager.connection.ts): the turn result a manager
 // record carries and the connection verbs. `HostVerbs` extends `ConnectionVerbs`, so they are in `HOST_VERBS` like the rest.
 
+/** What failed a turn: a connection class, a host cut, or what turn.error.classify.ts read from the turn's result, events and exit. */
+export type TurnErrorClass = ConnErrorClass | "interrupted" | "api" | "overloaded" | "context" | "tool" | "hook" | "exit" | "stream";
+
+/** What happens after a failed turn: the host sent it again by itself, the owner acts, or nothing is needed. */
+export type TurnErrorNext = "retried" | "owner" | "ignore";
+
+/** The one automatic resend of a failed turn: when it was sent and how it went. */
+/** `unknown`: the resend's own result never came back (another turn ended first, or none within RETRY_RESULT_MAX_MS). */
+export interface TurnRetry { at: string; outcome: "running" | "ok" | "failed" | "unknown" }
+
 /**
  * Why a manager's last turn failed. `retrying`: the host is switching connection and runs the turn again by itself.
  * `interrupted`: the host cut the turn mid-work (budget, send-now, a host rule); no person rejected anything.
+ * `raw`: what Claude Code really reported (result text, API error, stderr tail, exit), redacted and capped; `retry`: the
+ * automatic resend, null when none ran. Both stay with the record (host state file), so they survive a host restart.
  */
-export interface TurnError { class: ConnErrorClass | "interrupted"; message: string; at: string; retrying?: boolean }
+export interface TurnError {
+  class: TurnErrorClass; message: string; at: string; retrying?: boolean; next?: TurnErrorNext; retry?: TurnRetry | null; raw?: string;
+  /** The principal already got the node alert for an unknown failure since the last good turn (carried by later failures). */
+  alerted?: true;
+}
 
 export interface ConnectionVerbs {
   /** Restarts the child on the same session once quiet, so it picks the connection again ("Restart when idle", "Restart with <next>"). */
@@ -31,7 +48,7 @@ export interface ConnectionVerbs {
 }
 
 /** What ConnectionFailover (connection.failover.ts) needs from the registry. */
-export type FailoverRegistry = Pick<ManagerRegistry, "list" | "stop" | "recordExit" | "sendNote" | "resendTurn" | "lastTurnUuid" | "workerControl" | "noteTurn">;
+export type FailoverRegistry = Pick<ManagerRegistry, "list" | "stop" | "recordExit" | "sendNote" | "resendTurn" | "lastTurnUuid" | "workerControl" | "noteTurn" | "childStderr">;
 
 export interface FailoverDeps {
   registry: FailoverRegistry;
@@ -45,4 +62,9 @@ export interface FailoverDeps {
   timers?: ResumeTimers;
   /** 0 <= x < 1, for the jitter; defaults to Math.random. */
   random?: () => number;
+  /** The pause before a failed turn is sent again once; defaults to TURN_RETRY_DELAY_MS (connection.turns.ts). */
+  retryDelayMs?: number;
+  /** For an unknown turn failure: nobody at the machine, and the node report (defaults: crash.cut.ts). */
+  unattended?: (rec: ManagerRecord) => boolean;
+  report?: (title: string, body: string, managerId: string) => boolean;
 }

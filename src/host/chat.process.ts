@@ -43,7 +43,8 @@ export class ChatProcess {
   private stopping = false;
   private interruptSignalled = false;
   private stopPromise: Promise<Exit> | null = null;
-  private stderrTail = "";
+  /** The child's last stderr (capped), read for a turn error nothing else explains. */
+  stderrTail = "";
   private result: { exit: Exit; openCalls: ToolUse[] } | null = null;
   /** User-message uuids written to a file port and not yet echoed (`--replay-user-messages`), with their text. */
   private readonly unechoed = new Map<string, string>();
@@ -68,7 +69,7 @@ export class ChatProcess {
     this.adopted = !!snap;
     if (snap) Object.assign(this, restoreState(this.state(), snap));
     this.exited = port.exited.then(({ code, signal }) => {
-      const exit: Exit = { code, signal, reason: classifyExit(code, this.stderrTail, { stopping: this.stopping, interruptSignalled: this.interruptSignalled }), stderrTail: this.stderrTail };
+      const exit: Exit = { code, signal, reason: classifyExit(code, this.stderrTail, { stopping: this.stopping, interruptSignalled: this.interruptSignalled }), stderrTail: this.stderrTail, ...(this.mapState.garbled ? { garbled: this.mapState.garbled } : {}) };
       this.stdinOpen = false;
       this.pending.clear();
       this.result = { exit, openCalls: this.calls.list() };
@@ -251,8 +252,8 @@ export class ChatProcess {
     try {
       m = JSON.parse(line);
     } catch {
-      this.mapState.unknown++; // a non-JSON stdout line is dropped like an unknown type
-      return;
+      this.mapState.unknown++; // a non-JSON stdout line is dropped like an unknown type, and counted for the turn's error
+      return void (this.mapState.garbled = (this.mapState.garbled ?? 0) + 1);
     }
     if (m.type === "user" && m.isReplay && typeof m.uuid === "string") this.unechoed.delete(m.uuid);
     const req = parsePermissionRequest(m);

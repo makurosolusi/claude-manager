@@ -1,6 +1,6 @@
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { InboxItem } from "./managers.inbox.ts";
-import { managerStatus } from "./managers.status.ts";
+import { calmError, managerStatus } from "./managers.status.ts";
 import { isWorking } from "./workspace.sidebar.model.ts";
 
 /** What the tab shows: nothing running, agents working, or the owner is needed (highest priority). */
@@ -18,7 +18,7 @@ export const RECENT_CRASH_MS = 24 * 3_600_000;
 /** Red-worthy errors, as the Needs-attention list counts them (managers.attention.ts: crashed or crash-loop) limited to recent ones, plus a failed last turn (managers.status.ts "stuck" with `lastTurnOk === false`). */
 export function isTabError(m: ManagerRow, now: number): boolean {
   const key = managerStatus(m, now, m.workers ?? 0).key;
-  if (key === "stuck") return m.lastTurnOk === false && !!m.lastError;
+  if (key === "stuck") return m.lastTurnOk === false && !!m.lastError && !calmError(m.lastError);
   if (key !== "crashed" && key !== "crash-loop") return false;
   const at = Date.parse(m.exit?.at ?? m.lastEventAt ?? m.createdAt);
   return Number.isFinite(at) && now - at <= RECENT_CRASH_MS;

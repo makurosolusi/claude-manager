@@ -37,7 +37,7 @@ import { useAttachments } from "@/lib/workspace.attach.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { useChatMeta } from "@/lib/workspace.meta.ts";
-import { errorLine } from "@/lib/managers.status.ts";
+import { TurnErrorLine } from "@/components/turn.error.line.tsx";
 import { agentKeyOf, classifyProblem, pausedNote, rememberAgent, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
 import { useWorkspaceSend } from "@/lib/workspace.send.ts";
 import { mentionCandidates } from "@/lib/workspace.mention.ts";
@@ -177,7 +177,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <ActiveHeaderActions dock={dock} live={live} />
       <ShellDrawer taskId={openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
       {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speaker.nickname} />}
-      {m.lastError && <div className={`${CHAT_COLUMN} pt-2`}><p role={m.lastError.retrying ? "status" : "alert"} className={m.lastError.retrying ? "text-sm text-muted-foreground" : "text-sm text-tone-danger-fg"}>{m.lastError.retrying ? "Switching connection…" : errorLine(m.lastError)}{m.conn?.name && !m.lastError.retrying ? ` (connection ${m.conn.name})` : ""}</p></div>}
+      {m.lastError && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
       {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
       <ScrollPane scroll={scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} py-6`}>
