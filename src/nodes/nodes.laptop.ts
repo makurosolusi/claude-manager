@@ -12,7 +12,7 @@ import { addNode, ACTION_TIMEOUT_MS, allNodes, DIGEST_HEADER, getNode, parseRemo
 import { runSsh as realRunSsh, type RunSsh } from "./nodes.ssh.ts";
 import { NODE_SENDS_PER_HOUR } from "./nodes.config.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
-import { cleanLabel, identityHeader, type PeerIdentity } from "../control/peer.identity.ts";
+import { cleanIdentity, cleanLabel, identityHeader, type PeerIdentity } from "../control/peer.identity.ts";
 import { callerIdentity } from "../host/manager.label.self.ts";
 import { machineName } from "../host/manager.label.ts";
 import { BATCH_MAX, BODY_MAX, TITLE_MAX, SUPPORTED_PROTOCOLS, type Envelope } from "./nodes.types.ts";
@@ -156,6 +156,21 @@ function ackCmd(c: Ctx, args: string[]): number {
   return 0;
 }
 
+/**
+ * A node's JSON reply (it has `text`) with its `from` checked and cut here, or the node's name when it sent none (an older
+ * node); anything else (no reply, not JSON) passes through as it came.
+ */
+function withReplyFrom(stdout: string, node: string, managerId: string): string {
+  let reply: unknown;
+  try {
+    reply = JSON.parse(stdout);
+  } catch {
+    return stdout; // not JSON: an older node's plain output, shown as it is
+  }
+  if (!reply || typeof reply !== "object" || typeof (reply as { text?: unknown }).text !== "string") return stdout;
+  return JSON.stringify({ ...reply, from: cleanIdentity((reply as { from?: unknown }).from, { machine: node, managerId }) });
+}
+
 async function send(c: Ctx, args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, options: { text: { type: "string" }, wait: { type: "boolean" }, timeout: { type: "string" }, json: { type: "boolean" } }, allowPositionals: true, strict: true });
   const [name, id] = positionals;
@@ -168,7 +183,7 @@ async function send(c: Ctx, args: string[]): Promise<number> {
   const remote = ["managers", "message", id, "--text", text, ...(values.wait ? ["--wait", ...(values.timeout ? ["--timeout", values.timeout] : [])] : []), "--json"];
   const r = await c.ssh(n.alias, remote, { timeoutMs: values.wait ? (timeoutMs ?? 30 * 60_000) + SEND_WAIT_SLACK_MS : ACTION_TIMEOUT_MS });
   if (r.code !== 0) throw sshFail(`nodes send to ${n.name}`, { ...r, stderr: r.stderr || r.stdout });
-  c.out(r.stdout.trimEnd());
+  c.out(withReplyFrom(r.stdout.trimEnd(), n.name, id));
   return 0;
 }
 

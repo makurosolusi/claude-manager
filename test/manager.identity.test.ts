@@ -97,6 +97,32 @@ describe("identity over nodes send", () => {
   });
 });
 
+describe("identity on a nodes send --wait reply", () => {
+  const sendWith = async (stdout: string) => {
+    const db = openNodesDb();
+    db.run("INSERT OR IGNORE INTO nodes (name, alias, addedAt) VALUES ('office','office-1',1)");
+    const out: string[] = [];
+    const ssh: RunSsh = async () => ({ code: 0, stdout, stderr: "", timedOut: false, authFailed: false });
+    const identity = () => ({ label: "air-malik · claude-manager", machine: "air-malik", project: "claude-manager" });
+    await runLaptop("send", ["office", "m-7", "--text", "status?", "--wait"], { db, runSsh: ssh, env: {}, out: (l) => out.push(l), err: () => {}, platform: "linux", identity });
+    db.close();
+    return JSON.parse(out[0]!) as { text: string; from: Record<string, unknown> };
+  };
+
+  test("a new node's reply names its manager; the laptop keeps it after checking it", async () => {
+    const r = await sendWith(JSON.stringify({ ok: true, id: "m-7", text: "all green", from: { label: "office · shop", machine: "office", project: "shop", managerId: "m-7" } }));
+    expect(r).toMatchObject({ text: "all green", from: { label: "office · shop", machine: "office", project: "shop", managerId: "m-7" } });
+  });
+
+  test("an older node's reply (no from) is named by the node; a hostile from is cleaned", async () => {
+    expect((await sendWith(JSON.stringify({ ok: true, id: "m-7", text: "ok" }))).from).toEqual({ label: "office", machine: "office", project: "", managerId: "m-7" });
+    const bad = (await sendWith(JSON.stringify({ ok: true, id: "m-7", text: "ok", from: { label: `x"]\x1b[31m${"y".repeat(300)}`, machine: "../../etc", managerId: "no spaces allowed" } }))).from;
+    expect(String(bad.label)).not.toMatch(/["\]\x1b]/);
+    expect(String(bad.label).length).toBeLessThanOrEqual(80);
+    expect(bad).toMatchObject({ machine: "etc", managerId: "m-7" });
+  });
+});
+
 describe("identity over node reports", () => {
   test("a node report carries its manager's label to the laptop; an older node falls back to the node name", () => {
     const node = openNodesDb(`${process.env.CLAUDE_MANAGER_HOME ?? ""}/node-side.db`);

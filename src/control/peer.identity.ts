@@ -44,6 +44,17 @@ export function senderLogLine(id: string, uuid: string, text: string): string | 
   return s.known ? `manager ${id}: message ${uuid} from ${s.who}` : `manager ${id}: bug: message ${uuid} from a manager session with no identity (no id, no sender header)`;
 }
 
+/**
+ * A `from` another machine sent as JSON (a `nodes send --wait` reply), checked and cut like the header fields; `fallback`
+ * (the node's name) fills what is missing or unusable, so an older node never shows as unknown.
+ */
+export function cleanIdentity(raw: unknown, fallback: { machine: string; managerId?: string }): PeerIdentity {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const machine = cleanPart(r.machine) || cleanPart(fallback.machine) || "unknown-machine";
+  const managerId = typeof r.managerId === "string" && ID_RE.test(r.managerId) ? r.managerId : fallback.managerId && ID_RE.test(fallback.managerId) ? fallback.managerId : undefined;
+  return { label: cleanLabel(r.label) || machine, machine, project: cleanPart(r.project), ...(managerId ? { managerId } : {}) };
+}
+
 /** The first line of a `nodes send` message: who sent it, parseable by `parseIdentity`. */
 export function identityHeader(p: PeerIdentity): string {
   const id = p.managerId && ID_RE.test(p.managerId) ? ` id=${p.managerId}` : "";

@@ -3,6 +3,18 @@ import { loadState } from "./host.state.ts";
 import { machineName, selfIdentity } from "./manager.label.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 
+/** Who host manager `managerId` is, for a reply leaving this machine; null when the state has no such record (or can't be read: one stderr line). */
+export function hostManagerIdentity(managerId: string, what: string): PeerIdentity | null {
+  try {
+    const managers = loadState().managers;
+    const rec = managers.find((m) => m.id === managerId);
+    return rec ? selfIdentity(managerId, rec.cwd, managers) : null;
+  } catch (err) {
+    process.stderr.write(`${what}: host state unreadable, so the reply names no sender (${(err as Error).message})\n`);
+    return null;
+  }
+}
+
 /**
  * Who `managerId` (working in `cwd`) is on this machine, read from the host's state file: its record's label, else one
  * made from this machine and folder. An unreadable state file is one stderr line, never a failed report or send.
