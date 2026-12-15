@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { UPLOAD_TTL_MS } from "../host/chat.attachments.ts";
+import { purgeTrash } from "../server/workspace.chats.trash.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { DELETED_KEEP_DAYS, purgeDeletedBefore } from "./attachments.delete.ts";
 import { dueOrphans, markOrphans, removeOrphansBefore } from "./attachments.orphans.ts";
@@ -13,7 +14,8 @@ import { heldByTrashedChats, unreferencedBlobs } from "./attachments.usage.ts";
 import { ORPHAN_KEEP_DAYS, type CleanEntry, type CleanPreview, type CleanReason, type CleanResult } from "./storage.types.ts";
 
 // The one place stored chat images are removed for good: the owner's clean (Machine page, `storage clean`) and the host's
-// storage tick. Neither touches a chat in the trash (workspace.chats.trash.ts owns that). Both run under one lock file, every step is idempotent (ages come from stored times, so a run after downtime
+// storage tick. A clean never touches a chat in the trash; the tick purges only batches past the standard TRASH_KEEP_DAYS
+// (workspace.chats.trash.ts). Both run under one lock file, every step is idempotent (ages come from stored times, so a run after downtime
 // catches up), and a file goes only when no row names it, checked right before it is removed (attachments.trash.ts freeBlobs).
 
 const DAY_MS = 86_400_000;
@@ -118,11 +120,12 @@ export async function runClean(o: CleanOptions, x: { now?: number; log?: (m: str
 }
 
 /** What one storage tick removed, per step (null: the step failed and was logged). */
-export interface TickResult { deleted: number | null; orphans: number | null; thumbs: number | null; skipped?: string }
+export interface TickResult { trash: number | null; deleted: number | null; orphans: number | null; thumbs: number | null; skipped?: string }
 
 /**
- * The host's storage tick: purges deleted images past their keep time, marks orphans and removes those marked ORPHAN_KEEP_DAYS
- * ago, and drops thumbnails of removed images (never a chat in the trash). Each step on its own: one that fails is logged, the rest run.
+ * The host's storage tick: purges chat trash batches past the standard TRASH_KEEP_DAYS (the owner's automatic 30-day purge;
+ * never a shorter keep), deleted images past their keep time, marks orphans and removes those marked ORPHAN_KEEP_DAYS ago, and
+ * drops thumbnails of removed images. Each step on its own: one that fails is logged, the rest run.
  */
 export async function storageTick(log: (m: string) => void, now = Date.now()): Promise<TickResult> {
   const step = (what: string, fn: () => number): number | null => {
@@ -135,6 +138,7 @@ export async function storageTick(log: (m: string) => void, now = Date.now()): P
   };
   try {
     return await underStorageLock(() => ({
+      trash: step("emptying chat trash older than its keep time", () => purgeTrash(new Date(now))),
       deleted: step("removing deleted images", () => purgeDeletedBefore(now - DELETED_KEEP_DAYS * DAY_MS, now).files),
       orphans: step("removing orphaned images", () => sweepOrphans(now - ORPHAN_KEEP_DAYS * DAY_MS, now, log).files),
       thumbs: step("sweeping thumbnails", () => sweepThumbs(log, now)),
@@ -142,6 +146,6 @@ export async function storageTick(log: (m: string) => void, now = Date.now()): P
   } catch (err) {
     const why = err instanceof CliError && err.reason === "locked" ? "a storage clean is running" : (err as Error).message;
     log(`storage tick skipped: ${why}`);
-    return { deleted: null, orphans: null, thumbs: null, skipped: why };
+    return { trash: null, deleted: null, orphans: null, thumbs: null, skipped: why };
   }
 }

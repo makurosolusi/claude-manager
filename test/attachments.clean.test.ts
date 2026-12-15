@@ -111,27 +111,42 @@ describe("the tick and the owner's clean", () => {
     const first = await storageTick(log, T0 + 14 * DAY);
     expect(first.orphans).toBe(1);
     const again = await storageTick(log, T0 + 14 * DAY);
-    expect(again).toEqual({ deleted: 0, orphans: 0, thumbs: 0 });
+    expect(again).toEqual({ trash: 0, deleted: 0, orphans: 0, thumbs: 0 });
   });
 
-  test("Empty trash, Delete older than and the tick leave a trashed chat's transcript and its images in place", async () => {
-    transcript(ctx.claude, P);
-    const kept = blob(9);
-    image(A, "a1", kept);
-    const batch = "20260101T000000000Z-c0ffee00"; // test-only chat trash batch, 60 days old
+  /** A chat (session `s`) deleted `days` ago: its transcript in the chat trash and its one image in trashed_rows. */
+  function trashedChat(s: string, days: number, n: number) {
+    const img = blob(n);
+    image(s, `msg-${n}`, img);
+    const batch = `20260101T000000000Z-c0ffee${String(n).padStart(2, "0")}`; // test-only chat trash batch
     const dir = join(trashRoot(), batch);
     mkdirSync(join(dir, "files", "-proj"), { recursive: true });
-    writeFileSync(join(dir, "manifest.json"), JSON.stringify({ v: 1, at: new Date(T0 - 60 * DAY).toISOString(), sessions: [A], moved: [`-proj/${A}.jsonl`] }));
-    writeFileSync(join(dir, "files", "-proj", `${A}.jsonl`), "{}\n");
-    trashAttachments([A], batch);
-    const preview = cleanPlan({ olderThanDays: 0, scope: "trash" }, T0);
-    expect(preview).toMatchObject({ count: 0, heldByTrashedChats: { files: 1, bytes: kept.bytes.byteLength } });
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({ v: 1, at: new Date(T0 - days * DAY).toISOString(), sessions: [s], moved: [`-proj/${s}.jsonl`] }));
+    writeFileSync(join(dir, "files", "-proj", `${s}.jsonl`), "{}\n");
+    trashAttachments([s], batch);
+    return { img, batch, file: join(dir, "files", "-proj", `${s}.jsonl`) };
+  }
+
+  test("Empty trash and Delete older than (even 0 days) leave trashed chats' transcripts and images in place", async () => {
+    transcript(ctx.claude, P);
+    const old = trashedChat(A, 31, 9);
+    const young = trashedChat(sid(8), 29, 10);
+    expect(cleanPlan({ olderThanDays: 0, scope: "trash" }, T0)).toMatchObject({ count: 0, heldByTrashedChats: { files: 2 } });
     await runClean({ olderThanDays: 0, scope: "trash" }, { now: T0, log }); // Empty trash
-    await runClean({ olderThanDays: 7, scope: "all" }, { now: T0, log }); // Delete older than 7 days
-    await storageTick(log, T0 + 60 * DAY);
-    expect(existsSync(join(dir, "files", "-proj", `${A}.jsonl`))).toBe(true);
-    expect(existsSync(blobPath(kept.sha))).toBe(true);
-    expect(restoreAttachments(batch)).toBe(1);
+    await runClean({ olderThanDays: 0, scope: "all" }, { now: T0, log }); // Delete older than, at its shortest
+    for (const c of [old, young]) expect([existsSync(c.file), existsSync(blobPath(c.img.sha))]).toEqual([true, true]);
+    expect(restoreAttachments(old.batch)).toBe(1);
+  });
+
+  test("the tick purges a chat batch past 30 days with its images, and keeps a 29-day one", async () => {
+    transcript(ctx.claude, P);
+    const old = trashedChat(A, 31, 9);
+    const young = trashedChat(sid(8), 29, 10);
+    const r = await storageTick(log, T0);
+    expect(r.trash).toBe(1);
+    expect([existsSync(old.file), existsSync(blobPath(old.img.sha))]).toEqual([false, false]);
+    expect([existsSync(young.file), existsSync(blobPath(young.img.sha))]).toEqual([true, true]);
+    expect(restoreAttachments(young.batch)).toBe(1);
   });
 
   test("with 0 days an orphan still waits 7 days from its mark, and the preview is exactly what the clean removes", async () => {
