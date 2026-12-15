@@ -104,10 +104,10 @@ export const browserModule: ApiModule = {
   async write(req, _db, pathname, session, port) {
     const path = trim(pathname);
     const upload = UPLOAD_RE.test(path);
+    const caller = callerOfRequest(req);
+    if (caller?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED); // before the body is read: an upload may be 50 MB
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, path), ...(upload ? { raw: true, maxBytes: UPLOAD_BODY_MAX } : {}) });
     if (!checked.ok) return checked.res;
-    const caller = callerOfRequest(req);
-    if (caller?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
     try {
       if (upload) return await uploadRoute(path, req.headers.get("content-type") ?? "", checked.body as Uint8Array);
       if (path === SESSIONS_PATH) return await openRoute(checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps(), (s) => sessionView(s));

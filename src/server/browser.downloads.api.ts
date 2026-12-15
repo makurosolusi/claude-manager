@@ -25,6 +25,9 @@ function decode(part: string): string | null {
   }
 }
 
+/** A name for filename*= (RFC 5987): percent-encoded, including the ' ( ) * that encodeURIComponent leaves. */
+export const rfc5987 = (name: string): string => encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
 /** True for a GET this file serves. */
 export const isDownloadsRead = (path: string) => DOWNLOADS_RE.test(path) || DOWNLOAD_FILE_RE.test(path);
 
@@ -46,7 +49,7 @@ export function readDownloads(path: string, url: URL): Response {
   return new Response(Bun.file(real), {
     headers: {
       "Content-Type": "application/octet-stream",
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "Content-Disposition": `attachment; filename*=UTF-8''${rfc5987(name)}`,
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-store",
     },

@@ -10,6 +10,7 @@ export type FakeCdp = {
   dialogClose(targetId: string): void;
   chooserOpen(targetId: string, backendNodeId: number, mode?: "selectSingle" | "selectMultiple"): void; // Page.fileChooserOpened
   navigate(targetId: string, parentId?: string): void; // Page.frameNavigated (main frame unless parentId)
+  destroyTarget(targetId: string): void; // Target.targetDestroyed
   /** The error Chrome gives the next DOM.setFileInputFiles (one time). */
   failSetFiles(message: string): void;
   sendRaw(text: string): void; // a message as is (cap and bad-JSON tests)
@@ -53,6 +54,7 @@ export function startFakeCdp(initial: FakeTarget[] = []): FakeCdp {
     dialogClose: (targetId) => all(JSON.stringify({ method: "Page.javascriptDialogClosed", sessionId: `S-${targetId}`, params: { result: true, userInput: "" } })),
     chooserOpen: (targetId, backendNodeId, mode = "selectSingle") => all(JSON.stringify({ method: "Page.fileChooserOpened", sessionId: `S-${targetId}`, params: { frameId: "F", mode, backendNodeId } })),
     navigate: (targetId, parentId) => all(JSON.stringify({ method: "Page.frameNavigated", sessionId: `S-${targetId}`, params: { frame: { id: "F", url: "http://x/next", ...(parentId ? { parentId } : {}) }, type: "Navigation" } })),
+    destroyTarget: (targetId) => all(JSON.stringify({ method: "Target.targetDestroyed", params: { targetId } })),
     failSetFiles: (message) => void (setFilesError = message),
     sendRaw: (text) => all(text),
     clients: () => sockets.size,

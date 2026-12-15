@@ -144,10 +144,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   const ownerHolds = (id: string) => readSession(id)?.control === "owner";
   const ops = createOps({ send, run, gate, tabAction: od.tabAction, ownerHolds, answered: (id) => watch.answered(id), debounceMs: opts.resizeMs });
   const watch = createOwnerWatch({
-    ...od,
-    run,
-    ownerHolds,
-    retryFirstMs: opts.watchRetryMs,
+    ...od, run, ownerHolds, retryFirstMs: opts.watchRetryMs,
     followed(id, tab) {
       const feed = feeds.get(id);
       if (!feed) return;
@@ -156,6 +153,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     },
     dialog: (id, d) => drivers(id).forEach((ws) => send(ws, dialogFrame(id, d))),
     chooser: (id, c) => files.chooser(id, c),
+    navigated: (id, page) => files.cleanup(id, page),
   });
   const files = createPageFiles({ send, refuse, drivers, gate, watched: () => [...feeds.keys()], pollMs: opts.downloadsMs,
     chooserOf: watch.chooserOf, fill: watch.fillChooser, cancel: watch.cancelChooser });
@@ -166,6 +164,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     watch.stop(id);
     if (control === "agent") void ops.handBack(id);
     else ops.end(id);
+    if (control === null) files.cleanup(id); // a hand-back keeps the uploads: the agent may still send that form
   }
 
   function input(ws: TermWs, id: string, event: unknown) {

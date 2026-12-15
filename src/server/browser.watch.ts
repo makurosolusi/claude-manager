@@ -25,6 +25,8 @@ export interface WatchHooks {
   dialog: (id: string, d: CdpDialog | null) => void;
   /** A file chooser opened, or (null) it was answered, cancelled, or went with its page or the watch. */
   chooser: (id: string, c: CdpChooser | null) => void;
+  /** A page (its CDP session) of the browser navigated or closed: files given to its chooser are no longer needed. */
+  navigated?: (id: string, session: string) => void;
   retryFirstMs?: number;
   retryMaxMs?: number;
 }
@@ -114,7 +116,9 @@ export function createOwnerWatch(h: WatchHooks) {
         h.chooser(id, c);
       },
       navigated(session) {
-        if (live() && choosers.get(id)?.session === session) closeChooser(id);
+        if (!live()) return;
+        if (choosers.get(id)?.session === session) closeChooser(id);
+        h.navigated?.(id, session);
       },
       error(e) {
         if (live()) retry(id, w, e.message);

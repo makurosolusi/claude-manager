@@ -62,5 +62,11 @@ test("a main-frame navigation is reported, a subframe one is not", async () => {
   await until(() => seen.navigated.length === 1);
   await Bun.sleep(30);
   expect(seen.navigated).toEqual(["S-P0"]);
+  // A closed page is reported the same way (its chooser cannot be answered: "No node found" otherwise).
+  cdp.destroyTarget("P0");
+  cdp.destroyTarget("NEVER-ATTACHED");
+  await until(() => seen.navigated.length === 2);
+  await Bun.sleep(30);
+  expect(seen.navigated).toEqual(["S-P0", "S-P0"]);
   expect(seen.errors).toEqual([]);
 });

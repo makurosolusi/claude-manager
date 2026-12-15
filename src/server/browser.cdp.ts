@@ -14,7 +14,7 @@ export interface CdpEvents {
   dialog(d: CdpDialog): void;
   dialogClosed(): void;
   chooser?(c: CdpChooser): void;
-  /** The main frame of the page with this CDP session navigated (a chooser it had is gone). */
+  /** The main frame of the page with this CDP session navigated, or the page closed (a chooser it had is gone). */
   navigated?(session: string): void;
   error(e: Error): void;
 }
@@ -134,7 +134,11 @@ export function watchCdp(id: string, wsUrl: string, on: CdpEvents): CdpHandle {
     }
     const p = m.params ?? {};
     if (m.method === "Target.targetCreated") onCreated(p.targetInfo ?? {});
-    else if (m.method === "Target.targetDestroyed") sessionOf.delete(String(p.targetId));
+    else if (m.method === "Target.targetDestroyed") {
+      const sid = sessionOf.get(String(p.targetId));
+      sessionOf.delete(String(p.targetId));
+      if (sid) on.navigated?.(sid); // the page is gone, and with it any chooser it had
+    }
     else if (!m.sessionId) return;
     else if (m.method === "Page.javascriptDialogOpening") onDialog(p);
     else if (m.method === "Page.javascriptDialogClosed") on.dialogClosed();

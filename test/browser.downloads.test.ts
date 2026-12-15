@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, statSync, symlinkSync, utimesSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DOWNLOADS_KEEP_MS, downloadsDir, downloadsRoot, ensureDownloadsDir, listDownloads, sweepDownloads } from "../src/browser/browser.downloads.ts";
+import { DOWNLOADS_KEEP_MS, downloadsDir, downloadsRoot, ensureDownloadsDir, listDownloads, presetDownloadDir, sweepDownloads, UPLOAD_KEEP_MS } from "../src/browser/browser.downloads.ts";
+import { rfc5987, UPLOAD_BODY_MAX } from "../src/server/browser.downloads.api.ts";
 import { DOWNLOAD_PATH_FLAG } from "../src/browser/browser.launch.ts";
 import { reap } from "../src/browser/browser.reap.ts";
 import { closeById, openSession } from "../src/browser/browser.session.ts";
@@ -135,6 +136,40 @@ test("the downloads routes are the owner's: an agent gets 403, a call without th
   expect((await browserModule.write(up, undefined as never, new URL(up.url).pathname, SESSION, PORT)).status).toBe(403);
 });
 
+test("an upload body over the cap is 413 (declared or streamed); an agent is refused before its body is read", async () => {
+  const s = await open();
+  const path = `/api/browser/sessions/${s.id}/upload`;
+  const post = (body: BodyInit, headers: Record<string, string> = {}, agent = false) => {
+    const r = new Request(`${BASE}${path}`, { method: "POST", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "multipart/form-data; boundary=x", ...headers }, body });
+    if (agent) markActor(r, "manager:abcdef123456");
+    return browserModule.write(r, undefined as never, path, SESSION, PORT);
+  };
+  expect((await post("x", { "content-length": String(UPLOAD_BODY_MAX + 1) })).status).toBe(413);
+  const stream = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(UPLOAD_BODY_MAX)); c.enqueue(new Uint8Array(1)); c.close(); } });
+  expect((await post(stream)).status).toBe(413);
+  expect((await post("x", { "content-length": String(UPLOAD_BODY_MAX + 1) }, true)).status).toBe(403);
+});
+
+test("filename*= escapes the characters encodeURIComponent leaves", () => {
+  expect(rfc5987("it's (a)*b é.txt")).toBe("it%27s%20%28a%29%2Ab%20%C3%A9.txt");
+});
+
+test("the profile's own download folder points at the session's, merging into its preferences; a broken file is left alone", async () => {
+  const s = await open();
+  const prefs = JSON.parse(readFileSync(join(rig.home, "profiles", "admin", "Default", "Preferences"), "utf8"));
+  expect(prefs.download).toEqual({ default_directory: downloadsDir(s.id), prompt_for_download: false });
+  expect(prefs.savefile.default_directory).toBe(downloadsDir(s.id));
+  const prof = join(rig.home, "p2");
+  mkdirSync(join(prof, "Default"), { recursive: true });
+  writeFileSync(join(prof, "Default", "Preferences"), JSON.stringify({ profile: { name: "Work" }, download: { directory_upgrade: true } }));
+  expect(presetDownloadDir(prof, "/x/dl")).toBe(true);
+  const merged = JSON.parse(readFileSync(join(prof, "Default", "Preferences"), "utf8"));
+  expect(merged).toEqual({ profile: { name: "Work" }, download: { directory_upgrade: true, default_directory: "/x/dl", prompt_for_download: false }, savefile: { default_directory: "/x/dl" } });
+  writeFileSync(join(prof, "Default", "Preferences"), "{not json");
+  expect(presetDownloadDir(prof, "/x/dl")).toBe(false);
+  expect(readFileSync(join(prof, "Default", "Preferences"), "utf8")).toBe("{not json");
+});
+
 test("browser downloads lists the agent's own session with absolute paths, refuses another agent's and a closed one", async () => {
   const s = await open();
   const file = put(s.id, "invoice.pdf", "pdf");
@@ -162,6 +197,11 @@ test("reap removes downloads folders of sessions gone for 7 days only; live ones
   utimesSync(old, (now - DOWNLOADS_KEEP_MS - DAY) / 1000, (now - DOWNLOADS_KEEP_MS - DAY) / 1000);
   utimesSync(recent, (now - DOWNLOADS_KEEP_MS + DAY) / 1000, (now - DOWNLOADS_KEEP_MS + DAY) / 1000);
   utimesSync(downloadsDir(live.id), (now - 30 * DAY) / 1000, (now - 30 * DAY) / 1000);
+  const oldUpload = join(downloadsDir(live.id), ".upload-old");
+  const newUpload = join(downloadsDir(live.id), ".upload-new");
+  mkdirSync(oldUpload);
+  mkdirSync(newUpload);
+  utimesSync(oldUpload, (now - UPLOAD_KEEP_MS - 60_000) / 1000, (now - UPLOAD_KEEP_MS - 60_000) / 1000);
   const stray = join(downloadsRoot(), "not-a-session");
   mkdirSync(stray);
   utimesSync(stray, 0, 0);
@@ -170,6 +210,7 @@ test("reap removes downloads folders of sessions gone for 7 days only; live ones
   expect(existsSync(old)).toBe(false);
   expect(existsSync(recent) && existsSync(stray)).toBe(true);
   expect(existsSync(join(downloadsDir(live.id), "keep.txt"))).toBe(true);
+  expect([existsSync(oldUpload), existsSync(newUpload)]).toEqual([false, true]); // uploads go after 1 h, even in a live session
   // The live session's folder was touched: once it closes, its 7 days start from now.
   expect(statSync(downloadsDir(live.id)).mtimeMs).toBeGreaterThan(now - DAY);
   expect(sweepDownloads(new Set(), now + DOWNLOADS_KEEP_MS - DAY)).toBe(1); // later on, only `recent` is due; the closed live one is not yet

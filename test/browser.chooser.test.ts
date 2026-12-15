@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { ensureDownloadsDir, listDownloads } from "../src/browser/browser.downloads.ts";
 import { readSession } from "../src/browser/browser.registry.ts";
-import { openSession } from "../src/browser/browser.session.ts";
+import { closeById, openSession } from "../src/browser/browser.session.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { browserApiDeps, browserModule } from "../src/server/browser.api.ts";
 import { createBroker } from "../src/server/browser.broker.ts";
 import type { CdpEvents } from "../src/server/browser.cdp.ts";
-import { UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES } from "../src/server/browser.chooser.ts";
+import { safeName, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES } from "../src/server/browser.chooser.ts";
 import { keyboardIdOf, type TermWs } from "../src/server/managers.term.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { start as startPage, type PageServer } from "./browser/page.server";
@@ -182,6 +182,63 @@ test("cancel needs input rights and clears the chooser; a navigation and a hand-
   await until(() => holder.of("bchooser").length === 6);
   expect(holder.of("bchooser")[5]).toEqual({ type: "bchooser", id: s.id, closed: true });
   expect(t.watchers[0]!.closed).toBe(true);
+});
+
+test("uploaded files stay for the page to read, then go when that page navigates or the session ends, not on a hand-back", async () => {
+  const t = setup();
+  const { s, holder, on } = await owned(t);
+  const give = async (n: number) => {
+    on.chooser!({ session: "S-P0", backendNodeId: NODE, multiple: false });
+    expect((await upload(s.id, [file("a.txt", "a")])).status).toBe(200);
+    return t.filled[n - 1]!.files[0]!;
+  };
+  const first = await give(1);
+  expect(readFileSync(first, "utf8")).toBe("a"); // Chrome reads it only when the page does
+  on.navigated!("S-OTHER");
+  expect(existsSync(first)).toBe(true);
+  on.navigated!("S-P0");
+  expect(existsSync(first)).toBe(false);
+
+  const second = await give(2);
+  t.broker.handle(holder.ws, { type: "bcontrol", id: s.id, take: false });
+  await until(() => readSession(s.id)?.control === "agent");
+  await Bun.sleep(50);
+  expect(existsSync(second)).toBe(true); // the agent may still send the form
+  t.broker.handle(holder.ws, { type: "bcontrol", id: s.id, take: true });
+  await until(() => t.watchers.length === 2);
+  t.watchers[1]!.on.chooser!({ session: "S-P0", backendNodeId: NODE, multiple: false });
+  expect((await upload(s.id, [file("c.txt", "c")])).status).toBe(200);
+  const path = t.filled[2]!.files[0]!;
+  await closeById(s.id, caller(), rig.deps);
+  await until(() => !existsSync(path));
+});
+
+test("a 200-emoji name is cut to 200 bytes with its extension; a file that cannot be saved is a 400 and the chooser stays", async () => {
+  const t = setup();
+  const { s, on } = await owned(t);
+  on.chooser!({ session: "S-P0", backendNodeId: NODE, multiple: false });
+  const long = `${"😀".repeat(200)}.pdf`;
+  expect((await upload(s.id, [file(long, "pdf")])).status).toBe(200);
+  const name = basename(t.filled[0]!.files[0]!);
+  expect(Buffer.byteLength(name)).toBeLessThanOrEqual(200);
+  expect(name.endsWith(".pdf")).toBe(true);
+  expect(name.startsWith("😀😀")).toBe(true);
+  expect(safeName("../.hidden")).toBe("hidden");
+
+  on.chooser!({ session: "S-P0", backendNodeId: NODE, multiple: false });
+  const dir = ensureDownloadsDir(s.id);
+  renameSync(dir, `${dir}.away`);
+  writeFileSync(dir, "a file where the folder should be"); // test-only: makes the save fail
+  try {
+    const res = await upload(s.id, [file("x.txt", "x")]);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain("could not save");
+  } finally {
+    rmSync(dir);
+    renameSync(`${dir}.away`, dir);
+  }
+  expect(t.filled).toHaveLength(1);
+  expect((await upload(s.id, [file("x.txt", "x")])).status).toBe(200); // still open
 });
 
 test("bdownloads: the count on joining and when the folder changes, to viewers with input rights", async () => {
