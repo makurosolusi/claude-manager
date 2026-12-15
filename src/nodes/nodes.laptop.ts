@@ -20,6 +20,10 @@ const SEND_WAIT_SLACK_MS = 30_000;
 /** Most full batches one pull follows before it says "more waiting". */
 const MAX_PULL_BATCHES = 20;
 const ERR_MAX = 300;
+/** A manager id `nodes send` accepts; node-supplied ids that don't match are not shown. */
+const MANAGER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** Most manager ids `nodes list` shows per node before "+N more". */
+const MANAGER_IDS_MAX = 10;
 
 /** Usage text for the laptop verbs. */
 export const LAPTOP_USAGE = `  nodes add <name> --ssh <addr>         Register a remote machine as a node (owner only)
@@ -52,9 +56,14 @@ async function add(c: Ctx, args: string[]): Promise<number> {
   return 0;
 }
 
-/** The manager ids a node's status lists (the `<managerId>` of `nodes send`), cleaned; none when it sends no list. */
-const managerIds = (raw: unknown): string[] =>
-  Array.isArray(raw) ? raw.flatMap((m) => (m && typeof m === "object" && typeof (m as { id?: unknown }).id === "string" ? [cleanLine((m as { id: string }).id, 64)] : [])) : [];
+/**
+ * The manager ids a node's status lists (the `<managerId>` of `nodes send`): only ids that command accepts, at most
+ * MANAGER_IDS_MAX, then "+N more"; none when it sends no list. Node text never reaches the output otherwise.
+ */
+function managerIds(raw: unknown): string[] {
+  const ids = Array.isArray(raw) ? raw.flatMap((m) => { const id = (m as { id?: unknown } | null)?.id; return typeof id === "string" && MANAGER_ID_RE.test(id) ? [id] : []; }) : [];
+  return ids.length > MANAGER_IDS_MAX ? [...ids.slice(0, MANAGER_IDS_MAX), `+${ids.length - MANAGER_IDS_MAX} more`] : ids;
+}
 
 async function list(c: Ctx, args: string[]): Promise<number> {
   const { values } = parseArgs({ args, options: { json: { type: "boolean" } }, strict: true });
@@ -146,7 +155,7 @@ async function send(c: Ctx, args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, options: { text: { type: "string" }, wait: { type: "boolean" }, timeout: { type: "string" }, json: { type: "boolean" } }, allowPositionals: true, strict: true });
   const [name, id] = positionals;
   if (!name || !id || positionals.length !== 2 || !values.text?.trim()) throw usage("send", "expects <name> <managerId> --text <text>");
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) throw usage("send", `bad manager id ${JSON.stringify(id)}`);
+  if (!MANAGER_ID_RE.test(id)) throw usage("send", `bad manager id ${JSON.stringify(id)}`);
   const timeoutMs = values.timeout === undefined ? undefined : parseTimeout(values.timeout, "send");
   const n = getNode(c.db, name);
   if (!takeSend(c.db, n.name, c.cap, c.now())) throw new CliError(`nodes send: ${n.name} already got ${c.cap} messages in the last hour (limit per hour)`, 1, "conflict");
