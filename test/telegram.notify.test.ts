@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { Approval } from "../src/host/approvals.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
-import type { Card } from "../src/board/board.types.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import type { CallbackAction } from "../src/telegram/telegram.contracts.ts";
-import { cardLabel, createNotifier, inputPreview } from "../src/telegram/telegram.notify.ts";
+import { createNotifier, inputPreview } from "../src/telegram/telegram.notify.ts";
 import type { OutItem, TelegramSettings } from "../src/telegram/telegram.types.ts";
 
 function setup(o: { settings?: Partial<TelegramSettings>; afk?: boolean; watching?: boolean; quiet?: () => boolean } = {}) {
@@ -23,7 +22,6 @@ const approval = (p: Partial<Approval> = {}): Approval => ({
   id: "ap1", managerId: "m1", requestId: "r", tool: "Bash", kind: "tool", input: { command: "git status" }, createdAt: new Date().toISOString(), expiresAt: null, status: "pending", ...p,
 });
 const approvalEv = (a: Approval): HostEvent => ({ type: "approval", managerId: a.managerId, approval: a });
-const card = (p: Partial<Card> = {}): Card => ({ at: "2026-12-14T10:00:00.000Z", state: "done", done: ["Add login"], debt: [], next: [], open: 0, ...p });
 
 describe("telegram notifications", () => {
   test("a tool approval goes out urgent with Allow once and Deny; never an Always", () => {
@@ -51,7 +49,7 @@ describe("telegram notifications", () => {
     expect(sent).toEqual([]);
     expect(issued).toEqual([]);
     const off = setup({ settings: { enabled: false } });
-    off.n.onCard("m1", card());
+    off.n.followUp({ managerId: "m1", text: "Result: the migration finished." });
     expect(off.sent).toEqual([]);
   });
 
@@ -62,16 +60,6 @@ describe("telegram notifications", () => {
     const away = setup({ watching: true, afk: true });
     away.n.onEvent(approvalEv(approval()));
     expect(away.sent).toHaveLength(1);
-  });
-
-  test("done reports carry the verified or unverified label", () => {
-    const { n, sent } = setup();
-    n.onCard("m1", card());
-    n.onCard("m1", card({ at: "2026-12-14T11:00:00.000Z", state: "done-debt", debt: [{ kind: "unverified", text: "Unverified: coder report", ref: "r-1" }] }));
-    expect(sent[0]).toMatchObject({ kind: "done", urgent: false, dedupe: "card:m1:2026-12-14T10:00:00.000Z", text: "Done: chat-m1 [verified]\nDone:\n• Add login" });
-    expect(sent[1]!.text).toStartWith("Done: chat-m1 [unverified (1)]");
-    expect(sent[1]!.text).toContain("Debt:\n• Unverified: coder report");
-    expect(cardLabel(card({ debt: [{ kind: "todo", text: "x" }] }))).toBe("verified");
   });
 
   test("a crashed manager is reported as failed, once per exit", () => {
@@ -94,14 +82,17 @@ describe("telegram notifications", () => {
     let quiet = true;
     const { n, sent } = setup({ quiet: () => quiet });
     n.tick(() => null);
-    n.onCard("m1", card());
+    n.onEvent({ type: "inbox", count: 1 });
+    n.followUp({ managerId: "m1", text: "Result: the migration finished.\nAll 40 tables moved." });
     n.onEvent(approvalEv(approval()));
     expect(sent.map((s) => s.kind)).toEqual(["approvals"]);
     quiet = false;
     n.tick(() => null);
-    expect(sent[1]).toMatchObject({ kind: "summary", text: "While quiet hours were on:\n• Done: chat-m1 [verified]" });
+    // The held follow-up goes whole once quiet hours end, not as a digest line.
+    expect(sent[1]).toMatchObject({ kind: "done", text: "Result: the migration finished.\nAll 40 tables moved." });
+    expect(sent[2]).toMatchObject({ kind: "summary", text: "While quiet hours were on:\n• 1 policy request(s) wait for you in the dashboard. Policy changes are answered there only." });
     n.tick(() => null);
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(3);
   });
 
   test("periodic summaries go out only while AFK is on", () => {

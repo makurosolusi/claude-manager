@@ -46,7 +46,7 @@ function setup() {
     if (verb === "workers.list") return { workers: reg.workerList((args as { managerId: string }).managerId) } as HostResult<V>;
     return (tasks.handlers[verb] as (a: unknown, c: HandlerContext) => Promise<HostResult<V>>)(args, CTX);
   };
-  const promises = createPromises({ call, push: (i) => void pushed.push(i), followUp: (text, dedupe) => void notices.push({ text, dedupe }), follow, chatRef: () => chatRefOf(CHAT), now: () => clock.now });
+  const promises = createPromises({ call, push: (i) => void pushed.push(i), followUp: (managerId, text, dedupe, keys) => void (notices.push({ text, dedupe }), follow.sent(managerId, keys)) /* as the notifier does once it went out */, follow, chatRef: () => chatRefOf(CHAT), now: () => clock.now });
   const remind = async (text: string, at?: string) =>
     JSON.parse((await reminderTools({ managerId: MID, project: dir }).find((t) => t.name === "remind_add")!.handler({ text, ...(at ? { at } : {}) })).content[0]!.text);
   const list = async () => (await tasks.handlers["tasks.list"]!({}, CTX) as HostResult<"tasks.list">).items;

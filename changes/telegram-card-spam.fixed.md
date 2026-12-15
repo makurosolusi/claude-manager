@@ -1,1 +1,1 @@
-- Telegram no longer repeats the same "Done: … / Debt: … / Next: …" closing card after every manager turn.
+**Telegram stops repeating itself.** The same "Done / Debt / Next" closing card no longer arrives after every manager turn; unasked, Telegram now only gets what a manager promised you there or the finished result of work you asked for, at most one such message per manager every 10 minutes and never the same text twice within 6 hours. Replies to your own messages and /status are unchanged.

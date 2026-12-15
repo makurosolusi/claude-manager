@@ -1,15 +1,16 @@
 import type { Approval } from "../host/approvals.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
-import type { Card } from "../board/board.types.ts";
 import type { NeedsYouNote } from "../browser/browser.attention.ts";
 import type { Kind, OutboxItem } from "../nodes/nodes.types.ts";
 import type { CallbackAction } from "./telegram.contracts.ts";
+import { createFollowUps, type FollowUpDeps, type FollowUpItem } from "./telegram.followup.gate.ts";
 import { MD_MARK } from "./telegram.text.ts";
 import type { OutItem, TelegramSettings, TgButton, TgKind } from "./telegram.types.ts";
 
 // Outbound notifications: host events become outbox items for the paired owner. Approvals and questions carry inline
-// buttons that answer through the existing approval path; done and failed reports carry their verified or unverified
-// label; quiet hours hold everything but urgent approvals until they end, then one digest goes out.
+// buttons that answer through the existing approval path; failures say what stopped; quiet hours hold everything but
+// urgent approvals until they end, then one digest goes out. Closing cards and other status never go out unasked
+// (owner rule 2026-12-15): autonomous follow-ups pass the follow-up gate.
 
 /** Button lifetime when the approval has no timeout of its own. */
 export const BUTTON_TTL_MS = 24 * 60 * 60_000;
@@ -17,8 +18,6 @@ export const BUTTON_TTL_MS = 24 * 60 * 60_000;
 const PREVIEW_MAX = 300;
 /** Options of a single-choice question offered as buttons; more need the dashboard. */
 const OPTIONS_MAX = 6;
-/** Lines of a closing card per section. */
-const CARD_LINES = 5;
 /** Quiet-hours items kept for the digest. */
 const HELD_MAX = 20;
 /** Node reports relayed per node and rolling hour; past it, one "N more" line per hour. */
@@ -40,17 +39,23 @@ export interface NotifyDeps {
   nameOf: (managerId: string) => string;
   inQuiet: (now: number) => boolean;
   now: () => number;
+  /** Persistence and thread checks of autonomous follow-ups (telegram.followup.gate.ts). Default (tests): in memory, always followed. */
+  followState?: Pick<FollowUpDeps, "chatRef" | "load" | "save" | "active" | "onSent">;
+  /** Default: no log. */
+  log?: (line: string) => void;
 }
 
 export interface TelegramNotifier {
   onEvent(e: HostEvent): void;
-  onCard(managerId: string, card: Card): void;
   /** Flushes the quiet-hours digest once they end, and sends the periodic summary while AFK. */
   tick(summary: () => string | null): void;
   /** New reports a remote node sent the laptop; ones the node already sent to Telegram itself (`tgSentAt`) are skipped. */
   onNodeReports(node: string, items: readonly OutboxItem[]): void;
-  /** A Telegram follow-up or promise notice ("done" kind, quiet hours apply); never held back by an open dashboard tab. */
-  followUp(text: string, dedupe?: string): void;
+  /**
+   * An autonomous follow-up (a promise notice or a finished result; "done" kind), never held back by an open dashboard tab.
+   * Status texts and repeats are dropped; past the manager's rate or in quiet hours it is held (persisted) for `tick`.
+   */
+  followUp(item: FollowUpItem): void;
   /** An agent's browser needs the owner (a CAPTCHA, a login wall): one message per session and state. */
   onBrowserNeedsYou(note: NeedsYouNote): void;
 }
@@ -73,12 +78,6 @@ function singleQuestion(input: Record<string, unknown>): { question: string; lab
   return labels.length && labels.length <= OPTIONS_MAX ? { question: q.question, labels } : null;
 }
 
-/** "verified" when no unverified debt is left on the card, else "unverified (N)". */
-export function cardLabel(card: Card): string {
-  const n = card.debt.filter((x) => x.kind === "unverified").length;
-  return n ? `unverified (${n})` : "verified";
-}
-
 const failedExit = (m: ManagerRecord) => !!m.exit && ["crash", "crash-loop", "startup-failed", "crash-unsafe"].includes(m.exit.reason);
 
 /** Creates the notifier; every send decision (kind on, AFK, watching, quiet hours) is made here, the outbox only sends. */
@@ -89,6 +88,13 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   let lastSummary = d.now();
   let inbox = 0;
   const nodeSent = new Map<string, { at: number[]; moreAt: number }>();
+  const fs = d.followState ?? { chatRef: () => null, load: () => null, save: () => undefined, active: () => true, onSent: () => undefined };
+  // Follow-ups pass the "done" kind and quiet hours here, never the dashboard-watching check (managerId null).
+  const followUps = createFollowUps({
+    ...fs, now: d.now, log: d.log ?? (() => undefined),
+    sendable: () => (!wanted("done", null) ? "drop" : d.inQuiet(d.now()) ? "wait" : "send"),
+    push: (text, dedupe) => d.push({ kind: "done", text, urgent: false, ...(dedupe ? { dedupe } : {}) }),
+  });
 
   /** The kind is on and the owner is not at this manager's dashboard (or is AFK). */
   function wanted(kind: TgKind, managerId: string | null): boolean {
@@ -149,14 +155,6 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         send("failed", e.managerId, { text: `Failed: ${d.nameOf(e.managerId)} stopped (${exit.reason}${exit.detail ? `: ${exit.detail}` : ""}).`, urgent: false, dedupe: `failed:${e.managerId}:${exit.at}` });
       }
     },
-    onCard(managerId, card) {
-      const name = d.nameOf(managerId);
-      const lines = (title: string, xs: string[]) => (xs.length ? [`${title}:`, ...xs.slice(0, CARD_LINES).map((x) => `• ${x}`), ...(xs.length > CARD_LINES ? [`• and ${xs.length - CARD_LINES} more`] : [])] : []);
-      const debt = card.debt.map((x) => x.text);
-      const head = card.state === "open" ? `Turn ended: ${name}, ${card.open} still open [${cardLabel(card)}]` : `Done: ${name} [${cardLabel(card)}]`;
-      const text = [head, ...lines("Done", card.done), ...lines("Debt", debt), ...lines("Next", card.next)].join("\n");
-      send("done", managerId, { text, urgent: false, dedupe: `card:${managerId}:${card.at}` });
-    },
     onNodeReports(node, items) {
       const now = d.now();
       const rate = nodeSent.get(node) ?? { at: [], moreAt: 0 };
@@ -177,8 +175,8 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         send("summary", null, { text: `[node ${node}] ${more} more report(s) this hour are not sent here; read them in the dashboard.`, urgent: false });
       }
     },
-    followUp(text, dedupe) {
-      send("done", null, { text, urgent: false, ...(dedupe ? { dedupe } : {}) });
+    followUp(item) {
+      followUps.offer(item);
     },
     onBrowserNeedsYou(n) {
       // As a permission question: urgent (quiet hours do not hold it), and quiet while the owner watches that manager
@@ -187,6 +185,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     },
     tick(summary) {
       const now = d.now();
+      followUps.flush();
       const quiet = d.inQuiet(now);
       if (wasQuiet && !quiet && (held.length || heldDropped)) {
         const more = heldDropped ? `\n• and ${heldDropped} more` : "";

@@ -3,6 +3,7 @@ import type { HostEvent } from "../host/host.types.ts";
 import { classifyTurn, NO_UUID_REASON, sideEffectTools } from "../host/turn.error.classify.ts";
 import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import type { TelegramFollow } from "./telegram.follow.ts";
+import { withoutRecap } from "./telegram.status.text.ts";
 import { phoneChunk } from "./telegram.phone.ts";
 import { asMarkdown } from "./telegram.text.ts";
 import type { OutItem } from "./telegram.types.ts";
@@ -11,7 +12,9 @@ import type { OutItem } from "./telegram.types.ts";
 // ack when the turn runs long, then the turn's answer (`turnReply`), or a status line when the turn ends in an error or an
 // interrupt. Worker output never goes out: it arrives as `worker` events, which are ignored here.
 // Follow-up thread: while the manager is followed (telegram.follow.ts), a turn it starts by itself (a worker's completion
-// notification) is relayed too, through the notifier (kind switch, quiet hours): only a real answer, never a repeat.
+// notification) is relayed too, through the notifier (kind switch, quiet hours, rate): only its result, without a trailing
+// status recap, never status, idle talk or a repeat (owner rule 2026-12-15). It counts as sent only once it went out, and it
+// goes whole (the outbox splits it): an unread /more rest of an earlier reply is never replaced by a follow-up.
 
 /** A turn still running this long after the message was injected gets a "working on it" ack. */
 export const RELAY_ACK_MS = 20_000;
@@ -27,10 +30,10 @@ export const RELAY_EVENTS_MAX = 50;
 export const SUBSTANTIAL_MIN = 200;
 /** A last message at most this share of the result's length is a restatement (a stop hook's forced recap), not the answer. */
 export const RESTATE_RATIO = 0.5;
-/** A follow-up turn that says only this has no content for the phone (never a word that can be a real answer). */
-const NOTHING_RE = /^(?:nothing (?:new )?to report|no (?:new )?updates?|(?:belum|tidak) ada (?:kabar|update) baru)[.!]?$/i;
 /** Added to a follow-up sent while the rest of an earlier long reply still waits. */
 export const MORE_STILL = "\n\n(/more still shows the rest of the earlier reply)";
+/** A follow-up turn that says only this has no content for the phone (never a word that can be a real answer). */
+const NOTHING_RE = /^(?:nothing (?:new )?to report|no (?:new )?updates?|(?:belum|tidak) ada (?:kabar|update) baru)[.!]?$/i;
 
 export interface RelayDeps {
   /** Queues a message to the owner (the outbox). */
@@ -46,9 +49,9 @@ export interface RelayDeps {
   /**
    * Sends a follow-up (not a reply to an owner message): the host routes it through the notifier, so the kind switch and
    * quiet hours apply. A dashboard tab open on the manager does not hold it: only an owner message there ends the window.
-   * Default: the outbox, not urgent.
+   * The notifier calls `follow.sent(keys, exchange)` once it went out. Default: the outbox at once, not urgent.
    */
-  followUp?: (text: string) => void;
+  followUp?: (managerId: string, text: string, sent: { keys: string[]; exchange: string }) => void;
 }
 
 interface Track {
@@ -157,18 +160,20 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     return true;
   }
 
-  /** A followed manager's own turn ended: its answer goes to the chat unless it is empty, idle talk, a repeat or seen in the dashboard. */
+  /** A followed manager's own turn ended: its result (without a status recap) goes to the chat unless it is status, idle talk or a repeat. */
   function followUp(managerId: string, ev: Extract<UiEvent, { type: "turn_end" }>): void {
     const msgs = free.get(managerId);
     free.delete(managerId);
     if (!msgs?.length || ev.isError || interruptedOf(ev) || !d.follow?.active(managerId)) return;
-    const text = turnReply(msgs);
-    if (NOTHING_RE.test(norm(text)) || d.follow.seen(managerId, text)) return;
-    remember(managerId, text, msgs);
-    // An unread /more rest is kept: this answer goes whole (the outbox splits it) with a pointer to the waiting rest.
-    const body = rest ? asMarkdown(`${relayText(text)}${MORE_STILL}`) : phone(relayText(text));
-    if (d.followUp) d.followUp(body);
-    else d.push({ kind: "other", text: body, urgent: false });
+    const full = turnReply(msgs);
+    const text = withoutRecap(full);
+    if (!text || NOTHING_RE.test(norm(text)) || d.follow.seen(managerId, text) || d.follow.seen(managerId, full)) return;
+    // Whole (the outbox splits it), so a held follow-up never takes over an unread /more rest; the pointer says one waits.
+    const body = asMarkdown(`${relayText(text)}${rest ? MORE_STILL : ""}`);
+    const sent = { keys: [text, full, ...msgs], exchange: text };
+    if (d.followUp) return d.followUp(managerId, body, sent);
+    d.push({ kind: "other", text: body, urgent: false });
+    d.follow.sent(managerId, sent.keys, sent.exchange);
   }
 
   return {
