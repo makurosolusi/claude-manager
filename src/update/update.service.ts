@@ -41,7 +41,7 @@ export function assetName(platform: string = process.platform, arch: string = pr
 export { isCompiledBinary } from "./compiled.binary.ts";
 
 /** Streams the body into `path` while hashing it, reporting progress; returns the sha256 hex. Total is null without a Content-Length. */
-async function download(res: Response, path: string, ui?: UpdateProgress): Promise<string> {
+export async function download(res: Response, path: string, ui?: UpdateProgress): Promise<string> {
   const len = Number(res.headers.get("content-length"));
   const total = Number.isFinite(len) && len > 0 ? len : null;
   const hasher = new Bun.CryptoHasher("sha256");
