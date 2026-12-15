@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChooserView, CHOOSER_MAX_BYTES, CHOOSER_MAX_FILES, FileChooser, chooserProblem, uploadFiles } from "../src/web/components/browser.chooser.tsx";
-import { DownloadsButton, DownloadsView, downloadsPath, sizeText } from "../src/web/components/browser.downloads.tsx";
+import { DownloadsButton, DownloadsView, downloadsPath, fetchDownloadList, saveDownload, sizeText } from "../src/web/components/browser.downloads.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 
@@ -133,6 +133,45 @@ describe("downloads", () => {
     expect(html).toContain("2.0 KB");
     expect(html).toContain("12 B");
     expect(html.match(/<li/g)?.length).toBe(2);
+  });
+
+  test("a click fetches the file with the token and saves it through a blob link", async () => {
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    globalThis.fetch = (async (url: string) => (url === "/api/session" ? Response.json({ token: "tok" }) : new Response("x"))) as never;
+    const doFetch = (async (url: string, init: RequestInit) => {
+      calls.push({ url, headers: init.headers as Record<string, string> });
+      return new Response("hello");
+    }) as never;
+    const link = { href: "", download: "", clicked: false, removed: false, click() { this.clicked = true; }, remove() { this.removed = true; } };
+    const revoked: string[] = [];
+    const realDoc = (globalThis as { document?: unknown }).document;
+    const realCreate = URL.createObjectURL;
+    const realRevoke = URL.revokeObjectURL;
+    (globalThis as { document?: unknown }).document = { createElement: () => link, body: { appendChild: noop } };
+    URL.createObjectURL = () => "blob:test";
+    URL.revokeObjectURL = (u: string) => { revoked.push(u); };
+    try {
+      await saveDownload("b-1", "a b.txt", doFetch);
+    } finally {
+      (globalThis as { document?: unknown }).document = realDoc;
+      URL.createObjectURL = realCreate;
+      URL.revokeObjectURL = realRevoke;
+    }
+    expect(calls).toEqual([{ url: "/api/browser/sessions/b-1/downloads/a%20b.txt", headers: { "X-CM-Token": "tok" } }]);
+    expect(link).toMatchObject({ href: "blob:test", download: "a b.txt", clicked: true, removed: true });
+    expect(revoked).toEqual(["blob:test"]);
+  });
+
+  test("a refused file throws the server's message and the list parses a bare array", async () => {
+    globalThis.fetch = (async () => Response.json({ token: "tok" })) as never;
+    const refuse = (async () => Response.json({ error: "Not allowed." }, { status: 403 })) as never;
+    await expect(saveDownload("b-1", "a", refuse)).rejects.toThrow("Not allowed.");
+    const list = (async () => Response.json([{ name: "a", size: 1, mtime: 2 }])) as never;
+    expect(await fetchDownloadList("b-1", list)).toEqual([{ name: "a", size: 1, mtime: 2 }]);
+  });
+
+  test("the view shows an error line", () => {
+    expect(renderToStaticMarkup(<DownloadsView id="b-1" files={files} error="Not allowed." />)).toContain("Not allowed.");
   });
 
   test("paths and sizes", () => {

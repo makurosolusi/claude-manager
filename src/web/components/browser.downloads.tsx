@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
-import { getJson } from "@/lib/api.client.ts";
+import { getSession, loadSession } from "@/lib/api.write.ts";
 import type { BrowserDownload } from "@/lib/browser.view.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 
@@ -18,22 +18,63 @@ export function sizeText(bytes: number): string {
   return `${(bytes / KB / KB).toFixed(1)} MB`;
 }
 
+/** GETs an owner route with the dashboard token; throws a plain message when it did not work. */
+async function authedGet(path: string, doFetch: typeof fetch): Promise<Response> {
+  const token = (getSession() ?? (await loadSession())).token;
+  let res: Response;
+  try {
+    res = await doFetch(path, { headers: token ? { "X-CM-Token": token } : {} });
+  } catch (err) {
+    throw new Error(`Could not reach the server (${(err as Error).message}).`, { cause: err });
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error || `The download failed (${res.status}).`);
+  }
+  return res;
+}
+
+/** The list of downloaded files, newest first. */
+export async function fetchDownloadList(id: string, doFetch: typeof fetch = fetch): Promise<BrowserDownload[]> {
+  return (await (await authedGet(downloadsPath(id), doFetch)).json()) as BrowserDownload[];
+}
+
+/** Fetches one downloaded file with the token and saves it through a temporary blob link. */
+export async function saveDownload(id: string, name: string, doFetch: typeof fetch = fetch): Promise<void> {
+  const blob = await (await authedGet(downloadsPath(id, name), doFetch)).blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export interface DownloadsViewProps {
   id: string;
   files: readonly BrowserDownload[];
+  /** Saves one file; a failure shows as an error line. */
+  onSave?: (name: string) => void;
+  error?: string | null;
 }
 
 /** The files the page downloaded: name, size, time, and a link that saves each one. */
-export function DownloadsView({ id, files }: DownloadsViewProps) {
+export function DownloadsView({ id, files, onSave, error }: DownloadsViewProps) {
   return (
-    <ul aria-label="Downloaded files" className="absolute right-0 top-full z-10 mt-1 flex max-h-72 w-80 flex-col gap-1 overflow-auto rounded-lg border border-white/20 bg-neutral-900 p-2 text-xs text-white">
-      {files.map((f) => (
-        <li key={f.name} className="flex items-center justify-between gap-2">
-          <a href={downloadsPath(id, f.name)} download={f.name} className="min-w-0 truncate underline">{f.name}</a>
-          <span className="shrink-0 text-white/70">{sizeText(f.size)} · {new Date(f.mtime).toLocaleTimeString()}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="absolute right-0 top-full z-10 mt-1 flex max-h-72 w-80 flex-col gap-1 overflow-auto rounded-lg border border-white/20 bg-neutral-900 p-2 text-xs text-white">
+      {error && <p role="alert" className="text-tone-danger-fg">{error}</p>}
+      <ul aria-label="Downloaded files" className="flex flex-col gap-1">
+        {files.map((f) => (
+          <li key={f.name} className="flex items-center justify-between gap-2">
+            {/* The route needs the dashboard token, so the click fetches and saves; the href is for the right-click copy of the address only. */}
+            <a href={downloadsPath(id, f.name)} download={f.name} className="min-w-0 truncate underline" onClick={(e) => { e.preventDefault(); onSave?.(f.name); }}>{f.name}</a>
+            <span className="shrink-0 text-white/70">{sizeText(f.size)} · {new Date(f.mtime).toLocaleTimeString()}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -44,12 +85,11 @@ export interface DownloadsButtonProps {
   enabled: boolean;
   /** Tests pass a fake list fetch. */
   load?: (id: string) => Promise<BrowserDownload[]>;
+  save?: (id: string, name: string) => Promise<void>;
 }
 
-const loadList = (id: string) => getJson<BrowserDownload[]>(downloadsPath(id));
-
 /** "Downloads (n)" in the toolbar: hidden at 0; opens the list of files. */
-export function DownloadsButton({ feed, id, enabled, load = loadList }: DownloadsButtonProps) {
+export function DownloadsButton({ feed, id, enabled, load = fetchDownloadList, save = saveDownload }: DownloadsButtonProps) {
   const [count, setCount] = useState(0);
   const [files, setFiles] = useState<BrowserDownload[]>([]);
   const [open, setOpen] = useState(false);
@@ -68,8 +108,7 @@ export function DownloadsButton({ feed, id, enabled, load = loadList }: Download
       <Button size="sm" variant="outline" aria-expanded={open} className="bg-transparent text-white hover:bg-white/10" onClick={() => { const next = !open; setOpen(next); if (next) void refresh(); }}>
         <Download aria-hidden />Downloads ({count})
       </Button>
-      {open && error && <p role="alert" className="absolute right-0 top-full z-10 mt-1 w-64 rounded border border-white/20 bg-neutral-900 p-2 text-xs text-tone-danger-fg">{error}</p>}
-      {open && !error && <DownloadsView id={id} files={files} />}
+      {open && <DownloadsView id={id} files={files} error={error} onSave={(name) => save(id, name).then(() => setError(null), (err: Error) => setError(err.message))} />}
     </div>
   );
 }
