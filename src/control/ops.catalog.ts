@@ -64,6 +64,9 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "PATCH", path: "/api/jobs/:id", cli: "jobs edit" },
   { method: "POST", path: "/api/jobs/:id/run", cli: "jobs run" },
   { method: "DELETE", path: "/api/jobs/:id", cli: "jobs rm" },
+  { method: "POST", path: "/api/browser/profiles/:name/login", cli: "browser login" },
+  { method: "DELETE", path: "/api/browser/profiles/:name", cli: "browser profiles" },
+  { method: "DELETE", path: "/api/browser/sessions/:id", cli: "browser close" },
 ];
 
 /** A write no command offers, and why. */

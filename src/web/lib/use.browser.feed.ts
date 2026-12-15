@@ -1,0 +1,183 @@
+import { useEffect, useState, type RefObject } from "react";
+import { WS_CLOSE } from "../../server/managers.types.ts";
+import { getSession, loadSession } from "./api.write.ts";
+import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, WS_PATH, type SocketLike } from "./managers.socket.ts";
+import type { BrowserError, BrowserFrame, BrowserSession, StageInput, ViewMode } from "./browser.view.ts";
+
+const OPEN = 1;
+
+interface Events { frame: BrowserFrame; sessions: BrowserSession[]; error: BrowserError; connection: boolean }
+type Listener<K extends keyof Events> = (value: Events[K]) => void;
+
+export interface FeedOptions {
+  /** Tests pass a fake socket (and a url, there is no `location`). */
+  url?: string;
+  createSocket?: (url: string) => SocketLike;
+  getToken?: (fresh: boolean) => Promise<string | null>;
+}
+
+const defaultUrl = () => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${WS_PATH}`;
+const defaultToken = async (fresh: boolean) => (fresh || !getSession() ? await loadSession() : getSession()!).token;
+
+/**
+ * The Browser page's own connection to the dashboard hub (the shared managers socket has no browser frames):
+ * hello, `bsub`/`bunsub` per watched session, pushed `bevent`/`bframe`/`berror`, reconnect with backoff and re-subscribe.
+ */
+export class BrowserFeed {
+  private ws: SocketLike | null = null;
+  private ready = false;
+  private closed = false;
+  private attempt = 0;
+  private tokenRetried = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly wanted = new Map<string, ViewMode>();
+  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), sessions: new Set(), error: new Set(), connection: new Set() };
+
+  constructor(private readonly o: FeedOptions = {}) { void this.connect(false); }
+
+  /** Listens to one kind of push; returns the stop function. */
+  on<K extends keyof Events>(kind: K, cb: Listener<K>): () => void {
+    this.listeners[kind].add(cb);
+    return () => void this.listeners[kind].delete(cb);
+  }
+
+  /** Watches a session at `mode`; asking again with another mode switches it. */
+  subscribe(id: string, mode: ViewMode): void {
+    if (this.wanted.get(id) === mode) return;
+    this.wanted.set(id, mode);
+    this.send({ type: "bsub", id, mode });
+  }
+
+  unsubscribe(id: string): void {
+    if (this.wanted.delete(id)) this.send({ type: "bunsub", id });
+  }
+
+  /** Owner input for a session; false when the socket is down (keystrokes are never queued). */
+  input(id: string, event: StageInput): boolean { return this.send({ type: "binput", id, event }); }
+
+  /** Take over (true) or hand back (false). */
+  control(id: string, take: boolean): boolean { return this.send({ type: "bcontrol", id, take }); }
+
+  close(): void {
+    this.closed = true;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.ws?.close();
+  }
+
+  private emit<K extends keyof Events>(kind: K, value: Events[K]): void {
+    for (const cb of this.listeners[kind]) cb(value);
+  }
+
+  private send(frame: object): boolean {
+    if (!this.ready || this.ws?.readyState !== OPEN) return false;
+    this.ws.send(JSON.stringify(frame));
+    return true;
+  }
+
+  private async connect(fresh: boolean): Promise<void> {
+    let token: string | null;
+    try {
+      token = await (this.o.getToken ?? defaultToken)(fresh);
+    } catch (err) {
+      if (this.closed) return;
+      console.warn(`browser feed: token fetch failed: ${(err as Error).message}`);
+      return this.retryLater();
+    }
+    if (this.closed) return;
+    const ws = (this.o.createSocket ?? ((u) => new WebSocket(u) as unknown as SocketLike))(this.o.url ?? defaultUrl());
+    this.ws = ws;
+    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token }));
+    ws.onmessage = (ev) => this.onFrame(ev.data);
+    ws.onclose = (ev) => this.onClose(ws, ev.code);
+  }
+
+  private onFrame(raw: unknown): void {
+    let f: { type?: string } & Record<string, unknown>;
+    try {
+      f = JSON.parse(String(raw)) as typeof f;
+    } catch (err) {
+      console.warn(`browser feed: dropped a non-JSON frame: ${(err as Error).message}`);
+      return;
+    }
+    if (f.type === "ready") {
+      this.ready = true;
+      this.attempt = 0;
+      this.tokenRetried = false;
+      for (const [id, mode] of this.wanted) this.send({ type: "bsub", id, mode });
+      this.emit("connection", true);
+    } else if (f.type === "bframe") this.emit("frame", f as unknown as BrowserFrame);
+    else if (f.type === "bevent" && Array.isArray(f.sessions)) this.emit("sessions", f.sessions as BrowserSession[]);
+    else if (f.type === "berror") this.emit("error", f as unknown as BrowserError);
+  }
+
+  private onClose(ws: SocketLike, code: number): void {
+    if (this.ws !== ws) return;
+    const wasReady = this.ready;
+    this.ready = false;
+    if (wasReady) this.emit("connection", false);
+    if (this.closed || code === WS_CLOSE.revoked) return; // a removed device does not reconnect
+    if (code === WS_CLOSE.badHello && !this.tokenRetried) {
+      this.tokenRetried = true;
+      return void this.connect(true);
+    }
+    this.retryLater();
+  }
+
+  private retryLater(): void {
+    if (this.closed) return;
+    const delay = Math.min(BACKOFF_BASE_MS * 2 ** this.attempt++, BACKOFF_MAX_MS);
+    this.timer = setTimeout(() => void this.connect(false), delay);
+  }
+}
+
+/** What the page shows from the feed. */
+export interface BrowserFeedState {
+  feed: BrowserFeed | null;
+  /** Latest pushed sessions; null until the first push (the page shows the GET list meanwhile). */
+  sessions: BrowserSession[] | null;
+  connected: boolean;
+  /** Latest refusal from the server, until the next push replaces it or `clearError` runs. */
+  error: BrowserError | null;
+  clearError: () => void;
+}
+
+/** One feed per page mount, closed on unmount. Opens only in an effect, so a static render opens no socket. */
+export function useBrowserFeed(create: () => BrowserFeed = () => new BrowserFeed()): BrowserFeedState {
+  const [feed, setFeed] = useState<BrowserFeed | null>(null);
+  const [sessions, setSessions] = useState<BrowserSession[] | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [error, setError] = useState<BrowserError | null>(null);
+  useEffect(() => {
+    const f = create();
+    const stops = [f.on("sessions", setSessions), f.on("connection", setConnected), f.on("error", setError)];
+    setFeed(f);
+    return () => { stops.forEach((s) => s()); f.close(); setFeed(null); };
+  }, []);
+  return { feed, sessions, connected, error, clearError: () => setError(null) };
+}
+
+/** True while the element is on screen and the tab is visible; hidden tiles unsubscribe so the server stops its upstream stream. */
+export function useOnScreen(ref: RefObject<Element | null>): boolean {
+  const [inView, setInView] = useState(true);
+  const [shown, setShown] = useState(() => typeof document === "undefined" || document.visibilityState !== "hidden");
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => setInView(entries.some((e) => e.isIntersecting)));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref]);
+  useEffect(() => {
+    const on = () => setShown(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
+  return inView && shown;
+}
+
+/** The latest frame of one session; null until one arrives. Set again after a resubscribe, the server keeps the last frame. */
+export function useFrame(feed: BrowserFeed | null, id: string): BrowserFrame | null {
+  const [frame, setFrame] = useState<BrowserFrame | null>(null);
+  useEffect(() => feed?.on("frame", (f) => { if (f.id === id) setFrame(f); }), [feed, id]);
+  return frame;
+}

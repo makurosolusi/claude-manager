@@ -4,6 +4,7 @@ import type { BoardSummary } from "../board/board.types.ts";
 import type { OutsideSession } from "../managers/outside.sessions.ts";
 import type { ShellInfo } from "./workspace.shells.ts";
 import type { ShellHint } from "./workspace.shells.hints.ts";
+import type { BrowserSessionView } from "./browser.api.ts";
 
 // REST and WebSocket contract of /api/managers* and /api/approvals* (PLAN/10 §12).
 
@@ -84,7 +85,24 @@ export type ClientFrame =
   | { type: "shsub" | "shunsub"; id: string }
   | { type: "shin"; id: string; data: string }
   | { type: "shresize"; id: string; cols: number; rows: number }
-  | { type: "fsub" | "funsub"; root: string };
+  | { type: "fsub" | "funsub"; root: string }
+  /** Browser live view: `thumb` ≤1 fps, `stage` every frame (one per socket; a new stage turns the old one into a thumb). */
+  | { type: "bsub"; id: string; mode?: "thumb" | "stage" }
+  | { type: "bunsub"; id: string }
+  /** Page input, relayed only while the owner holds control (else 409); input rights as for terminals (else 403). */
+  | { type: "binput"; id: string; event: BrowserInputEvent }
+  /** Take over (`take: true`) or hand back the browser. */
+  | { type: "bcontrol"; id: string; take: boolean };
+
+/** One page input event, in agent-browser's stream shape. Wheel: `mouseWheel` with deltaX/deltaY. `input_text` (paste): one keyDown per character upstream. */
+export type BrowserInputEvent =
+  | { type: "input_mouse"; eventType: "mousePressed" | "mouseReleased" | "mouseMoved" | "mouseWheel"; x: number; y: number; button?: "left" | "middle" | "right" | "none"; clickCount?: number; deltaX?: number; deltaY?: number; modifiers?: number }
+  | { type: "input_keyboard"; eventType: "keyDown" | "keyUp" | "char"; key: string; code?: string; text?: string; modifiers?: number }
+  | { type: "input_text"; text: string };
+
+/** The browser client frame types. */
+export const BROWSER_FRAMES = ["bsub", "bunsub", "binput", "bcontrol"] as const;
+export type BrowserFrame = Extract<ClientFrame, { type: (typeof BROWSER_FRAMES)[number] }>;
 
 /** The terminal client frame types. */
 export const TERM_FRAMES = ["tsub", "tunsub", "tin", "tresize", "tkey"] as const;
@@ -113,7 +131,13 @@ export type ServerFrame =
   /** A refused shell or watch action (`id` = the shell id, or the root for fsub): 400 bad frame, 403 no rights, 404 unknown. */
   | { type: "sherror"; id: string; error: string; status: number }
   /** Paths (relative, ≤200) that changed under the subscribed root; `overflow` when there were more. */
-  | { type: "fs"; root: string; paths: string[]; overflow?: true };
+  | { type: "fs"; root: string; paths: string[]; overflow?: true }
+  /** One JPEG frame (base64) of a browser session, `w`x`h` its viewport. */
+  | { type: "bframe"; id: string; data: string; w: number; h: number }
+  /** Every browser session on this machine, sent to each socket whenever the list changes. */
+  | { type: "bevent"; sessions: BrowserSessionView[] }
+  /** A refused browser action: 400 bad frame, 403 no input rights, 404 no session, 409 owner not in control, 429 backed up, 502 stream failed. */
+  | { type: "berror"; id: string; error: string; status: number };
 
 /** WebSocket close codes (§12). */
 export const WS_CLOSE = { badHello: 4401, revoked: 4403, tooSlow: 4408 } as const;

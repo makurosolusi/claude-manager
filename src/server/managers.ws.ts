@@ -4,9 +4,10 @@ import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { hostOf, requestInfo } from "./access.guard.ts";
 import { deviceOf, listDevices, onRevoke } from "./devices.store.ts";
 import { hostSubscribe } from "../host/host.client.ts";
+import { createBroker, type BrokerOptions } from "./browser.broker.ts";
 import { createFeeds, type FeedOptions } from "./managers.hub.ts";
 import { createTerms, keyboardIdOf, type TermOptions, type TermWs as Ws, type WsData } from "./managers.term.ts";
-import { SHELL_FRAMES, TERM_FRAMES, WS_CLOSE, type ClientFrame, type ShellFrame, type TermFrame } from "./managers.types.ts";
+import { SHELL_FRAMES, TERM_FRAMES, WS_CLOSE, type BrowserFrame, type ClientFrame, type ShellFrame, type TermFrame } from "./managers.types.ts";
 import { createShellFrames } from "./workspace.shells.api.ts";
 import { isTunnelOrigin, isTunnelRequest, LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 
@@ -15,7 +16,7 @@ export type { WsData } from "./managers.term.ts";
 
 // GET /api/managers/ws (PLAN/10 §12): hello → sub/unsub; the per-manager host feeds live in managers.hub.ts, the
 // terminal ones (tsub/tunsub/tin/tresize/tkey) in managers.term.ts,
-// the Workspace shell and file-watch ones (shsub/shin/shresize/fsub) in workspace.shells.api.ts.
+// the Workspace shell and file-watch ones (shsub/shin/shresize/fsub) in workspace.shells.api.ts, browser ones in browser.broker.ts.
 // Closes: 4401 no valid hello in time, 4403 device revoked, 4408 send buffer over the cap (pty frames count too).
 
 export const HELLO_TIMEOUT_MS = 5000;
@@ -28,6 +29,7 @@ export interface HubOptions extends FeedOptions, Omit<TermOptions, "resubscribeM
   revokeCheckMs?: number;
   /** Project id (from /api/workspace/roots) to its real folder, for `fsub`; throws for an unknown id. */
   resolveRoot?: (id: string) => string;
+  browser?: BrokerOptions; // broker timings and wiring (tests inject the fake agent-browser)
 }
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -58,6 +60,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
   const { send } = feeds;
   const terms = createTerms(send, session.readOnly || session.token === null, sockets, opts);
 
+  const broker = createBroker(send, session.readOnly || session.token === null, sockets, { terminalInput: opts.terminalInput, ...opts.browser });
   const shellFrames = createShellFrames({ send, readOnly: session.readOnly || session.token === null, sockets, resolveRoot: opts.resolveRoot });
 
   const offRevoke = onRevoke((deviceId) => {
@@ -111,7 +114,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       if (frame.type === "hello") return;
       if ((TERM_FRAMES as readonly string[]).includes(frame.type)) return void terms.handle(ws, frame as TermFrame);
       if ((SHELL_FRAMES as readonly string[]).includes(frame.type)) return shellFrames.handle(ws, frame as ShellFrame);
-      const feed = frame as Exclude<ClientFrame, ShellFrame | { type: "hello" | "ping" }>; // those returned above
+      if (broker.handle(ws, frame)) return;
+      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" }>; // those returned above
       if (!isSafeSessionId(feed.id)) return send(ws, { type: "error", error: `${feed.type}: id must be a manager id` });
       if (feed.type === "sub" || feed.type === "subscribe") return ws.data.subs.has(feed.id) ? undefined : feeds.join(feed.id, ws);
       if (feed.type === "unsub" || feed.type === "unsubscribe") return feeds.leave(feed.id, ws);
@@ -123,6 +127,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       for (const id of [...ws.data.subs]) feeds.leave(id, ws);
       terms.leaveAll(ws);
       shellFrames.leaveAll(ws);
+      broker.leaveAll(ws);
     },
   };
 
@@ -130,12 +135,14 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     upgrade,
     websocket,
     clients: () => sockets.size,
+    broker,
     stop() {
       offRevoke();
       clearInterval(revokeTimer);
       feeds.stop();
       terms.stop();
       shellFrames.stop();
+      broker.stop();
     },
   };
 }

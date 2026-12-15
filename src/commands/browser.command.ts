@@ -1,0 +1,142 @@
+import { parseArgs } from "node:util";
+import { join } from "node:path";
+import { CliError } from "../cli.error.ts";
+import { waitForAgent, WAIT_MAX_MS, PAUSED_EXIT } from "../browser/browser.control.ts";
+import { shotsDir } from "../browser/browser.paths.ts";
+import { reap } from "../browser/browser.reap.ts";
+import { readSessions } from "../browser/browser.registry.ts";
+import { closeById, closeMine, execVerb, openSession } from "../browser/browser.session.ts";
+import { parseVerb } from "../browser/browser.verb.ts";
+import type { Command } from "./command.types.ts";
+import { usageError } from "./command.usage.ts";
+import { defaultSession, realIo, sessionIdArg, type BrowserIo } from "./browser.command.io.ts";
+import { guardVerb } from "./browser.command.guard.ts";
+import { runLogin } from "./browser.command.login.ts";
+import { runCheck, runInstall, runProfiles } from "./browser.command.profiles.ts";
+
+const USAGE = `Usage: claude-manager browser <verb> [args]
+
+A real Chrome with named, logged-in profiles for your agents. Headless by default; the owner watches and can take over
+on the dashboard's Browser page. Anything not listed below goes to agent-browser (snapshot, click, fill, get url, ...).
+
+  browser open http://localhost:3000/ [--profile p] [--task t] [--agent a] [--headed]
+                                 Start a browser on an http(s) page; prints its session id
+  browser snapshot [--session id]
+                                 Run any agent-browser verb in your newest session (or --session). While the owner has
+                                 control it exits 75; run "browser wait", then snapshot again
+  browser list                   Every open browser: id, profile, agent, who has control, page, task
+  browser close [id|--mine]      Close one session (default: your newest), or all of yours
+  browser shot [--session id]    Save a screenshot under browser/shots/ and print its path
+  browser wait [--session id]    Block (10 minutes at most) while the owner has control
+  browser login admin [http://localhost:3000/login]
+                                 Open a visible window; log in by hand, then close it, and the login is kept
+  browser profiles [list|note <name> <text>|rm <name>]
+                                 The saved logins; note a profile or delete it
+  browser check                  Visit the bot-detection pages and save screenshots (nothing is scored)
+  browser install                Download the pinned agent-browser if it is missing
+
+Sessions you open are yours: the id is b-<your session>-<n>. At most a few run at once; idle ones are closed after 15 minutes.`;
+
+const usage = (problem: string) => usageError("browser", problem, USAGE);
+const FLAG_SESSION = { session: { type: "string" } } as const;
+
+const parse = (args: string[], options: Record<string, { type: "string" | "boolean" }>, maxPositionals: number, name: string) => {
+  const r = parseArgs({ args, options, allowPositionals: true });
+  if (r.positionals.length > maxPositionals) throw usage(`${name}: unexpected "${r.positionals[maxPositionals]}"`);
+  return r;
+};
+
+async function open(args: string[], io: BrowserIo): Promise<number> {
+  const { values, positionals } = parse(args, { profile: { type: "string" }, task: { type: "string" }, agent: { type: "string" }, headed: { type: "boolean" } }, 1, "open");
+  if (!positionals[0]) throw usage("open: a URL is needed");
+  const rec = await openSession({ url: positionals[0], profile: values.profile as string | undefined, task: values.task as string | undefined, agent: values.agent as string | undefined, headed: values.headed as boolean | undefined }, io.caller, io.deps);
+  io.out(`opened ${rec.id} on ${rec.url} (profile ${rec.profile}${rec.clone ? ", a copy" : ""})`);
+  if (rec.warning) io.out(`note: ${rec.warning}`);
+  return 0;
+}
+
+function list(io: BrowserIo): number {
+  const rows = readSessions().sort((a, b) => a.createdAt - b.createdAt);
+  io.out(rows.length ? rows.map((s) => [s.id.padEnd(16), (s.profile + (s.clone ? " (copy)" : "")).padEnd(16), s.owner.agent.padEnd(14), (s.control === "owner" ? "owner" : "agent").padEnd(6), s.url, s.owner.task].join(" ").trimEnd()).join("\n") : "No browsers are open.");
+  return 0;
+}
+
+async function close(args: string[], io: BrowserIo): Promise<number> {
+  const { values, positionals } = parse(args, { mine: { type: "boolean" } }, 1, "close");
+  if (values.mine) {
+    const ids = await closeMine(io.caller, io.deps);
+    io.out(ids.length ? `closed ${ids.join(", ")}` : "You have no open browsers.");
+    return 0;
+  }
+  const id = sessionIdArg(positionals[0] ?? defaultSession(io.caller), io.caller);
+  if (!(await closeById(id, io.caller, io.deps))) throw new CliError(`There is no browser session ${id}. List them with \`claude-manager browser list\`.`);
+  io.out(`closed ${id}`);
+  return 0;
+}
+
+async function shot(args: string[], io: BrowserIo): Promise<number> {
+  const id = sessionIdArg((parse(args, FLAG_SESSION, 0, "shot").values.session as string | undefined) ?? defaultSession(io.caller), io.caller);
+  const path = join(shotsDir(), `${id}-${new Date(io.deps.now()).toISOString().replace(/[:.]/g, "-")}.png`);
+  const r = await execVerb(id, ["screenshot", path], io.caller, io.deps);
+  if (r.code !== 0) return fail(r, io);
+  io.out(path);
+  return 0;
+}
+
+async function wait(args: string[], io: BrowserIo): Promise<number> {
+  const id = sessionIdArg((parse(args, FLAG_SESSION, 0, "wait").values.session as string | undefined) ?? defaultSession(io.caller), io.caller);
+  const r = await waitForAgent(id);
+  const secs = Math.round(r.waitedMs / 1000);
+  if (r.reason === "gone") io.out(`Browser session ${id} is closed.`);
+  else if (r.reason === "agent") io.out(`The owner handed ${id} back (waited ${secs}s). Run snapshot to see the page.`);
+  else {
+    io.err(`The owner still has control of ${id} after ${Math.round(WAIT_MAX_MS / 60_000)} minutes. Run \`claude-manager browser wait\` again.`);
+    return PAUSED_EXIT;
+  }
+  return 0;
+}
+
+/** Prints what a failed verb said and returns its exit code. */
+function fail(r: { code: number; out: string; err: string }, io: BrowserIo): number {
+  if (r.out.trim()) io.out(r.out);
+  if (r.err.trim()) io.err(r.err);
+  return r.code;
+}
+
+/** Everything else goes to agent-browser in a session: lock check, audit and the session default included. */
+async function passthrough(args: string[], io: BrowserIo): Promise<number> {
+  guardVerb(args);
+  const id = sessionIdArg(parseVerb(args).sessions[0] ?? defaultSession(io.caller), io.caller);
+  const r = await execVerb(id, args, io.caller, io.deps);
+  return fail(r, io);
+}
+
+/** Runs `claude-manager browser ...`; returns the exit code. `io` is for tests. */
+export async function runBrowser(args: string[], io?: BrowserIo): Promise<number> {
+  const [verb, ...rest] = args;
+  if (verb === undefined || verb === "--help" || verb === "-h" || verb === "help") {
+    (io?.out ?? console.log)(USAGE);
+    return 0;
+  }
+  const use = io ?? realIo();
+  await reap(use.deps);
+  switch (verb) {
+    case "open": return open(rest, use);
+    case "list": return list(use);
+    case "close": return close(rest, use);
+    case "shot": return shot(rest, use);
+    case "wait": return wait(rest, use);
+    case "login": return runLogin(rest, use);
+    case "profiles": return runProfiles(rest, use);
+    case "check": return runCheck(use);
+    case "install": return runInstall(use);
+    default: return passthrough(args, use);
+  }
+}
+
+export const browserCommand: Command = {
+  name: "browser",
+  summary: "Give agents a real, logged-in Chrome they can drive and you can watch",
+  usage: USAGE,
+  run: (args) => runBrowser(args),
+};

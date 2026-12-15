@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { setControl } from "../src/browser/browser.control.ts";
+import { listProfiles } from "../src/browser/browser.profiles.ts";
+import { readSession, readSessions } from "../src/browser/browser.registry.ts";
+import { runBrowser, browserCommand } from "../src/commands/browser.command.ts";
+import { runLogin } from "../src/commands/browser.command.login.ts";
+import type { BrowserIo } from "../src/commands/browser.command.io.ts";
+import { commands } from "../src/commands/commands.registry.ts";
+import { start, type PageServer } from "./browser/page.server";
+import { caller, makeRig, type Rig } from "./browser/session.deps";
+
+let rig: Rig;
+let site: PageServer;
+let said: string[];
+let errs: string[];
+beforeEach(async () => {
+  rig = makeRig();
+  site = await start();
+  said = [];
+  errs = [];
+});
+afterEach(async () => {
+  await site.stop();
+  rig.stop();
+});
+
+const ioFor = (who = caller()): BrowserIo => ({ deps: rig.deps, caller: who, out: (t) => void said.push(t), err: (t) => void errs.push(t) });
+const run = (args: string[], who = caller()) => runBrowser(args, ioFor(who));
+/** The owner in a terminal: not an agent, same id as the test agent so the session ids match. */
+const owner = { agent: false, id: "abcdef123456", by: "cli" };
+const page = () => `${site.url}/account`;
+
+describe("browser command", () => {
+  test("--help and no args print the usage; the command is registered", async () => {
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (t: string) => void lines.push(t);
+    try {
+      expect(await runBrowser(["--help"])).toBe(0);
+      expect(await runBrowser([])).toBe(0);
+    } finally {
+      console.log = log;
+    }
+    expect(lines[0]).toContain("Usage: claude-manager browser <verb>");
+    expect(lines).toHaveLength(2);
+    expect(commands.find((c) => c.name === "browser")).toBe(browserCommand);
+  });
+
+  test("open prints the session id and refuses file: and javascript: URLs", async () => {
+    expect(await run(["open", page(), "--profile", "admin", "--task", "read"])).toBe(0);
+    expect(said[0]).toContain("opened b-abcdef12-1");
+    expect(readSession("b-abcdef12-1")?.owner.task).toBe("read");
+    for (const bad of ["file:///etc/passwd", "javascript:alert(1)"]) {
+      await expect(run(["open", bad])).rejects.toThrow(/only http and https/);
+    }
+    expect(readSessions()).toHaveLength(1);
+  });
+
+  test("a verb without --session runs in the caller's newest session", async () => {
+    await run(["open", page()]);
+    await run(["open", page()]);
+    expect(readSessions().map((s) => s.id).sort()).toEqual(["b-abcdef12-1", "b-abcdef12-2"]);
+    said.length = 0;
+    expect(await run(["get", "url"])).toBe(0);
+    const last = rig.fake.calls().filter((c) => c.argv.includes("url")).at(-1)!;
+    expect(last.argv).toContain("b-abcdef12-2");
+    expect(said.join("")).toContain("/account");
+  });
+
+  test("another caller's session is not the default, and no session is a plain error", async () => {
+    await run(["open", page()], caller("someoneelse1"));
+    await expect(run(["snapshot"])).rejects.toThrow(/no open browser/);
+  });
+
+  test("an unknown verb is passed through to agent-browser", async () => {
+    await run(["open", page()]);
+    expect(await run(["click", "#go", "--session", "b-abcdef12-1"])).toBe(0);
+    expect(rig.fake.clicks("b-abcdef12-1")).toEqual(["#go"]);
+  });
+
+  test("exits 75 with the exact paused text while the owner has control, read-only verbs still run", async () => {
+    await run(["open", page()]);
+    await setControl("b-abcdef12-1", "owner", "cli");
+    errs.length = 0;
+    expect(await run(["click", "#go"])).toBe(75);
+    expect(errs).toEqual(["Owner has control of b-abcdef12-1. Run `claude-manager browser wait`, then snapshot again."]);
+    expect(rig.fake.clicks("b-abcdef12-1")).toEqual([]);
+    expect(await run(["snapshot"])).toBe(0);
+  });
+
+  test("list shows each browser; close --mine closes only the caller's", async () => {
+    expect(await run(["list"])).toBe(0);
+    expect(said[0]).toBe("No browsers are open.");
+    await run(["open", page(), "--profile", "admin", "--task", "read docs", "--agent", "writer"]);
+    await run(["open", page()], caller("someoneelse1"));
+    said.length = 0;
+    await run(["list"]);
+    expect(said[0]!.split("\n")).toHaveLength(2);
+    expect(said[0]).toMatch(/b-abcdef12-1\s+admin\s+writer\s+agent\s+\S+\/account read docs/);
+    said.length = 0;
+    expect(await run(["close", "--mine"])).toBe(0);
+    expect(said[0]).toBe("closed b-abcdef12-1");
+    expect(readSessions().map((s) => s.id)).toEqual(["b-someonee-1"]);
+    await expect(run(["close", "b-abcdef12-9"])).rejects.toThrow(/no browser session/);
+  });
+
+  test("shot saves a png under browser/shots and prints its path", async () => {
+    await run(["open", page()]);
+    said.length = 0;
+    expect(await run(["shot"])).toBe(0);
+    expect(said[0]).toMatch(/browser\/shots\/b-abcdef12-1-.*\.png$/);
+    expect(existsSync(said[0]!)).toBe(true);
+  });
+
+  test("wait returns at once when the agent holds the browser", async () => {
+    await run(["open", page()]);
+    said.length = 0;
+    expect(await run(["wait"])).toBe(0);
+    expect(said[0]).toContain("handed b-abcdef12-1 back");
+  });
+});
+
+describe("browser login", () => {
+  test("opens a headed window, waits for it to close, then records lastLoginAt", async () => {
+    const done = runLogin(["admin", page()], ioFor(owner), { pollMs: 20 });
+    while (!rig.fake.session("b-abcdef12-1") || !readSession("b-abcdef12-1")?.daemonPid) await Bun.sleep(10);
+    expect(rig.fake.session("b-abcdef12-1")?.headed).toBe(true);
+    expect(listProfiles().find((p) => p.name === "admin")?.lastLoginAt ?? null).toBeNull();
+    await rig.fake.run(["--session", "b-abcdef12-1", "close"]);
+    expect(await done).toBe(0);
+    expect(said[0]).toContain("Log in by hand, then close the window");
+    expect(Date.parse(listProfiles().find((p) => p.name === "admin")!.lastLoginAt!)).toBeGreaterThan(0);
+    expect(readSessions()).toHaveLength(0);
+  });
+
+  test("a window left open is closed after the limit and no login is recorded", async () => {
+    await expect(runLogin(["admin", page()], ioFor(owner), { pollMs: 10, maxMs: 80 })).rejects.toThrow(/not closed in time/);
+    expect(listProfiles().find((p) => p.name === "admin")?.lastLoginAt ?? null).toBeNull();
+    expect(readSessions()).toHaveLength(0);
+  });
+
+  test("a bad profile name is refused before anything opens", async () => {
+    await expect(runLogin(["Bad Name"], ioFor(owner))).rejects.toThrow(/not a profile name/);
+    expect(readSessions()).toHaveLength(0);
+  });
+});
+
+describe("browser command: who may do what", () => {
+  const other = () => caller("someoneelse1");
+
+  test("an agent cannot close, shoot, wait on or drive another agent's browser; the owner can close it", async () => {
+    await run(["open", page()], other());
+    const id = "b-someonee-1";
+    for (const args of [["close", id], ["shot", "--session", id], ["wait", "--session", id], ["click", "#go", "--session", id]]) {
+      await expect(run(args)).rejects.toMatchObject({ reason: "conflict", code: "forbidden" });
+    }
+    expect(readSession(id)).not.toBeNull();
+    expect(await runBrowser(["close", id], ioFor(owner))).toBe(0);
+    expect(readSession(id)).toBeNull();
+  });
+
+  test("login and profiles rm are owner-only", async () => {
+    await expect(run(["login", "admin", page()])).rejects.toMatchObject({ code: "forbidden" });
+    await expect(run(["profiles", "rm", "admin"])).rejects.toMatchObject({ code: "forbidden" });
+    expect(readSessions()).toHaveLength(0);
+    expect(await run(["profiles", "note", "admin", "fine"])).toBe(0);
+    expect(await runBrowser(["profiles", "rm", "admin"], ioFor(owner))).toBe(0);
+  });
+
+  test("passthrough refuses non-http pages in every open form, and stream", async () => {
+    await run(["open", page()]);
+    const bad = [
+      ["open", "file:///etc/passwd"], ["goto", "javascript:alert(1)"], ["navigate", "chrome://settings"], ["open", "data:text/html,x"],
+      ["--json", "open", "file:///etc/passwd"], ["--json", "goto", "DATA:text/html,x"], ["tab", "new", "file:///x"], ["--bogus", "x", "open", "file:///x"],
+      ["open", "javascript:1/fetch('x')"], ["goto", "data:1/x"], ["goto", "intranet:8080"],
+    ];
+    for (const args of bad) await expect(run(args)).rejects.toThrow(/only http and https|cannot be checked/);
+    for (const sub of ["enable", "status"]) await expect(run(["stream", sub])).rejects.toMatchObject({ code: "forbidden" });
+    expect(rig.fake.calls().some((c) => c.argv.includes("file:///etc/passwd") || c.argv.includes("stream") && c.argv.includes("enable"))).toBe(false);
+    expect(await run(["open", `${site.url}/account`])).toBe(0);
+    // The fake knows no goto verb, so only that the guard let these through (they reached it) is checked.
+    await run(["goto", "localhost:3000/x"]);
+    await run(["goto", "example.com:8080"]);
+    expect(rig.fake.calls().filter((c) => c.argv.includes("goto")).map((c) => c.argv.at(-1))).toEqual(["localhost:3000/x", "example.com:8080"]);
+  });
+});

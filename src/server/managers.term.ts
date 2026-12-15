@@ -58,13 +58,23 @@ interface TermFeed {
 }
 
 /** Read per input frame from a paired device (the file is tiny), so a config change applies without a restart. */
-function configTerminalInput(): TerminalInput {
+export function configTerminalInput(): TerminalInput {
   try {
     return managersSettings(loadConfigSync()).settings.terminalInput;
   } catch (err) {
     console.warn(`dashboard: read terminalInput: ${(err as Error).message}; paired devices stay view-only`);
     return LOOPBACK;
   }
+}
+
+/**
+ * Why a socket may not send input to a terminal or a browser, or null; shared by both. A read-only dashboard refuses all
+ * input; `by` "loopback" (this computer) may; a paired device only when the owner set the existing `terminalInput: "paired"`.
+ */
+export function inputRefusal(readOnly: boolean, by: string, terminalInput: () => TerminalInput = configTerminalInput): string | null {
+  if (readOnly) return "dashboard is read-only (started with --read-only)";
+  if (by === LOOPBACK || terminalInput() === "paired") return null;
+  return 'input from paired devices is off (set terminalInput: "paired" in config.json)';
 }
 
 const statusOf = (err: unknown) =>
@@ -192,13 +202,6 @@ export function createTerms(send: Send, readOnly: boolean, sockets: Iterable<Ter
     if (wasSubscribed) releaseKeyboard(id, ws, holder);
   }
 
-  /** Why this socket may not send input, or null. */
-  function inputRefusal(ws: TermWs): string | null {
-    if (readOnly) return "dashboard is read-only (started with --read-only)";
-    if (ws.data.by === LOOPBACK || o.terminalInput() === "paired") return null;
-    return 'terminal input from paired devices is off (set terminalInput: "paired" in config.json)';
-  }
-
   /** The host call for an input frame, or a 400 message. */
   function inputCall(frame: Exclude<TermFrame, { type: "tsub" | "tunsub" }>, by: string): HostCall | string {
     const managerId = frame.id;
@@ -216,7 +219,7 @@ export function createTerms(send: Send, readOnly: boolean, sockets: Iterable<Ter
   }
 
   async function input(ws: TermWs, frame: Exclude<TermFrame, { type: "tsub" | "tunsub" }>) {
-    const why = inputRefusal(ws);
+    const why = inputRefusal(readOnly, ws.data.by, o.terminalInput);
     if (why) return refuse(ws, frame.id, STATUS.forbidden, why);
     const req = inputCall(frame, ws.data.keyboard);
     if (typeof req === "string") return refuse(ws, frame.id, STATUS.badRequest, req);

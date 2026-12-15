@@ -1,0 +1,29 @@
+import type { Topic } from "./guide.topics.ts";
+
+// The browser guide: one text, shown as the `browser` topic and as a short section of the claude-manager skill.
+// Syntax follows the plan (docs/decisions/browser-agent-plan.md, decision 10) and the exit-75 text in browser.control.ts.
+
+/** The rules an agent follows to use a browser, shortest form. */
+export const BROWSER_RULES: string[] = [
+  "Open one, then drive it: `claude-manager browser open <url> --profile <name> --task \"what you do here\"` prints the session id (`--profile` is a saved login, ask the owner when unsure; `--task` shows on their tile); then `claude-manager browser snapshot`, `claude-manager browser click <ref>`, `claude-manager browser fill <ref> <text>` or any agent-browser verb. With several sessions add `--session <id>`.",
+  "Exit 75 means the owner took over the window: run `claude-manager browser wait`, then `claude-manager browser snapshot` again before you act; do not retry in a loop. At a login wall or captcha do not guess passwords: stop and tell the owner. Logins are done once by the owner with `claude-manager browser login <profile>`.",
+  "Only http and https pages. Never call agent-browser directly and never touch its stream port: only claude-manager browser commands keep the lock, the audit and the owner's view right. Never kill browser processes yourself.",
+  "When done: `claude-manager browser close` (your newest session; `--mine` closes all of yours). `claude-manager browser list` shows what is open.",
+];
+
+export const BROWSER_TOPIC: Topic = {
+  summary: "Open web pages with a saved login, hand over to the owner, close",
+  text: [
+    "You get a real Chrome the owner can watch and take over. Use it instead of your own browser tools when a page needs a login or the owner should see it.",
+    ...BROWSER_RULES,
+    "`claude-manager browser check` runs the robot-detection test pages and saves screenshots; `claude-manager doctor` shows the Browser rows. Linux is unverified; Windows is not supported yet.",
+  ],
+  commands: ["browser"],
+  aliases: ["browse", "chrome", "web", "peramban"],
+};
+
+/** The browser section of the skill: a heading that names the topic, then the rules. */
+export const browserSkillSection = (): string[] => [
+  "", "# Browse the web (guide topic: browser)",
+  ...BROWSER_RULES.map((r) => `- ${r}`),
+];
