@@ -6,8 +6,11 @@ import type { ExitReason, ManagerRecord } from "./host.types.ts";
 /** How long a manager may stay suspended with open tasks before the alert. */
 export const SUSPENDED_ALERT_MIN = 10;
 const MS_PER_MIN = 60_000;
-/** Suspends nobody chose: a host interrupt, the budget, a host restart that was not resumed, a restart that did not start again. */
-const WATCHED: readonly ExitReason[] = ["cut", "budget", "host-restart", "restart"];
+/**
+ * Suspends nobody chose: a host interrupt, the budget, a host restart that was not resumed, a restart that did not start
+ * again, and a chat the connection failover parked (every Claude connection out) that is still not resumed.
+ */
+const WATCHED: readonly ExitReason[] = ["cut", "budget", "host-restart", "restart", "connection"];
 
 export interface SuspendWatchDeps {
   list: () => ManagerRecord[];

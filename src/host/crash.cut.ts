@@ -25,6 +25,7 @@ export function cutRule(exit: Pick<Exit, "reason" | "cut">): string {
     case "budget": return "the budget guard";
     case "send-now": return `a new message sent with "now"`;
     case "restart": return "a restart of the session";
+    case "connection": return "the connection failover (every Claude connection rate-limited or rejected)";
     default: return "the host";
   }
 }

@@ -1,6 +1,7 @@
 import { redactSecrets } from "../policy/secret.redact.ts";
 import type { UiEvent } from "./chat.events.ts";
 import type { TurnError, TurnErrorClass, TurnErrorNext } from "./connection.types.ts";
+import type { CutBy } from "./manager.record.ts";
 
 // Why a chat turn failed, from what Claude Code really reported: the result (subtype, `result` text, `errors`), the turn's
 // stream events (API retries, assistant errors, tool results, tool calls) and, when the child died, its exit and stderr.
@@ -39,6 +40,21 @@ export interface TurnFailureInput {
   tools?: readonly string[];
   /** Why this turn can't be sent again (no message of its own, a retry already pending); unset = it can. */
   noResend?: string;
+  /** Who interrupted the turn, when the host did (`turn_end.cut`); unset = no host or owner interrupt was recorded. */
+  cut?: CutBy;
+}
+
+/** A denied tool result in the host's own words: a policy hook reason, the unattended-node deny or the approval timeout. */
+const AUTO_DENY = /claude-manager[: ]|This node is unattended|The owner did not answer within/;
+
+/** What interrupted a turn, for the interrupted marker: a person, a named host rule, an automatic deny, or Claude Code itself. */
+function interrupter(i: TurnFailureInput): string {
+  const c = i.cut;
+  if (c?.by === "owner") return "the owner (a person)";
+  const host = c && (c.rule ?? { budget: "the budget guard", "send-now": `a new message sent with "now"`, restart: "a restart of the session", host: "the host" }[c.by]);
+  if (host) return `${host}; no person did it`;
+  const denied = i.events.some((e) => e.type === "tool_result" && e.isError && AUTO_DENY.test(e.preview));
+  return denied ? "Claude Code after a tool call the policy denied automatically; no person did it" : "Claude Code itself; no person and no host interrupt was recorded";
 }
 
 /** `cause`: the plain-words cause alone (redacted); `message`: the cause and the next step. */
@@ -69,7 +85,7 @@ const firstLine = (s: string) => s.trim().split("\n")[0]?.trim().slice(0, 200) ?
 /** The cause only, in plain words, and the class. */
 function causeOf(i: TurnFailureInput): { class: TurnErrorClass; cause: string } {
   const r = i.result;
-  if (r && (r.subtype === "interrupted" || r.terminalReason === "interrupted" || r.terminalReason === "aborted")) return { class: "interrupted", cause: "The turn was interrupted (a stop or a message sent with \"now\")" };
+  if (r && (r.subtype === "interrupted" || r.terminalReason === "interrupted" || r.terminalReason === "aborted")) return { class: "interrupted", cause: `The turn was interrupted by ${interrupter(i)}` };
   if (!r && i.garbled) return { class: "stream", cause: `Claude Code printed ${i.garbled} line${i.garbled === 1 ? "" : "s"} the host could not read, then ended the turn` };
   const texts = [r?.text ?? "", ...(r?.errors ?? []), ...i.events.flatMap((e) => (e.type === "message" && e.error ? [e.error, e.text] : []))].filter(Boolean);
   const all = texts.join("\n");

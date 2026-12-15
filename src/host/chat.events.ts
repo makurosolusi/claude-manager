@@ -7,6 +7,7 @@
 import { contextPctOf, mapStream, mapUser, mapWorker, num, str, textOf, toolUsesOf, type Json } from "./chat.events.map.ts";
 import { COMPACT_TEXT, mapCompactBoundary, mapTask, TASK_PHASES, TASK_SUMMARY_MAX } from "./chat.events.tasks.ts";
 import { mapRateLimit, turnModelsOf, type RateLimitEvent, type TurnModel } from "./chat.events.usage.ts";
+import type { CutBy } from "./manager.record.ts";
 import type { ChangeEntry } from "./shadow.types.ts";
 import type { EventImage } from "../attachments/attachments.blocks.ts";
 
@@ -89,6 +90,8 @@ export type UiEvent =
       error?: { text: string; errors: string[] };
       /** Stdout lines of this turn that were not JSON (a garbled stream); absent when none. */
       garbled?: number;
+      /** Who interrupted this turn, set by the host (manager.spawn.ts `applyEvent`) when it or the owner did. */
+      cut?: CutBy;
     }
   /** Account rate-limit reading (`rate_limit_event`), host-side and UI-only: never persisted with account info. */
   | RateLimitEvent;

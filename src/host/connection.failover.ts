@@ -169,8 +169,10 @@ export class ConnectionFailover {
     }
     this.turns.seen(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
     if (rec.mode === "terminal") return; // the owner restarts it (health: "Restart with <next>")
-    const n = (this.switches.get(id) ?? 0) + 1;
-    if (n > Math.max(1, port.list().entries.length)) return this.d.log(`manager ${id}: ${n - 1} connection switches this turn; leaving the error to the owner`);
+    // The cap stops switches between usable entries; with none usable the chat is parked for the earliest reset, never
+    // left with a dead turn nothing resumes (it was then reaped idle and stayed suspended silently).
+    const n = (this.switches.get(id) ?? 0) + (to ? 1 : 0);
+    if (to && n > Math.max(1, port.list().entries.length)) return this.d.log(`manager ${id}: ${n - 1} connection switches this turn; leaving the error to the owner`);
     this.switches.set(id, n);
     this.handling.add(id);
     if (to && !replaced) this.guard(id, "saving the current connection", () => port.setCurrent(to!.id));

@@ -1,0 +1,1 @@
+When every Claude connection is rate-limited, a chat now waits and resumes by itself at the earliest reset; one that stays suspended with open tasks alerts you (notification, Telegram, node report), and an interrupted turn says whether a person, a host rule or an automatic policy deny stopped it.
