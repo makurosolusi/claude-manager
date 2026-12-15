@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ATTACHMENTS_API, type AttachmentItem } from "../../attachments/attachments.types.ts";
 import { DeleteFlowView, useImageDelete } from "@/components/chat.attachments.delete.tsx";
-import { canDelete, itemKey, PickBox, pickedItems, SelectBar, useImageSelection, type DeletableImage, type ListedImage } from "@/components/chat.attachments.select.tsx";
+import { itemKey, PickBox, pickedItems, SelectBar, useImageSelection } from "@/components/chat.attachments.select.tsx";
 import { ImageGrid, imageLabel } from "@/components/chat.images.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
@@ -13,16 +13,16 @@ export const senderOf = (it: Pick<AttachmentItem, "kind" | "by">): string => (it
 
 /** The chat's stored images, newest first; read again whenever `refresh` changes (a new message or tool result, a delete). */
 export function useChatAttachments(managerId: string, refresh: unknown) {
-  const [state, setState] = useState<{ items: ListedImage[]; next: string | null; error: string | null; loading: boolean }>({ items: [], next: null, error: null, loading: true });
+  const [state, setState] = useState<{ items: AttachmentItem[]; next: string | null; error: string | null; loading: boolean }>({ items: [], next: null, error: null, loading: true });
   useEffect(() => {
     let live = true;
-    call<{ items: ListedImage[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}`).then(
+    call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}`).then(
       (r) => live && setState({ ...r, error: null, loading: false }),
       (e: unknown) => live && setState((s) => ({ ...s, error: whyOf(e), loading: false })),
     );
     return () => { live = false; };
   }, [managerId, refresh]);
-  const more = () => state.next !== null && call<{ items: ListedImage[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}&before=${encodeURIComponent(state.next)}`).then(
+  const more = () => state.next !== null && call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}&before=${encodeURIComponent(state.next)}`).then(
     (r) => setState((s) => ({ ...s, items: [...s.items, ...r.items], next: r.next })),
     (e: unknown) => setState((s) => ({ ...s, error: whyOf(e) })),
   );
@@ -32,8 +32,8 @@ export function useChatAttachments(managerId: string, refresh: unknown) {
 const LINK = "min-h-6 text-xs underline-offset-2 hover:underline max-sm:min-h-11";
 
 interface RowProps {
-  it: ListedImage;
-  /** Delete and select are offered (the page can write and the item names its place in the message). */
+  it: AttachmentItem;
+  /** Delete and select are offered (the page can write). */
   canWrite: boolean;
   selecting: boolean; picked: boolean; busy: boolean;
   onToggle: () => void; onDelete: () => void; onLocate?: () => void;
@@ -41,17 +41,16 @@ interface RowProps {
 
 /** One image of the list: the thumbnail, who and when, Show in chat and Delete; a checkbox in select mode. */
 export function FileRow({ it, canWrite, selecting, picked, busy, onToggle, onDelete, onLocate }: RowProps) {
-  const deletable = canWrite && canDelete(it);
   return (
     <li className="flex items-start gap-2">
-      {selecting && deletable && <PickBox label={imageLabel(it, it.idx ?? 0)} checked={picked} onToggle={onToggle} />}
+      {selecting && canWrite && <PickBox label={imageLabel(it, it.idx)} checked={picked} onToggle={onToggle} />}
       <div className="flex min-w-0 flex-col gap-1">
         <ImageGrid images={[it]} />
         <p className="text-xs text-muted-foreground">{senderOf(it)} · {fmtTime(new Date(it.at).toISOString())}</p>
-        {!selecting && (onLocate || deletable) && (
+        {!selecting && (onLocate || canWrite) && (
           <p className="flex gap-3">
             {onLocate && <button type="button" onClick={onLocate} className={LINK}>Show in chat</button>}
-            {deletable && <button type="button" onClick={onDelete} disabled={busy} className={`${LINK} text-tone-danger-fg disabled:opacity-60`}>Delete</button>}
+            {canWrite && <button type="button" onClick={onDelete} disabled={busy} className={`${LINK} text-tone-danger-fg disabled:opacity-60`}>Delete</button>}
           </p>
         )}
       </div>
@@ -66,7 +65,7 @@ export function ChatAttachments({ managerId, refresh, onLocate }: { managerId: s
   const canWrite = useWriteMode() === true;
   const sel = useImageSelection();
   const flow = useImageDelete(() => { sel.stop(); setRev((n) => n + 1); });
-  const ask = (items: DeletableImage[]) => flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })));
+  const ask = (items: AttachmentItem[]) => flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })));
   const body = a.loading ? <p className="text-xs text-muted-foreground">Loading…</p>
     : a.error ? <p role="alert" className="text-xs text-tone-danger-fg">Could not list the images: {a.error}</p>
     : !a.items.length ? <p className="text-xs text-muted-foreground">No images in this chat yet.</p>
@@ -75,9 +74,9 @@ export function ChatAttachments({ managerId, refresh, onLocate }: { managerId: s
         {canWrite && <SelectBar on={sel.on} count={sel.picked.size} busy={flow.busy} onStart={sel.start} onAll={() => sel.all(a.items)} onDelete={() => ask(pickedItems(a.items, sel.picked))} onCancel={sel.stop} />}
         <ul className="flex flex-col gap-3" aria-label="Images in this chat">
           {a.items.map((it) => (
-            <FileRow key={`${it.uuid}:${it.idx ?? it.key}`} it={it} canWrite={canWrite} selecting={sel.on} busy={flow.busy}
-              picked={canDelete(it) && sel.picked.has(itemKey(it))} onToggle={() => canDelete(it) && sel.toggle(itemKey(it))}
-              onDelete={() => canDelete(it) && ask([it])} onLocate={onLocate && (() => onLocate({ kind: it.kind, uuid: it.uuid }))} />
+            <FileRow key={itemKey(it)} it={it} canWrite={canWrite} selecting={sel.on} busy={flow.busy}
+              picked={sel.picked.has(itemKey(it))} onToggle={() => sel.toggle(itemKey(it))}
+              onDelete={() => ask([it])} onLocate={onLocate && (() => onLocate({ kind: it.kind, uuid: it.uuid }))} />
           ))}
         </ul>
         {a.next !== null && <button type="button" onClick={() => void a.more()} className="h-8 rounded-md border text-xs hover:bg-accent max-sm:h-11">Show older</button>}

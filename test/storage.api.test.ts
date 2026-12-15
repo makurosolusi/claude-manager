@@ -7,7 +7,8 @@ import { withFileLock } from "../src/storage/file.lock.ts";
 import { imageTooLargeText, MAX_IMAGE_BYTES } from "../src/workspace.limits.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import type { ApiModule } from "../src/server/api.routes.ts";
-import { makeStorageModule, storageModule, type StoragePort } from "../src/server/storage.api.ts";
+import { saveState } from "../src/host/host.state.ts";
+import { makeStorageModule, sessionLookup, storageModule, type StoragePort } from "../src/server/storage.api.ts";
 import { workspaceModule } from "../src/server/workspace.api.ts";
 import { blob, image, sid } from "./attachments.fixture.ts";
 import { BASE, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
@@ -132,6 +133,26 @@ describe("the real service", () => {
     image(s, "n1", blob(300));
     const page = (await (await get(storageModule, `/groups?by=chat&project=${encodeURIComponent("/work/proj")}`)).json()) as Page<StorageGroup>;
     expect(page.items.map((g) => [g.key, g.root, g.title])).toEqual([[s, "/work/proj", "Fix the login page"]]);
+  });
+
+  test("a chat a manager runs carries its manager id, from the host's records (also after /clear moved it to a new session)", async () => {
+    const [a, b, c] = [sid(41), sid(42), sid(43)];
+    for (const s of [a, b, c]) {
+      db.run("INSERT INTO sessions (id, project_cwd, title, main_agent) VALUES (?, '/work/mgr', 'chat', NULL)", [s]);
+      image(s, `m${s.slice(-2)}`, blob(200));
+    }
+    // test-only: the record fields the lookup reads
+    saveState({ version: 1, managers: [{ id: a, cwd: "/work/mgr" }, { id: "mgr-2", sessionId: b, cwd: "/work/mgr" }] as never, pins: {} });
+    const page = (await (await get(storageModule, `/groups?by=chat&project=${encodeURIComponent("/work/mgr")}`)).json()) as Page<StorageGroup>;
+    const ids = new Map(page.items.map((g) => [g.key, g.managerId]));
+    expect([ids.get(a), ids.get(b), ids.get(c)]).toEqual([a, "mgr-2", undefined]);
+  });
+
+  test("the lookup reads the manager records once per page, whatever its size", () => {
+    let reads = 0;
+    const lookup = sessionLookup(db, () => { reads++; return new Map(); });
+    lookup([sid(41), sid(42), sid(43)]);
+    expect(reads).toBe(1);
   });
 
   test("a clean while another holds the storage lock answers 423", async () => {

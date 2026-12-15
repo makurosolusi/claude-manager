@@ -5,12 +5,8 @@ import { DELETE_MAX } from "@/lib/storage.client.ts";
 
 // Select mode of the Files card: which loaded images are picked for one Delete (at most DELETE_MAX).
 
-/** A Files card item; `idx` is its place in the message, which Delete needs (an item without it cannot be deleted). */
-export type ListedImage = AttachmentItem & { idx?: number };
-export type DeletableImage = AttachmentItem & { idx: number };
-
-export const canDelete = (it: ListedImage): it is DeletableImage => typeof it.idx === "number";
-export const itemKey = (it: DeletableImage): string => imageKey(it.uuid, it.idx);
+/** The store key of a Files card item: its message and its place in it, which Delete names. */
+export const itemKey = (it: AttachmentItem): string => imageKey(it.uuid, it.idx);
 
 /** `picked` with `key` flipped; a new pick past DELETE_MAX is refused. */
 export function togglePick(picked: ReadonlySet<string>, key: string): Set<string> {
@@ -20,11 +16,11 @@ export function togglePick(picked: ReadonlySet<string>, key: string): Set<string
   return next;
 }
 
-/** Select all loaded: the first DELETE_MAX images that can be deleted. */
-export const pickAll = (items: readonly ListedImage[]): Set<string> => new Set(items.filter(canDelete).slice(0, DELETE_MAX).map(itemKey));
+/** Select all loaded: the first DELETE_MAX images. */
+export const pickAll = (items: readonly AttachmentItem[]): Set<string> => new Set(items.slice(0, DELETE_MAX).map(itemKey));
 
 /** The picked images, in list order. */
-export const pickedItems = (items: readonly ListedImage[], picked: ReadonlySet<string>): DeletableImage[] => items.filter(canDelete).filter((it) => picked.has(itemKey(it)));
+export const pickedItems = (items: readonly AttachmentItem[], picked: ReadonlySet<string>): AttachmentItem[] => items.filter((it) => picked.has(itemKey(it)));
 
 /** Select mode and the picks. */
 export function useImageSelection() {
@@ -35,7 +31,7 @@ export function useImageSelection() {
     start: () => setOn(true),
     stop: () => { setOn(false); setPicked(new Set()); },
     toggle: (key: string) => setPicked((p) => togglePick(p, key)),
-    all: (items: readonly ListedImage[]) => setPicked(pickAll(items)),
+    all: (items: readonly AttachmentItem[]) => setPicked(pickAll(items)),
   };
 }
 

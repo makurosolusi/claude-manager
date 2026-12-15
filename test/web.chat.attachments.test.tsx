@@ -3,12 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DeleteResult } from "../src/attachments/storage.types.ts";
 import { FileRow } from "../src/web/components/chat.attachments.list.tsx";
 import { DeleteFlowView, type ImageDelete } from "../src/web/components/chat.attachments.delete.tsx";
-import { canDelete, pickAll, pickedItems, SelectBar, togglePick, type ListedImage } from "../src/web/components/chat.attachments.select.tsx";
+import { pickAll, pickedItems, SelectBar, togglePick } from "../src/web/components/chat.attachments.select.tsx";
+import type { AttachmentItem } from "../src/attachments/attachments.types.ts";
 import { loadSession } from "../src/web/lib/api.write.ts";
 import { DELETE_MAX, deleteConfirmText, deleteImages, restoreImages } from "../src/web/lib/storage.client.ts";
 
 const SHA = "b".repeat(64); // test-only key
-const item = (uuid: string, idx?: number): ListedImage => ({ key: SHA, mime: "image/png", size: 2048, uuid, kind: "user", by: "loopback", at: Date.UTC(2026, 11, 1), ...(idx === undefined ? {} : { idx }) });
+const item = (uuid: string, idx = 0): AttachmentItem => ({ key: SHA, mime: "image/png", size: 2048, uuid, idx, kind: "user", by: "loopback", at: Date.UTC(2026, 11, 1) });
 const noop = () => {};
 const row = (over: Partial<Parameters<typeof FileRow>[0]> = {}) =>
   renderToStaticMarkup(<FileRow it={item("u1", 0)} canWrite selecting={false} picked={false} busy={false} onToggle={noop} onDelete={noop} onLocate={noop} {...over} />);
@@ -38,10 +39,6 @@ describe("Files card rows", () => {
     expect(html).toContain("Show in chat");
     expect(html).not.toContain(">Delete<");
   });
-  test("an item that does not name its place in the message cannot be deleted", () => {
-    expect(row({ it: item("u1") })).not.toContain(">Delete<");
-    expect(canDelete(item("u1"))).toBe(false);
-  });
   test("in select mode each image has a checkbox and the per-item actions step aside", () => {
     const html = row({ selecting: true, picked: true });
     expect(html).toContain('type="checkbox"');
@@ -57,11 +54,12 @@ describe("selection", () => {
     const full = new Set(Array.from({ length: DELETE_MAX }, (_, i) => `m:${i}`));
     expect(togglePick(full, "x:0").size).toBe(DELETE_MAX);
   });
-  test("Select all loaded takes the first 100 deletable images, in list order", () => {
-    const items = [item("u0"), ...Array.from({ length: DELETE_MAX + 5 }, (_, i) => item(`u${i + 1}`, 0))];
+  test("Select all loaded takes the first 100 images, in list order, each by message and index", () => {
+    const items = [item("u0", 2), ...Array.from({ length: DELETE_MAX + 5 }, (_, i) => item(`u${i + 1}`))];
     const all = pickAll(items);
     expect(all.size).toBe(DELETE_MAX);
-    expect(all.has("u0:0")).toBe(false);
+    expect(all.has("u0:2")).toBe(true);
+    expect(all.has(`u${DELETE_MAX}:0`)).toBe(false);
     expect(pickedItems(items, new Set(["u3:0", "u1:0"])).map((i) => i.uuid)).toEqual(["u1", "u3"]);
   });
   test("the bar: Select, then Select all loaded, Delete N and Cancel", () => {
