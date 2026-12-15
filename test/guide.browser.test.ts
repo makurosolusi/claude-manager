@@ -23,6 +23,15 @@ describe("browser guide", () => {
     expect(text).toContain("browser close");
   });
 
+  test("the rules cover attaching to an owner-started browser and the blocked debugging-port verbs", () => {
+    const text = BROWSER_RULES.join("\n");
+    expect(text).toContain("A browser the owner started");
+    expect(text).toContain("--session <id>");
+    expect(text).toContain("browser needs-you");
+    expect(text).toContain("You cannot close it");
+    for (const verb of ["get cdp-url", "connect", "--cdp", "inspect", "dashboard"]) expect(text).toContain(`\`${verb}\``);
+  });
+
   test("the skill carries the browser section and stays one skill within its line limit", () => {
     const skill = renderSkill(commands, "/opt/claude-manager");
     expect(skill).toContain("# Browse the web");

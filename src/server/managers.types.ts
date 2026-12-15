@@ -86,22 +86,45 @@ export type ClientFrame =
   | { type: "shin"; id: string; data: string }
   | { type: "shresize"; id: string; cols: number; rows: number }
   | { type: "fsub" | "funsub"; root: string }
-  /** Browser live view: `thumb` ≤1 fps, `stage` every frame (one per socket; a new stage turns the old one into a thumb). */
-  | { type: "bsub"; id: string; mode?: "thumb" | "stage" }
+  /**
+   * Browser live view: `thumb` ≤1 fps, `stage` up to 30 fps (15 off loopback), `maxFps` lowers that (1-30). One stage
+   * per socket: a new stage turns the old one into a thumb. At most 2 frames go unacked per viewer (`back`).
+   */
+  | { type: "bsub"; id: string; mode?: "thumb" | "stage"; maxFps?: number }
   | { type: "bunsub"; id: string }
+  /** The viewer drew bframe `seq` (cumulative). With no ack for 5 s the server sends again anyway. */
+  | { type: "back"; id: string; seq: number }
   /** Page input, relayed only while the owner holds control (else 409); input rights as for terminals (else 403). */
   | { type: "binput"; id: string; event: BrowserInputEvent }
   /** Take over (`take: true`) or hand back the browser. */
   | { type: "bcontrol"; id: string; take: boolean };
 
-/** One page input event, in agent-browser's stream shape. Wheel: `mouseWheel` with deltaX/deltaY. `input_text` (paste): one keyDown per character upstream. */
+const MOVES = ["moveToBeginningOfLine", "moveToEndOfLine", "moveWordLeft", "moveWordRight", "moveToBeginningOfDocument", "moveToEndOfDocument"] as const;
+/** Editing commands a key event may carry (Chrome's names). Paste is not one: it goes as input_insert_text. */
+export const BROWSER_KEY_COMMANDS = ["selectAll", "copy", "cut", "undo", "redo", ...MOVES, ...MOVES.map((m) => `${m}AndModifySelection` as const)] as const;
+export type BrowserKeyCommand = (typeof BROWSER_KEY_COMMANDS)[number];
+
+/**
+ * One page input event, in agent-browser's stream shape. Modifiers: 1 Alt, 2 Ctrl, 4 Meta, 8 Shift. Wheel: `mouseWheel`
+ * with deltaX/deltaY. A shortcut: `rawKeyDown` with `windowsVirtualKeyCode` and `commands` (e.g. ["selectAll"]).
+ * Paste: `input_insert_text` (≤10k characters). `input_text` is the v1 paste (one keyDown per character upstream).
+ */
 export type BrowserInputEvent =
   | { type: "input_mouse"; eventType: "mousePressed" | "mouseReleased" | "mouseMoved" | "mouseWheel"; x: number; y: number; button?: "left" | "middle" | "right" | "none"; clickCount?: number; deltaX?: number; deltaY?: number; modifiers?: number }
-  | { type: "input_keyboard"; eventType: "keyDown" | "keyUp" | "char"; key: string; code?: string; text?: string; modifiers?: number }
+  | { type: "input_keyboard"; eventType: "keyDown" | "rawKeyDown" | "keyUp" | "char"; key: string; code?: string; text?: string; windowsVirtualKeyCode?: number; modifiers?: number; commands?: BrowserKeyCommand[] }
+  | { type: "input_insert_text"; text: string }
   | { type: "input_text"; text: string };
 
+/** One tab of a browser session (`id` is agent-browser's tN). */
+export interface BrowserTab {
+  id: string;
+  title: string;
+  url: string;
+  active: boolean;
+}
+
 /** The browser client frame types. */
-export const BROWSER_FRAMES = ["bsub", "bunsub", "binput", "bcontrol"] as const;
+export const BROWSER_FRAMES = ["bsub", "bunsub", "back", "binput", "bcontrol"] as const;
 export type BrowserFrame = Extract<ClientFrame, { type: (typeof BROWSER_FRAMES)[number] }>;
 
 /** The terminal client frame types. */
@@ -132,8 +155,13 @@ export type ServerFrame =
   | { type: "sherror"; id: string; error: string; status: number }
   /** Paths (relative, ≤200) that changed under the subscribed root; `overflow` when there were more. */
   | { type: "fs"; root: string; paths: string[]; overflow?: true }
-  /** One JPEG frame (base64) of a browser session, `w`x`h` its viewport. */
-  | { type: "bframe"; id: string; data: string; w: number; h: number }
+  /** One JPEG frame (base64) of a browser session, `w`x`h` its page size; ack it with `back {id, seq}` once drawn. `seq` rises per session, across stream reconnects. */
+  | { type: "bframe"; id: string; seq: number; data: string; w: number; h: number }
+  /**
+   * The page state of a watched session, sent to its viewers on change and on joining. `url` (and each tab's) is the full
+   * URL only for a socket with input rights, else host and path. `stream`: connecting, live, or ended (a berror follows).
+   */
+  | { type: "bstate"; id: string; url: string; tabs: BrowserTab[]; stream: "connecting" | "live" | "ended"; loading: boolean }
   /** Every browser session on this machine, sent to each socket whenever the list changes. */
   | { type: "bevent"; sessions: BrowserSessionView[] }
   /** A refused browser action: 400 bad frame, 403 no input rights, 404 no session, 409 owner not in control, 429 backed up, 502 stream failed. */

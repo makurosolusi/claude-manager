@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import type { ProfileInfo } from "../src/browser/browser.profiles.ts";
-import { deleteBlock, handBackText, keyInput, lastLoginText, mouseInput, pasteInput, profileLabel, profilesOf, scalePoint, sessionsOf, statusOf, wheelInput, type BrowserSession } from "../src/web/lib/browser.view.ts";
+import { browserName, deleteBlock, handBackText, lastLoginText, mouseInput, openRequest, pasteInput, profileLabel, profilesOf, scalePoint, sessionsOf, stageMode, startedByText, statusOf, wheelInput, whoOf, type BrowserSession } from "../src/web/lib/browser.view.ts";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import type { SocketLike } from "../src/web/lib/managers.socket.ts";
 
 export const session = (over: Partial<BrowserSession> = {}): BrowserSession => ({
   id: "b-ab12cd34-1", owner: { callerId: "ab12cd34", agent: "coder", task: "Check the invoice" }, profile: "admin", clone: null, streamPort: 9222, daemonPid: 1,
-  createdAt: 1, lastBeat: 2, lastAction: "click #pay", url: "example.com/pay", control: "agent", attention: null, headed: false, ...over,
+  createdAt: 1, lastBeat: 2, lastAction: "click #pay", url: "example.com/pay", control: "agent", attention: null, headed: false,
+  startedBy: "agent", attached: null, login: false, ...over,
 });
+/** An owner-started session as the server sends it (b-owner-N, the owner holds control from the start). */
+export const ownerSession = (over: Partial<BrowserSession> = {}): BrowserSession =>
+  session({ id: "b-owner-1", owner: { callerId: null, agent: "owner", task: "" }, control: "owner", startedBy: "owner", lastAction: "", ...over });
 const profile = (over: Partial<ProfileInfo> = {}): ProfileInfo => ({ name: "admin", note: "", createdAt: "2026-01-01T00:00:00Z", lastLoginAt: null, lastUsedAt: null, heldBy: null, ...over });
 
 describe("tile text", () => {
@@ -16,6 +20,32 @@ describe("tile text", () => {
     expect(statusOf(session({ attention: "captcha" })).label).toBe("Needs you");
     expect(statusOf(session({ attention: "captcha", control: "owner" })).label).toBe("Paused");
     expect(statusOf(session({ control: "owner", headed: true })).label).toBe("Login window");
+  });
+  test("owner sessions: Yours while nobody is attached, Logging in for a login, the agent's states once attached", () => {
+    expect(statusOf(ownerSession()).label).toBe("Yours");
+    expect(statusOf(ownerSession({ login: true })).label).toBe("Logging in");
+    expect(statusOf(ownerSession({ attached: { callerId: null, agent: "coder" } })).label).toBe("Paused");
+    expect(statusOf(ownerSession({ attached: { callerId: null, agent: "coder" }, control: "agent" })).label).toBe("Working");
+  });
+  test("who started it: you or the agent, and who is attached", () => {
+    expect(startedByText(session())).toBe("Started by coder");
+    expect(startedByText(ownerSession())).toBe("Started by you");
+    expect(startedByText(ownerSession({ attached: { callerId: null, agent: "tester" } }))).toBe("Started by you · tester attached");
+    expect(whoOf(ownerSession())).toBe("You");
+    expect(whoOf(session())).toBe("coder");
+    expect(browserName(ownerSession())).toBe("Your browser");
+    expect(browserName(session())).toBe("coder's browser");
+  });
+  test("stage mode: login, own (Close only) or shared (take over / hand back)", () => {
+    expect(stageMode(ownerSession({ login: true }))).toBe("login");
+    expect(stageMode(ownerSession())).toBe("own");
+    expect(stageMode(ownerSession({ attached: { callerId: null, agent: "coder" } }))).toBe("shared");
+    expect(stageMode(session())).toBe("shared");
+    expect(stageMode(session({ startedBy: undefined, attached: undefined, login: undefined }))).toBe("shared"); // a pre-v2 record
+  });
+  test("the New browser request leaves out a blank URL and sends login only for a login", () => {
+    expect(openRequest(" shop ", "  ", false)).toEqual({ profile: "shop" });
+    expect(openRequest("shop", " https://x.test/login ", true)).toEqual({ profile: "shop", url: "https://x.test/login", login: true });
   });
   test("a copy says so in the profile badge", () => {
     expect(profileLabel(session())).toBe("admin");
@@ -59,15 +89,12 @@ describe("stage input", () => {
     expect(scalePoint({ x: 5000, y: 5000 }, rect, { w: 1440, h: 900 })).toEqual({ x: 1439, y: 899 });
     expect(scalePoint({ x: 1, y: 1 }, { ...rect, width: 0 }, { w: 1440, h: 900 })).toEqual({ x: 0, y: 0 });
   });
-  test("mouse, wheel, key and paste events have the stream's shape", () => {
-    expect(mouseInput("mousePressed", { x: 3, y: 4 }, 2, 2)).toEqual({ type: "input_mouse", eventType: "mousePressed", x: 3, y: 4, button: "right", clickCount: 2 });
-    expect(mouseInput("mouseMoved", { x: 1, y: 1 }, 0, 0)).toMatchObject({ button: "left", clickCount: 1 });
-    expect(wheelInput({ x: 5, y: 6 }, 0, 120)).toEqual({ type: "input_mouse", eventType: "mouseWheel", x: 5, y: 6, deltaX: 0, deltaY: 120 });
-    expect(keyInput("keyDown", { key: "z" })).toEqual({ type: "input_keyboard", eventType: "keyDown", key: "z", text: "z" });
-    expect(keyInput("keyDown", { key: "Enter" })).toEqual({ type: "input_keyboard", eventType: "keyDown", key: "Enter" });
-    expect(keyInput("keyDown", { key: "c", metaKey: true })).toEqual({ type: "input_keyboard", eventType: "keyDown", key: "c" });
-    expect(keyInput("keyDown", { key: "Escape" })).toBeNull();
-    expect(pasteInput("héllo")).toEqual({ type: "input_text", text: "héllo" });
+  test("mouse, wheel and paste events have the stream's shape", () => {
+    expect(mouseInput("mousePressed", { x: 3, y: 4 }, "right", 2, 8)).toEqual({ type: "input_mouse", eventType: "mousePressed", x: 3, y: 4, button: "right", clickCount: 2, modifiers: 8 });
+    expect(mouseInput("mousePressed", { x: 3, y: 4 })).toMatchObject({ button: "left", clickCount: 1, modifiers: 0 });
+    expect(mouseInput("mouseMoved", { x: 1, y: 1 }, "none", 3)).toMatchObject({ button: "none", clickCount: 0 });
+    expect(wheelInput({ x: 5, y: 6 }, 0, 120, 2)).toEqual({ type: "input_mouse", eventType: "mouseWheel", x: 5, y: 6, button: "none", clickCount: 0, deltaX: 0, deltaY: 120, modifiers: 2 });
+    expect(pasteInput("Selamat pagi, apa kabar? 😀")).toEqual({ type: "input_insert_text", text: "Selamat pagi, apa kabar? 😀" });
     expect(pasteInput("")).toBeNull();
   });
 });
@@ -99,13 +126,13 @@ describe("feed", () => {
     expect(feed.subscribe("b1", "thumb")).toBeUndefined();
     expect(sock.sent).toHaveLength(1); // not ready yet: nothing is queued
     sock.push({ type: "ready" });
-    expect(sock.sent[1]).toEqual({ type: "bsub", id: "b1", mode: "thumb" }); // the wanted set is sent on ready
+    expect(sock.sent[1]).toEqual({ type: "bsub", id: "b1", mode: "thumb", maxFps: 1 }); // the wanted set is sent on ready
     feed.subscribe("b1", "thumb");
     expect(sock.sent).toHaveLength(2);
     feed.subscribe("b1", "stage");
-    expect(sock.sent[2]).toEqual({ type: "bsub", id: "b1", mode: "stage" });
-    expect(feed.input("b1", { type: "input_text", text: "x" })).toBe(true);
-    expect(sock.sent[3]).toEqual({ type: "binput", id: "b1", event: { type: "input_text", text: "x" } });
+    expect(sock.sent[2]).toEqual({ type: "bsub", id: "b1", mode: "stage", maxFps: 30 });
+    expect(feed.input("b1", { type: "input_insert_text", text: "x" })).toBe(true);
+    expect(sock.sent[3]).toEqual({ type: "binput", id: "b1", event: { type: "input_insert_text", text: "x" } });
     feed.control("b1", true);
     expect(sock.sent[4]).toEqual({ type: "bcontrol", id: "b1", take: true });
     feed.unsubscribe("b1");
@@ -130,7 +157,7 @@ describe("feed", () => {
 
   test("input is dropped, not queued, while the socket is down", async () => {
     const { feed } = await connect();
-    expect(feed.input("b1", { type: "input_text", text: "x" })).toBe(false);
+    expect(feed.input("b1", { type: "input_insert_text", text: "x" })).toBe(false);
     feed.close();
   });
 });

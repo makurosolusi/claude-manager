@@ -76,7 +76,7 @@ async function close(args: string[], io: BrowserIo): Promise<number> {
     io.out(ids.length ? `closed ${ids.join(", ")}` : "You have no open browsers.");
     return 0;
   }
-  const id = sessionIdArg(positionals[0] ?? defaultSession(io.caller), io.caller, "close");
+  const id = sessionIdArg(positionals[0] ?? defaultSession(io.caller, false), io.caller, "close");
   if (!(await closeById(id, io.caller, io.deps))) throw new CliError(`There is no browser session ${id}. List them with \`claude-manager browser list\`.`);
   io.out(`closed ${id}`);
   return 0;

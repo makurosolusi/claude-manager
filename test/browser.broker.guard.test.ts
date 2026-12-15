@@ -87,6 +87,9 @@ test("a backed-up socket loses browser frames, never the socket, its terminal or
   const slow = slowSocket(buffered);
   const say = (f: Frame) => hub.websocket.message!(slow.ws, JSON.stringify(f));
   hub.websocket.open!(slow.ws);
+  // The page acks what it drew (v2 ack pacing); the backlog here is the socket's buffer, not missing acks.
+  const acks = setInterval(() => { const f = slow.sent.findLast((x) => x.type === "bframe"); if (f) say({ type: "back", id: s.id, seq: f.seq }); }, 20);
+  cleanups.push(() => clearInterval(acks));
   say({ type: "hello", token: TOKEN });
   say({ type: "sub", id: ID });
   say({ type: "tsub", id: ID });

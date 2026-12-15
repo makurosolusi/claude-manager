@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { AUTOMATION_FLAG, buildLaunchArgs, chromeUserAgent, ensureLaunchConfig, HEADLESS_SCREEN, launchEnv, runtimeDir, SOCKET_DIR_ENV, stealthOf } from "../src/browser/browser.launch.ts";
+import { AUTOMATION_FLAG, buildLaunchArgs, chromeUserAgent, ensureLaunchConfig, HEADLESS_SCREEN, HEADLESS_WINDOW, launchEnv, runtimeDir, SOCKET_DIR_ENV, stealthOf, STREAM_SIZE_ENV } from "../src/browser/browser.launch.ts";
 import type { ChromeInfo } from "../src/browser/browser.types.ts";
 
 const chrome: ChromeInfo = { path: "/opt/chrome", version: "131.0.6778.86", major: 131 }; // test-only
@@ -47,9 +47,10 @@ describe("buildLaunchArgs", () => {
 });
 
 describe("launch isolation", () => {
-  test("launchEnv drops every AGENT_BROWSER_* variable and keeps the rest", () => {
-    const env = launchEnv({ AGENT_BROWSER_USER_AGENT: "x", AGENT_BROWSER_HEADED: "1", AGENT_BROWSER_CONFIG: "/evil", AGENT_BROWSER_ARGS: "--a", PATH: "/bin", HOME: "/h", UNSET: undefined });
-    expect(env).toEqual({ PATH: "/bin", HOME: "/h", [SOCKET_DIR_ENV]: runtimeDir() });
+  test("launchEnv drops every AGENT_BROWSER_* variable and keeps the rest, then sets our runtime dir and stream size", () => {
+    const env = launchEnv({ AGENT_BROWSER_USER_AGENT: "x", AGENT_BROWSER_HEADED: "1", AGENT_BROWSER_CONFIG: "/evil", AGENT_BROWSER_ARGS: "--a", AGENT_BROWSER_STREAM_MAX_WIDTH: "320", PATH: "/bin", HOME: "/h", UNSET: undefined });
+    expect(env).toEqual({ PATH: "/bin", HOME: "/h", [SOCKET_DIR_ENV]: runtimeDir(), AGENT_BROWSER_STREAM_MAX_WIDTH: "1440", AGENT_BROWSER_STREAM_MAX_HEIGHT: "900" });
+    expect<string>(STREAM_SIZE_ENV.AGENT_BROWSER_STREAM_MAX_WIDTH).toBe(HEADLESS_WINDOW.split("=")[1]!.split(",")[0]!); // 1:1 with the window
     expect(runtimeDir()).toMatch(/browser[\\/]run$/);
     expect(launchEnv({ [SOCKET_DIR_ENV]: "/elsewhere", XDG_RUNTIME_DIR: "/x" })[SOCKET_DIR_ENV]).toBe(runtimeDir());
   });

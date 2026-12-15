@@ -6,6 +6,7 @@ import { setControl } from "../src/browser/browser.control.ts";
 import { shotsDir } from "../src/browser/browser.paths.ts";
 import { IDLE_CLOSE_MS, LAUNCH_GRACE_MS, reap, SHOT_MAX_AGE_MS } from "../src/browser/browser.reap.ts";
 import { readSession, readSessions, updateSession } from "../src/browser/browser.registry.ts";
+import { openAsOwner } from "../src/browser/browser.owner.ts";
 import { openSession } from "../src/browser/browser.session.ts";
 import { start, type PageServer } from "./browser/page.server";
 import { caller, makeRig, type Rig } from "./browser/session.deps";
@@ -38,6 +39,16 @@ describe("reap", () => {
     expect(daemonUp(idle.id)).toBe(false);
     expect(daemonUp(fresh.id) && daemonUp(owned.id)).toBe(true);
     expect(readSessions().map((s) => s.id).sort()).toEqual([fresh.id, owned.id].sort());
+  });
+
+  test("an owner-started session nobody is attached to is closed when idle, even while the owner holds it", async () => {
+    const own = await openAsOwner({ profile: "own", url: `${site.url}/account` }, { agent: false, id: null, by: "loopback" }, rig.deps);
+    const attached = await openAsOwner({ profile: "other", url: `${site.url}/account` }, { agent: false, id: null, by: "loopback" }, rig.deps);
+    updateSession(attached.id, (r) => void (r.attached = { callerId: "abcdef123456", agent: "coder" }));
+    for (const s of [own, attached]) updateSession(s.id, (r) => void (r.lastBeat = Date.now() - IDLE_CLOSE_MS));
+    const r = await reap(rig.deps);
+    expect(r.closed).toEqual([{ id: own.id, reason: "idle" }]);
+    expect(readSession(attached.id)).not.toBeNull();
   });
 
   test("closes a session whose daemon died, even one the owner controls; a launching one is spared", async () => {

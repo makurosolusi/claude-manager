@@ -47,10 +47,13 @@ export const realIo = (): BrowserIo => ({
   err: (t) => console.error(t.replace(/\n$/, "")),
 });
 
-/** The caller's most recent live session; an error that says how to open one when there is none. */
-export function defaultSession(caller: Caller): string {
+/**
+ * The caller's most recent live session: one it opened, or (with `attached`, the default) an owner-started one it is
+ * attached to; `close` passes false, since only the owner closes theirs. An error that says how to open one when there is none.
+ */
+export function defaultSession(caller: Caller, attached = true): string {
   const mine = readSessions()
-    .filter((s) => (s.owner.callerId ?? null) === caller.id)
+    .filter((s) => (s.owner.callerId ?? null) === caller.id || (attached && caller.id !== null && s.attached?.callerId === caller.id))
     .sort((a, b) => b.createdAt - a.createdAt)[0];
   if (!mine) throw new CliError("You have no open browser. Run `browser open` with a page address first.", 1, "not_found");
   return mine.id;

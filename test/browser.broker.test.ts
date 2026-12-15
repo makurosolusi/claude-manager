@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { readSession, removeSession } from "../src/browser/browser.registry.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { readSession, removeSession, updateSession } from "../src/browser/browser.registry.ts";
+import { IDLE_CLOSE_MS } from "../src/browser/browser.reap.ts";
 import { openSession } from "../src/browser/browser.session.ts";
 import type { BrowserDeps } from "../src/browser/browser.deps.ts";
 import type { BrokerOptions } from "../src/server/browser.broker.ts";
@@ -31,6 +34,22 @@ const open = (id = "abcdef123456") => openSession({ url: `${site.url}/account`, 
 const streamCalls = (sub: string) => rig.fake.calls().filter((c) => c.argv.includes("stream") && c.argv.includes(sub)).length;
 type Frame = Record<string, unknown>;
 const of = (frames: Frame[], type: string, id?: string) => frames.filter((f) => f.type === type && (id === undefined || f.id === id));
+type Client = Awaited<ReturnType<typeof client>>;
+/** Acks every bframe once received, as a v2 page does once it drew it. */
+function autoAck(c: Client): Client {
+  const prev = c.ws.onmessage!;
+  c.ws.onmessage = (e) => {
+    prev.call(c.ws, e);
+    const f = JSON.parse(String(e.data)) as Frame;
+    if (f.type === "bframe") c.send({ type: "back", id: f.id, seq: f.seq });
+  };
+  return c;
+}
+/** What the broker sent the fake stream besides input: the URL query on connect, acks and config messages. */
+const upstreamControl = (id: string): Frame[] => {
+  const f = join(rig.fake.dir, "sessions", `${id}.control.jsonl`);
+  return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+};
 
 test("one upstream for every viewer: enabled on the first, the last frame for a late one, disabled after the last", async () => {
   rig.fake.setKnobs({ frameMs: 0 }); // only the frame sent on connect: b can only get the kept one
@@ -59,7 +78,7 @@ test("a thumb gets at most one frame a second, the stage every frame; bandwidth 
   rig.fake.setKnobs({ frameMs: 1000 / FPS, frameBytes: FRAME_BYTES });
   const s = await open();
   const port = hub();
-  const [stage, thumb] = [await client(port), await client(port)];
+  const [stage, thumb] = [autoAck(await client(port)), autoAck(await client(port))];
   stage.send({ type: "bsub", id: s.id, mode: "stage" });
   thumb.send({ type: "bsub", id: s.id, mode: "thumb" });
   await stage.wait("bframe");
@@ -189,6 +208,104 @@ test("the reap tick closes a session whose daemon died and pushes the change", a
   rig.fake.stopAll();
   await until(() => readSession(s.id) === null);
   await until(() => (of(c.frames, "bevent").at(-1)!.sessions as unknown[]).length === 0);
+});
+
+test("ack pacing: bframe seq rises, a stage that does not ack holds 2 frames, an ack releases the newest", async () => {
+  rig.fake.setKnobs({ frameMs: 40 });
+  const s = await open();
+  const port = hub();
+  const c = await client(port);
+  c.send({ type: "bsub", id: s.id, mode: "stage" });
+  await c.wait("bframe", 2);
+  await Bun.sleep(300); // ~7 frames upstream meanwhile
+  const held = of(c.frames, "bframe");
+  expect(held).toHaveLength(2);
+  expect(Number(held[1]!.seq)).toBeGreaterThan(Number(held[0]!.seq));
+  c.send({ type: "back", id: s.id, seq: held[1]!.seq });
+  await c.wait("bframe", 3);
+  expect(Number(of(c.frames, "bframe")[2]!.seq)).toBeGreaterThan(Number(held[1]!.seq) + 1); // the newest, not the next
+  expect(upstreamControl(s.id)[0]).toEqual({ type: "query", pacing: "ack", maxFps: 30 });
+  expect(upstreamControl(s.id).filter((m) => m.type === "ack").length).toBeGreaterThan(5); // the broker acks upstream as it passes frames on
+  c.send({ type: "back", id: s.id, seq: "x" });
+  expect((await c.wait("berror"))[0]).toMatchObject({ status: 400 });
+});
+
+test("upstream rate follows the viewers: 2 fps for thumbs, 30 with a stage, 2 again when the stage goes", async () => {
+  const s = await open();
+  const port = hub();
+  const c = autoAck(await client(port));
+  c.send({ type: "bsub", id: s.id, mode: "thumb" });
+  await c.wait("bframe");
+  expect(upstreamControl(s.id)[0]).toEqual({ type: "query", pacing: "ack", maxFps: 2 });
+  c.send({ type: "bsub", id: s.id, mode: "stage", maxFps: 10 });
+  await until(() => upstreamControl(s.id).some((m) => m.type === "config" && m.maxFps === 30));
+  c.send({ type: "bsub", id: s.id, mode: "thumb" });
+  await until(() => upstreamControl(s.id).filter((m) => m.type === "config").at(-1)?.maxFps === 2);
+  c.send({ type: "bsub", id: s.id, mode: "stage", maxFps: 31 });
+  expect((await c.wait("berror"))[0]).toMatchObject({ status: 400, error: expect.stringMatching(/maxFps/) });
+});
+
+test("bstate: page state on join and on navigation; the full URL only where the socket may drive", async () => {
+  const s = await open();
+  const driver = await client(hub());
+  const viewer = await client(start({ readOnly: true, hub: { browser: { deps: () => rig.deps, scanMs: 50, reapMs: SLOW } } }), {}, null);
+  for (const c of [driver, viewer]) c.send({ type: "bsub", id: s.id, mode: "thumb" });
+  await until(() => [driver, viewer].every((c) => of(c.frames, "bstate").some((f) => f.stream === "live")));
+  const host = new URL(site.url).host;
+  expect(of(driver.frames, "bstate").at(-1)).toMatchObject({ id: s.id, stream: "live", loading: false, tabs: [{ id: "t1", active: true }] });
+  await rig.deps.run(["--session", s.id, "open", `${site.url}/?q=secret`]);
+  await until(() => of(driver.frames, "bstate").at(-1)?.url === `${site.url}/?q=secret`);
+  expect(of(driver.frames, "bstate").at(-1)!.tabs).toEqual([{ id: "t1", title: "test page", url: `${site.url}/?q=secret`, active: true }]);
+  await until(() => of(viewer.frames, "bstate").at(-1)?.url === host);
+  expect(JSON.stringify(of(viewer.frames, "bstate"))).not.toContain("secret");
+});
+
+test("input: a paste as one insert_text, a Meta+A shortcut with its command; bad commands 400", async () => {
+  const s = await open();
+  const c = await client(hub());
+  c.send({ type: "bsub", id: s.id, mode: "stage" });
+  await c.wait("bframe");
+  c.send({ type: "bcontrol", id: s.id, take: true });
+  await until(() => readSession(s.id)?.control === "owner");
+  const text = "Selamat pagi, apa kabar? 😀";
+  const selectAll = { type: "input_keyboard", eventType: "rawKeyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 4, commands: ["selectAll"] };
+  c.send({ type: "binput", id: s.id, event: selectAll });
+  c.send({ type: "binput", id: s.id, event: { type: "input_insert_text", text } });
+  await until(() => rig.fake.inputs(s.id).length === 2);
+  expect(rig.fake.inputs(s.id)).toEqual([selectAll, { type: "input_insert_text", text }]);
+  c.send({ type: "binput", id: s.id, event: { ...selectAll, commands: ["paste"] } });
+  expect((await c.wait("berror"))[0]).toMatchObject({ status: 400 });
+});
+
+test("an owner-started session nobody is attached to is not handed back; a watched session stays active", async () => {
+  const s = await open();
+  const stale = Date.now() - IDLE_CLOSE_MS + 30_000; // test-only: 30 s short of the idle close
+  updateSession(s.id, (r) => Object.assign(r, { startedBy: "owner", attached: null, lastBeat: stale }));
+  const port = hub({ handBackMs: 100, reapMs: 100 });
+  const owner = await client(port);
+  owner.send({ type: "bsub", id: s.id, mode: "thumb" });
+  owner.send({ type: "bcontrol", id: s.id, take: true });
+  await until(() => readSession(s.id)?.control === "owner" && readSession(s.id)!.lastBeat > stale + 20_000);
+  const watcher = await client(port);
+  owner.ws.close();
+  await Bun.sleep(400);
+  expect(readSession(s.id)).toMatchObject({ control: "owner", controlBy: "dashboard:loopback" });
+  expect(of(watcher.frames, "bevent").every((f) => (f.sessions as Frame[])[0]?.handBackAt === null)).toBe(true); // no countdown pushed either
+});
+
+test("an owner-started session with an agent attached stays with the owner while their tab watches; handed back once it is gone", async () => {
+  const s = await open();
+  // As B's owner open writes it, after an agent attached: held by the owner from the start, never a bcontrol.
+  updateSession(s.id, (r) => Object.assign(r, { startedBy: "owner", attached: { callerId: "abcdef123456", agent: "agent" }, control: "owner", controlBy: "dashboard:loopback", ownerSince: Date.now() }));
+  const port = hub({ handBackMs: 100 });
+  const owner = await client(port);
+  owner.send({ type: "bsub", id: s.id, mode: "stage" });
+  await owner.wait("bframe");
+  await Bun.sleep(500); // several scans and hand-back delays
+  expect(readSession(s.id)?.control).toBe("owner");
+  owner.ws.close();
+  await until(() => readSession(s.id)?.control === "agent");
+  expect(readSession(s.id)?.controlBy).toBe("dashboard:auto");
 });
 
 test("bad browser frames are refused with 400 or 404, the socket stays open", async () => {
