@@ -106,6 +106,13 @@ describe("splitting after conversion", () => {
     expect(parts[0]!.html).not.toMatch(/&[a-z]*$/); // never cut inside an entity
   });
 
+  test("breaks at a newline, else a space, in the second half; empty text gives no parts", () => {
+    const line = "x".repeat(30);
+    expect(splitHtml(`${line}\n${line} ${"y".repeat(20)}`, 40)).toEqual([line, line, "y".repeat(20)]);
+    expect(splitHtml("", 40)).toEqual([]);
+    expect(formatParts("   ")).toEqual([]);
+  });
+
   test("a surrogate pair is never cut", () => {
     for (const p of splitHtml("😀".repeat(5), 3)) expect(p).toMatch(/^(?:😀)+$/u);
   });

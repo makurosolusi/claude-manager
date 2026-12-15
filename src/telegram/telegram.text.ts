@@ -1,7 +1,6 @@
-// Telegram text shaping: HTML escaping and splitting to the Bot API size limits. Splitting happens on the raw text and
-// measures the escaped length, so a part never grows past the limit once `<>&` become entities (L: split before escaping).
+// Telegram text shaping: HTML escaping and the Bot API size limits. Markdown conversion and splitting live in telegram.format.ts.
 
-/** Bot API limit of a message text, in characters after entity parsing; we count the escaped HTML to stay safe. */
+/** Bot API limit of a message text, in characters after entity parsing. */
 export const TG_TEXT_MAX = 4096;
 /** Bot API limit of a photo caption. */
 export const TG_CAPTION_MAX = 1024;
@@ -26,27 +25,6 @@ function fitLength(text: string, max: number): number {
     i += step;
   }
   return i;
-}
-
-/**
- * Splits raw text into parts whose HTML-escaped form is at most `max` long. Breaks at the last newline, else the last
- * space, in the second half of a part; otherwise cuts hard. Empty or whitespace-only text gives no parts.
- */
-export function splitText(text: string, max = TG_TEXT_MAX): string[] {
-  const parts: string[] = [];
-  let rest = text.trim();
-  while (rest) {
-    let n = fitLength(rest, max);
-    if (n < rest.length) {
-      const head = rest.slice(0, n);
-      const at = Math.max(head.lastIndexOf("\n"), head.lastIndexOf(" "));
-      if (at > n / 2) n = at;
-    }
-    const part = rest.slice(0, n).trimEnd();
-    if (part) parts.push(part);
-    rest = rest.slice(n).trimStart();
-  }
-  return parts;
 }
 
 /** Raw text cut so its escaped form fits `max`, ending in "…" when cut (photo captions). */
