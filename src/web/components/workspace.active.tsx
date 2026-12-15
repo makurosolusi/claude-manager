@@ -28,6 +28,7 @@ import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip } from "@/components/workspace.states.tsx";
 import { ActiveStrips } from "@/components/workspace.active.strips.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { useChatLocate, type LocateTarget } from "@/lib/chat.locate.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { whyOf } from "@/lib/managers.client.ts";
@@ -102,6 +103,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const requests = inbox.requests.filter((r) => r.managerId === id);
   const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
   useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);
+  // Show in chat, and a link's `?locate=` once the first page of history is in.
+  const locator = useChatLocate(act.loadEarlier, s.load.state === "ready" && !!s.manager && !history && !act.earlier.loading);
 
   const waiting = s.approvals.filter((a) => a.status === "pending").length + requests.filter((r) => r.status === "pending").length;
   const before = useRef(waiting);
@@ -157,7 +160,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     run: { speaker, live, mood: runMood, label: runLabel, shells, shellInfos, onOpenShell: setOpenShell, onOpenWorker: setOpenWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
     session: { model: crew.model, usedPct: chat.contextPct, costUsd: chat.costUsd },
     board: board.board, onOpenBoard: dock.openBoard,
-    files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}` },
+    files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { if (dock.drawerOpen) dock.close(); locator.locate(t); } },
   };
   const panelWorker = findWorker(openWorker, s.view.workerViews);
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
@@ -179,6 +182,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speaker.nickname} />}
       {m.lastError && <div className={`${CHAT_COLUMN} pt-2`}><p role={m.lastError.retrying ? "status" : "alert"} className={m.lastError.retrying ? "text-sm text-muted-foreground" : "text-sm text-tone-danger-fg"}>{m.lastError.retrying ? "Switching connection…" : errorLine(m.lastError)}{m.conn?.name && !m.lastError.retrying ? ` (connection ${m.conn.name})` : ""}</p></div>}
       {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
+      {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">Dismiss</button></p></div>}
       <ScrollPane scroll={scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)

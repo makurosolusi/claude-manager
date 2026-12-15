@@ -62,6 +62,12 @@ describe("the dock", () => {
     expect(out).toMatch(/<details id="dock-team" open=""/);
     expect(out).toContain("1 bot · 1 working");
   });
+  test("a chat adds the Files card, which lists its images (Show in chat wired through onLocate)", () => {
+    expect(dock(true)).not.toContain('id="dock-files"');
+    const out = dock(true, { files: { managerId: "m1", refresh: 0, onLocate: () => {} } });
+    expect(out).toMatch(/<details id="dock-files" open=""/);
+    expect(out).toContain("Loading…");
+  });
   test("Session shows the model, a context meter and the cost", () => {
     const out = dock(true);
     expect(out).toContain("opus-4-7");
