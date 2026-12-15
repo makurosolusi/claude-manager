@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DialogView } from "../src/web/components/browser.dialog.tsx";
+import { DialogView, dialogStale } from "../src/web/components/browser.dialog.tsx";
 import { TabStripView } from "../src/web/components/browser.tabs.tsx";
 import { COPY_FAILED, writeClip } from "../src/web/lib/browser.clip.ts";
 import { isCopyKey, keyEvent, wheelDeltas } from "../src/web/lib/browser.keys.ts";
@@ -100,6 +100,37 @@ describe("page dialog", () => {
     feed.dialog("b1", false);
     expect(sock.sent).toEqual([{ type: "bdialog", id: "b1", accept: true, text: "Budi" }, { type: "bdialog", id: "b1", accept: false }]);
     feed.close();
+  });
+});
+
+describe("dialog errors and stale dialogs", () => {
+  const d: BrowserDialogOpen = { id: "b1", kind: "prompt", message: "Name?" };
+  const html = (error: string | null) => renderToStaticMarkup(<DialogView dialog={d} text="-x" enabled onText={noop} onAnswer={noop} error={error} />);
+
+  test("a failed answer shows under the field and keeps the buttons", () => {
+    const h = html("Could not answer the dialog.");
+    expect(h).toContain('role="alert"');
+    expect(h).toContain("Could not answer the dialog.");
+    expect(h).toContain("Cancel");
+    expect(html(null)).not.toContain('role="alert"');
+  });
+
+  test("a bopres for the dialog reaches listeners with its error", async () => {
+    const { sock, feed } = await readyFeed();
+    const got: unknown[] = [];
+    feed.on("opres", (r) => got.push(r));
+    sock.push({ type: "bopres", id: "b1", op: "dialog", ok: false, error: "No dialog is showing" });
+    expect(got).toEqual([{ type: "bopres", id: "b1", op: "dialog", ok: false, error: "No dialog is showing" }]);
+    feed.close();
+  });
+
+  test("the dialog is stale when the stream ends or another tab became active", () => {
+    const tabs = (active: string) => [{ id: "t1", title: "", url: "", active: active === "t1" }, { id: "t2", title: "", url: "", active: active === "t2" }];
+    expect(dialogStale("t1", { stream: "live", tabs: tabs("t1") })).toBe(false);
+    expect(dialogStale("t1", { stream: "live", tabs: tabs("t2") })).toBe(true);
+    expect(dialogStale("t1", { stream: "live", tabs: [] })).toBe(true);
+    expect(dialogStale("t1", { stream: "ended", tabs: tabs("t1") })).toBe(true);
+    expect(dialogStale(null, { stream: "live", tabs: tabs("t2") })).toBe(false);
   });
 });
 

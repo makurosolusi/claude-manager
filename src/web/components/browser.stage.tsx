@@ -49,6 +49,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   const driving = mine && !inputRefused(error);
   const mode = stageMode(s);
   const address = useRef<HTMLInputElement>(null);
+  const area = useRef<HTMLDivElement>(null);
   const onShortcut = (k: NavShortcut) => { if (k === "address") address.current?.focus(); else feed?.nav(s.id, k); };
   // The stream is the tile's subscription, switched to "stage" while this is open (browser.tile.tsx).
   useEffect(() => {
@@ -80,8 +81,8 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} />
       {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine ? `. ${handVerb(s)} when you are done; the agent waits for it.` : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
-      <div className="relative flex min-h-0 flex-1 items-center justify-center">
-        <DialogPrompt feed={feed} id={s.id} enabled={driving} />
+      <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
+        <DialogPrompt feed={feed} id={s.id} enabled={driving} onClosed={() => area.current?.querySelector("textarea")?.focus({ preventScroll: true })} />
         <BrowserCanvas
           feed={feed}
           id={s.id}
