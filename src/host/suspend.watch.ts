@@ -6,8 +6,11 @@ import type { ExitReason, ManagerRecord } from "./host.types.ts";
 /** How long a manager may stay suspended with open tasks before the alert. */
 export const SUSPENDED_ALERT_MIN = 10;
 const MS_PER_MIN = 60_000;
-/** Suspends nobody chose: a host interrupt, the budget, a host restart that was not resumed, a restart that did not start again. */
-const WATCHED: readonly ExitReason[] = ["cut", "budget", "host-restart", "restart"];
+/**
+ * Suspends nobody chose: a host interrupt, the budget, a host restart that was not resumed, a restart that did not start
+ * again, and a chat the connection failover parked (every Claude connection out) that is still not resumed.
+ */
+const WATCHED: readonly ExitReason[] = ["cut", "budget", "host-restart", "restart", "connection"];
 
 export interface SuspendWatchDeps {
   list: () => ManagerRecord[];
@@ -34,7 +37,10 @@ export class SuspendWatch {
       const key = `${m.id}@${m.exit.at}`;
       episodes.add(key);
       // `exit.stillOpen` is the persisted mark of an alert sent (`hostSuspendWatch`): a host restart does not repeat it.
-      if (this.alerted.has(key) || m.exit.stillOpen !== undefined || now - Date.parse(m.exit.at) < afterMs) continue;
+      // An armed automatic resume (`resumeAt`: a crash or cut resume, a parked chat's reset) counts as progress: the grace
+      // time runs from it, so a long rate-limit outage that parks and resumes a chat by itself alerts only if a resume is missed.
+      const since = Math.max(Date.parse(m.exit.at), m.resumeAt ? Date.parse(m.resumeAt) || 0 : 0);
+      if (this.alerted.has(key) || m.exit.stillOpen !== undefined || now - since < afterMs) continue;
       const open = this.d.openTasks(m.id);
       if (open === 0) continue;
       this.alerted.add(key);

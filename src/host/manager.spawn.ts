@@ -100,7 +100,10 @@ export function applyEvent(
   // A new turn really started: an earlier interrupt no longer explains how this child ends. Not on a child the SIGINT
   // fallback is ending (a turn it starts before dying does not make the owner's interrupt a host cut), and not at the send.
   if (e.type === "lifecycle" && e.state === "started") Object.assign(live, { turnOpen: true }, live.child.signalled ? {} : { interruptBy: undefined });
-  if (e.type === "turn_end") live.turnOpen = false;
+  if (e.type === "turn_end") {
+    live.turnOpen = false;
+    if (live.interruptBy) e.cut = live.interruptBy; // the turn's interrupted marker names who did it (turn.error.classify.ts)
+  }
   let moved = false;
   if (e.type === "meta" && e.claudeVersion) rec.claudeVersion = e.claudeVersion;
   if (e.type === "meta" && e.sessionId && e.sessionId !== (rec.sessionId ?? rec.id)) {
