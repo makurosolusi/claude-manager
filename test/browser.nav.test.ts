@@ -3,10 +3,12 @@ import { openSession } from "../src/browser/browser.session.ts";
 import type { BrowserDeps } from "../src/browser/browser.deps.ts";
 import { readSession } from "../src/browser/browser.registry.ts";
 import type { BrokerOptions } from "../src/server/browser.broker.ts";
+import { createNav } from "../src/server/browser.nav.ts";
+import type { TermWs } from "../src/server/managers.term.ts";
 import { toUpstream } from "../src/server/browser.input.ts";
 import { start as startPage, type PageServer } from "./browser/page.server";
 import { caller, makeRig, type Rig } from "./browser/session.deps";
-import { cleanups, client, start, until } from "./managers.term.fixture.ts";
+import { cleanups, client, phone, start, until } from "./managers.term.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // bnav on the real hub socket over the fake agent-browser: back, forward, reload and goto for the socket that may
@@ -118,14 +120,57 @@ test("a command that fails or runs past the timeout ends with ok:false and loadi
   rig.fake.setKnobs({ navFail: "page crashed" });
   c.send({ type: "bnav", id: s.id, action: "reload" });
   expect((await c.wait("bnavres"))[0]).toMatchObject({ ok: false, error: expect.stringContaining("page crashed") });
-  const SLOW_PAGE_MS = 600;
-  rig.fake.setKnobs({ navMs: SLOW_PAGE_MS });
+  rig.fake.setKnobs({ navMs: 600 });
   c.send({ type: "bnav", id: s.id, action: "forward" });
   const res = await c.wait("bnavres", 2);
   expect(res[1]).toMatchObject({ ok: false, error: expect.stringContaining("timed out") });
   expect(states(c).at(-1)?.loading).toBe(false);
-  await until(() => navCalls("forward") === 1 && rig.fake.calls().length > 0);
-  await Bun.sleep(SLOW_PAGE_MS); // the timed-out CLI call still runs in the fake: let it end before the HOME goes
+  // The timed-out CLI call still runs: the session stays busy until it ended, then takes a new one.
+  c.send({ type: "bnav", id: s.id, action: "back" });
+  expect((await c.wait("bnavres", 3))[2]).toMatchObject({ ok: false, error: expect.stringContaining("busy") });
+  rig.fake.setKnobs({});
+  let tries = 0;
+  await until(() => {
+    if (c.frames.filter((f: Frame) => f.type === "bnavres").at(-1)?.ok === true) return true;
+    if (tries++ % 5 === 0) c.send({ type: "bnav", id: s.id, action: "back" });
+    return false;
+  });
+  expect(navCalls("back")).toBe(1);
+});
+
+test("an error line is short and carries no URL credentials or local paths", async () => {
+  const { s, c } = await owned();
+  rig.fake.setKnobs({ navFail: "net::ERR at https://user:hunter2@example.com/x while reading /Users/bip/.secret/profile" });
+  c.send({ type: "bnav", id: s.id, action: "reload" });
+  const [r] = await c.wait("bnavres");
+  expect(r!.error).toContain("https://example.com/x");
+  expect(JSON.stringify(r)).not.toMatch(/hunter2|\/Users\/bip/);
+});
+
+test("a goto whose normalized URL is over the limit is refused", async () => {
+  const { s, c } = await owned();
+  c.send({ type: "bnav", id: s.id, action: "goto", url: `${site.url}/a${" b".repeat(700)}` }); // 1400 characters become 2800 once the spaces are %20
+  expect((await c.wait("bnavres"))[0]).toMatchObject({ ok: false, error: expect.stringContaining("over 2048") });
+});
+
+test("a read-only dashboard and a paired device without rights are refused", async () => {
+  const s = await openSession({ url: `${site.url}/account`, profile: "admin", task: "check the account page" }, caller("abcdef123456"), rig.deps);
+  const ro = await client(start({ readOnly: true, hub: { browser: { deps: () => rig.deps, scanMs: 50, reapMs: SLOW } } }), {}, null);
+  ro.send({ type: "bnav", id: s.id, action: "reload" });
+  expect((await ro.wait("bnavres"))[0]).toMatchObject({ ok: false, error: expect.stringMatching(/read-only/) });
+  const port = start({ lan: true, hub: { browser: { deps: () => rig.deps, scanMs: 50, reapMs: SLOW } } });
+  const dev = await phone(port);
+  const paired = await client(port, { cookie: dev.cookie });
+  paired.send({ type: "bnav", id: s.id, action: "reload" });
+  expect((await paired.wait("bnavres"))[0]).toMatchObject({ ok: false, error: expect.stringMatching(/paired devices/) });
+  expect(navCalls("reload")).toBe(0);
+});
+
+test("a throw inside the handler answers ok:false instead of an unhandled rejection", async () => {
+  const sent: Frame[] = [];
+  const nav = createNav({ send: (_ws, f) => void sent.push(f as Frame), run: () => rig.deps.run, gate: () => { throw new Error("registry unreadable"); }, setLoading: () => {} });
+  await nav({} as TermWs, { id: "b-abcdef12-1", action: "reload" });
+  expect(sent).toEqual([{ type: "bnavres", id: "b-abcdef12-1", ok: false, error: "navigation of b-abcdef12-1 failed" }]);
 });
 
 test("a right-button mouse event passes through unchanged", () => {

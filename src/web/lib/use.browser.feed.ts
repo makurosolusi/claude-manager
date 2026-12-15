@@ -131,7 +131,7 @@ export class BrowserFeed {
     }
     else if (f.type === "bevent" && Array.isArray(f.sessions)) this.emit("sessions", f.sessions as BrowserSession[]);
     else if (f.type === "bnavres" && typeof f.id === "string") this.emit("navres", f as unknown as BrowserNavResult);
-    else if (f.type === "berror")this.emit("error", f as unknown as BrowserError);
+    else if (f.type === "berror") this.emit("error", f as unknown as BrowserError);
   }
 
   private onClose(ws: SocketLike, code: number): void {

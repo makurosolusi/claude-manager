@@ -34,12 +34,23 @@ function argsOf(f: NavFrame): string[] | string {
   if (!ACTIONS.includes(f.action as string)) return `action must be one of ${ACTIONS.join(", ")}`;
   if (f.action !== "goto") return [f.action as string];
   if (typeof f.url !== "string" || !f.url) return "goto needs a url";
-  if (f.url.length > MAX_NAV_URL_CHARS) return `url is over ${MAX_NAV_URL_CHARS} characters`;
+  const tooLong = `url is over ${MAX_NAV_URL_CHARS} characters`;
+  if (f.url.length > MAX_NAV_URL_CHARS) return tooLong;
   try {
-    return ["open", checkUrl(f.url).href];
+    const href = checkUrl(f.url).href; // normalizing can lengthen it (percent-encoding)
+    return href.length > MAX_NAV_URL_CHARS ? tooLong : ["open", href];
   } catch (err) {
-    return (err as Error).message.slice(0, MAX_ERROR_CHARS);
+    return redact((err as Error).message);
   }
+}
+
+/** One short line for the viewer: no credentials in URLs, no local absolute paths, no stack. */
+function redact(text: string): string {
+  const line = text.trim().split("\n")[0] ?? "";
+  return line
+    .replace(/(\w+:\/\/)[^\s/@]+@/g, "$1")
+    .replace(/(^|[\s("'=])\/[^\s"')]+/g, "$1<path>")
+    .slice(0, MAX_ERROR_CHARS);
 }
 
 /** The bnav handler of a broker: `nav(ws, frame)` answers the sender with one bnavres. */
@@ -47,37 +58,46 @@ export function createNav(h: NavHooks) {
   const busy = new Set<string>();
   const timeoutMs = h.timeoutMs ?? NAV_TIMEOUT_MS;
 
+  /** The CLI call; never rejects: null on success, else the (redacted) first line of why it failed. */
+  async function call(id: string, args: string[]): Promise<string | null> {
+    try {
+      const r = await h.run()(["--session", id, ...args]);
+      return r.code === 0 ? null : redact(r.err.trim() || r.out.trim() || "no output");
+    } catch {
+      return `${args[0]} could not run agent-browser`; // the cause may hold paths; the dashboard log has it via the runner
+    }
+  }
+
+  /** Runs one command: the answer comes at the timeout, but the session stays busy until the CLI call really ended. */
   async function exec(id: string, args: string[]): Promise<string | null> {
+    busy.add(id);
+    const ran = call(id, args);
+    void ran.finally(() => busy.delete(id));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<string>((res) => void (timer = setTimeout(() => res(`${args[0]} timed out after ${timeoutMs} ms`), timeoutMs)));
-    const ran = h.run()(["--session", id, ...args]).then(
-      (r) => (r.code === 0 ? null : ((r.err.trim() || r.out.trim() || "no output").split("\n")[0]!.slice(0, MAX_ERROR_CHARS))),
-      () => `${args[0]} could not run agent-browser`,
-    );
     try {
+      h.setLoading(id, true);
       return await Promise.race([ran, timeout]);
     } finally {
       clearTimeout(timer);
+      h.setLoading(id, false); // before the reply: a viewer that sees ok never sees loading after it
     }
   }
 
   return async function nav(ws: TermWs, f: NavFrame): Promise<void> {
     const { id } = f;
     const reply = (ok: boolean, error?: string) => h.send(ws, { type: "bnavres", id, ok, ...(error ? { error } : {}) });
-    const denied = h.gate(ws, id);
-    if (denied) return reply(false, denied.error);
-    const args = argsOf(f);
-    if (typeof args === "string") return reply(false, args);
-    if (busy.has(id)) return reply(false, "busy: another navigation is running");
-    busy.add(id);
-    h.setLoading(id, true);
-    let error: string | null;
     try {
-      error = await exec(id, args);
-    } finally {
-      busy.delete(id);
-      h.setLoading(id, false); // before the reply: a viewer that sees ok never sees loading after it
+      const denied = h.gate(ws, id);
+      if (denied) return reply(false, denied.error);
+      const args = argsOf(f);
+      if (typeof args === "string") return reply(false, args);
+      if (busy.has(id)) return reply(false, "busy: another navigation is running");
+      const error = await exec(id, args);
+      reply(error === null, error ?? undefined);
+    } catch (err) {
+      console.warn(`dashboard: browser nav of ${id}: ${(err as Error).message}`);
+      reply(false, `navigation of ${id} failed`);
     }
-    reply(error === null, error ?? undefined);
   };
 }
