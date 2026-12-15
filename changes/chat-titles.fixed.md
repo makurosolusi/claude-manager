@@ -1,1 +1,0 @@
-**Chats keep their titles in the Workspace sidebar.** A chat in a project that is not open no longer shows "Untitled chat": the sidebar, the chat header and the Tasks view show the same title, which stays after a refresh, a resume or a fork. A chat with no title yet shows its project and date. [Open Workspace](#/workspace)

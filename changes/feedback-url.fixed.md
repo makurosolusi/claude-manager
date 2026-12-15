@@ -1,1 +1,0 @@
-**The feedback server address shows on every dashboard.** A remote no longer says "Hidden"; on this computer you can change it, reset it to the default, and use it on all remotes at once. [Open Feedback settings](#/settings/feedback)

@@ -1,1 +1,0 @@
-**A failed chat turn says why.** Instead of "Error (unknown)", the chat names the cause (overloaded, server error, timeout, too long, a hook, a crash…) and what happens next, sends a turn that failed for a passing reason again once by itself ("retried at 12:01, ok"), and has Details with the raw error to copy.

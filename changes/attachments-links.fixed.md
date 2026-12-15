@@ -1,1 +1,0 @@
-**Deleting a chat no longer breaks images in your other chats.** An image stays as long as any open chat shows it (after a fork, a resume or /clear). An image whose chats are all in the trash now says so, with a Restore button and then a link to the chat it came back with.

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Chat images no longer pile up on disk.** Delete images from a chat's Files card (one or several at once) with Undo, and see what chat images take on the Machine page (by project and chat, the biggest images with Locate, Empty deleted images, and Delete older than with a preview). Images you delete go after 30 days, images whose chats are gone from this computer go after 7, and a deleted chat's images go when that chat leaves the trash after 30 days; an image a chat still shows is never removed, and cleaning images never removes a chat. `claude-manager storage list` shows the space, and `storage clean --dry-run` previews exactly what `storage clean` frees. Tool screenshots over 7.5 MB stay only in Claude's transcript. [Open Machine](#/machine) <!-- highlight -->
+
+### Fixed
+- **Deleting a chat no longer breaks images in your other chats.** An image stays as long as any open chat shows it (after a fork, a resume or /clear). An image whose chats are all in the trash now says so, with a Restore button and then a link to the chat it came back with.
+- **Chats keep their titles in the Workspace sidebar.** A chat in a project that is not open no longer shows "Untitled chat": the sidebar, the chat header and the Tasks view show the same title, which stays after a refresh, a resume or a fork. A chat with no title yet shows its project and date. With "Keep prompt text" off, titles never come from your prompts. [Open Workspace](#/workspace)
+- **A failed chat turn says why.** Instead of "Error (unknown)", the chat names the cause (overloaded, server error, timeout, too long, a hook, a crash…) and what happens next, sends a turn that failed for a passing reason again once by itself ("retried at 12:01, ok"), never after a step that changed something, and has Details with the raw error to copy.
+- **The feedback server address shows on every dashboard.** A remote no longer says "Hidden"; on this computer you can change it, reset it to the default, and use it on all remotes at once. [Open Feedback settings](#/settings/feedback)
+- **Saving a secret works over ssh.** Secrets now go to your login keychain by name, or to a private file when it is locked, and Settings › Telegram says which one is used and why.
+
+## [3.22.0] - 2026-12-14
+
+### Added
+- **What's new.** See what each update brings, grouped by version with New, Improved, Fixed and Breaking labels, and run `claude-manager whatsnew` (or `--since <version>`) for the same notes in your terminal; every dashboard, remotes too, shows the notes of its own build. [Open What's new](#/whatsnew) <!-- highlight -->
+
+### Changed
+- **Runs on Bun 1.4.5.** The dashboard and its background service no longer risk freezing at full CPU while starting helper processes (a Bun 1.4.2 bug); the app download is about 27 MB larger.
+
+### Added
 - **Telegram owner channel.** Talk to your manager from your phone: set it up in Settings › Managers › Telegram (paste the bot token from BotFather, scan the pairing code, confirm on the dashboard). You get approvals, questions and done/failed reports with buttons; your messages reach the main manager chat and replies come back. Push or release from Telegram always asks for a Confirm button; policy changes stay dashboard-only, and agents can never use the channel or see the token. Set quiet hours with `claude-manager config set telegram.quietHours 22:00-07:00`: in them only urgent messages come, silently.
 - **Screenshots on Telegram.** Your main manager can send you a screenshot (`claude-manager telegram photo <file>` or its `telegram_photo` tool) from folders you allow (`config set telegram.screenshotDirs <folder>`). By default you tap Send first (`telegram.screenshots`: off, ask or send); links, files outside those folders and anything that is not a real png, jpg or webp are refused, captions are masked for secrets, and workers are denied the command and the tool (not a script that wraps it, so Ask first stays the guard).
 - **Settings › Telegram: screenshots, AFK note and remotes.** Choose the screenshot mode (off, ask first, send) and the allowed folders on the page. While you are AFK, your Telegram messages ask the manager for short answers. Link your remotes to the bot (send-only, token over ssh) so their blockers, approvals and done reports reach you while the laptop is offline; reports a remote already sent are not sent twice.
