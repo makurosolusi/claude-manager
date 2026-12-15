@@ -258,13 +258,9 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
         d.log(`telegram: handling a ${e.type} event failed: ${msg(err)}`);
       }
     },
-    onCard(managerId, card) {
-      try {
-        notifier.onCard(managerId, card);
-      } catch (err) {
-        d.log(`telegram: the closing card of ${managerId} was not sent: ${msg(err)}`);
-      }
-    },
+    // Closing cards never go to Telegram: the Stop hook builds one at every turn end of every manager, so a busy
+    // manager sent the same (often stale) card every few minutes (owner bug 2026-12-15). Status goes out only on request.
+    onCard() {},
     onNodeReports(node, items) {
       try {
         notifier.onNodeReports(node, items);

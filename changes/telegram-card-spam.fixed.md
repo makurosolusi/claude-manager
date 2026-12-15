@@ -1,0 +1,1 @@
+- Telegram no longer repeats the same "Done: … / Debt: … / Next: …" closing card after every manager turn.
