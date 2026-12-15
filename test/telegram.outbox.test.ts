@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createTgApi } from "../src/telegram/telegram.api.ts";
 import type { OutboxDeps, TelegramOutbox, TelegramStore } from "../src/telegram/telegram.contracts.ts";
 import { visibleLength } from "../src/telegram/telegram.html.split.ts";
+import { asMarkdown } from "../src/telegram/telegram.text.ts";
 import { createOutbox, OUTBOX_MAX_ATTEMPTS, PER_CHAT_GAP_MS, sendPhoto } from "../src/telegram/telegram.outbox.ts";
 import type { OutItem, OutRow, SentRecord, TgApi } from "../src/telegram/telegram.types.ts";
 import { fakeError, startFakeTelegram, type FakeTelegram } from "./telegram.fake.ts";
@@ -101,7 +102,7 @@ describe("telegram outbox", () => {
     fake.script("sendMessage", fakeError.parse());
     const s = setup();
     outbox = createOutbox(s.deps, { sleep: s.sleep });
-    outbox.push({ kind: "other", text: "**Mesin:**\n- `guide` <ok>\n  - sub *x*\n[t](https://a.b/c)", urgent: true });
+    outbox.push({ kind: "other", text: asMarkdown("**Mesin:**\n- `guide` <ok>\n  - sub *x*\n[t](https://a.b/c)"), urgent: true });
     outbox.start();
     await until(() => s.sent.length === 1);
     const calls = fake.callsTo("sendMessage").map((c) => [c.params.text, c.params.parse_mode]);
@@ -111,11 +112,21 @@ describe("telegram outbox", () => {
     ]);
   });
 
+  test("text not marked as Markdown (a node's report, a tool's input) is shown as written: no link, no bold", async () => {
+    fake = startFakeTelegram();
+    const s = setup();
+    outbox = createOutbox(s.deps, { sleep: s.sleep });
+    outbox.push({ kind: "other", text: "[node n1, unverified] [Approve here](https://evil.example/x) **now** `rm`", urgent: true });
+    outbox.start();
+    await until(() => s.sent.length === 1);
+    expect(texts()).toEqual(["[node n1, unverified] [Approve here](https://evil.example/x) **now** `rm`"]);
+  });
+
   test("more parts than OUTBOX_MAX_PARTS: the last is cut balanced, with the note after the tags", async () => {
     fake = startFakeTelegram();
     const s = setup();
     outbox = createOutbox(s.deps, { sleep: s.sleep });
-    outbox.push({ kind: "other", text: `**${"word ".repeat(5000).trim()}**`, urgent: true });
+    outbox.push({ kind: "other", text: asMarkdown(`**${"word ".repeat(5000).trim()}**`), urgent: true });
     outbox.start();
     await until(() => s.sent.length === 1, 8000);
     const parts = texts();

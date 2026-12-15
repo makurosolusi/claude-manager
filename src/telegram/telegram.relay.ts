@@ -2,6 +2,7 @@ import type { UiEvent } from "../host/chat.events.ts";
 import type { HostEvent } from "../host/host.types.ts";
 import { classifyTurn, NO_UUID_REASON, sideEffectTools } from "../host/turn.error.classify.ts";
 import { phoneChunk } from "./telegram.phone.ts";
+import { asMarkdown } from "./telegram.text.ts";
 import type { OutItem } from "./telegram.types.ts";
 
 // Reply relay (M8): a Telegram message injected into a manager chat is followed through its turn. The owner gets a short
@@ -26,6 +27,8 @@ export interface RelayDeps {
   nameOf: (managerId: string) => string;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  /** The paired owner's chat, or null when unpaired; `/more` is only served to the chat the rest was written for. */
+  chatId?: () => number | null;
 }
 
 interface Track {
@@ -70,14 +73,14 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   const setTimer = d.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = d.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const tracks = new Map<string, Track>();
-  /** What is left of the last long answer; a newer answer replaces it. */
-  let rest = "";
+  /** What is left of the last long answer, for the chat it went to. Dropped by a newer answer, a new turn, a failed or interrupted turn, or a changed chat (unpair). */
+  let rest: { chat: number | null; text: string } | null = null;
 
-  /** The first phone-sized part of an answer, with the pointer to /more when something is left. */
+  /** The first phone-sized part of an answer (marked for Markdown), with the pointer to /more when something is left. */
   const phone = (text: string): string => {
     const c = phoneChunk(text);
-    rest = c.rest;
-    return c.rest ? `${c.head}\n\n${MORE_HINT}` : c.head;
+    rest = c.rest ? { chat: d.chatId?.() ?? null, text: c.rest } : null;
+    return asMarkdown(c.rest ? `${c.head}\n\n${MORE_HINT}` : c.head);
   };
 
   const drop = (t: Track) => {
@@ -96,6 +99,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     if (!t || t.managerId !== managerId) return;
     const name = d.nameOf(managerId);
     const interrupted = ev.subtype === "interrupted" || ev.terminalReason === "interrupted" || ev.terminalReason === "aborted";
+    if (interrupted || ev.isError) rest = null;
     if (interrupted) return finish(t, `${name}: the turn was interrupted${t.last ? `. Last message:\n\n${relayText(t.last)}` : " before it answered."}`);
     if (ev.isError) {
       const result = { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason };
@@ -111,6 +115,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
 
   return {
     track(managerId, uuid) {
+      rest = null; // a new turn: the old answer's rest is stale
       const t: Track = { managerId, uuid, active: false, last: "", events: [], tools: [], retried: false, ack: undefined, giveUp: undefined };
       t.ack = setTimer(() => tracks.has(uuid) && d.push(reply(RELAY_ACK_TEXT)), RELAY_ACK_MS);
       t.giveUp = setTimer(() => drop(t), RELAY_GIVE_UP_MS);
@@ -119,6 +124,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     onEvent(e) {
       if (!tracks.size) return;
       if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) {
+        rest = null;
         for (const t of ofManager(e.managerId)) finish(t, `${d.nameOf(e.managerId)} stopped before it answered (${e.status}).`);
         return;
       }
@@ -141,8 +147,10 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       }
     },
     more() {
-      if (!rest) return false;
-      d.push(reply(phone(rest)));
+      const left = rest;
+      rest = null;
+      if (!left || left.chat !== (d.chatId?.() ?? null)) return false;
+      d.push(reply(phone(left.text)));
       return true;
     },
     size: () => tracks.size,

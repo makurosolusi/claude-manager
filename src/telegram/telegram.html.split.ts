@@ -47,6 +47,12 @@ export function splitHtml(html: string, max: number): string[] {
       if (t === "\n") nl = { at: i, stack: [...stack], len };
       else if (t === " ") sp = { at: i, stack: [...stack], len };
     }
+    if (i === start && i < all.length) {
+      // One token wider than `max` (an emoji at max 1): take it whole, so the loop always moves on.
+      len += weight(all[i]!);
+      advance(stack, all[i]!);
+      i++;
+    }
     if (i >= all.length) {
       parts.push(prefix + all.slice(start).join(""));
       break;

@@ -1,5 +1,6 @@
+import { emphasize } from "./telegram.emphasis.ts";
 import { splitHtml, stripHtml, visibleLength } from "./telegram.html.split.ts";
-import { escapeHtml, TG_CAPTION_MAX, TG_TEXT_MAX } from "./telegram.text.ts";
+import { escapeHtml, MD_MARK, TG_CAPTION_MAX, TG_TEXT_MAX } from "./telegram.text.ts";
 
 // Markdown to Telegram HTML (the tags core.telegram.org/bots/api lists for parse_mode HTML: b i s code pre a blockquote).
 // Pure and line based: code spans and fences are lifted out first, the rest is escaped (& < > only) before inline rules run.
@@ -20,16 +21,12 @@ const attr = (s: string): string => escapeHtml(s).replace(/"/g, "&quot;");
 /** Inline rules on one line of raw text. */
 function inline(raw: string, stash: string[]): string {
   const keep = (html: string): string => `${MARK_OPEN}${stash.push(html) - 1}${MARK_CLOSE}`;
-  let s = raw.replace(/(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g, (_m, _t, code: string) => keep(`<code>${escapeHtml(code.trim())}</code>`));
-  s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_m, label: string, url: string) =>
-    SAFE_URL_RE.test(url) ? keep(`<a href="${attr(url)}">${inline(label, stash)}</a>`) : `${label} (${url})`);
-  s = escapeHtml(s)
-    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "<b>$2</b>")
-    .replace(/~~(?=\S)([\s\S]*?\S)~~/g, "<s>$1</s>")
-    .replace(/(?<![*\w/\\.])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![*\w])/g, "<i>$1</i>")
-    .replace(/(?<![_\w])_(?=[^\s_])([^_\n]*?[^\s_])_(?![_\w])/g, "<i>$1</i>")
-    .replace(/\*\*|__/g, ""); // a doubled marker left over is unbalanced markup, never shown literally
-  return s;
+  // Bounded repeats keep every pattern linear on a long line with unmatched openers.
+  let s = raw.replace(/\\([\\`*_~[\]\-+#>|])/g, (_m, ch: string) => keep(escapeHtml(ch))); // backslash escapes: literal
+  s = s.replace(/(`+)(?!`)([\s\S]{0,1000}?[^`])\1(?!`)/g, (_m, _t, code: string) => keep(`<code>${escapeHtml(code.trim())}</code>`));
+  s = s.replace(/\[([^\]\n]{1,300})\]\(([^)\s]{1,2000})\)/g, (_m, label: string, url: string) =>
+    SAFE_URL_RE.test(url) && !url.includes(MARK_OPEN) ? keep(`<a href="${attr(url)}">${inline(label, stash)}</a>`) : `${label} (${url})`);
+  return emphasize(escapeHtml(s));
 }
 
 /** Puts the lifted code and links back; nested lifts (a code span in a link label) resolve in further passes. */
@@ -100,9 +97,13 @@ export interface FormattedPart { html: string; plain: string }
 
 const asPart = (html: string): FormattedPart => ({ html, plain: stripHtml(html) });
 
-/** Markdown text as parts of at most `max` visible characters, split after conversion, never inside a tag or fence. */
-export function formatParts(markdown: string, max = TG_TEXT_MAX): FormattedPart[] {
-  return splitHtml(mdToHtml(markdown), max).map(asPart);
+/**
+ * Text as parts of at most `max` visible characters, split after conversion, never inside a tag or fence. Only text
+ * marked with `asMarkdown` is converted; anything else (what peers and workers wrote) is escaped and shown as written.
+ */
+export function formatParts(text: string, max = TG_TEXT_MAX): FormattedPart[] {
+  const html = text.startsWith(MD_MARK) ? mdToHtml(text.slice(MD_MARK.length)) : escapeHtml(text.trim());
+  return splitHtml(html, max).map(asPart);
 }
 
 /** A part cut to `max` visible characters (the last one before `suffix`), balanced, with `suffix` (plain text) after it. */

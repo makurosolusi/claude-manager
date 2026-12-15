@@ -2,6 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { formatCaption, formatParts, mdToHtml } from "../src/telegram/telegram.format.ts";
 import { splitHtml, stripHtml, visibleLength } from "../src/telegram/telegram.html.split.ts";
 import { phoneChunk } from "../src/telegram/telegram.phone.ts";
+import { asMarkdown as md } from "../src/telegram/telegram.text.ts";
+
+/** Checks tags are properly nested and closed; returns the tag names seen. */
+function tagsBalanced(html: string): boolean {
+  const stack: string[] = [];
+  for (const m of html.matchAll(/<(\/?)([a-z-]+)(?:\s[^>]*)?>/g)) {
+    if (m[1]) { if (stack.pop() !== m[2]) return false; } else stack.push(m[2]!);
+  }
+  return stack.length === 0;
+}
 
 // The Markdown to Telegram HTML converter, the splitter and the plain fallback; all pure.
 
@@ -21,7 +31,6 @@ const OWNER_REPLY = [
 describe("mdToHtml mapping", () => {
   test.each([
     ["**bold**", "<b>bold</b>"],
-    ["__bold__", "<b>bold</b>"],
     ["*it*", "<i>it</i>"],
     ["_it_", "<i>it</i>"],
     ["~~gone~~", "<s>gone</s>"],
@@ -77,7 +86,75 @@ describe("mdToHtml mapping", () => {
   });
 });
 
+describe("identifiers and nesting", () => {
+  test.each([
+    "mcp__claude-manager__nodes_send",
+    "__init__.py",
+    "__dirname",
+    "src/**/*.ts",
+    "a_b_c and snake_case_name",
+    "2 * 3 * 4",
+    "price is **",
+  ])("%s stays as written", (text) => expect(mdToHtml(`run ${text} now`)).toBe(`run ${text} now`));
+
+  test("__x__ is not bold, ** is; unmatched markers stay literal", () => {
+    expect(mdToHtml("__x__")).toBe("__x__");
+    expect(mdToHtml("**x** and **y")).toBe("<b>x</b> and **y");
+    expect(mdToHtml("a ~~b")).toBe("a ~~b");
+  });
+
+  test("emphasis next to a word character is not emphasis", () => {
+    expect(mdToHtml("a**b**c")).toBe("a**b**c");
+    expect(mdToHtml("(**x**) and _y_.")).toBe("(<b>x</b>) and <i>y</i>.");
+  });
+
+  test.each([
+    ["***both***", "<b><i>both</i></b>"],
+    ["**a *b* c**", "<b>a <i>b</i> c</b>"],
+    ["**a *b** c*", "<b>a *b</b> c*"],
+    ["*a **b* c**", "<i>a **b</i> c**"],
+    ["~~**x**~~ _y **z**_", "<s><b>x</b></s> <i>y <b>z</b></i>"],
+  ])("%s nests properly", (md, html) => {
+    expect(mdToHtml(md)).toBe(html);
+    expect(tagsBalanced(mdToHtml(md))).toBe(true);
+  });
+
+  test("whatever the mix, the tags come out balanced", () => {
+    const pieces = ["*", "**", "***", "_", "~~", " ", "a", "`c`", "[l](https://x.y)", "__"];
+    let seed = 7;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let n = 0; n < 300; n++) {
+      const text = Array.from({ length: 12 }, () => pieces[Math.floor(rnd() * pieces.length)]).join("");
+      expect(tagsBalanced(mdToHtml(text))).toBe(true);
+    }
+  });
+
+  test("a code span inside a link URL never reaches the href", () => {
+    const html = mdToHtml("[x](http://a`q\" onclick`)");
+    expect(html).not.toContain("<a ");
+    expect(tagsBalanced(html)).toBe(true);
+  });
+
+  test("a backslash escapes a marker", () => {
+    expect(mdToHtml("\\*not italic\\* and \\- dash")).toBe("*not italic* and - dash");
+  });
+
+  test("an 80k-character line converts in well under 100 ms, for the worst shapes", () => {
+    for (const unit of ["*a", "**a ", "a ", "[a", "`a", "_a", "~~a", "[a](", "a\\"]) {
+      const line = unit.repeat(Math.ceil(80_000 / unit.length));
+      const t0 = performance.now();
+      mdToHtml(line);
+      expect(performance.now() - t0).toBeLessThan(100);
+    }
+  });
+});
+
 describe("splitting after conversion", () => {
+  test("a token wider than the limit is taken whole, so splitting always ends", () => {
+    expect(splitHtml("😀😀😀", 1)).toEqual(["😀", "😀", "😀"]);
+    expect(splitHtml("<b>😀😀</b>", 1)).toEqual(["<b>😀</b>", "<b>😀</b>"]);
+  });
+
   test("a break inside bold closes and reopens the tag, and no part exceeds the limit", () => {
     const parts = splitHtml(`<b>${"word ".repeat(40)}</b>`, 50);
     expect(parts.length).toBeGreaterThan(3);
@@ -89,7 +166,7 @@ describe("splitting after conversion", () => {
 
   test("a break inside a code fence keeps each part a complete pre/code block", () => {
     const code = Array.from({ length: 30 }, (_, i) => `line ${i} <x>`).join("\n");
-    const parts = formatParts(`\`\`\`ts\n${code}\n\`\`\``, 120);
+    const parts = formatParts(md(`\`\`\`ts\n${code}\n\`\`\``), 120);
     expect(parts.length).toBeGreaterThan(2);
     for (const p of parts) {
       expect(p.html).toStartWith('<pre><code class="language-ts">');
@@ -100,7 +177,7 @@ describe("splitting after conversion", () => {
   });
 
   test("length counts the text after entity parsing: escaped characters count one", () => {
-    const parts = formatParts("<&>".repeat(1500), 4096);
+    const parts = formatParts(md("<&>".repeat(1500)), 4096);
     expect(parts).toHaveLength(2); // 4500 characters, though escaped it is 13500
     expect(visibleLength(parts[0]!.html)).toBe(4096);
     expect(parts[0]!.html).not.toMatch(/&[a-z]*$/); // never cut inside an entity
@@ -119,14 +196,13 @@ describe("splitting after conversion", () => {
 });
 
 describe("plain fallback", () => {
-  test("unbalanced markers are stripped and bullets and links read cleanly", () => {
-    const [part] = formatParts("**unclosed bold and - a < b\n- item\n  - sub\n[t](https://a.b/c)");
-    expect(part!.plain).toBe("unclosed bold and - a < b\n• item\n  ◦ sub\nt (https://a.b/c)");
-    expect(part!.plain).not.toContain("**");
+  test("matched markers are stripped; an unmatched one stays as written; bullets and links read cleanly", () => {
+    const [part] = formatParts(md("**unclosed bold and **b** - a < b\n- item\n  - sub\n[t](https://a.b/c)"));
+    expect(part!.plain).toBe("**unclosed bold and b - a < b\n• item\n  ◦ sub\nt (https://a.b/c)");
   });
 
   test("code and quotes lose their tags, keep their text", () => {
-    expect(formatParts("a `x<y` b\n> q")[0]!.plain).toBe("a x<y b\nq");
+    expect(formatParts(md("a `x<y` b\n> q"))[0]!.plain).toBe("a x<y b\nq");
   });
 });
 

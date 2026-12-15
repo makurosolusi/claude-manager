@@ -5,6 +5,15 @@ export const TG_TEXT_MAX = 4096;
 /** Bot API limit of a photo caption. */
 export const TG_CAPTION_MAX = 1024;
 
+/**
+ * Leads the text of an outbox item that is Markdown to convert (a manager's answer). Everything else is sent escaped, as
+ * written, so a node's report or a tool's input can never turn into a link that hides its URL. The mark is a private-use
+ * character, so it survives the stored row and the redaction untouched.
+ */
+export const MD_MARK = "";
+/** `text` marked for Markdown conversion. */
+export const asMarkdown = (text: string): string => `${MD_MARK}${text}`;
+
 const ENTITIES: Record<string, string> = { "<": "&lt;", ">": "&gt;", "&": "&amp;" };
 
 /** Escapes the three characters Telegram's HTML parse mode requires. */

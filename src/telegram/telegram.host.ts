@@ -184,7 +184,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     return await h(args, CTX);
   };
   const afk = () => svc.store.get("afk") === "1";
-  const relay = createRelay({ push: (i) => void push(i), nameOf });
+  const relay = createRelay({ push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null });
   const notifier = createNotifier({
     push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
     inQuiet: (t) => inQuietHours(settings(), new Date(t)),
