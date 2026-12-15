@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 const SLOW = 60_000; // test-only: timers that must not fire during a test
-const OPS = ["eval", "dialog", "set"]; // test-only: the verbs the stub answers itself
+const OPS = ["eval", "batch", "set"]; // test-only: the verbs the stub answers itself
 type Frame = Record<string, unknown>;
 
 /** A socket the broker writes to directly; `by` "loopback" has input rights, a device id has none. */
@@ -42,14 +42,16 @@ function sock(by: string) {
   return { ws: ws as unknown as TermWs, sent, of: (type: string) => sent.filter((f) => f.type === type) };
 }
 
-function setup(readOnly = false, over: BrokerOptions = {}) {
+/** `cdpFails`: how many cdpUrlOf calls fail before one works (Infinity: all). */
+function setup(readOnly = false, over: BrokerOptions = {}, cdpFails = 0) {
   const calls: string[][] = [];
   const watchers: { id: string; on: CdpEvents; closed: boolean }[] = [];
   const popups: string[][] = [];
   const tabs: unknown[][] = [];
-  const run: Runner = async (argv) => {
+  const cdp = { calls: 0 };
+  const run: Runner = async (argv, stdin) => {
     if (!OPS.includes(argv[2]!)) return rig.fake.run(argv);
-    calls.push(argv.slice(2));
+    calls.push(stdin === undefined ? argv.slice(2) : [...argv.slice(2), ...JSON.parse(stdin)[0]]);
     const out = argv[2] === "eval" ? JSON.stringify({ success: true, data: { origin: site.url, result: "picked" }, error: null }) : "";
     return { code: 0, out, err: "" } as RunResult;
   };
@@ -62,7 +64,10 @@ function setup(readOnly = false, over: BrokerOptions = {}) {
     resizeMs: 20,
     terminalInput: () => "loopback",
     owner: {
-      cdpUrlOf: async (_r, id) => `ws://127.0.0.1:9/devtools/browser/${id}`,
+      cdpUrlOf: async (_r, id) => {
+        if (++cdp.calls <= cdpFails) throw new Error(`agent-browser get cdp-url for ${id} failed`);
+        return `ws://127.0.0.1:9/devtools/browser/${id}`;
+      },
       watchCdp: (id, _url, on) => {
         const w = { id, on, closed: false };
         watchers.push(w);
@@ -79,7 +84,7 @@ function setup(readOnly = false, over: BrokerOptions = {}) {
     sockets.push(s.ws);
     return s;
   };
-  return { broker, calls, watchers, popups, tabs, add };
+  return { broker, calls, watchers, popups, tabs, add, cdp };
 }
 type Setup = ReturnType<typeof setup>;
 
@@ -156,7 +161,7 @@ test("a dialog reaches only viewers with input rights, its close too; alerts are
   t.broker.handle(holder.ws, { type: "bdialog", id: s.id, accept: true, text: "Budi" });
   await until(() => holder.of("bopres").length === 1);
   expect(holder.of("bopres")[0]).toEqual({ type: "bopres", id: s.id, op: "dialog", ok: true });
-  expect(t.calls).toEqual([["dialog", "accept", "Budi"]]);
+  expect(t.calls).toEqual([["batch", "--bail", "dialog", "accept", "Budi"]]);
   on.dialogClosed();
   await until(() => holder.of("bdialog").length === 2);
   expect(holder.of("bdialog")[1]).toEqual({ type: "bdialog", id: s.id, closed: true });
@@ -206,4 +211,49 @@ test("the watcher stops when the session ends, with nothing restored", async () 
   await until(() => t.watchers[0]!.closed);
   await Bun.sleep(60);
   expect(t.calls).toEqual([["set", "viewport", "900", "700"]]);
+});
+
+const RETRY = { watchRetryMs: 20 }; // test-only: fast backoff
+
+test("a failed cdp-url lookup is retried with backoff until the watcher runs", async () => {
+  const t = setup(false, RETRY, 2);
+  const s = await open();
+  const holder = t.add("loopback");
+  t.broker.handle(holder.ws, { type: "bcontrol", id: s.id, take: true });
+  await until(() => t.watchers.length === 1);
+  expect(t.cdp.calls).toBe(3);
+});
+
+test("retries stop on hand-back", async () => {
+  const t = setup(false, RETRY, Infinity);
+  const s = await open();
+  const holder = t.add("loopback");
+  t.broker.handle(holder.ws, { type: "bcontrol", id: s.id, take: true });
+  await until(() => t.cdp.calls >= 2);
+  t.broker.handle(holder.ws, { type: "bcontrol", id: s.id, take: false });
+  await until(() => readSession(s.id)?.control === "agent");
+  await Bun.sleep(100); // let a timer that was already set run out
+  const seen = t.cdp.calls;
+  await Bun.sleep(400); // test-only: several backoff steps
+  expect(t.cdp.calls).toBe(seen);
+  expect(t.watchers).toEqual([]);
+});
+
+test("a watcher that drops keeps the open dialog, reconnects, and the owner's answer closes it", async () => {
+  const t = setup(false, RETRY);
+  const { s, holder } = await owned(t);
+  t.watchers[0]!.on.dialog({ kind: "confirm", message: "ok?" });
+  await until(() => holder.of("bdialog").length === 1);
+  t.watchers[0]!.on.error(new Error("cdp watcher: the connection closed"));
+  await until(() => t.watchers.length === 2);
+  expect(t.watchers[0]!.closed).toBe(true);
+  expect(holder.of("bdialog")).toHaveLength(1); // no close: the page still waits
+  const late = t.add("loopback");
+  t.broker.handle(late.ws, { type: "bsub", id: s.id, mode: "thumb" });
+  await until(() => late.of("bdialog").length === 1);
+  t.watchers[0]!.on.dialogClosed(); // the old watcher's events are ignored
+  t.broker.handle(holder.ws, { type: "bdialog", id: s.id, accept: false });
+  await until(() => holder.of("bdialog").length === 2);
+  expect(holder.of("bdialog")[1]).toEqual({ type: "bdialog", id: s.id, closed: true });
+  expect(t.calls).toEqual([["batch", "--bail", "dialog", "dismiss"]]);
 });

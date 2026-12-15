@@ -1,4 +1,4 @@
-import { STREAM_SIZE_ENV } from "../browser/browser.launch.ts";
+import { HEADLESS_WINDOW } from "../browser/browser.launch.ts";
 import type { Runner } from "../browser/browser.runner.ts";
 import type { TabAction } from "./browser.tabs.ts";
 import type { TermWs } from "./managers.term.ts";
@@ -18,8 +18,11 @@ export const DIALOG_TEXT_MAX_CHARS = 10_000;
 export const RESIZE_DEBOUNCE_MS = 400;
 /** The page size the owner's pane is clamped to, in CSS pixels. */
 export const VIEWPORT_LIMITS = { minW: 500, maxW: 1440, minH: 300, maxH: 900 } as const;
-/** The size the page goes back to on hand-back: the launch stream size, which the agent's screenshots assume. */
-export const AGENT_VIEWPORT = { w: Number(STREAM_SIZE_ENV.AGENT_BROWSER_STREAM_MAX_WIDTH), h: Number(STREAM_SIZE_ENV.AGENT_BROWSER_STREAM_MAX_HEIGHT) } as const;
+/** Window height minus page height of the headless launch window (1440x900 window, 1440x813 page: spike WAVE3.md §4). */
+export const HEADLESS_CHROME_GAP_PX = 87;
+const [LAUNCH_W, LAUNCH_H] = (/(\d+),(\d+)/.exec(HEADLESS_WINDOW) ?? []).slice(1).map(Number);
+/** The size the page goes back to on hand-back: the launch window's own page size, the view the agent had before. */
+export const AGENT_VIEWPORT = { w: LAUNCH_W!, h: LAUNCH_H! - HEADLESS_CHROME_GAP_PX } as const;
 const MAX_ERROR_CHARS = 200;
 const TAB_ACTIONS: readonly string[] = ["switch", "new", "close"];
 
@@ -37,6 +40,8 @@ export interface OpsHooks {
   tabAction: (run: Runner, id: string, action: TabAction, tab?: string) => Promise<{ ok: boolean; error?: string }>;
   /** True while the owner holds the session; checked again when a debounced resize fires. */
   ownerHolds: (id: string) => boolean;
+  /** A dialog answer went through: the page is no longer waiting on it. */
+  answered?: (id: string) => void;
   debounceMs?: number;
 }
 
@@ -62,16 +67,22 @@ export function clipOf(out: string): { text: string } | { error: string } {
   return typeof r === "string" ? { text: r.slice(0, COPY_MAX_CHARS) } : { error: "copy: the page gave no text" };
 }
 
-/** The agent-browser args of a dialog answer, or a short error. A leading "-" is refused: the CLI would read it as a flag. */
+/** The dialog command of an answer, or a short error. Any text is allowed: dialogCall sends it as one literal batch argument. */
 export function dialogArgs(accept: unknown, text: unknown): string[] | string {
   if (typeof accept !== "boolean") return "accept must be a boolean";
   if (text === undefined) return accept ? ["dialog", "accept"] : ["dialog", "dismiss"];
   if (typeof text !== "string") return "text must be a string";
   if (!accept) return "text goes with accept only";
   if (text.length > DIALOG_TEXT_MAX_CHARS) return `text is over ${DIALOG_TEXT_MAX_CHARS} characters`;
-  if (text.startsWith("-")) return 'text may not start with "-"';
   return ["dialog", "accept", text];
 }
+
+/**
+ * The agent-browser call of a dialog command: `batch --bail` with the command as JSON on stdin. On argv, `dialog accept
+ * --help` or `--json` is read as a flag (agent-browser 0.45.1, checked on real Chrome); in a batch item it is the
+ * prompt's text, and the answer (maybe a password) stays off the process list.
+ */
+export const dialogCall = (cmd: string[]) => ({ args: ["batch", "--bail"], stdin: JSON.stringify([cmd]) });
 
 /** The pane size clamped to VIEWPORT_LIMITS and rounded, or a short error. */
 export function viewportOf(w: unknown, h: unknown): { w: number; h: number } | string {
@@ -99,16 +110,16 @@ export function createOps(h: OpsHooks) {
   const reply = (ws: TermWs, id: string, op: Op, error: string | null) => h.send(ws, { type: "bopres", id, op, ok: error === null, ...(error === null ? {} : { error }) });
 
   /** The CLI call; never rejects. */
-  async function call(id: string, args: string[]): Promise<{ out: string } | { error: string }> {
+  async function call(id: string, args: string[], stdin?: string): Promise<{ out: string } | { error: string }> {
     try {
-      const r = await h.run()(["--session", id, ...args]);
+      const r = await h.run()(["--session", id, ...args], stdin);
       return r.code === 0 ? { out: r.out } : { error: redact(r.err.trim() || r.out.trim() || "no output") };
     } catch {
       return { error: `${args[0]} could not run agent-browser` }; // the cause may hold paths; the runner logs it
     }
   }
-  const errorOf = async (id: string, args: string[]) => {
-    const r = await call(id, args);
+  const errorOf = async (id: string, args: string[], stdin?: string) => {
+    const r = await call(id, args, stdin);
     return "error" in r ? r.error : null;
   };
 
@@ -145,11 +156,8 @@ export function createOps(h: OpsHooks) {
     pending.delete(id);
     const answer = (error: string | null) => p.waiting.forEach((ws) => reply(ws, id, "resize", error));
     if (!h.ownerHolds(id)) return answer(`the owner no longer holds ${id}`);
-    return chain(id, async () => {
-      const error = await errorOf(id, ["set", "viewport", String(p.w), String(p.h)]);
-      if (error === null) resized.add(id);
-      answer(error);
-    });
+    resized.add(id); // from now on: a hand-back while this call runs must still restore (it queues behind it)
+    return chain(id, async () => answer(await errorOf(id, ["set", "viewport", String(p.w), String(p.h)])));
   }
 
   function cancel(id: string, why: string) {
@@ -181,8 +189,12 @@ export function createOps(h: OpsHooks) {
 
     dialog: (ws: TermWs, f: { id: string; accept?: unknown; text?: unknown }) =>
       runOp(ws, f.id, "dialog", async () => {
-        const args = dialogArgs(f.accept, f.text);
-        return typeof args === "string" ? args : errorOf(f.id, args);
+        const cmd = dialogArgs(f.accept, f.text);
+        if (typeof cmd === "string") return cmd;
+        const { args, stdin } = dialogCall(cmd);
+        const error = await errorOf(f.id, args, stdin);
+        if (error === null) h.answered?.(f.id);
+        return error;
       }),
 
     resize(ws: TermWs, f: { id: string; w?: unknown; h?: unknown }) {

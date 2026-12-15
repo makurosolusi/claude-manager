@@ -13,10 +13,12 @@ const DEBOUNCE = 30; // test-only: short debounce
 /** A runner that records argv and answers from `answer` (default: ok, empty output). */
 function rig(over: Partial<OpsHooks> = {}, answer: (argv: string[]) => Partial<RunResult> = () => ({})) {
   const calls: string[][] = [];
+  const stdins: (string | undefined)[] = [];
   const sent: { ws: TermWs; f: Frame }[] = [];
   let holds = true;
-  const run: Runner = async (argv) => {
+  const run: Runner = async (argv, stdin) => {
     calls.push(argv);
+    stdins.push(stdin);
     return { code: 0, out: "", err: "", ...answer(argv) } as RunResult;
   };
   const ops = createOps({
@@ -28,10 +30,14 @@ function rig(over: Partial<OpsHooks> = {}, answer: (argv: string[]) => Partial<R
     debounceMs: DEBOUNCE,
     ...over,
   });
-  return { ops, calls, sent, frames: () => sent.map((s) => s.f), release: () => (holds = false) };
+  return { ops, calls, stdins, sent, frames: () => sent.map((s) => s.f), release: () => (holds = false) };
 }
 const ws = (n: string) => ({ data: { by: n } }) as unknown as TermWs;
-const evalOut = (result: unknown) => JSON.stringify({ success: true, data: { origin: "http://x/", result }, error: null });
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 100 && !ok(); i++) await Bun.sleep(10);
+  expect(ok()).toBe(true);
+};
+const evalOut =(result: unknown) => JSON.stringify({ success: true, data: { origin: "http://x/", result }, error: null });
 
 test("copy evals the selection script and sends bclip then bopres ok to the sender", async () => {
   const r = rig({}, () => ({ out: evalOut("llo w") }));
@@ -56,18 +62,30 @@ test("copy cuts the text at the cap, and a non-string or failed eval is ok:false
   expect(bad.frames()).toEqual([{ type: "bopres", id: ID, op: "copy", ok: false, error: "A JavaScript confirm dialog is blocking the page at <path>" }]);
 });
 
-test("dialog accept, accept with text, and dismiss run the matching CLI call", async () => {
-  const r = rig();
+test("dialog accept, accept with text, and dismiss go as one batch item on stdin, never on argv", async () => {
+  const answered: string[] = [];
+  const r = rig({ answered: (id) => void answered.push(id) });
+  const texts = ["Budi", "-x", "--help", "--session other"];
   await r.ops.dialog(ws("a"), { id: ID, accept: true });
-  await r.ops.dialog(ws("a"), { id: ID, accept: true, text: "Budi" });
+  for (const text of texts) await r.ops.dialog(ws("a"), { id: ID, accept: true, text });
   await r.ops.dialog(ws("a"), { id: ID, accept: false });
-  expect(r.calls.map((c) => c.slice(2))).toEqual([["dialog", "accept"], ["dialog", "accept", "Budi"], ["dialog", "dismiss"]]);
-  expect(r.frames()).toEqual(Array(3).fill({ type: "bopres", id: ID, op: "dialog", ok: true }));
+  expect(r.calls).toEqual(Array(6).fill(["--session", ID, "batch", "--bail"]));
+  expect(r.stdins.map((s) => JSON.parse(s!))).toEqual([[["dialog", "accept"]], ...texts.map((t) => [["dialog", "accept", t]]), [["dialog", "dismiss"]]]);
+  expect(r.frames()).toEqual(Array(6).fill({ type: "bopres", id: ID, op: "dialog", ok: true }));
+  expect(answered).toEqual(Array(6).fill(ID));
+});
+
+test("a failed dialog answer is ok:false and the dialog is not marked answered", async () => {
+  const answered: string[] = [];
+  const r = rig({ answered: (id) => void answered.push(id) }, () => ({ code: 1, out: "✗ CDP error (Page.handleJavaScriptDialog): No dialog is showing" }));
+  await r.ops.dialog(ws("a"), { id: ID, accept: true, text: "x" });
+  expect(r.frames()).toEqual([{ type: "bopres", id: ID, op: "dialog", ok: false, error: "✗ CDP error (Page.handleJavaScriptDialog): No dialog is showing" }]);
+  expect(answered).toEqual([]);
 });
 
 test("a bad dialog answer is refused without a CLI call", async () => {
   const r = rig();
-  for (const f of [{ accept: "yes" }, { accept: true, text: "x".repeat(DIALOG_TEXT_MAX_CHARS + 1) }, { accept: true, text: "--session other" }, { accept: false, text: "a" }]) await r.ops.dialog(ws("a"), { id: ID, ...f });
+  for (const f of [{ accept: "yes" }, { accept: true, text: "x".repeat(DIALOG_TEXT_MAX_CHARS + 1) }, { accept: true, text: 7 }, { accept: false, text: "a" }]) await r.ops.dialog(ws("a"), { id: ID, ...f });
   expect(r.calls).toEqual([]);
   expect(r.frames().map((f) => f.ok)).toEqual([false, false, false, false]);
 });
@@ -133,6 +151,31 @@ test("hand-back restores the launch size only after the owner resized, and cance
   expect(r.frames().at(-1)).toMatchObject({ op: "resize", ok: false, error: expect.stringContaining("handed back") });
   await r.ops.handBack(ID);
   expect(r.calls.length).toBe(2); // restored once
+});
+
+test("a hand-back while the first resize is still running restores after it, to the launch page size", async () => {
+  let release!: () => void;
+  const blocked = new Promise<void>((res) => (release = res));
+  const calls: string[][] = [];
+  const ops = createOps({
+    send: () => {},
+    run: () => async (argv) => {
+      calls.push(argv.slice(2));
+      if (calls.length === 1) await blocked;
+      return { code: 0, out: "", err: "" };
+    },
+    gate: () => null,
+    tabAction: async () => ({ ok: true }),
+    ownerHolds: () => true,
+    debounceMs: DEBOUNCE,
+  });
+  ops.resize(ws("a"), { id: ID, w: 800, h: 600 });
+  await until(() => calls.length === 1); // in flight
+  const restored = ops.handBack(ID);
+  release();
+  await restored;
+  expect(AGENT_VIEWPORT).toEqual({ w: 1440, h: 813 }); // the 1440x900 launch window's page
+  expect(calls).toEqual([["set", "viewport", "800", "600"], ["set", "viewport", "1440", "813"]]);
 });
 
 test("a closed session forgets its resize: nothing is restored", async () => {

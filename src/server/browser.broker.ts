@@ -40,6 +40,8 @@ export interface BrokerOptions {
   terminalInput?: () => TerminalInput;
   /** The resize debounce (tests). */
   resizeMs?: number;
+  /** The first CDP watch retry delay (tests). */
+  watchRetryMs?: number;
   /** The CDP watcher and tab calls (tests stub them). */
   owner?: Partial<typeof OWNER_DEPS>;
 }
@@ -134,10 +136,13 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
 
   const od = { ...OWNER_DEPS, ...opts.owner };
   const run = () => o.deps().run;
-  const ops = createOps({ send, run, gate, tabAction: od.tabAction, ownerHolds: (id) => readSession(id)?.control === "owner", debounceMs: opts.resizeMs });
+  const ownerHolds = (id: string) => readSession(id)?.control === "owner";
+  const ops = createOps({ send, run, gate, tabAction: od.tabAction, ownerHolds, answered: (id) => watch.answered(id), debounceMs: opts.resizeMs });
   const watch = createOwnerWatch({
     ...od,
     run,
+    ownerHolds,
+    retryFirstMs: opts.watchRetryMs,
     followed(id, tab) {
       const feed = feeds.get(id);
       if (!feed) return;
