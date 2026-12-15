@@ -102,7 +102,7 @@ export type ClientFrame =
   | { type: "btab"; id: string; action: "switch" | "new" | "close"; tab?: string }
   /** Copy the page's selection: the sender alone gets bclip, then bopres. */
   | { type: "bcopy"; id: string }
-  /** Answer the open JS dialog: accept (with `text` for a prompt, ≤10k, not starting with "-") or dismiss. */
+  /** Answer the open JS dialog: accept (with `text` for a prompt, ≤10k, sent literally) or dismiss. */
   | { type: "bdialog"; id: string; accept: boolean; text?: string }
   /** The owner's pane size in CSS pixels: the page is resized to it (clamped 500-1440 x 300-900, debounced) while the owner holds control. */
   | { type: "bresize"; id: string; w: number; h: number }
