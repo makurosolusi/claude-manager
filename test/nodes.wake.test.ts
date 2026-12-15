@@ -82,6 +82,30 @@ test("a laptop reply wakes the asking node manager", async () => {
   expect(sent[0]![1]).toContain("use the staging one");
 });
 
+test("a reply offered without a manager (inbound with no --manager) wakes the default manager", async () => {
+  const w = run("nodeDefault");
+  offer(db, LAPTOP_PEER, "", { id: "rep2", kind: "reply", title: "t", label: "laptop · main", machine: "mac", thread: "r9", text: "ok" }, now);
+  now = T0 + BATCH_MS;
+  await w.tick();
+  expect(sent.map(([id]) => id)).toEqual(["nodeDefault"]);
+  expect(db.query<{ pending: string }, [string]>("SELECT pending FROM wakes WHERE peer=?").get(LAPTOP_PEER)!.pending).toBe("[]");
+});
+
+test("a held (budget-paused) wake stays queued, logs once, and goes out after the pause", async () => {
+  const w = run();
+  w.onIngest("n1", [report("a", "blocker")]);
+  answer = "held";
+  now = T0 + BATCH_MS;
+  for (let i = 0; i < 3; i++) { await w.tick(); now += WAKE_GAP_MS; }
+  expect(sent.map(([, t]) => t.match(/\[(\w)\]/)![1])).toEqual(["a", "a", "a"]); // tried each gap, never dropped
+  expect(logs.filter((l) => l.includes("held"))).toHaveLength(1);
+  answer = "turn";
+  await w.tick();
+  expect(sent).toHaveLength(4);
+  await w.tick();
+  expect(sent).toHaveLength(4); // delivered, so not repeated
+});
+
 test("an owner message or a worker result resets the turn counter; the injected app turn does not", async () => {
   const w = run();
   w.onIngest("n1", [report("t1", "ask"), report("t2", "ask", { thread: "t1", title: "again" })]);

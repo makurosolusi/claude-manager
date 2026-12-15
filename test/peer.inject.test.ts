@@ -33,13 +33,14 @@ test("an idle manager and a suspended one get a turn", async () => {
   expect(f.notes).toEqual([]);
 });
 
-test("a budget-paused manager gets a note, even when idle or suspended", async () => {
-  const f = fakeReg([rec("m1"), rec("m2", { status: "suspended" })], { m1: true });
+test("a budget-paused manager is held: no turn and no note, whether idle, suspended or busy", async () => {
+  const f = fakeReg([rec("m1"), rec("m2", { status: "suspended" }), rec("m3", { status: "working" })], { m1: true });
   const inject = peerInjector(f.reg, () => true);
-  expect(await inject("m1", "a")).toBe("note");
-  expect(await inject("m2", "b")).toBe("note");
+  expect(await inject("m1", "a")).toBe("held");
+  expect(await inject("m2", "b")).toBe("held");
+  expect(await inject("m3", "c")).toBe("held");
   expect(f.sent).toEqual([]);
-  expect(f.notes.map(([id]) => id)).toEqual(["m1", "m2"]);
+  expect(f.notes).toEqual([]);
 });
 
 test("an unknown manager is missing and nothing is sent", async () => {

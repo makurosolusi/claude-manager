@@ -45,7 +45,6 @@ import { linkMovedChatsOnce } from "./chat.images.ts";
 import { hostTimers } from "./host.timers.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
 import { startNodes, type NodesHost } from "../nodes/nodes.host.ts";
-import { defaultPeerTarget, peerInjector } from "./peer.inject.ts";
 import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
@@ -212,8 +211,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     notice, withdraw,
   });
   budget.writeMod();
-  nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, onReports: (node, items) => tg?.onNodeReports(node, items),
-    inject: peerInjector(reg, (id) => budget?.paused(id) ?? false), defaultTarget: () => defaultPeerTarget(reg.list()) });
+  nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, onReports: (node, items) => tg?.onNodeReports(node, items), peers: { reg, paused: (id) => budget?.paused(id) ?? false } });
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = startFeedback({ log });
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });

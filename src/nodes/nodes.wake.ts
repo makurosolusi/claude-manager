@@ -20,8 +20,11 @@ const NODE_PREFIX = "node:";
 /** Gate peer of a node, as the laptop names it. */
 export const nodePeer = (node: string): string => `${NODE_PREFIX}${node}`;
 
-/** Puts `text` in front of a manager: "turn" sent now, "note" queued for its next turn, "missing" no such manager. */
-export type PeerInject = (managerId: string, text: string) => Promise<"turn" | "note" | "missing">;
+/**
+ * Puts `text` in front of a manager: "turn" sent now, "note" queued for its next turn, "missing" no such manager, "held" not
+ * delivered now (budget-paused: the batch stays queued and is tried again after the gap).
+ */
+export type PeerInject = (managerId: string, text: string) => Promise<"turn" | "note" | "missing" | "held">;
 
 export interface WakeDeps {
   db: Database;
@@ -58,6 +61,7 @@ const textOf = (b: WakeBatch): string =>
 export function startWake(d: WakeDeps): WakeRunner {
   let running = false;
   let disposed = false;
+  const held = new Set<string>();
 
   function onIngest(node: string, items: OutboxItem[]): void {
     for (const it of items) {
@@ -88,19 +92,32 @@ export function startWake(d: WakeDeps): WakeRunner {
     }
   }
 
+  /** Keeps the batch queued for the next gap; logs once per held episode of a (peer, target). */
+  function hold(b: WakeBatch, why: string): void {
+    markFailed(d.db, b.peer, b.target, d.now());
+    const key = `${b.peer}\n${b.target}`;
+    if (!held.has(key)) d.log(`nodes wake: ${b.items.length} wake item(s) for ${b.peer} held: ${why}`);
+    held.add(key);
+  }
+
   async function deliver(b: WakeBatch): Promise<void> {
     const ids = b.items.map((i) => i.id);
+    // A reply offered without a manager (`nodes inbound` with no --manager) goes to the default one; the row keeps its key.
+    const target = b.target || d.defaultTarget();
+    if (!target) return hold(b, "no manager to wake");
     let got: Awaited<ReturnType<PeerInject>>;
     try {
-      got = await d.inject(b.target, textOf(b));
+      got = await d.inject(target, textOf(b));
     } catch (err) {
       markFailed(d.db, b.peer, b.target, d.now());
-      d.log(`nodes wake: waking manager ${b.target} for ${b.peer} failed, retried after the gap: ${msg(err)}`);
+      d.log(`nodes wake: waking manager ${target} for ${b.peer} failed, retried after the gap: ${msg(err)}`);
       return;
     }
+    if (got === "held") return hold(b, `manager ${target} is budget-paused; delivered after the pause`);
+    held.delete(`${b.peer}\n${b.target}`);
     if (got === "missing") {
       dropPending(d.db, b.peer, ids);
-      d.log(`nodes wake: manager ${b.target} is gone; ${ids.length} wake item(s) for ${b.peer} dropped (still in the digest)`);
+      d.log(`nodes wake: manager ${target} is gone; ${ids.length} wake item(s) for ${b.peer} dropped (still in the digest)`);
       return;
     }
     markSent(d.db, b.peer, b.target, ids, d.now());

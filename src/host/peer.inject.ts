@@ -1,8 +1,9 @@
+import type { PeerInject } from "../nodes/nodes.wake.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 
 // How a peer message (a node report or a laptop reply, see nodes.wake.ts) reaches a manager's chat. An idle manager, or one
-// the idle reaper suspended, gets it as a turn now; a busy or budget-paused one gets it as a note on its next turn, so a
-// running turn is never cut and a paused manager is not woken by a peer.
+// the idle reaper suspended, gets it as a turn now; a busy one gets it as a note on its next turn, so a running turn is never
+// cut. A budget-paused one gets nothing ("held"): the wake stays queued until the pause ends.
 
 /** What the injector needs from the registry. */
 export interface PeerRegistry {
@@ -12,12 +13,14 @@ export interface PeerRegistry {
   workerControl(id: string): { note(text: string): Promise<void> };
 }
 
-/** The injector for nodes.wake.ts: "turn" sent now, "note" queued for the next turn, "missing" no such manager. */
-export function peerInjector(reg: PeerRegistry, paused: (id: string) => boolean) {
-  return async (managerId: string, text: string): Promise<"turn" | "note" | "missing"> => {
+/** The injector for nodes.wake.ts: "turn" sent now, "note" queued for the next turn, "held" paused, "missing" no such manager. */
+export function peerInjector(reg: PeerRegistry, paused: (id: string) => boolean): PeerInject {
+  return async (managerId, text) => {
     const rec = reg.list().find((m) => m.id === managerId);
     if (!rec) return "missing";
-    if (!paused(managerId) && (rec.status === "suspended" || reg.managerIdle(managerId))) {
+    // Not even a note: the registry sends a note at once to an idle chat, which would spend the budget the owner paused.
+    if (paused(managerId)) return "held";
+    if (rec.status === "suspended" || reg.managerIdle(managerId)) {
       await reg.send(managerId, text, crypto.randomUUID());
       return "turn";
     }

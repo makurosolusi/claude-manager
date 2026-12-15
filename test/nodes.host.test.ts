@@ -5,6 +5,7 @@ import { nodesDir, openNodesDb } from "../src/nodes/nodes.db.ts";
 import { ack } from "../src/nodes/nodes.inbox.ts";
 import { startNodes } from "../src/nodes/nodes.host.ts";
 import { getThread } from "../src/nodes/nodes.threads.ts";
+import type { ManagerRecord } from "../src/host/manager.record.ts";
 import type { StreamChild } from "../src/nodes/nodes.supervisor.ts";
 import { writeRole } from "./nodes.test.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -157,7 +158,8 @@ test("ingest-driven recomputes are throttled to one per second, with a trailing 
 test("the wake runner: an ingested ask is queued for the default target, and an owner message resets its thread", async () => {
   const db = addNode();
   const h = startNodes({ notifyCommand: null, log: (l) => logs.push(l), spawn, notice: () => {}, withdraw: () => {},
-    inject: async () => "turn", defaultTarget: () => "lap1" });
+    peers: { paused: () => false, reg: { list: () => [{ id: "lap1", mode: "chat", createdAt: "2026-12-01T00:00:00Z", lastEventAt: null } as ManagerRecord],
+      managerIdle: () => true, send: async () => {}, workerControl: () => ({ note: async () => {} }) } } });
   await flush();
   kids[0]!.line(env([item(1, "ask"), item(2, "progress")]));
   await flush();
