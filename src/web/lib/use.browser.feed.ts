@@ -2,7 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { WS_CLOSE } from "../../server/managers.types.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, WS_PATH, type SocketLike } from "./managers.socket.ts";
-import type { BrowserClip, BrowserDialogMsg, BrowserError, BrowserFrame, BrowserNavResult, BrowserOpResult, BrowserSession, BrowserState, NavAction, StageInput, TabAction, ViewMode } from "./browser.view.ts";
+import type { BrowserChooserMsg, BrowserClip, BrowserDialogMsg, BrowserDownloadsMsg, BrowserError, BrowserFrame, BrowserNavResult, BrowserOpResult, BrowserSession, BrowserState, NavAction, StageInput, TabAction, ViewMode } from "./browser.view.ts";
 
 const OPEN = 1;
 /** How long a copy waits for the page's text before it gives up. */
@@ -11,7 +11,7 @@ export const COPY_WAIT_MS = 5000;
 /** Frame rate asked per view: the stage wants smooth motion (the server caps paired devices lower), a thumbnail one picture a second. */
 export const MAX_FPS: Record<ViewMode, number> = { stage: 30, thumb: 1 };
 
-interface Events { frame: BrowserFrame; state: BrowserState; sessions: BrowserSession[]; error: BrowserError; navres: BrowserNavResult; clip: BrowserClip; dialog: BrowserDialogMsg; opres: BrowserOpResult; connection: boolean }
+interface Events { frame: BrowserFrame; state: BrowserState; sessions: BrowserSession[]; error: BrowserError; navres: BrowserNavResult; clip: BrowserClip; dialog: BrowserDialogMsg; chooser: BrowserChooserMsg; downloads: BrowserDownloadsMsg; opres: BrowserOpResult; connection: boolean }
 type Listener<K extends keyof Events> = (value: Events[K]) => void;
 
 export interface FeedOptions {
@@ -39,7 +39,7 @@ export class BrowserFeed {
   private tokenRetried = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly wanted = new Map<string, ViewMode>();
-  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), state: new Set(), sessions: new Set(), error: new Set(), navres: new Set(), clip: new Set(), dialog: new Set(), opres: new Set(), connection: new Set() };
+  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), state: new Set(), sessions: new Set(), error: new Set(), navres: new Set(), clip: new Set(), dialog: new Set(), chooser: new Set(), downloads: new Set(), opres: new Set(), connection: new Set() };
   private readonly states = new Map<string, BrowserState>();
   /** True while the dashboard socket is up and said ready. */
   get connected(): boolean { return this.ready; }
@@ -94,6 +94,9 @@ export class BrowserFeed {
 
   /** Answers the page's open dialog: OK (true) or Cancel (false), with the typed text for a prompt. */
   dialog(id: string, accept: boolean, text?: string): boolean { return this.send(text === undefined ? { type: "bdialog", id, accept } : { type: "bdialog", id, accept, text }); }
+
+  /** Gives up the page's open file chooser (the page gets no files). */
+  cancelChooser(id: string): boolean { return this.send({ type: "bchooser", id, cancel: true }); }
 
   /** Asks the page to fit a window of w×h CSS pixels. */
   resize(id: string, w: number, h: number): boolean { return this.send({ type: "bresize", id, w, h }); }
@@ -158,6 +161,8 @@ export class BrowserFeed {
     else if (f.type === "bnavres" && typeof f.id === "string") this.emit("navres", f as unknown as BrowserNavResult);
     else if (f.type === "bclip" && typeof f.id === "string" && typeof f.text === "string") this.emit("clip", f as unknown as BrowserClip);
     else if (f.type === "bdialog" && typeof f.id === "string") this.emit("dialog", f as unknown as BrowserDialogMsg);
+    else if (f.type === "bchooser" && typeof f.id === "string") this.emit("chooser", f as unknown as BrowserChooserMsg);
+    else if (f.type === "bdownloads" && typeof f.id === "string" && typeof f.count === "number") this.emit("downloads", f as unknown as BrowserDownloadsMsg);
     else if (f.type === "bopres" && typeof f.id === "string") this.emit("opres", f as unknown as BrowserOpResult);
     else if (f.type === "berror") this.emit("error", f as unknown as BrowserError);
   }

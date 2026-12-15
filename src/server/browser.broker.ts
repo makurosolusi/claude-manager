@@ -2,6 +2,7 @@ import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { readSession } from "../browser/browser.registry.ts";
 import type { TerminalInput } from "../config/config.managers.ts";
 import { browserApiDeps } from "./browser.api.ts";
+import { createPageFiles } from "./browser.chooser.ts";
 import { createControlHub } from "./browser.control.hub.ts";
 import { handleBrowserFrame } from "./browser.dispatch.ts";
 import { watchCdp } from "./browser.cdp.ts";
@@ -18,7 +19,8 @@ import type { ClientFrame, ServerFrame } from "./managers.types.ts";
 // Browser frames on /api/managers/ws (decision 8, amendments 1-3; v2 plan wave 1): bsub/bunsub fan one ack-paced
 // upstream per watched session out to its viewers, each paced on its own (`back` acks, browser.pacing.ts); bstate
 // tells them the page's url, tabs and stream state; binput, bnav and the page ops (btab, bcopy, bdialog, bresize: browser.ops.ts) need
-// input rights and the owner in control, who also gets popups followed and dialogs shown (browser.watch.ts). The feeds and
+// input rights and the owner in control, who also gets popups followed, dialogs and file choosers shown (browser.watch.ts,
+// browser.chooser.ts, which also sends bdownloads counts). The feeds and
 // their upstreams live in browser.upstream.ts; control, bevent and the reap tick in browser.control.hub.ts. Frames for
 // a backed-up socket are dropped, the shared socket is never closed from here.
 
@@ -40,8 +42,9 @@ export interface BrokerOptions {
   terminalInput?: () => TerminalInput;
   /** The resize debounce (tests). */
   resizeMs?: number;
-  /** The first CDP watch retry delay (tests). */
+  /** The first CDP watch retry delay, and the downloads count poll (tests). */
   watchRetryMs?: number;
+  downloadsMs?: number;
   /** The CDP watcher and tab calls (tests stub them). */
   owner?: Partial<typeof OWNER_DEPS>;
 }
@@ -59,6 +62,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   };
   const refuse = (ws: TermWs, id: string, status: number, error: string) => send(ws, { type: "berror", id, error, status });
   const canDrive = (ws: TermWs) => inputRefusal(readOnly, ws.data.by, o.terminalInput) === null;
+  const drivers = (id: string) => [...(feeds.get(id)?.viewers.keys() ?? [])].filter(canDrive);
   const { feeds, feedOf, sendState, setState, retune, endViews, sync } = createUpstreams({ send, refuse, canDrive, deps: o.deps });
   const hub = createControlHub(send, sockets, {
     deps: o.deps,
@@ -69,7 +73,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     scanMs: opts.scanMs,
     feeds: () => [...feeds].map(([id, f]) => ({ id, viewers: f.viewers.size })),
     gone,
-    present: (id) => [...(feeds.get(id)?.viewers.keys() ?? [])].some(canDrive),
+    present: (id) => drivers(id).length > 0,
     onControl,
   });
 
@@ -93,6 +97,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     sendState(ws, id, feed.state);
     const open = watch.dialogOf(id);
     if (open && canDrive(ws)) send(ws, dialogFrame(id, open));
+    if (canDrive(ws)) files.joined(ws, id);
     v.offer();
     retune(feed);
     return sync(id, feed);
@@ -139,20 +144,19 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   const ownerHolds = (id: string) => readSession(id)?.control === "owner";
   const ops = createOps({ send, run, gate, tabAction: od.tabAction, ownerHolds, answered: (id) => watch.answered(id), debounceMs: opts.resizeMs });
   const watch = createOwnerWatch({
-    ...od,
-    run,
-    ownerHolds,
-    retryFirstMs: opts.watchRetryMs,
+    ...od, run, ownerHolds, retryFirstMs: opts.watchRetryMs,
     followed(id, tab) {
       const feed = feeds.get(id);
       if (!feed) return;
       const tabs = feed.state.tabs.some((t) => t.id === tab) ? feed.state.tabs : [...feed.state.tabs, { id: tab, title: "", url: "", active: false }];
       setState(id, feed, { tabs: tabs.map((t) => ({ ...t, active: t.id === tab })) }); // the stream's own tabs message follows
     },
-    dialog(id, d) {
-      for (const ws of feeds.get(id)?.viewers.keys() ?? []) if (canDrive(ws)) send(ws, dialogFrame(id, d));
-    },
+    dialog: (id, d) => drivers(id).forEach((ws) => send(ws, dialogFrame(id, d))),
+    chooser: (id, c) => files.chooser(id, c),
+    navigated: (id, page) => files.cleanup(id, page),
   });
+  const files = createPageFiles({ send, refuse, drivers, gate, watched: () => [...feeds.keys()], pollMs: opts.downloadsMs,
+    chooserOf: watch.chooserOf, fill: watch.fillChooser, cancel: watch.cancelChooser });
 
   /** Popups and dialogs are followed only while the owner holds the page; a hand-back also restores the agent's size. */
   function onControl(id: string, control: "owner" | "agent" | null) {
@@ -160,6 +164,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     watch.stop(id);
     if (control === "agent") void ops.handBack(id);
     else ops.end(id);
+    if (control === null) files.cleanup(id); // a hand-back keeps the uploads: the agent may still send that form
   }
 
   function input(ws: TermWs, id: string, event: unknown) {
@@ -180,7 +185,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     void sync(id, feed).then(() => feeds.get(id) === feed && !feed.viewers.size && !feed.upstream && feeds.delete(id));
   }
 
-  const actions = { refuse, join, leave, ack, input, nav, tab: ops.tab, copy: ops.copy, dialog: ops.dialog, resize: ops.resize, control: hub.control };
+  const actions = { refuse, join, leave, ack, input, nav, tab: ops.tab, copy: ops.copy, dialog: ops.dialog, resize: ops.resize, control: hub.control, chooser: files.cancel };
 
   return {
     /** One frame from a socket past hello: true when it was a browser frame (handled here), false to let the hub go on. */
@@ -200,6 +205,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
       hub.stop();
       watch.stopAll();
       ops.stop();
+      files.stop();
       for (const [id, feed] of feeds) {
         for (const v of feed.viewers.values()) v.stop();
         feed.viewers.clear();

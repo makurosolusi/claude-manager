@@ -12,6 +12,7 @@ import { usageError } from "./command.usage.ts";
 import { defaultSession, realIo, sessionIdArg, takeSecret, type BrowserIo } from "./browser.command.io.ts";
 import { guardVerb } from "./browser.command.guard.ts";
 import { checkPage, runNeedsYou, runWait } from "./browser.command.attention.ts";
+import { runDownloads } from "./browser.command.downloads.ts";
 import { runLogin } from "./browser.command.login.ts";
 import { runCheck, runInstall, runProfiles } from "./browser.command.profiles.ts";
 
@@ -31,6 +32,9 @@ on the dashboard's Browser page. Anything not listed below goes to agent-browser
   browser list                   Every open browser: id, profile, agent, who has control, page, task
   browser close [id|--mine]      Close one session (default: your newest), or all of yours
   browser shot [--session id]    Save a screenshot under browser/shots/ and print its path
+  browser downloads [--session id] [--json]
+                                 What the page downloaded (never into ~/Downloads): size, time and a path you can read
+  browser upload <ref> <file>    Put a file (or several) into a file input; the page's own chooser does nothing for you
   browser wait [--session id]    Block (10 minutes at most) while the owner has control or is asked to take over
   browser needs-you "a CAPTCHA" [--session id]
                                  A CAPTCHA, login wall or anything a person must do: tells the owner; then run wait
@@ -123,6 +127,7 @@ export async function runBrowser(args: string[], io?: BrowserIo): Promise<number
     case "list": return list(use);
     case "close": return close(rest, use);
     case "shot": return shot(rest, use);
+    case "downloads": return runDownloads(rest, use, usage);
     case "wait": return runWait(rest, use, usage);
     case "needs-you": return runNeedsYou(rest, use, usage);
     case "login": return runLogin(rest, use);

@@ -155,6 +155,8 @@ claude-manager browser snapshot                                         # or cli
 claude-manager browser snapshot --session b-owner-1                      # use a browser the owner started and pointed you to
 claude-manager browser wait                                             # after exit 75: the owner has control
 claude-manager browser needs-you "a CAPTCHA on the login page"           # a human check: tells the owner, then run wait
+claude-manager browser upload "#file" ./report.pdf                       # put a file into a file input
+claude-manager browser downloads [--session id] [--json]                # what the page downloaded, with paths you can read
 claude-manager browser close                                            # close your own sessions
 claude-manager browser login <profile> [<url>]                          # owner: log in once in a visible window
 claude-manager browser check                                            # robot-detection test pages

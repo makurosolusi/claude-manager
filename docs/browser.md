@@ -17,6 +17,7 @@ claude-manager browser close
 - Agents never call agent-browser directly and never touch its live-view port.
 - While you hold a browser, read-only verbs (`snapshot`, `get`, `screenshot`) still work; anything else exits with code 75, "Owner has control of <id>. Run `browser wait`, then snapshot again." `browser wait` returns when you hand back (10 minutes at most). The next command then says how long you used it and which page it is on.
 - `browser list` shows open sessions, `browser shot` saves a screenshot under `browser/shots/`.
+- Files: `browser upload <selector> <file...>` puts files into a file input (a click on the page's choose-file button opens nothing for an agent). What a page downloads goes to the session's own folder, never your `~/Downloads`; `browser downloads [--session id] [--json]` lists it, newest first, with absolute paths the agent can read. Only the session's own agent (or you) can list it.
 - The guide for agents is `claude-manager guide browser`, and the same rules are in the claude-manager skill.
 
 ## The big view
@@ -25,7 +26,7 @@ The enlarged view has a normal browser toolbar: **Back**, **Forward**, **Reload*
 
 Above the address bar is a **tab strip**: click a tab to show it, **×** to close it, **+** for a new tab. A page that opens a popup or a `target=_blank` link gets a new tab, and the view switches to it. Like the toolbar, the strip only works while you hold the browser.
 
-When the page asks a question (a `confirm`, a `prompt` or a "leave this page?" message), it shows over the picture with **OK** and **Cancel**, and a text field for a prompt. The text is shown as plain text. The page is frozen until it is answered, so the picture stays as the last frame; a plain `alert` is accepted by itself. **Cmd/Ctrl+C** copies the page's selected text to your clipboard (the key itself does not reach the page; with nothing selected your clipboard is left alone, and a short note shows if the copy fails). Typing with an input method (Japanese, Chinese, Korean and so on) inserts the finished text. Sideways scrolling works with a trackpad, and Shift+wheel scrolls sideways with a mouse. While you hold the browser, the page is resized to fit the size of the view (width 500 to 1440, height 300 to 900) a moment after you resize your window.
+When the page asks a question (a `confirm`, a `prompt` or a "leave this page?" message), it shows over the picture with **OK** and **Cancel**, and a text field for a prompt. The text is shown as plain text. The page is frozen until it is answered, so the picture stays as the last frame; a plain `alert` is accepted by itself. **Cmd/Ctrl+C** copies the page's selected text to your clipboard (the key itself does not reach the page; with nothing selected your clipboard is left alone, and a short note shows if the copy fails). When the page opens a file chooser, a box asks for files while you hold the browser: **Choose files…** opens your computer's picker (or drop files on the box), **Cancel** gives up. Up to 20 files and 50 MB together; a single-file chooser takes one. A **Downloads (n)** button appears in the toolbar once the page has downloaded something; it lists the files, and each name saves one. Typing with an input method (Japanese, Chinese, Korean and so on) inserts the finished text. Sideways scrolling works with a trackpad, and Shift+wheel scrolls sideways with a mouse. While you hold the browser, the page is resized to fit the size of the view (width 500 to 1440, height 300 to 900) a moment after you resize your window.
 
 ## Browsers you start
 
@@ -84,7 +85,9 @@ Chrome is the real Google Chrome on your machine (macOS: `/Applications/Google C
 
 ## Where things live
 
-All under `~/.claude-manager/browser/`: `bin/` (the pinned binary), `sessions/` (one JSON file per open browser), `profiles/` (Chrome folders, `.clones/` for copies), `profiles.json` (notes, no secrets), `shots/` (screenshots, swept after 7 days), `detection.json` (last check). `claude-manager uninstall --purge-data` removes all of it with the rest of `~/.claude-manager`; a plain `uninstall` leaves it.
+All under `~/.claude-manager/browser/`: `bin/` (the pinned binary), `sessions/` (one JSON file per open browser), `profiles/` (Chrome folders, `.clones/` for copies), `profiles.json` (notes, no secrets), `shots/` (screenshots, swept after 7 days), `downloads/<session id>/` (what that browser's pages downloaded, plus the files you gave its file choosers in a hidden folder; private to you, removed 7 days after the browser closed), `detection.json` (last check).
+
+The dashboard reads them through owner-only routes (agents are refused, the dashboard token is needed): `GET /api/browser/sessions/:id/downloads` (`[{name, size, mtime}]`, newest first, `?limit=` 1-200), `GET /api/browser/sessions/:id/downloads/:name` (the file, as an attachment), and `POST /api/browser/sessions/:id/upload` (multipart field `files`, up to 20 files and 50 MB; answers the page's open file chooser with `{ok, error?}`). On the live socket, `bchooser {id, multiple}` / `{id, closed: true}` and `bdownloads {id, count}` go to viewers who may drive; `bchooser {id, cancel: true}` gives a chooser up. `claude-manager uninstall --purge-data` removes all of it with the rest of `~/.claude-manager`; a plain `uninstall` leaves it.
 
 ## Safety rules
 

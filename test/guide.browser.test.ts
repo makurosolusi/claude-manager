@@ -32,6 +32,13 @@ describe("browser guide", () => {
     for (const verb of ["get cdp-url", "connect", "--cdp", "inspect", "dashboard"]) expect(text).toContain(`\`${verb}\``);
   });
 
+  test("the rules cover uploads and the per-session downloads folder", () => {
+    const text = BROWSER_RULES.join("\n");
+    expect(text).toContain("browser upload <ref> <file>");
+    expect(text).toContain("browser downloads");
+    expect(text).toContain("never in ~/Downloads");
+  });
+
   test("the skill carries the browser section and stays one skill within its line limit", () => {
     const skill = renderSkill(commands, "/opt/claude-manager");
     expect(skill).toContain("# Browse the web");

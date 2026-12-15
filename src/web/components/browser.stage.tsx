@@ -3,6 +3,8 @@ import { X } from "lucide-react";
 import { AddressBar } from "@/components/browser.addressbar.tsx";
 import type { NavShortcut } from "@/lib/browser.keys.ts";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
+import { FileChooser } from "@/components/browser.chooser.tsx";
+import { DownloadsButton } from "@/components/browser.downloads.tsx";
 import { DialogPrompt } from "@/components/browser.dialog.tsx";
 import { TabStrip } from "@/components/browser.tabs.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -69,7 +71,8 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
         <span className="text-xs text-white/70">{profileLabel(s)}</span>
         <span className="text-xs text-white/70">{startedByText(s)}</span>
         <span className="min-w-0 flex-1" />
-        {countdown && <span role="status" className="text-xs text-white/80">Hands back to the agent in {countdown}</span>}
+        <DownloadsButton feed={feed} id={s.id} enabled={driving} />
+        {countdown &&<span role="status" className="text-xs text-white/80">Hands back to the agent in {countdown}</span>}
         {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)}>Done</Button>}
         {mode === "own" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onEnd?.(s)}>Close browser</Button>}
         {mode === "shared" && (mine
@@ -83,6 +86,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
         <DialogPrompt feed={feed} id={s.id} enabled={driving} onClosed={() => area.current?.querySelector("textarea")?.focus({ preventScroll: true })} />
+        <FileChooser feed={feed} id={s.id} enabled={driving} />
         <BrowserCanvas
           feed={feed}
           id={s.id}

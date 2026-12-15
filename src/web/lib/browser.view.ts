@@ -54,6 +54,13 @@ export interface BrowserDialogOpen { id: string; kind: "alert" | "confirm" | "pr
 export interface BrowserDialogClosed { id: string; closed: true }
 export type BrowserDialogMsg = BrowserDialogOpen | BrowserDialogClosed;
 
+/** One `bchooser`: the page opened a file chooser (`multiple` = it takes several files), or it is gone. */
+export type BrowserChooserMsg = { id: string; multiple: boolean } | { id: string; closed: true };
+/** One `bdownloads`: how many files the page has downloaded so far. */
+export interface BrowserDownloadsMsg { id: string; count: number }
+/** One downloaded file as `GET .../downloads` lists it. */
+export interface BrowserDownload { name: string; size: number; mtime: number }
+
 /** One `bclip`: the page's selected text, answering a `bcopy`. */
 export interface BrowserClip { id: string; text: string }
 

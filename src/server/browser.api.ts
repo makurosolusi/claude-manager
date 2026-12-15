@@ -12,7 +12,8 @@ import { openRoute } from "./browser.open.api.ts";
 import { hostErrorResponse } from "./managers.service.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
 import { maskPaths } from "./privacy.state.ts";
-import { checkWrite } from "./write.guard.ts";
+import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
+import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute } from "./browser.downloads.api.ts";
 
 // The Browser page's REST side (the live view is on the hub socket, browser.broker.ts):
 //   GET    /api/browser/sessions       -> { sessions: BrowserSessionView[] }
@@ -20,6 +21,7 @@ import { checkWrite } from "./write.guard.ts";
 //   POST   /api/browser/sessions       -> { session } (owner only; { profile, url?, login? }: a headless browser the owner holds, browser.open.api.ts)
 //   DELETE /api/browser/sessions/:id   -> { closed: id } (owner only; closes that exact session; Done on a login session records lastLoginAt)
 //   DELETE /api/browser/profiles/:name -> { removed: name } (owner only; 409 while a session uses it)
+//   GET    /api/browser/sessions/:id/downloads[/:name], POST /api/browser/sessions/:id/upload (owner only; browser.downloads.api.ts)
 
 const SESSIONS_PATH = "/api/browser/sessions";
 const PROFILES_PATH = "/api/browser/profiles";
@@ -64,10 +66,14 @@ let shared: BrowserDeps | undefined;
 /** The browser wiring the API and the broker use; tests replace `deps`. */
 export const browserApiDeps: { deps: () => BrowserDeps } = { deps: () => (shared ??= realDeps()) };
 
-const isWrite = (method: string, p: string) => (method === "POST" && p === SESSIONS_PATH) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
+const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || UPLOAD_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
 
-function read(url: URL): Response {
+function read(url: URL, req?: Request, session?: WriteSession): Response {
   const path = trim(url.pathname);
+  if (isDownloadsRead(path)) {
+    if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
+    return checkRead(req, session) ?? readDownloads(path, url);
+  }
   if (path === SESSIONS_PATH) return Response.json({ sessions: readSessions().map((s) => sessionView(s)) });
   if (path === PROFILES_PATH) return Response.json({ profiles: listProfiles().map((p) => ({ ...p, note: maskPaths(p.note) })) });
   return fail(STATUS.notFound, `unknown endpoint ${path}`);
@@ -94,14 +100,16 @@ async function removeNamed(name: string): Promise<Response> {
 export const browserModule: ApiModule = {
   matches: (p) => trim(p).startsWith("/api/browser/") || trim(p) === "/api/browser",
   isWrite: (m, p) => isWrite(m, trim(p)),
-  read: (_db, url) => read(url),
+  read: (_db, url, req, session) => read(url, req, session),
   async write(req, _db, pathname, session, port) {
-    const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, trim(pathname)) });
-    if (!checked.ok) return checked.res;
-    const caller = callerOfRequest(req);
-    if (caller?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
     const path = trim(pathname);
+    const upload = UPLOAD_RE.test(path);
+    const caller = callerOfRequest(req);
+    if (caller?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED); // before the body is read: an upload may be 50 MB
+    const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, path), ...(upload ? { raw: true, maxBytes: UPLOAD_BODY_MAX } : {}) });
+    if (!checked.ok) return checked.res;
     try {
+      if (upload) return await uploadRoute(path, req.headers.get("content-type") ?? "", checked.body as Uint8Array);
       if (path === SESSIONS_PATH) return await openRoute(checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps(), (s) => sessionView(s));
       const profile = PROFILE_RE.exec(path)?.[1];
       if (profile !== undefined) return await removeNamed(decodeURIComponent(profile));
