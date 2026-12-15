@@ -1,6 +1,6 @@
 // Fake agent-browser CLI for tests. Run via the wrapper that fake.ab.helper.ts writes; state lives in $FAKE_AB_DIR.
 // Each session has a detached daemon (this script with --daemon) that hosts a control HTTP server and the stream WebSocket.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const FAKE_VERSION = "0.45.1";
@@ -28,6 +28,12 @@ const fail = (m: string): never => {
 const ok = (data: unknown, text: string) => console.log(jsonMode ? JSON.stringify({ success: true, data }) : text);
 // Fake of ~/.agent-browser: <session>.pid/.stream while running; .lock/.target are left behind after close, as the real one does.
 export const homeDir = (state: string) => join(state, "home", ".agent-browser");
+/** Writes JSON via <path>.<pid>.tmp and a rename, so a concurrent reader (another fake CLI process) never sees a half-written file. */
+export function writeJsonAtomic(path: string, value: unknown): void {
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value));
+  renameSync(tmp, path);
+}
 const readJson = <T>(p: string, d: T): T => (existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as T) : d);
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
@@ -58,7 +64,7 @@ async function daemon(id: string, init: Omit<SessionState, "pid" | "ctl" | "stre
   const inputs = join(sdir(), `${id}.input.jsonl`);
   const home = homeDir(stateDir());
   const save = () => {
-    writeFileSync(sfile(id), JSON.stringify({ ...init, pid: process.pid, ctl: control.port, streamPort: stream?.port ?? null }));
+    writeJsonAtomic(sfile(id), { ...init, pid: process.pid, ctl: control.port, streamPort: stream?.port ?? null });
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, `${id}.pid`), String(process.pid));
     if (stream) writeFileSync(join(home, `${id}.stream`), String(stream.port)); else rmSync(join(home, `${id}.stream`), { force: true });
@@ -190,7 +196,7 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     await openSession(p, url, script);
     const s = state();
     const r = await visit(url, jar(s.id, s.profile));
-    writeFileSync(sfile(s.id), JSON.stringify({ ...s, url: r.url }));
+    writeJsonAtomic(sfile(s.id), { ...s, url: r.url });
     writeFileSync(join(sdir(), `${s.id}.page.txt`), textOf(r.text));
     console.log(`${r.status} ${r.url}`);
   } else if (verb === "snapshot") {
