@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { SECRET_SERVICE } from "./secrets.names.ts";
-import { runTool, scrub, toHex } from "./secrets.run.ts";
+import { keychain, KeychainUnavailable, keychainProblem, unlockCommand } from "./secrets.keychain.ts";
+import { runTool, scrub } from "./secrets.run.ts";
 
 /** Where values live. `read` is for this process only (`secret exec`); nothing prints it. */
 export interface Backend {
@@ -14,30 +15,10 @@ export interface Backend {
   remove(name: string): Promise<void>;
 }
 
-const noTrailingNewline = (s: string) => s.replace(/\r?\n$/, "");
 const fail = (op: string, name: string, r: { code: number; err: string }, value?: string) =>
   new CliError(`secret ${op} ${name}: exit ${r.code}${r.err.trim() ? `: ${(value ? scrub(r.err, value) : r.err).trim()}` : ""}`, 1, "server");
 
-/** macOS login Keychain. The add command goes through `security -i` on stdin, hex-coded, so the value is never in argv. */
-export const keychain: Backend = {
-  label: "the login Keychain",
-  async put(name, value) {
-    // -X takes hex: no quoting rules for the interactive parser to get wrong. The tool's exit code is not trusted in -i mode: read back.
-    const r = await runTool(["security", "-i"], `add-generic-password -U -s ${SECRET_SERVICE} -a ${name} -X ${toHex(value)}\n`);
-    if (r.code !== 0) throw fail("set", name, r, value);
-    if ((await keychain.read(name)) !== value) throw new CliError(`secret set ${name}: the Keychain did not keep the value as given (non-ASCII values are not supported there)`, 1, "server");
-  },
-  async read(name) {
-    const r = await runTool(["security", "find-generic-password", "-s", SECRET_SERVICE, "-a", name, "-w"]);
-    if (r.code === 44) return null; // errSecItemNotFound
-    if (r.code !== 0) throw fail("read", name, r);
-    return noTrailingNewline(r.out);
-  },
-  async remove(name) {
-    const r = await runTool(["security", "delete-generic-password", "-s", SECRET_SERVICE, "-a", name]);
-    if (r.code !== 0 && r.code !== 44) throw fail("rm", name, r);
-  },
-};
+export { keychain };
 
 /** libsecret through `secret-tool`: `store` reads the value from stdin when it is not a terminal. */
 export const libsecret: Backend = {
@@ -113,12 +94,69 @@ export const plainFile: Backend = {
   },
 };
 
+/** Which store new secrets go to, and why when it is not the usual one. Shown in Settings and by doctor. */
+export interface SecretStoreStatus { store: "keychain" | "keyring" | "file"; label: string; reason: string | null; fix: string | null }
+
+/** Why a keychain write in this process fell back to the file store; it stays there until the process restarts. */
+let fellBack: string | null = null;
+let lastStore: Backend = keychain;
+
+/** The macOS store now: the login keychain, or the file store when the keychain is locked or can't be written from here. */
+async function macStatus(): Promise<SecretStoreStatus> {
+  const why = (await keychainProblem()) ?? fellBack;
+  return why
+    ? { store: "file", label: plainFile.label, reason: `${why}, so secrets are saved in the file store`, fix: unlockCommand() }
+    : { store: "keychain", label: keychain.label, reason: null, fix: null };
+}
+
+/**
+ * macOS: writes go to the login keychain, or to the Linux file store when it is unavailable (the reason is kept for
+ * Settings). Reads look in the file store first (a value there is the newer one), then the keychain, so a secret saved
+ * earlier in the keychain is still found. A keychain write removes the file copy only after it was read back.
+ */
+export const macStore: Backend = {
+  /** The store the last write here went to (the command line names it after `secret set`). */
+  get label() { return lastStore.label; },
+  async put(name, value) {
+    if ((await macStatus()).store === "keychain") {
+      try {
+        await keychain.put(name, value);
+        await plainFile.remove(name);
+        lastStore = keychain;
+        return;
+      } catch (err) {
+        if (!(err instanceof KeychainUnavailable)) throw err;
+        fellBack = err.why;
+      }
+    }
+    await plainFile.put(name, value);
+    lastStore = plainFile;
+  },
+  async read(name) {
+    return (await plainFile.read(name)) ?? keychain.read(name);
+  },
+  async remove(name) {
+    await plainFile.remove(name);
+    await keychain.remove(name); // an unavailable keychain fails here: its copy would otherwise come back on the next read
+  },
+};
+
+/** The store this process writes to now, and why; `platform` and `has` as for pickBackend. */
+export async function secretStoreStatus(platform: NodeJS.Platform = process.platform, has?: (bin: string) => boolean): Promise<SecretStoreStatus> {
+  if (platform === "darwin") return macStatus();
+  const b = pickBackend(platform, has);
+  return { store: b === libsecret ? "keyring" : "file", label: b.label, reason: null, fix: null };
+}
+
+/** Test seam: forget a fallback recorded by an earlier write. */
+export const resetSecretStoreFallback = (): void => { fellBack = null; lastStore = keychain; };
+
 /**
  * The store for this machine; Windows is not supported yet. `has` tells whether a program is on PATH.
  * PATH is passed explicitly: Bun.which keeps the PATH from process start and ignores later changes to process.env, which runTool does see.
  */
 export function pickBackend(platform: NodeJS.Platform = process.platform, has: (bin: string) => boolean = (b) => Bun.which(b, { PATH: process.env.PATH }) !== null): Backend {
-  if (platform === "darwin") return keychain;
+  if (platform === "darwin") return macStore;
   if (platform === "win32") throw new CliError("secret: not supported on Windows yet. Use macOS or Linux.");
   return has("secret-tool") ? libsecret : plainFile;
 }

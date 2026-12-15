@@ -47,6 +47,7 @@ import { startFeedback } from "../feedback/feedback.host.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { awaitTelegramStop, startTelegram, type TelegramHost } from "../telegram/telegram.host.ts";
+import { secretStoreStatus } from "../secrets/secrets.backend.ts";
 import { shellHandlers } from "./shells.host.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
@@ -251,7 +252,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     board, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log,
   });
-  tg = startTelegram({ reg, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
+  tg = startTelegram({ secretStore: () => secretStoreStatus(), reg, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   return {
     handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
     managers: () => reg.list(),

@@ -14,7 +14,7 @@ import { inQuietHours, telegramSettings } from "./telegram.config.ts";
 import type { OutboxDeps, PollerDeps, TelegramCallbacks, TelegramOutbox, TelegramPairing, TelegramPoller, TelegramStore, TelegramToken } from "./telegram.contracts.ts";
 import { openTelegramDb } from "./telegram.db.ts";
 import { bootDashboardKey } from "./telegram.dashkey.ts";
-import { telegramVerbs } from "./telegram.host.verbs.ts";
+import { telegramVerbs, type VerbContext } from "./telegram.host.verbs.ts";
 import { AFK_NOTE, AFK_PHOTO_HINT, createInbound, type TelegramInbound } from "./telegram.inbound.ts";
 import { nodeLinkVerbs, type NodeLinkContext } from "./telegram.nodes.link.ts";
 import { createNotifier } from "./telegram.notify.ts";
@@ -78,6 +78,8 @@ export interface TelegramHostDeps {
   apiFor?: (token: string) => TgApi;
   /** Vault values masked before anything leaves (M9). */
   secrets?: () => Promise<string[]>;
+  /** Where secrets are saved now, shown in Settings › Telegram; left out when not given. */
+  secretStore?: VerbContext["secretStore"];
   /** test-only: the dashboard key, instead of writing a fresh one to `dashboard.key`. */
   dashboardKey?: string;
   /** test-only: the longest wait for the link-change warning. */
@@ -233,7 +235,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   timer.unref?.(); // never what keeps the host (or a test) alive
 
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
-  const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links });
+  const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore });
 
   return {
     handlers: { ...verbs, ...photos.handlers, ...links.handlers },

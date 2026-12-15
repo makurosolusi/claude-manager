@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import type { BotInfo } from "../../telegram/telegram.types.ts";
 import type { TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
+import { SecretStoreNote } from "@/components/secret.store.note.tsx";
 import { PairStep, TestStep } from "@/components/telegram.pair.tsx";
 import { TelegramPrefs } from "@/components/telegram.prefs.tsx";
 import { TelegramRemotes } from "@/components/telegram.remotes.tsx";
@@ -83,6 +84,7 @@ export function TelegramWizard({ write }: { write: boolean }) {
       {status.conflict && <p role="alert" className="text-sm text-tone-warning-fg">Another program or computer is reading this bot's messages. Stop it, or create a separate bot for this computer.</p>}
       {status.tokenState === "dead" && <p role="alert" className="text-sm text-tone-danger-fg">Telegram no longer accepts the saved token (revoked). Paste a new one from BotFather.</p>}
       {status.tokenState === "unreadable" && <p role="alert" className="text-sm text-tone-warning-fg">The saved token couldn't be read from the secret store in time. Unlock the keychain, reload, or paste the token again.</p>}
+      <SecretStoreNote store={status.secretStore} />
       <Stepper step={step} />
       <section aria-label={`Step ${step}: ${STEP_TITLES[step]}`} className="flex flex-col gap-3">
         <h3 className="text-sm font-medium text-foreground">{step}. {STEP_TITLES[step]}</h3>

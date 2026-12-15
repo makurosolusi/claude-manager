@@ -25,6 +25,7 @@ import { checkLogDetail, checkPolicy } from "./doctor.policy.ts";
 import { checkQaBrowsers, stopQaBrowsers } from "./doctor.qa.ts";
 import { resolveClaudeBin } from "../claude/claude.bin.ts";
 import { checkRouting } from "./doctor.routing.ts";
+import { checkSecretStore } from "./doctor.secrets.ts";
 import { checkSounds } from "./doctor.sounds.ts";
 import { checkSmart } from "./doctor.smart.ts";
 import { type ClaudeVersion, type DoctorCheck, type Fixer, fixRun, tryFix } from "./doctor.types.ts";
@@ -139,7 +140,7 @@ export const doctorCommand: Command = {
       ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls(reinstall)), ...pathHint(), ...sshPathCheck()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name), process.env, process.cwd(), reinstall())],
       ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion, fix: true })), ...(await checkHookRuns(manifest.policy)), ...(await checkLogDetail())]],
-      ["Manager host", [...(await checkHost(config, true)), ...checkDocumentsAccess(), ...(await checkFeedback())]],
+      ["Manager host", [...(await checkHost(config, true)), ...checkDocumentsAccess(), ...(await checkFeedback()), await checkSecretStore()]],
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
       ["Brain", checkBrain()],
     ];

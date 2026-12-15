@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import type { SecretStoreStatus } from "../secrets/secrets.backend.ts";
 import type { HostHandler, HostHandlers } from "../host/host.socket.ts";
 import { keyMatches, requireDashboardKey } from "./telegram.dashkey.ts";
 import type { TelegramServices } from "./telegram.host.ts";
@@ -31,6 +32,8 @@ export interface VerbContext {
   noticeMs?: number;
   /** The remotes holding the send-only link: an unpair or a token change takes every link back. */
   remotes?: Pick<NodeLinks, "linked" | "unlinkAll">;
+  /** Where secrets are saved now and why; `telegram.status` carries it when given. */
+  secretStore?: () => Promise<SecretStoreStatus>;
 }
 
 type Row = NodeLinkResult["results"][number];
@@ -101,7 +104,7 @@ export function telegramVerbs(c: VerbContext): HostHandlers {
   }
   const status = (withPair: boolean) => statusOf(c, withPair);
   const verbs: { [V in keyof TelegramOwnerVerbs]: HostHandler<V> } = {
-    "telegram.status": (a) => status(keyMatches(dashKey, a?.key)),
+    "telegram.status": async (a) => ({ ...status(keyMatches(dashKey, a?.key)), ...(c.secretStore ? { secretStore: await c.secretStore() } : {}) }),
     "telegram.token.set": async (a) => {
       requireKey(a);
       const raw = String(a?.token ?? "");

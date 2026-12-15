@@ -1,3 +1,4 @@
+import type { SecretStoreStatus } from "../secrets/secrets.backend.ts";
 import type { BotInfo, TokenState } from "./telegram.types.ts";
 
 /** What the dashboard shows about the Telegram channel; times are ISO strings. */
@@ -16,6 +17,8 @@ export interface TelegramStatus {
   target: { pinned: string | null; resolved: string | null };
   /** Remotes given the send-only link; `current` = linked with this bot and this owner's chat. */
   remoteLinks: { node: string; linkedAt: string; current: boolean }[];
+  /** Where the host saves secrets now and why (only on `telegram.status`). */
+  secretStore?: SecretStoreStatus;
 }
 
 type Empty = Record<string, never>;
