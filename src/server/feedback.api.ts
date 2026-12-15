@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { CliError } from "../cli.error.ts";
-import { applyToRemotes, remoteTokens } from "../feedback/feedback.remotes.ts";
+import { loadConfig } from "../config/config.store.ts";
+import { applyToRemotes, remoteTokens, urlToRemotes } from "../feedback/feedback.remotes.ts";
 import { localView, markDeliveredSeen, sendNow, testFeedback } from "../feedback/feedback.status.ts";
 import { clearToken, generateTokens, saveToken, type TokenWhich } from "../feedback/feedback.tokens.ts";
 import type { FeedbackView, TestWhich } from "../feedback/feedback.view.types.ts";
@@ -10,6 +11,7 @@ import { readRole } from "../nodes/nodes.role.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { isLocal } from "./claude.auth.api.ts";
 import { nodesApiDeps } from "./nodes.read.api.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { ownerPlace } from "./telegram.api.ts";
@@ -24,15 +26,17 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   POST   /api/feedback/test            { which: url|device|admin, url?, token? } -> TestResult (url = live /health)
 //   POST   /api/feedback/send            -> SendNowResult;  POST /api/feedback/notice/seen -> { ok }
 //   POST   /api/feedback/generate        { replace? } -> GeneratedTokens;  POST /api/feedback/remotes/apply -> { results, line }
+//   POST   /api/feedback/remotes/url     -> { results }: every remote gets this computer's feedbackUrl (this computer only, not a tunnel)
 
 export const FEEDBACK_PATH = "/api/feedback";
 /** Seconds the server waits on a quiet /api/feedback request: Apply runs one ssh call per remote (30 s each, in parallel), Test up to 10 s. */
 export const FEEDBACK_IDLE_S = 90;
 const FORBIDDEN = 403;
-type Route = "PUT token" | "DELETE token" | "POST test" | "POST send" | "POST seen" | "POST generate" | "POST apply";
+type Route = "PUT token" | "DELETE token" | "POST test" | "POST send" | "POST seen" | "POST generate" | "POST apply" | "POST url";
 const ROUTES: Record<string, Route[]> = {
   [`${FEEDBACK_PATH}/token`]: ["PUT token", "DELETE token"], [`${FEEDBACK_PATH}/test`]: ["POST test"], [`${FEEDBACK_PATH}/send`]: ["POST send"],
   [`${FEEDBACK_PATH}/notice/seen`]: ["POST seen"], [`${FEEDBACK_PATH}/generate`]: ["POST generate"], [`${FEEDBACK_PATH}/remotes/apply`]: ["POST apply"],
+  [`${FEEDBACK_PATH}/remotes/url`]: ["POST url"],
 };
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -87,6 +91,10 @@ async function run(route: Route, url: URL, body: Record<string, unknown>): Promi
       return Response.json(await generateTokens({ self: selfName(), remotes, replace: body.replace === true }), noStore);
     }
     case "POST apply": return Response.json(await withNodes(async (db) => (db ? applyToRemotes({ db, ssh: nodesApiDeps.runSsh }, selfName()) : { results: [], line: null })), noStore);
+    case "POST url": {
+      const value = (await loadConfig()).feedbackUrl ?? null; // none saved: the remotes go back to the built-in default too
+      return Response.json({ results: await withNodes(async (db) => (db ? urlToRemotes({ db, ssh: nodesApiDeps.runSsh }, value) : [])) }, noStore);
+    }
   }
 }
 
@@ -121,6 +129,8 @@ export const feedbackModule: ApiModule = {
     try {
       ownerOnly(callerOfRequest(req), "read or change the feedback tokens");
       if (!ownerPlace(req, port)) return localOnly();
+      // The remotes are this computer's: a dashboard reached through a tunnel would reach its own remotes, not these.
+      if (route === "POST url" && !isLocal(req, new URL(req.url), port)) return localOnly();
       if (!isObject(body)) return fail(STATUS.badRequest, "body must be a JSON object");
       return await run(route!, new URL(req.url), body);
     } catch (err) {

@@ -9,7 +9,7 @@ import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import type { SshOpts, SshResult } from "../src/nodes/nodes.ssh.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { nodesApiDeps } from "../src/server/nodes.api.ts";
-import { call, h, LAN, LAN_SESSION, req as baseReq, TOKEN as DASH_TOKEN } from "./managers.api.fixture.ts";
+import { call, h, LAN, LAN_SESSION, PORT, req as baseReq, TOKEN as DASH_TOKEN } from "./managers.api.fixture.ts";
 import { setupFeedbackEnv } from "./feedback.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -41,7 +41,7 @@ describe("who may use /api/feedback", () => {
   const ROUTES: [string, string, unknown?][] = [
     ["GET", "/api/feedback"], ["PUT", "/api/feedback/token", { which: "device", token: TOKEN }], ["DELETE", "/api/feedback/token?which=device"],
     ["POST", "/api/feedback/test", { which: "url" }], ["POST", "/api/feedback/send", {}], ["POST", "/api/feedback/notice/seen", {}],
-    ["POST", "/api/feedback/generate", {}], ["POST", "/api/feedback/remotes/apply", {}],
+    ["POST", "/api/feedback/generate", {}], ["POST", "/api/feedback/remotes/apply", {}], ["POST", "/api/feedback/remotes/url", {}],
   ];
 
   test("an agent gets 409 on every route, and nothing is stored", async () => {
@@ -124,6 +124,33 @@ describe("the owner's routes", () => {
     expect(sshCalls.map((c) => [c.remote, c.opts.stdin])).toEqual([[["nodes", "feedback-token"], map.lab], [["nodes", "feedback-token"], map.noc]]);
     for (const t of Object.values(map)) expect(JSON.stringify(r.body.results)).not.toContain(t);
     expect(r.body.line).toContain(`noc:${map.noc}`);
+  });
+
+  test("Use on all remotes sends this computer's address to each remote and answers per remote", async () => {
+    seedNode("noc");
+    seedNode("old");
+    const url = `http://127.0.0.1:${health.port}`; // setupFeedbackEnv saved it as feedbackUrl
+    nodesApiDeps.runSsh = async (alias, remote, opts) => {
+      sshCalls.push({ remote, opts });
+      return alias === "old-ssh"
+        ? { code: 1, stdout: "", stderr: 'error: unknown nodes subcommand "feedback-url"', timedOut: false, authFailed: false }
+        : { code: 0, stdout: JSON.stringify({ feedbackUrl: remote[2] }), stderr: "", timedOut: false, authFailed: false };
+    };
+    const r = await call(req("POST", "/api/feedback/remotes/url", {}));
+    expect(r.status).toBe(200);
+    expect(r.body.results).toEqual([
+      { node: "noc", ok: true, url },
+      { node: "old", ok: false, reason: expect.stringContaining("too old") },
+    ]);
+    expect(sshCalls.map((c) => [c.remote, c.opts.stdin])).toEqual([[["nodes", "feedback-url", url], undefined], [["nodes", "feedback-url", url], undefined]]);
+  });
+
+  test("Use on all remotes is refused through a tunnel: the remotes belong to the computer itself", async () => {
+    seedNode("noc");
+    const tunnel = `localhost:${PORT + 1}`;
+    const r = await call(req("POST", "/api/feedback/remotes/url", {}, { host: tunnel, origin: `http://${tunnel}` }));
+    expect([r.status, r.body.code]).toEqual([403, "local-only"]);
+    expect(sshCalls).toEqual([]);
   });
 
   test("Send now and the delivered notice answer with the queue", async () => {

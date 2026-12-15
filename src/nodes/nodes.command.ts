@@ -12,7 +12,7 @@ import { appendReport, readSince } from "./nodes.outbox.ts";
 import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
 import { LABEL_USAGE, runLabel } from "./nodes.label.command.ts";
-import { FEEDBACK_TOKEN_USAGE, runFeedbackToken } from "./nodes.feedback.command.ts";
+import { FEEDBACK_TOKEN_USAGE, FEEDBACK_URL_USAGE, runFeedbackToken, runFeedbackUrl } from "./nodes.feedback.command.ts";
 import { CLAUDE_UPDATE_USAGE, runNodeClaudeUpdate } from "./nodes.claude.command.ts";
 import { TELEGRAM_LINK_USAGE, runTelegramLink, runTelegramUnlink } from "./nodes.telegram.command.ts";
 import { doneGate } from "../verify/verify.gate.ts";
@@ -28,9 +28,9 @@ On a node:
   nodes join --name <name> --principal <id> --principal-name <name>   (owner only)
   nodes leave --principal <id>                                        (owner only)
   nodes attended on|off                                               (owner only)
-      A node is unattended by default: nobody answers prompts here, so managers decide or queue them. "attended on" says a person sits at this machine.\n${LABEL_USAGE}\n${FEEDBACK_TOKEN_USAGE}\n${CLAUDE_UPDATE_USAGE}\n${TELEGRAM_LINK_USAGE}\n`;
+      A node is unattended by default: nobody answers prompts here, so managers decide or queue them. "attended on" says a person sits at this machine.\n${LABEL_USAGE}\n${FEEDBACK_TOKEN_USAGE}\n${FEEDBACK_URL_USAGE}\n${CLAUDE_UPDATE_USAGE}\n${TELEGRAM_LINK_USAGE}\n`;
 const USAGE = `${NODE_USAGE}\nOn the laptop:\n${LAPTOP_USAGE}`;
-const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave", "attended", "label", "feedback-token", "claude-update", "telegram-link", "telegram-unlink"]);
+const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave", "attended", "label", "feedback-token", "feedback-url", "claude-update", "telegram-link", "telegram-unlink"]);
 const LAPTOP_VERBS = new Set(["add", "list", "rm", "pull", "digest", "ack", "send"]);
 
 const OPTIONS = {
@@ -131,6 +131,7 @@ async function run(args: string[]): Promise<number> {
     case "attended": return attended(positionals);
     case "label": return ownerOnly("label"), runLabel(positionals, values.json);
     case "feedback-token": return runFeedbackToken(positionals);
+    case "feedback-url": return runFeedbackUrl(positionals);
     case "claude-update": return runNodeClaudeUpdate(positionals);
     case "telegram-link": return runTelegramLink(positionals);
     case "telegram-unlink": return runTelegramUnlink(positionals);

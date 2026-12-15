@@ -12,6 +12,8 @@ export const TITLE_MAX = 120;
 export const BODY_MAX = 8000;
 /** Default server; override with the `feedbackUrl` config key. */
 export const DEFAULT_FEEDBACK_URL = "https://cm-feedback.malikkurosaki.com";
+/** The argument of a node's `nodes feedback-url` that puts the built-in server back (a URL never equals it). */
+export const FEEDBACK_URL_DEFAULT = "default";
 /** Vault names of the device token (send) and the admin token (inbox, triage). */
 export const DEVICE_TOKEN_NAME = "cm-feedback-token";
 export const ADMIN_TOKEN_NAME = "cm-feedback-admin";

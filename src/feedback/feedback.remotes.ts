@@ -5,6 +5,7 @@ import { readRole } from "../nodes/nodes.role.ts";
 import { allNodes, parseRemoteJson, sshFail, type NodesCtx } from "../nodes/nodes.service.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { deviceName, ensureDeviceTokens, readDeviceMap } from "./feedback.tokens.ts";
+import { FEEDBACK_URL_DEFAULT } from "./feedback.types.ts";
 import type { QueueReason, QueueStatus } from "./feedback.view.types.ts";
 
 // Feedback tokens and the registered remotes. On the laptop: which remotes have a device token in the map, and "Apply to
@@ -73,6 +74,30 @@ export async function applyToRemotes(c: Pick<NodesCtx, "db" | "ssh">, self: stri
     return token ? pushOne(c, n.name, n.alias, token) : Promise.resolve({ node: n.name, ok: false, reason: "no token in the device map; press Generate first" });
   }));
   return { results, line };
+}
+
+/** What Use on all remotes did on one remote: `url` is the server it uses now. */
+export interface UrlResult { node: string; ok: boolean; url?: string; reason?: string }
+
+/** Sets one remote's feedbackUrl (`value` null = its built-in default); the remote checks the URL and answers its new value. */
+async function setUrlOne(c: Pick<NodesCtx, "ssh">, node: string, alias: string, value: string | null): Promise<UrlResult> {
+  const what = `nodes feedback-url on ${alias}`;
+  try {
+    const r = await c.ssh(alias, ["nodes", "feedback-url", value ?? FEEDBACK_URL_DEFAULT], { timeoutMs: APPLY_TIMEOUT_MS });
+    if (r.code !== 0) {
+      const old = /unknown nodes subcommand/.test(r.stderr);
+      return { node, ok: false, reason: cleanLine(old ? `the claude-manager release on ${alias} is too old for this; update it there` : sshFail(what, r).message, ERR_MAX) };
+    }
+    const answer = parseRemoteJson<{ feedbackUrl?: unknown }>(r.stdout, what);
+    return typeof answer.feedbackUrl === "string" ? { node, ok: true, url: answer.feedbackUrl } : { node, ok: false, reason: `${alias} did not confirm the new address` };
+  } catch (err) {
+    return { node, ok: false, reason: cleanLine(`${what}: ${(err as Error).message}`, ERR_MAX) };
+  }
+}
+
+/** Gives every registered remote this computer's feedback server (null = the built-in default), in parallel, one result per remote. */
+export async function urlToRemotes(c: Pick<NodesCtx, "db" | "ssh">, value: string | null): Promise<UrlResult[]> {
+  return Promise.all(allNodes(c.db).map((n) => setUrlOne(c, n.name, n.alias, value)));
 }
 
 /**

@@ -1,8 +1,10 @@
 import { CliError } from "../cli.error.ts";
 import { readStdin } from "../commands/hook.stdin.ts";
+import { changeSetting } from "../control/config.change.ts";
 import { callerOf } from "../control/control.caller.ts";
+import { openDb } from "../db/db.schema.ts";
 import { isTokenShape } from "../feedback/feedback.tokens.ts";
-import { DEVICE_TOKEN_NAME } from "../feedback/feedback.types.ts";
+import { DEVICE_TOKEN_NAME, FEEDBACK_URL_DEFAULT } from "../feedback/feedback.types.ts";
 import { storeSecret } from "../secrets/secrets.store.ts";
 
 // `nodes feedback-token` on a node: the laptop's "Apply to all remotes" sends this node's feedback device token over ssh on
@@ -30,5 +32,31 @@ export async function runFeedbackToken(positionals: string[], deps: FeedbackToke
     throw new CliError(`nodes feedback-token: could not store the device token in the vault: ${(err as Error).message.replaceAll(token, "[token]")}`);
   }
   deps.print(JSON.stringify({ stored: true }));
+  return 0;
+}
+
+export const FEEDBACK_URL_USAGE = "  nodes feedback-url <url|default>                                  (owner only; sets this node's feedback server)";
+const FEEDBACK_URL_KEY = "feedbackUrl";
+
+/** Seam tests replace: sets or (null) resets feedbackUrl as the owner, and answers the effective value. */
+export type FeedbackUrlSet = (value: string | null) => Promise<string>;
+const setFeedbackUrl: FeedbackUrlSet = async (value) => {
+  const db = openDb();
+  try {
+    return String((await changeSetting(FEEDBACK_URL_KEY, value === null ? null : { value }, { db, caller: callerOf(), dryRun: false })).to);
+  } finally {
+    db.close();
+  }
+};
+
+/**
+ * `nodes feedback-url <url|default>` on a node: the laptop's "Use on all remotes" sets this machine's feedback server over
+ * ssh. Owner-only like feedback-token; the URL is checked (https) before it is saved. Prints {"feedbackUrl": "<now>"}.
+ */
+export async function runFeedbackUrl(positionals: string[], set: FeedbackUrlSet = setFeedbackUrl, print: (line: string) => void = (l) => console.log(l)): Promise<number> {
+  if (callerOf().agent) throw new CliError("nodes feedback-url is owner-only: the laptop sets it with Settings › Feedback › Use on all remotes", 1, "conflict");
+  const [value, ...extra] = positionals;
+  if (!value || extra.length) throw new CliError(`nodes feedback-url: expected one URL or "${FEEDBACK_URL_DEFAULT}"\n${FEEDBACK_URL_USAGE}`);
+  print(JSON.stringify({ feedbackUrl: await set(value === FEEDBACK_URL_DEFAULT ? null : value) }));
   return 0;
 }

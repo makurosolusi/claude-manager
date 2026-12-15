@@ -19,7 +19,7 @@ import { isPhotoCli, PHOTO_TOOL } from "./policy.telegram.photo.ts";
 // (`worker:answer-approval`). The channel's state folder (~/.claude-manager/telegram: the paired owner, button nonces,
 // the dashboard key) is not theirs to read or write by any tool either. Not seen there: a walker started above it
 // (`find ~`), a link made earlier. The feedback tokens are held the same way: /api/feedback, the remote verb
-// `nodes feedback-token` (also inside an ssh or `sh -c` string) and `secret exec|get` of the feedback secrets. The owner-only
+// `nodes feedback-token` and `nodes feedback-url` (also inside an ssh or `sh -c` string) and `secret exec|get` of the feedback secrets. The owner-only
 // remote verb `nodes claude-update` (it installs software on a node and runs there without the agent guard) is held the same way. Runtime code
 // that names a secret-reading module or helper (SECRET_CODE_NAMES) is denied too, inline or in a script file it names.
 
@@ -117,7 +117,7 @@ export function inTelegramState(word: string, cwd: string | undefined, home = pr
 }
 
 /** Owner-only `nodes` verbs that run on a remote without the CLAUDECODE guard (nodes.ssh.ts OWNER_REMOTE). */
-const OWNER_NODE_VERBS = new Set(["feedback-token", "claude-update", "telegram-link", "telegram-unlink"]);
+const OWNER_NODE_VERBS = new Set(["feedback-token", "feedback-url", "claude-update", "telegram-link", "telegram-unlink"]);
 
 /**
  * The CLI's own words name the channel: `telegram …` (but `telegram photo` when `photo`, the main session's screenshot),

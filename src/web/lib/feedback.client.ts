@@ -1,5 +1,5 @@
 import type { FeedbackView, GeneratedTokens, QueueReason, SendNowResult, TestCode, TestResult, TestWhich } from "../../feedback/feedback.view.types.ts";
-import type { ApplyAnswer } from "../../feedback/feedback.remotes.ts";
+import type { ApplyAnswer, UrlResult } from "../../feedback/feedback.remotes.ts";
 import { useEffect, useState } from "react";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { fmtDuration, plural } from "@/lib/format.ts";
@@ -8,7 +8,7 @@ import { fmtDuration, plural } from "@/lib/format.ts";
 // No function here keeps a token: a typed token goes straight into one PUT or Test body; Generate's lines live only in the
 // component that shows them once.
 
-export type { ApplyAnswer, FeedbackView, GeneratedTokens, SendNowResult, TestResult, TestWhich };
+export type { ApplyAnswer, UrlResult, FeedbackView, GeneratedTokens, SendNowResult, TestResult, TestWhich };
 export type TokenWhich = "device" | "admin";
 export const FEEDBACK_API = "/api/feedback";
 const ANY = "*";
@@ -61,6 +61,8 @@ export const runFeedbackTest = (which: TestWhich) => sendJson<TestResult>("POST"
 export const sendQueuedNow = () => sendJson<SendNowResult>("POST", `${FEEDBACK_API}/send`, {}, ANY);
 export const generateFeedbackTokens = (replace: boolean) => sendJson<GeneratedTokens>("POST", `${FEEDBACK_API}/generate`, { replace }, ANY);
 export const applyToAllRemotes = () => sendJson<ApplyAnswer>("POST", `${FEEDBACK_API}/remotes/apply`, {}, ANY);
+/** Gives every remote this computer's saved feedback server (or the default when none is saved). */
+export const urlToAllRemotes = () => sendJson<{ results: UrlResult[] }>("POST", `${FEEDBACK_API}/remotes/url`, {}, ANY);
 export const markNoticeSeen = () => sendJson<{ ok: boolean }>("POST", `${FEEDBACK_API}/notice/seen`, {}, ANY);
 
 /** True when Generate refused because tokens already exist: the page then asks before replacing them. */
