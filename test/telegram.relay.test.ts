@@ -1,19 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
-import { createRelay, RELAY_ACK_MS, RELAY_ACK_TEXT, RELAY_CUT_NOTE, RELAY_MAX_CHARS, relayText } from "../src/telegram/telegram.relay.ts";
+import { createRelay, MORE_HINT, RELAY_ACK_MS, RELAY_ACK_TEXT, RELAY_CUT_NOTE, RELAY_MAX_CHARS, relayText } from "../src/telegram/telegram.relay.ts";
+import { MD_MARK } from "../src/telegram/telegram.text.ts";
 import type { OutItem } from "../src/telegram/telegram.types.ts";
 
 /** A relay with manual timers: `fire(ms)` runs the timers armed with that delay. */
-function setup() {
+function setup(chat: { id: number | null } = { id: 42 }) { // test-only chat id
   const sent: OutItem[] = [];
+  const marked: boolean[] = []; // which pushed texts are marked for Markdown conversion
   const timers: { fn: () => void; ms: number; live: boolean }[] = [];
   const relay = createRelay({
-    push: (i) => void sent.push(i), nameOf: (id) => `chat-${id}`,
+    push: (i) => void (marked.push(i.text.startsWith(MD_MARK)), sent.push({ ...i, text: i.text.startsWith(MD_MARK) ? i.text.slice(MD_MARK.length) : i.text })),
+    nameOf: (id) => `chat-${id}`, chatId: () => chat.id,
     setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
     clearTimer: (h) => void ((h as { live: boolean }).live = false),
   });
   const fire = (ms: number) => timers.filter((t) => t.live && t.ms === ms).forEach((t) => ((t.live = false), t.fn()));
-  return { relay, sent, fire };
+  return { relay, sent, marked, fire };
 }
 const ev = (managerId: string, e: unknown): HostEvent => ({ type: "ev", managerId, ev: e });
 const user = (id: string, uuid: string) => ev(id, { type: "user", uuid, text: "x" });
@@ -86,6 +89,73 @@ describe("telegram reply relay (M8)", () => {
     expect(out.length).toBe(RELAY_MAX_CHARS);
     expect(out.endsWith(RELAY_CUT_NOTE)).toBe(true);
     expect(relayText("  short  ")).toBe("short");
+  });
+
+  test("a reply over the phone size goes out in parts: the first now, the rest on /more, then nothing", () => {
+    const { relay, sent } = setup();
+    const para = (c: string) => c.repeat(1000);
+    relay.track("a", "u1");
+    relay.onEvent(user("a", "u1"));
+    relay.onEvent(message("a", `${para("a")}\n\n${para("b")}\n\n${para("c")}`));
+    relay.onEvent(turnEnd("a", { uuid: "u1" }));
+    expect(sent.map((s) => s.text)).toEqual([`${para("a")}\n\n${MORE_HINT}`]);
+    expect(relay.more()).toBe(true);
+    expect(relay.more()).toBe(true);
+    expect(sent.map((s) => s.text.replace(/[a-c]+/, (m) => m[0]!))).toEqual([`a\n\n${MORE_HINT}`, `b\n\n${MORE_HINT}`, "c"]);
+    expect(relay.more()).toBe(false);
+  });
+
+  test("only a manager's answer is marked for Markdown; status lines and the ack are shown as written", () => {
+    const { relay, marked } = setup();
+    relay.track("a", "u1");
+    relay.onEvent(user("a", "u1"));
+    relay.onEvent(message("a", "**done**"));
+    relay.onEvent(turnEnd("a", { uuid: "u1" }));
+    relay.track("a", "u2");
+    relay.onEvent(user("a", "u2"));
+    relay.onEvent(message("a", "**half**"));
+    relay.onEvent(turnEnd("a", { uuid: "u2", subtype: "interrupted" }));
+    expect(marked).toEqual([true, false]);
+  });
+
+  /** A long answer left waiting for /more. */
+  function waiting(chat?: { id: number | null }) {
+    const s = setup(chat);
+    s.relay.track("a", "u1");
+    s.relay.onEvent(user("a", "u1"));
+    s.relay.onEvent(message("a", `${"a".repeat(1000)}\n\n${"b".repeat(1000)}\n\n${"c".repeat(1000)}`));
+    s.relay.onEvent(turnEnd("a", { uuid: "u1" }));
+    return s;
+  }
+
+  test("/more is dropped by a new turn, an interrupted or failed turn, a stopped manager, and unpairing", () => {
+    const fresh = waiting();
+    fresh.relay.track("a", "u2");
+    expect(fresh.relay.more()).toBe(false);
+
+    for (const end of [{ subtype: "interrupted" }, { isError: true, subtype: "error_during_execution" }]) {
+      const s = waiting();
+      s.relay.track("a", "u2");
+      s.relay.onEvent(user("a", "u2"));
+      s.relay.onEvent(turnEnd("a", { uuid: "u2", ...end }));
+      expect(s.relay.more()).toBe(false);
+    }
+
+    const stopped = waiting();
+    stopped.relay.track("a", "u2");
+    stopped.relay.onEvent({ type: "status", managerId: "a", status: "exited", manager: {} as ManagerRecord });
+    expect(stopped.relay.more()).toBe(false);
+
+    const chat = { id: 42 as number | null };
+    const unpaired = waiting(chat);
+    chat.id = null;
+    expect(unpaired.relay.more()).toBe(false);
+    chat.id = 42; // paired again: the old rest is gone for good
+    expect(unpaired.relay.more()).toBe(false);
+
+    const other = waiting(chat);
+    chat.id = 43; // a different owner chat never gets the previous owner's text
+    expect(other.relay.more()).toBe(false);
   });
 
   test("a failed turn names its cause and next step; a transient one waits for the host's one retry", () => {

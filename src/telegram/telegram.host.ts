@@ -184,7 +184,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     return await h(args, CTX);
   };
   const afk = () => svc.store.get("afk") === "1";
-  const relay = createRelay({ push: (i) => void push(i), nameOf });
+  const relay = createRelay({ push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null });
   const notifier = createNotifier({
     push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
     inQuiet: (t) => inQuietHours(settings(), new Date(t)),
@@ -199,7 +199,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     // The paired owner's words: an "app" turn for policy, but a spawn may try an exhausted connection (ownerTry).
     deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,
     recordOrder: (session, text, by) => recordHostOrder(session, text, by, d.log),
-    track: (id, uuid) => relay.track(id, uuid), setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
+    track: (id, uuid) => relay.track(id, uuid), more: () => relay.more(), setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
     photoAnswer: (g, by) => photos.answer(g, by), afkNote,
   });

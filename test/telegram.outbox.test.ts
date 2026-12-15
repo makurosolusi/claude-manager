@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTgApi } from "../src/telegram/telegram.api.ts";
 import type { OutboxDeps, TelegramOutbox, TelegramStore } from "../src/telegram/telegram.contracts.ts";
+import { visibleLength } from "../src/telegram/telegram.html.split.ts";
+import { asMarkdown } from "../src/telegram/telegram.text.ts";
 import { createOutbox, OUTBOX_MAX_ATTEMPTS, PER_CHAT_GAP_MS, sendPhoto } from "../src/telegram/telegram.outbox.ts";
 import type { OutItem, OutRow, SentRecord, TgApi } from "../src/telegram/telegram.types.ts";
 import { fakeError, startFakeTelegram, type FakeTelegram } from "./telegram.fake.ts";
@@ -90,9 +92,48 @@ describe("telegram outbox", () => {
     expect(calls[0]!.params.text as string).toStartWith("Run &lt;rm&gt; &amp; key [redacted]?\nzzz");
     expect(calls.map((c) => "reply_markup" in c.params)).toEqual([false, true]);
     expect(calls[1]!.params.reply_markup).toEqual({ inline_keyboard: buttons });
-    expect(texts().every((t) => t.length <= 4096)).toBe(true);
+    expect(texts().every((t) => visibleLength(t) <= 4096)).toBe(true);
     expect(s.sent[0]!.ids).toHaveLength(2);
     expect(s.store.size()).toBe(0);
+  });
+
+  test("Markdown goes out as Telegram HTML; on a parse error the part is resent as clean plain text", async () => {
+    fake = startFakeTelegram();
+    fake.script("sendMessage", fakeError.parse());
+    const s = setup();
+    outbox = createOutbox(s.deps, { sleep: s.sleep });
+    outbox.push({ kind: "other", text: asMarkdown("**Mesin:**\n- `guide` <ok>\n  - sub *x*\n[t](https://a.b/c)"), urgent: true });
+    outbox.start();
+    await until(() => s.sent.length === 1);
+    const calls = fake.callsTo("sendMessage").map((c) => [c.params.text, c.params.parse_mode]);
+    expect(calls).toEqual([
+      ['<b>Mesin:</b>\n• <code>guide</code> &lt;ok&gt;\n  ◦ sub <i>x</i>\n<a href="https://a.b/c">t</a>', "HTML"],
+      ["Mesin:\n• guide <ok>\n  ◦ sub x\nt (https://a.b/c)", undefined],
+    ]);
+  });
+
+  test("text not marked as Markdown (a node's report, a tool's input) is shown as written: no link, no bold", async () => {
+    fake = startFakeTelegram();
+    const s = setup();
+    outbox = createOutbox(s.deps, { sleep: s.sleep });
+    outbox.push({ kind: "other", text: "[node n1, unverified] [Approve here](https://evil.example/x) **now** `rm`", urgent: true });
+    outbox.start();
+    await until(() => s.sent.length === 1);
+    expect(texts()).toEqual(["[node n1, unverified] [Approve here](https://evil.example/x) **now** `rm`"]);
+  });
+
+  test("more parts than OUTBOX_MAX_PARTS: the last is cut balanced, with the note after the tags", async () => {
+    fake = startFakeTelegram();
+    const s = setup();
+    outbox = createOutbox(s.deps, { sleep: s.sleep });
+    outbox.push({ kind: "other", text: asMarkdown(`**${"word ".repeat(5000).trim()}**`), urgent: true });
+    outbox.start();
+    await until(() => s.sent.length === 1, 8000);
+    const parts = texts();
+    expect(parts).toHaveLength(5);
+    expect(parts.every((t) => t.startsWith("<b>") && t.includes("</b>"))).toBe(true);
+    expect(parts[4]!.endsWith("</b>\n\n(cut here; the full text is in the dashboard)")).toBe(true);
+    expect(parts.every((t) => visibleLength(t) <= 4096)).toBe(true);
   });
 
   test("in quiet hours an item goes out silently (disable_notification); outside them it notifies", async () => {
@@ -212,7 +253,8 @@ describe("sendPhoto", () => {
     expect(call.params.photo).toBeInstanceOf(File);
     expect(call.params.parse_mode).toBe("HTML");
     expect((call.params.caption as string).startsWith("shot [redacted] &lt;b&gt;")).toBe(true);
-    expect((call.params.caption as string).length).toBeLessThanOrEqual(1024);
+    expect(visibleLength(call.params.caption as string)).toBeLessThanOrEqual(1024);
+    expect((call.params.caption as string).endsWith("…")).toBe(true);
   });
 
   test("falls back to a plain caption on a parse error and refuses when unpaired", async () => {

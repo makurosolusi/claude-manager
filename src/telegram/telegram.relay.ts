@@ -1,6 +1,8 @@
 import type { UiEvent } from "../host/chat.events.ts";
 import type { HostEvent } from "../host/host.types.ts";
 import { classifyTurn, NO_UUID_REASON, sideEffectTools } from "../host/turn.error.classify.ts";
+import { phoneChunk } from "./telegram.phone.ts";
+import { asMarkdown } from "./telegram.text.ts";
 import type { OutItem } from "./telegram.types.ts";
 
 // Reply relay (M8): a Telegram message injected into a manager chat is followed through its turn. The owner gets a short
@@ -25,6 +27,8 @@ export interface RelayDeps {
   nameOf: (managerId: string) => string;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  /** The paired owner's chat, or null when unpaired; `/more` is only served to the chat the rest was written for. */
+  chatId?: () => number | null;
 }
 
 interface Track {
@@ -48,6 +52,8 @@ export interface TelegramRelay {
   /** Follows the turn of message `uuid`, just sent to `managerId`. */
   track(managerId: string, uuid: string): void;
   onEvent(e: HostEvent): void;
+  /** Sends the next part of the last long reply; false when nothing is waiting. */
+  more(): boolean;
   /** Tracked messages. */
   size(): number;
   dispose(): void;
@@ -60,12 +66,22 @@ export function relayText(text: string): string {
 }
 
 const reply = (text: string): OutItem => ({ kind: "other", text, urgent: true });
+export const MORE_HINT = "(more: send /more)";
 
 /** Creates the relay. Every reply is a direct answer to the owner, so it goes out whatever kinds or quiet hours say. */
 export function createRelay(d: RelayDeps): TelegramRelay {
   const setTimer = d.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = d.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const tracks = new Map<string, Track>();
+  /** What is left of the last long answer, for the chat it went to. Dropped by a newer answer, a new turn, a failed or interrupted turn, or a changed chat (unpair). */
+  let rest: { chat: number | null; text: string } | null = null;
+
+  /** The first phone-sized part of an answer (marked for Markdown), with the pointer to /more when something is left. */
+  const phone = (text: string): string => {
+    const c = phoneChunk(text);
+    rest = c.rest ? { chat: d.chatId?.() ?? null, text: c.rest } : null;
+    return asMarkdown(c.rest ? `${c.head}\n\n${MORE_HINT}` : c.head);
+  };
 
   const drop = (t: Track) => {
     clearTimer(t.ack);
@@ -83,6 +99,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     if (!t || t.managerId !== managerId) return;
     const name = d.nameOf(managerId);
     const interrupted = ev.subtype === "interrupted" || ev.terminalReason === "interrupted" || ev.terminalReason === "aborted";
+    if (interrupted || ev.isError) rest = null;
     if (interrupted) return finish(t, `${name}: the turn was interrupted${t.last ? `. Last message:\n\n${relayText(t.last)}` : " before it answered."}`);
     if (ev.isError) {
       const result = { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason };
@@ -93,11 +110,12 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       if (f.retry) return (t.retried = true, d.push(reply(`${name}: ${f.message}.`)));
       return finish(t, `${name}: the turn failed. ${f.message}.`);
     }
-    finish(t, t.last ? relayText(t.last) : `${name} finished without a written answer.`);
+    finish(t, t.last ? phone(relayText(t.last)) : `${name} finished without a written answer.`);
   }
 
   return {
     track(managerId, uuid) {
+      rest = null; // a new turn: the old answer's rest is stale
       const t: Track = { managerId, uuid, active: false, last: "", events: [], tools: [], retried: false, ack: undefined, giveUp: undefined };
       t.ack = setTimer(() => tracks.has(uuid) && d.push(reply(RELAY_ACK_TEXT)), RELAY_ACK_MS);
       t.giveUp = setTimer(() => drop(t), RELAY_GIVE_UP_MS);
@@ -106,6 +124,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     onEvent(e) {
       if (!tracks.size) return;
       if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) {
+        rest = null;
         for (const t of ofManager(e.managerId)) finish(t, `${d.nameOf(e.managerId)} stopped before it answered (${e.status}).`);
         return;
       }
@@ -126,6 +145,13 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       } else if (ev.type === "turn_end") {
         onTurnEnd(e.managerId, ev);
       }
+    },
+    more() {
+      const left = rest;
+      rest = null;
+      if (!left || left.chat !== (d.chatId?.() ?? null)) return false;
+      d.push(reply(phone(left.text)));
+      return true;
     },
     size: () => tracks.size,
     dispose() {

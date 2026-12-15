@@ -40,6 +40,7 @@ export const HELP_TEXT = [
   "Messages you send here go to the manager chat. Commands:",
   "/status  short summary", "/tasks  open tasks", "/stop  interrupt the manager (asks first)",
   "/pause  pause its workers", "/continue  resume its workers", "/afk on|off  send everything here while away",
+  "/more  the rest of a long reply",
 ].join("\n");
 
 export interface InboundDeps {
@@ -62,6 +63,8 @@ export interface InboundDeps {
   /** `recordHostOrder`: writes an order or a revoke for the session, audited with `by`. */
   recordOrder: (sessionId: string, text: string, by: string) => void;
   track: (managerId: string, uuid: string) => void;
+  /** Sends the next part of the last long reply (the relay's `more`); false when nothing is waiting. */
+  more?: () => boolean;
   setAfk: (on: boolean) => void;
   /** Someone sent the pairing code: the dashboard asks the owner to confirm (H3). */
   onCandidate: (c: PairCandidate) => void;
@@ -157,6 +160,8 @@ export function createInbound(d: InboundDeps): TelegramInbound {
         const done = results.filter((r) => r.outcome !== "refused" && r.outcome !== "error").length;
         return say(results.length ? `${cmd === "pause" ? "Paused" : "Resumed"} ${done} of ${results.length} worker(s).` : "No running workers.");
       }
+      case "more":
+        return d.more?.() ? undefined : say("Nothing more to show.");
       case "afk":
         if (arg !== "on" && arg !== "off") return say("Use /afk on or /afk off.");
         d.setAfk(arg === "on");
