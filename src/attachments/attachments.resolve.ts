@@ -1,4 +1,5 @@
 import type { TranscriptPage } from "../managers/transcript.read.ts";
+import { refOfTombstone, tombstonesFor } from "./attachments.delete.ts";
 import { linkRows, refOfRow, rowsFor } from "./attachments.store.ts";
 import type { AttachmentRef } from "./attachments.types.ts";
 
@@ -6,15 +7,22 @@ import type { AttachmentRef } from "./attachments.types.ts";
 // survives even when Claude's line does not carry the image), and a stored image whose blob is gone falls back to the
 // transcript's copy, else shows why it is missing.
 
-/** Stored refs for `id`, each falling back to the transcript ref at the same index when its blob is gone. */
-function pick(rows: ReturnType<typeof rowsFor>, id: string, fromTranscript: AttachmentRef[] | undefined): AttachmentRef[] | undefined {
-  const stored = rows.get(id);
-  if (!stored) return fromTranscript;
-  return stored.map((r, i) => {
-    const ref = refOfRow(r);
+/**
+ * The refs of message `id` by image index: a stored image (falling back to the transcript ref at its index when its blob is
+ * gone), else a deleted image's tombstone (never the transcript copy), else the transcript's own ref at that index.
+ */
+function pick(rows: ReturnType<typeof rowsFor>, dead: ReturnType<typeof tombstonesFor>, id: string, fromTranscript: AttachmentRef[] | undefined): AttachmentRef[] | undefined {
+  const stored = new Map((rows.get(id) ?? []).map((r) => [r.idx, r]));
+  const gone = dead.get(id);
+  if (!stored.size && !gone) return fromTranscript;
+  const count = Math.max(fromTranscript?.length ?? 0, ...[...stored.keys(), ...(gone?.keys() ?? [])].map((i) => i + 1));
+  return Array.from({ length: count }, (_, i): AttachmentRef | undefined => {
+    const r = stored.get(i);
     const alt = fromTranscript?.[i];
+    if (!r) return gone?.has(i) ? refOfTombstone(gone.get(i)!) : alt;
+    const ref = refOfRow(r);
     return ref.missing && alt ? { ...alt, ...(ref.name ? { name: ref.name } : {}) } : ref;
-  });
+  }).filter((x): x is AttachmentRef => !!x);
 }
 
 /**
@@ -25,12 +33,13 @@ function pick(rows: ReturnType<typeof rowsFor>, id: string, fromTranscript: Atta
 export function resolvePage(page: TranscriptPage, sessionId: string): TranscriptPage {
   const ids = page.items.flatMap((m) => [...(m.role === "user" ? [m.id] : []), ...(m.steps ?? []).map((s) => s.id)]);
   const rows = rowsFor(ids);
-  if (!rows.size) return page;
-  linkRows([...rows.keys()], sessionId);
+  const dead = tombstonesFor(ids);
+  if (!rows.size && !dead.size) return page;
+  if (rows.size) linkRows([...rows.keys()], sessionId);
   const items = page.items.map((m) => {
-    const images = m.role === "user" ? pick(rows, m.id, m.images) : m.images;
+    const images = m.role === "user" ? pick(rows, dead, m.id, m.images) : m.images;
     const steps = m.steps?.map((s) => {
-      const found = pick(rows, s.id, s.images);
+      const found = pick(rows, dead, s.id, s.images);
       return found?.length ? { ...s, images: found } : s;
     });
     return { ...m, ...(images?.length ? { images } : {}), ...(steps ? { steps } : {}) };

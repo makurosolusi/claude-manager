@@ -1,0 +1,150 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { cleanPlan, runClean, storageLockPath, storageTick } from "../src/attachments/attachments.clean.ts";
+import { deleteImages } from "../src/attachments/attachments.delete.ts";
+import { markOrphans } from "../src/attachments/attachments.orphans.ts";
+import { presentSessions } from "../src/attachments/attachments.present.ts";
+import { attachmentsDb, blobPath, putBlob, rowsFor } from "../src/attachments/attachments.store.ts";
+import { sha256Of } from "../src/attachments/attachments.blocks.ts";
+import { CliError } from "../src/cli.error.ts";
+import { vaultDir } from "../src/host/vault.ts";
+import { withFileLock } from "../src/storage/file.lock.ts";
+import { blob, DAY, image, sid, transcript } from "./attachments.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+const T0 = Date.now();
+const HOUR = 3_600_000;
+const A = sid(1); // gone: no transcript
+const P = sid(2); // present
+const Q = sid(3); // present
+const logs: string[] = [];
+const log = (m: string) => void logs.push(m);
+const marks = () => attachmentsDb().query<{ uuid: string; since: number }, []>("SELECT uuid, since FROM attachment_orphans ORDER BY uuid").all();
+
+/** Chat A is gone; P and Q have transcripts. A's image `gone` is its own; `shared` is also shown by P. */
+function setup() {
+  transcript(ctx.claude, P);
+  transcript(ctx.claude, Q);
+  const gone = blob(1);
+  const shared = blob(2);
+  image(A, "a1", gone);
+  image(A, "a2", shared);
+  image(P, "p1", shared);
+  image(Q, "q1", blob(3));
+  return { gone, shared };
+}
+
+describe("orphans", () => {
+  test("marked on the first tick, kept at 6d23h, removed at 7d; a file a live row names stays", async () => {
+    const { gone, shared } = setup();
+    await storageTick(log, T0);
+    expect(marks().map((m) => m.uuid)).toEqual(["a1", "a2"]);
+    await storageTick(log, T0 + 7 * DAY - HOUR);
+    expect(rowsFor(["a1", "a2"]).size).toBe(2);
+    const r = await storageTick(log, T0 + 7 * DAY);
+    expect(r.orphans).toBe(1);
+    expect(rowsFor(["a1", "a2"]).size).toBe(0);
+    expect(existsSync(blobPath(gone.sha))).toBe(false);
+    expect(existsSync(blobPath(shared.sha))).toBe(true);
+    expect(rowsFor(["p1"]).size).toBe(1);
+    expect(marks()).toEqual([]);
+  });
+
+  test("unmarked when the transcript comes back", async () => {
+    setup();
+    await storageTick(log, T0);
+    transcript(ctx.claude, A, "-elsewhere");
+    await storageTick(log, T0 + DAY);
+    expect(marks()).toEqual([]);
+    await storageTick(log, T0 + 8 * DAY);
+    expect(rowsFor(["a1", "a2"]).size).toBe(2);
+  });
+
+  test("a vault copy counts as present", () => {
+    setup();
+    mkdirSync(vaultDir(), { recursive: true });
+    writeFileSync(join(vaultDir(), `${A}.jsonl`), "{}\n");
+    expect(presentSessions(log)!.has(A)).toBe(true);
+    expect(markOrphans(presentSessions(log), log, T0).marked).toBe(0);
+  });
+
+  test("an unreadable projects folder marks nothing", async () => {
+    image(A, "a1", blob(1));
+    expect(presentSessions(log)).toBeNull(); // no projects folder at all
+    expect(markOrphans(null, log, T0)).toEqual({ marked: 0, unmarked: 0, skipped: "the Claude projects folder cannot be read" });
+    await storageTick(log, T0);
+    await storageTick(log, T0 + 30 * DAY);
+    expect(rowsFor(["a1"]).size).toBe(1);
+  });
+
+  test("more than half the chats turning orphan at once marks nothing and logs why", () => {
+    transcript(ctx.claude, P);
+    for (const [i, s] of [A, sid(4), sid(5), P].entries()) image(s, `m${i}`, blob(i + 1));
+    logs.length = 0;
+    expect(markOrphans(presentSessions(log), log, T0).skipped).toContain("3 of 4 chats");
+    expect(marks()).toEqual([]);
+    expect(logs.join("\n")).toContain("orphan sweep skipped");
+  });
+});
+
+describe("the tick and the owner's clean", () => {
+  test("running the tick twice changes nothing more", async () => {
+    setup();
+    await storageTick(log, T0 + 7 * DAY); // marks
+    const first = await storageTick(log, T0 + 14 * DAY);
+    expect(first.orphans).toBe(1);
+    const again = await storageTick(log, T0 + 14 * DAY);
+    expect(again).toEqual({ trash: 0, deleted: 0, orphans: 0, thumbs: 0 });
+  });
+
+  test("a dry run lists deleted, orphaned and unreferenced files with reasons, and changes nothing", async () => {
+    const { gone } = setup();
+    await storageTick(log, T0 - 10 * DAY); // marks A's rows ten days back
+    deleteImages([{ uuid: "q1", idx: 0 }], { now: T0 - 2 * DAY });
+    const loose = Buffer.from("loose"); // test-only unreferenced file, two days old
+    putBlob(sha256Of(loose), loose);
+    utimesSync(blobPath(sha256Of(loose)), new Date(T0 - 2 * DAY), new Date(T0 - 2 * DAY));
+    const p = cleanPlan({ olderThanDays: 1, scope: "all" }, T0);
+    expect(p.items[0]).toMatchObject({ sha: gone.sha, reason: "orphan", since: T0 - 10 * DAY }); // oldest first
+    expect(p.items.map((e) => e.reason).sort()).toEqual(["deleted", "orphan", "unreferenced"]);
+    expect(p).toMatchObject({ count: 3, more: false, keptReferenced: 1 }); // the shared file A also showed stays
+    expect(cleanPlan({ olderThanDays: 1, scope: "trash" }, T0).items.map((e) => e.reason)).toEqual(["deleted"]);
+    expect(cleanPlan({ olderThanDays: 3, scope: "all" }, T0).items.map((e) => e.reason)).toEqual(["orphan"]);
+    expect(rowsFor(["a1", "a2"]).size).toBe(2);
+    expect(existsSync(blobPath(gone.sha))).toBe(true);
+  });
+
+  test("a clean removes what the preview listed and never a file a live row names", async () => {
+    const { gone, shared } = setup();
+    await storageTick(log, T0 - 10 * DAY);
+    deleteImages([{ uuid: "q1", idx: 0 }], { now: T0 - 2 * DAY });
+    const p = cleanPlan({ olderThanDays: 1, scope: "all" }, T0);
+    const r = await runClean({ olderThanDays: 1, scope: "all" }, { now: T0, log });
+    expect(r).toEqual({ removed: { files: p.count, bytes: p.bytes }, keptReferenced: p.keptReferenced });
+    expect(existsSync(blobPath(gone.sha))).toBe(false);
+    expect(existsSync(blobPath(shared.sha))).toBe(true);
+    expect(rowsFor(["p1"]).size).toBe(1);
+    expect((await runClean({ olderThanDays: 0, scope: "all" }, { now: T0, log })).removed).toEqual({ files: 0, bytes: 0 });
+    expect(existsSync(blobPath(shared.sha))).toBe(true);
+  });
+
+  test("a clean while another holds the lock is refused as locked; the tick skips", async () => {
+    let release = () => {};
+    const held = withFileLock(storageLockPath(), () => new Promise<void>((r) => { release = r; }));
+    await Bun.sleep(20);
+    const err = await runClean({ olderThanDays: 0, scope: "all" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).reason).toBe("locked");
+    expect((await storageTick(log)).skipped).toBe("a storage clean is running");
+    release();
+    await held;
+  });
+
+  test("bad options are refused", () => {
+    expect(() => cleanPlan({ olderThanDays: -1, scope: "all" })).toThrow("olderThanDays");
+    expect(() => cleanPlan({ olderThanDays: 3651, scope: "all" })).toThrow("olderThanDays");
+    expect(() => cleanPlan({ olderThanDays: 1, scope: "x" as "all" })).toThrow("scope");
+  });
+});

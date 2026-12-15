@@ -8,7 +8,7 @@ import { sweepOrphanBlobs } from "../src/attachments/attachments.trash.ts";
 import { sha256Of } from "../src/attachments/attachments.blocks.ts";
 import { sync } from "../src/ingest/ingest.service.ts";
 import { attachmentsModule } from "../src/server/attachments.api.ts";
-import { purgeTrash, restoreTrash, TRASH_KEEP_DAYS, trashSessions } from "../src/server/workspace.chats.trash.ts";
+import { purgeTrash, restoreTrash, TRASH_KEEP_DAYS, trashBatches, trashSessions } from "../src/server/workspace.chats.trash.ts";
 import { makeProject } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -62,6 +62,18 @@ describe("a chat's images follow it through the trash", () => {
     expect(existsSync(blobPath(sha256Of(OTHER)))).toBe(false);
     expect(existsSync(blobPath(sha256Of(PNG)))).toBe(true);
     expect(listFor(B).items.map((i) => i.uuid)).toEqual(["m-b1"]);
+  });
+
+  test("purgeTrash is safe from the host's tick: a fresh batch stays, a second call finds nothing, keepDays narrows the wait", async () => {
+    const d = await setup();
+    const { batch } = trashSessions(d, [A], false);
+    expect(purgeTrash()).toBe(0); // a just-deleted chat keeps its Undo
+    expect(trashBatches().map((b) => b.batch)).toEqual([batch]);
+    const later = new Date(Date.now() + 2 * DAY);
+    expect(purgeTrash(later, 1)).toBe(1); // the owner's "older than 1 day"
+    expect(purgeTrash(later, 1)).toBe(0);
+    expect(trashBatches()).toEqual([]);
+    expect(existsSync(blobPath(sha256Of(OTHER)))).toBe(false);
   });
 });
 

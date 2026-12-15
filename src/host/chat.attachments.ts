@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { sniffImage } from "../workspace.image.ts";
-import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from "../workspace.limits.ts";
+import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from "../workspace.limits.ts";
 
 // Image attachments for a chat turn: staged upload ids → Claude `image` content blocks (real user-line shape: test/fixtures/stream-json/real/).
 
@@ -27,11 +27,11 @@ export const uploadsDir = () => join(appDir(), "workspace", "uploads");
  */
 export async function imageBlocks(ids: readonly string[], dir = uploadsDir()): Promise<ImageBlock[]> {
   if (ids.length > IMAGES_MAX) throw new CliError(`too many images: ${ids.length} (max ${IMAGES_MAX})`, 1, "invalid");
-  return Promise.all(ids.map(async (id) => {
+  return Promise.all(ids.map(async (id, i) => {
     if (!UUID_RE.test(id)) throw new CliError(`invalid attachment id ${JSON.stringify(id)}: expected a UUID`, 1, "invalid");
     const file = Bun.file(join(dir, id));
     if (!(await file.exists())) throw new CliError(`attachment ${id} not found`, 1, "not_found");
-    if (file.size > IMAGE_MAX_BYTES) throw new CliError(`attachment ${id} is ${file.size} bytes; the limit is ${IMAGE_MAX_BYTES}`, 1, "invalid");
+    if (file.size > IMAGE_MAX_BYTES) throw new CliError(imageTooLargeText(`Image ${i + 1}`, file.size), 1, "invalid");
     const bytes = new Uint8Array(await file.arrayBuffer());
     const mediaType = sniffImage(bytes)?.mediaType;
     if (!mediaType) throw new CliError(`attachment ${id} is not a png, jpeg, gif or webp image`, 1, "invalid");

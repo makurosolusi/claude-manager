@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { migrateLinks } from "./attachments.migrate.ts";
@@ -11,6 +11,22 @@ import { MISSING, type AttachmentItem, type AttachmentRef } from "./attachments.
 export const attachmentsDir = () => join(appDir(), "attachments");
 export const blobsDir = () => join(attachmentsDir(), "blobs");
 export const blobPath = (sha: string) => join(blobsDir(), sha);
+export const thumbsDir = () => join(attachmentsDir(), "thumbs");
+export const thumbPath = (sha: string) => join(thumbsDir(), `${sha}.webp`);
+/** Removes a stored image file and its thumbnail (either may be gone already). */
+export function removeBlob(sha: string): void {
+  rmSync(blobPath(sha), { force: true });
+  rmSync(thumbPath(sha), { force: true });
+}
+/** Size of a stored image file on disk, 0 when it is gone. */
+export function blobSize(sha: string): number {
+  try {
+    return statSync(blobPath(sha)).size;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw new Error(`attachments: cannot stat blob ${sha}: ${(err as Error).message}`, { cause: err });
+  }
+}
 /** Most rows one attachment-list page returns. */
 export const LIST_MAX = 100;
 
@@ -35,6 +51,16 @@ CREATE TABLE IF NOT EXISTS trashed_attachments (
 );
 CREATE INDEX IF NOT EXISTS trashed_attachments_batch ON trashed_attachments(batch);
 CREATE INDEX IF NOT EXISTS trashed_attachments_sha ON trashed_attachments(sha);
+-- Why: an image the owner deletes from a message must not come back from Claude's transcript copy. One tombstone per deleted
+-- image (its rows wait in trashed_rows under the batch); kept after the purge (purged_at) so the message still says why.
+CREATE TABLE IF NOT EXISTS deleted_attachments (
+  uuid TEXT NOT NULL, idx INTEGER NOT NULL, batch TEXT NOT NULL, manager_id TEXT NOT NULL, session_id TEXT NOT NULL,
+  mime TEXT NOT NULL, name TEXT, bytes INTEGER NOT NULL, deleted_at INTEGER NOT NULL, purged_at INTEGER, PRIMARY KEY (uuid, idx)
+);
+CREATE INDEX IF NOT EXISTS deleted_attachments_batch ON deleted_attachments(batch);
+-- Why: rows of chats removed outside the chat trash (Claude Code's own cleanup, sessions forget) kept their files forever.
+-- The first storage tick that sees no chat of a row on disk notes since when; the row goes after ORPHAN_KEEP_DAYS of that.
+CREATE TABLE IF NOT EXISTS attachment_orphans (uuid TEXT NOT NULL, idx INTEGER NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (uuid, idx));
 `;
 
 /** One stored image row. */
@@ -145,15 +171,18 @@ export function parseCursor(text: string): ListCursor | null {
   return m ? { at: Number(m[1]), idx: Number(m[2]), uuid: m[3]! } : null;
 }
 
+/** A list item with its index in the message, which Delete names it by ({uuid, idx}). */
+export type ListedItem = AttachmentItem & { idx: number };
+
 /** One page of a chat's stored images, newest first, then by message and index; `before` is the previous page's `next`, so a page boundary inside one message loses nothing. */
-export function listFor(managerId: string, o: { before?: ListCursor; limit?: number } = {}, db = attachmentsDb()): { items: AttachmentItem[]; next: string | null } {
+export function listFor(managerId: string, o: { before?: ListCursor; limit?: number } = {}, db = attachmentsDb()): { items: ListedItem[]; next: string | null } {
   const limit = Math.min(Math.max(1, Math.trunc(o.limit ?? LIST_MAX)), LIST_MAX);
   const c = o.before ?? { at: Number.MAX_SAFE_INTEGER, uuid: "", idx: -1 };
   const rows = db.query<AttachmentRow, Record<string, string | number>>(`SELECT * FROM message_attachments WHERE manager_id = $m
     AND (at < $at OR (at = $at AND (uuid > $uuid OR (uuid = $uuid AND idx > $idx)))) ORDER BY at DESC, uuid, idx LIMIT $n`)
     .all({ m: managerId, at: c.at, uuid: c.uuid, idx: c.idx, n: limit + 1 });
   const page = rows.slice(0, limit);
-  const items = page.map((r) => ({ ...refOfRow(r), key: r.sha, uuid: r.uuid, kind: r.kind, by: r.by, at: r.at }));
+  const items = page.map((r) => ({ ...refOfRow(r), key: r.sha, uuid: r.uuid, idx: r.idx, kind: r.kind, by: r.by, at: r.at }));
   const last = page.at(-1);
   return { items, next: rows.length > limit && last ? cursorText(last) : null };
 }

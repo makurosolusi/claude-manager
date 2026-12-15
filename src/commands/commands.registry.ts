@@ -43,6 +43,7 @@ import { switchCommand } from "./switch.command.ts";
 import { statsCommand } from "./stats.command.ts";
 import { soundsCommand } from "./sounds.command.ts";
 import { statuslineCommand } from "./statusline.command.ts";
+import { storageCommand } from "./storage.command.ts";
 import { syncCommand } from "./sync.command.ts";
 import { superviseCommand } from "./supervise.command.ts";
 import { tierCommand } from "./tier.command.ts";
@@ -59,7 +60,7 @@ export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, lessonsCommand, remindCommand, jobsCommand, nodesCommand, remotesCommand, telegramCommand]},
   { title: "Feedback", commands: [feedbackCommand] },
   { title: "Analytics", commands: [evalCommand, dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
-  { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, whatsnewCommand, housekeepCommand, setupCommand] },
+  { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, whatsnewCommand, housekeepCommand, storageCommand, setupCommand] },
 ];
 
 commandGroups.push({ title: "Control the app", commands: [appCommand, ...groupCommands, configCommand, usageCommand, openCommand] });

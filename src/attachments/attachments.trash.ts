@@ -1,6 +1,6 @@
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { attachmentsDb, blobPath, blobsDir } from "./attachments.store.ts";
+import { attachmentsDb, blobsDir, removeBlob } from "./attachments.store.ts";
 import { SHA256_KEY } from "./attachments.types.ts";
 
 // A chat's images follow it through Delete, by link (attachments.migrate.ts): `trashAttachments` moves the chats' links to
@@ -11,6 +11,8 @@ import { SHA256_KEY } from "./attachments.types.ts";
 const COLS = "uuid, idx, manager_id, session_id, kind, sha, mime, name, bytes, by, at";
 const IN_IDS = "IN (SELECT value FROM json_each($ids))";
 const UNLINKED = (t: string) => `NOT EXISTS (SELECT 1 FROM attachment_links l WHERE l.uuid = ${t}.uuid)`;
+/** Rows a Delete of single images trashed (attachments.delete.ts): their message stays linked, so only that batch's own restore or purge moves them. */
+const IMAGE_BATCH = (t: string) => `${t}.batch IN (SELECT batch FROM deleted_attachments WHERE purged_at IS NULL)`;
 
 /** Moves the given sessions' links into the trash under `batch`, and the rows no live chat links any more; returns how many rows moved. */
 export function trashAttachments(sessions: readonly string[], batch: string, db = attachmentsDb()): number {
@@ -36,7 +38,7 @@ const UNBACKED = `NOT EXISTS (SELECT 1 FROM trashed_rows r WHERE ${ROW_OF("r", "
 export function restoreAttachments(batch: string, db = attachmentsDb()): number {
   return db.transaction(() => {
     db.query("INSERT OR IGNORE INTO attachment_links (uuid, session_id) SELECT uuid, session_id FROM trashed_links WHERE batch = ?").run(batch);
-    const back = "batch = $batch OR uuid IN (SELECT uuid FROM trashed_links WHERE batch = $batch)";
+    const back = `batch = $batch OR (uuid IN (SELECT uuid FROM trashed_links WHERE batch = $batch) AND NOT ${IMAGE_BATCH("trashed_rows")})`;
     db.query(`INSERT OR IGNORE INTO message_attachments (${COLS}) SELECT ${COLS} FROM trashed_rows WHERE ${back} ORDER BY batch DESC`).run({ batch });
     const n = db.query(`DELETE FROM trashed_rows WHERE ${back}`).run({ batch }).changes;
     db.query("DELETE FROM trashed_links WHERE batch = ?").run(batch);
@@ -50,7 +52,7 @@ export function restoreAttachments(batch: string, db = attachmentsDb()): number 
 export function purgeAttachments(batch: string, db = attachmentsDb()): number {
   const orphans = db.transaction(() => {
     db.query("DELETE FROM trashed_links WHERE batch = ?").run(batch);
-    const dead = (t: string) => `${UNLINKED(t)} AND NOT EXISTS (SELECT 1 FROM trashed_links k WHERE k.uuid = ${t}.uuid)`;
+    const dead = (t: string) => `${UNLINKED(t)} AND NOT EXISTS (SELECT 1 FROM trashed_links k WHERE k.uuid = ${t}.uuid) AND NOT ${IMAGE_BATCH(t)}`;
     const shas = db.query<{ sha: string }, [string]>(`SELECT sha FROM trashed_rows t WHERE ${dead("t")} UNION SELECT sha FROM trashed_attachments WHERE batch = ?`).all(batch).map((r) => r.sha);
     // A mirror goes when every trashed row of its image is dead, or it has none and is this batch's (an older binary's).
     db.query(`DELETE FROM trashed_attachments AS a WHERE (a.batch = $batch OR EXISTS (SELECT 1 FROM trashed_rows t WHERE ${ROW_OF("t", "a")} AND ${dead("t")}))
@@ -58,10 +60,17 @@ export function purgeAttachments(batch: string, db = attachmentsDb()): number {
     db.run(`DELETE FROM trashed_rows AS t WHERE ${dead("t")}`);
     return shas.filter((sha) => refs(sha, db) === 0);
   })();
-  // Re-checked right before each delete: the host may have sent the same image again since (it skips writing a blob that exists).
-  const gone = orphans.filter((sha) => refs(sha, db) === 0);
-  for (const sha of gone) rmSync(blobPath(sha), { force: true });
-  return gone.length;
+  return freeBlobs(orphans, db).length;
+}
+
+/**
+ * Removes each blob of `shas` (and its thumbnail) that no row names, re-checked right before each delete: the host may have
+ * sent the same image again since (it skips writing a blob that exists). Returns the shas removed.
+ */
+export function freeBlobs(shas: Iterable<string>, db = attachmentsDb()): string[] {
+  const gone = [...new Set(shas)].filter((sha) => refs(sha, db) === 0);
+  for (const sha of gone) removeBlob(sha);
+  return gone;
 }
 
 /** Rows, live or trashed (either trash table), that name the blob. */
@@ -98,10 +107,10 @@ export function sweepOrphanBlobs(log: (m: string) => void, graceMs: number, now 
     try {
       const file = join(blobsDir(), name);
       if (now - statSync(file).mtimeMs <= graceMs) continue;
-      if (name.endsWith(".tmp") || (SHA256_KEY.test(name) && refs(name) === 0)) {
-        rmSync(file, { force: true });
-        removed++;
-      }
+      if (name.endsWith(".tmp")) rmSync(file, { force: true });
+      else if (SHA256_KEY.test(name) && refs(name) === 0) removeBlob(name);
+      else continue;
+      removed++;
     } catch (err) {
       log(`attachments: cannot sweep blob ${name}: ${(err as Error).message}`);
     }

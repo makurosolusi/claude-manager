@@ -4,15 +4,15 @@ import { eventImageOf, sha256Of } from "../attachments/attachments.blocks.ts";
 import { linkMovedChats } from "../attachments/attachments.migrate.ts";
 import { attachmentsDb, blobPath, linkedUuids, linkRows, putBlob, recordAhead, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
 import type { AttachmentRef } from "../attachments/attachments.types.ts";
-import { MAX_UPLOAD_BYTES } from "../workspace.limits.ts";
+import { MAX_TOOL_IMAGE_BYTES } from "../workspace.limits.ts";
 import { imageBlocks, uploadsDir, type ImageBlock } from "./chat.attachments.ts";
 import type { MapState, UiEvent } from "./chat.events.ts";
 
 // The host side of the durable image store: every image the owner sends, and every image a tool returns, is copied out of
 // the 24 h staging area (or the event) into the blob store and tied to its message, so a reload, a resume or a resend finds it.
 
-/** Largest tool image kept (a browser screenshot); a larger one stays in the transcript only. */
-export const TOOL_IMAGE_MAX_BYTES = MAX_UPLOAD_BYTES;
+/** Largest tool image kept (a browser screenshot): the model takes none larger; a larger one stays in the transcript only. */
+export const TOOL_IMAGE_MAX_BYTES = MAX_TOOL_IMAGE_BYTES;
 
 /** Who and where a sent message belongs to. `by`: "loopback", a paired device id, or "owner". */
 export interface SentMeta { uuid: string; managerId: string; sessionId: string; by: string }
