@@ -1,17 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventImageOf, sha256Of } from "../attachments/attachments.blocks.ts";
-import { blobPath, putBlob, recordAhead, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
+import { linkMovedChats } from "../attachments/attachments.migrate.ts";
+import { attachmentsDb, blobPath, linkedUuids, linkRows, putBlob, recordAhead, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
 import type { AttachmentRef } from "../attachments/attachments.types.ts";
-import { MAX_UPLOAD_BYTES } from "../workspace.limits.ts";
+import { MAX_TOOL_IMAGE_BYTES } from "../workspace.limits.ts";
 import { imageBlocks, uploadsDir, type ImageBlock } from "./chat.attachments.ts";
 import type { MapState, UiEvent } from "./chat.events.ts";
 
 // The host side of the durable image store: every image the owner sends, and every image a tool returns, is copied out of
 // the 24 h staging area (or the event) into the blob store and tied to its message, so a reload, a resume or a resend finds it.
 
-/** Largest tool image kept (a browser screenshot); a larger one stays in the transcript only. */
-export const TOOL_IMAGE_MAX_BYTES = MAX_UPLOAD_BYTES;
+/** Largest tool image kept (a browser screenshot): the model takes none larger; a larger one stays in the transcript only. */
+export const TOOL_IMAGE_MAX_BYTES = MAX_TOOL_IMAGE_BYTES;
 
 /** Who and where a sent message belongs to. `by`: "loopback", a paired device id, or "owner". */
 export interface SentMeta { uuid: string; managerId: string; sessionId: string; by: string }
@@ -62,6 +63,19 @@ export function resendImages(fromUuids: readonly string[], o: { uuid: string; ma
   if (!rows.length) return undefined;
   recordAhead(o.uuid, rows.map((r) => ({ ...r, uuid: o.uuid, manager_id: o.managerId, session_id: o.sessionId, at: now })));
   return rows.map((r) => ({ type: "image", source: { type: "base64", media_type: r.mime, data: readFileSync(blobPath(r.sha)).toString("base64") } }));
+}
+
+/** A chat moved to a new session (/clear, a resume under another id): the new one shows the old one's messages too, so it links them. */
+export const followSession = (from: string, to: string): void => linkRows(linkedUuids(from), to);
+
+/** At host start: links, once, the earlier sessions of chats that moved session before the links existed (logged, never fatal). */
+export function linkMovedChatsOnce(chats: readonly { id: string; sessionId?: string }[], log: (m: string) => void): void {
+  try {
+    const n = linkMovedChats(attachmentsDb(), chats);
+    if (n) log(`attachments: linked ${n} image message(s) of earlier sessions to their chats' current sessions`);
+  } catch (err) {
+    log(`attachments: linking earlier sessions' images failed, the next host start retries: ${(err as Error).message}`);
+  }
 }
 
 /** Notes a written turn's image refs (with the owner's file names) on the child's map state, for its echo; the blocks' own hashes when the store has no rows. */

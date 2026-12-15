@@ -144,8 +144,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const steps = [...(m.steps ?? []), ...(olderRuns.extra.get(m.id) ?? []).flatMap((id) => olderSteps.get(id) ?? [])];
         const others = m.tools.length - (m.agents?.length ?? 0);
         return (
-          <li key={`t:${m.id}`} className={ROW}>
-            {m.role === "user" ? <UserBubble images={m.images}><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : (
+          <li key={`t:${m.id}`} id={m.role === "user" ? messageAnchor(m.id) : undefined} className={`${ROW} scroll-mt-4`}>
+            {m.role === "user" ? <UserBubble images={m.images} owner={m.id}><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : (
               <div className="flex flex-col gap-2">
                 {m.text && <Prose text={m.text} />}
                 {steps.length ? <ToolGroup hidePaths={crew.hidePaths} tools={steps.map((t) => ({ ...t, status: "done" as const }))} />
@@ -175,7 +175,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
             ) : m.role === "user" ? (
-              <UserBubble images={withSentNames(m.images, sentImages.get(m.id))}><MentionText text={m.text} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble>
+              <UserBubble images={withSentNames(m.images, sentImages.get(m.id))} owner={m.id}><MentionText text={m.text} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble>
             ) : (
               <>
                 {first && <SpeakerLine speaker={crew.speaker} bots={botNamesOf(calls)} pool={crew.pool} mood={moodOf(reply)} />}

@@ -8,6 +8,10 @@ import { SystemPanel } from "@/components/machine.system.tsx";
 import { TrashPanel, trashConfirm } from "@/components/machine.trash.tsx";
 import { UsagePanel } from "@/components/machine.usage.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { StorageCleanDialog } from "@/components/storage.clean.dialog.tsx";
+import { deletedTotals, EMPTY_DELETED, emptyTrashText, StoragePanel } from "@/components/storage.panel.tsx";
+import type { StorageSummary } from "../../attachments/storage.types.ts";
+import { cleanResultText, runClean, STORAGE_API } from "@/lib/storage.client.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
@@ -33,6 +37,11 @@ export function MachinePage() {
   const procs = useApi<ProcsView>("/api/machine/processes", {}, sysTick);
   const usage = useApi<UsageView>("/api/machine/usage", {}, usageTick);
   const trash = useApi<TrashView>("/api/machine/trash", {}, trashTick);
+  // Not polled: a refetch would reset the paged lists under the owner; it moves after a write and on Retry.
+  const [storageTick, setStorageTick] = useState(0);
+  const bumpStorage = () => setStorageTick((n) => n + 1);
+  const storage = useApi<StorageSummary>(STORAGE_API, {}, storageTick);
+  const [cleanImages, setCleanImages] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState<Ask>(null);
@@ -41,7 +50,7 @@ export function MachinePage() {
   // After any write every panel refetches: the process list after a kill, disk numbers and the trash after a cleanup.
   const act = async (fn: () => Promise<Done>) => {
     setBusy(true);
-    try { const d = await fn(); setNotice(typeof d === "string" ? { tone: "success", text: d } : d); } catch (e) { setNotice({ tone: "danger", text: machineError(e) }); } finally { setBusy(false); bumpTrash(); bumpUsage(); bumpSys(); }
+    try { const d = await fn(); setNotice(typeof d === "string" ? { tone: "success", text: d } : d); } catch (e) { setNotice({ tone: "danger", text: machineError(e) }); } finally { setBusy(false); bumpTrash(); bumpUsage(); bumpSys(); bumpStorage(); }
   };
   const clean = useCleanupFlow(act, (text) => setNotice({ tone: "danger", text }));
   const stop = (rows: ProcRow[], title: string, body: string) => setAsk({ title, body, label: "Stop", run: async () => { const s = killSummary(await killProcs(rows)); return { tone: s.ok ? "success" : "danger", text: s.text }; } });
@@ -63,6 +72,11 @@ export function MachinePage() {
         {(t) => <TrashPanel view={t} readOnly={readOnly} busy={busy} now={now} onRestore={(id) => void act(async () => restoreSummary(await restoreBatch(id)))}
           onEmpty={(id) => setAsk({ title: id === "all" ? "Empty the trash?" : "Delete this batch?", body: trashConfirm(id === "all" ? t.totalBytes : t.batches.find((b) => b.id === id)?.bytes ?? 0), label: id === "all" ? "Empty trash" : "Delete batch", run: async () => { await emptyTrash(id); return "Trash emptied."; } })} />}
       </Async>
+      <Async state={storage} what="chat images" reload={bumpStorage}>
+        {(st) => <StoragePanel summary={st} readOnly={readOnly} busy={busy} now={now} tick={storageTick} onCleanOlder={() => setCleanImages(true)}
+          onEmptyTrash={() => setAsk({ title: "Empty the deleted images?", body: emptyTrashText(deletedTotals(st).bytes), label: EMPTY_DELETED, run: async () => cleanResultText(await runClean(0, "trash")) })} />}
+      </Async>
+      <StorageCleanDialog open={cleanImages} busy={busy} onCancel={() => setCleanImages(false)} onConfirm={(days) => { setCleanImages(false); void act(async () => cleanResultText(await runClean(days, "all"))); }} />
       <CleanupDialog item={clean.item} older={clean.older} preview={clean.preview} loading={clean.item !== null && clean.preview === null} busy={busy} now={now} onOlder={clean.setOlder} onConfirm={clean.confirm} onCancel={clean.close} />
       <ConfirmDialog open={ask !== null} title={ask?.title ?? ""} body={ask?.body ?? ""} confirmLabel={ask?.label ?? "OK"} destructive busy={busy} onCancel={() => setAsk(null)} onConfirm={confirmAsk} />
     </div>

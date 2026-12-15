@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { appDir, claudeDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { purgeAttachments, restoreAttachments, trashAttachments } from "../attachments/attachments.trash.ts";
@@ -56,18 +56,45 @@ const forgetFileRows = (db: Database, paths: readonly string[]): void => {
   for (const p of paths) db.query("DELETE FROM files WHERE path = ?").run(p);
 };
 
-/** Removes trash batches whose manifest (or, if unreadable, folder) is older than TRASH_KEEP_DAYS; returns how many went. */
-export function purgeTrash(now = new Date()): number {
+/** When a batch was deleted (ms): its manifest's time, or, if that is unreadable, its folder's. */
+function batchTime(dir: string): number {
+  const at = statSync(dir).mtimeMs;
+  try {
+    return Date.parse((JSON.parse(readFileSync(join(dir, MANIFEST), "utf8")) as Manifest).at) || at;
+  } catch (err) {
+    console.warn(`trash: batch ${basename(dir)} has no readable manifest, so its folder's age decides when it is purged: ${(err as Error).message}`);
+    return at;
+  }
+}
+
+/** The trash batches with when each was deleted (ms); a batch whose folder cannot be read is logged and left out. */
+export function trashBatches(): { batch: string; at: number }[] {
   const root = trashRoot();
-  if (!existsSync(root)) return 0;
-  const cut = now.getTime() - TRASH_KEEP_DAYS * DAY_MS;
-  let purged = 0;
-  for (const name of readdirSync(root)) {
-    const dir = join(root, name);
+  if (!existsSync(root)) return [];
+  return readdirSync(root).flatMap((batch) => {
     try {
-      let at = statSync(dir).mtimeMs;
-      try { at = Date.parse((JSON.parse(readFileSync(join(dir, MANIFEST), "utf8")) as Manifest).at) || at; } catch { /* no readable manifest: the folder's age decides */ }
-      if (at < cut) { purgeAttachments(name); rmSync(dir, { recursive: true, force: true }); purged++; } // images first: a failed purge keeps the batch
+      return [{ batch, at: batchTime(join(root, batch)) }];
+    } catch (err) {
+      console.warn(`trash: could not read batch ${batch}: ${(err as Error).message}`);
+      return [];
+    }
+  });
+}
+
+/**
+ * Removes trash batches deleted more than `keepDays` (default TRASH_KEEP_DAYS) ago; returns how many went. Safe to call from
+ * the host's storage tick as well as from a Delete: each batch is purged on its own, and a second call finds nothing more.
+ */
+export function purgeTrash(now = new Date(), keepDays = TRASH_KEEP_DAYS): number {
+  const cut = now.getTime() - keepDays * DAY_MS;
+  let purged = 0;
+  for (const { batch, at } of trashBatches()) {
+    if (at > cut) continue;
+    const dir = join(trashRoot(), batch);
+    try {
+      purgeAttachments(batch); // images first: a failed purge keeps the batch
+      rmSync(dir, { recursive: true, force: true });
+      purged++;
     } catch (err) {
       console.warn(`trash: could not purge ${dir}: ${(err as Error).message}`);
     }

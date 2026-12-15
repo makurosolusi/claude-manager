@@ -1,14 +1,15 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { imagesOfContent } from "../attachments/attachments.blocks.ts";
 import { blobPath, listFor, parseCursor } from "../attachments/attachments.store.ts";
-import { isLiveBlob } from "../attachments/attachments.trash.ts";
+import { thumbFor } from "../attachments/attachments.thumbs.ts";
+import { isLiveBlob, trashedWhere } from "../attachments/attachments.trash.ts";
 import { ATTACHMENTS_API, MISSING, SHA256_KEY, TRANSCRIPT_KEY } from "../attachments/attachments.types.ts";
 import { findTranscript, isSafeSessionId } from "../managers/transcript.read.ts";
 import { sniffImage } from "../workspace.image.ts";
 import type { ApiModule } from "./api.routes.ts";
 
 // GET /api/attachments?manager=<id>[&before=&limit=]  a chat's stored images, newest first (by whom, when).
-// GET /api/attachments/<key>  one image: a stored blob by sha256, or one image read back from a transcript line.
+// GET /api/attachments/<key>[?size=thumb]  one image: a stored blob by sha256 (or its thumbnail), or one image read back from a transcript line.
 // Read-only, behind the same access gate as the transcript API (loopback, paired device, tunnel); never cross-site.
 
 /** Longest transcript line read back for one image (a turn holds at most 10 images of ~5 MB base64). */
@@ -19,7 +20,13 @@ const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, notAllowed: 405, 
 /** A blob never changes under its sha; a transcript line never changes once written, but its key is not a hash. */
 const CACHE = { blob: "private, max-age=31536000, immutable", transcript: "private, max-age=86400" } as const;
 
-const fail = (status: number, error: string) => Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
+const fail = (status: number, error: string, more: object = {}) => Response.json({ error, ...more }, { status, headers: { "cache-control": "no-store" } });
+
+/** A blob no live chat shows: the trash batch and chats that hold it, so the page offers Restore and Locate. */
+function trashed(sha: string): Response {
+  const where = trashedWhere(sha);
+  return fail(HTTP.notFound, MISSING.trashed, { reason: "trashed", ...(where ?? {}) });
+}
 
 function image(bytes: Uint8Array, cache: string): Response {
   const type = sniffImage(bytes);
@@ -54,12 +61,16 @@ export function lineAt(path: string, offset: number): Buffer | null {
   }
 }
 
-async function serve(key: string): Promise<Response> {
+/** The thumbnail file of a stored image (built on first ask), or null to serve the full image. */
+export type ThumbFor = (sha: string) => Promise<string | null>;
+
+async function serve(key: string, thumb: ThumbFor | null): Promise<Response> {
   if (SHA256_KEY.test(key)) {
     const file = Bun.file(blobPath(key));
     if (!(await file.exists())) return fail(HTTP.notFound, MISSING.removed);
-    if (!isLiveBlob(key)) return fail(HTTP.notFound, MISSING.trashed); // its chat is in the trash: back on restore
-    return image(new Uint8Array(await file.arrayBuffer()), CACHE.blob);
+    if (!isLiveBlob(key)) return trashed(key); // every chat that showed it is in the trash (or deleted it): back on restore
+    const small = thumb ? await thumb(key) : null; // checked live first, so a trashed image never gets a thumbnail built
+    return image(new Uint8Array(await Bun.file(small ?? blobPath(key)).arrayBuffer()), CACHE.blob);
   }
   const m = TRANSCRIPT_KEY.exec(key);
   if (!m) return fail(HTTP.badRequest, "attachment key: expected a sha256 or a transcript key");
@@ -90,8 +101,10 @@ function list(url: URL): Response {
 }
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
+const THUMB = "thumb";
 
-export const attachmentsModule: ApiModule = {
+/** The module, with the thumbnail builder injectable for tests. `?size=thumb` asks for the small preview of a stored image. */
+export const makeAttachmentsModule = (thumb: ThumbFor): ApiModule => ({
   matches: (p) => clean(p) === ATTACHMENTS_API || p.startsWith(`${ATTACHMENTS_API}/`),
   isWrite: () => false,
   read(_db, url, req) {
@@ -99,13 +112,17 @@ export const attachmentsModule: ApiModule = {
     if (site && site !== "same-origin" && site !== "none") return fail(HTTP.forbidden, "forbidden origin");
     const path = clean(url.pathname);
     if (path === ATTACHMENTS_API) return list(url);
+    const size = url.searchParams.get("size");
+    if (size !== null && size !== THUMB) return fail(HTTP.badRequest, `size: expected ${THUMB}`);
     let key: string;
     try {
       key = decodeURIComponent(path.slice(ATTACHMENTS_API.length + 1));
     } catch (err) {
       return fail(HTTP.badRequest, `attachment key: ${(err as Error).message}`); // a bad % escape
     }
-    return serve(key);
+    return serve(key, size === THUMB ? thumb : null);
   },
   write: async () => fail(HTTP.notAllowed, "attachments are read-only"),
-};
+});
+
+export const attachmentsModule: ApiModule = makeAttachmentsModule((sha) => thumbFor(sha));

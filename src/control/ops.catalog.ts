@@ -47,6 +47,7 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "DELETE", path: "/api/policy/sleep", cli: "sleep off" },
   { method: "DELETE", path: "/api/authority/grants/:id", cli: "grant revoke" },
   { method: "POST", path: "/api/machine/cleanup/preview", cli: "machine cleanup" },
+  { method: "POST", path: "/api/storage/clean", cli: "storage clean" },
   { method: "POST", path: "/api/brain/_global/items", cli: "brain add" },
   { method: "POST", path: "/api/brain/_global/items/:id", cli: "brain edit" },
   { method: "POST", path: "/api/brain/_global/move", cli: "brain move" },
@@ -68,6 +69,7 @@ export const ELSEWHERE: readonly Elsewhere[] = [
 /** A write no command offers, and why. */
 export interface Exempt { method: string; path: string; reason: string }
 const CONSENT = "the owner's own consent: an agent answering it would approve itself";
+const IMAGE_DELETE = "dashboard only: the owner deletes stored chat images; the route refuses agent callers";
 export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
   { method: "POST", path: "/api/remotes/_test", reason: "dashboard only: the add-remote wizard's ssh check before saving; on a terminal, remotes add --ssh runs the same nodes status check over ssh before it saves the node" },
@@ -105,6 +107,8 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "DELETE", path: "/api/workspace/shells", reason: "dashboard only: interactive terminal, the owner closes the tab on this computer" },
   { method: "POST", path: "/api/workspace/preview", reason: "dashboard only: the owner opens a web preview of a project on this computer; an agent runs and checks its own dev server" },
   { method: "DELETE", path: "/api/workspace/preview", reason: "dashboard only: the owner closes the preview tab on this computer" },
+  { method: "POST", path: "/api/storage/delete", reason: IMAGE_DELETE },
+  { method: "POST", path: "/api/storage/restore", reason: IMAGE_DELETE },
   { method: "POST", path: "/api/workspace/chats/untrash", reason: "dashboard only: Undo of a chat delete; the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/chats/archive-stale", reason: "dashboard only: the owner's Clean up of old chats; the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/projects/clean", reason: "dashboard button; the same cleanup is the CLI command `claude-manager projects clean`, and the route refuses agent callers" },

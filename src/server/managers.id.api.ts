@@ -64,7 +64,7 @@ async function liveSession(id: string, now = Date.now()): Promise<string> {
 }
 
 async function transcript(id: string, url: URL): Promise<Response> {
-  const path = findTranscript(await liveSession(id));
+  const sessionId = await liveSession(id), path = findTranscript(sessionId);
   if (!path) return fail(HTTP.notFound, `no transcript for session ${id}`);
   const raw = { before: url.searchParams.get("before"), limit: url.searchParams.get("limit") };
   const before = raw.before === null ? undefined : Number(raw.before);
@@ -73,13 +73,13 @@ async function transcript(id: string, url: URL): Promise<Response> {
   if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_PAGE_LIMIT)) return bad(`invalid limit "${raw.limit}": use 1-${MAX_PAGE_LIMIT}`);
   // Always show the user's text: this is the owner's own conversation, read from Claude's transcript.
   // `storePromptText` only governs what the analytics DB keeps.
-  return Response.json(withStoredImages(readPage(path, { before, limit, showUserText: true }), id));
+  return Response.json(withStoredImages(readPage(path, { before, limit, showUserText: true }), id, sessionId));
 }
 
-/** The page with the image store applied; a store that cannot be read leaves the transcript's own images (logged, not fatal). */
-function withStoredImages(page: TranscriptPage, id: string): TranscriptPage {
+/** The page with the image store applied (and linked to the session it shows); a store that cannot be read leaves the transcript's own images (logged, not fatal). */
+function withStoredImages(page: TranscriptPage, id: string, sessionId: string): TranscriptPage {
   try {
-    return resolvePage(page);
+    return resolvePage(page, sessionId);
   } catch (err) {
     console.error(`managers: transcript of ${id}: reading the image store failed: ${(err as Error).message}`);
     return page;

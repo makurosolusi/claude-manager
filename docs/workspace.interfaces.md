@@ -17,6 +17,20 @@ Host verbs (socket / `hostCall`), all gated like the other manager writes. Wire 
 - Images in the chat: the `user` and `tool_result` events and the transcript API's `UiMessage.images` / `steps[].images` carry
   `AttachmentRef { key?, mime, name?, size?, missing? }` (never base64). `GET /api/attachments/<key>` serves one (a sha256, or
   `t.<session>.<offset>.<n>` read back from a transcript line); `GET /api/attachments?manager=<id>` lists a chat's stored images.
+  `AttachmentRef.deleted { batch, until }` marks an image the owner deleted. `?size=thumb` on a stored image serves a preview of at
+  most 256 px (webp); when it cannot be built the full image is served. An image no live chat shows is 404 `{ reason: "trashed" }`, and no thumbnail is built for it.
+- Chat image storage (`storage.api.ts` reads, `storage.write.api.ts` writes; types in `attachments/storage.types.ts`; errors `{error, code?}`):
+  - `GET /api/storage` → `StorageSummary`.
+  - `GET /api/storage/groups?by=project|chat[&project=<key>][&cursor=][&limit=1..100]` → `Page<StorageGroup>`, largest first (default 50).
+    The cursor is `<bytes>:<key>`. `project` is a by=project key, and only goes with `by=chat`.
+    `root` is the project id as `GET /api/workspace/roots` shows it (masked in privacy mode).
+  - `GET /api/storage/items[?chat=<session uuid>|project=<key>][&cursor=<bytes>:<sha>][&limit=]` → `Page<StorageItem>`, largest first.
+    `ref.root` is the Workspace root id, so `?locate=user:<uuid>` or `tool:<id>` can open the chat at the image.
+  - `GET /api/storage/clean?olderThanDays=0..3650[&scope=all|trash]` → `CleanPreview` (up to 100 items). Agents may read it.
+  - `POST /api/storage/delete {items: 1..100 {uuid, idx}, dryRun?}` → `DeleteResult`; `POST /api/storage/restore {batch}` → `{restored}` (404 when the batch is gone).
+  - `POST /api/storage/clean {olderThanDays, scope, confirm: true}` → `CleanResult`; 423 while another clean holds the storage lock.
+  - The writes go through the dashboard write gate. A read-only dashboard or an agent caller gets 403. `If-Match` is not read.
+    Bad limits, cursors, days or bodies are 400. Reads are same-origin only.
 - `always: true`: the approval's `suggestions` go back to Claude as `updatedPermissions` ("Always allow in this project").
   The button says what it will remember (`setMode` -> "Allow all edits for this chat", `addRules` -> "Always allow <rule> in this project", plus any `addDirectories`); nothing else is sent.
   The audit line records `always: true` and `caps` (kinds only, e.g. `addRules:Bash`; never the rule text). An unknown approval id is a 404, with or without `always`.

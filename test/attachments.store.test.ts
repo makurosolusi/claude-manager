@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolvePage } from "../src/attachments/attachments.resolve.ts";
-import { blobPath, listFor, recordRows, rowsFor } from "../src/attachments/attachments.store.ts";
+import { blobPath, listFor, putBlob, recordRows, removeBlob, rowsFor, thumbPath, thumbsDir } from "../src/attachments/attachments.store.ts";
 import { MISSING } from "../src/attachments/attachments.types.ts";
 import { sweepUploads, UPLOAD_TTL_MS, uploadsDir } from "../src/host/chat.attachments.ts";
 import { keepEventImages, resendImages, stagedNamePath, storeSent, withImages } from "../src/host/chat.images.ts";
@@ -44,8 +44,8 @@ describe("send → reload → image still there", () => {
     const sent = await storeSent([STAGED], meta);
     expect(sent.blocks[0]!.source.data).toBe(PNG_B64);
     expect(sent.refs).toEqual([{ key: SHA, mime: "image/png", size: PNG.byteLength, name: "screen shot.png" }]);
-    const page = resolvePage(readPage(transcript(false), { showUserText: true }));
-    expect(page.items[0]!.images).toEqual(sent.refs);
+    const page = resolvePage(readPage(transcript(false), { showUserText: true }), MGR);
+    expect(page.items[0]!.images).toEqual(sent.refs.map((r, idx) => ({ ...r, idx }))); // history names each by its index
     const res = await get(`/api/attachments/${SHA}`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
@@ -78,8 +78,8 @@ describe("missing images", () => {
     stage();
     await storeSent([STAGED], meta);
     rmSync(blobPath(SHA));
-    const page = resolvePage(readPage(transcript(false), { showUserText: true }));
-    expect(page.items[0]!.images).toEqual([{ mime: "image/png", size: PNG.byteLength, missing: MISSING.removed }]);
+    const page = resolvePage(readPage(transcript(false), { showUserText: true }), MGR);
+    expect(page.items[0]!.images).toEqual([{ mime: "image/png", size: PNG.byteLength, missing: MISSING.removed, idx: 0 }]);
     const res = await get(`/api/attachments/${SHA}`);
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: MISSING.removed });
@@ -89,7 +89,7 @@ describe("missing images", () => {
     stage();
     await storeSent([STAGED], meta);
     rmSync(blobPath(SHA));
-    const page = resolvePage(readPage(transcript(true), { showUserText: true }));
+    const page = resolvePage(readPage(transcript(true), { showUserText: true }), MGR);
     expect(page.items[0]!.images![0]!.key).toBe(`t.${MGR}.0.0`);
   });
 
@@ -136,6 +136,24 @@ describe("the chat's image list", () => {
     } while (next);
     expect(seen).toEqual(["m-new", "m-new", "m-new", "m-old"]);
     expect(listFor(MGR, { limit: 2 }).next).toBe(`${at}:1:m-new`);
+  });
+
+  test("each list item carries its index in the message, which Delete names it by", async () => {
+    const at = Date.now();
+    const row = (uuid: string, idx: number) => ({ uuid, idx, manager_id: MGR, session_id: MGR, kind: "user" as const, sha: SHA, mime: "image/png", name: null, bytes: 70, by: "loopback", at }); // test-only
+    recordRows([row("m-two", 0), row("m-two", 1)]);
+    expect(listFor(MGR).items.map((i) => [i.uuid, i.idx])).toEqual([["m-two", 0], ["m-two", 1]]);
+    const page = (await (await get(`/api/attachments?manager=${MGR}`)).json()) as { items: { idx: number }[] };
+    expect(page.items.map((i) => i.idx)).toEqual([0, 1]);
+  });
+
+  test("removeBlob removes the image file and its thumbnail", () => {
+    mkdirSync(thumbsDir(), { recursive: true });
+    putBlob(SHA, PNG);
+    writeFileSync(thumbPath(SHA), "thumb"); // test-only
+    removeBlob(SHA);
+    expect([existsSync(blobPath(SHA)), existsSync(thumbPath(SHA))]).toEqual([false, false]);
+    removeBlob(SHA); // already gone: no error
   });
 
   test("a bad cursor or a bad % escape is a 400, not a 500", async () => {

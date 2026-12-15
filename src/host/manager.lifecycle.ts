@@ -1,5 +1,5 @@
 import type { ImageBlock } from "./chat.attachments.ts";
-import { keepEventImages, noteSentImages } from "./chat.images.ts";
+import { followSession, keepEventImages, noteSentImages } from "./chat.images.ts";
 import { CliError } from "../cli.error.ts";
 import type { ManagersSettings } from "../config/config.managers.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
@@ -257,8 +257,10 @@ export abstract class RegistryCore extends RegistryBase {
   }
 
   private onChildEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
-    this.guard(rec.id, "storing the event's images", () => keepEventImages(rec.id, rec.sessionId ?? rec.id, e));
+    const session = rec.sessionId ?? rec.id;
+    this.guard(rec.id, "storing the event's images", () => keepEventImages(rec.id, session, e));
     if (applyEvent(rec, live, e, this.now(), { log: this.log, find: this.d.findTranscript })) this.persist();
+    if (rec.sessionId && rec.sessionId !== session) this.guard(rec.id, "linking its images to the session it moved to", () => followSession(session, rec.sessionId!));
     this.guard(rec.id, "worker tracking", () => live.workers.onEvent(e));
     this.d.onEvent({ type: "ev", managerId: rec.id, ev: publicEvent(e) }); // worker tool inputs stay in the host
     const fallback = bypassFallback(rec, e);

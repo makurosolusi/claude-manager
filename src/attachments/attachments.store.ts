@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
+import { migrateLinks } from "./attachments.migrate.ts";
 import { MISSING, type AttachmentItem, type AttachmentRef } from "./attachments.types.ts";
 
 // The durable chat image store: content-addressed blobs (`<appDir>/attachments/blobs/<sha256>`) plus one row per image of a
@@ -10,6 +11,22 @@ import { MISSING, type AttachmentItem, type AttachmentRef } from "./attachments.
 export const attachmentsDir = () => join(appDir(), "attachments");
 export const blobsDir = () => join(attachmentsDir(), "blobs");
 export const blobPath = (sha: string) => join(blobsDir(), sha);
+export const thumbsDir = () => join(attachmentsDir(), "thumbs");
+export const thumbPath = (sha: string) => join(thumbsDir(), `${sha}.webp`);
+/** Removes a stored image file and its thumbnail (either may be gone already). */
+export function removeBlob(sha: string): void {
+  rmSync(blobPath(sha), { force: true });
+  rmSync(thumbPath(sha), { force: true });
+}
+/** Size of a stored image file on disk, 0 when it is gone. */
+export function blobSize(sha: string): number {
+  try {
+    return statSync(blobPath(sha)).size;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw new Error(`attachments: cannot stat blob ${sha}: ${(err as Error).message}`, { cause: err });
+  }
+}
 /** Most rows one attachment-list page returns. */
 export const LIST_MAX = 100;
 
@@ -25,8 +42,8 @@ CREATE TABLE IF NOT EXISTS message_attachments (
 );
 CREATE INDEX IF NOT EXISTS message_attachments_manager ON message_attachments(manager_id, at DESC);
 CREATE INDEX IF NOT EXISTS message_attachments_sha ON message_attachments(sha);
--- Why: a deleted chat's images go to the trash with it (Undo brings them back) and their blobs may be shared with other
--- messages, so the rows wait here under their trash batch and a blob is deleted only once no row in either table names it.
+-- The first trash table (one batch per message). The link model uses trashed_rows, and keeps this one as a mirror of it:
+-- an older binary (after a downgrade) counts only this table and the live one before it deletes a blob.
 CREATE TABLE IF NOT EXISTS trashed_attachments (
   batch TEXT NOT NULL, uuid TEXT NOT NULL, idx INTEGER NOT NULL, manager_id TEXT NOT NULL, session_id TEXT NOT NULL,
   kind TEXT NOT NULL, sha TEXT NOT NULL, mime TEXT NOT NULL, name TEXT, bytes INTEGER NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL,
@@ -34,6 +51,16 @@ CREATE TABLE IF NOT EXISTS trashed_attachments (
 );
 CREATE INDEX IF NOT EXISTS trashed_attachments_batch ON trashed_attachments(batch);
 CREATE INDEX IF NOT EXISTS trashed_attachments_sha ON trashed_attachments(sha);
+-- Why: an image the owner deletes from a message must not come back from Claude's transcript copy. One tombstone per deleted
+-- image (its rows wait in trashed_rows under the batch); kept after the purge (purged_at) so the message still says why.
+CREATE TABLE IF NOT EXISTS deleted_attachments (
+  uuid TEXT NOT NULL, idx INTEGER NOT NULL, batch TEXT NOT NULL, manager_id TEXT NOT NULL, session_id TEXT NOT NULL,
+  mime TEXT NOT NULL, name TEXT, bytes INTEGER NOT NULL, deleted_at INTEGER NOT NULL, purged_at INTEGER, PRIMARY KEY (uuid, idx)
+);
+CREATE INDEX IF NOT EXISTS deleted_attachments_batch ON deleted_attachments(batch);
+-- Why: rows of chats removed outside the chat trash (Claude Code's own cleanup, sessions forget) kept their files forever.
+-- The first storage tick that sees no chat of a row on disk notes since when; the row goes after ORPHAN_KEEP_DAYS of that.
+CREATE TABLE IF NOT EXISTS attachment_orphans (uuid TEXT NOT NULL, idx INTEGER NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (uuid, idx));
 `;
 
 /** One stored image row. */
@@ -53,6 +80,7 @@ export function attachmentsDb(): Database {
   db.run("PRAGMA busy_timeout = 5000");
   db.run("PRAGMA journal_mode = WAL");
   db.run(SCHEMA);
+  migrateLinks(db);
   for (const f of [`${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600); // as tasks.db: the WAL holds the same rows
   open.set(path, db);
   return db;
@@ -74,12 +102,30 @@ export function putBlob(sha: string, bytes: Uint8Array): void {
   }
 }
 
-/** Records rows; a row already there (same uuid and index) keeps its name and sender unless it had none. */
+/**
+ * Links `sessionId` to the messages (uuids or tool call ids) it shows, so their images live as long as any linked chat does.
+ * The one place links are made: on record, on a history read, and when a chat moves to a new session.
+ */
+export function linkRows(uuids: readonly string[], sessionId: string, db = attachmentsDb()): void {
+  const put = db.prepare("INSERT OR IGNORE INTO attachment_links (uuid, session_id) VALUES (?, ?)");
+  db.transaction(() => { for (const u of new Set(uuids)) put.run(u, sessionId); })();
+}
+
+/** Messages `sessionId` is linked to (a /clear or a resume under another id links the new session to them). */
+export const linkedUuids = (sessionId: string, db = attachmentsDb()): string[] =>
+  db.query<{ uuid: string }, [string]>("SELECT uuid FROM attachment_links WHERE session_id = ?").all(sessionId).map((r) => r.uuid);
+
+/** Records rows and links each to its session; a row already there (same uuid and index) keeps its name and sender unless it had none, and gains the link. */
 export function recordRows(rows: readonly AttachmentRow[], db = attachmentsDb()): void {
   const put = db.prepare(`INSERT INTO message_attachments (uuid, idx, manager_id, session_id, kind, sha, mime, name, bytes, by, at)
     VALUES ($uuid, $idx, $manager_id, $session_id, $kind, $sha, $mime, $name, $bytes, $by, $at)
     ON CONFLICT (uuid, idx) DO UPDATE SET name = COALESCE(name, excluded.name)`);
-  db.transaction(() => { for (const r of rows) put.run({ ...r }); })();
+  db.transaction(() => {
+    for (const r of rows) {
+      put.run({ ...r });
+      linkRows([r.uuid], r.session_id, db);
+    }
+  })();
 }
 
 /** Records `rows` as the first images of message `uuid` (index 0..n-1), moving the images it already has after them, in one transaction. */
@@ -91,8 +137,13 @@ export function recordAhead(uuid: string, rows: readonly AttachmentRow[], db = a
   })();
 }
 
-/** Removes the rows of one message (a send that failed before it reached Claude). Blobs stay: another row may share them. */
-export const dropRows = (uuid: string, db = attachmentsDb()): void => void db.run("DELETE FROM message_attachments WHERE uuid = ?", [uuid]);
+/** Removes the rows and links of one message (a send that failed before it reached Claude). Blobs stay: another row may share them. */
+export function dropRows(uuid: string, db = attachmentsDb()): void {
+  db.transaction(() => {
+    db.run("DELETE FROM message_attachments WHERE uuid = ?", [uuid]);
+    db.run("DELETE FROM attachment_links WHERE uuid = ?", [uuid]);
+  })();
+}
 
 /** Rows of the given message uuids / tool call ids in one query, grouped by uuid and ordered by index. */
 export function rowsFor(uuids: readonly string[], db = attachmentsDb()): Map<string, AttachmentRow[]> {
@@ -128,7 +179,7 @@ export function listFor(managerId: string, o: { before?: ListCursor; limit?: num
     AND (at < $at OR (at = $at AND (uuid > $uuid OR (uuid = $uuid AND idx > $idx)))) ORDER BY at DESC, uuid, idx LIMIT $n`)
     .all({ m: managerId, at: c.at, uuid: c.uuid, idx: c.idx, n: limit + 1 });
   const page = rows.slice(0, limit);
-  const items = page.map((r) => ({ ...refOfRow(r), key: r.sha, uuid: r.uuid, kind: r.kind, by: r.by, at: r.at }));
+  const items = page.map((r) => ({ ...refOfRow(r), key: r.sha, uuid: r.uuid, idx: r.idx, kind: r.kind, by: r.by, at: r.at }));
   const last = page.at(-1);
   return { items, next: rows.length > limit && last ? cursorText(last) : null };
 }
