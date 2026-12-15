@@ -13,6 +13,7 @@ import { checkWrite } from "./write.guard.ts";
 import { defaultCaller, withMarks, type HostCaller } from "./workspace.http.ts";
 import { resolveRoot } from "./workspace.path.ts";
 import { MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES, saveIntoProject, stageImage } from "./workspace.upload.ts";
+import { imageTooLargeText } from "../workspace.limits.ts";
 
 // /api/workspace/{roots,upload} (PLAN/workspace phase 1B). Same gate as manager chat writes: Host, Origin, token, device pairing.
 
@@ -25,6 +26,9 @@ const HISTORY_PAGE_MAX = 100;
 const TITLE_CHARS = 80;
 const DEFAULT_DIR = "uploads";
 const HTTP_SERVER_ERROR = 500;
+const HTTP_TOO_LARGE = 413;
+/** The image's name in the too-large text when the page sent none (a pasted image). */
+const DEFAULT_IMAGE_NAME = "This image";
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -53,6 +57,13 @@ export function rootParam(db: Database, url: URL): string {
 /** One past chat of the project: the id to resume, a title and when it last moved. */
 export interface HistoryItem { sessionId: string; title: string; lastTs: string | null; agent: string }
 
+/** The `first` column of a `sessions s` query: the owner's first prompt of the chat. */
+export const FIRST_PROMPT_SQL = `(SELECT p.text FROM prompts p WHERE p.session_id = s.id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY ${HOST_NOTE_SQL}, p.ts LIMIT 1)`;
+
+/** A chat's title: Claude's own, else the first words of the first prompt, else the agent and project name. */
+export const chatTitle = (r: { title: string | null; first: string | null; main_agent: string | null }, root: string): string =>
+  titleText(r.title ?? "").trim() || titleText(r.first ?? "").trim().replace(/\s+/g, " ").slice(0, TITLE_CHARS) || sessionName({ role: r.main_agent || PLAIN_AGENT, project: projectLabel(root) });
+
 /**
  * GET /api/workspace/history?root=&before=&limit=: every recorded session of the project, newest first. `before` is the last
  * `lastTs` of the previous page. A title is Claude's own, else the first words of the first prompt. Sessions archived by hand
@@ -66,21 +77,27 @@ function history(db: Database, url: URL): Response {
   const limit = Number.isInteger(asked) && asked > 0 ? Math.min(asked, HISTORY_PAGE_MAX) : HISTORY_PAGE;
   const archived = url.searchParams.get("archived") === "only" ? 1 : 0;
   const rows = db.query<{ id: string; title: string | null; main_agent: string | null; first: string | null; last_ts: string | null }, [string, string, string, number, number]>(
-    `SELECT s.id, s.title, s.main_agent, s.last_ts,
-       (SELECT p.text FROM prompts p WHERE p.session_id = s.id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY ${HOST_NOTE_SQL}, p.ts LIMIT 1) AS first
+    `SELECT s.id, s.title, s.main_agent, s.last_ts, ${FIRST_PROMPT_SQL} AS first
      FROM sessions s WHERE s.project_cwd IN (?, ?) AND COALESCE(s.last_ts, '') < ? AND ${MANUAL_SQL("s")} = ? ORDER BY s.last_ts DESC LIMIT ?`,
   ).all(root, raw, before, archived, limit + 1);
   const items: HistoryItem[] = rows.slice(0, limit).map((r) => ({
-    sessionId: r.id, title: titleText(r.title ?? "").trim() || titleText(r.first ?? "").trim().replace(/\s+/g, " ").slice(0, TITLE_CHARS) || sessionName({ role: r.main_agent || PLAIN_AGENT, project: projectLabel(root) }), lastTs: r.last_ts, agent: r.main_agent || PLAIN_AGENT, // a session recorded without an agent was a plain Claude chat
+    sessionId: r.id, title: chatTitle(r, root), lastTs: r.last_ts, agent: r.main_agent || PLAIN_AGENT, // a session recorded without an agent was a plain Claude chat
   }));
   return Response.json({ items, next: rows.length > limit ? (items.at(-1)?.lastTs ?? null) : null });
+}
+
+/** A chat image over the cap says its size and the limit in plain words; without a declared length the guard's answer stays. */
+function chatTooLarge(req: Request, res: Response): Response {
+  const declared = Number(req.headers.get("content-length"));
+  if (res.status !== HTTP_TOO_LARGE || !(declared > 0)) return res;
+  return fail(HTTP_TOO_LARGE, imageTooLargeText(new URL(req.url).searchParams.get("name") || DEFAULT_IMAGE_NAME, declared));
 }
 
 async function upload(req: Request, db: Database, pathname: string, session: Parameters<ApiModule["write"]>[3], port: number, call: HostCaller): Promise<Response> {
   const url = new URL(req.url);
   const chat = url.searchParams.get("chat") === "1";
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: clean(pathname) === UPLOAD && req.method === "POST", raw: true, maxBytes: chat ? MAX_IMAGE_BYTES : MAX_UPLOAD_BYTES });
-  if (!checked.ok) return checked.res;
+  if (!checked.ok) return chat ? chatTooLarge(req, checked.res) : checked.res;
   const bytes = checked.body as Uint8Array;
   try {
     if (chat) return Response.json({ id: stageImage(bytes, url.searchParams.get("name")) }, { status: 201 });
