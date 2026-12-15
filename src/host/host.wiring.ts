@@ -5,6 +5,8 @@ import { modSpawnExtras } from "../mod/mod.install.ts";
 import { writeModState, type ModState } from "../mod/mod.state.ts";
 import { loadManifest, type InstallRecord } from "../install/install.manifest.ts";
 import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
+import { needsYouHandler } from "../browser/browser.attention.ts";
+import { maskPaths } from "../server/privacy.state.ts";
 import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
@@ -253,11 +255,13 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     board, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log,
   });
+  const needsYou = needsYouHandler({ notify: (n) => tg?.onBrowserNeedsYou(n), notice, withdraw, mask: maskPaths });
   tg = startTelegram({ reg, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+      "browser.needsYou": needsYou.verb },
     managers: () => reg.list(),
-    health: () => hostWarnings,
+    health: () => (needsYou.sweep(), hostWarnings),
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
     // and a checkpoint in flight is killed, so nothing the stop has to wait for is started while it runs.
     onStopping: () => {

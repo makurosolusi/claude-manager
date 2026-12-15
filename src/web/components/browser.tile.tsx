@@ -4,7 +4,8 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
-import { COPY_HINT, OPEN_COMMAND, profileLabel, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
+import { Button } from "@/components/ui/button.tsx";
+import { COPY_HINT, needsYouReason, OPEN_COMMAND, profileLabel, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
 import { useFrame, useOnScreen, type BrowserFeed } from "@/lib/use.browser.feed.ts";
 
 /** Props of one grid tile. */
@@ -39,6 +40,7 @@ export function BrowserTile({ session: s, feed, staged, onOpen }: BrowserTilePro
   }, [feed, s.id, watch, mode]);
   const frame = useFrame(feed, s.id);
   const status = statusOf(s);
+  const needs = needsYouReason(s);
   return (
     <article ref={ref} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3">
       <button type="button" onClick={() => onOpen(s.id)} aria-label={`Open ${s.owner.agent}'s browser`} className="group relative block aspect-video w-full overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50">
@@ -53,6 +55,12 @@ export function BrowserTile({ session: s, feed, staged, onOpen }: BrowserTilePro
           <span className={cn("rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground", s.clone && "border-dashed")}>{profileLabel(s)}</span>
         </Tooltip>
       </div>
+      {needs && (
+        <div role="alert" className="flex items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2 py-1.5">
+          <p className="min-w-0 flex-1 text-xs font-medium text-tone-warning-fg">Needs you: {needs}</p>
+          <Button size="xs" onClick={() => { feed?.control(s.id, true); onOpen(s.id); }}>Take over</Button>
+        </div>
+      )}
       <p className="line-clamp-2 text-sm text-foreground">{s.owner.task || "No task given"}</p>
       <p className="truncate text-xs text-muted-foreground" title={s.url}>{s.url || "about:blank"}</p>
       {s.lastAction && <p className="truncate text-xs text-fg-subtle" title={s.lastAction}>Last: {s.lastAction}</p>}

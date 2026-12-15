@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { Card } from "../board/board.types.ts";
+import type { NeedsYouNote } from "../browser/browser.attention.ts";
 import type { OutboxItem } from "../nodes/nodes.types.ts";
 import { readableVaultValues } from "../feedback/feedback.vault.ts";
 import { secretStoreStatus } from "../secrets/secrets.backend.ts";
@@ -95,6 +96,8 @@ export interface TelegramHost {
   onCard(managerId: string, card: Card): void;
   /** New reports a remote node sent this laptop (nodes.host.ts `onReports`). */
   onNodeReports(node: string, items: readonly OutboxItem[]): void;
+  /** An agent's browser needs the owner (host verb `browser.needsYou`). */
+  onBrowserNeedsYou(note: NeedsYouNote): void;
   /** Settles once the stored token was read and the loops started. */
   ready: Promise<void>;
   /** Stops the timer and the loops: the long poll is aborted, a send in flight finishes; resolves once both loops returned. */
@@ -120,7 +123,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -260,6 +263,13 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
         notifier.onNodeReports(node, items);
       } catch (err) {
         d.log(`telegram: reports from node ${node} were not relayed: ${msg(err)}`);
+      }
+    },
+    onBrowserNeedsYou(note) {
+      try {
+        notifier.onBrowserNeedsYou(note);
+      } catch (err) {
+        d.log(`telegram: the needs-you of browser ${note.session} was not sent: ${msg(err)}`);
       }
     },
     ready,

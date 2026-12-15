@@ -9,7 +9,8 @@ export const guideCommand: Command = {
 
 Read-only and offline; works without the host. Without a topic: your role, project, workers, agents, the current
 state and what you can do. With a topic or a command: what to do and examples that work as they are.
-Topic nodes (also: machines): the machines you can reach and how.`,
+Topic nodes (also: machines): the machines you can reach and how.
+Topic browser: a real browser for agents, logins, secrets and the owner's take-over.`,
   async run(args) {
     const { values, positionals } = parseArgs({ args, options: { json: { type: "boolean", default: false } }, allowPositionals: true });
     const g = await guide(positionals);

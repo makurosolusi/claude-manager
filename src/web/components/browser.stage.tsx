@@ -66,6 +66,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose }: BrowserS
           : <Button size="sm" onClick={() => feed?.control(s.id, true)}>Take over</Button>}
         <Button size="sm" variant="outline" onClick={onClose} className="bg-transparent text-white hover:bg-white/10"><X aria-hidden />Close</Button>
       </div>
+      {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine ? ". Hand back when you are done; the agent waits for it." : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       <div className="flex min-h-0 flex-1 items-center justify-center">
         {frame

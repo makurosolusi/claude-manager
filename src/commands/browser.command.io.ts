@@ -1,15 +1,43 @@
 import { CliError } from "../cli.error.ts";
 import { callerOf, type Caller } from "../control/control.caller.ts";
 import { realDeps, type BrowserDeps } from "../browser/browser.deps.ts";
+import { splitSecretFlags } from "../browser/browser.secret.ts";
 import { assertMine } from "./browser.command.guard.ts";
 import { isSessionId, readSessions } from "../browser/browser.registry.ts";
 
 /** What every `browser` verb needs: the wiring, who is calling, and where text goes (a fake of each in tests). */
-export interface BrowserIo {
+export interface BrowserIo extends SecretIo {
   deps: BrowserDeps;
   caller: Caller;
   out(text: string): void;
   err(text: string): void;
+}
+
+/** Where a secret can come from: this process's environment and standard input (fakes in tests). */
+export interface SecretIo {
+  env?: Record<string, string | undefined>;
+  readStdin?: () => Promise<string>;
+}
+
+/**
+ * Takes --secret-env NAME / --secret-stdin out of the args and reads the value, so it is on no argv.
+ * Returns the args without those flags and the value (undefined when none was asked). Errors name the variable, never a value.
+ */
+export async function takeSecret(args: string[], io: SecretIo): Promise<{ args: string[]; secret?: string }> {
+  const { args: rest, source } = splitSecretFlags(args);
+  if (!source) return { args: rest };
+  let value: string | undefined;
+  if (source.env) {
+    const env = io.env ?? process.env;
+    value = env[source.env];
+    // The value is ours now: drop the variable so launchEnv() cannot hand it to agent-browser or its daemon.
+    delete env[source.env];
+    if (!value) throw new CliError(`--secret-env ${source.env}: that variable is not set or is empty. Run this under the secret command's exec (see \`claude-manager guide browser\`).`, 1, "not_found");
+  } else {
+    value = (await (io.readStdin ?? (() => Bun.stdin.text()))()).replace(/\r?\n$/, "");
+    if (!value) throw new CliError("--secret-stdin: nothing was piped in. Pipe the value in, or use `claude-manager secret exec <name> --stdin -- ...`.", 1, "not_found");
+  }
+  return { args: rest, secret: value };
 }
 
 export const realIo = (): BrowserIo => ({

@@ -14,3 +14,9 @@ export interface ChangesVerbs {
   /** Best-effort snapshot bracket around a write; `entry` is set on `after`. `tracked: false` when snapshots are unavailable. 400 bad args. */
   "changes.mark": { args: { cwd: string; id: string; phase: "before" | "after"; label?: string }; result: { tracked: boolean; entry?: ChangeEntry } };
 }
+
+/** Browser verbs (`browser.attention.ts`). `HostVerbs` extends this, so the verb is in `HOST_VERBS` like the rest. */
+export interface BrowserVerbs {
+  /** An agent's browser needs the owner (`browser needs-you` or a detected challenge): told once per session and state. 400 bad id. */
+  "browser.needsYou": { args: { session: string }; result: { notified: boolean } };
+}

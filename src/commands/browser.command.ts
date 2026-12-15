@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
-import { waitForAgent, WAIT_MAX_MS, PAUSED_EXIT } from "../browser/browser.control.ts";
+import { isReadOnly } from "../browser/browser.control.ts";
 import { shotsDir } from "../browser/browser.paths.ts";
 import { reap } from "../browser/browser.reap.ts";
 import { readSessions } from "../browser/browser.registry.ts";
@@ -9,8 +9,9 @@ import { closeById, closeMine, execVerb, openSession } from "../browser/browser.
 import { parseVerb } from "../browser/browser.verb.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
-import { defaultSession, realIo, sessionIdArg, type BrowserIo } from "./browser.command.io.ts";
+import { defaultSession, realIo, sessionIdArg, takeSecret, type BrowserIo } from "./browser.command.io.ts";
 import { guardVerb } from "./browser.command.guard.ts";
+import { checkPage, runNeedsYou, runWait } from "./browser.command.attention.ts";
 import { runLogin } from "./browser.command.login.ts";
 import { runCheck, runInstall, runProfiles } from "./browser.command.profiles.ts";
 
@@ -21,13 +22,18 @@ on the dashboard's Browser page. Anything not listed below goes to agent-browser
 
   browser open http://localhost:3000/ [--profile p] [--task t] [--agent a] [--headed]
                                  Start a browser on an http(s) page; prints its session id
+  browser fill @e3 --secret-env NAME
+                                 Type a secret that is never on any command line: the value comes from env var NAME (or
+                                 --secret-stdin); run it under "secret exec <name> --env NAME -- ..."
   browser snapshot [--session id]
                                  Run any agent-browser verb in your newest session (or --session). While the owner has
                                  control it exits 75; run "browser wait", then snapshot again
   browser list                   Every open browser: id, profile, agent, who has control, page, task
   browser close [id|--mine]      Close one session (default: your newest), or all of yours
   browser shot [--session id]    Save a screenshot under browser/shots/ and print its path
-  browser wait [--session id]    Block (10 minutes at most) while the owner has control
+  browser wait [--session id]    Block (10 minutes at most) while the owner has control or is asked to take over
+  browser needs-you "a CAPTCHA" [--session id]
+                                 A CAPTCHA, login wall or anything a person must do: tells the owner; then run wait
   browser login admin [http://localhost:3000/login]
                                  Open a visible window; log in by hand, then close it, and the login is kept
   browser profiles [list|note <name> <text>|rm <name>]
@@ -53,6 +59,7 @@ async function open(args: string[], io: BrowserIo): Promise<number> {
   const rec = await openSession({ url: positionals[0], profile: values.profile as string | undefined, task: values.task as string | undefined, agent: values.agent as string | undefined, headed: values.headed as boolean | undefined }, io.caller, io.deps);
   io.out(`opened ${rec.id} on ${rec.url} (profile ${rec.profile}${rec.clone ? ", a copy" : ""})`);
   if (rec.warning) io.out(`note: ${rec.warning}`);
+  await checkPage(rec.id, io);
   return 0;
 }
 
@@ -84,19 +91,6 @@ async function shot(args: string[], io: BrowserIo): Promise<number> {
   return 0;
 }
 
-async function wait(args: string[], io: BrowserIo): Promise<number> {
-  const id = sessionIdArg((parse(args, FLAG_SESSION, 0, "wait").values.session as string | undefined) ?? defaultSession(io.caller), io.caller, "wait");
-  const r = await waitForAgent(id);
-  const secs = Math.round(r.waitedMs / 1000);
-  if (r.reason === "gone") io.out(`Browser session ${id} is closed.`);
-  else if (r.reason === "agent") io.out(`The owner handed ${id} back (waited ${secs}s). Run snapshot to see the page.`);
-  else {
-    io.err(`The owner still has control of ${id} after ${Math.round(WAIT_MAX_MS / 60_000)} minutes. Run \`claude-manager browser wait\` again.`);
-    return PAUSED_EXIT;
-  }
-  return 0;
-}
-
 /** Prints what a failed verb said and returns its exit code. */
 function fail(r: { code: number; out: string; err: string }, io: BrowserIo): number {
   if (r.out.trim()) io.out(r.out);
@@ -105,11 +99,14 @@ function fail(r: { code: number; out: string; err: string }, io: BrowserIo): num
 }
 
 /** Everything else goes to agent-browser in a session: lock check, audit and the session default included. */
-async function passthrough(args: string[], io: BrowserIo): Promise<number> {
+async function passthrough(all: string[], io: BrowserIo): Promise<number> {
+  const { args, secret } = await takeSecret(all, io);
   guardVerb(args, io.caller);
   const id = sessionIdArg(parseVerb(args).sessions[0] ?? defaultSession(io.caller), io.caller, parseVerb(args).verb || "other");
-  const r = await execVerb(id, args, io.caller, io.deps);
-  return fail(r, io);
+  const r = await execVerb(id, args, io.caller, io.deps, secret);
+  const code = fail(r, io);
+  if (r.code === 0 && !isReadOnly(parseVerb(args).verb)) await checkPage(id, io); // a click or goto may have loaded a check page
+  return code;
 }
 
 /** Runs `claude-manager browser ...`; returns the exit code. `io` is for tests. */
@@ -126,7 +123,8 @@ export async function runBrowser(args: string[], io?: BrowserIo): Promise<number
     case "list": return list(use);
     case "close": return close(rest, use);
     case "shot": return shot(rest, use);
-    case "wait": return wait(rest, use);
+    case "wait": return runWait(rest, use, usage);
+    case "needs-you": return runNeedsYou(rest, use, usage);
     case "login": return runLogin(rest, use);
     case "profiles": return runProfiles(rest, use);
     case "check": return runCheck(use);
