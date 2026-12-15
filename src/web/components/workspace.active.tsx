@@ -17,6 +17,7 @@ import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
+import { UndoDeleteToast } from "@/components/chat.attachments.delete.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { ActiveHeaderActions } from "@/components/workspace.active.header.tsx";
 import { WorkBoard } from "@/components/work.board.tsx";
@@ -216,6 +217,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       </div>
     </div>
     {dock.docked && dock.open && <ChatDock docked {...dockData} focus={dock.focus} onFocused={dock.focused} />}
+    <UndoDeleteToast />
     <SidePanel open={dock.drawerOpen} title="Team and status" onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focus={dock.focus} onFocused={dock.focused} /></div></SidePanel>
     {dock.board && <WorkBoard board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} />}
     </div>

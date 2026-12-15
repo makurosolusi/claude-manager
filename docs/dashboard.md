@@ -187,9 +187,9 @@ When the check fails, `latest` and `url` are null and `error` says why. Installi
   - They never touch active or recent (24 h) sessions, `memory/`, `backups/`, history or credentials.
   - Restored files keep their content and get a fresh date, so Claude Code's own sweep doesn't remove them again. A batch interrupted by a crash or a full disk is still restorable.
   - A cleanup is refused when the trash would be on another disk.
-- **Chat images.** How much space the images in chats take: what chats show, the trash (kept 30 days), images no chat shows any more (removed after 7 days), previews and the total on disk. Below are the projects by size (**Show chats** lists a project's chats, each linking to its chat) and the biggest images, each with **Locate**, which opens its chat at the message. To delete one image, use the chat's Files card.
-  - **Empty trash** permanently deletes the images you deleted from chats, after a confirm that shows the size.
+- **Chat images.** How much space the images in chats take: what chats show, **Deleted images** (the ones you deleted, kept 30 days for Restore), images no chat shows any more (removed after 7 days), previews and the total on disk. "Deleted images" is not the **Trash** panel above, which holds only what the cleanups moved. Below are the projects by size (**Show chats** lists a project's chats, each linking to its chat) and the biggest images, each with **Locate**, which opens its chat at the message. A chat that is not open is reopened the way the sidebar reopens a past chat; one whose history is gone says so and links to the project's other chats. To delete one image, use the chat's Files card.
+  - **Empty deleted images** permanently deletes the images you deleted from chats, after a confirm that shows the size.
   - **Delete older than…** previews exactly what goes (up to 100 files, with why each goes) and how many a chat still shows and are kept, then **Delete permanently**. An image no chat shows goes only once it was found so at least 7 days earlier. Archived chats keep their images. This one can't be undone.
-  - Neither ever removes a chat in the trash or its images: the panel and the preview show them as "N images (X MB) held by trashed chats; freed when those chats are purged" (after 30 days, or from the chat trash).
+  - Neither ever removes a deleted chat or its images: the panel and the preview show them as "N images (X MB) held by deleted chats; freed when those chats are purged" (after 30 days).
 
 Writes need the dashboard token and are off in `--read-only` mode.

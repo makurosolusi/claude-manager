@@ -4,6 +4,7 @@ import { TAP } from "@/components/claude.ui.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { locateParam } from "@/lib/chat.locate.ts";
+import { REOPEN_PARAM } from "@/lib/chat.reopen.ts";
 import { fmtInt, fmtRelative, plural } from "@/lib/format.ts";
 import { fmtBytes, machineError } from "@/lib/machine.ts";
 import { storageGroups, storageItems } from "@/lib/storage.client.ts";
@@ -47,7 +48,8 @@ export const groupMeta = (g: StorageGroup, now: number): string => `${plural(g.f
 
 /** One project or chat: title and numbers; a chat links to its page. */
 export function GroupRow({ g, now }: { g: StorageGroup; now: number }) {
-  const title = g.kind === "chat" && g.managerId ? <a href={workspaceHref(g.root ?? undefined, g.managerId)} className="underline-offset-2 hover:underline">{g.title}</a> : g.title;
+  // A chat that is not open is reopened by the Workspace page, as the sidebar reopens a past chat.
+  const title = g.kind === "chat" ? <a href={workspaceHref(g.root ?? undefined, g.managerId ?? g.key, REOPEN_PARAM)} className="underline-offset-2 hover:underline">{g.title}</a> : g.title;
   return (
     <span className="min-w-0 flex-1">
       <span className="block truncate text-sm">{title}</span>
@@ -97,7 +99,7 @@ export function ItemRow({ it }: { it: StorageItem }) {
         <span className="block truncate text-sm">{it.name ?? "Image"} · {fmtBytes(it.bytes)}</span>
         <span className="block truncate text-xs text-muted-foreground">{it.ref ? it.ref.title : "No chat shows it"}{shown}</span>
       </span>
-      {it.ref && <a href={workspaceHref(it.ref.root, it.ref.managerId, { locate: locateParam(it.ref) })} className={`text-xs underline ${TAP}`}>Locate</a>}
+      {it.ref && <a href={workspaceHref(it.ref.root, it.ref.managerId, { locate: locateParam(it.ref), ...REOPEN_PARAM })} className={`text-xs underline ${TAP}`}>Locate</a>}
     </li>
   );
 }

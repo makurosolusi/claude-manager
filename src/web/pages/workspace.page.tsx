@@ -28,6 +28,8 @@ import { useNewChatAgent } from "@/lib/workspace.agent.use.ts";
 import { DraftCarry } from "@/lib/workspace.draft.ts";
 import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
 import { terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.model.ts";
+import { ReopenChat } from "@/components/workspace.reopen.tsx";
+import { wantsReopen } from "@/lib/chat.reopen.ts";
 import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot } from "@/lib/workspace.restore.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
@@ -131,6 +133,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   else if (!roots || restoring || awaitingOpen) body = <ConnectingSkeleton />;
   else if (tasksTab) body = <TasksPanel place="full" params={params}>{tasksView}</TasksPanel>;
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
+  // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.
+  else if (chat && wantsReopen(params) && recents.loaded && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;
   else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">

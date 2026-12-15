@@ -4,6 +4,7 @@ import { DeleteFlowView, useImageDelete } from "@/components/chat.attachments.de
 import { itemKey, PickBox, pickedItems, SelectBar, useImageSelection } from "@/components/chat.attachments.select.tsx";
 import { ImageGrid, imageLabel } from "@/components/chat.images.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { useImagesVersion } from "@/lib/attachments.deleted.ts";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
 import { fmtTime } from "@/lib/format.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
@@ -28,6 +29,9 @@ export function useChatAttachments(managerId: string, refresh: unknown) {
   );
   return { ...state, more };
 }
+
+/** The Files card's refresh key: the chat's own signal plus the tab's images version. */
+export const filesRefresh = (refresh: unknown, imagesVersion: number): string => `${String(refresh)}:${imagesVersion}`;
 
 const LINK = "min-h-6 text-xs underline-offset-2 hover:underline max-sm:min-h-11";
 
@@ -60,11 +64,12 @@ export function FileRow({ it, canWrite, selecting, picked, busy, onToggle, onDel
 
 /** The chat's files: every image sent or returned by a tool, with who and when; Show in chat, and Delete (one or a selection) for the owner. */
 export function ChatAttachments({ managerId, refresh, onLocate }: { managerId: string; refresh: unknown; onLocate?: (t: LocateTarget) => void }) {
-  const [rev, setRev] = useState(0);
-  const a = useChatAttachments(managerId, `${String(refresh)}:${rev}`);
+  // Read again after a new message, and after any delete, restore or Undo in this tab (the chat's thumbnails, the toast, this card).
+  const changed = useImagesVersion();
+  const a = useChatAttachments(managerId, filesRefresh(refresh, changed));
   const canWrite = useWriteMode() === true;
   const sel = useImageSelection();
-  const flow = useImageDelete(() => { sel.stop(); setRev((n) => n + 1); });
+  const flow = useImageDelete(sel.stop);
   const ask = (items: AttachmentItem[]) => flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })));
   const body = a.loading ? <p className="text-xs text-muted-foreground">Loading…</p>
     : a.error ? <p role="alert" className="text-xs text-tone-danger-fg">Could not list the images: {a.error}</p>

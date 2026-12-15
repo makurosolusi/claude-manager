@@ -99,8 +99,8 @@ describe("an image whose chats are all in the trash", () => {
     expect(html).not.toContain("#/sessions/");
   });
 
-  test("after Restore, Locate opens the chat it came back with", () => {
-    expect(renderToStaticMarkup(<LocateLink session={SID} />)).toBe(`<a href="#/sessions/${SID}" class="text-xs underline">Locate its chat</a>`);
+  test("after Restore, Locate opens the chat it came back with in Workspace, reopening it when it is not open", () => {
+    expect(renderToStaticMarkup(<LocateLink session={SID} />)).toBe(`<a href="#/workspace?chat=${SID}&amp;reopen=1" class="text-xs underline">Locate its chat</a>`);
   });
 
   test("no actions for an image that is missing for another reason", () => {

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
 import { attachmentUrl, MISSING, SHA256_KEY, type AttachmentRef, type ImageFailure } from "../../attachments/attachments.types.ts";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { deletedOf, imageKey, markRestored, useDeletedMarks } from "@/lib/attachments.deleted.ts";
+import { deletedOf, imageKey, imagesChanged, markRestored, useDeletedMarks, useImagesVersion } from "@/lib/attachments.deleted.ts";
+import { REOPEN_PARAM } from "@/lib/chat.reopen.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { machineError } from "@/lib/machine.ts";
@@ -48,7 +49,7 @@ export function TrashedActions({ failure, onRestored }: { failure: ImageFailure;
   const restore = (batch: string) => {
     setBusy(true);
     setError(null);
-    undoDelete(batch).then((r) => onRestored(r.sessions), (e: unknown) => setError(`Not restored: ${(e as Error).message}`)).finally(() => setBusy(false));
+    undoDelete(batch).then((r) => { onRestored(r.sessions); imagesChanged(); }, (e: unknown) => setError(`Not restored: ${(e as Error).message}`)).finally(() => setBusy(false));
   };
   if (failure.reason !== "trashed" || !canWrite || !failure.batch) return null;
   return (
@@ -60,11 +61,11 @@ export function TrashedActions({ failure, onRestored }: { failure: ImageFailure;
 }
 
 /**
- * Locate: the chat a restored image came back with. Offered only once it is restored: Delete forgets a chat, and chats in the
- * trash have no page to open, so before Restore there is nothing real to point at.
+ * Locate: the chat a restored image came back with, opened in Workspace (reopened as the sidebar reopens a past chat). Offered
+ * only once it is restored: Delete forgets a chat, and chats in the trash have no page to open, so before Restore there is nothing real to point at.
  */
 export const LocateLink = ({ session }: { session: string }) =>
-  <a href={hashHref(`/sessions/${encodeURIComponent(session)}`)} className="text-xs underline">Locate its chat</a>;
+  <a href={hashHref("/workspace", { chat: session, ...REOPEN_PARAM })} className="text-xs underline">Locate its chat</a>;
 
 /** A restored image whose ref carries no key: it shows once the chat reads its history again. */
 export const RESTORED_RELOAD = "Restored. Reload the chat to see it.";
@@ -120,6 +121,14 @@ function Thumb({ image, index, onOpen, deleted: marked, onRestored }: ThumbProps
   };
   const [restoredTo, setRestoredTo] = useState<string>();
   const reload = () => { setFailure({ error: LOAD_FAILED }); setState("loading"); setAttempt((n) => n + 1); };
+  // A restore elsewhere on the page (another thumbnail of the same file, Undo): a failed image tries again.
+  const version = useImagesVersion();
+  const seen = useRef(version);
+  useEffect(() => {
+    if (seen.current === version) return;
+    seen.current = version;
+    if (state === "error") reload();
+  }, [version]);
   const retry = (sessions: string[]) => { setRestoredTo(sessions[0]); reload(); };
   return (
     <figure className="flex w-28 flex-col gap-1 max-sm:w-24">

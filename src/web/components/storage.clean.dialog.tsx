@@ -48,7 +48,7 @@ export function StorageCleanDialog({ open, busy, onConfirm, onCancel }: Props) {
   return (
     <dialog ref={ref} aria-labelledby={`${id}-t`} onCancel={(e) => { e.preventDefault(); if (!busy) onCancel(); }} className={`m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-5 text-card-foreground shadow-lg backdrop:bg-black/50 ${FOCUS}`}>
       <h2 id={`${id}-t`} className="text-base font-semibold">Delete chat images older than…</h2>
-      <p className="mt-2 text-sm text-muted-foreground">Only images no live chat shows: ones you deleted, and those no chat shows any more (after {ORPHAN_KEEP_DAYS} days). Archived chats keep theirs, and chats in the trash keep theirs until those chats are purged.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Only images no live chat shows: ones you deleted, and those no chat shows any more (after {ORPHAN_KEEP_DAYS} days). Archived chats keep theirs, and deleted chats keep theirs until those chats are purged.</p>
       <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         Older than
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} disabled={busy} className={`h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-8 ${FOCUS}`}>

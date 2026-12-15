@@ -36,33 +36,40 @@ describe("Machine › Chat images", () => {
   test("the totals read as plain lines", () => {
     expect(summaryLines(summary())).toEqual([
       "In chats: 120 images, 340.0 MB.",
-      "Trash: 4 images, 12.0 MB, kept 30 days.",
+      "Deleted images: 4 images, 12.0 MB, kept 30 days.",
       "No chat shows: 3 images, 2.0 MB, removed after 7 days.",
       "Previews: 2.0 MB.",
       "On disk: 356.0 MB.",
     ]);
     expect(summaryLines(summary({ orphans: { files: 0, bytes: 0 }, unreferenced: { files: 0, bytes: 0 } }))).not.toContain(expect.stringContaining("No chat shows"));
-    expect(summaryLines(summary({ heldByTrashedChats: { files: 3, bytes: 9 * MB } }))[2]).toBe("3 images (9.0 MB) held by trashed chats; freed when those chats are purged.");
+    const held = summaryLines(summary({ heldByTrashedChats: { files: 3, bytes: 9 * MB } }));
+    expect(held[1]).toBe("Deleted images: 1 image, 3.0 MB, kept 30 days.");
+    expect(held[2]).toBe("3 images (9.0 MB) held by deleted chats; freed when those chats are purged.");
   });
-  test("the owner gets Empty trash and Delete older than…; a read-only dashboard gets neither", () => {
+  test("one meaning of Trash: the chat images panel says Deleted images, never Trash", () => {
+    const html = panel(false, summary({ heldByTrashedChats: { files: 1, bytes: MB } }));
+    expect(html).not.toMatch(/trash/i);
+    expect(html).toContain("Deleted images: 3 images");
+  });
+  test("the owner gets Empty deleted images and Delete older than…; a read-only dashboard gets neither", () => {
     const owner = panel(false);
-    expect(owner).toContain(">Empty trash</button>");
+    expect(owner).toContain(">Empty deleted images</button>");
     expect(owner).toContain("Delete older than…");
     const ro = panel(true);
-    expect(ro).not.toContain("Empty trash");
+    expect(ro).not.toContain("Empty deleted images");
     expect(ro).not.toContain("Delete older than");
     expect(ro).toContain("Biggest images");
-    expect(panel(false, summary({ trash: { files: 0, bytes: 0, batches: 0 } }))).not.toContain("Empty trash");
-    // Only trashed chats hold the trash: Empty trash would remove nothing, so it is not offered.
-    expect(panel(false, summary({ heldByTrashedChats: { files: 4, bytes: 12 * MB } }))).not.toContain("Empty trash");
+    expect(panel(false, summary({ trash: { files: 0, bytes: 0, batches: 0 } }))).not.toContain("Empty deleted images");
+    // Only deleted chats hold images: the action would remove nothing, so it is not offered.
+    expect(panel(false, summary({ heldByTrashedChats: { files: 4, bytes: 12 * MB } }))).not.toContain("Empty deleted images");
   });
-  test("Empty trash confirms with the size of the images you deleted, and says trashed chats keep theirs", () => {
+  test("Empty deleted images confirms with the size of the images you deleted, and says deleted chats keep theirs", () => {
     expect(emptyTrashText(deletedTotals(summary({ heldByTrashedChats: { files: 1, bytes: 2 * MB } })).bytes)).toBe(
-      "Permanently delete the 10.0 MB of images you deleted? This can't be undone. Chats in the trash keep their images until those chats are purged.");
+      "Permanently delete the 10.0 MB of images you deleted? This can't be undone. Deleted chats keep their images until those chats are purged.");
   });
-  test("a big image links to its chat at the message, and has no Delete", () => {
+  test("a big image links to its chat at the message, and has no Delete; a chat that is not open is reopened", () => {
     const html = renderToStaticMarkup(<ul><ItemRow it={big} /></ul>);
-    const href = `#/workspace?root=${encodeURIComponent(ROOT)}&amp;chat=${SID}&amp;locate=user%3Amsg-1`;
+    const href = `#/workspace?root=${encodeURIComponent(ROOT)}&amp;chat=${SID}&amp;locate=user%3Amsg-1&amp;reopen=1`;
     expect(html).toContain(`href="${href}"`);
     expect(html).toContain(">Locate</a>");
     expect(html).toContain("shot.png · 6.0 MB");
@@ -73,8 +80,11 @@ describe("Machine › Chat images", () => {
   test("a chat row links to the chat with its numbers", () => {
     const g: StorageGroup = { key: SID, kind: "chat", root: ROOT, title: "Fix login", managerId: SID, files: 3, bytes: 3 * MB, lastAt: NOW - 2 * 86_400_000 };
     const html = renderToStaticMarkup(<GroupRow g={g} now={NOW} />);
-    expect(html).toContain(`chat=${SID}`);
+    expect(html).toContain(`chat=${SID}&amp;reopen=1`);
     expect(html).toContain("3 images · 3.0 MB · newest");
+    // No manager runs it: the link names the chat's session, which the Workspace page reopens.
+    const past = renderToStaticMarkup(<GroupRow g={{ ...g, key: "past-sid", managerId: undefined }} now={NOW} />);
+    expect(past).toContain("chat=past-sid&amp;reopen=1");
   });
 });
 
@@ -90,7 +100,7 @@ describe("Delete older than…", () => {
     expect(html).toContain("Image · 1.0 MB · no chat shows it");
     expect(html).toContain("And 1 more.");
     expect(html).toContain("5 images kept: a chat still shows them.");
-    expect(html).toContain("2 images (3.0 MB) held by trashed chats; freed when those chats are purged.");
+    expect(html).toContain("2 images (3.0 MB) held by deleted chats; freed when those chats are purged.");
     expect(previewText({ ...preview, count: 0 })).toBe("Nothing to delete with this setting.");
   });
   test("the result line says what was freed and kept", () => {

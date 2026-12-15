@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DeleteResult } from "../src/attachments/storage.types.ts";
-import { FileRow } from "../src/web/components/chat.attachments.list.tsx";
-import { DeleteFlowView, type ImageDelete } from "../src/web/components/chat.attachments.delete.tsx";
+import { FileRow, filesRefresh } from "../src/web/components/chat.attachments.list.tsx";
+import { DeleteFlowView, setUndoOffer, UndoDeleteToast, type ImageDelete } from "../src/web/components/chat.attachments.delete.tsx";
+import { raiseRegion } from "../src/web/components/toaster.tsx";
+import { imagesChanged, markRestored, useImagesVersion } from "../src/web/lib/attachments.deleted.ts";
 import { pickAll, pickedItems, SelectBar, togglePick } from "../src/web/components/chat.attachments.select.tsx";
 import type { AttachmentItem } from "../src/attachments/attachments.types.ts";
 import { loadSession } from "../src/web/lib/api.write.ts";
@@ -92,12 +94,52 @@ describe("delete", () => {
       { url: "/api/storage/restore", method: "POST", body: { batch: "B1" } },
     ]);
   });
-  test("after a delete a wide success toast offers Undo; a failure says what failed", () => {
-    const flow = { ask: null, busy: false, error: "Could not delete: host is down", done: { text: "Deleted 2 images.", batch: "B1" } } as unknown as ImageDelete;
-    const html = renderToStaticMarkup(<DeleteFlowView flow={flow} />);
-    expect(html).toContain("Deleted 2 images.");
-    expect(html).toContain(">Undo</button>");
-    expect(html).toContain("sm:w-[28rem]");
-    expect(html).toContain("Could not delete: host is down");
+  test("a failure says what failed", () => {
+    const flow = { ask: null, busy: false, error: "Could not delete: host is down" } as unknown as ImageDelete;
+    expect(renderToStaticMarkup(<DeleteFlowView flow={flow} />)).toContain("Could not delete: host is down");
+  });
+  test("the Undo toast lives outside the Files card: it shows from the store, so closing the drawer does not lose it", () => {
+    expect(renderToStaticMarkup(<UndoDeleteToast />)).toBe("");
+    setUndoOffer({ text: "Deleted 2 images.", batch: "B1" });
+    try {
+      const html = renderToStaticMarkup(<UndoDeleteToast />);
+      expect(html).toContain("Deleted 2 images.");
+      expect(html).toContain(">Undo</button>");
+      expect(html).toContain("sm:w-[28rem]");
+    } finally {
+      setUndoOffer(null);
+    }
+    expect(renderToStaticMarkup(<UndoDeleteToast />)).toBe("");
+  });
+});
+
+describe("toasts above drawers", () => {
+  /** A stand-in for the region: records the popover calls (bun has no DOM). */
+  const fakeRegion = (open: boolean) => {
+    const calls: string[] = [];
+    let shown = open;
+    const el = { matches: () => shown, hidePopover: () => { calls.push("hide"); shown = false; }, showPopover: () => { calls.push("show"); shown = true; } };
+    return { el: el as unknown as HTMLElement, calls };
+  };
+  test("each new toast shows the region again, last in the top layer, above a drawer opened since", () => {
+    const open = fakeRegion(true);
+    raiseRegion(open.el);
+    expect(open.calls).toEqual(["hide", "show"]);
+    const closed = fakeRegion(false);
+    raiseRegion(closed.el);
+    expect(closed.calls).toEqual(["show"]);
+  });
+});
+
+describe("the Files card after a restore elsewhere", () => {
+  test("its refresh key moves with every delete, restore or Undo in the tab, so it reads its list again", () => {
+    const seen: string[] = [];
+    const Probe = () => { seen.push(filesRefresh("m:1", useImagesVersion())); return null; };
+    renderToStaticMarkup(<Probe />);
+    imagesChanged();
+    renderToStaticMarkup(<Probe />);
+    markRestored("B9");
+    renderToStaticMarkup(<Probe />);
+    expect(new Set(seen).size).toBe(3);
   });
 });

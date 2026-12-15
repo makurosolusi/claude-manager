@@ -7,6 +7,8 @@ import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 export type DeletedMark = NonNullable<AttachmentRef["deleted"]> | "restored";
 
 let marks: ReadonlyMap<string, DeletedMark> = new Map();
+/** Moves on every delete, restore or undo in this tab: the Files card reads its list again, a failed thumbnail loads again. */
+let version = 0;
 const listeners = new Set<() => void>();
 
 /** The store key of image `idx` of message (or tool call) `uuid`. */
@@ -16,6 +18,12 @@ function update(fn: (m: Map<string, DeletedMark>) => void): void {
   const next = new Map(marks);
   fn(next);
   marks = next;
+  imagesChanged();
+}
+
+/** Tells every image view that images came back or went (also a Restore of a deleted chat, which marks nothing here). */
+export function imagesChanged(): void {
+  version++;
   for (const l of listeners) l();
 }
 
@@ -35,6 +43,10 @@ export const resetDeleted = (): void => update((m) => m.clear());
 
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 const snapshot = () => marks;
+
+const versionSnapshot = () => version;
+/** A number that moves whenever images change in this tab. */
+export const useImagesVersion = (): number => useSyncExternalStore(subscribe, versionSnapshot, versionSnapshot);
 
 /** Every mark; re-renders when one changes. */
 export const useDeletedMarks = (): ReadonlyMap<string, DeletedMark> => useSyncExternalStore(subscribe, snapshot, snapshot);

@@ -6,7 +6,9 @@ import { Z } from "@/lib/layers.ts";
 /** Id of the one toast region; every Toast on any page lands in it, so toasts stack instead of covering each other. */
 export const TOASTER_ID = "cm-toaster";
 // At most 3 toasts show (`nth-last-child(n+4)` hides older ones until a newer one closes); a static class, so Tailwind can see it.
-const REGION = `pointer-events-none fixed inset-x-4 bottom-4 ${Z.toast} flex flex-col items-stretch gap-2 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
+// The region is a manual popover in the browser's top layer, so a toast shows above a modal <dialog> (a drawer, a confirm); the
+// popover defaults (centered, bordered, full inset) are reset here.
+const REGION = `pointer-events-none fixed inset-x-4 top-auto bottom-4 m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
 
 /** Room kept between a bottom bar's top edge and the lowest toast, in px. */
 const LIFT_GAP_PX = 8;
@@ -49,9 +51,26 @@ function region(): HTMLElement {
   el.setAttribute("aria-label", "Notifications");
   el.setAttribute("aria-live", "polite");
   el.className = REGION;
+  el.setAttribute("popover", "manual");
   if (toastLift()) applyLift(el); // a bottom bar registered before the first toast
   document.body.append(el);
   return el;
+}
+
+/**
+ * Puts the region on top of the top layer: a dialog opened after it would cover it, so each new toast shows it again (hide, then
+ * show, moves it last in the top layer). A browser without popovers keeps it a plain fixed region.
+ */
+export function raiseRegion(el: HTMLElement): void {
+  if (typeof el.showPopover !== "function") return;
+  if (el.matches(":popover-open")) el.hidePopover();
+  el.showPopover();
+}
+
+/** Raises the region when a toast mounts (a child, so Toast itself stays hook-free). */
+function RaiseOnMount() {
+  useLayoutEffect(() => { raiseRegion(region()); }, []);
+  return null;
 }
 
 /** Props of one toast. */
@@ -71,6 +90,7 @@ export interface ToastProps {
 export function Toast({ tone, onClose, autoDismissMs, children, wide }: ToastProps) {
   const item = (
     <div className={`pointer-events-auto w-full rounded-md shadow-lg ${wide ? "sm:w-[28rem]" : "sm:w-96"} [&>div]:bg-card motion-safe:transition motion-safe:duration-200 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0`}>
+      <RaiseOnMount />
       <NoticeBar tone={tone} onClose={onClose} autoDismissMs={autoDismissMs}>{children}</NoticeBar>
     </div>
   );
