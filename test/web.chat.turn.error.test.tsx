@@ -39,5 +39,7 @@ test("an ignorable failure does not make the manager look stuck", () => {
   const base = { status: "waiting" as const, exit: null, lastEventAt: AT, createdAt: AT, lastTurnOk: false };
   expect(managerStatus({ ...base, lastError: err({ class: "interrupted", next: "ignore" }) }, Date.parse(AT)).key).toBe("idle");
   expect(managerStatus({ ...base, lastError: err({ next: "owner" }) }, Date.parse(AT)).key).toBe("stuck");
+  expect(errorLine(err({ next: "owner", retry: { at: AT, outcome: "unknown" } }))).toMatch(/retried at \d{1,2}:\d{2}(\s?[AP]M)?, result unknown$/);
+  expect(managerStatus({ ...base, lastError: err({ next: "owner", retry: { at: AT, outcome: "unknown" } }) }, Date.parse(AT)).key).toBe("stuck");
   expect(errorLine(err({ retry: { at: AT, outcome: "running" } }))).toMatch(/retrying \(sent again at \d{1,2}:\d{2}(\s?[AP]M)?\)$/);
 });

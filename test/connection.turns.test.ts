@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { UiEvent } from "../src/host/chat.events.ts";
-import { TurnResults, TURN_EVENTS_MAX, TURN_RETRY_DELAY_MS } from "../src/host/connection.turns.ts";
+import { RETRY_RESULT_MAX_MS, TurnResults, TURN_EVENTS_MAX, TURN_RETRY_DELAY_MS } from "../src/host/connection.turns.ts";
 import type { ManagerRecord, TurnError } from "../src/host/host.types.ts";
 import { classifyTurn, NO_UUID_REASON, RETRY_PENDING_REASON } from "../src/host/turn.error.classify.ts";
 import { managerTurns } from "../src/nodes/nodes.managers.ts";
@@ -68,12 +68,36 @@ describe("the one automatic retry", () => {
     await s.fire();
     expect(s.resent).toHaveLength(1);
     expect(s.last().error!.retry).toMatchObject({ outcome: "running" });
-    s.t.end("m", end({ uuid: null, isError: false }), undefined, false); // a task-notification turn in between
-    expect(s.last()).toEqual({ ok: true });
     s.t.end("m", end({ uuid: s.resent[0]! }), undefined, false);
     expect(s.last().error).toMatchObject({ next: "owner", retry: { outcome: "failed" } });
     await s.fire();
     expect(s.resent).toHaveLength(1);
+  });
+
+  test("another turn end first (an older Claude Code without the uuid) closes the retry as unknown; later failures retry again", async () => {
+    const s = scene();
+    s.t.end("m", end({ uuid: "u1" }), undefined, false);
+    await s.fire();
+    s.t.end("m", end({ uuid: null, isError: false }), undefined, false);
+    expect(s.notes.at(-2)).toMatchObject({ ok: false, error: { next: "owner", retry: { outcome: "unknown" } } });
+    expect(s.notes.at(-2)!.error!.message).toContain("another turn ended first");
+    expect(s.last()).toEqual({ ok: true });
+    s.t.end("m", end({ uuid: "u1" }), undefined, false);
+    expect(s.last().error).toMatchObject({ next: "retried" });
+    await s.fire();
+    expect(s.resent).toHaveLength(2);
+  });
+
+  test("no result within RETRY_RESULT_MAX_MS closes the retry as unknown", async () => {
+    const s = scene();
+    s.t.end("m", end({ uuid: "u1" }), undefined, false);
+    await s.fire(); // the resend
+    expect(s.last().error!.retry).toMatchObject({ outcome: "running" });
+    await s.fire(); // RETRY_RESULT_MAX_MS later
+    expect(s.last().error).toMatchObject({ next: "owner", retry: { outcome: "unknown" } });
+    expect(s.last().error!.message).toContain(`no result came within ${RETRY_RESULT_MAX_MS / 60_000} min`);
+    s.t.end("m", end({ uuid: "u1" }), undefined, false);
+    expect(s.last().error).toMatchObject({ next: "retried" });
   });
 
   test("the retry's good result keeps the error with 'ok'", async () => {

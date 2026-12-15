@@ -19,6 +19,8 @@ type TurnEnd = Extract<UiEvent, { type: "turn_end" }>;
 
 /** The pause before the one automatic resend: Claude Code already retried the API call itself. */
 export const TURN_RETRY_DELAY_MS = 15_000;
+/** How long the resend's own result may take before the pending retry is closed as "unknown". */
+export const RETRY_RESULT_MAX_MS = 10 * 60_000;
 /** Stream events kept per running turn for the classifier (newest win). */
 export const TURN_EVENTS_MAX = 200;
 
@@ -80,7 +82,8 @@ export class TurnResults {
     this.effects.delete(id);
     const pending = this.retries.get(id);
     const mine = !!pending?.uuid && ev.userMessageUuid === pending.uuid; // only the resend's own result, by its exact uuid
-    if (mine) this.retries.delete(id);
+    if (pending?.uuid && !mine) this.unknown(id, "another turn ended first"); // an older Claude Code echoes no uuid: never stuck
+    if (mine) this.closeRetry(id);
     if (own) return false;
     if (!ev.isError) {
       if (entry) this.result(entry, { ok: true });
@@ -172,10 +175,29 @@ export class TurnResults {
     try {
       if (!(await this.d.registry.resendTurn(id, r.uuid))) return failedRetry("found no turn to send");
       this.d.log(`manager ${id}: sent the failed turn again once (${r.error.class})`);
+      const uuid = r.uuid;
+      this.timers.set(id, this.d.timers.set(() => this.retries.get(id)?.uuid === uuid && this.unknown(id, `no result came within ${RETRY_RESULT_MAX_MS / 60_000} min`), RETRY_RESULT_MAX_MS));
     } catch (err) {
       this.d.log(`manager ${id}: the automatic retry failed: ${msg(err)}`);
       failedRetry("could not be sent");
     }
+  }
+
+  /** Drops the pending retry and its result timer. */
+  private closeRetry(id: string): void {
+    this.retries.delete(id);
+    const h = this.timers.get(id);
+    if (h !== undefined) this.d.timers.clear(h);
+    this.timers.delete(id);
+  }
+
+  /** The resend's own result never came back: closed as "unknown", so the line stops saying it runs and later failures may retry. */
+  private unknown(id: string, why: string): void {
+    const r = this.retries.get(id);
+    this.closeRetry(id);
+    if (!r) return;
+    this.d.log(`manager ${id}: the automatic retry's result is unknown: ${why}`);
+    this.error(id, { ...r.error, message: `${r.cause}. The automatic retry's result is unknown (${why}); check the chat`, next: "owner", retry: { at: r.at, outcome: "unknown" } });
   }
 
 }

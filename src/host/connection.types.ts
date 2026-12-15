@@ -15,7 +15,8 @@ export type TurnErrorClass = ConnErrorClass | "interrupted" | "api" | "overloade
 export type TurnErrorNext = "retried" | "owner" | "ignore";
 
 /** The one automatic resend of a failed turn: when it was sent and how it went. */
-export interface TurnRetry { at: string; outcome: "running" | "ok" | "failed" }
+/** `unknown`: the resend's own result never came back (another turn ended first, or none within RETRY_RESULT_MAX_MS). */
+export interface TurnRetry { at: string; outcome: "running" | "ok" | "failed" | "unknown" }
 
 /**
  * Why a manager's last turn failed. `retrying`: the host is switching connection and runs the turn again by itself.
