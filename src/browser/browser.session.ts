@@ -6,7 +6,7 @@ import { auditBrowser, hostPath } from "./browser.audit.ts";
 import { closeSession, keepRelease } from "./browser.close.ts";
 import { claimHandBack, handBackNote, isReadOnly, pausedMessage, PAUSED_EXIT } from "./browser.control.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
-import { ensureDownloadsDir, presetDownloadDir } from "./browser.downloads.ts";
+import { ensureDownloadsDir } from "./browser.downloads.ts";
 import { buildLaunchArgs, downloadPathArgs, ensureLaunchConfig } from "./browser.launch.ts";
 import { batchCall, hiddenValues, isPasswordType, mask, parseTyping, passwordWarning } from "./browser.secret.ts";
 import { parseVerb } from "./browser.verb.ts";
@@ -119,9 +119,7 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   }
   try {
     ensureLaunchConfig();
-    const downloads = ensureDownloadsDir(sid);
-    presetDownloadDir(held.dir, downloads);
-    const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed }), ...downloadPathArgs(downloads)];
+    const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed }), ...downloadPathArgs(ensureDownloadsDir(sid))];
     const opened = await deps.run([...launch, "open", href]);
     if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${failText(opened)}`);
     // The stream is on from launch on a random loopback port (wave 0, S3); only a viewer turns it on.

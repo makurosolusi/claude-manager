@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, statSync, symlinkSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DOWNLOADS_KEEP_MS, downloadsDir, downloadsRoot, ensureDownloadsDir, listDownloads, presetDownloadDir, sweepDownloads, UPLOAD_KEEP_MS } from "../src/browser/browser.downloads.ts";
+import { DOWNLOADS_KEEP_MS, downloadsDir, downloadsRoot, ensureDownloadsDir, listDownloads, sweepDownloads, UPLOAD_KEEP_MS } from "../src/browser/browser.downloads.ts";
 import { rfc5987, UPLOAD_BODY_MAX } from "../src/server/browser.downloads.api.ts";
 import { DOWNLOAD_PATH_FLAG } from "../src/browser/browser.launch.ts";
 import { reap } from "../src/browser/browser.reap.ts";
@@ -152,22 +152,6 @@ test("an upload body over the cap is 413 (declared or streamed); an agent is ref
 
 test("filename*= escapes the characters encodeURIComponent leaves", () => {
   expect(rfc5987("it's (a)*b é.txt")).toBe("it%27s%20%28a%29%2Ab%20%C3%A9.txt");
-});
-
-test("the profile's own download folder points at the session's, merging into its preferences; a broken file is left alone", async () => {
-  const s = await open();
-  const prefs = JSON.parse(readFileSync(join(rig.home, "profiles", "admin", "Default", "Preferences"), "utf8"));
-  expect(prefs.download).toEqual({ default_directory: downloadsDir(s.id), prompt_for_download: false });
-  expect(prefs.savefile.default_directory).toBe(downloadsDir(s.id));
-  const prof = join(rig.home, "p2");
-  mkdirSync(join(prof, "Default"), { recursive: true });
-  writeFileSync(join(prof, "Default", "Preferences"), JSON.stringify({ profile: { name: "Work" }, download: { directory_upgrade: true } }));
-  expect(presetDownloadDir(prof, "/x/dl")).toBe(true);
-  const merged = JSON.parse(readFileSync(join(prof, "Default", "Preferences"), "utf8"));
-  expect(merged).toEqual({ profile: { name: "Work" }, download: { directory_upgrade: true, default_directory: "/x/dl", prompt_for_download: false }, savefile: { default_directory: "/x/dl" } });
-  writeFileSync(join(prof, "Default", "Preferences"), "{not json");
-  expect(presetDownloadDir(prof, "/x/dl")).toBe(false);
-  expect(readFileSync(join(prof, "Default", "Preferences"), "utf8")).toBe("{not json");
 });
 
 test("browser downloads lists the agent's own session with absolute paths, refuses another agent's and a closed one", async () => {

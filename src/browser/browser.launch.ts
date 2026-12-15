@@ -54,6 +54,7 @@ export const DOWNLOAD_PATH_FLAG = "--download-path";
 /**
  * Global flags that send a session's page downloads to `dir` under their own names instead of the owner's ~/Downloads
  * (spike WAVE4.md §2). A flag rather than the env: it is per launch, and the runner's env is the same for every call.
+ * Chrome on macOS still makes a brief temp file in ~/Downloads per download (observed; Chrome removes it at once).
  */
 export const downloadPathArgs = (dir: string): string[] => [DOWNLOAD_PATH_FLAG, dir];
 

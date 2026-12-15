@@ -1,5 +1,5 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs";
+import { join, sep } from "node:path";
 import { browserDir } from "./browser.paths.ts";
 import { isSessionId } from "./browser.registry.ts";
 
@@ -96,32 +96,6 @@ export function sweepUploads(dir: string, now: number, maxAgeMs = UPLOAD_KEEP_MS
     n++;
   }
   return n;
-}
-
-/**
- * Points the profile's own download folder (Chrome's download.default_directory pref) at the session's folder too, so
- * Chrome's default stops being the owner's ~/Downloads. Only called while we hold the profile (no Chrome runs on it);
- * an unreadable Preferences file is left alone (Chrome rebuilds it, and the launch flag still steers downloads).
- */
-export function presetDownloadDir(profileDir: string, dir: string): boolean {
-  const file = join(profileDir, "Default", "Preferences");
-  let prefs: Record<string, any> = {};
-  if (existsSync(file)) {
-    try {
-      prefs = JSON.parse(readFileSync(file, "utf8")) as Record<string, any>;
-    } catch (err) {
-      if (err instanceof SyntaxError) return false; // not ours to repair: see above
-      throw new Error(`read the Chrome preferences of ${profileDir}: ${(err as Error).message}`);
-    }
-    if (typeof prefs !== "object" || prefs === null || Array.isArray(prefs)) return false;
-  }
-  prefs.download = { ...(prefs.download ?? {}), default_directory: dir, prompt_for_download: false };
-  prefs.savefile = { ...(prefs.savefile ?? {}), default_directory: dir };
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.cm-${process.pid}`;
-  writeFileSync(tmp, JSON.stringify(prefs));
-  renameSync(tmp, file);
-  return true;
 }
 
 /**
