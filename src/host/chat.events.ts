@@ -85,6 +85,10 @@ export type UiEvent =
       contextPct?: number;
       /** This turn's cost per model (from `model_usage_since_last_result`); absent when the result lacks it. */
       models?: TurnModel[];
+      /** An error result's own words: its `result` text and `errors` list, capped (turn.error.classify.ts reads them). */
+      error?: { text: string; errors: string[] };
+      /** Stdout lines of this turn that were not JSON (a garbled stream); absent when none. */
+      garbled?: number;
     }
   /** Account rate-limit reading (`rate_limit_event`), host-side and UI-only: never persisted with account info. */
   | RateLimitEvent;
@@ -98,6 +102,8 @@ export interface MapState {
   unknown: number;
   model?: string;
   compact?: { postTokens?: number };
+  /** Non-JSON stdout lines since the last result (chat.process.ts counts them); reported on the next result or exit. */
+  garbled?: number;
   /** Image refs of turns written and not echoed yet, by uuid (no base64), for a child whose echo leaves the images out. */
   sent?: Record<string, EventImage[]>;
 }
@@ -110,6 +116,10 @@ export function publicEvent(ev: UiEvent): UiEvent {
   if (ev.type !== "worker" || !ev.toolUses) return ev;
   return { ...ev, toolUses: ev.toolUses.map(({ id, name }) => ({ id, name })) };
 }
+
+/** Caps of an error result's text and of its `errors` list (a turn_end rides the ring and every client). */
+export const RESULT_ERROR_MAX = 2000;
+export const RESULT_ERRORS_MAX = 5;
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((c): c is string => typeof c === "string") : []);
 
@@ -202,6 +212,8 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
       const contextPct = contextPctOf(j, st.model, st.compact?.postTokens);
       st.compact = undefined;
       const models = turnModelsOf(j);
+      const garbled = st.garbled ?? 0;
+      st.garbled = 0;
       return {
         type: "turn_end",
         subtype: str(j.subtype),
@@ -212,6 +224,8 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
         userMessageUuid: typeof j.user_message_uuid === "string" ? j.user_message_uuid : null,
         ...(contextPct !== null ? { contextPct } : {}),
         ...(models ? { models } : {}),
+        ...(j.is_error === true ? { error: { text: str(j.result).slice(0, RESULT_ERROR_MAX), errors: strings(j.errors).map((e) => e.slice(0, RESULT_ERROR_MAX)).slice(-RESULT_ERRORS_MAX) } } : {}),
+        ...(garbled ? { garbled } : {}),
       };
     }
     case "rate_limit_event": {

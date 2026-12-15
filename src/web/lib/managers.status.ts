@@ -69,8 +69,17 @@ export const runningOf = (list: readonly { status: string }[] | null | undefined
 /** "10:42" local clock of an ISO time. */
 const clockOf = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-/** The line for a failed last turn: class, message and time. Never carries a token. */
-export const errorLine = (e: NonNullable<ManagerRecord["lastError"]>): string => `${e.class === "auth" ? "Sign-in failed" : `Error (${e.class})`}: ${e.message} at ${clockOf(e.at)}`;
+type TurnError = NonNullable<ManagerRecord["lastError"]>;
+
+/** How the one automatic resend went: "retried at 12:01, ok", "… retry failed", or still running; "" when none ran. */
+const retryWords = (r: TurnError["retry"]): string =>
+  !r ? "" : r.outcome === "running" ? ` · retrying (sent again at ${clockOf(r.at)})` : ` · retried at ${clockOf(r.at)}, ${r.outcome === "ok" ? "ok" : r.outcome === "unknown" ? "result unknown" : "retry failed"}`;
+
+/** The line for a failed last turn: class, message (cause and next step), time and the retry's outcome. Never carries a token. */
+export const errorLine = (e: TurnError): string => `${e.class === "auth" ? "Sign-in failed" : `Error (${e.class})`}: ${e.message} at ${clockOf(e.at)}${retryWords(e.retry)}`;
+
+/** A failure nothing has to be done about: ignorable, or its automatic retry is running or went through. */
+export const calmError = (e: TurnError): boolean => e.next === "ignore" || e.retry?.outcome === "ok" || e.retry?.outcome === "running";
 
 /** "Proxy A …7890·1a2b3c4d" for the connection a manager runs on, or null (no stamp, or it runs on the login). */
 export const connLabel = (c: ManagerRecord["conn"]): string | null => (c?.name ? `${c.name}${c.fp ? ` ${c.fp}` : ""}` : null);
@@ -83,7 +92,7 @@ export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
     return row("paused", "Waiting — no usable connection", "warning", countdown(m.resumeAt, now) ?? "Add or fix a connection under Settings › Claude › Connections");
   }
   if (m.lastError?.retrying) return row("working", "Switching connection…", "info", "The connection failed; the host is moving to the next one and will run the turn again.");
-  if (m.lastError && m.lastTurnOk === false && m.status === "waiting") return row("stuck", m.lastError.class === "auth" ? "Sign-in failed" : "Turn failed", "danger", errorLine(m.lastError));
+  if (m.lastError && m.lastTurnOk === false && m.status === "waiting" && !calmError(m.lastError)) return row("stuck", m.lastError.class === "auth" ? "Sign-in failed" : "Turn failed", "danger", errorLine(m.lastError));
   switch (m.status) {
     case "starting": return row("starting", "Starting", "info");
     case "working": return row("working", "Working", "info");

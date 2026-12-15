@@ -1,0 +1,45 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { TurnError } from "../src/host/host.types.ts";
+import { TurnErrorLine } from "../src/web/components/turn.error.line.tsx";
+import { errorLine, managerStatus } from "../src/web/lib/managers.status.ts";
+
+// The chat's line for a failed turn: cause, next step, the retry's outcome, and a Details toggle with the raw text to copy.
+
+const AT = "2026-12-15T12:00:00Z"; // test-only
+const err = (o: Partial<TurnError> = {}): TurnError => ({ class: "overloaded", message: "Claude's servers were overloaded (529 overloaded_error). The host sends the turn again once", at: AT, next: "retried", retry: null, raw: "result text: API Error: 529 {...}\nclaude child: still running", ...o });
+
+describe("TurnErrorLine", () => {
+  test("shows the cause and the next step, with a Details toggle holding the raw text and a copy button", () => {
+    const html = renderToStaticMarkup(<TurnErrorLine error={err({ next: "owner", retry: { at: "2026-12-15T12:01:00Z", outcome: "failed" } })} conn="Default" />);
+    expect(html).toContain("Error (overloaded): Claude&#x27;s servers were overloaded");
+    expect(html).toMatch(/retried at \d{1,2}:\d{2}(\s?[AP]M)?, retry failed/);
+    expect(html).toContain("(connection Default)");
+    expect(html).toContain('role="alert"');
+    expect(html).toMatch(/<details[^>]*><summary[^>]*>Details<\/summary>/);
+    expect(html).toContain('data-testid="turn-error-raw"');
+    expect(html).toContain("API Error: 529");
+    expect(html).toContain('aria-label="Copy the error details"');
+  });
+
+  test("a retry that went through, or an ignorable failure, is a muted status line", () => {
+    const ok = renderToStaticMarkup(<TurnErrorLine error={err({ retry: { at: "2026-12-15T12:01:00Z", outcome: "ok" } })} />);
+    expect(ok).toContain('role="status"');
+    expect(ok).toMatch(/retried at \d{1,2}:\d{2}(\s?[AP]M)?, ok/);
+    expect(renderToStaticMarkup(<TurnErrorLine error={err({ class: "interrupted", next: "ignore" })} />)).toContain('role="status"');
+  });
+
+  test("no raw text: no Details; a connection switch keeps its own line", () => {
+    expect(renderToStaticMarkup(<TurnErrorLine error={err({ raw: undefined })} />)).not.toContain("<details");
+    expect(renderToStaticMarkup(<TurnErrorLine error={err({ retrying: true })} />)).toContain("Switching connection…");
+  });
+});
+
+test("an ignorable failure does not make the manager look stuck", () => {
+  const base = { status: "waiting" as const, exit: null, lastEventAt: AT, createdAt: AT, lastTurnOk: false };
+  expect(managerStatus({ ...base, lastError: err({ class: "interrupted", next: "ignore" }) }, Date.parse(AT)).key).toBe("idle");
+  expect(managerStatus({ ...base, lastError: err({ next: "owner" }) }, Date.parse(AT)).key).toBe("stuck");
+  expect(errorLine(err({ next: "owner", retry: { at: AT, outcome: "unknown" } }))).toMatch(/retried at \d{1,2}:\d{2}(\s?[AP]M)?, result unknown$/);
+  expect(managerStatus({ ...base, lastError: err({ next: "owner", retry: { at: AT, outcome: "unknown" } }) }, Date.parse(AT)).key).toBe("stuck");
+  expect(errorLine(err({ retry: { at: AT, outcome: "running" } }))).toMatch(/retrying \(sent again at \d{1,2}:\d{2}(\s?[AP]M)?\)$/);
+});

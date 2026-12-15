@@ -19,7 +19,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { contextLevel } from "@/lib/context.level.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { connLabel, errorLine, managerStatus } from "@/lib/managers.status.ts";
+import { calmError, connLabel, errorLine, managerStatus } from "@/lib/managers.status.ts";
 import { useNow } from "@/lib/now.ts";
 import type { ChatState } from "@/lib/managers.model.ts";
 import type { Mode } from "@/lib/managers.term.ts";
@@ -103,7 +103,7 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
     </header>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b bg-background/95 px-3 py-1.5 text-xs text-muted-foreground sm:px-4">
       <span title={status.reason}><StatusPill status={status} /></span>
-      {m.lastError && !m.lastError.retrying ? <span role="alert" className="text-tone-danger-fg">{errorLine(m.lastError)}</span> : connLabel(m.conn) && <span title="The connection this manager runs on">Connection: {connLabel(m.conn)}</span>}
+      {m.lastError && !m.lastError.retrying ? (calmError(m.lastError) ? <span role="status">{errorLine(m.lastError)}</span> : <span role="alert" className="text-tone-danger-fg">{errorLine(m.lastError)}</span>) : connLabel(m.conn) && <span title="The connection this manager runs on">Connection: {connLabel(m.conn)}</span>}
       <DivisionSwitch manager={m} teams={teams} readOnly={readOnly} />
       {contextPct !== null && contextPct !== undefined && <ContextPct pct={contextPct} />}
       <span className="shrink-0 tabular-nums">{smart ? costText(smart.spentTodayUsd) : fmtUsd(costUsd)}</span>

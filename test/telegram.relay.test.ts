@@ -74,7 +74,7 @@ describe("telegram reply relay (M8)", () => {
     relay.track("a", "u3");
     relay.onEvent({ type: "status", managerId: "a", status: "exited", manager: {} as ManagerRecord });
     expect(sent.map((s) => s.text)).toEqual([
-      "chat-a: the turn ended with an error (error_during_execution). Open the dashboard for details.",
+      "chat-a: the turn failed. Claude Code ended the turn with an error it did not explain (error_during_execution). Open its Details in the dashboard, then send it again.",
       "chat-a: the turn was interrupted. Last message:\n\nhalf done",
       "chat-a stopped before it answered (exited).",
     ]);
@@ -86,6 +86,34 @@ describe("telegram reply relay (M8)", () => {
     expect(out.length).toBe(RELAY_MAX_CHARS);
     expect(out.endsWith(RELAY_CUT_NOTE)).toBe(true);
     expect(relayText("  short  ")).toBe("short");
+  });
+
+  test("a failed turn names its cause and next step; a transient one waits for the host's one retry", () => {
+    const { relay, sent } = setup();
+    const overloaded = { text: 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', errors: [] };
+    const failEnd = (uuid: string | undefined, error: object) => ev("a", { ...(turnEnd("a", { uuid, isError: true }) as { ev: object }).ev, error });
+    relay.track("a", "u1");
+    relay.onEvent(user("a", "u1"));
+    relay.onEvent(failEnd("u1", overloaded));
+    expect(sent.map((s) => s.text)).toEqual(["chat-a: Claude's servers were overloaded (529 overloaded_error). The host sends the turn again once."]);
+    expect(relay.size()).toBe(1);
+    relay.onEvent(user("a", "resent"));
+    relay.onEvent(message("a", "done after all"));
+    relay.onEvent(turnEnd("a", { uuid: "resent" }));
+    expect(sent.at(-1)!.text).toBe("done after all");
+    expect(relay.size()).toBe(0);
+
+    relay.track("a", "u2");
+    relay.onEvent(user("a", "u2"));
+    relay.onEvent(ev("a", { type: "message", msgId: "m", text: "", toolUses: [{ id: "t", name: "Bash", input: {} }] }));
+    relay.onEvent(failEnd("u2", overloaded));
+    expect(sent.at(-1)!.text).toContain("chat-a: the turn failed. Claude's servers were overloaded");
+    expect(sent.at(-1)!.text).toContain("Not resent automatically: Bash already ran");
+
+    relay.track("a", "u3");
+    relay.onEvent(user("a", "u3"));
+    relay.onEvent(failEnd("u3", { text: "Prompt is too long", errors: [] }));
+    expect(sent.at(-1)!.text).toBe("chat-a: the turn failed. The conversation is too long for the model's context window. Run /compact or start a new chat, then send it again.");
   });
 
   test("dispose clears every tracked message", () => {
