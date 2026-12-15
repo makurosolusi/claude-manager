@@ -34,9 +34,11 @@ export function managersListText(result: unknown, now = Date.now()): string {
   const r = result as { managers?: Row[]; others?: Row[]; max?: number; hostDown?: boolean; error?: string; hostStoppedByOwner?: boolean };
   if (r.hostDown) return `${r.error ?? "The claude-manager host is not running."}\nStart it: claude-manager host start`;
   const managers = r.managers ?? [];
+  // The permanent "<machine> · <folder>" label, as a column once any manager has one (an older host sends none).
+  const labelled = managers.some((m) => m.label);
   const lines = managers.map((m) => {
     const why = waitingText(m.waitingOn as WaitingOn | null | undefined, now);
-    return [String(m.id).slice(0, 8), String(m.agent), String(m.status), String(m.mode), String(m.cwd), ...(why ? [why] : [])];
+    return [String(m.id).slice(0, 8), ...(labelled ? [String(m.label ?? "-")] : []), String(m.agent), String(m.status), String(m.mode), String(m.cwd), ...(why ? [why] : [])];
   });
   const others = (r.others ?? []).length;
   return [
