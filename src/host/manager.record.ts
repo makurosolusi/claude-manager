@@ -73,6 +73,8 @@ export interface ManagerRecord {
   workspace?: true;
   /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */
   name?: string;
+  /** Permanent identity "<machine> · <project folder>" (manager.label.ts), unique on this machine; set at creation or first load, never renamed. */
+  label?: string;
   /** The Claude session name claude-manager generated for it (session.name.ts); the dashboard ignores a custom title equal to it. */
   sessionName?: string;
   /** The chat's one title for every view (server/chat.title.ts), and the rank of its source (lower wins); never replaced by an empty or lower-ranked one. */

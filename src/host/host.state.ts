@@ -4,6 +4,7 @@ import {
 import { basename } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
 import { backfillTitles } from "../server/chat.title.ts";
+import { backfillLabels } from "./manager.label.ts";
 import type { HostState, ManagerRecord } from "./host.types.ts";
 import { ensureHostDir, hostLogPath, hostPidPath, hostStartsPath, hostStatePath } from "./host.paths.ts";
 
@@ -80,6 +81,7 @@ export function loadBootState(path = hostStatePath()): HostState {
   if (Object.values(s.pins).some((id) => typeof id !== "string")) throw new Error(`invalid host state in ${path}: pins must map to session ids`);
   const managers = s.managers.map((m) => ({ ...m, restarts: m.restarts ?? [] }));
   backfillTitles(managers); // chats saved before titles were kept on the record
+  backfillLabels(managers); // managers made before they had a permanent identity label
   return { ...s, managers };
 }
 
@@ -102,7 +104,9 @@ export function loadStateOrRecover(rebuild: () => ManagerRecord[], path = hostSt
       corrupt = `${basename(path)} (moving it aside failed: ${msg(moveErr)})`;
       hostLog(`state file unusable (${msg(err)}) and could not be moved aside: ${msg(moveErr)}`);
     }
-    return { state: { version: 1, managers: rebuild(), pins: {} }, corrupt };
+    const managers = rebuild();
+    backfillLabels(managers);
+    return { state: { version: 1, managers, pins: {} }, corrupt };
   }
 }
 

@@ -49,6 +49,8 @@ export interface ReportView {
   createdAt: number;
   /** When it was acked (epoch ms); null = unread. */
   ackedAt?: number | null;
+  /** Who wrote it: the reporting manager's label, else the node name (older nodes). */
+  from?: string;
 }
 
 /** Life of one dashboard tunnel as the host supervisor sees it. */

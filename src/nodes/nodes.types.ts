@@ -38,6 +38,8 @@ export interface OutboxItem {
   body: string;
   refs: string[];
   managerId?: string;
+  /** The reporting manager's permanent label ("<machine> · <folder>"); absent from older nodes. */
+  label?: string;
   project?: string;
   createdAt: number;
   rowid: number;

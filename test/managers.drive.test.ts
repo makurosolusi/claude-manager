@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { runGroup } from "../src/commands/app.command.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
+import { saveState } from "../src/host/host.state.ts";
+import type { ManagerRecord } from "../src/host/manager.record.ts";
 import { outsideSessions } from "../src/managers/outside.sessions.ts";
 import { outsideListText } from "../src/control/ops.text.ts";
 import { useTempHome } from "./test.home.ts";
@@ -85,6 +87,16 @@ describe("managers message --wait", () => {
     expect(sent).toHaveLength(1);
     expect(r.json).toMatchObject({ ok: true, id: MID, status: "waiting", text: "pong done" });
     expect(typeof r.json.turnEndedAt).toBe("string");
+  });
+
+  test("a JSON reply names the manager that wrote it (label, machine, project) from the host state; plain text stays bare", async () => {
+    saveState({ version: 1, managers: [{ id: MID, cwd: "/w/shop", createdAt: "2026-01-01", restarts: [], label: "office · shop" } as unknown as ManagerRecord], pins: {} });
+    startHost();
+    line("assistant", text("done here"));
+    const r = await cli(["reply", MID, "--json"]);
+    expect(r.json.from).toMatchObject({ label: "office · shop", project: "shop", managerId: MID });
+    expect(typeof r.json.from.machine).toBe("string");
+    expect((await cli(["reply", MID])).text).toBe("done here");
   });
 
   test("does not mistake the idle status right after the send for the end of the turn", async () => {

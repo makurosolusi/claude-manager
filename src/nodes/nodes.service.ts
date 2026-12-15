@@ -2,9 +2,11 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import type { NodeLive, NodeReports, NodeSummary } from "./nodes.view.types.ts";
 import { principalId } from "./nodes.db.ts";
-import { ack } from "./nodes.inbox.ts";
+import { ack, reportFrom } from "./nodes.inbox.ts";
+import { cleanLabel } from "../control/peer.identity.ts";
 import { assertAlias, assertNodeName, type RunSsh, type SshResult } from "./nodes.ssh.ts";
-import { SEEN_WRITE_MS } from "./nodes.supervisor.stream.ts";
+import { appendEvent } from "../events/events.log.ts";
+import { storedOnline } from "./nodes.machines.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
 import { DIGEST_OPEN_MAX, TASK_STATUSES, TASK_TITLE_MAX, WHY_MAX, emptyCounts, isOpen, type TaskDigest, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
 import { BOARD_LINE_MAX, type BoardSummary } from "../board/board.types.ts";
@@ -23,9 +25,6 @@ export const STATUS_TIMEOUT_MS = 15_000;
 export const ACTION_TIMEOUT_MS = 60_000;
 const ERR_MAX = 300;
 const VERSION_MAX = 40;
-/** A node counts as online while its stream wrote lastSeenAt within this many write intervals. */
-const SEEN_GRACE = 2;
-const ONLINE_STATES = ["streaming", "ok"];
 /** Report kinds in the order the owner must see them. */
 const KIND_ORDER = ["blocker", "ask", "approval", "alert"];
 
@@ -106,8 +105,20 @@ function cleanManagers(raw: unknown): Pick<NodeLive, "managers"> {
 export const signInWarning = (st: RemoteStatus, alias: string): string | null =>
   st.claudeSignedIn === false ? `Claude is not signed in on ${alias}; its managers cannot work until you sign in there.` : null;
 
-/** Registers a node: checks it over ssh (protocol, sign-in), joins it as this laptop, stores it. The warning says what needs the owner's attention. */
-export async function addNode(c: NodesCtx, name: string, alias: string): Promise<{ name: string; alias: string; warning: string | null; status: RemoteStatus }> {
+/**
+ * Tells running managers (an app event, heard on their next prompt or tool call) that a machine was added or removed, so
+ * none needs a restart to know it. A failed event never undoes the change: one stderr line with the cause.
+ */
+export async function noteMachine(kind: "machine.added" | "machine.removed", detail: string, now: number): Promise<void> {
+  try {
+    await appendEvent(kind, null, detail, new Date(now));
+  } catch (err) {
+    process.stderr.write(`nodes: the ${kind} event for ${detail} was not recorded: ${(err as Error).message}\n`);
+  }
+}
+
+/** Registers a node: checks it over ssh (protocol, sign-in), joins it as this laptop, stores it, and fires one machine.added event naming it as `what`. The warning says what needs the owner's attention. */
+export async function addNode(c: NodesCtx, name: string, alias: string, what: "node" | "remote" = "node"): Promise<{ name: string; alias: string; warning: string | null; status: RemoteStatus }> {
   assertNodeName(name); assertAlias(alias);
   const exists = () => new CliError(`node ${name} already exists; remove it first: claude-manager nodes rm ${name}`, 1, "conflict");
   if (c.db.query("SELECT 1 FROM nodes WHERE name=?").get(name)) throw exists();
@@ -124,6 +135,7 @@ export async function addNode(c: NodesCtx, name: string, alias: string): Promise
     if (/UNIQUE|constraint/i.test((e as Error).message)) throw exists();
     throw new CliError(`could not store node ${name}: ${(e as Error).message}`, 1, "server");
   }
+  await noteMachine("machine.added", `${what} ${name}`, at);
   return { name, alias, warning: signInWarning(st, alias), status: st };
 }
 
@@ -133,6 +145,7 @@ export async function removeNode(c: NodesCtx, name: string): Promise<{ removed: 
   const r = await c.ssh(n.alias, ["nodes", "leave", "--principal", principalId(c.db)], { timeoutMs: ACTION_TIMEOUT_MS });
   const warning = r.code === 0 ? null : `could not tell ${n.alias} to leave (${sshFail("nodes leave", r).message}); removed locally anyway. Run \`claude-manager nodes leave\` there to clean up.`;
   c.db.transaction(() => { c.db.run("DELETE FROM inbox WHERE node=?", [n.name]); c.db.run("DELETE FROM sends WHERE node=?", [n.name]); c.db.run("DELETE FROM remotes WHERE node=?", [n.name]); c.db.run("DELETE FROM forwards WHERE node=?", [n.name]); c.db.run("DELETE FROM nodes WHERE name=?", [n.name]); })();
+  await noteMachine("machine.removed", `node ${n.name}`, c.now());
   return { removed: n.name, warning };
 }
 
@@ -164,7 +177,7 @@ export function ackReports(db: Database, node: string, target: { ids: string[] }
   return "all" in target ? ack(db, { all: true, node }, now) : ack(db, target.ids, now, node);
 }
 
-interface ReportRow { id: string; kind: string; title: string; body: string; refs: string; createdAt: number; ackedAt: number | null }
+interface ReportRow { id: string; node: string; label: string | null; kind: string; title: string; body: string; refs: string; createdAt: number; ackedAt: number | null }
 /** Which reports of a node to page through: `status` "unread" hides handled ones; `kind` keeps one kind. */
 export interface ReportQuery { limit: number; offset?: number; kind?: string; status?: "unread" | "all" }
 /** One page of a node's reports, with counts of the whole set. */
@@ -190,8 +203,8 @@ export function reportsOf(db: Database, node: string, q: ReportQuery): ReportPag
   }
   const where = `node=?${unreadOnly ? " AND ackedAt IS NULL" : ""}${q.kind === undefined ? "" : " AND kind=?"}`;
   const args = q.kind === undefined ? [node, q.limit, offset] : [node, q.kind, q.limit, offset];
-  const rows = db.query<ReportRow, (string | number)[]>(`SELECT id, kind, title, body, refs, createdAt, ackedAt FROM inbox WHERE ${where} ORDER BY ackedAt IS NOT NULL, ${rank}, createdAt DESC, rowid DESC LIMIT ? OFFSET ?`).all(...args);
-  const reports = rows.map((r) => ({ id: r.id, kind: cleanKind(r.kind), title: cleanLine(r.title, TITLE_MAX), body: r.body.split("\n").map((l) => cleanLine(l, BODY_MAX)).join("\n"), refs: (JSON.parse(r.refs) as string[]).map((x) => cleanLine(x, REF_MAX)), createdAt: r.createdAt, ackedAt: r.ackedAt }));
+  const rows = db.query<ReportRow, (string | number)[]>(`SELECT id, node, label, kind, title, body, refs, createdAt, ackedAt FROM inbox WHERE ${where} ORDER BY ackedAt IS NOT NULL, ${rank}, createdAt DESC, rowid DESC LIMIT ? OFFSET ?`).all(...args);
+  const reports = rows.map((r) => ({ id: r.id, kind: cleanKind(r.kind), title: cleanLine(r.title, TITLE_MAX), body: r.body.split("\n").map((l) => cleanLine(l, BODY_MAX)).join("\n"), refs: (JSON.parse(r.refs) as string[]).map((x) => cleanLine(x, REF_MAX)), createdAt: r.createdAt, ackedAt: r.ackedAt, from: cleanLabel(reportFrom(r)) }));
   return { reports, total, unread, byKind, next: offset + reports.length < total ? offset + reports.length : null };
 }
 
@@ -207,7 +220,7 @@ export function nodeRows(db: Database, now: number, localVersion: string = pkg.v
     FROM nodes n LEFT JOIN remotes r ON r.node=n.name ORDER BY n.name`;
   return db.query<SummaryRow, []>(sql).all().map((r) => ({
     name: r.name, alias: r.alias, state: r.state,
-    online: ONLINE_STATES.includes(r.state) && r.lastSeenAt !== null && now - r.lastSeenAt <= SEEN_GRACE * SEEN_WRITE_MS,
+    online: storedOnline(r.state, r.lastSeenAt, now),
     version: r.nodeVersion, protocol: r.protocol, mismatch: r.state === "incompatible" || isMismatch(r.protocol), lastSeenAt: r.lastSeenAt,
     lastError: r.lastError === null ? null : cleanLine(r.lastError, ERR_MAX), unacked: r.unacked, blockers: r.blockers, asks: r.asks, drift: versionDrift(r.nodeVersion, localVersion), forwards: r.forwards,
     remote: r.localPort === null ? null : { localPort: r.localPort, remotePort: r.remotePort!, tunnelOn: r.tunnelOn === 1, localhostNames: r.localhostNames === 1, label: r.label },

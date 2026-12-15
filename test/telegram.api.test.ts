@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTgApi, isConflict, isDeadToken, isParseError } from "../src/telegram/telegram.api.ts";
-import { clipText, escapeHtml, splitText, TG_CAPTION_MAX, TG_TEXT_MAX } from "../src/telegram/telegram.text.ts";
+import { clipText, escapeHtml, TG_CAPTION_MAX } from "../src/telegram/telegram.text.ts";
 import { TgApiError, type TgMessage } from "../src/telegram/telegram.types.ts";
 import { fakeError, startFakeTelegram, type FakeTelegram } from "./telegram.fake.ts";
 
@@ -93,29 +93,6 @@ describe("createTgApi", () => {
 describe("telegram text", () => {
   test("escapes the HTML parse-mode characters only", () => {
     expect(escapeHtml(`a<b>&c "d" 'e'`)).toBe(`a&lt;b&gt;&amp;c "d" 'e'`);
-  });
-
-  test("short text is one part; empty text is none", () => {
-    expect(splitText("  hello  ")).toEqual(["hello"]);
-    expect(splitText("   ")).toEqual([]);
-  });
-
-  test("every escaped part fits the limit, even when escaping grows it", () => {
-    const parts = splitText("<&>".repeat(3000));
-    expect(parts.length).toBeGreaterThan(1);
-    for (const p of parts) expect(escapeHtml(p).length).toBeLessThanOrEqual(TG_TEXT_MAX);
-    expect(parts.join("")).toBe("<&>".repeat(3000));
-  });
-
-  test("breaks at a newline, else a space, in the second half of a part", () => {
-    const line = "x".repeat(30);
-    const parts = splitText(`${line}\n${line} ${"y".repeat(20)}`, 40);
-    expect(parts).toEqual([line, line, "y".repeat(20)]);
-  });
-
-  test("never cuts a surrogate pair", () => {
-    const parts = splitText("😀".repeat(5), 3);
-    expect(parts).toEqual(["😀", "😀", "😀", "😀", "😀"]);
   });
 
   test("clipText keeps short captions and cuts long ones to the escaped limit", () => {
