@@ -27,17 +27,25 @@ export type TestCode = "ok" | "no-token" | "unauthorized" | "wrong-role" | "rate
 
 export interface TestResult { ok: boolean; code: TestCode; status?: number; message: string }
 
-/** Everything this machine knows about feedback; the API adds `remotes` (group B). */
+/** A device's feedback role: an admin reads and manages reports (holds the admin token), a reporter only sends. */
+export type DeviceRole = "admin" | "reporter";
+
+/** Everything this machine knows about feedback; the API adds `remotes`. */
 export interface FeedbackLocalView {
   url: string;
   device: { set: boolean };
-  /** `relevant`: this machine develops claude-manager (or an admin token is already set), so the admin field shows. */
-  admin: { set: boolean; relevant: boolean };
+  /** `set`: the admin token is in this computer's vault, so this computer is an Admin. */
+  admin: { set: boolean };
+  /** This computer is a node (a remote of another dashboard). */
+  isNode: boolean;
   queue: QueueStatus;
   delivered: DeliveredNotice | null;
 }
 
-export interface FeedbackView extends FeedbackLocalView { remotes: { name: string; hasToken: boolean }[] }
+/** One registered remote: whether the device map holds its token, and the role this dashboard set for it (null = never set, left alone). */
+export interface RemoteFeedback { name: string; hasToken: boolean; role: DeviceRole | null }
+
+export interface FeedbackView extends FeedbackLocalView { remotes: RemoteFeedback[] }
 
 /** Server env lines, exactly as feedback-server/src/config.ts reads them. */
 export interface ServerEnvLines { admin: string; devices: string }

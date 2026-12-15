@@ -1,6 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { readDeviceMap } from "../src/feedback/feedback.tokens.ts";
@@ -11,13 +10,13 @@ import type { SshOpts, SshResult } from "../src/nodes/nodes.ssh.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { nodesApiDeps } from "../src/server/nodes.api.ts";
 import { call, h, LAN, LAN_SESSION, PORT, req as baseReq, TOKEN as DASH_TOKEN } from "./managers.api.fixture.ts";
-import { setupFeedbackEnv } from "./feedback.fixture.ts";
+import { FAKE_ADMIN, setupFeedbackEnv, startFakeServer } from "./feedback.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Settings › Feedback API: owner only (409 for an agent), this computer or the owner's tunnel only (403), and no answer
 // carries a token except Generate and Apply's new device line.
 
-const home = useTempHome();
+useTempHome();
 const TOKEN = "Pasted_token-0123456789abcdefXYZ"; // test-only
 const realSsh = nodesApiDeps.runSsh;
 let health: ReturnType<typeof Bun.serve>;
@@ -43,6 +42,7 @@ describe("who may use /api/feedback", () => {
     ["GET", "/api/feedback"], ["PUT", "/api/feedback/token", { which: "device", token: TOKEN }], ["DELETE", "/api/feedback/token?which=device"],
     ["POST", "/api/feedback/test", { which: "url" }], ["POST", "/api/feedback/send", {}], ["POST", "/api/feedback/notice/seen", {}],
     ["POST", "/api/feedback/generate", {}], ["POST", "/api/feedback/remotes/apply", {}], ["POST", "/api/feedback/remotes/url", {}],
+    ["PUT", "/api/feedback/role", { node: "noc", role: "reporter" }], ["POST", "/api/feedback/enroll", {}],
   ];
 
   test("an agent gets 409 on every route, and nothing is stored", async () => {
@@ -67,17 +67,44 @@ describe("the owner's routes", () => {
     expect((await call(req("PUT", "/api/feedback/token", { which: "device", token: TOKEN }))).body).toEqual({ saved: true });
     const r = await call(req("GET", "/api/feedback"));
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ url: `http://127.0.0.1:${health.port}`, device: { set: true }, admin: { set: false, relevant: false }, remotes: [{ name: "noc", hasToken: false }] });
+    expect(r.body).toMatchObject({ url: `http://127.0.0.1:${health.port}`, device: { set: true }, admin: { set: false }, isNode: false, remotes: [{ name: "noc", hasToken: false, role: null }] });
     expect(JSON.stringify(r.body)).not.toContain(TOKEN);
     expect(await readVaultValue(DEVICE_TOKEN_NAME)).toBe(TOKEN);
   });
 
-  test("the admin field is relevant on the machine that develops claude-manager", async () => {
-    const repo = join(home.home, "cm-repo");
-    mkdirSync(repo, { recursive: true });
-    writeFileSync(join(repo, "package.json"), JSON.stringify({ name: "claude-manager" }));
-    h.db.run("INSERT INTO sessions (id, project_cwd) VALUES ('s1', ?)", [repo]);
-    expect((await call(req("GET", "/api/feedback"))).body.admin).toEqual({ set: false, relevant: true });
+  test("a role and Enroll: Admin needs the admin token here (409 not-admin); answers, the view and the console never carry a token", async () => {
+    seedNode("noc");
+    const logged: unknown[] = [];
+    const spies = (["log", "warn", "error", "info"] as const).map((m) => spyOn(console, m).mockImplementation((...a: unknown[]) => void logged.push(a)));
+    const fake = startFakeServer();
+    try {
+      const denied = await call(req("PUT", "/api/feedback/role", { node: "noc", role: "admin" }));
+      expect([denied.status, denied.body.code]).toEqual([409, "not-admin"]);
+      expect((await call(req("PUT", "/api/feedback/role", { node: "noc", role: "boss" }))).status).toBe(400);
+      expect((await call(req("PUT", "/api/feedback/role", { node: "ghost", role: "reporter" }))).status).toBe(404);
+      expect(sshCalls).toEqual([]);
+      restore();
+      restore = setupFeedbackEnv(fake.url, { [ADMIN_TOKEN_NAME]: FAKE_ADMIN }).restore;
+      const role = await call(req("PUT", "/api/feedback/role", { node: "noc", role: "admin" }));
+      expect(role.body).toEqual({ node: "noc", role: "admin", results: [{ node: "noc", ok: true }], line: null });
+      const map = await readDeviceMap();
+      expect(JSON.parse(sshCalls[0]!.opts.stdin!)).toEqual({ device: map.noc, admin: FAKE_ADMIN });
+      const remote = await call(req("POST", "/api/feedback/enroll", { node: "noc" }));
+      expect(remote.body).toEqual({ results: [{ node: "noc", ok: true }], line: null });
+      expect(fake.enrolled).toEqual(["noc", "noc"]);
+      const self = await call(req("POST", "/api/feedback/enroll", {}));
+      expect(self.body).toMatchObject({ enrolled: true, sent: 0, queue: { waiting: 0 } });
+      const view = await call(req("GET", "/api/feedback"));
+      expect(view.body).toMatchObject({ device: { set: true }, admin: { set: true }, remotes: [{ name: "noc", hasToken: true, role: "admin" }] });
+      fake.enrollStatus = 404;
+      const old = await call(req("POST", "/api/feedback/enroll", {}));
+      expect([old.status, old.body.code]).toEqual([409, "enroll-unsupported"]);
+      const answers = JSON.stringify([role.body, remote.body, self.body, view.body, old.body, logged]);
+      for (const t of [FAKE_ADMIN, ...fake.devices, ...Object.values(await readDeviceMap())]) expect(answers).not.toContain(t);
+    } finally {
+      fake.stop();
+      for (const s of spies) s.mockRestore();
+    }
   });
 
   test("a malformed token is refused without echoing it; DELETE removes a token", async () => {

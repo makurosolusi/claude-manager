@@ -135,6 +135,8 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/feedback/notice/seen", reason: "dashboard only: hides the owner's one-time \"waiting reports delivered\" banner; nothing to do from a terminal" },
   { method: "POST", path: "/api/feedback/generate", reason: "owner only, dashboard only: makes and shows the server tokens once; an agent must never see them" },
   { method: "POST", path: "/api/feedback/remotes/apply", reason: "owner only, dashboard only: pushes a device token to every remote over ssh; an agent must neither start it nor see the tokens" },
+  { method: "PUT", path: "/api/feedback/role", reason: "owner only, dashboard only: sets a remote's feedback role and, for Admin, hands it the admin token over ssh; an agent must neither start it nor see the token" },
+  { method: "POST", path: "/api/feedback/enroll", reason: "owner only, dashboard only: enrolls a device with the feedback server using the admin token and stores the new device token; an agent must never see either" },
   { method: "POST", path: "/api/feedback/remotes/url", reason: "owner only, dashboard only: sets every remote's feedback server over ssh, and whoever runs that server receives their device tokens" },
   { method: "POST", path: "/api/claude/version/recheck", reason: "dashboard button (Re-check): the host reads the version again; from Terminal `claude-manager doctor` reads it" },
   { method: "POST", path: "/api/claude/remotes/update", reason: "owner only, dashboard only: installs software on every remote over ssh; on a node the owner runs `claude update`" },

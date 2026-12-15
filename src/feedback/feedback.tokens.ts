@@ -54,8 +54,13 @@ export async function readDeviceMap(): Promise<Record<string, string>> {
 
 const writeMap = (map: Record<string, string>) => storeSecret(DEVICE_MAP_NAME, JSON.stringify(map), { note: "feedback device tokens (Settings › Feedback)" });
 
+/** Records a token the server issued (Enroll) for `device` in the map, replacing an older one. */
+export async function setDeviceToken(device: string, token: string): Promise<void> {
+  await writeMap({ ...(await readDeviceMap()), [device]: token });
+}
+
 /** Unique device names for `names`; two names that sanitise to the same device are refused. */
-function deviceNames(names: string[]): string[] {
+export function deviceNames(names: string[]): string[] {
   const out = new Map<string, string>();
   for (const n of names) {
     const d = deviceName(n);
@@ -66,7 +71,7 @@ function deviceNames(names: string[]): string[] {
 }
 
 /** Refuses a remote whose device name is this computer's: both would share one token and the server would see one device. */
-function refuseSelfClash(self: string, remotes: string[]): void {
+export function refuseSelfClash(self: string, remotes: string[]): void {
   const mine = deviceName(self);
   const clash = remotes.find((r) => deviceName(r) === mine);
   if (clash !== undefined) {
