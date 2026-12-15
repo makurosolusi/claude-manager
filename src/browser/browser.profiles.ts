@@ -1,0 +1,244 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { clonesDir, profileDir, profilesDir, profilesFile } from "./browser.paths.ts";
+
+/** Public record of one named profile; holds no secrets. */
+export interface ProfileInfo {
+  name: string;
+  note: string;
+  createdAt: string;
+  lastLoginAt: string | null;
+  lastUsedAt: string | null;
+  /** Owner id of the live session holding the profile exclusively, else null. */
+  heldBy: string | null;
+}
+
+/** Result of acquireProfile: dir to pass to --profile, clone dir name (or null), a caller-facing warning, and release(). */
+export interface AcquiredProfile {
+  dir: string;
+  clone: string | null;
+  warning: string | null;
+  release(): Promise<void>;
+}
+
+interface StoredProfile { note: string; createdAt: string; lastLoginAt: string | null; lastUsedAt: string | null; heldBy: string | null }
+interface StoredClone { profile: string; ownerId: string; at: number; reserved?: boolean }
+interface Store { profiles: Record<string, StoredProfile>; clones: Record<string, StoredClone> }
+
+/** Chrome writes cookies lazily, so a clone made right after a login can miss it (wave-0 spike S2). */
+export const CLONE_WARNING = "this is a copy of a busy profile: logins made in the last ~35 s may be missing";
+/** A lock is only held for a JSON read-modify-write, never for a copy; past this age its holder is presumed dead. */
+const LOCK_STALE_MS = 60_000;
+/** A name reserved for a copy that never finished (crashed process) is reclaimable after this. */
+const RESERVE_MAX_MS = 10 * 60_000;
+const LOCK_WAIT_MS = 10_000;
+const LOCK_POLL_MS = 25;
+/** A fresh clone or hold has no session record yet; the sweep leaves it alone for this long. */
+export const CLONE_GRACE_MS = 60_000;
+const COOKIE_FILES = [join("Default", "Network", "Cookies"), join("Default", "Cookies")];
+
+type HolderCheck = (ownerId: string) => boolean;
+/** Without a liveness check a recorded holder counts as live, so a profile is never shared by mistake. */
+let holderLive: HolderCheck = () => true;
+/** Inject how to tell whether a holder (session owner id) is still alive; G5 supplies the registry-backed check. */
+export const setHolderCheck = (fn: HolderCheck | null): void => { holderLive = fn ?? (() => true); };
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const lockPath = () => `${profilesFile()}.lock`;
+
+const lockPidFile = () => join(lockPath(), "pid");
+function pidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+}
+/** Stale when the recorded pid is dead, or the lock is older than LOCK_STALE_MS (also when no pid was written yet). */
+function lockStale(): boolean {
+  const tooOld = Date.now() - statSync(lockPath()).mtimeMs > LOCK_STALE_MS;
+  let pid = NaN;
+  try { pid = Number(readFileSync(lockPidFile(), "utf8")); } catch { /* pid not written yet: judge by age alone */ }
+  return tooOld || (Number.isInteger(pid) && pid > 0 && !pidAlive(pid));
+}
+
+/** Cross-process lock: mkdir is atomic and records our pid; held only for a JSON read-modify-write, never during a copy. */
+async function withLock<T>(fn: () => T | Promise<T>): Promise<T> {
+  mkdirSync(profilesDir(), { recursive: true });
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try { mkdirSync(lockPath()); writeFileSync(lockPidFile(), String(process.pid)); break; } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw new Error(`profiles lock ${lockPath()}: ${(e as Error).message}`);
+    }
+    let stale: boolean;
+    try { stale = lockStale(); } catch { continue; /* released between the two calls: retry */ }
+    if (stale) { rmSync(lockPath(), { recursive: true, force: true }); continue; }
+    if (Date.now() > deadline) throw new Error(`profiles lock ${lockPath()} busy for ${LOCK_WAIT_MS} ms`);
+    await sleep(LOCK_POLL_MS);
+  }
+  try { return await fn(); } finally { rmSync(lockPath(), { recursive: true, force: true }); }
+}
+
+function readStore(): Store {
+  let raw: string;
+  try { raw = readFileSync(profilesFile(), "utf8"); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { profiles: {}, clones: {} };
+    throw new Error(`read ${profilesFile()}: ${(e as Error).message}`);
+  }
+  try {
+    const j = JSON.parse(raw) as Partial<Store>;
+    return { profiles: j.profiles ?? {}, clones: j.clones ?? {} };
+  } catch (e) { throw new Error(`${profilesFile()} is not valid JSON: ${(e as Error).message}`); }
+}
+
+/** Atomic write: temp file in the same directory, then rename. */
+function writeStore(s: Store): void {
+  const tmp = `${profilesFile()}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(s, null, 2) + "\n");
+  renameSync(tmp, profilesFile());
+}
+
+const now = () => new Date().toISOString();
+const fresh = (): StoredProfile => ({ note: "", createdAt: now(), lastLoginAt: null, lastUsedAt: null, heldBy: null });
+/** Held by someone else who is live; the acquirer's own id means the earlier session with that id is gone, so free. */
+const isHeld = (p: StoredProfile | undefined, me?: string): boolean => !!p?.heldBy && p.heldBy !== me && holderLive(p.heldBy);
+const liveClonesOf = (s: Store, name: string) => Object.values(s.clones).filter((c) => c.profile === name && (c.reserved || holderLive(c.ownerId)));
+const info = (name: string, p: StoredProfile): ProfileInfo => ({ name, note: p.note, createdAt: p.createdAt, lastLoginAt: p.lastLoginAt, lastUsedAt: p.lastUsedAt, heldBy: p.heldBy });
+
+const cpArgs = (): string[] => process.platform === "darwin" ? ["-c", "-R"] : process.platform === "linux" ? ["--reflink=auto", "-R"] : ["-R"];
+const cookieStamp = (dir: string) => COOKIE_FILES.map((f) => { try { const st = statSync(join(dir, f)); return `${st.size}:${st.mtimeMs}`; } catch { return "-"; /* no cookie file yet */ } }).join("|");
+
+function stripSingleton(dir: string): void {
+  for (const f of readdirSync(dir)) if (f.startsWith("Singleton")) rmSync(join(dir, f), { recursive: true, force: true });
+}
+
+function copyProfile(src: string, dst: string): void {
+  const run = () => {
+    rmSync(dst, { recursive: true, force: true });
+    const r = Bun.spawnSync(["cp", ...cpArgs(), src, dst]);
+    if (r.exitCode !== 0) throw new Error(`cp ${src} -> ${dst} failed: ${r.stderr.toString().trim()}`);
+  };
+  const before = cookieStamp(src);
+  run();
+  // Chrome rewrote Cookies while we copied: the copy may be torn, so copy once more.
+  if (cookieStamp(src) !== before) run();
+  stripSingleton(dst);
+}
+
+let copyImpl: (src: string, dst: string) => void = copyProfile;
+/** Test seam: replace the copy step (null restores cp). */
+export const setCopyFn = (fn: ((src: string, dst: string) => void) | null): void => { copyImpl = fn ?? copyProfile; };
+
+/**
+ * Take the named profile for `ownerId`: exclusive when free, else a clone in profiles/.clones/<name>-<n>.
+ * release() frees the exclusive hold or deletes the clone.
+ */
+export async function acquireProfile(name: string, ownerId: string): Promise<AcquiredProfile> {
+  const dir = profileDir(name);
+  // Step 1 (locked): take the profile, or reserve a clone name. The copy itself runs outside the lock.
+  const step1 = await withLock((): AcquiredProfile | string => {
+    const s = readStore();
+    const p = (s.profiles[name] ??= fresh());
+    p.lastUsedAt = now();
+    mkdirSync(dir, { recursive: true });
+    if (!isHeld(p, ownerId)) {
+      p.heldBy = ownerId;
+      writeStore(s);
+      return { dir, clone: null, warning: null, release: () => releaseExclusive(name, ownerId) };
+    }
+    mkdirSync(clonesDir(), { recursive: true });
+    let n = 1;
+    while (s.clones[`${name}-${n}`] || existsSync(join(clonesDir(), `${name}-${n}`))) n++;
+    const cloneName = `${name}-${n}`;
+    s.clones[cloneName] = { profile: name, ownerId, at: Date.now(), reserved: true };
+    writeStore(s);
+    return cloneName;
+  });
+  if (typeof step1 !== "string") return step1;
+  const cloneName = step1;
+  const cloneDir = join(clonesDir(), cloneName);
+  try {
+    copyImpl(dir, cloneDir);
+  } catch (e) {
+    await releaseClone(cloneName);
+    throw new Error(`clone of profile ${name} for ${ownerId}: ${(e as Error).message}`);
+  }
+  // Step 3 (locked): the copy is complete, so the reservation becomes a normal clone record.
+  await withLock(() => {
+    const s = readStore();
+    s.clones[cloneName] = { profile: name, ownerId, at: Date.now() };
+    writeStore(s);
+  });
+  return { dir: cloneDir, clone: cloneName, warning: CLONE_WARNING, release: () => releaseClone(cloneName) };
+}
+
+const releaseExclusive = (name: string, ownerId: string) => withLock(() => {
+  const s = readStore();
+  if (s.profiles[name]?.heldBy === ownerId) { s.profiles[name]!.heldBy = null; writeStore(s); }
+});
+
+const releaseClone = (cloneName: string) => withLock(() => {
+  rmSync(join(clonesDir(), cloneName), { recursive: true, force: true });
+  const s = readStore();
+  if (s.clones[cloneName]) { delete s.clones[cloneName]; writeStore(s); }
+});
+
+/** Every profile on disk or in profiles.json, sorted by name. */
+export function listProfiles(): ProfileInfo[] {
+  const s = readStore();
+  const names = new Set(Object.keys(s.profiles));
+  if (existsSync(profilesDir())) for (const e of readdirSync(profilesDir(), { withFileTypes: true })) if (e.isDirectory() && !e.name.startsWith(".")) names.add(e.name);
+  return [...names].sort().map((n) => {
+    const p = s.profiles[n] ?? fresh();
+    return info(n, { ...p, heldBy: isHeld(p) ? p.heldBy : null });
+  });
+}
+
+/** Update a profile's note or login time (creates its metadata entry); returns the new record. */
+export const noteProfile = async (name: string, patch: { note?: string; lastLoginAt?: string }): Promise<ProfileInfo> => {
+  profileDir(name);
+  return withLock(() => {
+    const s = readStore();
+    const p = (s.profiles[name] ??= fresh());
+    if (patch.note !== undefined) p.note = patch.note;
+    if (patch.lastLoginAt !== undefined) p.lastLoginAt = patch.lastLoginAt;
+    writeStore(s);
+    return info(name, p);
+  });
+};
+
+/** Delete a profile dir and metadata; throws while a live session holds it or one of its clones. */
+export const removeProfile = async (name: string): Promise<void> => {
+  const dir = profileDir(name);
+  return withLock(() => {
+    const s = readStore();
+    if (isHeld(s.profiles[name]) || liveClonesOf(s, name).length) throw new Error(`profile ${name} is in use by ${s.profiles[name]?.heldBy ?? "a clone"}; close its session first`);
+    rmSync(dir, { recursive: true, force: true });
+    delete s.profiles[name];
+    writeStore(s);
+  });
+};
+
+/**
+ * Reap tick: delete clones whose owner is not a live session and free exclusive holds of dead owners.
+ * Entries younger than `graceMs` are kept (their session record may not exist yet). Returns removed clone names.
+ */
+export const sweepClones = (liveSessionIds: Iterable<string>, graceMs = CLONE_GRACE_MS): Promise<string[]> => {
+  const live = new Set(liveSessionIds);
+  return withLock(() => {
+    const s = readStore();
+    const removed: string[] = [];
+    const known = existsSync(clonesDir()) ? readdirSync(clonesDir()) : [];
+    for (const c of new Set([...known, ...Object.keys(s.clones)])) {
+      const rec = s.clones[c];
+      if (rec?.reserved && Date.now() - rec.at < RESERVE_MAX_MS) continue; // copy in progress
+      if (rec && (live.has(rec.ownerId) || Date.now() - rec.at < graceMs)) continue;
+      if (!rec && graceMs > 0 && Date.now() - statSync(join(clonesDir(), c)).mtimeMs < graceMs) continue; // dir with no record yet
+      rmSync(join(clonesDir(), c), { recursive: true, force: true });
+      delete s.clones[c];
+      removed.push(c);
+    }
+    for (const p of Object.values(s.profiles)) {
+      const young = p.lastUsedAt !== null && Date.now() - Date.parse(p.lastUsedAt) < graceMs;
+      if (p.heldBy && !live.has(p.heldBy) && !young) p.heldBy = null;
+    }
+    writeStore(s);
+    return removed;
+  });
+};

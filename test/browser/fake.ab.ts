@@ -152,6 +152,7 @@ function parse(argv: string[]): Parsed {
     else if (a === "--args") p.args = next(++i).split("\n").filter(Boolean);
     else if (a === "--headed") p.headed = true;
     else if (a === "--json") p.json = true;
+    else if (a === "--config") next(++i); // accepted and ignored; it stays in calls.jsonl
     else p.rest.push(a ?? "");
   }
   return p;

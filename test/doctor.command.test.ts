@@ -46,7 +46,7 @@ posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/F
   fakes.restore();
   const proc = Bun.spawnSync([process.execPath, "src/cli.ts", "doctor"], { env, timeout: 30_000 });
   const out = proc.stdout.toString();
-  expect(out.split("\n").filter((l) => /^\S/.test(l))).toEqual(["Claude Code", "Install", "Model routing", "Protection", "Manager host", "Secrets", "Smart", "Brain"]);
+  expect(out.split("\n").filter((l) => /^\S/.test(l))).toEqual(["Claude Code", "Install", "Model routing", "Protection", "Manager host", "Secrets", "Smart", "Brain", "Browser"]);
   expect(out).toMatch(/^ {2}ok {4}secret store: .* \(write, read and delete work\)$/m);
   expect(readFileSync(fakes.log, "utf8")).toContain("claude-manager-doctor-probe");
   const flagged = out.split("\n").filter((l) => /^ {2}(warn|FAIL)/.test(l));

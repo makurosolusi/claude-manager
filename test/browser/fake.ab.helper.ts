@@ -7,6 +7,7 @@ import { homeDir, type Knobs, type SessionState } from "./fake.ab";
 const FAKE_SCRIPT = join(import.meta.dir, "fake.ab.ts");
 
 export type FakeAb = {
+  install(path: string, version?: string): string; // writes another wrapper (own path, optional reported version) bound to this state dir
   bin: string; // executable path, pass as the agent-browser binary
   dir: string; // state dir (also the temp root)
   env: Record<string, string>; // env to give the CLI (FAKE_AB_DIR)
@@ -32,14 +33,20 @@ export function writeFakeAb(root = mkdtempSync(join(tmpdir(), "fake-ab-"))): Fak
   const dir = join(root, "state");
   mkdirSync(join(dir, "sessions"), { recursive: true });
   const bin = join(root, "agent-browser");
-  writeFileSync(bin, `#!${process.execPath}\nimport { main } from ${JSON.stringify(FAKE_SCRIPT)};\nawait main(process.argv.slice(2), process.argv[1]);\n`);
-  chmodSync(bin, 0o755);
+  const install = (path: string, version?: string) => {
+    // Bakes the state dir (and optional version) in, since Bun.spawn does not pass later process.env assignments on.
+    const pin = version ? `process.env.FAKE_AB_VERSION = ${JSON.stringify(version)};\n` : "";
+    writeFileSync(path, `#!${process.execPath}\n${pin}process.env.FAKE_AB_DIR ??= ${JSON.stringify(dir)};\nconst { main } = await import(${JSON.stringify(FAKE_SCRIPT)});\nawait main(process.argv.slice(2), process.argv[1]);\n`);
+    chmodSync(path, 0o755);
+    return path;
+  };
+  install(bin);
   const env = { FAKE_AB_DIR: dir };
   const sessionFile = (id: string) => join(dir, "sessions", `${id}.json`);
   const session = (id: string) => (existsSync(sessionFile(id)) ? (JSON.parse(readFileSync(sessionFile(id), "utf8")) as SessionState) : null);
   const per = (id: string, kind: string) => lines(join(dir, "sessions", `${id}.${kind}.jsonl`));
   const fake: FakeAb = {
-    bin, dir, env,
+    bin, dir, env, install,
     async run(args, extra = {}) {
       const p = Bun.spawn([bin, ...args], { env: { ...process.env, ...env, ...extra }, stdout: "pipe", stderr: "pipe" });
       const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);

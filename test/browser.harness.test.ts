@@ -103,6 +103,13 @@ describe("fake agent-browser", () => {
 });
 
 describe("real-CLI shapes", () => {
+  test("--config <path> is accepted anywhere and recorded in calls", async () => {
+    expect((await fake.run(["--config", "/x/cfg.json", "--version"])).code).toBe(0);
+    await ab("cfg", "open", `${site.url}/`, "--config", "/x/cfg.json");
+    expect(fake.calls().filter((c) => c.argv.includes("--config")).length).toBe(2);
+    await ab("cfg", "close");
+  });
+
   test("url is not a verb, get url and get text need the right args, errors follow --json", async () => {
     await ab("r1", "open", `${site.url}/`);
     const bad = await ab("r1", "url");

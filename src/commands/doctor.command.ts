@@ -17,6 +17,7 @@ import type { Command } from "./command.types.ts";
 import { checkAuth } from "./doctor.auth.ts";
 import { checkConnectionSessions } from "./doctor.connection.ts";
 import { checkBrain } from "./doctor.brain.ts";
+import { checkBrowser } from "./doctor.browser.ts";
 import { checkDocumentsAccess, checkHost } from "./doctor.host.ts";
 import { checkFeedback } from "../feedback/feedback.doctor.ts";
 import { pathHint, sshPathCheck } from "./doctor.path.ts";
@@ -135,6 +136,7 @@ export const doctorCommand: Command = {
       await secretsSection(),
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
       ["Brain", checkBrain()],
+      ["Browser", await checkBrowser()],
     ];
     const sounds = await checkSounds();
     if (sounds.length) sections.push(["Sounds", sounds]);
