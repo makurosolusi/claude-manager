@@ -1,0 +1,1 @@
+Managers on your laptop and on your other machines can now talk both ways: `nodes reply` answers a node's report, and `nodes ask` on a node asks the laptop, with a limit of 6 automatic turns per thread.
