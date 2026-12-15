@@ -202,7 +202,7 @@ export const TOPICS: Record<string, Topic> = {
       "Your session start lists the machines under \"Machines you can reach\" (stored state), and a context line tells you when one is added or removed. `nodes list` checks them live and shows each node's manager ids; `remotes list` shows dashboard tunnels. Reach them only this way: never search git remotes or ~/.ssh/config. Adding or removing one is the owner's.",
     ],
     commands: ["nodes list", "nodes digest", "nodes ack", "nodes send", "nodes report", "nodes status", "remotes list"],
-    aliases: ["node", "remote", "fleet", "mesin", "machines", "machine", "server", "servers", "ssh", "komputer"],
+    aliases: ["node", "remote", "fleet", "mesin", "machines", "server", "servers", "ssh", "komputer"],
   },
   feedback: {
     summary: "Report claude-manager bugs, ideas and questions",
