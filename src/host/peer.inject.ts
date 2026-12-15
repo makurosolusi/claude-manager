@@ -1,0 +1,33 @@
+import type { ManagerRecord } from "./manager.record.ts";
+
+// How a peer message (a node report or a laptop reply, see nodes.wake.ts) reaches a manager's chat. An idle manager, or one
+// the idle reaper suspended, gets it as a turn now; a busy or budget-paused one gets it as a note on its next turn, so a
+// running turn is never cut and a paused manager is not woken by a peer.
+
+/** What the injector needs from the registry. */
+export interface PeerRegistry {
+  list(): ManagerRecord[];
+  managerIdle(id: string): boolean;
+  send(id: string, text: string, uuid: string): Promise<void>;
+  workerControl(id: string): { note(text: string): Promise<void> };
+}
+
+/** The injector for nodes.wake.ts: "turn" sent now, "note" queued for the next turn, "missing" no such manager. */
+export function peerInjector(reg: PeerRegistry, paused: (id: string) => boolean) {
+  return async (managerId: string, text: string): Promise<"turn" | "note" | "missing"> => {
+    const rec = reg.list().find((m) => m.id === managerId);
+    if (!rec) return "missing";
+    if (!paused(managerId) && (rec.status === "suspended" || reg.managerIdle(managerId))) {
+      await reg.send(managerId, text, crypto.randomUUID());
+      return "turn";
+    }
+    await reg.workerControl(managerId).note(text);
+    return "note";
+  };
+}
+
+/** The manager a peer wakes when its thread has none: the most recently active attended chat manager (no Telegram pin). */
+export function defaultPeerTarget(list: ManagerRecord[]): string | null {
+  const at = (m: ManagerRecord) => Date.parse(m.lastEventAt ?? m.createdAt) || 0;
+  return list.filter((m) => m.mode === "chat" && !m.unattended).sort((a, b) => at(b) - at(a))[0]?.id ?? null;
+}

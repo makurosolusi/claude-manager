@@ -9,6 +9,8 @@ import { readRole } from "./nodes.role.ts";
 import { startSupervisor, type SupervisorDeps } from "./nodes.supervisor.ts";
 import type { IngestResult } from "./nodes.inbox.ts";
 import type { OutboxItem } from "./nodes.types.ts";
+import { startWake, type PeerInject, type WakeRunner } from "./nodes.wake.ts";
+import type { HostEvent } from "../host/host.types.ts";
 
 /** How often the host notice is recomputed (it is also recomputed after every ingest). */
 export const NOTICE_TICK_MS = 60_000;
@@ -28,7 +30,14 @@ export interface NodesHostDeps {
   spawn?: SupervisorDeps["spawn"];
   /** Reports newly stored from a node (the Telegram relay); a throw is logged and does not stop the notice refresh. */
   onReports?: (node: string, items: OutboxItem[]) => void;
+  /** Wakes a manager about a node report or reply (nodes.wake.ts); absent = no wakes. */
+  inject?: PeerInject;
+  /** The laptop manager woken about a report whose thread has none yet. */
+  defaultTarget?: () => string | null;
 }
+
+/** What `startNodes` returns: `onHostEvent` feeds the wake runner's loop-guard reset. */
+export interface NodesHost { dispose(): void; onHostEvent(e: HostEvent): void }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
@@ -50,10 +59,11 @@ function noticeLines(db: Database): Record<string, string> {
  * Runs the laptop supervisor (when nodes are registered) and the node escalation (when role.json exists) inside the host.
  * A machine with neither does nothing and never creates nodes.db. Never throws: failures are logged.
  */
-export function startNodes(d: NodesHostDeps): { dispose(): void } {
-  const noop = { dispose() {} };
+export function startNodes(d: NodesHostDeps): NodesHost {
+  const noop = { dispose() {}, onHostEvent() {} };
   if (process.platform === "win32") return noop;
   let db: Database | undefined;
+  let wake: WakeRunner | undefined;
   let supervisor: { dispose(): void } | undefined;
   let escalation: { dispose(): void } | undefined;
   let nodeStarted = false;
@@ -101,6 +111,7 @@ export function startNodes(d: NodesHostDeps): { dispose(): void } {
     if (res.items.length && d.onReports) {
       try { d.onReports(node, res.items); } catch (err) { d.log(`nodes host: report hook failed for ${node}: ${err instanceof Error ? err.message : String(err)}`); }
     }
+    if (res.items.length) wake?.onIngest(node, res.items);
     refreshAfterIngest();
   }
 
@@ -114,6 +125,7 @@ export function startNodes(d: NodesHostDeps): { dispose(): void } {
     }
     if (!supervisor && (db || existsSync(dbFile))) {
       db ??= openNodesDb();
+      if (d.inject && !wake) wake = startWake({ db, inject: d.inject, defaultTarget: d.defaultTarget ?? (() => null), now: Date.now, log: d.log });
       if (!hasNodes(db)) return;
       supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest, onState: refresh });
     }
@@ -124,10 +136,12 @@ export function startNodes(d: NodesHostDeps): { dispose(): void } {
   refresh();
 
   return {
+    onHostEvent: (e) => wake?.onHostEvent(e),
     dispose() {
       disposed = true;
       clearInterval(timer);
       clearTimeout(pending);
+      wake?.dispose();
       supervisor?.dispose();
       escalation?.dispose();
       for (const code of shown.keys()) d.withdraw(code);

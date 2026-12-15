@@ -44,7 +44,8 @@ import { sweepUploads, UPLOAD_TTL_MS } from "./chat.attachments.ts";
 import { linkMovedChatsOnce } from "./chat.images.ts";
 import { hostTimers } from "./host.timers.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
-import { startNodes } from "../nodes/nodes.host.ts";
+import { startNodes, type NodesHost } from "../nodes/nodes.host.ts";
+import { defaultPeerTarget, peerInjector } from "./peer.inject.ts";
 import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
@@ -148,14 +149,14 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       log(`vault copy of ${id} failed: ${msg(err)}`);
     }
   };
-  let budget: HostBudget | undefined, conns: ConnectionWiring | undefined, tg: TelegramHost | undefined;
+  let budget: HostBudget | undefined, conns: ConnectionWiring | undefined, tg: TelegramHost | undefined, nodes: NodesHost | undefined;
   const projects = new Projects({ log });
   const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
   const onEvent = (e: HostEvent) => {
     subscribers.emit(e);
     tracker.onEvent(e);
     brain.onEvent(e);
-    budget?.onEvent(e); conns?.onEvent(e); tg?.onEvent(e);
+    budget?.onEvent(e); conns?.onEvent(e); tg?.onEvent(e); nodes?.onHostEvent(e);
     if (e.type === "approval") notify("approval", e.managerId);
     if (e.type === "ev" && (e.ev as UiEvent).type === "turn_end") {
       vaultCopy(e.managerId);
@@ -211,7 +212,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     notice, withdraw,
   });
   budget.writeMod();
-  const nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, onReports: (node, items) => tg?.onNodeReports(node, items) });
+  nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, onReports: (node, items) => tg?.onNodeReports(node, items),
+    inject: peerInjector(reg, (id) => budget?.paused(id) ?? false), defaultTarget: () => defaultPeerTarget(reg.list()) });
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = startFeedback({ log });
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });

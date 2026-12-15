@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { nodesDir, openNodesDb } from "../src/nodes/nodes.db.ts";
 import { ack } from "../src/nodes/nodes.inbox.ts";
 import { startNodes } from "../src/nodes/nodes.host.ts";
+import { getThread } from "../src/nodes/nodes.threads.ts";
 import type { StreamChild } from "../src/nodes/nodes.supervisor.ts";
 import { writeRole } from "./nodes.test.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -150,5 +151,21 @@ test("ingest-driven recomputes are throttled to one per second, with a trailing 
   await new Promise((r) => setTimeout(r, 1100));
   expect(calls.at(-1)).toBe("n1: 3 new reports. Run `claude-manager nodes digest`");
   expect(calls).toHaveLength(2);
+  h.dispose();
+});
+
+test("the wake runner: an ingested ask is queued for the default target, and an owner message resets its thread", async () => {
+  const db = addNode();
+  const h = startNodes({ notifyCommand: null, log: (l) => logs.push(l), spawn, notice: () => {}, withdraw: () => {},
+    inject: async () => "turn", defaultTarget: () => "lap1" });
+  await flush();
+  kids[0]!.line(env([item(1, "ask"), item(2, "progress")]));
+  await flush();
+  const row = db.query<{ target: string; pending: string }, []>("SELECT target, pending FROM wakes WHERE peer='node:n1'").get()!;
+  expect(row.target).toBe("lap1");
+  expect((JSON.parse(row.pending) as { id: string }[]).map((i) => i.id)).toEqual(["id-1"]);
+  expect(getThread(db, "n1", "id-1")!.autoTurns).toBe(1);
+  h.onHostEvent({ type: "ev", managerId: "lap1", ev: { type: "user", uuid: "u", text: "carry on" } });
+  expect(getThread(db, "n1", "id-1")!.autoTurns).toBe(0);
   h.dispose();
 });
