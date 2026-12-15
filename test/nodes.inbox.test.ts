@@ -116,3 +116,9 @@ test("unacked rows per node are capped; one alert marks the overflow and other n
   ack(db, { all: true, node: "n1" });
   expect(ingest(db, "n1", env([item(5004)]), 102).added).toBe(1);
 });
+
+test("a report's thread is kept, and a malformed thread is dropped", () => {
+  ingest(db, "n1", env([{ ...item(1), thread: "th-1" }, { ...item(2), thread: "bad thread!" }, item(3)]));
+  const threads = db.query<{ id: string; thread: string | null }, []>("SELECT id, thread FROM inbox ORDER BY rowid").all();
+  expect(threads).toEqual([{ id: "id-1", thread: "th-1" }, { id: "id-2", thread: null }, { id: "id-3", thread: null }]);
+});

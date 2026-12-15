@@ -45,6 +45,27 @@ CREATE TABLE IF NOT EXISTS forwards (
   node TEXT NOT NULL, localPort INTEGER NOT NULL UNIQUE, remoteHost TEXT NOT NULL DEFAULT '127.0.0.1', remotePort INTEGER NOT NULL,
   label TEXT, pid INTEGER, addedAt INTEGER NOT NULL, PRIMARY KEY (node, localPort)
 );
+-- Two-way manager messaging. No user_version bump: everything is additive (new tables, nullable or defaulted columns), so an older binary still opens the file.
+-- threads/replies: laptop side (one row per report thread with its loop-guard counter; replies a laptop manager or the owner sent back).
+CREATE TABLE IF NOT EXISTS threads (
+  node TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', nodeManagerId TEXT, nodeLabel TEXT, laptopManagerId TEXT,
+  autoTurns INTEGER NOT NULL DEFAULT 0, needsOwnerAt INTEGER, createdAt INTEGER NOT NULL, lastAt INTEGER NOT NULL,
+  PRIMARY KEY (node, id)
+);
+CREATE TABLE IF NOT EXISTS replies (
+  id TEXT PRIMARY KEY, node TEXT NOT NULL, thread TEXT NOT NULL, nodeManagerId TEXT, fromLabel TEXT NOT NULL DEFAULT '',
+  machine TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, byOwner INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
+);
+-- inbound: node side (replies from the laptop; the laptop's reply id makes a retried ssh idempotent).
+CREATE TABLE IF NOT EXISTS inbound (
+  id TEXT PRIMARY KEY, thread TEXT NOT NULL, managerId TEXT, fromLabel TEXT NOT NULL DEFAULT '', machine TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, receivedAt INTEGER NOT NULL, readAt INTEGER
+);
+-- wakes: both sides; the wake gate's batch, rate and dedupe state, so a host restart keeps it.
+CREATE TABLE IF NOT EXISTS wakes (
+  peer TEXT NOT NULL, target TEXT NOT NULL, pending TEXT NOT NULL DEFAULT '[]', firstPendingAt INTEGER, lastWakeAt INTEGER,
+  recent TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (peer, target)
+);
 `;
 
 /** Opens nodes.db (owner-only, WAL), creates the schema and the instanceId on first open; refuses a newer schema. */
@@ -70,6 +91,7 @@ export function openNodesDb(path = join(nodesDir(), "nodes.db")): Database {
     addRemoteNameColumns(db);
     addOutboxTgColumn(db);
     addSenderColumns(db);
+    addThreadColumns(db);
     db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('instanceId', ?)", [Bun.randomUUIDv7()]);
     db.run(`PRAGMA user_version = ${NODES_SCHEMA_VERSION}`);
   });
@@ -111,6 +133,21 @@ function addSenderColumns(db: Database): void {
   if (!has("outbox").has("label")) db.run("ALTER TABLE outbox ADD COLUMN label TEXT");
   const inbox = has("inbox");
   for (const col of ["managerId", "label", "project"]) if (!inbox.has(col)) db.run(`ALTER TABLE inbox ADD COLUMN ${col} TEXT`);
+}
+
+/**
+ * Thread id on reports (outbox.thread on a node, inbox.thread on the laptop) and the laptop's per-node loop-guard counter
+ * (nodes.autoTurns, nodes.needsOwnerAt). Added only when missing (SQLite has no ADD COLUMN IF NOT EXISTS), NULL/0 for old rows.
+ * The inbox index is made here, after its column exists.
+ */
+function addThreadColumns(db: Database): void {
+  const has = (table: string) => new Set(db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  if (!has("outbox").has("thread")) db.run("ALTER TABLE outbox ADD COLUMN thread TEXT");
+  if (!has("inbox").has("thread")) db.run("ALTER TABLE inbox ADD COLUMN thread TEXT");
+  const nodes = has("nodes");
+  if (!nodes.has("autoTurns")) db.run("ALTER TABLE nodes ADD COLUMN autoTurns INTEGER NOT NULL DEFAULT 0");
+  if (!nodes.has("needsOwnerAt")) db.run("ALTER TABLE nodes ADD COLUMN needsOwnerAt INTEGER");
+  db.run("CREATE INDEX IF NOT EXISTS inbox_node_thread ON inbox (node, thread)");
 }
 
 /** v1 keyed the laptop inbox by id alone, so one node could pre-claim another's ids; v2 keys it by (node, id). */

@@ -3,10 +3,10 @@ import { CliError } from "../cli.error.ts";
 import { immediate } from "./nodes.db.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
 import { cleanLabel, cleanPart } from "../control/peer.identity.ts";
-import { BODY_MAX, type Envelope, type Kind, type OutboxItem, REF_MAX, REFS_MAX, SUPPORTED_PROTOCOLS, TITLE_MAX } from "./nodes.types.ts";
+import { BODY_MAX, type Envelope, type Kind, type OutboxItem, REF_MAX, REFS_MAX, SUPPORTED_PROTOCOLS, THREAD_ID_RE, TITLE_MAX } from "./nodes.types.ts";
 
 /** One stored report. */
-export interface InboxRow { id: string; node: string; rowid: number; kind: string; title: string; body: string; refs: string; createdAt: number; receivedAt: number; ackedAt: number | null; managerId?: string | null; label?: string | null; project?: string | null }
+export interface InboxRow { id: string; node: string; rowid: number; kind: string; title: string; body: string; refs: string; createdAt: number; receivedAt: number; ackedAt: number | null; managerId?: string | null; label?: string | null; project?: string | null; thread?: string | null }
 /** What one ingest did; `skipped` counts items rejected as malformed, `received` all items the node sent. */
 export interface IngestResult { added: number; cursor: number; reset: boolean; received: number; skipped: number; gap?: { after: number; before: number }; items: OutboxItem[] }
 
@@ -27,6 +27,7 @@ function clean(it: Partial<OutboxItem> | null): (OutboxItem & { rowid: number })
   return {
     id: it.id, v: 1, kind: cleanKind(it.kind) as Kind, title: text(it.title, TITLE_MAX), body, refs, createdAt: Number.isFinite(it.createdAt) ? it.createdAt! : 0, rowid: it.rowid,
     ...(Number.isFinite(it.tgSentAt) ? { tgSentAt: it.tgSentAt } : {}), ...sender(it),
+    ...(typeof it.thread === "string" && THREAD_ID_RE.test(it.thread) ? { thread: it.thread } : {}),
   };
 }
 
@@ -65,8 +66,8 @@ export function ingest(db: Database, node: string, env: Envelope, now = Date.now
     const inserted: OutboxItem[] = [];
     for (const it of items) {
       if (room <= 0) { dropped++; continue; }
-      const n = db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt,managerId,label,project) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-        [it.id, node, it.rowid, it.kind, it.title, it.body, JSON.stringify(it.refs), it.createdAt, now, it.managerId ?? null, it.label ?? null, it.project ?? null]).changes;
+      const n = db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt,managerId,label,project,thread) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [it.id, node, it.rowid, it.kind, it.title, it.body, JSON.stringify(it.refs), it.createdAt, now, it.managerId ?? null, it.label ?? null, it.project ?? null, it.thread ?? null]).changes;
       if (n === 1) inserted.push(it);
       added += n;
       room -= n;

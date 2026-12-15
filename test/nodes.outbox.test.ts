@@ -93,3 +93,11 @@ test("a foreign instance resets to 0; expired rows give a gap", () => {
   expect(readSince(db, { since: 0, limit: 10 }).gap).toEqual({ after: 0, before: 3 });
   expect(readSince(db, { since: 2, limit: 10 }).gap).toBeUndefined();
 });
+
+test("a report keeps its thread through the outbox and an invalid thread is refused", () => {
+  const item = add("asking", { thread: "abc-123" });
+  expect(item.thread).toBe("abc-123");
+  expect(readSince(db, { since: 0, limit: 10 }).items[0]!.thread).toBe("abc-123");
+  expect(add("plain").thread).toBeUndefined();
+  expect(() => add("bad", { thread: "has space" })).toThrow(/thread must be/);
+});

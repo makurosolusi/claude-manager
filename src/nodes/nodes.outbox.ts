@@ -5,7 +5,7 @@ import { immediate } from "./nodes.db.ts";
 import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import {
-  BODY_MAX, KINDS, OUTBOX_ROW_CAP, PROTOCOL, REFS_MAX, REF_MAX, RETENTION_DAYS, TITLE_MAX,
+  BODY_MAX, KINDS, OUTBOX_ROW_CAP, PROTOCOL, REFS_MAX, REF_MAX, RETENTION_DAYS, THREAD_ID_RE, TITLE_MAX,
   type Envelope, type Kind, type OutboxItem,
 } from "./nodes.types.ts";
 import { readRole } from "./nodes.role.ts";
@@ -14,13 +14,13 @@ import { cleanLabel } from "../control/peer.identity.ts";
 const DAY_MS = 86_400_000;
 const MIN_MS = 60_000;
 
-export interface ReportInput { kind: string; title: string; body?: string; refs?: string[]; managerId?: string; project?: string; label?: string }
+export interface ReportInput { kind: string; title: string; body?: string; refs?: string[]; managerId?: string; project?: string; label?: string; thread?: string }
 
-interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; label: string | null; project: string | null; createdAt: number; tgSentAt: number | null }
+interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; label: string | null; project: string | null; thread: string | null; createdAt: number; tgSentAt: number | null }
 
 const toItem = (r: Row): OutboxItem => ({
   id: r.id, v: r.v, kind: r.kind, title: r.title, body: r.body, refs: JSON.parse(r.refs) as string[],
-  ...(r.managerId ? { managerId: r.managerId } : {}), ...(r.label ? { label: r.label } : {}), ...(r.project ? { project: r.project } : {}), createdAt: r.createdAt, rowid: r.rowid,
+  ...(r.managerId ? { managerId: r.managerId } : {}), ...(r.label ? { label: r.label } : {}), ...(r.project ? { project: r.project } : {}), ...(r.thread ? { thread: r.thread } : {}), createdAt: r.createdAt, rowid: r.rowid,
   ...(r.tgSentAt !== null ? { tgSentAt: r.tgSentAt } : {}),
 });
 
@@ -68,10 +68,13 @@ export function appendReport(db: Database, input: ReportInput, now = Date.now())
   if (!title) throw new CliError("report title is required");
   const body = maskText(input.body ?? "", { prose: true }).text.slice(0, BODY_MAX);
   const refs = (input.refs ?? []).slice(0, REFS_MAX).map((r) => maskText(String(r), { prose: true }).text.slice(0, REF_MAX));
+  const thread = input.thread?.trim() || undefined;
+  if (thread !== undefined && !THREAD_ID_RE.test(thread)) throw new CliError("thread must be a report id (letters, digits . _ : -, at most 64)");
   const rowid = immediate(db, () => {
     const id = insert(db, input.kind as Kind, title, body, refs, input.managerId, input.project, now);
     const label = cleanLabel(input.label);
     if (label) db.run("UPDATE outbox SET label = ? WHERE rowid = ?", [label, id]);
+    if (thread) db.run("UPDATE outbox SET thread = ? WHERE rowid = ?", [thread, id]);
     prune(db, now);
     return id;
   });

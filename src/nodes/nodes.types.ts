@@ -29,6 +29,21 @@ export const HEARTBEAT_MS = 15000;
 /** Milliseconds between outbox polls by the follower. */
 export const POLL_MS = 1000;
 
+/** Report kinds that wake the receiving manager (progress stays quiet). */
+export const WAKE_KINDS: readonly string[] = ["ask", "done", "blocker", "alert"];
+/** Wake gate: how long the first offer waits so a burst becomes one wake. */
+export const BATCH_MS = 60_000;
+/** Wake gate: shortest gap between two wakes of one peer. */
+export const WAKE_GAP_MS = 120_000;
+/** Wake gate: a kind+title already woken within this long is not offered again. */
+export const WAKE_DEDUPE_MS = 600_000;
+/** Loop guard: automatic turns allowed on one thread before it needs the owner. */
+export const THREAD_TURNS = 6;
+/** Loop guard: automatic turns allowed per node across all its threads. */
+export const NODE_TURNS = 12;
+/** Thread and report ids: the shape a node or laptop accepts. */
+export const THREAD_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+
 /** One report in a node's outbox. */
 export interface OutboxItem {
   id: string;
@@ -41,6 +56,8 @@ export interface OutboxItem {
   /** The reporting manager's permanent label ("<machine> · <folder>"); absent from older nodes. */
   label?: string;
   project?: string;
+  /** The id of the report that opened the conversation; absent on a report that is not part of one. */
+  thread?: string;
   createdAt: number;
   rowid: number;
   /** When the node itself sent this to the owner's Telegram (laptop offline); the laptop then skips it. */
