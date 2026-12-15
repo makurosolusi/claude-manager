@@ -6,7 +6,8 @@ import { useTempHome } from "./test.home.ts";
 
 useTempHome();
 
-const SHORT_MS = 300; // test-only: the runner timeout
+// test-only: the runner timeout. It starts at spawn, so it must outlast a loaded machine starting `sh` and writing the pid file.
+const SHORT_MS = 1500;
 const HANG_S = 30; // test-only: how long the fake binary would sleep
 
 test("a call that outlives the timeout is killed and ends with code 124 and a timed-out line", async () => {
