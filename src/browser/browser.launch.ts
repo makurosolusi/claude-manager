@@ -48,6 +48,15 @@ export function buildLaunchArgs(o: LaunchOpts): string[] {
   return argv;
 }
 
+/** agent-browser's launch flag for the download folder (its env twin is AGENT_BROWSER_DOWNLOAD_PATH, which launchEnv strips). */
+export const DOWNLOAD_PATH_FLAG = "--download-path";
+
+/**
+ * Global flags that send a session's page downloads to `dir` under their own names instead of the owner's ~/Downloads
+ * (spike WAVE4.md §2). A flag rather than the env: it is per launch, and the runner's env is the same for every call.
+ */
+export const downloadPathArgs = (dir: string): string[] => [DOWNLOAD_PATH_FLAG, dir];
+
 /**
  * The live view's frame size cap: the headless window's own size, so a 1440x813 page streams 1:1 (agent-browser's
  * default 1280x720 cap downscales it; wave 0 spike c: about +30% bytes a frame). Read when the daemon starts.

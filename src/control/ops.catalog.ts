@@ -97,6 +97,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "PUT", path: "/api/claude/binary", reason: "owner only: it picks the program the host runs, so an agent must not set it; the owner uses the Claude page (loopback-only) or config set claudePath in their own terminal (refused in an agent session)" },
   { method: "POST", path: "/api/claude/auth/login", reason: "dashboard only: the owner signs in in their own browser on this computer; an agent must not start or finish a sign-in for them" },
   { method: "POST", path: "/api/claude/auth/login/cancel", reason: "dashboard only: the owner's own cancel of the sign-in they started" },
+  { method: "POST", path: "/api/browser/sessions/:id/upload", reason: "dashboard only: the owner answers a page's file chooser with files from their own computer while they hold the browser; the route refuses agent callers, and an agent uses the `upload` verb of `claude-manager browser`" },
   { method: "POST", path: "/api/workspace/upload", reason: "dashboard only: the browser sends raw file bytes (a dropped file or pasted image); an agent writes files with its own tools" },
   { method: "PUT", path: "/api/workspace/files/text", reason: "dashboard only: the Workspace editor saves a file with an etag check; an agent edits files with its own tools" },
   { method: "POST", path: "/api/workspace/files/ops", reason: "dashboard only: the Workspace file tree creates, renames and deletes with the owner's click and confirmation; an agent uses its own tools" },

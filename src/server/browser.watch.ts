@@ -1,9 +1,10 @@
 import type { Runner } from "../browser/browser.runner.ts";
-import type { CdpDialog, CdpEvents } from "./browser.cdp.ts";
+import type { CdpChooser, CdpDialog, CdpEvents, CdpHandle } from "./browser.cdp.ts";
 import type { ServerFrame } from "./managers.types.ts";
 
 // While the owner holds a session, a CDP watcher (browser.cdp.ts) follows its popups and reports its JS dialogs, so
-// the live view behaves like a normal browser (v2 plan wave 3). Started on take-over, stopped on hand-back and when
+// the live view behaves like a normal browser (v2 plan wave 3), and holds its file choosers for the owner's upload
+// (wave 4; while the agent holds it nothing is intercepted and it uses the `upload` verb). Started on take-over, stopped on hand-back and when
 // the session ends; a failed connect or a dropped watcher is retried with backoff while the owner still holds it.
 // Alerts are left out: agent-browser accepts them itself (spike WAVE3.md §1).
 
@@ -14,7 +15,7 @@ export const WATCH_RETRY_MAX_MS = 30_000;
 export interface WatchHooks {
   run: () => Runner;
   cdpUrlOf: (run: Runner, id: string) => Promise<string>;
-  watchCdp: (id: string, wsUrl: string, on: CdpEvents) => { close(): void };
+  watchCdp: (id: string, wsUrl: string, on: CdpEvents) => CdpHandle;
   followPopup: (run: Runner, id: string, targetId: string) => Promise<string | null>;
   /** True while the owner holds the session: retries stop once not. */
   ownerHolds: (id: string) => boolean;
@@ -22,6 +23,8 @@ export interface WatchHooks {
   followed: (id: string, tab: string) => void;
   /** A dialog the page waits on opened, or (null) it closed. */
   dialog: (id: string, d: CdpDialog | null) => void;
+  /** A file chooser opened, or (null) it was answered, cancelled, or went with its page or the watch. */
+  chooser: (id: string, c: CdpChooser | null) => void;
   retryFirstMs?: number;
   retryMaxMs?: number;
 }
@@ -35,7 +38,7 @@ export function dialogFrame(id: string, d: CdpDialog | null): ServerFrame {
 interface Watch {
   closed: boolean;
   /** The live connection; events of an older one are ignored. */
-  conn: { handle: { close(): void } | null } | null;
+  conn: { handle: CdpHandle | null } | null;
   timer: ReturnType<typeof setTimeout> | null;
   delay: number;
 }
@@ -44,6 +47,7 @@ interface Watch {
 export function createOwnerWatch(h: WatchHooks) {
   const watches = new Map<string, Watch>();
   const dialogs = new Map<string, CdpDialog>();
+  const choosers = new Map<string, CdpChooser>();
   const firstMs = h.retryFirstMs ?? WATCH_RETRY_FIRST_MS;
   const maxMs = h.retryMaxMs ?? WATCH_RETRY_MAX_MS;
 
@@ -51,10 +55,28 @@ export function createOwnerWatch(h: WatchHooks) {
     if (dialogs.delete(id)) h.dialog(id, null);
   }
 
-  /** The connection failed or dropped: try again later while the owner holds the page. An open dialog is kept (the page still waits on it). */
+  function closeChooser(id: string) {
+    if (choosers.delete(id)) h.chooser(id, null);
+  }
+
+  /** Puts the owner's files (paths on this machine) into the open chooser's input; throws when there is none or Chrome refuses. */
+  async function fillChooser(id: string, files: string[]): Promise<void> {
+    const c = choosers.get(id);
+    const handle = watches.get(id)?.conn?.handle;
+    if (!c) throw new Error(`no file chooser is open in ${id}`);
+    if (!handle?.setFiles) throw new Error(`the page of ${id} is not connected; pick the file again`);
+    await handle.setFiles(c.session, c.backendNodeId, files);
+    if (choosers.get(id) === c) closeChooser(id);
+  }
+
+  /**
+   * The connection failed or dropped: try again later while the owner holds the page. An open dialog is kept (the page
+   * still waits on it); a chooser is not (its interception went with the connection).
+   */
   function retry(id: string, w: Watch, why: string) {
     w.conn?.handle?.close();
     w.conn = null;
+    closeChooser(id);
     if (w.closed || w.timer) return;
     if (!h.ownerHolds(id)) return void stop(id);
     console.warn(`dashboard: browser ${id}: popups and dialogs not followed, retry in ${w.delay} ms: ${why}`);
@@ -85,6 +107,14 @@ export function createOwnerWatch(h: WatchHooks) {
       },
       dialogClosed() {
         if (live()) closeDialog(id);
+      },
+      chooser(c) {
+        if (!live()) return;
+        choosers.set(id, c);
+        h.chooser(id, c);
+      },
+      navigated(session) {
+        if (live() && choosers.get(id)?.session === session) closeChooser(id);
       },
       error(e) {
         if (live()) retry(id, w, e.message);
@@ -121,6 +151,7 @@ export function createOwnerWatch(h: WatchHooks) {
       watches.delete(id);
     }
     closeDialog(id);
+    closeChooser(id);
   }
 
   return {
@@ -130,6 +161,11 @@ export function createOwnerWatch(h: WatchHooks) {
     answered: closeDialog,
     /** The dialog open now in a session, for a viewer who joins. */
     dialogOf: (id: string) => dialogs.get(id) ?? null,
+    /** The file chooser open now in a session, for a viewer who joins. */
+    chooserOf: (id: string) => choosers.get(id) ?? null,
+    fillChooser,
+    /** The owner cancelled the chooser: forget it (the page simply gets no file). */
+    cancelChooser: closeChooser,
     watching: (id: string) => watches.has(id),
     stopAll: () => [...watches.keys()].forEach(stop),
   };

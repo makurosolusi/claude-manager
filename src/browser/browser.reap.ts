@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { auditBrowser } from "./browser.audit.ts";
 import { closeSession, sweepLeftovers } from "./browser.close.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
+import { sweepDownloads } from "./browser.downloads.ts";
 import { shotsDir } from "./browser.paths.ts";
 import { readSessions, type StoredSession } from "./browser.registry.ts";
 
@@ -68,11 +69,13 @@ export interface ReapResult {
   /** Sessions that could not be closed this pass (error text, no secrets). */
   failed: { id: string; error: string }[];
   shots: number;
+  /** Downloads folders of sessions gone for 7 days, removed this pass. */
+  downloads: number;
 }
 
 /**
  * Housekeeping, on every browser CLI call and on the dashboard's 60 s tick: closes unreachable and idle sessions (by
- * exact session id only), sweeps agent-browser's leftover files, profile clones with no live session, and old shots.
+ * exact session id only), sweeps agent-browser's leftover files, profile clones with no live session, old shots, and downloads folders of sessions gone for 7 days.
  */
 export async function reap(deps: BrowserDeps): Promise<ReapResult> {
   const closed: ReapResult["closed"] = [];
@@ -91,5 +94,5 @@ export async function reap(deps: BrowserDeps): Promise<ReapResult> {
   const live = readSessions().map((s) => s.id);
   sweepOrphanFiles(new Set(live), deps);
   await deps.profiles.sweepClones(live);
-  return { closed, failed, shots: sweepShots(deps) };
+  return { closed, failed, shots: sweepShots(deps), downloads: sweepDownloads(new Set(live), deps.now()) };
 }

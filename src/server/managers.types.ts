@@ -107,7 +107,9 @@ export type ClientFrame =
   /** The owner's pane size in CSS pixels: the page is resized to it (clamped 500-1440 x 300-900, debounced) while the owner holds control. */
   | { type: "bresize"; id: string; w: number; h: number }
   /** Take over (`take: true`) or hand back the browser. */
-  | { type: "bcontrol"; id: string; take: boolean };
+  | { type: "bcontrol"; id: string; take: boolean }
+  /** The owner closed the page's file chooser without picking (same rights as binput); answer it with POST /api/browser/sessions/:id/upload instead. */
+  | { type: "bchooser"; id: string; cancel: true };
 
 const MOVES = ["moveToBeginningOfLine", "moveToEndOfLine", "moveWordLeft", "moveWordRight", "moveToBeginningOfDocument", "moveToEndOfDocument"] as const;
 /** Editing commands a key event may carry (Chrome's names). Paste is not one: it goes as input_insert_text. */
@@ -134,7 +136,7 @@ export interface BrowserTab {
 }
 
 /** The browser client frame types. */
-export const BROWSER_FRAMES = ["bsub", "bunsub", "back", "binput", "bnav", "btab", "bcopy", "bdialog", "bresize", "bcontrol"] as const;
+export const BROWSER_FRAMES = ["bsub", "bunsub", "back", "binput", "bnav", "btab", "bcopy", "bdialog", "bresize", "bcontrol", "bchooser"] as const;
 export type BrowserFrame = Extract<ClientFrame, { type: (typeof BROWSER_FRAMES)[number] }>;
 
 /** The terminal client frame types. */
@@ -181,6 +183,11 @@ export type ServerFrame =
   /** A JS dialog (confirm, prompt, beforeunload) the page waits on, or `closed`: sent to viewers with input rights while the owner holds control. */
   | { type: "bdialog"; id: string; kind: "alert" | "confirm" | "prompt" | "beforeunload"; message: string; prompt?: string }
   | { type: "bdialog"; id: string; closed: true }
+  /** The page opened a file chooser (`multiple`: it takes several files), or `closed` (answered, cancelled, page navigated, owner let go): to viewers with input rights while the owner holds control. */
+  | { type: "bchooser"; id: string; multiple: boolean }
+  | { type: "bchooser"; id: string; closed: true }
+  /** How many files the session's downloads folder holds, to viewers with input rights: on joining and when it changes. */
+  | { type: "bdownloads"; id: string; count: number }
   /** The outcome of a btab, bcopy, bdialog or bresize, to its sender; `error` is one short line. */
   | { type: "bopres"; id: string; op: "tab" | "copy" | "dialog" | "resize"; ok: boolean; error?: string }
   /** A refused browser action: 400 bad frame, 403 no input rights, 404 no session, 409 owner not in control, 429 backed up, 502 stream failed. */

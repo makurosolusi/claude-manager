@@ -17,6 +17,7 @@ claude-manager browser close
 - Agents never call agent-browser directly and never touch its live-view port.
 - While you hold a browser, read-only verbs (`snapshot`, `get`, `screenshot`) still work; anything else exits with code 75, "Owner has control of <id>. Run `browser wait`, then snapshot again." `browser wait` returns when you hand back (10 minutes at most). The next command then says how long you used it and which page it is on.
 - `browser list` shows open sessions, `browser shot` saves a screenshot under `browser/shots/`.
+- Files: `browser upload <selector> <file...>` puts files into a file input (a click on the page's choose-file button opens nothing for an agent). What a page downloads goes to the session's own folder, never your `~/Downloads`; `browser downloads [--session id] [--json]` lists it, newest first, with absolute paths the agent can read. Only the session's own agent (or you) can list it.
 - The guide for agents is `claude-manager guide browser`, and the same rules are in the claude-manager skill.
 
 ## The big view
@@ -84,7 +85,9 @@ Chrome is the real Google Chrome on your machine (macOS: `/Applications/Google C
 
 ## Where things live
 
-All under `~/.claude-manager/browser/`: `bin/` (the pinned binary), `sessions/` (one JSON file per open browser), `profiles/` (Chrome folders, `.clones/` for copies), `profiles.json` (notes, no secrets), `shots/` (screenshots, swept after 7 days), `detection.json` (last check). `claude-manager uninstall --purge-data` removes all of it with the rest of `~/.claude-manager`; a plain `uninstall` leaves it.
+All under `~/.claude-manager/browser/`: `bin/` (the pinned binary), `sessions/` (one JSON file per open browser), `profiles/` (Chrome folders, `.clones/` for copies), `profiles.json` (notes, no secrets), `shots/` (screenshots, swept after 7 days), `downloads/<session id>/` (what that browser's pages downloaded, plus the files you gave its file choosers in a hidden folder; private to you, removed 7 days after the browser closed), `detection.json` (last check).
+
+The dashboard reads them through owner-only routes (agents are refused, the dashboard token is needed): `GET /api/browser/sessions/:id/downloads` (`[{name, size, mtime}]`, newest first, `?limit=` 1-200), `GET /api/browser/sessions/:id/downloads/:name` (the file, as an attachment), and `POST /api/browser/sessions/:id/upload` (multipart field `files`, up to 20 files and 50 MB; answers the page's open file chooser with `{ok, error?}`). On the live socket, `bchooser {id, multiple}` / `{id, closed: true}` and `bdownloads {id, count}` go to viewers who may drive; `bchooser {id, cancel: true}` gives a chooser up. `claude-manager uninstall --purge-data` removes all of it with the rest of `~/.claude-manager`; a plain `uninstall` leaves it.
 
 ## Safety rules
 
