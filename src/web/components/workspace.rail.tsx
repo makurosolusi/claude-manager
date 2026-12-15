@@ -126,7 +126,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
     void settle(run, { onChanged, then, onFail: (e) => setFailure(`Could not ${what}: ${whyOf(e)}`) });
   };
   const raw: Item[] = [
-    ...recents.live.map((m): Item => ({ kind: "live", m, title: chatTitle(m, recents.titles), at: m.lastEventAt ?? m.createdAt })),
+    ...recents.live.map((m): Item => ({ kind: "live", m, title: chatTitle(m), at: m.lastEventAt ?? m.createdAt })),
     ...recents.past.map((o): Item => ({ kind: "past", o, title: names[o.sessionId] ?? o.title ?? "Earlier chat", at: o.lastTs })),
   ];
   const stamps = duplicateStamps(raw, new Date());
@@ -148,7 +148,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
     body: `${deleteSummary(list.map(pickOf))} ${DELETE_BODY}` });
   const blocked = chosen.filter((i) => blockOf(i) !== null);
   return (
-    <ProjectsPane chats={panel} roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={(m) => chatTitle(m, recents.titles)} onNavigate={onNavigate} onFolder={onFolder} onRootsChanged={onRootsChanged}
+    <ProjectsPane chats={panel} roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={chatTitle} onNavigate={onNavigate} onFolder={onFolder} onRootsChanged={onRootsChanged}
       onArchiveChat={(c) => clean.archive([chatPick(c)])} onDeleteChat={(c) => setAsk({ op: "delete", title: "Delete this chat?", label: "Delete chat", picks: [chatPick(c)], body: DELETE_BODY })}>
     <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
       <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1">

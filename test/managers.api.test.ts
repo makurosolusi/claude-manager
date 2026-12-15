@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig, saveConfig } from "../src/config/config.store.ts";
+import { chatDay } from "../src/control/chat.title.fallback.ts";
 import { addDivision, setProjectDefault } from "../src/divisions/divisions.service.ts";
 import { writeOwned } from "../src/host/host.owned.ts";
 import { STALE_AFTER_MS, STALL_AFTER_MS, writeBeat } from "../src/policy/heartbeat.ts";
@@ -21,7 +22,8 @@ describe("managers REST, happy path", () => {
     const r = await call(req("GET", "/api/managers"));
     warn.mockRestore();
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ managers: [record({ cwd: "/tmp/p" })].map((m) => ({ ...m, cwdMissing: true, stalledWorkers: 0, workers: 0 })), others: [], max: 4, hostHealth: [], hostStartedAt: expect.any(String) });
+    // the list titles every chat (chat.title.ts): no session facts yet, so "<project> · <day>"
+    expect(r.body).toEqual({ managers: [record({ cwd: "/tmp/p" })].map((m) => ({ ...m, title: `p · ${chatDay(m.createdAt)}`, titleRank: 4, cwdMissing: true, stalledWorkers: 0, workers: 0 })), others: [], max: 4, hostHealth: [], hostStartedAt: expect.any(String) });
   });
 
   test("GET /api/managers: stalledWorkers counts stalled workers of that manager, never ended ones", async () => {

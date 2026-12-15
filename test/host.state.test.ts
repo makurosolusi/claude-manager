@@ -53,7 +53,8 @@ describe("state.json records", () => {
       expect(() => loadBootState()).toThrow("invalid host state");
     }
     write([{ id: "a", cwd: "/x" }]);
-    expect(loadBootState().managers).toEqual([{ id: "a", cwd: "/x", restarts: [] } as unknown as ManagerRecord]);
+    // the boot read also backfills the chat title: the project alone, as a partial record has no creation date
+    expect(loadBootState().managers).toEqual([{ id: "a", cwd: "/x", restarts: [], title: "x", titleRank: 4 } as unknown as ManagerRecord]);
     write([{ cwd: "/x" }]);
     expect(loadState().managers).toHaveLength(1); // readers of one field stay lenient
   });

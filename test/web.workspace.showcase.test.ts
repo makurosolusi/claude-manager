@@ -213,7 +213,7 @@ describe("rail", () => {
     expect(s.text).toBe("Claude connected · via custom endpoint");
     expect(s.tip).toContain("Settings › Claude Code");
     expect(s.sheet).toBe(false);
-    const html = renderToStaticMarkup(createElement(WorkspaceRail, { roots: [], root: undefined, chatId: undefined, recents: { live: [], past: [], loaded: true, more: false, loadMore: () => {}, titles: {} }, onNavigate: () => {}, auth: { view, err: null } }));
+    const html = renderToStaticMarkup(createElement(WorkspaceRail, { roots: [], root: undefined, chatId: undefined, recents: { live: [], past: [], loaded: true, more: false, loadMore: () => {} }, onNavigate: () => {}, auth: { view, err: null } }));
     expect(html).toContain('role="tooltip"');
     expect(html).toContain("Change it in Settings › Claude Code.");
   });
