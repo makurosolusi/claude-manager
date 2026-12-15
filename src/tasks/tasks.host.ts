@@ -12,7 +12,7 @@ import { mirrorOps, nextEpoch, scopeOf, type MirrorOp, type MirrorState } from "
 import { ownerHandlers } from "./tasks.owner.ts";
 import { writeOpenSnapshot } from "./tasks.open.ts";
 import { fire, mirrored, syncRemoved, syncReview, syncRuns, type SyncCtx, type TasksHost } from "./tasks.sync.ts";
-import { getTask, listHistory, listTasks, runsOf, subtasksOf, updateFields, upsertTask } from "./tasks.store.ts";
+import { getTask, listHistory, listTasks, runsOf, setOrigin, subtasksOf, updateFields, upsertTask } from "./tasks.store.ts";
 import { DIGEST_OPEN_MAX, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
 import type { TasksListArgs, TasksVerbs } from "./tasks.verbs.types.ts";
 
@@ -32,6 +32,8 @@ export interface TasksDeps {
   budgetPaused: (managerId: string) => boolean;
   /** Tells the owner once that the task system could not start (the host runs on without it). */
   notify?: (title: string) => void;
+  /** The Telegram chat of a task made at `at` (telegram.follow.ts `turnOriginFor`); null outside a Telegram-started turn. */
+  originOf?: SyncCtx["originOf"];
   /** Test seams: the DB path, the clock and the interval. */
   dbPath?: string;
   now?: () => number;
@@ -50,7 +52,9 @@ async function applyOp(s: SyncCtx, m: Mgr, op: MirrorOp): Promise<boolean> {
     const recent = listTasks(s.db, { managerId: m.id, status: [...OPEN_STATUSES], limit: 50 }).items.filter((t) => t.scope === op.scope && now - t.createdAt <= AUTO_DEDUPE_MS);
     const auto = autoTaskFor(op.title, recent);
     if (auto) updateFields(s.db, auto.id, { extId: op.extId, ...(parentId ? { parentId } : {}) }, by, now);
-    else upsertTask(s.db, { project: m.projectKey, cwd: m.cwd, managerId: m.id, scope: op.scope, title: op.title, body: op.body, source: "manager", extId: op.extId, parentId }, by, now);
+    const id = auto?.id ?? upsertTask(s.db, { project: m.projectKey, cwd: m.cwd, managerId: m.id, scope: op.scope, title: op.title, body: op.body, source: "manager", extId: op.extId, parentId }, by, now).task.id;
+    const origin = s.originOf?.(m.id, op.at ?? now);
+    if (origin) setOrigin(s.db, id, origin);
     return true;
   }
   const t = mirrored(s.db, op.scope, op.extId);
@@ -154,7 +158,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     logged.add(line);
     d.log(line);
   };
-  const s: SyncCtx = { db, host: d.reg, git: gitCheck(log), log, now, record: readRecord, brainDone: brainItemDone, since: now() - TASKS_TICK_MS, reviewChecked: new Map() };
+  const s: SyncCtx = { db, host: d.reg, git: gitCheck(log), log, now, record: readRecord, brainDone: brainItemDone, since: now() - TASKS_TICK_MS, reviewChecked: new Map(), ...(d.originOf ? { originOf: d.originOf } : {}) };
   let running: Promise<void> | null = null;
   const tick = () => (running ??= tasksTick(s).finally(() => { running = null; }));
   const timer = setInterval(() => void tick(), d.everyMs ?? TASKS_TICK_MS);

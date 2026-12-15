@@ -22,6 +22,7 @@ import { nodesBlock } from "../nodes/nodes.context.ts";
 import { feedbackBlock } from "../feedback/feedback.context.ts";
 import { capsuleCheckpoint, preCompactText } from "./hook.compact.ts";
 import { eventsBlock, prepareReminders, remindersBlock } from "./hook.reminders.ts";
+import { channelMemory, type ChannelMemory } from "../telegram/telegram.memory.ts";
 
 // Fast path like `hook pre-tool-use`: no config store, no sqlite, never the host socket (PLAN/10 §7.4).
 
@@ -103,7 +104,19 @@ function resumeCapsule(input: LifecycleInput, env: Env, manager: boolean): strin
   } catch (err) {
     process.stderr.write(`claude-manager hook: brain left out of the resume capsule (${(err as Error).message})\n`);
   }
-  return capsule(brain, beats, now, capsuleCheckpoint(input, env));
+  return capsule(brain, beats, now, capsuleCheckpoint(input, env), channelOf(env, now));
+}
+
+/** The host manager's Telegram thread for the capsule; null outside a host manager or when unreadable (one stderr line). */
+function channelOf(env: Env, now: number): ChannelMemory | null {
+  const id = env[HOST_SESSION_ENV];
+  if (!id) return null;
+  try {
+    return channelMemory(id, now);
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: Telegram thread left out of the resume capsule (${(err as Error).message})\n`);
+    return null;
+  }
 }
 
 const cwdOf = (input: LifecycleInput, env: Env): string => (typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR ?? "");

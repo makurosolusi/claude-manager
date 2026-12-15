@@ -40,6 +40,11 @@ export interface NodeTgLink {
   linkedAt: number;
 }
 
+/** Where a promise (reminder, task) was made: a Telegram-followed turn. `chatRef` is a short hash of the chat, never its id. */
+export interface ChannelOrigin { channel: "telegram"; chatRef: string }
+/** When a reminder promised on Telegram without a time fires: a next-session reminder might never reach the chat. */
+export const TELEGRAM_REMIND_DEFAULT_MS = 60 * 60_000;
+
 /** missing = no secret stored; dead = Telegram answered 401; unreadable = the secret store did not answer in time. */
 export type TokenState = "missing" | "ok" | "dead" | "unreadable";
 

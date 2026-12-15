@@ -12,7 +12,8 @@ export const OPEN_PER_KEY = 50;
 /** Most open tasks the writer reads from the store in one pass. */
 const OPEN_READ_MAX = 2000;
 
-export interface OpenTask { id: number; title: string; status: TaskStatus; priority: TaskPriority }
+/** `tg`: promised in a Telegram conversation (the task has an origin); the resume capsule lists those. */
+export interface OpenTask { id: number; title: string; status: TaskStatus; priority: TaskPriority; tg?: true }
 /** `projects` is keyed by the lower-cased project key: the same folder reaches tasks.db and the brain with different case on macOS. */
 export interface OpenSnapshot { v: 1; managers: Record<string, OpenTask[]>; projects: Record<string, OpenTask[]> }
 
@@ -20,8 +21,8 @@ export const openSnapshotPath = () => join(appDir(), "tasks", "open.json");
 
 /** The snapshot as JSON: open tasks, most recently updated first, ≤ OPEN_PER_KEY per manager and per project. */
 export function buildOpenSnapshot(db: Database): string {
-  const rows = db.query<OpenTask & { managerId: string | null; project: string }, []>(
-    `SELECT id, title, status, priority, manager_id AS managerId, project FROM tasks WHERE status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(",")})
+  const rows = db.query<OpenTask & { managerId: string | null; project: string; origin: string | null }, []>(
+    `SELECT id, title, status, priority, manager_id AS managerId, project, origin FROM tasks WHERE status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(",")})
      ORDER BY updated_at DESC, id DESC LIMIT ${OPEN_READ_MAX}`).all();
   const snap: OpenSnapshot = { v: 1, managers: {}, projects: {} };
   const add = (into: Record<string, OpenTask[]>, key: string | null, t: OpenTask) => {
@@ -30,7 +31,7 @@ export function buildOpenSnapshot(db: Database): string {
     if (list.length < OPEN_PER_KEY) list.push(t);
   };
   for (const r of rows) {
-    const t: OpenTask = { id: r.id, title: r.title, status: r.status, priority: r.priority };
+    const t: OpenTask = { id: r.id, title: r.title, status: r.status, priority: r.priority, ...(r.origin ? { tg: true as const } : {}) };
     add(snap.managers, r.managerId, t);
     add(snap.projects, r.project.toLowerCase(), t);
   }

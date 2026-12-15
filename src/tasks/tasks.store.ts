@@ -1,4 +1,5 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
+import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import type { HistoryDraft, StepResult } from "./tasks.machine.ts";
 import {
   emptyCounts, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
@@ -13,12 +14,12 @@ type Row = Record<string, any>; // sqlite rows, mapped by rowTask/rowRun below
 const TASK_COLS = `t.id, t.parent_id AS parentId, t.project, t.cwd, t.manager_id AS managerId, t.scope, t.title, t.body, t.status, t.why,
   t.priority, t.source, t.ext_id AS extId, t.assignee_name AS assigneeName, t.assignee_role AS assigneeRole, t.assignee_model AS assigneeModel,
   t.est_min AS estMin, t.est_tokens AS estTokens, t.branch, t.unverified, t.created_at AS createdAt, t.updated_at AS updatedAt,
-  t.started_at AS startedAt, t.done_at AS doneAt`;
+  t.started_at AS startedAt, t.done_at AS doneAt, t.origin`;
 const RUN_COLS = `manager_id AS managerId, run_key AS runKey, task_id AS taskId, agent_id AS agentId, name, role, model, wstatus, link, rid,
   outcome, commits, evidence, started_at AS startedAt, ended_at AS endedAt, tokens`;
 const HIST_COLS = "id, task_id AS taskId, at, by, kind, field, old, new, why, ref";
 
-const rowTask = (r: Row): Task => ({ ...r, unverified: r.unverified === 1 }) as Task;
+const rowTask = (r: Row): Task => ({ ...r, unverified: r.unverified === 1, origin: r.origin ? JSON.parse(r.origin) : null }) as Task;
 const rowRun = (r: Row): TaskRun => ({ ...r, commits: JSON.parse(r.commits), evidence: r.evidence ? JSON.parse(r.evidence) : null }) as TaskRun;
 
 /** Fields a new task needs; the rest default (status todo, priority 2). */
@@ -68,6 +69,11 @@ export function upsertTask(db: Database, t: NewTask, by: string, at: number): { 
     addHistory(db, ins.id, { kind: "created", new: status, why: t.why ?? null }, by, at);
     return { task: getTask(db, ins.id)!, created: true };
   }).immediate();
+}
+
+/** Marks a task as promised in a Telegram chat; a task that already has an origin keeps it. */
+export function setOrigin(db: Database, id: number, origin: ChannelOrigin): void {
+  db.run("UPDATE tasks SET origin = ? WHERE id = ? AND origin IS NULL", [JSON.stringify(origin), id]);
 }
 
 /** Sets the changed fields only, one `field` history row each; returns how many changed. Unknown id: 0. */

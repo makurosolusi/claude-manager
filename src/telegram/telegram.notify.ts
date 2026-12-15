@@ -3,6 +3,7 @@ import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
 import type { Card } from "../board/board.types.ts";
 import type { Kind, OutboxItem } from "../nodes/nodes.types.ts";
 import type { CallbackAction } from "./telegram.contracts.ts";
+import { MD_MARK } from "./telegram.text.ts";
 import type { OutItem, TelegramSettings, TgButton, TgKind } from "./telegram.types.ts";
 
 // Outbound notifications: host events become outbox items for the paired owner. Approvals and questions carry inline
@@ -47,6 +48,8 @@ export interface TelegramNotifier {
   tick(summary: () => string | null): void;
   /** New reports a remote node sent the laptop; ones the node already sent to Telegram itself (`tgSentAt`) are skipped. */
   onNodeReports(node: string, items: readonly OutboxItem[]): void;
+  /** A Telegram follow-up or promise notice ("done" kind, quiet hours apply); never held back by an open dashboard tab. */
+  followUp(text: string, dedupe?: string): void;
 }
 
 type AskQuestion = { question?: unknown; multiSelect?: unknown; options?: { label?: unknown }[] };
@@ -94,7 +97,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   function send(kind: TgKind, managerId: string | null, item: Omit<OutItem, "kind">): void {
     if (!wanted(kind, managerId)) return;
     if (!item.urgent && d.inQuiet(d.now())) {
-      if (held.length < HELD_MAX) held.push(item.text.split("\n")[0]!);
+      if (held.length < HELD_MAX) held.push(item.text.split("\n")[0]!.replace(MD_MARK, "")); // a follow-up's Markdown mark is no digest text
       else heldDropped++;
       return;
     }
@@ -170,6 +173,9 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         rate.moreAt = now;
         send("summary", null, { text: `[node ${node}] ${more} more report(s) this hour are not sent here; read them in the dashboard.`, urgent: false });
       }
+    },
+    followUp(text, dedupe) {
+      send("done", null, { text, urgent: false, ...(dedupe ? { dedupe } : {}) });
     },
     tick(summary) {
       const now = d.now();
