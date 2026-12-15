@@ -16,7 +16,7 @@ describe("Settings › secret store note", () => {
   test("the locked fallback: the file store, why, and the exact unlock command", () => {
     const out = html({ store: "file", label: "files under ~/.claude-manager/secrets (mode 600)", reason: "the login keychain is locked, so secrets are saved in the file store", fix: FIX });
     expect(out).toContain("role=\"status\"");
-    expect(out).toContain("Secrets are saved in files under ~/.claude-manager/secrets (mode 600): the login keychain is locked, so secrets are saved in the file store.");
+    expect(out).toContain("Secrets are saved in files under ~/.claude-manager/secrets (mode 600): the login keychain is locked, so secrets are saved in the file store. These files are not encrypted: any program running as your user can read them.");
     expect(out).toContain("security unlock-keychain &quot;/Users/o/Library/Keychains/login.keychain-db&quot;");
     expect(out).not.toMatch(/SecKeychain|exit \d+/);
   });

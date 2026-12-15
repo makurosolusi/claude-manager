@@ -55,9 +55,19 @@ function failure(op: string, name: string, r: Ran, value?: string): CliError {
   return new CliError(`Could not ${op} secret ${name} in the login keychain (security exit ${r.code}; details are in the log). Fix: unlock it with: ${unlockCommand()}, or run "claude-manager doctor"`, 1, "server", "keychain-failed");
 }
 
-/** Why the login keychain can't be used now (`security show-keychain-info`), or null when it can. */
-export async function keychainProblem(): Promise<string | null> {
-  const r = await runTool(["security", "show-keychain-info", loginKeychainPath()]);
+/** `security` has no flag that turns prompts off: a check still running after this is treated as locked. */
+export const KEYCHAIN_CHECK_TIMEOUT_MS = 3000;
+
+/** Why the login keychain can't be used now (`security show-keychain-info`), or null when it can. Never throws. */
+export async function keychainProblem(timeoutMs = KEYCHAIN_CHECK_TIMEOUT_MS): Promise<string | null> {
+  let r: Ran;
+  try {
+    r = await runTool(["security", "show-keychain-info", loginKeychainPath()], "", timeoutMs);
+  } catch (err) {
+    console.error(`secrets: show-keychain-info could not run: ${(err as Error).message}`);
+    return "the login keychain could not be checked (the security tool did not run)";
+  }
+  if (r.killed) return `the login keychain did not answer within ${timeoutMs / 1000} s (it may be locked and waiting for a password)`;
   if (r.code === 0) return null;
   logRaw("show-keychain-info", r);
   return unavailableReason(r) ?? `the login keychain cannot be opened (security exit ${r.code})`;

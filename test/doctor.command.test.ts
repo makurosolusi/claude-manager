@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { checkClaude, claudeVersionOnce } from "../src/commands/doctor.command.ts";
+import { installFakes } from "./secrets.fake.ts";
 import { useTempHome } from "./test.home.ts";
 import { posixOnly, scriptBin } from "./test.platform.ts";
 
@@ -36,13 +37,18 @@ posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/F
   writeFileSync(join(dir, "ps"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   // The stub's `#!/usr/bin/env bun` needs a `bun` on this narrow PATH; the npm package names its binary `bun.exe`.
   symlinkSync(process.execPath, join(dir, "bun"));
+  // the secret store probe must hit the fake `security` / `secret-tool`, never the real keychain
+  const fakes = installFakes(join(ctx.home, "fakes"));
   const env = {
     ...process.env, HOME: ctx.home, CLAUDE_CONFIG_DIR: ctx.claude, CLAUDE_MANAGER_HOME: ctx.app,
-    PATH: `${dir}:${dirname(process.execPath)}:/usr/bin:/bin`,
+    PATH: `${join(ctx.home, "fakes", "bin")}:${dir}:${dirname(process.execPath)}:/usr/bin:/bin`,
   };
+  fakes.restore();
   const proc = Bun.spawnSync([process.execPath, "src/cli.ts", "doctor"], { env, timeout: 30_000 });
   const out = proc.stdout.toString();
-  expect(out.split("\n").filter((l) => /^\S/.test(l))).toEqual(["Claude Code", "Install", "Model routing", "Protection", "Manager host", "Smart", "Brain"]);
+  expect(out.split("\n").filter((l) => /^\S/.test(l))).toEqual(["Claude Code", "Install", "Model routing", "Protection", "Manager host", "Secrets", "Smart", "Brain"]);
+  expect(out).toMatch(/^ {2}ok {4}secret store: .* \(write, read and delete work\)$/m);
+  expect(readFileSync(fakes.log, "utf8")).toContain("claude-manager-doctor-probe");
   const flagged = out.split("\n").filter((l) => /^ {2}(warn|FAIL)/.test(l));
   expect(flagged.length).toBeGreaterThan(0); // not installed, no policy
   for (const line of flagged) expect(line).toMatch(/Fix: /);

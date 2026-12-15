@@ -3,6 +3,7 @@ import { loadConfigSync } from "../config/config.store.ts";
 import type { Card } from "../board/board.types.ts";
 import type { OutboxItem } from "../nodes/nodes.types.ts";
 import { readableVaultValues } from "../feedback/feedback.vault.ts";
+import { secretStoreStatus } from "../secrets/secrets.backend.ts";
 import { within } from "../host/chat.lines.ts";
 import { recordHostOrder } from "../host/host.orders.ts";
 import type { HandlerContext, HostHandler, HostHandlers } from "../host/host.socket.ts";
@@ -78,7 +79,7 @@ export interface TelegramHostDeps {
   apiFor?: (token: string) => TgApi;
   /** Vault values masked before anything leaves (M9). */
   secrets?: () => Promise<string[]>;
-  /** Where secrets are saved now, shown in Settings › Telegram; left out when not given. */
+  /** Where secrets are saved now, shown in Settings › Telegram. Default: the real check, unless `services` is faked (tests). */
   secretStore?: VerbContext["secretStore"];
   /** test-only: the dashboard key, instead of writing a fresh one to `dashboard.key`. */
   dashboardKey?: string;
@@ -235,7 +236,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   timer.unref?.(); // never what keeps the host (or a test) alive
 
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
-  const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore });
+  const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
 
   return {
     handlers: { ...verbs, ...photos.handlers, ...links.handlers },

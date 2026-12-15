@@ -5,6 +5,7 @@ import { join } from "node:path";
 // (the `security -i` stdin line too, its hex value replaced). Like the owner's ssh session, the default keychain is System:
 // a command that does not name the login keychain (last word) writes nowhere (-61, exit 195) and finds nothing (44).
 // FAKE_LOCKED=1: the login keychain is locked with no screen session (exit 36). FAKE_ADD_EXIT=<n>: the add fails with n.
+// FAKE_SLOW=1: show-keychain-info hangs for 5 s (a password prompt nobody answers).
 const SECURITY = `#!/bin/sh
 echo "security $*" >> "$FAKE_LOG"
 if [ "$1" = "-i" ]; then
@@ -31,7 +32,7 @@ done
 case "$last" in *Library/Keychains/login.keychain-db) login=1;; *) login=0;; esac
 if [ "$FAKE_LOCKED" = 1 ] && [ "$login" = 1 ]; then echo "security: $sub: User interaction is not allowed." >&2; exit 36; fi
 case "$sub" in
-  show-keychain-info) [ "$login" = 1 ] || exit 50; echo "Keychain $last no-timeout" >&2;;
+  show-keychain-info) [ "$FAKE_SLOW" = 1 ] && exec sleep 5; [ "$login" = 1 ] || exit 50; echo "Keychain $last no-timeout" >&2;;
   find-generic-password) [ "$login" = 1 ] && [ -f "$FAKE_STORE/$acct" ] || exit 44; cat "$FAKE_STORE/$acct"; echo;;
   delete-generic-password) [ "$login" = 1 ] || exit 44; rm -f "$FAKE_STORE/$acct";;
 esac
@@ -58,7 +59,7 @@ export function installFakes(dir: string): { log: string; store: string; restore
     chmodSync(join(bin, name), 0o755);
   }
   const log = join(dir, "argv.log");
-  const saved = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, FAKE_STORE: process.env.FAKE_STORE, FAKE_LOCKED: process.env.FAKE_LOCKED, FAKE_ADD_EXIT: process.env.FAKE_ADD_EXIT };
+  const saved = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, FAKE_STORE: process.env.FAKE_STORE, FAKE_LOCKED: process.env.FAKE_LOCKED, FAKE_ADD_EXIT: process.env.FAKE_ADD_EXIT, FAKE_SLOW: process.env.FAKE_SLOW };
   process.env.PATH = `${bin}:${process.env.PATH}`;
   process.env.FAKE_LOG = log;
   process.env.FAKE_STORE = store;

@@ -1,31 +1,50 @@
 import { randomBytes } from "node:crypto";
-import { type Backend, pickBackend, plainFile, type SecretStoreStatus, secretStoreStatus } from "../secrets/secrets.backend.ts";
+import { type Backend, pickBackend, plainFile, recheckSecretStore, type SecretStoreStatus, secretStoreStatus } from "../secrets/secrets.backend.ts";
+import { DOCTOR_PROBE_SECRET } from "../secrets/secrets.names.ts";
 import type { DoctorCheck } from "./doctor.types.ts";
-
-/** A throwaway name that is never in the index, so the probe can't touch a real secret. */
-export const PROBE_NAME = "claude-manager-doctor-probe";
 
 export interface SecretProbeDeps { backend?: Backend; status?: () => Promise<SecretStoreStatus> }
 
+/** Deletes the probe item; a failure is returned as text (the probe never hides it). */
+async function cleanUp(backend: Backend): Promise<string | null> {
+  try {
+    await backend.remove(DOCTOR_PROBE_SECRET);
+    return null;
+  } catch (err) {
+    return `could not delete the probe item ${DOCTOR_PROBE_SECRET}: ${(err as Error).message}`;
+  }
+}
+
 /**
- * Writes, reads back and deletes a random value under PROBE_NAME in the store secrets go to now. The value is never
- * shown. A store that works but is the fallback file store is a warning with the reason and the fix.
+ * Writes, reads back and deletes a random value under the reserved DOCTOR_PROBE_SECRET in the store secrets go to now;
+ * the value is never shown. The store is read again afterwards, so a fallback during the probe is reported. A store
+ * that works but is the fallback file store is a warning with the reason and the fix.
  */
 export async function checkSecretStore(d: SecretProbeDeps = {}): Promise<DoctorCheck> {
-  const status = await (d.status ?? secretStoreStatus)();
+  const status = d.status ?? (() => secretStoreStatus());
+  recheckSecretStore();
+  const before = await status();
   // in fallback, the file store is where writes go; deleting through the keychain would fail while it is locked
-  const backend = status.store === "file" ? plainFile : d.backend ?? pickBackend();
+  const backend = before.store === "file" ? plainFile : d.backend ?? pickBackend();
   const value = randomBytes(16).toString("hex");
+  let failed: string | null = null;
   try {
-    await backend.put(PROBE_NAME, value);
-    const back = await backend.read(PROBE_NAME);
-    await backend.remove(PROBE_NAME);
-    if (back !== value) throw new Error("the value read back differs from the one written");
+    await backend.put(DOCTOR_PROBE_SECRET, value);
+    if ((await backend.read(DOCTOR_PROBE_SECRET)) !== value) failed = "the value read back differs from the one written";
   } catch (err) {
-    const fix = status.fix ? `Fix: unlock it with: ${status.fix}` : `Fix: check that ${status.label} can be written, then run "claude-manager doctor"`;
-    const why = (err as Error).message;
-    return { ok: false, label: `secret store (${status.label}): write, read and delete probe failed: ${why}${why.includes("Fix:") ? "" : `. ${fix}`}` };
+    failed = (err as Error).message;
+  } finally {
+    const left = await cleanUp(backend);
+    failed ??= left;
   }
-  if (status.reason) return { ok: "warn", label: `secret store: ${status.label} works; ${status.reason}. Fix: unlock the login keychain with: ${status.fix}, then run "claude-manager host restart"` };
-  return { ok: true, label: `secret store: ${status.label} (write, read and delete work)` };
+  if (failed) {
+    const fix = before.fix ? `Fix: unlock it with: ${before.fix}` : `Fix: check that ${before.label} can be written, then run "claude-manager doctor"`;
+    return { ok: false, label: `secret store (${before.label}): write, read and delete probe failed: ${failed}${failed.includes("Fix:") ? "" : `. ${fix}`}` };
+  }
+  const after = await status(); // no recheck: a write refused during the probe is in the cache
+  if (after.reason) return { ok: "warn", label: `secret store: ${after.label} works; ${after.reason}. Fix: unlock the login keychain with: ${after.fix}, then run "claude-manager host restart"` };
+  return { ok: true, label: `secret store: ${after.label} (write, read and delete work)` };
 }
+
+/** doctor's "Secrets" section. */
+export const secretsSection = async (): Promise<[string, DoctorCheck[]]> => ["Secrets", [await checkSecretStore()]];

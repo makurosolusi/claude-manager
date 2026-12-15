@@ -5,6 +5,8 @@ import { TELEGRAM_NODE_SECRET, TELEGRAM_TOKEN_SECRET } from "../telegram/telegra
 /** The service name every Keychain / libsecret item is stored under. */
 export const SECRET_SERVICE = "claude-manager";
 const NAME_RE = /^[a-z0-9][a-z0-9\-_.]{0,63}$/;
+/** Written, read back and deleted by `doctor`; reserved, so the probe can never overwrite a real secret. */
+export const DOCTOR_PROBE_SECRET = "claude-manager-doctor-probe";
 
 /** Secrets only the host reads, in-process: `secret exec` and `get` refuse them for everyone, agents and owner (H2). */
 export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELEGRAM_NODE_SECRET, DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, DEVICE_MAP_NAME];
@@ -15,12 +17,13 @@ export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELE
  * importing the code that reads it. Add every new module or helper that returns a secret value here.
  */
 export const SECRET_CODE_NAMES: readonly string[] = [
-  "secrets.backend", "secrets.store", "feedback.vault", "feedback.tokens", "telegram.token", "nodes.telegram",
-  "pickBackend", "readVaultValue", "readableVaultValues", "readDeviceMap", "storeSecret", "readSecret", "getSecret",
+  "secrets.backend", "secrets.keychain", "secrets.store", "feedback.vault", "feedback.tokens", "telegram.token", "nodes.telegram",
+  "pickBackend", "macStore", "readVaultValue", "readableVaultValues", "readDeviceMap", "storeSecret", "readSecret", "getSecret",
 ];
 
 /** A secret's handle: lower-case letters, digits, `-`, `_`, `.`; 1 to 64 characters, starting with a letter or digit. */
 export function assertSecretName(name: string | undefined): string {
   if (!name || !NAME_RE.test(name)) throw new CliError(`Invalid secret name${name ? ` "${name}"` : ""}: use [a-z0-9][a-z0-9-_.]{0,63}.`, 2);
+  if (name === DOCTOR_PROBE_SECRET) throw new CliError(`The secret name "${name}" is reserved for the doctor's store check; choose another name.`, 2);
   return name;
 }

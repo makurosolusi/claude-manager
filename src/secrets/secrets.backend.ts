@@ -97,22 +97,36 @@ export const plainFile: Backend = {
 /** Which store new secrets go to, and why when it is not the usual one. Shown in Settings and by doctor. */
 export interface SecretStoreStatus { store: "keychain" | "keyring" | "file"; label: string; reason: string | null; fix: string | null }
 
-/** Why a keychain write in this process fell back to the file store; it stays there until the process restarts. */
-let fellBack: string | null = null;
+/** How long a keychain check (or a refused keychain write) stands: Settings polls status every few seconds. */
+export const STORE_CHECK_TTL_MS = 60_000;
+/** The last check: why the keychain can't be used (null: it can), and when. A refused write replaces it with its reason. */
+let checked: { at: number; why: string | null } | null = null;
 let lastStore: Backend = keychain;
+
+/** The cached reason, or a fresh `show-keychain-info` once the cache is older than STORE_CHECK_TTL_MS. */
+async function keychainWhy(): Promise<string | null> {
+  if (checked && Date.now() - checked.at < STORE_CHECK_TTL_MS) return checked.why;
+  checked = { at: Date.now(), why: await keychainProblem() };
+  return checked.why;
+}
+
+/** Forgets the cached check, so the next status or write asks the keychain again (doctor, an explicit recheck). */
+export const recheckSecretStore = (): void => { checked = null; };
 
 /** The macOS store now: the login keychain, or the file store when the keychain is locked or can't be written from here. */
 async function macStatus(): Promise<SecretStoreStatus> {
-  const why = (await keychainProblem()) ?? fellBack;
+  const why = await keychainWhy();
   return why
     ? { store: "file", label: plainFile.label, reason: `${why}, so secrets are saved in the file store`, fix: unlockCommand() }
     : { store: "keychain", label: keychain.label, reason: null, fix: null };
 }
 
 /**
- * macOS: writes go to the login keychain, or to the Linux file store when it is unavailable (the reason is kept for
- * Settings). Reads look in the file store first (a value there is the newer one), then the keychain, so a secret saved
- * earlier in the keychain is still found. A keychain write removes the file copy only after it was read back.
+ * macOS: writes go to the login keychain, or to the Linux file store when it is unavailable. A refused keychain write
+ * is cached like a failed check (Settings shows its reason); once that is older than STORE_CHECK_TTL_MS the next write
+ * tries the keychain again, so one failure never pins the file store. Reads look in the file store first (a value there
+ * is the newer one), then the keychain, so a secret saved earlier in the keychain is still found. A keychain write
+ * removes the file copy only after it was read back.
  */
 export const macStore: Backend = {
   /** The store the last write here went to (the command line names it after `secret set`). */
@@ -126,7 +140,7 @@ export const macStore: Backend = {
         return;
       } catch (err) {
         if (!(err instanceof KeychainUnavailable)) throw err;
-        fellBack = err.why;
+        checked = { at: Date.now(), why: err.why };
       }
     }
     await plainFile.put(name, value);
@@ -136,8 +150,10 @@ export const macStore: Backend = {
     return (await plainFile.read(name)) ?? keychain.read(name);
   },
   async remove(name) {
+    // keychain first: while it is locked this fails and the file copy stays, so an older keychain value (a revoked
+    // token) can never come back through the read order
+    await keychain.remove(name);
     await plainFile.remove(name);
-    await keychain.remove(name); // an unavailable keychain fails here: its copy would otherwise come back on the next read
   },
 };
 
@@ -148,8 +164,8 @@ export async function secretStoreStatus(platform: NodeJS.Platform = process.plat
   return { store: b === libsecret ? "keyring" : "file", label: b.label, reason: null, fix: null };
 }
 
-/** Test seam: forget a fallback recorded by an earlier write. */
-export const resetSecretStoreFallback = (): void => { fellBack = null; lastStore = keychain; };
+/** Test seam: forget the cached check, a refused write and the last store used. */
+export const resetSecretStoreFallback = (): void => { checked = null; lastStore = keychain; };
 
 /**
  * The store for this machine; Windows is not supported yet. `has` tells whether a program is on PATH.

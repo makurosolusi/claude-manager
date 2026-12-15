@@ -12,20 +12,19 @@ import type { HookGroup } from "../install/settings.hooks.ts";
 import { reapplyAll } from "../install/install.service.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { sha256 } from "../storage/json.file.ts";
-import { readTcc, tccMessage, tccPendingMessage } from "../service/service.manager.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 import { checkAuth } from "./doctor.auth.ts";
 import { checkConnectionSessions } from "./doctor.connection.ts";
 import { checkBrain } from "./doctor.brain.ts";
-import { checkHost } from "./doctor.host.ts";
+import { checkDocumentsAccess, checkHost } from "./doctor.host.ts";
 import { checkFeedback } from "../feedback/feedback.doctor.ts";
 import { pathHint, sshPathCheck } from "./doctor.path.ts";
 import { checkLogDetail, checkPolicy } from "./doctor.policy.ts";
 import { checkQaBrowsers, stopQaBrowsers } from "./doctor.qa.ts";
 import { resolveClaudeBin } from "../claude/claude.bin.ts";
 import { checkRouting } from "./doctor.routing.ts";
-import { checkSecretStore } from "./doctor.secrets.ts";
+import { secretsSection } from "./doctor.secrets.ts";
 import { checkSounds } from "./doctor.sounds.ts";
 import { checkSmart } from "./doctor.smart.ts";
 import { type ClaudeVersion, type DoctorCheck, type Fixer, fixRun, tryFix } from "./doctor.types.ts";
@@ -109,14 +108,6 @@ export async function checkInstalls(repair?: (live?: string) => Fixer): Promise<
   return checks;
 }
 
-/** The dashboard service's last Documents-folder probe (macOS only); silent when fine or never recorded. */
-export function checkDocumentsAccess(platform: string = process.platform): DoctorCheck[] {
-  const state = platform === "darwin" ? readTcc() : null;
-  if (state === "blocked") return [{ ok: false, label: `${tccMessage()} Fix: grant access, then run "claude-manager service restart"` }];
-  if (state === "pending") return [{ ok: "warn", label: tccPendingMessage() }];
-  return [];
-}
-
 function checkProvider(): DoctorCheck {
   const other = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"].filter((k) => process.env[k]);
   return other.length
@@ -140,7 +131,8 @@ export const doctorCommand: Command = {
       ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls(reinstall)), ...pathHint(), ...sshPathCheck()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name), process.env, process.cwd(), reinstall())],
       ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion, fix: true })), ...(await checkHookRuns(manifest.policy)), ...(await checkLogDetail())]],
-      ["Manager host", [...(await checkHost(config, true)), ...checkDocumentsAccess(), ...(await checkFeedback()), await checkSecretStore()]],
+      ["Manager host", [...(await checkHost(config, true)), ...checkDocumentsAccess(), ...(await checkFeedback())]],
+      await secretsSection(),
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
       ["Brain", checkBrain()],
     ];
