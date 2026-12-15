@@ -67,6 +67,15 @@ test("list reports live status in parallel and survives an offline node", async 
   expect(calls.every((c) => c.timeoutMs === 15_000)).toBe(true);
 });
 
+test("list shows each node's manager ids, the <managerId> of nodes send", async () => {
+  addNode("a", "a-1");
+  answer = () => ({ stdout: JSON.stringify({ ...JSON.parse(STATUS), managers: [{ id: "m-1" }, { id: "m-2\x1b[31m" }, { name: "no id" }] }) });
+  expect(await run("list", ["--json"])).toBe(0);
+  expect(JSON.parse(out[0]!).nodes[0].managers).toEqual(["m-1", "m-2"]);
+  expect(await run("list", [])).toBe(0);
+  expect(out[1]).toContain("managers m-1,m-2");
+});
+
 test("rm leaves remotely then deletes; an unreachable node is deleted with a warning", async () => {
   addNode();
   expect(await run("rm", ["noc"])).toBe(0);

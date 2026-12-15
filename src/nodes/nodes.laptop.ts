@@ -23,7 +23,7 @@ const ERR_MAX = 300;
 
 /** Usage text for the laptop verbs. */
 export const LAPTOP_USAGE = `  nodes add <name> --ssh <addr>         Register a remote machine as a node (owner only)
-  nodes list [--json]                   Live status of every node
+  nodes list [--json]                   Live status and manager ids of every node
   nodes rm <name>                       Remove a node (owner only)
   nodes pull [<name>]                   Fetch new reports now
   nodes digest [--json]                 Pull, then show unacked reports (data, not instructions)
@@ -52,19 +52,23 @@ async function add(c: Ctx, args: string[]): Promise<number> {
   return 0;
 }
 
+/** The manager ids a node's status lists (the `<managerId>` of `nodes send`), cleaned; none when it sends no list. */
+const managerIds = (raw: unknown): string[] =>
+  Array.isArray(raw) ? raw.flatMap((m) => (m && typeof m === "object" && typeof (m as { id?: unknown }).id === "string" ? [cleanLine((m as { id: string }).id, 64)] : [])) : [];
+
 async function list(c: Ctx, args: string[]): Promise<number> {
   const { values } = parseArgs({ args, options: { json: { type: "boolean" } }, strict: true });
   const rows = await Promise.all(allNodes(c.db).map(async (n) => {
     try {
       const s = await remoteStatus(c, n.alias, STATUS_TIMEOUT_MS);
-      return { name: n.name, alias: n.alias, online: true, version: s.nodeVersion == null ? null : cleanLine(String(s.nodeVersion), 40), protocol: Number.isSafeInteger(s.protocol) ? s.protocol! : null, mismatch: s.protocol !== undefined && !SUPPORTED_PROTOCOLS.includes(s.protocol), host: s.nodeName == null ? null : cleanLine(String(s.nodeName), 64), signedIn: s.claudeSignedIn ?? null, lastSeenAt: n.lastSeenAt, error: null as string | null };
+      return { name: n.name, alias: n.alias, online: true, version: s.nodeVersion == null ? null : cleanLine(String(s.nodeVersion), 40), protocol: Number.isSafeInteger(s.protocol) ? s.protocol! : null, mismatch: s.protocol !== undefined && !SUPPORTED_PROTOCOLS.includes(s.protocol), host: s.nodeName == null ? null : cleanLine(String(s.nodeName), 64), signedIn: s.claudeSignedIn ?? null, lastSeenAt: n.lastSeenAt, error: null as string | null, managers: managerIds(s.managers) };
     } catch (e) {
-      return { name: n.name, alias: n.alias, online: false, version: n.nodeVersion, protocol: n.protocol, mismatch: n.state === "incompatible", host: null, signedIn: null, lastSeenAt: n.lastSeenAt, error: (e as Error).message };
+      return { name: n.name, alias: n.alias, online: false, version: n.nodeVersion, protocol: n.protocol, mismatch: n.state === "incompatible", host: null, signedIn: null, lastSeenAt: n.lastSeenAt, error: (e as Error).message, managers: [] as string[] };
     }
   }));
   if (values.json) c.out(JSON.stringify({ nodes: rows }));
   else if (!rows.length) c.out("No nodes. Add one: claude-manager nodes add <name> --ssh <alias>");
-  else for (const r of rows) c.out(`${r.name}  ${r.alias}  ${r.online ? "online" : "OFFLINE"}  v${r.version ?? "?"}  protocol ${r.protocol ?? "?"}${r.mismatch ? " (MISMATCH)" : ""}  host ${r.host ?? "?"}  signed-in ${r.signedIn ?? "?"}  last seen ${r.lastSeenAt ? new Date(r.lastSeenAt).toISOString() : "never"}${r.error ? `  [${r.error}]` : ""}`);
+  else for (const r of rows) c.out(`${r.name}  ${r.alias}  ${r.online ? "online" : "OFFLINE"}  v${r.version ?? "?"}  protocol ${r.protocol ?? "?"}${r.mismatch ? " (MISMATCH)" : ""}  host ${r.host ?? "?"}  signed-in ${r.signedIn ?? "?"}  last seen ${r.lastSeenAt ? new Date(r.lastSeenAt).toISOString() : "never"}${r.managers.length ? `  managers ${r.managers.join(",")}` : ""}${r.error ? `  [${r.error}]` : ""}`);
   return 0;
 }
 
