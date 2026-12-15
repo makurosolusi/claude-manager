@@ -20,7 +20,7 @@ A secret is stored once by the owner and used by name; its value is never printe
                                        Run cmd with the value in env var VAR (default SECRET) or on its stdin.
                                        The exit code is cmd's; the value is replaced by *** in its output.
 
-Names: [a-z0-9][a-z0-9-_.]{0,63}. Stored in the login Keychain (macOS) or libsecret / a mode-600 file (Linux).
+Names: [a-z0-9][a-z0-9-_.]{0,63}. Stored in the login keychain (macOS; a mode-600 file when it is locked) or libsecret / a mode-600 file (Linux).
 Agents: never write a secret value in a brief, prompt or note. Ask the owner to run "secret set", then use "secret exec".`;
 
 const EXIT_USAGE = 2;

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { runSecret, type SecretDeps } from "../src/commands/secret.command.ts";
-import { keychain, libsecret, pickBackend, plainFile } from "../src/secrets/secrets.backend.ts";
+import { keychain, libsecret, macStore, pickBackend, plainFile } from "../src/secrets/secrets.backend.ts";
 import { Redactor } from "../src/secrets/secrets.redact.ts";
 import { installFakes } from "./secrets.fake.ts";
 import { removeTempDir, useTempHome } from "./test.home.ts";
@@ -153,7 +153,7 @@ describe("backends", () => {
   test("Linux uses secret-tool when present, else the file store", () => {
     expect(pickBackend("linux", () => true)).toBe(libsecret);
     expect(pickBackend("linux", () => false)).toBe(plainFile);
-    expect(pickBackend("darwin")).toBe(keychain);
+    expect(pickBackend("darwin")).toBe(macStore);
   });
 
   test("secret-tool: the value goes on stdin, not argv", async () => {
