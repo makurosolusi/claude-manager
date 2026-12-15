@@ -72,6 +72,16 @@ const MIGRATIONS: Migration[] = [
 // put: an older binary still opens the db (a downgrade keeps working) and simply ignores the extra index.
 const WORKER_INDEX = "CREATE INDEX IF NOT EXISTS task_runs_agent ON task_runs(agent_id) WHERE agent_id IS NOT NULL";
 
+/**
+ * A task promised in a Telegram conversation remembers that chat (`origin`, JSON ChannelOrigin), so its completion is sent
+ * there. Added on open like WORKER_INDEX, without a version bump, so an older binary still opens the db: every INSERT names
+ * its columns, and a nullable column with no default is simply left empty by it. SQLite has no ADD COLUMN IF NOT EXISTS.
+ */
+function addOriginColumn(db: Database): void {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(tasks)").all();
+  if (!cols.some((c) => c.name === "origin")) db.run("ALTER TABLE tasks ADD COLUMN origin TEXT");
+}
+
 const versionOf = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
 
 /** Opens tasks.db (dir 0700, files 0600, WAL, foreign keys on) and migrates it; refuses a schema newer than this binary's. */
@@ -98,6 +108,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
         db.run(`PRAGMA user_version = ${v + 1}`);
       }
       db.run(WORKER_INDEX);
+      addOriginColumn(db);
     }).immediate();
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host

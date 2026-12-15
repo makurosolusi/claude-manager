@@ -1,4 +1,5 @@
 // The task system's shapes, shared by the host, the server and the web. Types and constants only, no node imports.
+import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import type { ReportStatus, ResolveHow } from "../verify/verify.types.ts";
 
 /** Where a task stands. Tasks are never deleted: a dropped task is `cancelled`. */
@@ -48,6 +49,8 @@ export interface Task {
   updatedAt: number;
   startedAt: number | null;
   doneAt: number | null;
+  /** The Telegram chat it was promised in (made during a Telegram-followed turn); its completion is sent there. */
+  origin?: ChannelOrigin | null;
 }
 
 /** A run's verification snapshot (task_runs.evidence), refreshed while the run is open and frozen at done: verify records are swept after 7 days. */

@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { ManagerRecord } from "../host/manager.record.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import { expectedMs } from "../supervise/watchdog.expect.ts";
+import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { ridOf, type ReportRecord } from "../verify/verify.types.ts";
 import type { GitCheck } from "./tasks.git.ts";
 import { linkLaunch } from "./tasks.link.ts";
@@ -34,6 +35,8 @@ export interface SyncCtx {
   /** Workers that started before this and have already ended are history, not launches. */
   since: number;
   reviewChecked: Map<number, number>;
+  /** The Telegram chat of a task the manager made at `at`; null unless made in a turn its owner's Telegram message started. */
+  originOf?: (managerId: string, at: number) => ChannelOrigin | null;
 }
 
 /** A Review task is checked for completion at most this often. */

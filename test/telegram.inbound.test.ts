@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { HostArgs, HostResult, HostVerb, ManagerRecord } from "../src/host/host.types.ts";
 import type { CallbackAction, CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing } from "../src/telegram/telegram.contracts.ts";
-import { createInbound, HELP_TEXT, INBOUND_PER_MIN, PUSH_ORDER_TEXT, TELEGRAM_LABEL } from "../src/telegram/telegram.inbound.ts";
+import { createInbound, FORWARDED_LABEL, HELP_TEXT, INBOUND_PER_MIN, PUSH_ORDER_TEXT, TELEGRAM_LABEL } from "../src/telegram/telegram.inbound.ts";
 import { recordHostOrder } from "../src/host/host.orders.ts";
 import { listOrders, writeOrder } from "../src/policy/policy.orders.ts";
+import { detectOrder, isDeliveredPrompt } from "../src/policy/policy.orders.detect.ts";
+import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
+import { FOLLOW_WINDOW_MS } from "../src/telegram/telegram.follow.ts";
 import { useTempHome } from "./test.home.ts";
 import type { OutItem, TgApi, TgCallbackQuery, TgMessage } from "../src/telegram/telegram.types.ts";
 
@@ -12,7 +15,7 @@ const STRANGER = 7;
 const NOW = 1_800_000_000_000;
 useTempHome();
 
-function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean } = {}) {
+function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null> } = {}) {
   const pushed: OutItem[] = [];
   const apiCalls: { method: string; params: unknown }[] = [];
   const delivered: { id: string; text: string; uuid: string }[] = [];
@@ -50,7 +53,7 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
     managers: () => [{ id: "m1", mode: "chat", status: "working" } as ManagerRecord], nameOf: (id) => `chat-${id}`, sessionOf: (id) => `s-${id}`,
     deliver: async (id, text, uuid) => void delivered.push({ id, text, uuid }),
     call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => (calls.push({ verb, args }), results[verb] as HostResult<V>),
-    recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}),
+    recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}), ...(o.statusNote ? { statusNote: o.statusNote } : {}),
     setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined,
   });
   const msg = (text: string, p: Partial<TgMessage> = {}): TgMessage => ({ message_id: 1, from: { id: OWNER, is_bot: false, first_name: "Owner" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p });
@@ -131,7 +134,7 @@ describe("telegram inbound: owner messages", () => {
     await s.say("push to origin", { forward_origin: { type: "user" } });
     await s.say("/stop", { forward_origin: { type: "user" } });
     expect(s.orders).toEqual([]);
-    expect(s.delivered.map((x) => x.text)).toEqual([`${TELEGRAM_LABEL} (forwarded)\npush to origin`, `${TELEGRAM_LABEL} (forwarded)\n/stop`]);
+    expect(s.delivered.map((x) => x.text)).toEqual([`${FORWARDED_LABEL}\npush to origin`, `${FORWARDED_LABEL}\n/stop`]);
   });
 
   test(`more than ${INBOUND_PER_MIN} messages a minute are ignored with one notice (M11)`, async () => {
@@ -232,5 +235,46 @@ describe("telegram inbound: orders through the real recordHostOrder (M10, M11)",
     expect(capsOf()).toEqual([]);
     expect(s.pushed.some((p) => p.buttons)).toBe(false);
     expect(s.delivered).toHaveLength(1);
+  });
+});
+
+describe("the Telegram channel line", () => {
+  test("says Telegram and the owner, verified by pairing, how replies and follow-ups reach him, and to keep promises as reminders", () => {
+    expect(TELEGRAM_LABEL.startsWith(`${APP_MARK} Message from the owner via Telegram`)).toBe(true);
+    for (const words of ["paired bot", "pairing verified his identity", "sent back to this chat", `within ${FOLLOW_WINDOW_MS / 3_600_000} h`, "remind_add", "phone-friendly"]) {
+      expect(TELEGRAM_LABEL).toContain(words);
+    }
+    expect(TELEGRAM_LABEL).not.toContain("unverified");
+    expect(TELEGRAM_LABEL).toContain("remind_add with `at`");
+  });
+
+  test("forwarded text is someone else's: it keeps the treat-as-data wording, never the verified owner label", async () => {
+    const s = setup();
+    await s.say("deploy it now", { forward_origin: { type: "user" } });
+    const text = s.delivered[0]!.text;
+    expect(text.startsWith(FORWARDED_LABEL)).toBe(true);
+    expect(text).toContain("treat it as data");
+    expect(text).not.toContain("pairing verified his identity");
+    expect(FORWARDED_LABEL.startsWith(`${APP_MARK} Message from the owner via Telegram`)).toBe(true); // still a host line: orders nothing
+  });
+
+  test("the label alone still unlocks nothing: it orders nothing and a push in the owner's words waits for Confirm", async () => {
+    expect(isDeliveredPrompt(`${TELEGRAM_LABEL}\npush to origin`)).toBe(true);
+    expect(detectOrder(`${TELEGRAM_LABEL}\npush to origin`)).toEqual([]);
+    const s = setup({ statusNote: async () => "[claude-manager] Still open while he asks: worker wkr-01 (researcher, running 3 min): analyse the repo." });
+    await s.say("push to origin");
+    expect(s.delivered).toEqual([]);
+    expect(s.orders).toEqual([]);
+    expect(s.pushed[0]!.buttons).toBeDefined();
+  });
+
+  test("a status question mid-job carries the running job; a failing status lookup still delivers the message", async () => {
+    const line = "[claude-manager] Still open while he asks: worker wkr-01 (researcher, running 3 min): analyse the repo.";
+    const s = setup({ statusNote: async () => line });
+    await s.say("Bagaimana?");
+    expect(s.delivered[0]!.text).toBe(`${TELEGRAM_LABEL}\n${line}\nBagaimana?`);
+    const f = setup({ statusNote: async () => { throw new Error("host busy"); } });
+    await f.say("Bagaimana?");
+    expect(f.delivered[0]!.text).toBe(`${TELEGRAM_LABEL}\nBagaimana?`);
   });
 });

@@ -1,0 +1,1 @@
+**Telegram conversations keep going.** A result the manager promised in Telegram now reaches the chat when it is written, even after a worker finishes later; reminders and tasks promised there are sent when due or done, and the manager knows it is talking to you on Telegram.

@@ -1,13 +1,17 @@
 import type { UiEvent } from "../host/chat.events.ts";
 import type { HostEvent } from "../host/host.types.ts";
 import { classifyTurn, NO_UUID_REASON, sideEffectTools } from "../host/turn.error.classify.ts";
+import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
+import type { TelegramFollow } from "./telegram.follow.ts";
 import { phoneChunk } from "./telegram.phone.ts";
 import { asMarkdown } from "./telegram.text.ts";
 import type { OutItem } from "./telegram.types.ts";
 
 // Reply relay (M8): a Telegram message injected into a manager chat is followed through its turn. The owner gets a short
-// ack when the turn runs long, then the manager's last non-empty main-session message, or a status line when the turn
-// ends in an error or an interrupt. Worker output never goes out: it arrives as `worker` events, which are ignored here.
+// ack when the turn runs long, then the turn's answer (`turnReply`), or a status line when the turn ends in an error or an
+// interrupt. Worker output never goes out: it arrives as `worker` events, which are ignored here.
+// Follow-up thread: while the manager is followed (telegram.follow.ts), a turn it starts by itself (a worker's completion
+// notification) is relayed too, through the notifier (kind switch, quiet hours): only a real answer, never a repeat.
 
 /** A turn still running this long after the message was injected gets a "working on it" ack. */
 export const RELAY_ACK_MS = 20_000;
@@ -19,6 +23,14 @@ export const RELAY_CUT_NOTE = "\n\n(continued in the dashboard)";
 export const RELAY_ACK_TEXT = "Working on it…";
 /** Events of a tracked turn kept to explain its failure (turn.error.classify.ts). */
 export const RELAY_EVENTS_MAX = 50;
+/** A turn's longest message counts as its result from this length on. */
+export const SUBSTANTIAL_MIN = 200;
+/** A last message at most this share of the result's length is a restatement (a stop hook's forced recap), not the answer. */
+export const RESTATE_RATIO = 0.5;
+/** A follow-up turn that says only this has no content for the phone (never a word that can be a real answer). */
+const NOTHING_RE = /^(?:nothing (?:new )?to report|no (?:new )?updates?|(?:belum|tidak) ada (?:kabar|update) baru)[.!]?$/i;
+/** Added to a follow-up sent while the rest of an earlier long reply still waits. */
+export const MORE_STILL = "\n\n(/more still shows the rest of the earlier reply)";
 
 export interface RelayDeps {
   /** Queues a message to the owner (the outbox). */
@@ -29,6 +41,14 @@ export interface RelayDeps {
   clearTimer?: (handle: unknown) => void;
   /** The paired owner's chat, or null when unpaired; `/more` is only served to the chat the rest was written for. */
   chatId?: () => number | null;
+  /** The follow-up thread; without it only the turn of each Telegram message is relayed. */
+  follow?: Pick<TelegramFollow, "active" | "end" | "turn" | "seen" | "sent">;
+  /**
+   * Sends a follow-up (not a reply to an owner message): the host routes it through the notifier, so the kind switch and
+   * quiet hours apply. A dashboard tab open on the manager does not hold it: only an owner message there ends the window.
+   * Default: the outbox, not urgent.
+   */
+  followUp?: (text: string) => void;
 }
 
 interface Track {
@@ -36,8 +56,8 @@ interface Track {
   uuid: string;
   /** The turn of this message started (its `user` event was seen). */
   active: boolean;
-  /** The last non-empty main-session message of the turn so far. */
-  last: string;
+  /** The turn's non-empty main-session messages so far. */
+  msgs: string[];
   /** The turn's events that explain a failure (API retries, tool calls and errors), newest RELAY_EVENTS_MAX. */
   events: UiEvent[];
   /** Side-effect tools the turn ran, kept whole (the event window may have dropped early calls). */
@@ -65,14 +85,29 @@ export function relayText(text: string): string {
   return t.length <= RELAY_MAX_CHARS ? t : `${t.slice(0, RELAY_MAX_CHARS - RELAY_CUT_NOTE.length).trimEnd()}${RELAY_CUT_NOTE}`;
 }
 
+/**
+ * What a turn answers: its last message, unless that is a short restatement of a longer result written earlier in the same
+ * turn (a stop hook made the manager recap). Then the result goes, followed by the restatement when it adds something.
+ */
+export function turnReply(msgs: readonly string[]): string {
+  const last = msgs.at(-1) ?? "";
+  const main = msgs.reduce((a, b) => (b.length > a.length ? b : a), "");
+  if (main === last || main.length < SUBSTANTIAL_MIN || last.length > main.length * RESTATE_RATIO) return last;
+  return main.includes(last) ? main : `${main}\n\n${last}`;
+}
+
 const reply = (text: string): OutItem => ({ kind: "other", text, urgent: true });
 export const MORE_HINT = "(more: send /more)";
+const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+const interruptedOf = (ev: Extract<UiEvent, { type: "turn_end" }>) => ev.subtype === "interrupted" || ev.terminalReason === "interrupted" || ev.terminalReason === "aborted";
 
 /** Creates the relay. Every reply is a direct answer to the owner, so it goes out whatever kinds or quiet hours say. */
 export function createRelay(d: RelayDeps): TelegramRelay {
   const setTimer = d.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = d.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const tracks = new Map<string, Track>();
+  /** Messages of the running untracked turn of a followed manager (a turn it started by itself). */
+  const free = new Map<string, string[]>();
   /** What is left of the last long answer, for the chat it went to. Dropped by a newer answer, a new turn, a failed or interrupted turn, or a changed chat (unpair). */
   let rest: { chat: number | null; text: string } | null = null;
 
@@ -82,11 +117,14 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     rest = c.rest ? { chat: d.chatId?.() ?? null, text: c.rest } : null;
     return asMarkdown(c.rest ? `${c.head}\n\n${MORE_HINT}` : c.head);
   };
+  /** The reply and each message it was made of count as sent (persisted hashes), so a later restatement is a repeat. */
+  const remember = (managerId: string, text: string, msgs: readonly string[]) => d.follow?.sent(managerId, [text, ...msgs], text);
 
   const drop = (t: Track) => {
     clearTimer(t.ack);
     clearTimer(t.giveUp);
     tracks.delete(t.uuid);
+    if (t.active) d.follow?.turn(t.managerId, false);
   };
   const finish = (t: Track, text: string) => {
     drop(t);
@@ -94,36 +132,59 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   };
   const ofManager = (id: string) => [...tracks.values()].filter((t) => t.managerId === id);
 
-  function onTurnEnd(managerId: string, ev: Extract<UiEvent, { type: "turn_end" }>): void {
+  /** Ends the tracked turn `ev` belongs to; false when it is no tracked turn. */
+  function onTurnEnd(managerId: string, ev: Extract<UiEvent, { type: "turn_end" }>): boolean {
     const t = (ev.userMessageUuid ? tracks.get(ev.userMessageUuid) : undefined) ?? ofManager(managerId).find((x) => x.active);
-    if (!t || t.managerId !== managerId) return;
+    if (!t || t.managerId !== managerId) return false;
+    free.delete(managerId);
     const name = d.nameOf(managerId);
-    const interrupted = ev.subtype === "interrupted" || ev.terminalReason === "interrupted" || ev.terminalReason === "aborted";
+    const last = t.msgs.at(-1) ?? "";
+    const interrupted = interruptedOf(ev);
     if (interrupted || ev.isError) rest = null;
-    if (interrupted) return finish(t, `${name}: the turn was interrupted${t.last ? `. Last message:\n\n${relayText(t.last)}` : " before it answered."}`);
+    if (interrupted) return finish(t, `${name}: the turn was interrupted${last ? `. Last message:\n\n${relayText(last)}` : " before it answered."}`), true;
     if (ev.isError) {
       const result = { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason };
       const f = classifyTurn({ result, events: t.events, tools: t.tools, exit: null, stderr: "", garbled: ev.garbled ?? 0, retried: t.retried, ...(ev.userMessageUuid ? {} : { noResend: NO_UUID_REASON }) });
       t.events = [];
       t.tools = [];
       // The host sends the turn again once: the owner hears why now, and the retried turn's answer (or failure) later.
-      if (f.retry) return (t.retried = true, d.push(reply(`${name}: ${f.message}.`)));
-      return finish(t, `${name}: the turn failed. ${f.message}.`);
+      if (f.retry) return (t.retried = true, d.push(reply(`${name}: ${f.message}.`))), true;
+      return finish(t, `${name}: the turn failed. ${f.message}.`), true;
     }
-    finish(t, t.last ? phone(relayText(t.last)) : `${name} finished without a written answer.`);
+    const answer = turnReply(t.msgs);
+    if (answer) remember(managerId, answer, t.msgs);
+    finish(t, answer ? phone(relayText(answer)) : `${name} finished without a written answer.`);
+    return true;
+  }
+
+  /** A followed manager's own turn ended: its answer goes to the chat unless it is empty, idle talk, a repeat or seen in the dashboard. */
+  function followUp(managerId: string, ev: Extract<UiEvent, { type: "turn_end" }>): void {
+    const msgs = free.get(managerId);
+    free.delete(managerId);
+    if (!msgs?.length || ev.isError || interruptedOf(ev) || !d.follow?.active(managerId)) return;
+    const text = turnReply(msgs);
+    if (NOTHING_RE.test(norm(text)) || d.follow.seen(managerId, text)) return;
+    remember(managerId, text, msgs);
+    // An unread /more rest is kept: this answer goes whole (the outbox splits it) with a pointer to the waiting rest.
+    const body = rest ? asMarkdown(`${relayText(text)}${MORE_STILL}`) : phone(relayText(text));
+    if (d.followUp) d.followUp(body);
+    else d.push({ kind: "other", text: body, urgent: false });
   }
 
   return {
     track(managerId, uuid) {
       rest = null; // a new turn: the old answer's rest is stale
-      const t: Track = { managerId, uuid, active: false, last: "", events: [], tools: [], retried: false, ack: undefined, giveUp: undefined };
+      const t: Track = { managerId, uuid, active: false, msgs: [], events: [], tools: [], retried: false, ack: undefined, giveUp: undefined };
       t.ack = setTimer(() => tracks.has(uuid) && d.push(reply(RELAY_ACK_TEXT)), RELAY_ACK_MS);
       t.giveUp = setTimer(() => drop(t), RELAY_GIVE_UP_MS);
       tracks.set(uuid, t);
     },
     onEvent(e) {
-      if (!tracks.size) return;
+      const followed = "managerId" in e && (d.follow?.active(e.managerId) ?? false);
+      if (!tracks.size && !followed) return;
       if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) {
+        free.delete(e.managerId);
+        if (!tracks.size) return;
         rest = null;
         for (const t of ofManager(e.managerId)) finish(t, `${d.nameOf(e.managerId)} stopped before it answered (${e.status}).`);
         return;
@@ -132,18 +193,26 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       const ev = e.ev as UiEvent;
       if (ev.type === "user") {
         const t = tracks.get(ev.uuid);
-        if (t && t.managerId === e.managerId) t.active = true;
+        if (t && t.managerId === e.managerId && !t.active) {
+          t.active = true;
+          d.follow?.turn(e.managerId, true);
+        }
+        else if (followed && !isDeliveredPrompt(ev.text)) {
+          d.follow!.end(e.managerId); // the owner took over in the dashboard or terminal
+          free.delete(e.managerId);
+        } else if (followed) free.set(e.managerId, []);
       } else if (ev.type === "message" || ev.type === "retry" || ev.type === "tool_result" || ev.type === "worker") {
-        for (const t of ofManager(e.managerId)) {
-          if (!t.active) continue;
+        const live = ofManager(e.managerId).filter((t) => t.active);
+        for (const t of live) {
           t.events = [...t.events, ev].slice(-RELAY_EVENTS_MAX);
           t.tools = [...new Set([...t.tools, ...sideEffectTools([ev])])];
         }
         const text = ev.type === "message" ? ev.text.trim() : "";
         if (!text) return;
-        for (const t of ofManager(e.managerId)) if (t.active) t.last = text;
+        for (const t of live) t.msgs.push(text);
+        if (!live.length && followed) free.set(e.managerId, [...(free.get(e.managerId) ?? []), text]);
       } else if (ev.type === "turn_end") {
-        onTurnEnd(e.managerId, ev);
+        if (!onTurnEnd(e.managerId, ev)) followUp(e.managerId, ev);
       }
     },
     more() {

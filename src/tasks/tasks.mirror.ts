@@ -8,6 +8,8 @@ import { TASK_BODY_MAX, TASK_TITLE_MAX } from "./tasks.types.ts";
 export interface PendingCreate {
   title: string;
   body: string;
+  /** Epoch ms of the call (its transcript timestamp), when known. */
+  at?: number;
 }
 
 /** The mirror's per-manager state, kept in task_cursors (epoch, created_n, pending). */
@@ -25,7 +27,8 @@ export type ParentRef = { id: number } | { ext: string };
 export type MirrorStatus = "todo" | "in_progress" | "completed" | "deleted";
 
 export type MirrorOp =
-  | { op: "create"; scope: string; extId: string; title: string; body: string; parent: ParentRef | null }
+  /** `at`: when the manager made it (the call's timestamp), when known; a Telegram origin depends on it. */
+  | { op: "create"; scope: string; extId: string; title: string; body: string; parent: ParentRef | null; at?: number }
   /** `to` maps to machine events: todo/in_progress = E8 mirror, completed = E7, deleted = E9. */
   | { op: "status"; scope: string; extId: string; to: MirrorStatus }
   | { op: "fields"; scope: string; extId: string; patch: { title?: string; body?: string; assigneeName?: string } };
@@ -65,7 +68,7 @@ export function mirrorOps(events: readonly TraceEvent[], state: MirrorState, exi
     if (e.kind === "call" && e.name === "TaskCreate") {
       const i = e.input ?? {};
       const title = (str(i.subject) || str(i.description)).slice(0, TASK_TITLE_MAX);
-      if (title) s.pending[e.id] = { title, body: str(i.description).slice(0, TASK_BODY_MAX) };
+      if (title) s.pending[e.id] = { title, body: str(i.description).slice(0, TASK_BODY_MAX), ...(e.ts !== null ? { at: e.ts } : {}) };
     } else if (e.kind === "result" && s.pending[e.id]) {
       const p = s.pending[e.id]!;
       delete s.pending[e.id];
@@ -78,7 +81,7 @@ export function mirrorOps(events: readonly TraceEvent[], state: MirrorState, exi
       }
       s.createdN = /^\d+$/.test(extId) ? Math.max(s.createdN, Number(extId)) : s.createdN + 1;
       made.add(`${s.epoch}:${extId}`);
-      ops.push({ op: "create", scope: scopeOf(s.managerId, s.epoch), extId, title: p.title, body: p.body, parent: parentOf(p.body) });
+      ops.push({ op: "create", scope: scopeOf(s.managerId, s.epoch), extId, title: p.title, body: p.body, parent: parentOf(p.body), ...(p.at !== undefined ? { at: p.at } : {}) });
     } else if (e.kind === "call" && e.name === "TaskUpdate") {
       const i = e.input ?? {};
       const extId = str(i.taskId) || str(i.id) || str(i.task_id);

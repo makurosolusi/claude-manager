@@ -8,6 +8,7 @@ import { projectRootOf } from "../host/pins.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
 import { readTail, type TailPage } from "../storage/jsonl.tail.ts";
+import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import {
   NEXT_SESSION, REMINDER_STATUSES, REMINDER_TEXT_MAX,
   type Actor, type HistoryLine, type HistoryOp, type Reminder, type ReminderPage, type ReminderStatus,
@@ -27,7 +28,7 @@ export const remindersFile = () => join(remindersDir(), "reminders.json");
 export const reminderHistoryFile = () => join(remindersDir(), "history.jsonl");
 const lockFile = () => join(remindersDir(), "reminders.lock");
 
-export interface ReminderInput { text: string; due: string; scope: "project" | "global"; project?: string }
+export interface ReminderInput { text: string; due: string; scope: "project" | "global"; project?: string; origin?: ChannelOrigin | null }
 export interface ReminderPatch { text?: string; due?: string; scope?: "project" | "global"; project?: string }
 
 /** Owner can change anything; a manager only the reminders it authored (it may read all of them). */
@@ -101,7 +102,7 @@ export async function addReminder(input: ReminderInput, by: Actor, now: Date = n
     const at = now.toISOString();
     const r: Reminder = {
       id: `r${d.nextId++}`, text, due, scope: input.scope, ...(input.scope === "project" ? { project: rootOf(input.project!) } : {}),
-      author: by, status: "open", createdAt: at, updatedAt: at,
+      author: by, status: "open", createdAt: at, updatedAt: at, ...(input.origin ? { origin: input.origin } : {}),
     };
     d.items.push(r);
     history(by, "add", r.id, now, undefined, r);

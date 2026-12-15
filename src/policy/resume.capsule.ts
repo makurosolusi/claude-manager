@@ -2,6 +2,7 @@ import { BRAIN_NOTICE, MODEL_TAG } from "../brain/brain.inject.ts";
 import { sanitizeText } from "../brain/brain.text.ts";
 import type { Brain, BrainItem } from "../brain/brain.types.ts";
 import { jaccard } from "../verify/verify.escalate.ts";
+import type { ChannelMemory } from "../telegram/telegram.memory.ts";
 import type { CheckpointView } from "./state.checkpoint.ts";
 import { workerHealth, type Beat } from "./heartbeat.ts";
 
@@ -36,6 +37,14 @@ export function rankByOverlap(items: BrainItem[], open: string[]): BrainItem[] {
   return items.toReversed().map((i) => ({ i, s: score(i) })).filter((x) => x.s < DUP_OVERLAP).sort((a, b) => b.s - a.s).map((x) => x.i);
 }
 
+/** The last channel and the last Telegram exchanges, oldest first; none without a Telegram exchange. */
+function channelLines(ch: ChannelMemory | null, now: number): string[] {
+  if (!ch?.lastAt) return [];
+  const where = ch.followed ? "your final message of each turn still goes back to that chat" : "the thread has ended; answer him where he writes next";
+  const head = `- Last channel: Telegram, the paired owner on his phone (last exchange ${Math.floor((now - ch.lastAt) / MS_PER_MIN)} min ago); ${where}.`;
+  return [head, ...ch.exchanges.map((x) => `- ${x.from === "owner" ? "Owner" : "You"}: ${sanitizeText(x.text)}`)];
+}
+
 const note = (i: BrainItem) => `- ${i.text}${i.src === "owner" ? "" : ` ${MODEL_TAG}`}`;
 const newestFirst = (items: BrainItem[]) => items.toReversed().map(note);
 
@@ -43,7 +52,7 @@ const newestFirst = (items: BrainItem[]) => items.toReversed().map(note);
  * Goal, open tasks and decisions (newest first), running workers and their directories; "" when there is nothing. With a
  * checkpoint (after a compaction) its pending verifications and open tasks come first and the brain's tasks follow ranked by overlap with them.
  */
-export function capsule(brain: Brain | null, beats: ReadonlyMap<string, Beat>, now: number, cp: CheckpointView | null = null): string {
+export function capsule(brain: Brain | null, beats: ReadonlyMap<string, Beat>, now: number, cp: CheckpointView | null = null, ch: ChannelMemory | null = null): string {
   const workers = runningWorkers(beats, now).sort(([, a], [, b]) => b.ts - a.ts);
   const rows = workers.map(([id, b]) => `- ${id} (${sanitizeText(b.type)}), idle ${Math.floor(workerHealth(b, now).idleMs / MS_PER_MIN)} min`);
   const dirs = [...new Set(workers.flatMap(([, b]) => (b.cwd ? [`- ${sanitizeText(b.cwd)}`] : [])))];
@@ -54,6 +63,8 @@ export function capsule(brain: Brain | null, beats: ReadonlyMap<string, Beat>, n
   const open = cp?.openTasks ?? [];
   const sections: (readonly [string, string[]])[] = [
     ["Latest owner order", cp?.order ? [`- ${sanitizeText(cp.order)}`] : []],
+    ["Owner channel", channelLines(ch, now)],
+    ["Open promises to the owner on Telegram (send each result there)", (ch?.promises ?? []).map((p) => `- ${sanitizeText(p)}`)],
     ["Pending verifications (clear or label [unverified r-…])", (cp?.pendingVerifications ?? []).map((r) => `- ${r}`)],
     ["Open tasks (checkpoint)", open.map((t) => `- ${sanitizeText(t)}`)],
     ...(s ? ([["Goal", s.goal.map(note)], ["Open tasks", open.length ? rankByOverlap(s.tasks, open).map(note) : newestFirst(s.tasks)], ["Decisions", newestFirst(s.decisions)]] as const) : []),

@@ -1,6 +1,8 @@
 import { addReminder, doneReminder, editReminder, listReminders, reminderHistory, removeReminder, snoozeReminder } from "../reminders/reminder.store.ts";
 import { parseDue } from "../reminders/reminder.time.ts";
 import { NEXT_SESSION, type Actor } from "../reminders/reminder.types.ts";
+import { originFor, originOrNull } from "../telegram/telegram.follow.ts";
+import { TELEGRAM_REMIND_DEFAULT_MS } from "../telegram/telegram.types.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "./mcp.server.ts";
 
 // remind_* tools: a host manager keeps reminders in-process, as manager:<managerId>. Reminders the owner wrote are
@@ -46,7 +48,14 @@ export function reminderTools(d: RemindToolDeps): McpTool[] {
       name: "remind_add",
       description: "Add a reminder to raise later. Default due is the next session start; global = every project, else this project. It shows up as a context line when due.",
       inputSchema: { type: "object", properties: { text: { type: "string" }, at: WHEN, global: { type: "boolean" } }, required: ["text"] },
-      handler: (args) => guarded("remind_add", () => addReminder({ text: str(args.text) ?? "", due: args.at === undefined ? NEXT_SESSION : parseDue(String(args.at)), scope: args.global === true ? "global" : "project", project: project() }, actor)),
+      // Added during a Telegram-followed turn: it remembers that chat and is sent there when due (telegram.promises.ts). Without
+      // `at` it fires after TELEGRAM_REMIND_DEFAULT_MS, not at the next session, which might come long after (or never reach the chat).
+      handler: (args) => guarded("remind_add", () => {
+        const now = Date.now();
+        const origin = originOrNull(d.managerId, () => originFor(d.managerId, now), (line) => process.stderr.write(`${line}\n`));
+        const due = args.at !== undefined ? parseDue(String(args.at)) : origin ? new Date(now + TELEGRAM_REMIND_DEFAULT_MS).toISOString() : NEXT_SESSION;
+        return addReminder({ text: str(args.text) ?? "", due, scope: args.global === true ? "global" : "project", project: project(), origin }, actor);
+      }),
     },
     {
       name: "remind_list",
