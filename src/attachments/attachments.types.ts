@@ -12,6 +12,8 @@ export interface AttachmentRef {
   size?: number;
   /** Why the image cannot be shown (the page shows this on a placeholder instead of dropping it). */
   missing?: string;
+  /** Set when the owner deleted this image: the trash batch that can restore it and when (ms since the epoch) the file is purged for good. */
+  deleted?: { batch: string; until: number };
 }
 
 /** One stored image in a chat's attachment list (newest first): who sent it and when. */
@@ -27,8 +29,8 @@ export interface AttachmentItem extends AttachmentRef {
 }
 
 export const ATTACHMENTS_API = "/api/attachments";
-/** Where the page loads an image. */
-export const attachmentUrl = (key: string): string => `${ATTACHMENTS_API}/${encodeURIComponent(key)}`;
+/** Where the page loads an image; `"thumb"` asks for the small preview. */
+export const attachmentUrl = (key: string, size?: "thumb"): string => `${ATTACHMENTS_API}/${encodeURIComponent(key)}${size ? `?size=${size}` : ""}`;
 export const SHA256_KEY = /^[0-9a-f]{64}$/;
 /** `t.<session id>.<line byte offset>.<image index in the line>`: an image read straight from a transcript line. */
 export const TRANSCRIPT_KEY = /^t\.([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(\d+)\.(\d+)$/i;
@@ -40,6 +42,7 @@ export const MISSING = {
   tooLarge: "This image is too large to keep.",
   unreadable: "This image could not be read.",
   trashed: "This image is in the trash: every chat that showed it was deleted.",
+  deleted: "You deleted this image.",
 } as const;
 
 /** The server's answer for an image that cannot load; a trashed one says which trash batch and chats (session ids) hold it. */
