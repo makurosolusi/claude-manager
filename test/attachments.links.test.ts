@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256Of } from "../src/attachments/attachments.blocks.ts";
-import { LINKS_VERSION, migrateLinks } from "../src/attachments/attachments.migrate.ts";
+import { linkMovedChats, LINKS_VERSION, migrateLinks, MOVED_VERSION } from "../src/attachments/attachments.migrate.ts";
 import { resolvePage } from "../src/attachments/attachments.resolve.ts";
 import { attachmentsDb, attachmentsDir, blobPath, putBlob, recordRows, type AttachmentRow } from "../src/attachments/attachments.store.ts";
 import { purgeAttachments } from "../src/attachments/attachments.trash.ts";
@@ -93,7 +93,7 @@ describe("a live chat keeps the images of messages it shares with a deleted chat
     restoreTrash(db!, first);
     expect((await serve(sha256Of(PNG))).status).toBe(200);
     restoreTrash(db!, second);
-    expect([count("trashed_rows"), count("trashed_links"), count("message_attachments"), count("attachment_links")]).toEqual([0, 0, 1, 2]);
+    expect([count("trashed_rows"), count("trashed_links"), count("trashed_attachments"), count("message_attachments"), count("attachment_links")]).toEqual([0, 0, 0, 1, 2]);
   });
 
   test("the trash key holds the batch: a message deleted, recorded again and deleted again keeps both batches", async () => {
@@ -134,8 +134,50 @@ describe("purge", () => {
     expect(liveShas()).toEqual(new Set([sha256Of(OTHER)]));
     expect(purgeAttachments(second)).toBe(1);
     expect(existsSync(blobPath(sha256Of(PNG)))).toBe(false);
-    expect([count("trashed_rows"), count("trashed_links")]).toEqual([0, 0]);
+    expect([count("trashed_rows"), count("trashed_links"), count("trashed_attachments")]).toEqual([0, 0, 0]);
     expect(usageBySession()).toEqual(new Map([[B, { count: 1, bytes: OTHER.byteLength }]]));
+  });
+});
+
+/** An older binary's blob refcount (48b30677 attachments.trash.ts `refs`): it knows only these two tables. */
+const oldRefs = (sha: string) => attachmentsDb().query<{ n: number }, [string, string]>(
+  "SELECT (SELECT COUNT(*) FROM message_attachments WHERE sha = ?) + (SELECT COUNT(*) FROM trashed_attachments WHERE sha = ?) AS n").get(sha, sha)!.n;
+
+describe("a downgrade after a Delete", () => {
+  test("the older binary's sweep still sees every trashed image: each trashed row is mirrored in the first trash table", async () => {
+    await setup([[A, [U]], [B, [U]]]);
+    recordRows([row(A, U, PNG)]);
+    const first = trashSessions(db!, [A], false).batch;
+    expect(oldRefs(sha256Of(PNG))).toBeGreaterThan(0);
+    recordRows([row(B, U, PNG)]);
+    const second = trashSessions(db!, [B], false).batch; // the same image in a second batch: the mirror keeps one row
+    expect([count("trashed_rows"), count("trashed_attachments")]).toEqual([2, 1]);
+    purgeAttachments(first);
+    expect(oldRefs(sha256Of(PNG))).toBeGreaterThan(0); // the second batch still holds it
+    restoreTrash(db!, second);
+    expect([count("trashed_rows"), count("trashed_attachments"), oldRefs(sha256Of(PNG))]).toEqual([0, 0, 1]);
+  });
+
+  test("a chat an older binary deleted gets Restore: the answer names its batch from the first trash table", async () => {
+    await setup([[A, [U]]]);
+    const batch = "20261201T000000000Z-aaaa0000"; // test-only: written as the older binary did, with no trashed_rows
+    const r = row(A, U, PNG);
+    attachmentsDb().query("INSERT INTO trashed_attachments (batch, uuid, idx, manager_id, session_id, kind, sha, mime, name, bytes, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(batch, r.uuid, r.idx, r.manager_id, r.session_id, r.kind, r.sha, r.mime, r.name, r.bytes, r.by, r.at);
+    expect((await serve(sha256Of(PNG))).body).toMatchObject({ reason: "trashed", batch, sessions: [A] });
+  });
+});
+
+describe("chats that moved session before the upgrade", () => {
+  test("host start links a /clear chat's earlier messages to its current session once; trashing the old session keeps the image", async () => {
+    await setup([[A, [U]], [S2, []]]);
+    recordRows([row(A, U, PNG)]); // recorded by chat A in session A; then /clear moved it to S2 with no link (the older binary)
+    const chats = [{ id: A, sessionId: S2 }, { id: B }];
+    expect(linkMovedChats(attachmentsDb(), chats)).toBe(1);
+    expect(linkMovedChats(attachmentsDb(), chats)).toBe(0); // once: user_version
+    expect(attachmentsDb().query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(MOVED_VERSION);
+    trashSessions(db!, [A], false);
+    expect((await serve(sha256Of(PNG))).status).toBe(200);
   });
 });
 
@@ -147,7 +189,7 @@ CREATE TABLE IF NOT EXISTS trashed_attachments (batch TEXT NOT NULL, uuid TEXT N
   kind TEXT NOT NULL, sha TEXT NOT NULL, mime TEXT NOT NULL, name TEXT, bytes INTEGER NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (uuid, idx));`;
 
 describe("migration of an older attachments.db", () => {
-  test("links every row to its session and moves the old trash, losing nothing; a second run changes nothing; an older binary still reads it", () => {
+  test("links every row to its session and copies the old trash (kept as the mirror), losing nothing; a second run changes nothing; an older binary still reads it", () => {
     mkdirSync(attachmentsDir(), { recursive: true });
     const path = join(attachmentsDir(), "attachments.db");
     const old = new Database(path, { create: true });
@@ -161,10 +203,10 @@ describe("migration of an older attachments.db", () => {
 
     const d = attachmentsDb();
     const snapshot = () => [count("message_attachments"), count("attachment_links"), count("trashed_rows"), count("trashed_links"), count("trashed_attachments")];
-    expect(snapshot()).toEqual([1, 1, 1, 1, 0]);
+    expect(snapshot()).toEqual([1, 1, 1, 1, 1]);
     expect(d.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(LINKS_VERSION);
     migrateLinks(d);
-    expect(snapshot()).toEqual([1, 1, 1, 1, 0]);
+    expect(snapshot()).toEqual([1, 1, 1, 1, 1]);
     expect(existsSync(blobPath(sha256Of(PNG))) && existsSync(blobPath(sha256Of(OTHER)))).toBe(true);
 
     const older = new Database(path); // as the previous binary opens it: its schema statements and reads still work

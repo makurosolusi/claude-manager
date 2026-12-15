@@ -39,6 +39,7 @@ import { managerNotifier, runNotify } from "./notify.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
 import { sweepOrphanBlobs } from "../attachments/attachments.trash.ts";
 import { sweepUploads, UPLOAD_TTL_MS } from "./chat.attachments.ts";
+import { linkMovedChatsOnce } from "./chat.images.ts";
 import { hostTimers } from "./host.timers.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
 import { startNodes } from "../nodes/nodes.host.ts";
@@ -239,6 +240,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const suspends = hostSuspendWatch({ reg, db: tasks.db, notify: (id) => notify("suspended", id), log }), watchdog = watchdogTicker(hostWatchDeps(reg, settings.notifyCommand, log));
   const watch = async () => (suspends.tick(), await watchdog());
   sweepUploads(log);
+  linkMovedChatsOnce(reg.list(), log);
   sweepOrphanBlobs(log, UPLOAD_TTL_MS);
   const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, watch, vaultCopy, refreshInstalls });
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that

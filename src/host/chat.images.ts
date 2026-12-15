@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventImageOf, sha256Of } from "../attachments/attachments.blocks.ts";
-import { blobPath, linkedUuids, linkRows, putBlob, recordAhead, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
+import { linkMovedChats } from "../attachments/attachments.migrate.ts";
+import { attachmentsDb, blobPath, linkedUuids, linkRows, putBlob, recordAhead, recordRows, refOfRow, rowsFor, type AttachmentRow } from "../attachments/attachments.store.ts";
 import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import { MAX_UPLOAD_BYTES } from "../workspace.limits.ts";
 import { imageBlocks, uploadsDir, type ImageBlock } from "./chat.attachments.ts";
@@ -66,6 +67,16 @@ export function resendImages(fromUuids: readonly string[], o: { uuid: string; ma
 
 /** A chat moved to a new session (/clear, a resume under another id): the new one shows the old one's messages too, so it links them. */
 export const followSession = (from: string, to: string): void => linkRows(linkedUuids(from), to);
+
+/** At host start: links, once, the earlier sessions of chats that moved session before the links existed (logged, never fatal). */
+export function linkMovedChatsOnce(chats: readonly { id: string; sessionId?: string }[], log: (m: string) => void): void {
+  try {
+    const n = linkMovedChats(attachmentsDb(), chats);
+    if (n) log(`attachments: linked ${n} image message(s) of earlier sessions to their chats' current sessions`);
+  } catch (err) {
+    log(`attachments: linking earlier sessions' images failed, the next host start retries: ${(err as Error).message}`);
+  }
+}
 
 /** Notes a written turn's image refs (with the owner's file names) on the child's map state, for its echo; the blocks' own hashes when the store has no rows. */
 export function noteSentImages(st: MapState, uuid: string, blocks: readonly ImageBlock[]): void {

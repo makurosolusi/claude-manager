@@ -26,8 +26,8 @@ CREATE TABLE IF NOT EXISTS message_attachments (
 );
 CREATE INDEX IF NOT EXISTS message_attachments_manager ON message_attachments(manager_id, at DESC);
 CREATE INDEX IF NOT EXISTS message_attachments_sha ON message_attachments(sha);
--- The first trash table (one batch per message). Kept so an older binary still opens the file; migrateLinks moves its rows
--- to trashed_rows, which the link model uses instead.
+-- The first trash table (one batch per message). The link model uses trashed_rows, and keeps this one as a mirror of it:
+-- an older binary (after a downgrade) counts only this table and the live one before it deletes a blob.
 CREATE TABLE IF NOT EXISTS trashed_attachments (
   batch TEXT NOT NULL, uuid TEXT NOT NULL, idx INTEGER NOT NULL, manager_id TEXT NOT NULL, session_id TEXT NOT NULL,
   kind TEXT NOT NULL, sha TEXT NOT NULL, mime TEXT NOT NULL, name TEXT, bytes INTEGER NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL,

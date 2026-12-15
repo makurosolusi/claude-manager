@@ -37,26 +37,31 @@ export async function failReason(url: string): Promise<ImageFailure> {
   return { error: body.error, ...(body.reason === "trashed" ? { reason: "trashed" as const } : {}), ...(typeof body.batch === "string" ? { batch: body.batch } : {}), sessions };
 }
 
-/** Under a trashed image: Restore (the owner's write; it brings back the deleted chats with it) and Locate (the chat that held it). */
-export function TrashedActions({ failure, onRestored }: { failure: ImageFailure; onRestored: () => void }) {
+/** Under a trashed image: Restore (the owner's write; it brings back the deleted chats with it, and Undo's sync reads them again). */
+export function TrashedActions({ failure, onRestored }: { failure: ImageFailure; onRestored: (sessions: string[]) => void }) {
   const canWrite = useWriteMode() !== false;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const first = failure.sessions?.[0];
   const restore = (batch: string) => {
     setBusy(true);
     setError(null);
-    undoDelete(batch).then(onRestored, (e: unknown) => setError(`Not restored: ${(e as Error).message}`)).finally(() => setBusy(false));
+    undoDelete(batch).then((r) => onRestored(r.sessions), (e: unknown) => setError(`Not restored: ${(e as Error).message}`)).finally(() => setBusy(false));
   };
-  if (failure.reason !== "trashed") return null;
+  if (failure.reason !== "trashed" || !canWrite || !failure.batch) return null;
   return (
     <div className="flex flex-wrap gap-2 text-xs">
-      {canWrite && failure.batch && <button type="button" disabled={busy} onClick={() => restore(failure.batch!)} className="underline disabled:opacity-60">Restore</button>}
-      {first && <a href={hashHref(`/sessions/${encodeURIComponent(first)}`)} className="underline">Locate</a>}
+      <button type="button" disabled={busy} onClick={() => restore(failure.batch!)} className="underline disabled:opacity-60">Restore</button>
       {error && <span role="alert" className="text-destructive">{error}</span>}
     </div>
   );
 }
+
+/**
+ * Locate: the chat a restored image came back with. Offered only once it is restored: Delete forgets a chat, and chats in the
+ * trash have no page to open, so before Restore there is nothing real to point at.
+ */
+export const LocateLink = ({ session }: { session: string }) =>
+  <a href={hashHref(`/sessions/${encodeURIComponent(session)}`)} className="text-xs underline">Locate its chat</a>;
 
 /** One thumbnail: a skeleton while it loads, the placeholder (with the reason) when it cannot. */
 function Thumb({ image, index, onOpen }: { image: AttachmentRef; index: number; onOpen: () => void }) {
@@ -69,7 +74,8 @@ function Thumb({ image, index, onOpen }: { image: AttachmentRef; index: number; 
     setState("error");
     failReason(attachmentUrl(image.key!)).then(setFailure, (e: unknown) => console.warn(`image ${index + 1}: no reason from the server: ${(e as Error).message}`));
   };
-  const retry = () => { setFailure({ error: LOAD_FAILED }); setState("loading"); setAttempt((n) => n + 1); };
+  const [restoredTo, setRestoredTo] = useState<string>();
+  const retry = (sessions: string[]) => { setRestoredTo(sessions[0]); setFailure({ error: LOAD_FAILED }); setState("loading"); setAttempt((n) => n + 1); };
   return (
     <figure className="flex w-28 flex-col gap-1 max-sm:w-24">
       {why ? <ImagePlaceholder label={label} why={why} className="size-28 max-sm:size-24" /> : (
@@ -80,6 +86,7 @@ function Thumb({ image, index, onOpen }: { image: AttachmentRef; index: number; 
         </button>
       )}
       {!image.missing && state === "error" && <TrashedActions failure={failure} onRestored={retry} />}
+      {restoredTo && <LocateLink session={restoredTo} />}
       <figcaption className="truncate text-left text-xs text-muted-foreground" title={caption(image, index)}>{caption(image, index)}</figcaption>
     </figure>
   );

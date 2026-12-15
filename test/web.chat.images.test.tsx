@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MISSING } from "../src/attachments/attachments.types.ts";
 import { senderOf } from "../src/web/components/chat.attachments.list.tsx";
-import { failReason, fmtBytes, ImageGrid, LOAD_FAILED, TrashedActions } from "../src/web/components/chat.images.tsx";
+import { failReason, fmtBytes, ImageGrid, LOAD_FAILED, LocateLink, TrashedActions } from "../src/web/components/chat.images.tsx";
 import { ToolBlocks } from "../src/web/components/chat.tool.blocks.tsx";
 import { UserBubble, withSentNames } from "../src/web/components/workspace.message.tsx";
 import { applyEvent, emptyChat } from "../src/web/lib/managers.model.ts";
@@ -84,12 +84,15 @@ describe("an image whose chats are all in the trash", () => {
     }
   });
 
-  test("the placeholder says why in plain words and offers Restore and Locate", () => {
+  test("the placeholder says why in plain words and offers Restore; no link to the deleted chat, which has no page until it is back", () => {
     const html = renderToStaticMarkup(<TrashedActions failure={{ error: MISSING.trashed, reason: "trashed", batch: BATCH, sessions: [SID] }} onRestored={() => {}} />);
     expect(MISSING.trashed).toBe("This image is in the trash: every chat that showed it was deleted.");
     expect(html).toContain(">Restore</button>");
-    expect(html).toContain(`href="#/sessions/${SID}"`);
-    expect(html).toContain(">Locate</a>");
+    expect(html).not.toContain("#/sessions/");
+  });
+
+  test("after Restore, Locate opens the chat it came back with", () => {
+    expect(renderToStaticMarkup(<LocateLink session={SID} />)).toBe(`<a href="#/sessions/${SID}" class="text-xs underline">Locate its chat</a>`);
   });
 
   test("no actions for an image that is missing for another reason", () => {

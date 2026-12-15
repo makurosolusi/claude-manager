@@ -30,18 +30,39 @@ const COLS = "uuid, idx, manager_id, session_id, kind, sha, mime, name, bytes, b
 const versionOf = (db: Database): number => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
 
 /**
- * Creates the link tables and, once (user_version), links each existing row to the session it was recorded under and moves
- * the old trash into `trashed_rows`/`trashed_links` under the same batch. Copy then delete in one transaction: no row is lost,
- * and a second run finds nothing to do. Runs once only because a later backfill would re-link a row whose link was trashed.
+ * Creates the link tables and, once (user_version), links each existing row to the session it was recorded under and copies
+ * the old trash into `trashed_rows`/`trashed_links` under the same batch. The old rows stay: they are the mirror an older
+ * binary's blob sweep counts (attachments.trash.ts). Runs once only because a later backfill would re-link a row whose link
+ * was trashed; the version is read inside a write transaction, so two processes opening the file never both backfill.
  */
 export function migrateLinks(db: Database): void {
   db.run(LINKS_SCHEMA);
-  if (versionOf(db) >= LINKS_VERSION) return;
   db.transaction(() => {
+    if (versionOf(db) >= LINKS_VERSION) return;
     db.run("INSERT OR IGNORE INTO attachment_links (uuid, session_id) SELECT uuid, session_id FROM message_attachments");
     db.run("INSERT OR IGNORE INTO trashed_links (batch, uuid, session_id) SELECT batch, uuid, session_id FROM trashed_attachments");
     db.run(`INSERT OR IGNORE INTO trashed_rows (batch, ${COLS}) SELECT batch, ${COLS} FROM trashed_attachments`);
-    db.run("DELETE FROM trashed_attachments WHERE EXISTS (SELECT 1 FROM trashed_rows t WHERE t.batch = trashed_attachments.batch AND t.uuid = trashed_attachments.uuid AND t.idx = trashed_attachments.idx)");
     db.run(`PRAGMA user_version = ${LINKS_VERSION}`);
-  })();
+  }).immediate();
+}
+
+/** `PRAGMA user_version` once chats that moved session before the links existed are linked (`linkMovedChats`). */
+export const MOVED_VERSION = 2;
+
+/**
+ * Once, at host start: a chat that moved to a new session (/clear, a resume under another id) before the links existed never
+ * linked its earlier sessions' messages. The record keeps only its first session (`id`) and the current one, but each row
+ * keeps the chat that recorded it (`manager_id`), so every message the chat recorded, plus those its first session links,
+ * is linked to the current session. Returns how many links were added.
+ */
+export function linkMovedChats(db: Database, chats: readonly { id: string; sessionId?: string }[]): number {
+  return db.transaction(() => {
+    if (versionOf(db) >= MOVED_VERSION) return 0;
+    const put = db.query(`INSERT OR IGNORE INTO attachment_links (uuid, session_id) SELECT uuid, $to FROM
+      (SELECT uuid FROM message_attachments WHERE manager_id = $id UNION SELECT uuid FROM attachment_links WHERE session_id = $id)`);
+    let added = 0;
+    for (const c of chats) if (c.sessionId && c.sessionId !== c.id) added += put.run({ id: c.id, to: c.sessionId }).changes;
+    db.run(`PRAGMA user_version = ${MOVED_VERSION}`);
+    return added;
+  }).immediate();
 }
