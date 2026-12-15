@@ -109,6 +109,26 @@ describe("a failed turn says why, what happens next, and keeps the raw error", (
     expect(JSON.stringify(w.logs)).not.toContain(SECRET);
   });
 
+  test("repeated unknown failures file one node alert until a turn ends well", async () => {
+    const w = world("unknown,unknown,ok,unknown");
+    const id = await w.start();
+    const turn = async (n: number) => {
+      await w.reg.send(id, `message ${n}`, crypto.randomUUID());
+      await w.until(() => w.turns().length === n && w.rec(id).status === "waiting" && w.rec(id).lastTurnOk !== undefined, `turn ${n}`);
+      await Bun.sleep(100); // the turn's result is recorded
+    };
+    await w.failed(id);
+    expect(w.reports).toHaveLength(1);
+    await turn(2);
+    expect(w.rec(id).lastError).toMatchObject({ class: "unknown", alerted: true });
+    expect(w.reports).toHaveLength(1);
+    await turn(3);
+    expect(w.rec(id).lastTurnOk).toBe(true);
+    await turn(4);
+    expect(w.rec(id).lastError?.class).toBe("unknown");
+    expect(w.reports).toHaveLength(2);
+  });
+
   test.each([
     ["signal", "exit", "signal SIGKILL"],
     ["exit1", "exit", "exit code 1): fatal: the CLI gave up"],

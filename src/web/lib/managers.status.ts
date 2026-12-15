@@ -92,7 +92,7 @@ export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
     return row("paused", "Waiting — no usable connection", "warning", countdown(m.resumeAt, now) ?? "Add or fix a connection under Settings › Claude › Connections");
   }
   if (m.lastError?.retrying) return row("working", "Switching connection…", "info", "The connection failed; the host is moving to the next one and will run the turn again.");
-  if (m.lastError && m.lastTurnOk === false && m.status === "waiting" && m.lastError.next !== "ignore") return row("stuck", m.lastError.class === "auth" ? "Sign-in failed" : "Turn failed", "danger", errorLine(m.lastError));
+  if (m.lastError && m.lastTurnOk === false && m.status === "waiting" && !calmError(m.lastError)) return row("stuck", m.lastError.class === "auth" ? "Sign-in failed" : "Turn failed", "danger", errorLine(m.lastError));
   switch (m.status) {
     case "starting": return row("starting", "Starting", "info");
     case "working": return row("working", "Working", "info");

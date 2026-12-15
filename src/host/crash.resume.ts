@@ -119,8 +119,8 @@ export class CrashResumer {
   private noteDiedTurn(m: ManagerRecord, exit: Exit, info: ExitInfo, resumes: boolean): void {
     const input = { result: null, events: info.ring.snapshot(), exit: { code: exit.code, signal: exit.signal }, stderr: exit.stderrTail, garbled: exit.garbled ?? 0, retried: false, resumes };
     const { error } = turnErrorOf(input, new Date(this.now()).toISOString());
+    reportUnknownTurn(m, error, this.d); // `m` is the record before this failure: it says whether this spell already alerted
     this.d.registry.noteTurn(m.id, { ok: false, error });
-    reportUnknownTurn(m, error, this.d);
   }
 
   /**

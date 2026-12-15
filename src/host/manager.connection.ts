@@ -121,7 +121,8 @@ export abstract class RegistryConnection extends TerminalLedger {
   noteTurn(id: string, r: { ok: true; error?: TurnError } | { ok: false; error: TurnError }): void {
     const rec = this.state.managers.find((m) => m.id === id);
     if (!rec || (r.ok && !r.error && rec.lastTurnOk === true && !rec.lastError)) return;
-    if (r.error) rec.lastError = r.error;
+    // An alert filed since the last good turn stays known, so the next failure files none (crash.cut.ts reportUnknownTurn).
+    if (r.error) rec.lastError = !r.ok && rec.lastTurnOk === false && rec.lastError?.alerted ? { ...r.error, alerted: true } : r.error;
     else delete rec.lastError;
     rec.lastTurnOk = r.ok;
     this.setStatus(rec, rec.status, true);
@@ -139,16 +140,17 @@ export abstract class RegistryConnection extends TerminalLedger {
 
   /**
    * Failover: writes the last turn again, under a new uuid, to the chat child (started on the same session when there is
-   * none). False when there is no turn to resend or the manager runs in a terminal.
+   * none). False when there is no turn to resend or the manager runs in a terminal. `uuid`: the new one, so a caller can
+   * match the resend's own result before it arrives.
    */
-  async resendTurn(id: string): Promise<boolean> {
+  async resendTurn(id: string, uuid: string = crypto.randomUUID()): Promise<boolean> {
     this.get(id);
     return this.locks.withWriter(id, async () => {
       const rec = this.get(id);
       const t = this.lastTurns.get(id);
       if (!t || rec.mode === "terminal") return false;
       const live = await this.ensureLive(rec);
-      this.sendLive(rec, live, t.text, crypto.randomUUID(), t.app, t.images);
+      this.sendLive(rec, live, t.text, uuid, t.app, t.images);
       return true;
     });
   }

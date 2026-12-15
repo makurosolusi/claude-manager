@@ -23,7 +23,11 @@ export interface TurnRetry { at: string; outcome: "running" | "ok" | "failed" }
  * `raw`: what Claude Code really reported (result text, API error, stderr tail, exit), redacted and capped; `retry`: the
  * automatic resend, null when none ran. Both stay with the record (host state file), so they survive a host restart.
  */
-export interface TurnError { class: TurnErrorClass; message: string; at: string; retrying?: boolean; next?: TurnErrorNext; retry?: TurnRetry | null; raw?: string }
+export interface TurnError {
+  class: TurnErrorClass; message: string; at: string; retrying?: boolean; next?: TurnErrorNext; retry?: TurnRetry | null; raw?: string;
+  /** The principal already got the node alert for an unknown failure since the last good turn (carried by later failures). */
+  alerted?: true;
+}
 
 export interface ConnectionVerbs {
   /** Restarts the child on the same session once quiet, so it picks the connection again ("Restart when idle", "Restart with <next>"). */

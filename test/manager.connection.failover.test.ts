@@ -147,7 +147,7 @@ describe("session failover", () => {
     const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
     const s = scene(port, 1);
     s.ev("m0", { type: "retry", attempt: 1, max: 10, delayMs: 1000, error: "overloaded_error", status: 529 });
-    s.ev("m0", { type: "turn_end", subtype: "error", isError: true, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null });
+    s.ev("m0", { type: "turn_end", subtype: "error", isError: true, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: "turn-m0" });
     expect(s.calls).toEqual([]);
     expect(port.marks).toEqual([]);
     expect(port.results).toEqual([{ id: "a", ok: false }]);

@@ -10,6 +10,9 @@ import type { TurnError, TurnErrorClass, TurnErrorNext } from "./connection.type
 export const TRANSIENT: ReadonlySet<TurnErrorClass> = new Set(["overloaded", "server", "timeout", "network", "stream"]);
 /** Tools that change nothing outside the conversation: a turn that used only these may be sent again safely. */
 export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(["Read", "Grep", "Glob", "LS", "NotebookRead", "WebFetch", "WebSearch", "TodoWrite", "ToolSearch", "BashOutput", "TaskOutput", "TaskGet", "TaskList"]);
+/** Why a transient failure is not sent again (`noResend`). */
+export const NO_UUID_REASON = "this turn did not start from a message the host can send again (a task notification or another automatic turn)";
+export const RETRY_PENDING_REASON = "an automatic retry is already pending for this chat";
 /** Stderr lines kept for a failure nothing else explains, and the cap of the raw text. */
 export const STDERR_LINES = 20;
 export const RAW_MAX = 6000;
@@ -32,6 +35,10 @@ export interface TurnFailureInput {
   retried: boolean;
   /** The child died and the crash resume (crash.resume.ts) restarts the chat by itself. */
   resumes?: boolean;
+  /** Side-effect tools the whole turn ran, counted apart from `events` (a capped window may have dropped early calls). */
+  tools?: readonly string[];
+  /** Why this turn can't be sent again (no message of its own, a retry already pending); unset = it can. */
+  noResend?: string;
 }
 
 /** `cause`: the plain-words cause alone (redacted); `message`: the cause and the next step. */
@@ -43,14 +50,17 @@ export function sideEffectTools(events: readonly UiEvent[]): string[] {
   return [...new Set(names.filter((n) => !READ_ONLY_TOOLS.has(n)))];
 }
 
-/** The API status and error type the turn's words carry ("API Error: 529 {...overloaded_error...}"), or the last retry's. */
+/**
+ * The API status and error type the turn's final words carry ("API Error: 529 {...overloaded_error...}"). Only when they
+ * say nothing at all, an API retry that was the turn's last event stands in: an earlier retry never colours a later failure.
+ */
 function apiOf(texts: string[], events: readonly UiEvent[]): { status: number | null; type: string | null } {
   const all = texts.join("\n");
   const m = /API Error:\s*(\d{3})/i.exec(all);
   const type = /"type"\s*:\s*"([a-z_]+_error)"/.exec(all)?.[1] ?? null;
-  const retry = events.filter((e) => e.type === "retry").at(-1);
-  const status = m ? Number(m[1]) : retry?.type === "retry" ? retry.status ?? null : null;
-  return { status, type: type ?? (retry?.type === "retry" && retry.error ? retry.error : null) };
+  const last = events.at(-1);
+  if (all || last?.type !== "retry") return { status: m ? Number(m[1]) : null, type };
+  return { status: last.status ?? null, type: last.error || null };
 }
 
 const lastLine = (s: string) => s.trim().split("\n").at(-1)?.trim().slice(0, 200) ?? "";
@@ -68,9 +78,9 @@ function causeOf(i: TurnFailureInput): { class: TurnErrorClass; cause: string } 
   if (/prompt is too long|context (?:window|length)|too many tokens|exceeds? (?:the )?(?:max(?:imum)? )?context/i.test(all)) return { class: "context", cause: "The conversation is too long for the model's context window" };
   if (api.status === HTTP_OVERLOADED || api.type === "overloaded_error") return { class: "overloaded", cause: `Claude's servers were overloaded${said}` };
   if (api.status !== null && api.status >= HTTP_SERVER_ERROR) return { class: "server", cause: `The Claude API failed on its side${said}` };
+  if (api.status !== null && api.status >= HTTP_CLIENT_ERROR) return { class: "api", cause: `The Claude API refused the request${said}: ${firstLine(r?.text || all)}` };
   if (/timed? ?out|ETIMEDOUT/i.test(all)) return { class: "timeout", cause: "The request to Claude timed out" };
   if (/ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|socket hang up|connection error|fetch failed|network/i.test(all)) return { class: "network", cause: "The connection to Claude dropped (network reset)" };
-  if (api.status !== null && api.status >= HTTP_CLIENT_ERROR) return { class: "api", cause: `The Claude API refused the request${said}: ${firstLine(r?.text || all)}` };
   if (/\bhooks?\b/i.test(all)) return { class: "hook", cause: `A hook failed: ${firstLine(all)}` };
   const toolErr = i.events.filter((e) => e.type === "tool_result" && e.isError).at(-1);
   if (r?.subtype === "error_during_execution" && toolErr?.type === "tool_result") return { class: "tool", cause: `A tool failed and stopped the turn: ${firstLine(toolErr.preview)}` };
@@ -90,12 +100,13 @@ export function classifyTurn(i: TurnFailureInput): TurnFailure {
   const cause = redactSecrets(found.cause);
   if (cls === "interrupted") return { class: cls, cause, message: `${cause}; nothing to do`, next: "ignore", retry: false };
   if (!i.result && i.resumes) return { class: cls, cause, message: `${cause}. The host resumes the chat by itself`, next: "retried", retry: false };
-  const tools = sideEffectTools(i.events);
+  const tools = [...new Set([...(i.tools ?? []), ...sideEffectTools(i.events)])];
   const transient = TRANSIENT.has(cls) && i.result !== null; // a dead child is the crash resume's to restart
-  if (transient && !i.retried && !tools.length) return { class: cls, cause, message: `${cause}. The host sends the turn again once`, next: "retried", retry: true };
+  if (transient && !i.retried && !tools.length && !i.noResend) return { class: cls, cause, message: `${cause}. The host sends the turn again once`, next: "retried", retry: true };
   const why = !transient ? STEP[cls] ?? "Check it, then send the message again"
     : i.retried ? "The automatic retry failed too; send it again later"
-    : `Not resent automatically: ${tools.slice(0, 3).join(", ")} already ran in this turn; check its work, then send it again`;
+    : tools.length ? `Not resent automatically: ${tools.slice(0, 3).join(", ")} already ran in this turn; check its work, then send it again`
+    : `Not resent automatically: ${i.noResend}; send it again if it is still needed`;
   return { class: cls, cause, message: `${cause}. ${why}`, next: "owner", retry: false };
 }
 

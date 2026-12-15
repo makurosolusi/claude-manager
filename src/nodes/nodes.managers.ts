@@ -18,7 +18,9 @@ export interface NodeManagerTurn { id: string; name: string | null; status: Mana
 /** Each manager's status and last turn result, from the records the host lists. */
 export const managerTurns = (managers: (ManagerRecord & { board?: BoardSummary })[]): NodeManagerTurn[] =>
   managers.map((m) => ({
-    id: m.id, name: m.name ?? null, status: m.status, lastTurnOk: m.lastTurnOk ?? null, lastError: m.lastError ?? null,
+    // Class, words, time and retry only: the raw Details (stderr, paths) stay on this machine.
+    id: m.id, name: m.name ?? null, status: m.status, lastTurnOk: m.lastTurnOk ?? null,
+    lastError: m.lastError ? { class: m.lastError.class, message: m.lastError.message, at: m.lastError.at, retry: m.lastError.retry ?? null } : null,
     ...(m.board ? { board: m.board } : {}), ...(m.suspendedSince ? { suspendedSince: m.suspendedSince } : {}),
   }));
 

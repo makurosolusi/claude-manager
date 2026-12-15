@@ -5,13 +5,14 @@ import type { FailoverRegistry, TurnError } from "./connection.types.ts";
 import { reportUnknownTurn } from "./crash.cut.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
 import type { ManagerRecord } from "./host.types.ts";
-import { turnErrorOf } from "./turn.error.classify.ts";
+import { NO_UUID_REASON, RETRY_PENDING_REASON, sideEffectTools, turnErrorOf } from "./turn.error.classify.ts";
 
 // How each chat turn ended, for the honest status: `lastTurnOk` / `lastError` on the manager record, and the latest real
 // call result of the connection it ran on (the Connections card's "connected"). Used by connection.failover.ts.
 // A failed turn is classified from its result and stream (turn.error.classify.ts); a transient failure (overloaded, 5xx,
 // timeout, network reset, garbled stream) is sent again once through the failover's resend path (`resendTurn`), never
-// after tools with side effects ran in it, and never the resend itself.
+// after tools with side effects ran in it, never a turn without its own message uuid, never the resend itself (matched by
+// its exact uuid), and at most one pending per manager.
 
 type Outcome = { ok: true } | { ok: false; errorClass: ConnErrorClass };
 type TurnEnd = Extract<UiEvent, { type: "turn_end" }>;
@@ -21,7 +22,7 @@ export const TURN_RETRY_DELAY_MS = 15_000;
 /** Stream events kept per running turn for the classifier (newest win). */
 export const TURN_EVENTS_MAX = 200;
 
-/** A resend in flight: the turn uuid it wrote (null until written), when, and the failure it retries. */
+/** A resend pending or in flight: the turn uuid it writes (null while it waits), when, and the failure it retries. */
 interface Retry { uuid: string | null; at: string; error: TurnError; cause: string }
 
 export interface TurnResultsDeps {
@@ -45,6 +46,8 @@ export class TurnResults {
   private readonly okRecorded = new Set<string>();
   /** The running turn's events the classifier reads, per manager. */
   private readonly events = new Map<string, UiEvent[]>();
+  /** Side-effect tools the running turn ran, kept whole: the event window above may have dropped early calls. */
+  private readonly effects = new Map<string, Set<string>>();
   private readonly retries = new Map<string, Retry>();
   private readonly timers = new Map<string, unknown>();
 
@@ -59,6 +62,8 @@ export class TurnResults {
   note(id: string, ev: UiEvent): void {
     const keep = ev.type === "retry" || (ev.type === "message" && (ev.error || ev.toolUses.length)) || (ev.type === "tool_result" && ev.isError) || (ev.type === "worker" && ev.toolUses?.length);
     if (!keep) return;
+    const tools = sideEffectTools([ev]);
+    if (tools.length) this.effects.set(id, new Set([...(this.effects.get(id) ?? []), ...tools]));
     const list = this.events.get(id) ?? [];
     list.push(ev.type === "message" ? { ...ev, text: ev.text.slice(0, 300), toolUses: ev.toolUses.map(({ id: tid, name }) => ({ id: tid, name, input: null })) } : ev);
     if (list.length > TURN_EVENTS_MAX) list.shift();
@@ -69,10 +74,12 @@ export class TurnResults {
   end(id: string, ev: TurnEnd, entry: ConnEntry | undefined, own: boolean): boolean {
     const fail = this.fails.get(id);
     const events = this.events.get(id) ?? [];
+    const tools = [...(this.effects.get(id) ?? [])];
     this.fails.delete(id);
     this.events.delete(id);
+    this.effects.delete(id);
     const pending = this.retries.get(id);
-    const mine = !!pending && !this.timers.has(id) && (!pending.uuid || !ev.userMessageUuid || ev.userMessageUuid === pending.uuid);
+    const mine = !!pending?.uuid && ev.userMessageUuid === pending.uuid; // only the resend's own result, by its exact uuid
     if (mine) this.retries.delete(id);
     if (own) return false;
     if (!ev.isError) {
@@ -82,15 +89,16 @@ export class TurnResults {
       return true;
     }
     if (fail) return (this.error(id, fail), false);
-    const input = { result: { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason }, events, exit: null, stderr: this.stderr(id), garbled: ev.garbled ?? 0, retried: mine };
+    const noResend = !ev.userMessageUuid ? NO_UUID_REASON : this.retries.has(id) ? RETRY_PENDING_REASON : undefined;
+    const input = { result: { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason }, events, exit: null, stderr: this.stderr(id), garbled: ev.garbled ?? 0, retried: mine, tools, noResend };
     const { error, retry, cause } = turnErrorOf(input, this.iso());
     if (entry && (error.class === "server" || error.class === "overloaded")) this.result(entry, { ok: false, errorClass: "server" });
     if (mine) error.retry = { at: pending!.at, outcome: "failed" };
+    const rec = error.class === "unknown" ? this.d.registry.list().find((m) => m.id === id) : undefined;
+    if (rec) reportUnknownTurn(rec, error, this.d); // before the record changes: it reads whether this spell already alerted
     this.error(id, error);
     this.d.log(`manager ${id}: turn failed (${error.class}); next: ${retry ? "one automatic retry" : error.next}`);
-    const rec = error.class === "unknown" ? this.d.registry.list().find((m) => m.id === id) : undefined;
-    if (rec) reportUnknownTurn(rec, error, this.d);
-    if (retry) this.schedule(id, ev.userMessageUuid ?? this.d.registry.lastTurnUuid(id), error, cause);
+    if (retry && ev.userMessageUuid) this.schedule(id, ev.userMessageUuid, error, cause);
     return false;
   }
 
@@ -138,29 +146,31 @@ export class TurnResults {
     }
   }
 
-  /** The one resend after `TURN_RETRY_DELAY_MS`, unless another turn was sent meanwhile (`uuid` is the failed one). */
-  private schedule(id: string, uuid: string | null, error: TurnError, cause: string): void {
+  /** The one resend after `TURN_RETRY_DELAY_MS`, unless another turn was sent meanwhile (`uuid` is the failed one). One per manager. */
+  private schedule(id: string, uuid: string, error: TurnError, cause: string): void {
+    if (this.retries.has(id)) return this.d.log(`manager ${id}: a retry is already pending; not scheduling another`);
     this.retries.set(id, { uuid: null, at: this.iso(), error, cause });
     this.timers.set(id, this.d.timers.set(() => void this.resend(id, uuid), this.d.retryDelayMs ?? TURN_RETRY_DELAY_MS));
   }
 
-  private async resend(id: string, failed: string | null): Promise<void> {
+  private async resend(id: string, failed: string): Promise<void> {
     this.timers.delete(id);
     const r = this.retries.get(id);
     if (!r) return;
-    if (failed && this.d.registry.lastTurnUuid(id) !== failed) {
+    if (this.d.registry.lastTurnUuid(id) !== failed) {
       this.retries.delete(id);
+      this.error(id, { ...r.error, message: `${r.cause}. Not resent: a newer message was sent meanwhile`, next: "ignore" });
       return this.d.log(`manager ${id}: automatic retry dropped, a new message was sent meanwhile`);
     }
     r.at = this.iso();
+    r.uuid = crypto.randomUUID(); // known before the write, so the resend's own result is matched exactly
     const failedRetry = (why: string) => {
       this.retries.delete(id);
       this.error(id, { ...r.error, message: `${r.cause}. The automatic retry ${why}; send it again`, next: "owner", retry: { at: r.at, outcome: "failed" } });
     };
     this.error(id, { ...r.error, retry: { at: r.at, outcome: "running" } });
     try {
-      if (!(await this.d.registry.resendTurn(id))) return failedRetry("found no turn to send");
-      r.uuid = this.d.registry.lastTurnUuid(id);
+      if (!(await this.d.registry.resendTurn(id, r.uuid))) return failedRetry("found no turn to send");
       this.d.log(`manager ${id}: sent the failed turn again once (${r.error.class})`);
     } catch (err) {
       this.d.log(`manager ${id}: the automatic retry failed: ${msg(err)}`);
