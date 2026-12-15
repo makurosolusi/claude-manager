@@ -54,6 +54,7 @@ import { serviceModule } from "./service.api.ts";
 import { autopilotModule } from "./autopilot.api.ts";
 import { smartModule } from "./smart.api.ts";
 import { soundsModule } from "./sounds.api.ts";
+import { storageModule } from "./storage.api.ts";
 import { statusLineModule } from "./statusline.api.ts";
 import { updateModule } from "./update.api.ts";
 import { terminalModule } from "./terminal.api.ts";
@@ -107,6 +108,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   marketModule, // /api/market/* (no overlap)
   agentUseModule, // /api/agent-use (exact path, read-only)
   attachmentsModule, // /api/attachments[/:key] (own prefix, read-only)
+  storageModule, // /api/storage and /api/storage/{groups,items,clean,delete,restore} (own prefix, no overlap)
   teamSpendModule, // /api/usage/teams (exact path, read-only)
   decisionsModule, ///api/decisions (exact path, read-only)
   remindersModule, // /api/reminders (own prefix, no overlap)
