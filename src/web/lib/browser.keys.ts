@@ -82,6 +82,18 @@ export interface KeyLike { key: string; code?: string; altKey?: boolean; ctrlKey
 /** The paste shortcut (Meta+V on a Mac, Ctrl+V elsewhere): left to the browser so a paste event brings the clipboard text. */
 export const isPasteKey = (e: KeyLike, mac: boolean): boolean => e.key.toLowerCase() === "v" && !e.altKey && !!(mac ? e.metaKey : e.ctrlKey);
 
+/** A browser shortcut the canvas answers itself instead of sending to the page. */
+export type NavShortcut = "back" | "forward" | "reload" | "address";
+
+/** Alt+Left/Right, Cmd/Ctrl+R and Cmd/Ctrl+L (Cmd on a Mac, Ctrl elsewhere); null for any other key. */
+export function navShortcut(e: KeyLike, mac: boolean): NavShortcut | null {
+  const primary = mac ? e.metaKey : e.ctrlKey;
+  const k = e.key.toLowerCase();
+  if (e.altKey && !primary && !e.shiftKey) return k === "arrowleft" ? "back" : k === "arrowright" ? "forward" : null;
+  if (primary && !e.altKey && !e.shiftKey) return k === "r" ? "reload" : k === "l" ? "address" : null;
+  return null;
+}
+
 /** IME composition keys are not keystrokes of their own (IME text arrives in wave 3 via compositionend). */
 const composing = (e: KeyLike): boolean => !!e.isComposing || e.keyCode === 229;
 

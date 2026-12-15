@@ -1,5 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { AddressBar } from "@/components/browser.addressbar.tsx";
+import type { NavShortcut } from "@/lib/browser.keys.ts";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -44,6 +46,8 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   // Driving = input really reaches the page; a device without input rights only watches, so Esc still closes for it.
   const driving = mine && !inputRefused(error);
   const mode = stageMode(s);
+  const address = useRef<HTMLInputElement>(null);
+  const onShortcut = (k: NavShortcut) => { if (k === "address") address.current?.focus(); else feed?.nav(s.id, k); };
   // The stream is the tile's subscription, switched to "stage" while this is open (browser.tile.tsx).
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => { if (escCloses(e.key, driving)) onClose(); };
@@ -61,7 +65,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
         <StatusPill status={statusOf(s)} />
         <span className="text-xs text-white/70">{profileLabel(s)}</span>
         <span className="text-xs text-white/70">{startedByText(s)}</span>
-        <span className="min-w-0 flex-1 truncate text-xs text-white/70">{s.url}</span>
+        <span className="min-w-0 flex-1" />
         {countdown && <span role="status" className="text-xs text-white/80">Hands back to the agent in {countdown}</span>}
         {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)}>Done</Button>}
         {mode === "own" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onEnd?.(s)}>Close browser</Button>}
@@ -70,6 +74,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
           : <Button size="sm" onClick={() => feed?.control(s.id, true)}>Take over</Button>)}
         <Button size="sm" variant="outline" onClick={onClose} aria-label="Close this view" className={light}><X aria-hidden />Close</Button>
       </div>
+      <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} />
       {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine ? `. ${handVerb(s)} when you are done; the agent waits for it.` : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -81,6 +86,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
           variant="stage"
           label={`Live view of ${s.url || "the page"}`}
           placeholder="Waiting for a picture…"
+          onShortcut={onShortcut}
         />
       </div>
       <p className="text-xs text-white/60">{stageHint(mode, driving, s.profile, handVerb(s))}</p>

@@ -1,15 +1,17 @@
 import { hostPath } from "../browser/browser.audit.ts";
 import { ACTING_STALE_MS } from "../browser/browser.control.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
-import { isSessionId, readSession } from "../browser/browser.registry.ts";
+import { readSession } from "../browser/browser.registry.ts";
 import type { TerminalInput } from "../config/config.managers.ts";
 import { browserApiDeps } from "./browser.api.ts";
 import { createControlHub } from "./browser.control.hub.ts";
+import { handleBrowserFrame } from "./browser.dispatch.ts";
+import { createNav } from "./browser.nav.ts";
 import { openUpstream, type StreamTab, type Upstream, type UpstreamFrame } from "./browser.frames.ts";
 import { toUpstream } from "./browser.input.ts";
 import { Pacer, STAGE_FPS, THUMB_INTERVAL_MS, upstreamFps, type Latest, type ViewMode } from "./browser.pacing.ts";
 import { configTerminalInput, inputRefusal, type TermWs } from "./managers.term.ts";
-import { BROWSER_FRAMES, type BrowserFrame, type ClientFrame, type ServerFrame } from "./managers.types.ts";
+import type { ClientFrame, ServerFrame } from "./managers.types.ts";
 
 // Browser frames on /api/managers/ws (decision 8, amendments 1-3; v2 plan wave 1): bsub/bunsub fan one ack-paced
 // upstream per watched session out to its viewers, each paced on its own (`back` acks, browser.pacing.ts); bstate
@@ -30,6 +32,8 @@ export interface BrokerOptions {
   thumbMs?: number;
   /** A viewer's ack timeout (tests). */
   ackMs?: number;
+  /** The navigation timeout (tests). */
+  navMs?: number;
   terminalInput?: () => TerminalInput;
 }
 
@@ -227,12 +231,30 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     feeds.get(id)?.viewers.get(ws)?.ack(seq as number); // a late ack after bunsub is fine
   }
 
-  function input(ws: TermWs, id: string, event: unknown) {
+  /** Null when this socket may drive the session (input rights, owner in control), else the refusal for binput and bnav. */
+  function gate(ws: TermWs, id: string): { status: number; error: string } | null {
     const why = inputRefusal(readOnly, ws.data.by, o.terminalInput);
-    if (why) return refuse(ws, id, STATUS.forbidden, why);
+    if (why) return { status: STATUS.forbidden, error: why };
     const rec = readSession(id);
-    if (!rec) return refuse(ws, id, STATUS.notFound, `no browser session ${id}`);
-    if (rec.control !== "owner") return refuse(ws, id, STATUS.conflict, `the agent has control of ${id}; take over first`);
+    if (!rec) return { status: STATUS.notFound, error: `no browser session ${id}` };
+    if (rec.control !== "owner") return { status: STATUS.conflict, error: `the agent has control of ${id}; take over first` };
+    return null;
+  }
+
+  const nav = createNav({
+    send,
+    run: () => o.deps().run,
+    gate,
+    setLoading: (id, loading) => {
+      const feed = feeds.get(id);
+      if (feed) setState(id, feed, { loading });
+    },
+    timeoutMs: opts.navMs,
+  });
+
+  function input(ws: TermWs, id: string, event: unknown) {
+    const denied = gate(ws, id);
+    if (denied) return refuse(ws, id, denied.status, denied.error);
     const up = feeds.get(id)?.upstream;
     if (!up) return refuse(ws, id, STATUS.conflict, `no live view of ${id}; subscribe first`);
     const msgs = toUpstream(event);
@@ -248,26 +270,11 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     void sync(id, feed).then(() => feeds.get(id) === feed && !feed.viewers.size && !feed.upstream && feeds.delete(id));
   }
 
-  /** One browser frame from a socket that passed hello. */
-  function run(ws: TermWs, frame: BrowserFrame) {
-    const id = String(frame.id);
-    if (!isSessionId(id)) return refuse(ws, id, STATUS.badRequest, `${frame.type}: id must be a browser session id`);
-    if (frame.type === "bsub") return join(ws, id, frame.mode, frame.maxFps);
-    if (frame.type === "bunsub") return leave(ws, id);
-    if (frame.type === "back") return ack(ws, id, frame.seq);
-    if (frame.type === "binput") return input(ws, id, frame.event);
-    return hub.control(ws, id, frame.take);
-  }
-
-  /** One frame from a socket past hello: true when it was a browser frame (handled here), false to let the hub go on. */
-  function handle(ws: TermWs, frame: ClientFrame): boolean {
-    if (!(BROWSER_FRAMES as readonly string[]).includes(frame.type)) return false;
-    void run(ws, frame as BrowserFrame);
-    return true;
-  }
+  const actions = { refuse, join, leave, ack, input, nav, control: hub.control };
 
   return {
-    handle,
+    /** One frame from a socket past hello: true when it was a browser frame (handled here), false to let the hub go on. */
+    handle: (ws: TermWs, frame: ClientFrame) => handleBrowserFrame(actions, ws, frame),
     /** A socket closed: its views end, and if it was the owner's last, the hand-back countdown starts. */
     leaveAll(ws: TermWs) {
       for (const id of [...feeds.keys()]) void leave(ws, id);

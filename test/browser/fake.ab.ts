@@ -2,7 +2,7 @@
 // Each session has a detached daemon (this script with --daemon, fake.ab.daemon.ts) that hosts a control HTTP server and the stream WebSocket.
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { daemon, readJson, sdir, type SessionState, sfile, stateDir } from "./fake.ab.daemon";
+import { daemon, knobs, readJson, sdir, type SessionState, sfile, stateDir } from "./fake.ab.daemon";
 
 export { homeDir, type Knobs, type SessionState, TINY_JPEG, writeJsonAtomic } from "./fake.ab.daemon";
 export const FAKE_VERSION = "0.45.1";
@@ -100,10 +100,17 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     const url = args[0] ?? fail("open needs a url");
     await openSession(p, url, script);
     const s = state();
+    await Bun.sleep(knobs().navMs ?? 0);
     const r = await visit(url, jar(s.id, s.profile));
     await ctl(s.id, `/url?u=${encodeURIComponent(r.url)}`); // the daemon keeps the url and tells the stream
     writeFileSync(join(sdir(), `${s.id}.page.txt`), textOf(r.text));
     console.log(`${r.status} ${r.url}`);
+  } else if (verb === "back" || verb === "forward" || verb === "reload") {
+    state();
+    await Bun.sleep(knobs().navMs ?? 0); // a slow page, for the loading flag and the timeout
+    appendFileSync(join(sdir(), `${p.session}.nav.jsonl`), `${JSON.stringify({ verb })}\n`);
+    if (knobs().navFail) fail(knobs().navFail!);
+    console.log(verb);
   } else if (verb === "snapshot") {
     state();
     console.log(readFileSync(join(sdir(), `${p.session}.page.txt`), "utf8"));

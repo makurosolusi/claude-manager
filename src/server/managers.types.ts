@@ -96,6 +96,8 @@ export type ClientFrame =
   | { type: "back"; id: string; seq: number }
   /** Page input, relayed only while the owner holds control (else 409); input rights as for terminals (else 403). */
   | { type: "binput"; id: string; event: BrowserInputEvent }
+  /** Navigate the page (input rights and the owner in control, as binput); `goto` needs an http(s) `url` (≤2048). One at a time per session. Answered with bnavres. */
+  | { type: "bnav"; id: string; action: "back" | "forward" | "reload" | "goto"; url?: string }
   /** Take over (`take: true`) or hand back the browser. */
   | { type: "bcontrol"; id: string; take: boolean };
 
@@ -124,7 +126,7 @@ export interface BrowserTab {
 }
 
 /** The browser client frame types. */
-export const BROWSER_FRAMES = ["bsub", "bunsub", "back", "binput", "bcontrol"] as const;
+export const BROWSER_FRAMES = ["bsub", "bunsub", "back", "binput", "bnav", "bcontrol"] as const;
 export type BrowserFrame = Extract<ClientFrame, { type: (typeof BROWSER_FRAMES)[number] }>;
 
 /** The terminal client frame types. */
@@ -164,6 +166,8 @@ export type ServerFrame =
   | { type: "bstate"; id: string; url: string; tabs: BrowserTab[]; stream: "connecting" | "live" | "ended"; loading: boolean }
   /** Every browser session on this machine, sent to each socket whenever the list changes. */
   | { type: "bevent"; sessions: BrowserSessionView[] }
+  /** The outcome of a bnav; `error` is one short line. While it runs, bstate carries loading: true. */
+  | { type: "bnavres"; id: string; ok: boolean; error?: string }
   /** A refused browser action: 400 bad frame, 403 no input rights, 404 no session, 409 owner not in control, 429 backed up, 502 stream failed. */
   | { type: "berror"; id: string; error: string; status: number };
 
