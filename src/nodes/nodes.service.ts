@@ -4,7 +4,8 @@ import type { NodeLive, NodeReports, NodeSummary } from "./nodes.view.types.ts";
 import { principalId } from "./nodes.db.ts";
 import { ack } from "./nodes.inbox.ts";
 import { assertAlias, assertNodeName, type RunSsh, type SshResult } from "./nodes.ssh.ts";
-import { SEEN_WRITE_MS } from "./nodes.supervisor.stream.ts";
+import { appendEvent } from "../events/events.log.ts";
+import { storedOnline } from "./nodes.machines.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
 import { DIGEST_OPEN_MAX, TASK_STATUSES, TASK_TITLE_MAX, WHY_MAX, emptyCounts, isOpen, type TaskDigest, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
 import { BOARD_LINE_MAX, type BoardSummary } from "../board/board.types.ts";
@@ -23,9 +24,6 @@ export const STATUS_TIMEOUT_MS = 15_000;
 export const ACTION_TIMEOUT_MS = 60_000;
 const ERR_MAX = 300;
 const VERSION_MAX = 40;
-/** A node counts as online while its stream wrote lastSeenAt within this many write intervals. */
-const SEEN_GRACE = 2;
-const ONLINE_STATES = ["streaming", "ok"];
 /** Report kinds in the order the owner must see them. */
 const KIND_ORDER = ["blocker", "ask", "approval", "alert"];
 
@@ -106,6 +104,18 @@ function cleanManagers(raw: unknown): Pick<NodeLive, "managers"> {
 export const signInWarning = (st: RemoteStatus, alias: string): string | null =>
   st.claudeSignedIn === false ? `Claude is not signed in on ${alias}; its managers cannot work until you sign in there.` : null;
 
+/**
+ * Tells running managers (an app event, heard on their next prompt or tool call) that a machine was added or removed, so
+ * none needs a restart to know it. A failed event never undoes the change: one stderr line with the cause.
+ */
+export async function noteMachine(kind: "machine.added" | "machine.removed", detail: string, now: number): Promise<void> {
+  try {
+    await appendEvent(kind, null, detail, new Date(now));
+  } catch (err) {
+    process.stderr.write(`nodes: the ${kind} event for ${detail} was not recorded: ${(err as Error).message}\n`);
+  }
+}
+
 /** Registers a node: checks it over ssh (protocol, sign-in), joins it as this laptop, stores it. The warning says what needs the owner's attention. */
 export async function addNode(c: NodesCtx, name: string, alias: string): Promise<{ name: string; alias: string; warning: string | null; status: RemoteStatus }> {
   assertNodeName(name); assertAlias(alias);
@@ -124,6 +134,7 @@ export async function addNode(c: NodesCtx, name: string, alias: string): Promise
     if (/UNIQUE|constraint/i.test((e as Error).message)) throw exists();
     throw new CliError(`could not store node ${name}: ${(e as Error).message}`, 1, "server");
   }
+  await noteMachine("machine.added", `node ${name}`, at);
   return { name, alias, warning: signInWarning(st, alias), status: st };
 }
 
@@ -133,6 +144,7 @@ export async function removeNode(c: NodesCtx, name: string): Promise<{ removed: 
   const r = await c.ssh(n.alias, ["nodes", "leave", "--principal", principalId(c.db)], { timeoutMs: ACTION_TIMEOUT_MS });
   const warning = r.code === 0 ? null : `could not tell ${n.alias} to leave (${sshFail("nodes leave", r).message}); removed locally anyway. Run \`claude-manager nodes leave\` there to clean up.`;
   c.db.transaction(() => { c.db.run("DELETE FROM inbox WHERE node=?", [n.name]); c.db.run("DELETE FROM sends WHERE node=?", [n.name]); c.db.run("DELETE FROM remotes WHERE node=?", [n.name]); c.db.run("DELETE FROM forwards WHERE node=?", [n.name]); c.db.run("DELETE FROM nodes WHERE name=?", [n.name]); })();
+  await noteMachine("machine.removed", `node ${n.name}`, c.now());
   return { removed: n.name, warning };
 }
 
@@ -207,7 +219,7 @@ export function nodeRows(db: Database, now: number, localVersion: string = pkg.v
     FROM nodes n LEFT JOIN remotes r ON r.node=n.name ORDER BY n.name`;
   return db.query<SummaryRow, []>(sql).all().map((r) => ({
     name: r.name, alias: r.alias, state: r.state,
-    online: ONLINE_STATES.includes(r.state) && r.lastSeenAt !== null && now - r.lastSeenAt <= SEEN_GRACE * SEEN_WRITE_MS,
+    online: storedOnline(r.state, r.lastSeenAt, now),
     version: r.nodeVersion, protocol: r.protocol, mismatch: r.state === "incompatible" || isMismatch(r.protocol), lastSeenAt: r.lastSeenAt,
     lastError: r.lastError === null ? null : cleanLine(r.lastError, ERR_MAX), unacked: r.unacked, blockers: r.blockers, asks: r.asks, drift: versionDrift(r.nodeVersion, localVersion), forwards: r.forwards,
     remote: r.localPort === null ? null : { localPort: r.localPort, remotePort: r.remotePort!, tunnelOn: r.tunnelOn === 1, localhostNames: r.localhostNames === 1, label: r.label },

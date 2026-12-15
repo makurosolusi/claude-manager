@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { immediate, principalId } from "./nodes.db.ts";
-import { addNode, getNode, remoteStatus, signInWarning, STATUS_TIMEOUT_MS, type NodeRow, type NodesCtx, type RemoteStatus } from "./nodes.service.ts";
+import { addNode, getNode, noteMachine, remoteStatus, signInWarning, STATUS_TIMEOUT_MS, type NodeRow, type NodesCtx, type RemoteStatus } from "./nodes.service.ts";
 import { assertAlias, assertNodeName } from "./nodes.ssh.ts";
 import { ipUrl, nameUrl } from "./remotes.label.ts";
 import { registerLabel } from "./remotes.register.ts";
@@ -115,8 +115,10 @@ export async function setTunnel(c: NodesCtx, name: string, on: boolean, o: Remot
   const st = await remoteStatus(c, n.alias, STATUS_TIMEOUT_MS);
   const remotePort = dashboardPort(st, n.alias);
   const had = remoteOf(c.db, name);
-  if (!had) insertRemote(c.db, name, remotePort, c.now(), o.bindable);
-  else if (had.localPort === remotePort) claimPort(c.db, name, remotePort, (port) => c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=?, localPort=? WHERE node=?", [remotePort, port, name]), o.bindable ?? ((p) => canBind(p)));
+  if (!had) {
+    insertRemote(c.db, name, remotePort, c.now(), o.bindable);
+    await noteMachine("machine.added", `remote ${name}`, c.now());
+  } else if (had.localPort === remotePort) claimPort(c.db, name, remotePort, (port) => c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=?, localPort=? WHERE node=?", [remotePort, port, name]), o.bindable ?? ((p) => canBind(p)));
   else c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=? WHERE node=?", [remotePort, name]);
   await registerLabel(c, name, n.alias, reportsNames(st));
   return remoteOf(c.db, name)!;
@@ -137,6 +139,7 @@ export async function addRemote(c: NodesCtx, name: string, alias?: string, o: Re
     return { remote: null, warning: [added.warning, `node added without a tunnel: ${(e as Error).message}`].filter(Boolean).join(" ") };
   }
   insertRemote(c.db, name, remotePort, c.now(), o.bindable);
+  await noteMachine("machine.added", `remote ${name}`, c.now());
   await registerLabel(c, name, alias, reportsNames(added.status));
   return { remote: remoteOf(c.db, name), warning: added.warning };
 }

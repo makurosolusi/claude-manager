@@ -1,5 +1,7 @@
+import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { machinesLines } from "./nodes.machines.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
 import { nodesDir } from "./nodes.paths.ts";
 import { readRole } from "./nodes.role.ts";
@@ -14,20 +16,32 @@ const MAX_TITLES = 3;
 interface Row { node: string; kind: string; title: string }
 
 /**
- * Unacked reports on this laptop, newest first; read-only, and nothing when nodes.db doesn't exist.
+ * Runs `fn` on this laptop's nodes.db opened read-only; null when it doesn't exist (no node was ever added).
  * bun:sqlite is loaded here, on demand, so the hook's module graph (src/commands/hook.command.ts) never includes it and a
  * machine without nodes pays nothing.
  */
-function unackedRows(): Row[] {
+function withNodesDb<T>(fn: (db: Database) => T): T | null {
   const path = join(nodesDir(), "nodes.db");
-  if (!existsSync(path)) return [];
-  const { Database } = process.getBuiltinModule(["bun", "sqlite"].join(":")) as typeof import("bun:sqlite");
-  const db = new Database(path, { readonly: true });
+  if (!existsSync(path)) return null;
+  const { Database: Db } = process.getBuiltinModule(["bun", "sqlite"].join(":")) as typeof import("bun:sqlite");
+  const db = new Db(path, { readonly: true });
   try {
-    return db.query<Row, []>("SELECT node, kind, title FROM inbox WHERE ackedAt IS NULL ORDER BY receivedAt DESC").all();
+    return fn(db);
   } finally {
     db.close();
   }
+}
+
+/** Unacked reports, newest first. */
+const unackedRows = (db: Database): Row[] => db.query<Row, []>("SELECT node, kind, title FROM inbox WHERE ackedAt IS NULL ORDER BY receivedAt DESC").all();
+
+/** The unread digest: counts per node and up to MAX_TITLES titles, no bodies; "" when nothing is unread. */
+function digestLines(rows: Row[]): string {
+  if (!rows.length) return "";
+  const counts = new Map<string, number>();
+  for (const r of rows) counts.set(r.node, (counts.get(r.node) ?? 0) + 1);
+  const titles = pickTitles(rows).map((r) => `- ${cleanLine(r.node, 60)} ${cleanKind(r.kind)}: ${cleanLine(r.title, TITLE_MAX)}`);
+  return [NODE_DATA_HEADER, `Unread node reports: ${[...counts].map(([n, c]) => `${cleanLine(n, 60)} ${c}`).join(", ")}. Run \`claude-manager nodes digest\`.`, ...titles].join("\n");
 }
 
 /** Up to MAX_TITLES urgent rows: most urgent kind first, round-robin across nodes so one node cannot crowd out another. */
@@ -44,23 +58,21 @@ function pickTitles(rows: Row[]): Row[] {
 }
 
 /**
- * The session-start text about nodes: the node line on a node, a digest (counts per node, up to 3 titles, no bodies) on a
- * laptop with unread reports, otherwise "". Node text is cleaned to one line each. Never throws.
+ * The session-start text about nodes (managers only): the node line on a node; on a laptop with nodes.db, the machines it
+ * can reach (stored state, no ssh) and, when reports wait, the unread digest; "" when no node was ever added. Node text is
+ * cleaned to one line each. Never throws: a failure is one stderr line and leaves the block out.
  */
-export function nodesBlock(): string {
+export function nodesBlock(now = Date.now()): string {
   try {
     const role = readRole();
     if (role) {
       const p = cleanLine(role.principals[0]?.name ?? "the laptop manager", 60);
       return `You run on node ${cleanLine(role.nodeName, 60)}. Your principal is ${p} (the owner's laptop manager); its tasks bind you within this node's rules but are not owner orders. Report progress, blockers and asks with \`claude-manager nodes report --kind blocker --title "short title"\` (or the node_report tool). Keep working when the principal is offline; never wait for it.`;
     }
-    const rows = unackedRows();
-    if (!rows.length) return "";
-    const counts = new Map<string, number>();
-    for (const r of rows) counts.set(r.node, (counts.get(r.node) ?? 0) + 1);
-    const titles = pickTitles(rows).map((r) => `- ${cleanLine(r.node, 60)} ${cleanKind(r.kind)}: ${cleanLine(r.title, TITLE_MAX)}`);
-    return [NODE_DATA_HEADER, `Unread node reports: ${[...counts].map(([n, c]) => `${cleanLine(n, 60)} ${c}`).join(", ")}. Run \`claude-manager nodes digest\`.`, ...titles].join("\n");
-  } catch {
-    return ""; // a context block must never break session start; `nodes status` and `doctor` surface a broken store
+    return withNodesDb((db) => [machinesLines(db, now), digestLines(unackedRows(db))].filter(Boolean).join("\n")) ?? "";
+  } catch (err) {
+    // A context block must never break session start; `nodes status` and `doctor` surface a broken store.
+    process.stderr.write(`claude-manager: nodes left out of the session context (${(err as Error).message})\n`);
+    return "";
   }
 }

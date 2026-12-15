@@ -19,7 +19,7 @@ export type SkillRecord = OwnedFileRecord;
 export const SKILL_DESCRIPTION =
   "You are the manager of the workers you start, and claude-manager is your tool. Load this whenever the user or you mention claude-manager, " +
   "managers, workers or subagents, a worker or command being blocked or denied, permissions, grants, protection, owner sleep mode, budget or cost, " +
-  "agents and roles, the decision log, brain notes or the dashboard; before running or suggesting any claude-manager command; and when asked who you " +
+  "agents and roles, the decision log, brain notes, other machines (nodes, remotes, ssh) or the dashboard; before running or suggesting any claude-manager command; and when asked who you " +
   "are here or what you can do, how many tokens or how much money something used, to show or open a page, or to change a setting. Also in Indonesian: izin, diblokir, pekerja, manajer, tidur, biaya, agen, dasbor.";
 
 /** The whole SKILL.md for these commands. */
@@ -43,7 +43,7 @@ export function renderSkill(commands: readonly Command[], absolute: string): str
       const key = i.commands.find((k) => ex.has(k));
       return key ? [`- ${i.ask}: \`claude-manager ${ex.get(key)}\`. ${i.then}`] : [];
     }),
-    "", "You reach everything: settings, agents, managers, usage, every page.",
+    "", "You reach everything: settings, agents, managers, usage, every page, and the other machines listed at session start (`claude-manager guide machines`; never git remotes or ~/.ssh/config).",
     ...["protect", "config list", "usage", "open", "agents list", "managers list", "app list"].flatMap(line),
     "", "# Delegate", "",
     "- Pick the agent by its description; independent tasks go out in parallel; two workers never own the same file.",
