@@ -8,7 +8,8 @@ export const guideCommand: Command = {
   usage: `Usage: claude-manager guide [<topic|command>] [--json]
 
 Read-only and offline; works without the host. Without a topic: your role, project, workers, agents, the current
-state and what you can do. With a topic or a command: what to do and examples that work as they are.`,
+state and what you can do. With a topic or a command: what to do and examples that work as they are.
+Topic nodes (also: machines): the machines you can reach and how.`,
   async run(args) {
     const { values, positionals } = parseArgs({ args, options: { json: { type: "boolean", default: false } }, allowPositionals: true });
     const g = await guide(positionals);
