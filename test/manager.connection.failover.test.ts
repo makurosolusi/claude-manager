@@ -48,6 +48,7 @@ function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal"; source
     sendNote: (id) => work("note", id),
     resendTurn: (id) => work("resend", id).then(() => true),
     lastTurnUuid: (id) => `turn-${id}`,
+    childStderr: () => "",
     noteTurn: (id, r) => void turns.set(id, r.ok ? { ok: true } : { ok: false, error: r.error }),
     workerControl: () => ({ workers: { list: () => [] } }) as never,
   };
@@ -142,14 +143,18 @@ describe("session failover", () => {
     expect(s.calls.filter((c) => !c.startsWith("stop")).sort()).toEqual(["resend m0", "resend m1"]);
   });
 
-  test("5xx and overloaded never stop a chat; the failed turn records a server error", async () => {
+  test("5xx and overloaded never stop a chat; the failed turn records the class and is sent again once", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
     const s = scene(port, 1);
     s.ev("m0", { type: "retry", attempt: 1, max: 10, delayMs: 1000, error: "overloaded_error", status: 529 });
     s.ev("m0", { type: "turn_end", subtype: "error", isError: true, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null });
     expect(s.calls).toEqual([]);
     expect(port.marks).toEqual([]);
-    expect(s.turns.get("m0")).toMatchObject({ ok: false, error: { class: "server" } });
+    expect(port.results).toEqual([{ id: "a", ok: false }]);
+    expect(s.turns.get("m0")).toMatchObject({ ok: false, error: { class: "overloaded", next: "retried", retry: null } });
+    await s.advance(15_000); // TURN_RETRY_DELAY_MS
+    expect(s.calls).toEqual(["resend m0"]);
+    expect(s.turns.get("m0")).toMatchObject({ ok: false, error: { retry: { outcome: "running" } } });
     s.ev("m0", { type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null });
     expect(s.turns.get("m0")).toEqual({ ok: true });
   });

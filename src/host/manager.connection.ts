@@ -114,14 +114,22 @@ export abstract class RegistryConnection extends TerminalLedger {
     }
   }
 
-  /** Records how the last turn ended (persisted and pushed with the record); no write when nothing changed. */
-  noteTurn(id: string, r: { ok: true } | { ok: false; error: TurnError }): void {
+  /**
+   * Records how the last turn ended (persisted and pushed with the record); no write when nothing changed. A good turn
+   * with `error` is the automatic retry of a failed one: the error stays, with the retry's good outcome, until the next turn.
+   */
+  noteTurn(id: string, r: { ok: true; error?: TurnError } | { ok: false; error: TurnError }): void {
     const rec = this.state.managers.find((m) => m.id === id);
-    if (!rec || (r.ok && rec.lastTurnOk === true && !rec.lastError)) return;
-    if (r.ok) delete rec.lastError;
-    else rec.lastError = r.error;
+    if (!rec || (r.ok && !r.error && rec.lastTurnOk === true && !rec.lastError)) return;
+    if (r.error) rec.lastError = r.error;
+    else delete rec.lastError;
     rec.lastTurnOk = r.ok;
     this.setStatus(rec, rec.status, true);
+  }
+
+  /** The stderr tail of `id`'s running chat child ("" without one), for a turn error nothing else explains. */
+  childStderr(id: string): string {
+    return this.live.get(id)?.child.stderrTail ?? "";
   }
 
   /** The uuid of the last user turn written to `id`'s child (this host run), or null. */

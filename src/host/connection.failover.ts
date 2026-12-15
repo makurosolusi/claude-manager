@@ -27,7 +27,6 @@ interface Job { id: string; from: string; why: "rate-limited" | "rejected" }
 
 const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const HTTP_SERVER_ERROR = 500;
 
 export class ConnectionFailover {
   /** Latest `rate_limit` reset time per connection id (Claude Code sends it before the 429); dropped once used. */
@@ -54,7 +53,7 @@ export class ConnectionFailover {
   constructor(private readonly d: FailoverDeps) {
     this.timers = d.timers ?? REAL_TIMERS;
     this.now = d.now ?? Date.now;
-    this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log });
+    this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report });
   }
 
   /** Every host event goes through here (host.wiring.ts `onEvent`); only chat events of a manager matter. */
@@ -63,12 +62,12 @@ export class ConnectionFailover {
     const id = e.managerId;
     const ev = e.ev as UiEvent;
     if (this.waiting.delete(id)) this.d.log(`manager ${id}: running again (resumed by hand); no longer waiting for a connection`);
+    this.turns.note(id, ev);
     if (ev.type === "rate_limit" && ev.resetsAt) {
       const connId = this.connIdOf(id);
       if (connId) this.resets.set(connId, ev.resetsAt);
     } else if (ev.type === "user" && ev.uuid && ev.uuid === this.d.registry.lastTurnUuid(id)) this.accepted.set(id, ev.uuid);
-    else if (ev.type === "turn_end") this.guard(id, "recording the turn result", () => this.onTurnEnd(id, ev.isError));
-    else if (ev.type === "retry" && (ev.status ?? 0) >= HTTP_SERVER_ERROR) this.turns.server(id, ev.status!, ev.error);
+    else if (ev.type === "turn_end") this.guard(id, "recording the turn result", () => this.onTurnEnd(id, ev));
     if (ev.type !== "retry" && !(ev.type === "message" && ev.error)) return;
     const connId = this.connIdOf(id);
     const seen = failureOf(ev, connId ? this.resets.get(connId) : undefined);
@@ -118,10 +117,10 @@ export class ConnectionFailover {
   }
 
   /** `lastTurnOk` / `lastError` from a finished turn; a turn the failover is switching reports itself. */
-  private onTurnEnd(id: string, isError: boolean): void {
+  private onTurnEnd(id: string, ev: Extract<UiEvent, { type: "turn_end" }>): void {
     const connId = this.connIdOf(id);
     const entry = connId ? this.d.port.list().entries.find((e) => e.id === connId) : undefined;
-    if (!this.turns.end(id, isError, entry, this.handling.has(id) || this.waiting.has(id))) return;
+    if (!this.turns.end(id, ev, entry, this.handling.has(id) || this.waiting.has(id))) return;
     this.switches.delete(id);
     if (entry && this.waiting.size) this.release(true); // a turn went through, so its mark is gone: parked chats go now
   }
@@ -131,6 +130,7 @@ export class ConnectionFailover {
     this.disposed = true;
     if (this.waitTimer !== null) this.timers.clear(this.waitTimer);
     this.waitTimer = null;
+    this.turns.dispose();
   }
 
   /**

@@ -79,8 +79,10 @@ export const pathFilter = (id: string): string => (id.startsWith("[path") ? outs
 export const privateBoard = <B extends { line: string; step: string | null }>(b: B): B => ({ ...b, line: maskPaths(b.line), step: b.step && maskPaths(b.step) });
 
 /** A manager record as the page may see it. */
-export const privateRecord = <T extends { cwd: string; transcriptPath: string | null; waitingOn?: WaitingOn | null; board?: { line: string; step: string | null } }>(m: T): T =>
+export const privateRecord = <T extends { cwd: string; transcriptPath: string | null; waitingOn?: WaitingOn | null; board?: { line: string; step: string | null }; lastError?: { message: string; raw?: string } }>(m: T): T =>
   ({ ...m, ...(m.board ? { board: privateBoard(m.board) } : {}), cwd: privatePath(m.cwd), transcriptPath: m.transcriptPath && privatePath(m.transcriptPath),
+    // A turn error's words and raw Details quote stderr and API text, which may name paths.
+    ...(m.lastError ? { lastError: { ...m.lastError, message: maskPaths(m.lastError.message), ...(m.lastError.raw ? { raw: maskPaths(m.lastError.raw) } : {}) } } : {}),
     ...(m.waitingOn?.kind === "workers" ? { waitingOn: { ...m.waitingOn, workers: m.waitingOn.workers.map((w) => ({ ...w, task: maskPaths(w.task) })) } } : {}) });
 
 /** A session row as the page may see it: no absolute path in the title or the project. */

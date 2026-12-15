@@ -1,10 +1,11 @@
 import type { ManagersSettings } from "../config/config.managers.ts";
 import type { Exit } from "./chat.process.ts";
-import { cutError, cutNote, cutRule, cutTitle, nobodyAt, reportOnNode } from "./crash.cut.ts";
+import { cutError, cutNote, cutRule, cutTitle, nobodyAt, reportOnNode, reportUnknownTurn } from "./crash.cut.ts";
 import { classify, crashHistory, crashNote, HOST_RESTART_NOTE, RESUME_BACKOFF_MS, ringFacts } from "./crash.recovery.ts";
 import type { ExitReason, ManagerRecord } from "./host.types.ts";
 import type { ExitInfo, ManagerRegistry } from "./manager.registry.ts";
 import type { NotifyKind } from "./notify.ts";
+import { turnErrorOf } from "./turn.error.classify.ts";
 
 // Crash recovery wired to the registry (PLAN/10 §7.3): each child exit is classified and recorded, and a pinned manager
 // that crashed mid-turn is resumed automatically after a backoff, with the crash note as its turn.
@@ -108,6 +109,18 @@ export class CrashResumer {
     if (delayMs !== null) this.schedule(m.id, base.at, delayMs);
     this.d.pushHealth(rec);
     this.d.notify(reason === "crash-loop" ? "crash_loop" : "crash", m.id);
+    if (info.turnOpen && reason.startsWith("crash")) this.noteDiedTurn(m, exit, info, delayMs !== null);
+  }
+
+  /**
+   * The turn the child died in: `lastError` classified from its exit, stderr tail and the turn's events (`resumes`: the
+   * crash resume restarts it). One nothing explains also goes to the principal when nobody sits at this machine.
+   */
+  private noteDiedTurn(m: ManagerRecord, exit: Exit, info: ExitInfo, resumes: boolean): void {
+    const input = { result: null, events: info.ring.snapshot(), exit: { code: exit.code, signal: exit.signal }, stderr: exit.stderrTail, garbled: exit.garbled ?? 0, retried: false, resumes };
+    const { error } = turnErrorOf(input, new Date(this.now()).toISOString());
+    this.d.registry.noteTurn(m.id, { ok: false, error });
+    reportUnknownTurn(m, error, this.d);
   }
 
   /**

@@ -1,43 +1,96 @@
 import type { ConnEntry, ConnErrorClass } from "../claude/connections.types.ts";
+import type { UiEvent } from "./chat.events.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
-import type { TurnError } from "./connection.types.ts";
-import type { ManagerRegistry } from "./manager.registry.ts";
+import type { FailoverRegistry, TurnError } from "./connection.types.ts";
+import { reportUnknownTurn } from "./crash.cut.ts";
+import type { ResumeTimers } from "./crash.resume.ts";
+import type { ManagerRecord } from "./host.types.ts";
+import { turnErrorOf } from "./turn.error.classify.ts";
 
 // How each chat turn ended, for the honest status: `lastTurnOk` / `lastError` on the manager record, and the latest real
 // call result of the connection it ran on (the Connections card's "connected"). Used by connection.failover.ts.
+// A failed turn is classified from its result and stream (turn.error.classify.ts); a transient failure (overloaded, 5xx,
+// timeout, network reset, garbled stream) is sent again once through the failover's resend path (`resendTurn`), never
+// after tools with side effects ran in it, and never the resend itself.
 
 type Outcome = { ok: true } | { ok: false; errorClass: ConnErrorClass };
+type TurnEnd = Extract<UiEvent, { type: "turn_end" }>;
+
+/** The pause before the one automatic resend: Claude Code already retried the API call itself. */
+export const TURN_RETRY_DELAY_MS = 15_000;
+/** Stream events kept per running turn for the classifier (newest win). */
+export const TURN_EVENTS_MAX = 200;
+
+/** A resend in flight: the turn uuid it wrote (null until written), when, and the failure it retries. */
+interface Retry { uuid: string | null; at: string; error: TurnError; cause: string }
+
+export interface TurnResultsDeps {
+  registry: Pick<FailoverRegistry, "noteTurn" | "resendTurn" | "lastTurnUuid" | "list" | "childStderr">;
+  port: ConnectionsPort;
+  now: () => number;
+  log: (line: string) => void;
+  timers: ResumeTimers;
+  retryDelayMs?: number;
+  /** For an unknown failure (`reportUnknownTurn`): nobody at the machine, and the node report. */
+  unattended?: (rec: ManagerRecord) => boolean;
+  report?: (title: string, body: string, managerId: string) => boolean;
+}
+
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export class TurnResults {
-  /** The worst failure seen during each manager's running turn, for `lastError` at its end. */
+  /** The worst connection failure seen during each manager's running turn, for `lastError` at its end. */
   private readonly fails = new Map<string, Omit<TurnError, "at">>();
   /** `id|fp` of entries whose last recorded result is ok (this host run): later good turns write nothing. */
   private readonly okRecorded = new Set<string>();
+  /** The running turn's events the classifier reads, per manager. */
+  private readonly events = new Map<string, UiEvent[]>();
+  private readonly retries = new Map<string, Retry>();
+  private readonly timers = new Map<string, unknown>();
 
-  constructor(private readonly d: { registry: Pick<ManagerRegistry, "noteTurn">; port: ConnectionsPort; now: () => number; log: (line: string) => void }) {}
+  constructor(private readonly d: TurnResultsDeps) {}
 
-  /** A connection failure in `id`'s running turn (it wins over a server error). */
+  /** A connection failure in `id`'s running turn (it wins over what the result says). */
   seen(id: string, f: Omit<TurnError, "at">): void {
     this.fails.set(id, f);
   }
 
-  /** A 5xx retry in `id`'s running turn; Claude Code retries it by itself. */
-  server(id: string, status: number, error: string): void {
-    if (!this.fails.has(id)) this.fails.set(id, { class: "server", message: `Claude API answered ${status} (${error}); Claude Code retries by itself` });
+  /** One event of `id`'s running turn: the ones that explain a failure (API retries, errors, tool calls) are kept. */
+  note(id: string, ev: UiEvent): void {
+    const keep = ev.type === "retry" || (ev.type === "message" && (ev.error || ev.toolUses.length)) || (ev.type === "tool_result" && ev.isError) || (ev.type === "worker" && ev.toolUses?.length);
+    if (!keep) return;
+    const list = this.events.get(id) ?? [];
+    list.push(ev.type === "message" ? { ...ev, text: ev.text.slice(0, 300), toolUses: ev.toolUses.map(({ id: tid, name }) => ({ id: tid, name, input: null })) } : ev);
+    if (list.length > TURN_EVENTS_MAX) list.shift();
+    this.events.set(id, list);
   }
 
   /** The turn ended: the record and the entry's result, unless the failover reports this turn itself (`own`). True when good. */
-  end(id: string, isError: boolean, entry: ConnEntry | undefined, own: boolean): boolean {
+  end(id: string, ev: TurnEnd, entry: ConnEntry | undefined, own: boolean): boolean {
     const fail = this.fails.get(id);
+    const events = this.events.get(id) ?? [];
     this.fails.delete(id);
+    this.events.delete(id);
+    const pending = this.retries.get(id);
+    const mine = !!pending && !this.timers.has(id) && (!pending.uuid || !ev.userMessageUuid || ev.userMessageUuid === pending.uuid);
+    if (mine) this.retries.delete(id);
     if (own) return false;
-    if (!isError) {
+    if (!ev.isError) {
       if (entry) this.result(entry, { ok: true });
-      this.d.registry.noteTurn(id, { ok: true });
+      this.d.registry.noteTurn(id, mine ? { ok: true, error: { ...pending!.error, retry: { at: pending!.at, outcome: "ok" } } } : { ok: true });
+      if (mine) this.d.log(`manager ${id}: the automatic retry of the failed turn went through`);
       return true;
     }
-    if (entry && fail?.class === "server") this.result(entry, { ok: false, errorClass: "server" });
-    this.error(id, fail ?? { class: "unknown", message: "the turn ended with an error" });
+    if (fail) return (this.error(id, fail), false);
+    const input = { result: { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason }, events, exit: null, stderr: this.stderr(id), garbled: ev.garbled ?? 0, retried: mine };
+    const { error, retry, cause } = turnErrorOf(input, this.iso());
+    if (entry && (error.class === "server" || error.class === "overloaded")) this.result(entry, { ok: false, errorClass: "server" });
+    if (mine) error.retry = { at: pending!.at, outcome: "failed" };
+    this.error(id, error);
+    this.d.log(`manager ${id}: turn failed (${error.class}); next: ${retry ? "one automatic retry" : error.next}`);
+    const rec = error.class === "unknown" ? this.d.registry.list().find((m) => m.id === id) : undefined;
+    if (rec) reportUnknownTurn(rec, error, this.d);
+    if (retry) this.schedule(id, ev.userMessageUuid ?? this.d.registry.lastTurnUuid(id), error, cause);
     return false;
   }
 
@@ -51,18 +104,68 @@ export class TurnResults {
     try {
       this.d.port.result(entry, outcome, new Date(this.d.now()));
     } catch (err) {
-      return this.d.log(`connection ${entry.id}: recording the call result failed: ${err instanceof Error ? err.message : String(err)}`);
+      return this.d.log(`connection ${entry.id}: recording the call result failed: ${msg(err)}`);
     }
     if (outcome.ok) this.okRecorded.add(key);
     else this.okRecorded.delete(key);
   }
 
   /** `lastTurnOk: false` with `e` on the manager record now. */
-  error(id: string, e: Omit<TurnError, "at">): void {
+  error(id: string, e: Omit<TurnError, "at"> & { at?: string }): void {
     try {
-      this.d.registry.noteTurn(id, { ok: false, error: { ...e, at: new Date(this.d.now()).toISOString() } });
+      this.d.registry.noteTurn(id, { ok: false, error: { ...e, at: e.at ?? this.iso() } });
     } catch (err) {
-      this.d.log(`manager ${id}: recording the turn error failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.d.log(`manager ${id}: recording the turn error failed: ${msg(err)}`);
     }
   }
+
+  /** Clears the pending resends (host shutdown). */
+  dispose(): void {
+    for (const h of this.timers.values()) this.d.timers.clear(h);
+    this.timers.clear();
+  }
+
+  private iso(): string {
+    return new Date(this.d.now()).toISOString();
+  }
+
+  private stderr(id: string): string {
+    try {
+      return this.d.registry.childStderr(id);
+    } catch (err) {
+      this.d.log(`manager ${id}: reading the child's stderr failed: ${msg(err)}`);
+      return "";
+    }
+  }
+
+  /** The one resend after `TURN_RETRY_DELAY_MS`, unless another turn was sent meanwhile (`uuid` is the failed one). */
+  private schedule(id: string, uuid: string | null, error: TurnError, cause: string): void {
+    this.retries.set(id, { uuid: null, at: this.iso(), error, cause });
+    this.timers.set(id, this.d.timers.set(() => void this.resend(id, uuid), this.d.retryDelayMs ?? TURN_RETRY_DELAY_MS));
+  }
+
+  private async resend(id: string, failed: string | null): Promise<void> {
+    this.timers.delete(id);
+    const r = this.retries.get(id);
+    if (!r) return;
+    if (failed && this.d.registry.lastTurnUuid(id) !== failed) {
+      this.retries.delete(id);
+      return this.d.log(`manager ${id}: automatic retry dropped, a new message was sent meanwhile`);
+    }
+    r.at = this.iso();
+    const failedRetry = (why: string) => {
+      this.retries.delete(id);
+      this.error(id, { ...r.error, message: `${r.cause}. The automatic retry ${why}; send it again`, next: "owner", retry: { at: r.at, outcome: "failed" } });
+    };
+    this.error(id, { ...r.error, retry: { at: r.at, outcome: "running" } });
+    try {
+      if (!(await this.d.registry.resendTurn(id))) return failedRetry("found no turn to send");
+      r.uuid = this.d.registry.lastTurnUuid(id);
+      this.d.log(`manager ${id}: sent the failed turn again once (${r.error.class})`);
+    } catch (err) {
+      this.d.log(`manager ${id}: the automatic retry failed: ${msg(err)}`);
+      failedRetry("could not be sent");
+    }
+  }
+
 }

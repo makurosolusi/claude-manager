@@ -1,5 +1,6 @@
 import type { UiEvent } from "../host/chat.events.ts";
 import type { HostEvent } from "../host/host.types.ts";
+import { classifyTurn } from "../host/turn.error.classify.ts";
 import type { OutItem } from "./telegram.types.ts";
 
 // Reply relay (M8): a Telegram message injected into a manager chat is followed through its turn. The owner gets a short
@@ -14,6 +15,8 @@ export const RELAY_MAX_CHARS = 3 * 3900;
 export const RELAY_GIVE_UP_MS = 6 * 60 * 60_000;
 export const RELAY_CUT_NOTE = "\n\n(continued in the dashboard)";
 export const RELAY_ACK_TEXT = "Working on it…";
+/** Events of a tracked turn kept to explain its failure (turn.error.classify.ts). */
+export const RELAY_EVENTS_MAX = 50;
 
 export interface RelayDeps {
   /** Queues a message to the owner (the outbox). */
@@ -31,6 +34,10 @@ interface Track {
   active: boolean;
   /** The last non-empty main-session message of the turn so far. */
   last: string;
+  /** The turn's events that explain a failure (API retries, tool calls and errors), newest RELAY_EVENTS_MAX. */
+  events: UiEvent[];
+  /** The host already sent this turn again once (its failure was transient). */
+  retried: boolean;
   ack: unknown;
   giveUp: unknown;
 }
@@ -75,13 +82,20 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     const name = d.nameOf(managerId);
     const interrupted = ev.subtype === "interrupted" || ev.terminalReason === "interrupted" || ev.terminalReason === "aborted";
     if (interrupted) return finish(t, `${name}: the turn was interrupted${t.last ? `. Last message:\n\n${relayText(t.last)}` : " before it answered."}`);
-    if (ev.isError) return finish(t, `${name}: the turn ended with an error (${ev.subtype || "unknown"}). Open the dashboard for details.`);
+    if (ev.isError) {
+      const result = { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason };
+      const f = classifyTurn({ result, events: t.events, exit: null, stderr: "", garbled: ev.garbled ?? 0, retried: t.retried });
+      t.events = [];
+      // The host sends the turn again once: the owner hears why now, and the retried turn's answer (or failure) later.
+      if (f.retry) return (t.retried = true, d.push(reply(`${name}: ${f.message}.`)));
+      return finish(t, `${name}: the turn failed. ${f.message}.`);
+    }
     finish(t, t.last ? relayText(t.last) : `${name} finished without a written answer.`);
   }
 
   return {
     track(managerId, uuid) {
-      const t: Track = { managerId, uuid, active: false, last: "", ack: undefined, giveUp: undefined };
+      const t: Track = { managerId, uuid, active: false, last: "", events: [], retried: false, ack: undefined, giveUp: undefined };
       t.ack = setTimer(() => tracks.has(uuid) && d.push(reply(RELAY_ACK_TEXT)), RELAY_ACK_MS);
       t.giveUp = setTimer(() => drop(t), RELAY_GIVE_UP_MS);
       tracks.set(uuid, t);
@@ -97,8 +111,9 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       if (ev.type === "user") {
         const t = tracks.get(ev.uuid);
         if (t && t.managerId === e.managerId) t.active = true;
-      } else if (ev.type === "message") {
-        const text = ev.text.trim();
+      } else if (ev.type === "message" || ev.type === "retry" || ev.type === "tool_result" || ev.type === "worker") {
+        for (const t of ofManager(e.managerId)) if (t.active) t.events = [...t.events, ev].slice(-RELAY_EVENTS_MAX);
+        const text = ev.type === "message" ? ev.text.trim() : "";
         if (!text) return;
         for (const t of ofManager(e.managerId)) if (t.active) t.last = text;
       } else if (ev.type === "turn_end") {

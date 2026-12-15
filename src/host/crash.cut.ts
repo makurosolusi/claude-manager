@@ -67,6 +67,16 @@ export function nobodyAt(cwd: string, log: (line: string) => void, now = new Dat
   return !!snap?.sleep && asleepAt(snap, now, [realOr(cwd, log)]);
 }
 
+/** A turn failure nothing explains (class unknown), on a machine nobody sits at: one node report for the principal (failures logged). */
+export function reportUnknownTurn(rec: ManagerRecord, error: TurnError, d: { unattended?: (rec: ManagerRecord) => boolean; report?: typeof reportOnNode; log: (line: string) => void }): void {
+  try {
+    if (error.class !== "unknown" || !(d.unattended ?? ((m) => nobodyAt(m.cwd, d.log)))(rec)) return;
+    (d.report ?? reportOnNode)(cutTitle(rec, "had a turn fail for an unknown reason"), `${error.at}: ${error.message}\n\n${error.raw ?? ""}`, rec.id);
+  } catch (err) {
+    d.log(`manager ${rec.id}: reporting the unknown turn failure to the principal failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 export interface StillSuspendedDeps {
   /** The OS / notifyCommand notification (kind `suspended`). */
   notify: (managerId: string) => void;

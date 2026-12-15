@@ -1,0 +1,135 @@
+import { redactSecrets } from "../policy/secret.redact.ts";
+import type { UiEvent } from "./chat.events.ts";
+import type { TurnError, TurnErrorClass, TurnErrorNext } from "./connection.types.ts";
+
+// Why a chat turn failed, from what Claude Code really reported: the result (subtype, `result` text, `errors`), the turn's
+// stream events (API retries, assistant errors, tool results, tool calls) and, when the child died, its exit and stderr.
+// Pure. The words say the cause and what happens next; the raw text goes, redacted, to the Details view.
+
+/** Classes the host sends again once by itself: the cause is on the API's or the wire's side, not in the turn. */
+export const TRANSIENT: ReadonlySet<TurnErrorClass> = new Set(["overloaded", "server", "timeout", "network", "stream"]);
+/** Tools that change nothing outside the conversation: a turn that used only these may be sent again safely. */
+export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(["Read", "Grep", "Glob", "LS", "NotebookRead", "WebFetch", "WebSearch", "TodoWrite", "ToolSearch", "BashOutput", "TaskOutput", "TaskGet", "TaskList"]);
+/** Stderr lines kept for a failure nothing else explains, and the cap of the raw text. */
+export const STDERR_LINES = 20;
+export const RAW_MAX = 6000;
+
+const HTTP_OVERLOADED = 529;
+const HTTP_SERVER_ERROR = 500;
+const HTTP_CLIENT_ERROR = 400;
+
+export interface TurnFailureInput {
+  /** The turn's error result; null when the child ended without one. */
+  result: { subtype: string; text: string; errors: string[]; terminalReason: string | null } | null;
+  /** The turn's stream events (only the kinds read here matter). */
+  events: readonly UiEvent[];
+  /** The claude child's exit; null while it still runs. `stderr`: its stderr tail either way. */
+  exit: { code: number | null; signal: string | null } | null;
+  stderr: string;
+  /** Non-JSON stdout lines of the turn. */
+  garbled: number;
+  /** This turn is already the host's one automatic resend. */
+  retried: boolean;
+  /** The child died and the crash resume (crash.resume.ts) restarts the chat by itself. */
+  resumes?: boolean;
+}
+
+/** `cause`: the plain-words cause alone (redacted); `message`: the cause and the next step. */
+export interface TurnFailure { class: TurnErrorClass; cause: string; message: string; next: TurnErrorNext; retry: boolean }
+
+/** Tool names the turn called (main session and workers) that may have changed something. */
+export function sideEffectTools(events: readonly UiEvent[]): string[] {
+  const names = events.flatMap((e) => (e.type === "message" ? e.toolUses.map((t) => t.name) : e.type === "worker" ? (e.toolUses ?? []).map((t) => t.name) : []));
+  return [...new Set(names.filter((n) => !READ_ONLY_TOOLS.has(n)))];
+}
+
+/** The API status and error type the turn's words carry ("API Error: 529 {...overloaded_error...}"), or the last retry's. */
+function apiOf(texts: string[], events: readonly UiEvent[]): { status: number | null; type: string | null } {
+  const all = texts.join("\n");
+  const m = /API Error:\s*(\d{3})/i.exec(all);
+  const type = /"type"\s*:\s*"([a-z_]+_error)"/.exec(all)?.[1] ?? null;
+  const retry = events.filter((e) => e.type === "retry").at(-1);
+  const status = m ? Number(m[1]) : retry?.type === "retry" ? retry.status ?? null : null;
+  return { status, type: type ?? (retry?.type === "retry" && retry.error ? retry.error : null) };
+}
+
+const lastLine = (s: string) => s.trim().split("\n").at(-1)?.trim().slice(0, 200) ?? "";
+const firstLine = (s: string) => s.trim().split("\n")[0]?.trim().slice(0, 200) ?? "";
+
+/** The cause only, in plain words, and the class. */
+function causeOf(i: TurnFailureInput): { class: TurnErrorClass; cause: string } {
+  const r = i.result;
+  if (r && (r.subtype === "interrupted" || r.terminalReason === "interrupted" || r.terminalReason === "aborted")) return { class: "interrupted", cause: "The turn was interrupted (a stop or a message sent with \"now\")" };
+  if (!r && i.garbled) return { class: "stream", cause: `Claude Code printed ${i.garbled} line${i.garbled === 1 ? "" : "s"} the host could not read, then ended the turn` };
+  const texts = [r?.text ?? "", ...(r?.errors ?? []), ...i.events.flatMap((e) => (e.type === "message" && e.error ? [e.error, e.text] : []))].filter(Boolean);
+  const all = texts.join("\n");
+  const api = apiOf(texts, i.events);
+  const said = api.type ? ` (${api.status ?? "?"} ${api.type})` : api.status ? ` (${api.status})` : "";
+  if (/prompt is too long|context (?:window|length)|too many tokens|exceeds? (?:the )?(?:max(?:imum)? )?context/i.test(all)) return { class: "context", cause: "The conversation is too long for the model's context window" };
+  if (api.status === HTTP_OVERLOADED || api.type === "overloaded_error") return { class: "overloaded", cause: `Claude's servers were overloaded${said}` };
+  if (api.status !== null && api.status >= HTTP_SERVER_ERROR) return { class: "server", cause: `The Claude API failed on its side${said}` };
+  if (/timed? ?out|ETIMEDOUT/i.test(all)) return { class: "timeout", cause: "The request to Claude timed out" };
+  if (/ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|socket hang up|connection error|fetch failed|network/i.test(all)) return { class: "network", cause: "The connection to Claude dropped (network reset)" };
+  if (api.status !== null && api.status >= HTTP_CLIENT_ERROR) return { class: "api", cause: `The Claude API refused the request${said}: ${firstLine(r?.text || all)}` };
+  if (/\bhooks?\b/i.test(all)) return { class: "hook", cause: `A hook failed: ${firstLine(all)}` };
+  const toolErr = i.events.filter((e) => e.type === "tool_result" && e.isError).at(-1);
+  if (r?.subtype === "error_during_execution" && toolErr?.type === "tool_result") return { class: "tool", cause: `A tool failed and stopped the turn: ${firstLine(toolErr.preview)}` };
+  if (!r && i.exit && (i.exit.signal || i.exit.code !== 0)) {
+    const how = i.exit.signal ? `signal ${i.exit.signal}` : `exit code ${i.exit.code}`;
+    const err = lastLine(i.stderr);
+    return { class: "exit", cause: `Claude Code stopped mid-turn (${how})${err ? `: ${err}` : ""}` };
+  }
+  const what = r ? `${r.subtype || "error"}${firstLine(all) ? `: ${firstLine(all)}` : ""}` : "it ended without a result";
+  return { class: "unknown", cause: `Claude Code ended the turn with an error it did not explain (${what})` };
+}
+
+/** The class, the plain-words cause plus next step, and whether the host sends the turn again once now. */
+export function classifyTurn(i: TurnFailureInput): TurnFailure {
+  const found = causeOf(i);
+  const cls = found.class;
+  const cause = redactSecrets(found.cause);
+  if (cls === "interrupted") return { class: cls, cause, message: `${cause}; nothing to do`, next: "ignore", retry: false };
+  if (!i.result && i.resumes) return { class: cls, cause, message: `${cause}. The host resumes the chat by itself`, next: "retried", retry: false };
+  const tools = sideEffectTools(i.events);
+  const transient = TRANSIENT.has(cls) && i.result !== null; // a dead child is the crash resume's to restart
+  if (transient && !i.retried && !tools.length) return { class: cls, cause, message: `${cause}. The host sends the turn again once`, next: "retried", retry: true };
+  const why = !transient ? STEP[cls] ?? "Check it, then send the message again"
+    : i.retried ? "The automatic retry failed too; send it again later"
+    : `Not resent automatically: ${tools.slice(0, 3).join(", ")} already ran in this turn; check its work, then send it again`;
+  return { class: cls, cause, message: `${cause}. ${why}`, next: "owner", retry: false };
+}
+
+const STEP: Partial<Record<TurnErrorClass, string>> = {
+  context: "Run /compact or start a new chat, then send it again",
+  api: "Fix the request or the connection, then send it again",
+  hook: "Fix or disable the hook, then send it again",
+  tool: "Check the tool's output, then send it again",
+  exit: "Check the details, then resume the chat",
+  stream: "Check the details, then resume the chat",
+  unknown: "Open its Details in the dashboard, then send it again",
+};
+
+/** Classes whose Details carry the child's stderr tail: nothing in the stream explains them. */
+const WITH_STDERR: ReadonlySet<TurnErrorClass> = new Set(["unknown", "exit", "stream"]);
+
+/** The record's `lastError` for a failed turn (retry null: none ran yet), and whether to send the turn again once now. */
+export function turnErrorOf(i: TurnFailureInput, at: string): { error: TurnError; retry: boolean; cause: string } {
+  const f = classifyTurn(i);
+  return { error: { class: f.class, message: f.message, at, next: f.next, retry: null, raw: rawOf(i, WITH_STDERR.has(f.class)) }, retry: f.retry, cause: f.cause };
+}
+
+/** What Claude Code really reported, redacted and capped: result, errors, API events, exit and (when asked) the stderr tail. */
+export function rawOf(i: TurnFailureInput, withStderr: boolean): string {
+  const r = i.result;
+  const lines = [
+    r ? `result: subtype=${r.subtype || "-"}${r.terminalReason ? ` terminal_reason=${r.terminalReason}` : ""}` : "result: none",
+    ...(r?.text ? [`result text: ${r.text}`] : []),
+    ...(r?.errors ?? []).map((e) => `error: ${e}`),
+    ...i.events.flatMap((e) => (e.type === "retry" ? [`api retry ${e.attempt}/${e.max}: ${e.status ?? "-"} ${e.error}`] : e.type === "message" && e.error ? [`assistant error: ${e.error}: ${e.text.slice(0, 300)}`] : [])),
+    ...(i.garbled ? [`unreadable stdout lines: ${i.garbled}`] : []),
+    `claude child: ${i.exit ? `exit code ${i.exit.code ?? "none"}, signal ${i.exit.signal ?? "none"}` : "still running"}`,
+    ...(withStderr && i.stderr.trim() ? ["stderr (last lines):", ...i.stderr.trimEnd().split("\n").slice(-STDERR_LINES)] : []),
+  ];
+  const text = redactSecrets(lines.join("\n"));
+  return text.length > RAW_MAX ? `…${text.slice(-(RAW_MAX - 1))}` : text;
+}
