@@ -43,5 +43,6 @@ export interface ModeResult { manager?: ManagerRecord; applied?: "live" | "next-
 export const setPermissionMode = (id: string, mode: PermissionMode) =>
   call<ModeResult>("POST", `/api/managers/${enc(id)}/permission-mode`, { mode, ...(mode === "bypassPermissions" ? { confirm: true } : {}) });
 
-/** Starts a chat in a project folder as the chosen agent (required: no implicit plain Claude), without a first prompt. `separate`: without it the host hands back the project's pinned manager, so "New chat" would reopen the old conversation; `workspace`: the host pauses it after a short idle time. */
-export const startChat = (cwd: string, key: AgentKey) => call<ManagerRecord>("POST", "/api/managers", { cwd, separate: true, workspace: true, ...startFields(key) });
+/** Starts a chat in a project folder as the chosen agent (required: no implicit plain Claude), without a first prompt. `separate`: without it the host hands back the project's pinned manager, so "New chat" would reopen the old conversation; `workspace`: the host pauses it after a short idle time. `confirmNew`: the owner chose another chat next to the project's live manager (else 409 manager-exists). */
+export const startChat = (cwd: string, key: AgentKey, confirmNew = false) =>
+  call<ManagerRecord>("POST", "/api/managers", { cwd, separate: true, workspace: true, ...startFields(key), ...(confirmNew ? { confirmNew: true } : {}) });

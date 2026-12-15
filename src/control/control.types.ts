@@ -15,6 +15,8 @@ export interface Field {
   query?: boolean;
   /** Placeholder in the usage text; default by type. */
   hint?: string;
+  /** A bool that gives consent to go ahead: on the CLI `--<name>` alone or `--yes` sets it true. Other bools always take a value. */
+  consent?: true;
 }
 export type Values = Record<string, unknown>;
 

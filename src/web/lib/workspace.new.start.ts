@@ -1,4 +1,6 @@
+import { MANAGER_EXISTS, type ExistingManager } from "../../managers/manager.live.ts";
 import { ManagersApiError, rename, whyOf } from "./managers.client.ts";
+import { handDraft, type HandedDraft } from "./workspace.draft.ts";
 import { setManagerModel } from "./smart.client.ts";
 import { sendWorkspaceMessage, setPermissionMode, startChat, type PermissionMode } from "./workspace.client.ts";
 import type { AgentKey } from "./workspace.model.ts";
@@ -9,18 +11,19 @@ import type { AgentKey } from "./workspace.model.ts";
 /** Longest chat title taken from the first message (the host accepts 60). */
 export const TITLE_MAX = 60;
 
-export interface FirstMessage { text: string; images: { id: string }[]; model?: string; mode: PermissionMode | null }
+/** `confirmNew`: the owner chose "Start another manager anyway" next to the project's live manager. */
+export interface FirstMessage { text: string; images: { id: string }[]; model?: string; mode: PermissionMode | null; confirmNew?: boolean }
 export interface StartDeps { startChat: typeof startChat; setManagerModel: typeof setManagerModel; setPermissionMode: typeof setPermissionMode; send: typeof sendWorkspaceMessage; rename: typeof rename }
 const LIVE: StartDeps = { startChat, setManagerModel, setPermissionMode, send: sendWorkspaceMessage, rename };
 
-/** Why the first message did not go out. `key` is the agent that was asked for; `started`: the chat itself was created. */
-export interface StartFailure { detail: string; code?: string; down?: { stoppedByOwner: boolean }; key: AgentKey; started: boolean }
+/** Why the first message did not go out. `key` is the agent that was asked for; `started`: the chat itself was created; `existing`: the project's live manager the start was refused for. */
+export interface StartFailure { detail: string; code?: string; down?: { stoppedByOwner: boolean }; key: AgentKey; started: boolean; existing?: ExistingManager }
 
 /** Starts the chat as `key` and sends the first message; never throws. A failed rename only leaves "New chat" in the rail. */
 export async function startFirstChat(rootId: string, key: AgentKey, msg: FirstMessage, d: StartDeps = LIVE): Promise<{ ok: true; id: string } | { ok: false; failure: StartFailure }> {
   let started = false;
   try {
-    const m = await d.startChat(rootId, key);
+    const m = await d.startChat(rootId, key, msg.confirmNew === true);
     started = true;
     if (msg.model) await d.setManagerModel(m.id, msg.model);
     if (msg.mode) await d.setPermissionMode(m.id, msg.mode);
@@ -30,8 +33,17 @@ export async function startFirstChat(rootId: string, key: AgentKey, msg: FirstMe
     return { ok: true, id: m.id };
   } catch (e) {
     const down = e instanceof ManagersApiError && e.startHost ? { stoppedByOwner: e.stoppedByOwner } : undefined;
-    return { ok: false, failure: { detail: whyOf(e), code: e instanceof ManagersApiError ? e.code : undefined, down, key, started } };
+    const existing = e instanceof ManagersApiError && e.code === MANAGER_EXISTS ? e.existing : undefined;
+    return { ok: false, failure: { detail: whyOf(e), code: e instanceof ManagersApiError ? e.code : undefined, down, key, started, ...(existing ? { existing } : {}) } };
   }
+}
+
+/**
+ * What the "already running" confirm does: Open hands the unsent message (text and images) to the live manager's chat as a
+ * draft, goes there and starts nothing; Start another reruns once with consent.
+ */
+export function existingActions(existing: ExistingManager, draft: HandedDraft, open: (id: string) => void, rerun: (confirmNew: true) => void): { open: () => void; another: () => void } {
+  return { open: () => { handDraft(existing.id, draft); open(existing.id); }, another: () => rerun(true) };
 }
 
 /**

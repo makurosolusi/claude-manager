@@ -1,15 +1,17 @@
 import { Button } from "@/components/ui/button.tsx";
 import { ManagersApiError } from "@/lib/managers.client.ts";
 import { parseCap } from "@/lib/managers.list.ts";
+import { MANAGER_EXISTS, type ExistingManager } from "../../managers/manager.live.ts";
 
 /** Inline failure: a cap 409 names the oldest idle manager and offers to suspend it; a "use Fork" 409 offers Copy to a new manager; anything else is plain text. */
-export interface Failure { text: string; idleId: string | null; cap: boolean; fork: boolean }
+export interface Failure { text: string; idleId: string | null; cap: boolean; fork: boolean; /** A start refused because the project has this live manager. */ existing?: ExistingManager }
 
 export function failureOf(err: unknown): Failure {
   const text = err instanceof ManagersApiError ? err.serverMessage : err instanceof Error ? err.message : String(err);
   const conflict = err instanceof ManagersApiError && err.status === 409;
   const cap = conflict ? parseCap(text) : null;
-  return { text, idleId: cap?.idleId ?? null, cap: cap !== null, fork: conflict && /use fork/i.test(text) };
+  const existing = conflict && err.code === MANAGER_EXISTS ? err.existing : undefined;
+  return { text, idleId: cap?.idleId ?? null, cap: cap !== null, fork: conflict && /use fork/i.test(text), ...(existing ? { existing } : {}) };
 }
 
 export function FailurePanel({ fail, busy, onSuspend, onFork }: { fail: Failure; busy: boolean; onSuspend: (id: string) => void; onFork?: () => void }) {

@@ -2,7 +2,6 @@ import { isAbsolute } from "node:path";
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
-import { gitRoot } from "../commands/policy.command.apply.ts";
 import { divisionAgentName } from "../config/config.divisions.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { divisionForStart } from "../divisions/divisions.service.ts";
@@ -15,6 +14,7 @@ import { beginRestart, refuseRestart, restartView, waitRestartedHost } from "./h
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { connRestart, isConnRestart } from "./managers.connection.api.ts";
+import { startOrRefuse, workspaceFlag } from "./managers.start.api.ts";
 import { heldOutside, dismissHostWarning, updateClaudeCode, hostErrorResponse, hostPingNow, isObject, outsideNow, str, stoppedFlag, titledManagers, workerCounts } from "./managers.service.ts";
 import type { DivisionChoices, ManagersList } from "./managers.types.ts";
 import { pathOfId, privateRecord } from "./privacy.state.ts";
@@ -33,10 +33,7 @@ const RESTART_PATH = `${HOST_PATH}/restart`;
 const [FORBIDDEN, HTTP_ACCEPTED] = [403, 202];
 const OUTSIDE_PATH = `${BASE}/outside`;
 const CONTINUE_PATH = `${BASE}/continue`;
-/** Same shape as the hook's agent_type check; the host validates again before it reaches argv. */
-const AGENT_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const DIVISIONS_PATH = `${BASE}/divisions`;
-const DIVISION_RE = /^[a-z][a-z0-9-]{0,30}$/;
 
 export const isManagersPath = (p: string) => trim(p) === BASE || trim(p).startsWith(`${BASE}/`);
 
@@ -78,25 +75,6 @@ async function divisionChoices(cwd: string | null): Promise<DivisionChoices> {
   };
 }
 
-/** `workspace` from a POST body (400 unless a boolean): marks a Workspace chat, which the idle reaper pauses sooner. */
-function workspaceFlag(body: Record<string, unknown>): { workspace?: true } {
-  if (body.workspace !== undefined && typeof body.workspace !== "boolean") throw new CliError("workspace: expected true or false");
-  return body.workspace ? { workspace: true } : {};
-}
-
-/** POST /api/managers body → `start` args; `cwd` defaults to the dashboard's git root. */
-function startArgs(body: Record<string, unknown>) {
-  const cwd = body.cwd === undefined ? gitRoot() : pathOfId(str(body, "cwd"));
-  if (!isAbsolute(cwd)) throw new CliError("cwd: must be an absolute path");
-  const agent = body.agent === undefined ? undefined : str(body, "agent");
-  if (agent !== undefined && !AGENT_RE.test(agent)) throw new CliError("agent: use 1-64 letters, digits, _ . : or -");
-  const division = body.division === undefined ? undefined : str(body, "division");
-  if (division !== undefined && !DIVISION_RE.test(division)) throw new CliError("division: use a division id (lowercase letters, digits, dashes)");
-  const prompt = body.prompt === undefined ? undefined : str(body, "prompt", true);
-  if (body.separate !== undefined && typeof body.separate !== "boolean") throw new CliError("separate: expected true or false");
-  return { cwd, agent, ...(division ? { division } : {}), prompt, separate: body.separate as boolean | undefined, ...workspaceFlag(body) };
-}
-
 /** POST /api/managers/continue body → `continue` args; the host resolves a missing cwd from the transcript. */
 function continueArgs(body: Record<string, unknown>) {
   const sessionId = str(body, "sessionId");
@@ -127,7 +105,7 @@ export async function withHost<T>(fn: () => Promise<T>, ensure: typeof ensureHos
 }
 
 /** POST /api/managers, /host, /:id/<action>; DELETE /:id. Host guard and device gate ran before; checkWrite runs here. */
-export async function routeManagersWrite(req: Request, _db: Database, pathname: string, session: WriteSession, port: number): Promise<Response> {
+export async function routeManagersWrite(req: Request, db: Database, pathname: string, session: WriteSession, port: number): Promise<Response> {
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: isManagersWriteRoute(req.method, pathname) });
   if (!checked.ok) return checked.res;
   const path = trim(pathname);
@@ -140,7 +118,7 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
     if (path === DISMISS_PATH) return Response.json(await dismissHostWarning(body));
     // Installing software on this Mac is for the owner at the keyboard, never a paired phone.
     if (path === CLAUDE_UPDATE_PATH) return requestInfo(req).loopback ? Response.json(await updateClaudeCode()) : fail(FORBIDDEN, "update Claude Code from the computer running the dashboard");
-    if (path === BASE) return Response.json(await withHost(() => callRecord({ verb: "start", args: { ...startArgs(body), owner: !callerOfRequest(req)?.agent } })), { status: HTTP.created });
+    if (path === BASE) return await withHost(() => startOrRefuse(db, body, !callerOfRequest(req)?.agent, async (args) => Response.json(await callRecord({ verb: "start", args }), { status: HTTP.created })));
     if (path === CONTINUE_PATH) return Response.json(await withHost(() => callRecord({ verb: "continue", args: continueArgs(body) })), { status: HTTP.created });
     const act = () => routeIdAction(path, body, actedBy(req), !callerOfRequest(req)?.agent); // owner: an agent never gets the exhausted override
     return await (isConnRestart(req.method, path) ? connRestart(req, path) : idPath(path)?.sub === "messages" ? withHost(act, ensureHost, false) : act());

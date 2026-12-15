@@ -42,8 +42,8 @@ async function cli(args: string[], o: { env?: NodeJS.ProcessEnv; ask?: ((q: stri
   }
 }
 async function startHost(over: Partial<Record<string, (a: Record<string, unknown>) => unknown>> = {}) {
-  const on = (verb: string) => (args: unknown) => { calls.push({ verb, args: args as Record<string, unknown> }); return over[verb]?.(args as Record<string, unknown>) ?? { id: MID }; };
-  const handlers = Object.fromEntries(["send", "stop", "forget", "rename", "mode", "model", "pin", "recover", "start", "workers.control", "workers.list", "status"].map((v) => [v, on(v)])) as unknown as HostHandlers;
+  const on = (verb: string) => (args: unknown) => { calls.push({ verb, args: args as Record<string, unknown> }); return over[verb]?.(args as Record<string, unknown>) ?? (verb === "list" ? { managers: [] } : { id: MID }); };
+  const handlers = Object.fromEntries(["list", "send", "stop", "forget", "rename", "mode", "model", "pin", "recover", "start", "workers.control", "workers.list", "status"].map((v) => [v, on(v)])) as unknown as HostHandlers;
   host = serveHost({ handlers, log: () => {} });
 }
 const audit = () => (existsSync(policyAuditFilePath()) ? readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);

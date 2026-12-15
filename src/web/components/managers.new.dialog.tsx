@@ -3,6 +3,7 @@ import type { ManagerRecord } from "../../host/host.types.ts";
 import type { ProjectsResponse } from "../../server/dashboard.types.ts";
 import { failureOf, FailurePanel, type Failure } from "@/components/managers.failure.tsx";
 import { Modal } from "@/components/managers.dialog.tsx";
+import { managerHref, ManagerExistsInline } from "@/components/manager.exists.dialog.tsx";
 import { cwdOf, NewManagerFields, type NewValues } from "@/components/managers.new.form.tsx";
 import { DivisionSelect } from "@/components/division.select.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -44,12 +45,13 @@ function Body({ onClose, managers, since, range, onStarted }: Props) {
   const pinned = managers.find((m) => m.pinned && m.cwd === cwd);
   const div = useDivision(cwd);
 
-  const run = async (suspend: string | null) => {
+  // Ticking "separate" is the owner's own choice of a second manager; otherwise a live one in the project is asked about first.
+  const run = async (suspend: string | null, confirmNew = separate) => {
     setBusy(true);
     setFail(null);
     try {
       if (suspend) await stop(suspend);
-      const m = await startManager({ cwd, ...startTarget(values.agent, div.value), ...(values.prompt.trim() ? { prompt: values.prompt.trim() } : {}), ...(separate ? { separate: true } : {}) });
+      const m = await startManager({ cwd, ...startTarget(values.agent, div.value), ...(values.prompt.trim() ? { prompt: values.prompt.trim() } : {}), ...(separate ? { separate: true } : {}), ...(confirmNew ? { confirmNew: true } : {}) });
       if (div.value !== undefined) rememberDivision(cwd, div.value);
       onStarted(m);
       onClose();
@@ -71,7 +73,8 @@ function Body({ onClose, managers, since, range, onStarted }: Props) {
           Start a separate manager instead of the pinned one
         </label>
       )}
-      {fail && <FailurePanel fail={fail} busy={busy} onSuspend={(id) => void run(id)} />}
+      {fail?.existing ? <ManagerExistsInline existing={fail.existing} busy={busy} onOpen={() => { onClose(); location.hash = managerHref(fail.existing!.id); }} onAnother={() => void run(null, true)} />
+        : fail && <FailurePanel fail={fail} busy={busy} onSuspend={(id) => void run(id)} />}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose} className="min-h-11 sm:min-h-0">Cancel</Button>
         <Button type="submit" disabled={busy || cwd === ""} className="min-h-11 sm:min-h-0">

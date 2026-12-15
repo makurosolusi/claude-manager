@@ -23,6 +23,8 @@ export function parseOp(op: Op, args: string[]): { values: Values; json: boolean
   // Brain keys start with "-" ("-work-app") and no option is short, so a single dash is a value: after a flag, or positional.
   const dashed = (a: string | undefined) => a !== undefined && /^-[^-]/.test(a);
   const isValue = (i: number) => fields.some((f) => args[i - 1] === `--${f.name}`);
+  // A consent flag given bare (`--new`, nothing or another flag after it) means true; other bools still need a value.
+  args = args.map((a, i) => (fields.some((f) => f.consent && a === `--${f.name}`) && (args[i + 1] === undefined || args[i + 1]!.startsWith("--")) ? `${a}=true` : a));
   const words = args.flatMap((a, i) => (dashed(a) ? [] : dashed(args[i + 1]) && isValue(i + 1) ? [`${a}=${args[i + 1]}`] : [a]));
   const loose = args.filter((a, i) => dashed(a) && !isValue(i));
   let parsed;
@@ -36,6 +38,7 @@ export function parseOp(op: Op, args: string[]): { values: Values; json: boolean
   if (parsed.positionals.length !== params.length) throw usage(op, params.length ? `expected ${params.map((p) => `<${p}>`).join(" ")}` : `unexpected "${parsed.positionals[0]}"`);
   const values: Values = { ...flags, ...Object.fromEntries(params.map((p, i) => [p, parsed.positionals[i]])) };
   for (const f of fields) {
+    if (f.consent && yes === true && values[f.name] === undefined) values[f.name] = true;
     if (values[f.name] === undefined) continue;
     if (f.hint === "dir") values[f.name] = resolve(String(values[f.name])); // the API takes absolute paths
     if (f.hint === "dir,...") values[f.name] = String(values[f.name]).split(",").map((d) => resolve(d.trim()));

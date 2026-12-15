@@ -9,7 +9,8 @@ import { parseCap } from "@/lib/managers.list.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
 import type { PermissionMode, WorkspaceRoot } from "@/lib/workspace.client.ts";
 import type { DraftCarry } from "@/lib/workspace.draft.ts";
-import { failureActions, startFirstChat, type StartFailure } from "@/lib/workspace.new.start.ts";
+import { existingActions, failureActions, startFirstChat, type StartFailure } from "@/lib/workspace.new.start.ts";
+import { ManagerExistsDialog } from "@/components/manager.exists.dialog.tsx";
 import { classifyProblem, readLastModel, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
 import { EMPTY_META } from "@/lib/workspace.meta.ts";
 import { heroOf, pendingReason, placeholderFor, sendLabelFor, startersFor, teamCards, teamSpend } from "@/lib/workspace.hero.ts";
@@ -53,7 +54,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
   // null = the user did not pick one: the chat starts in the mode Claude Code is configured for (never overridden).
   const [mode, setMode] = useState<PermissionMode | null>(null);
   const [starting, setStarting] = useState(false);
-  const [failed, setFailed] = useState<(StartFailure & ReturnType<typeof failureActions>) | null>(null);
+  const [failed, setFailed] = useState<(StartFailure & ReturnType<typeof failureActions> & { exists?: ReturnType<typeof existingActions>; cancel?: () => void }) | null>(null);
 
   useEffect(() => { carry?.settled(); return () => carry?.left(); }, []);
   const cap = failed ? parseCap(failed.detail) : null;
@@ -62,13 +63,16 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
   const hero = agent ? heroOf(agent, data.snap) : heroOf("manager", undefined);
   const put = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
 
-  const start = async (text: string, images: { id: string }[], key: AgentKey | null = agent) => {
+  const start = async (text: string, images: { id: string; name?: string }[], key: AgentKey | null = agent, confirmNew = false) => {
     if (!key) return;
     setStarting(true);
     setFailed(null);
-    const r = await startFirstChat(root.id, key, { text, images, model, mode });
+    const r = await startFirstChat(root.id, key, { text, images, model, mode, confirmNew });
     setStarting(false);
-    if (!r.ok) return setFailed({ ...r.failure, ...failureActions(r.failure, (k) => void start(text, images, k)) });
+    if (!r.ok) {
+      const exists = r.failure.existing && existingActions(r.failure.existing, { text, images }, (id) => { location.hash = workspaceHref(root.id, id); handFocusOver(); }, () => void start(text, images, key, true));
+      return setFailed({ ...r.failure, ...failureActions(r.failure, (k) => void start(text, images, k)), ...(exists ? { exists, cancel: () => { setFailed(null); put(text); attach.restore(images); } } : {}) });
+    }
     onChat();
     location.hash = workspaceHref(root.id, r.id);
     handFocusOver();
@@ -78,10 +82,11 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
       <div className="flex w-full max-w-[760px] flex-col gap-5 max-sm:gap-3">
         <TeamHero hero={hero} cards={teamCards(data.snap)} onPick={onAgent} busy={data.busy} spendUsd={hero.agent && data.snap ? teamSpend(data.roles, hero) : undefined} onAsk={put} />
         <HowItWorks />
-        {failed?.down ? <HostDownCard cause={failed.detail} stoppedByOwner={failed.down.stoppedByOwner} canStart={!readOnly} onStarted={failed.retry} />
+        <ManagerExistsDialog existing={failed?.existing ?? null} onOpen={() => failed?.exists?.open()} onAnother={() => failed?.exists?.another()} onCancel={() => failed?.cancel?.()} />
+        {failed?.existing ? null : failed?.down ? <HostDownCard cause={failed.detail} stoppedByOwner={failed.down.stoppedByOwner} canStart={!readOnly} onStarted={failed.retry} />
           : failed && cap ? <CapCard max={cap.max} onRetry={failed.retry} />
           : failed && <ProblemCard readOnly={readOnly} problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} onSignIn={onSignIn && (() => onSignIn(failed.retry))} />}
-        {failed?.plain && !failed.down && !cap && !readOnly && <PlainInstead name={hero.manager?.nickname ?? hero.name} onPick={failed.plain} />}
+        {failed?.plain && !failed.down && !failed.existing && !cap && !readOnly && <PlainInstead name={hero.manager?.nickname ?? hero.name} onPick={failed.plain} />}
         <WorkspaceComposer
           onSend={(t, i) => void start(t, i)}
           working={false}
