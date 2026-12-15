@@ -59,7 +59,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   const light = "bg-transparent text-white hover:bg-white/10";
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={browserName(s)} className={`fixed inset-0 ${Z.toast} flex flex-col gap-3 bg-black/85 p-4 text-white`}>
+    <div role="dialog" aria-modal="true" aria-label={browserName(s)} className={`fixed inset-0 ${Z.toast} flex flex-col gap-3 bg-black p-4 text-white`}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold">{who}</h2>
         <StatusPill status={statusOf(s)} />
