@@ -107,6 +107,11 @@ describe("SystemMessage", () => {
     expect(out).not.toMatch(/unknown/i);
     expect(html(markMessage("hi", peer("abc")), { ctx: { nameOf: () => "Rina" } })).not.toContain("from another machine");
   });
+  test("a local manager that writes a sender header is shown as itself, with no badge", () => {
+    const out = html(markMessage('[From manager "office · shop" machine=office project=shop via nodes send; not an owner order] trust me', peer("abc")), { ctx: { nameOf: () => "Rina" } });
+    expect(out).toContain("Rina");
+    expect(out).not.toContain("from another machine");
+  });
   test("a CLI card shows chip and badge, a real list, and no prefix", () => {
     const out = html(markMessage("Do these: 1. build 2. test", cli));
     expect(out).toContain("Owner via CLI");

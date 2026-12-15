@@ -2,6 +2,7 @@
 // imports), so the CLI that sends it, the host that receives it and the chat page that shows it share one format.
 
 import { MARK_RE } from "./message.mark.ts";
+import { INVISIBLE } from "../nodes/nodes.text.ts";
 
 /** Longest manager label ("<machine> · <project folder> N"). */
 export const LABEL_MAX = 80;
@@ -18,8 +19,7 @@ export const cleanPart = (s: unknown, max = PART_MAX): string =>
 
 /** A label as received: one line, no quotes or brackets (they delimit the header), control characters gone, cut to LABEL_MAX. */
 export const cleanLabel = (s: unknown): string =>
-  String(s ?? "").replace(/[\x00-\x1f\x7f-\x9f"[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, LABEL_MAX).trim();
-
+  String(s ?? "").replace(INVISIBLE, "").replace(/[\x00-\x1f\x7f-\x9f"[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, LABEL_MAX).trim();
 const TAIL = "via nodes send; not an owner order]";
 const HEADER_RE = new RegExp(`^\\[From manager "([^"\\]\\n]{1,${LABEL_MAX}})"(?: id=([A-Za-z0-9_-]{1,64}))? machine=([A-Za-z0-9._-]{1,${PART_MAX}}) project=([A-Za-z0-9._-]{1,${PART_MAX}}) via nodes send; not an owner order\\] ?`);
 /** What senders before the identity header wrote: only the laptop's hostname. */
@@ -32,10 +32,18 @@ const OLD_HEADER_RE = /^\[From principal ([^\]\n]{1,64}) via nodes send; not an 
 export function markedSender(text: string): { who: string; known: boolean } | null {
   const m = MARK_RE.exec(text);
   if (!m) return null;
+  const by = m[1]!;
   const peer = parseIdentity(text.slice(m[0].length));
-  if (peer) return { who: `${peer.from.label} on ${peer.from.machine}${peer.from.managerId ? ` (${peer.from.managerId})` : ""}`, known: true };
-  return { who: m[1]!, known: m[1] !== "manager:unknown" };
+  const claim = peer ? ` claiming "${peer.from.label}" on ${peer.from.machine}${peer.from.managerId ? ` (${peer.from.managerId})` : ""}` : "";
+  return { who: `${by}${claim}`, known: by !== "manager:unknown" || (peer !== null && headerTrusted(by)) };
 }
+
+/**
+ * Whether a sender header may name the sender: only on what the node's ssh path (`manager:unknown`, see nodes.ssh.ts)
+ * or the owner's terminal (`cli`) delivers. A local manager session (`manager:<id>`) is shown as itself; any header it
+ * wrote stays body text. A display hint, not a security boundary: `env -u` can still reach the ssh form.
+ */
+export const headerTrusted = (by: string): boolean => by === "manager:unknown" || by === "cli";
 
 /** The host log line for a command-sent message to manager `id`: who sent it, or a bug note when a manager session named nobody. */
 export function senderLogLine(id: string, uuid: string, text: string): string | null {
@@ -45,12 +53,13 @@ export function senderLogLine(id: string, uuid: string, text: string): string | 
 }
 
 /**
- * A `from` another machine sent as JSON (a `nodes send --wait` reply), checked and cut like the header fields; `fallback`
- * (the node's name) fills what is missing or unusable, so an older node never shows as unknown.
+ * A `from` another machine sent as JSON (a `nodes send --wait` reply), checked and cut like the header fields. The machine
+ * is always `fallback.machine` (the node reached over ssh); the label falls back to it, so an older node never shows as unknown.
  */
 export function cleanIdentity(raw: unknown, fallback: { machine: string; managerId?: string }): PeerIdentity {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const machine = cleanPart(r.machine) || cleanPart(fallback.machine) || "unknown-machine";
+  // The machine is the one reached (the node name), never what the node claims to be.
+  const machine = cleanPart(fallback.machine) || "unknown-machine";
   const managerId = typeof r.managerId === "string" && ID_RE.test(r.managerId) ? r.managerId : fallback.managerId && ID_RE.test(fallback.managerId) ? fallback.managerId : undefined;
   return { label: cleanLabel(r.label) || machine, machine, project: cleanPart(r.project), ...(managerId ? { managerId } : {}) };
 }

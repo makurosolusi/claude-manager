@@ -1,5 +1,5 @@
 import { MARK_RE } from "../../control/message.mark.ts";
-import { parseIdentity } from "../../control/peer.identity.ts";
+import { headerTrusted, parseIdentity } from "../../control/peer.identity.ts";
 
 export type SysKind = "order" | "addendum" | "report" | "approval" | "notice" | "compacted" | "peer";
 /** `remote` = a manager on another machine (a `nodes send` message); its name is that manager's permanent label. */
@@ -40,7 +40,7 @@ function kindOf(body: string, fallback: SysKind): SysKind {
 
 function fromMark(text: string, meta: SysMeta, by: string): SysMessage {
   const body = text.replace(MARK_RE, "");
-  const peer = parseIdentity(body);
+  const peer = headerTrusted(by) ? parseIdentity(body) : null;
   if (peer) {
     const sender: SysSender = { type: "manager", name: peer.from.label, remote: { machine: peer.from.machine, project: peer.from.project } };
     return { kind: kindOf(peer.rest, "peer"), sender, title: titleOf(peer.rest), body: peer.rest, time: meta.at ?? null };
