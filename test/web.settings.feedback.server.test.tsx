@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { UrlResult } from "../src/feedback/feedback.remotes.ts";
-import { FeedbackServer, SERVER_REMOTE_NOTE, UrlResults } from "../src/web/components/settings.feedback.server.tsx";
+import { FeedbackServer, READ_ONLY_NOTE, SERVER_REMOTE_NOTE, UrlResults } from "../src/web/components/settings.feedback.server.tsx";
+import { ApiWriteError } from "../src/web/lib/api.write.ts";
+import { failureText } from "../src/web/lib/feedback.client.ts";
 import type { ConfigRowView, ConfigView } from "../src/web/lib/settings.client.ts";
 
 // Settings › Feedback › Server: the address shows on every dashboard; only this computer may change it.
@@ -25,7 +27,9 @@ describe("feedback server block", () => {
     expect(html).toContain("Use on all remotes");
     expect(html).toContain(`disabled="" title="Back to ${DEFAULT}">Reset to default</button>`);
     expect(html).not.toContain("readOnly");
+    expect(html).not.toContain("bg-muted");
     expect(html).not.toContain(SERVER_REMOTE_NOTE);
+    expect(html).not.toContain(READ_ONLY_NOTE);
   });
 
   test("a saved address is prefilled and Reset to default is enabled", () => {
@@ -38,13 +42,20 @@ describe("feedback server block", () => {
     const html = render(view(false, urlRow({ value: OWN })));
     expect(html).toContain(`value="${OWN}"`);
     expect(html).toContain('readOnly=""');
+    expect(html).toContain('aria-readonly="true"');
+    const input = /<input[^>]*class="([^"]*)"[^>]*readOnly=""/.exec(html)?.[1]?.split(" ") ?? [];
+    expect(input).toEqual(expect.arrayContaining(["bg-muted", "border-dashed", "cursor-default"])); // looks locked, not like a field to type in
+    expect(input).not.toContain("bg-transparent"); // the editable field's background is replaced, not stacked
     expect(html).toContain(SERVER_REMOTE_NOTE);
+    expect(html).not.toContain(READ_ONLY_NOTE);
     for (const action of ["Change server", ">Reset to default<", ">Use on all remotes<", ">Save<"]) expect(html).not.toContain(action);
   });
 
-  test("a read-only dashboard on this computer is read-only too", () => {
+  test("a read-only dashboard on this computer is read-only too, and says so instead of sending you to this computer", () => {
     const html = render(view(true), false);
     expect(html).toContain('readOnly=""');
+    expect(html).toContain(READ_ONLY_NOTE);
+    expect(html).not.toContain(SERVER_REMOTE_NOTE);
     expect(html).not.toContain(">Use on all remotes<");
   });
 
@@ -58,5 +69,10 @@ describe("feedback server block", () => {
     expect(html).toContain(`now uses ${OWN}`);
     expect(html).toContain("not changed: the claude-manager release on office is too old");
     expect(renderToStaticMarkup(<UrlResults results={[]} />)).toContain("No remotes are registered");
+  });
+
+  test("a refused localhost address is explained in plain words", () => {
+    const err = new ApiWriteError("POST", "/api/feedback/remotes/url", 400, "refused", "loopback-url");
+    expect(failureText(err)).toContain("localhost address");
   });
 });

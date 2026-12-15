@@ -3,6 +3,7 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { SettingBlock } from "@/components/settings.generic.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { cn } from "@/lib/cn.ts";
 import { failureText, urlToAllRemotes, type UrlResult } from "@/lib/feedback.client.ts";
 import { putSetting, sameValue, type ConfigView, type SettingChange } from "@/lib/settings.client.ts";
 import { ENTRIES, type SettingEntry } from "@/lib/settings.registry.ts";
@@ -14,6 +15,9 @@ import { failureOf } from "@/lib/smart.client.ts";
 
 export const FEEDBACK_URL_KEY = "feedbackUrl";
 export const SERVER_REMOTE_NOTE = "Change it on the computer running claude-manager, or use Use on all remotes from there.";
+export const READ_ONLY_NOTE = "This dashboard was started read-only; open a writable one to change the server.";
+/** The address field when it can't be edited: muted, with a plain cursor, so it doesn't look like an input to type in. */
+const LOCKED_FIELD = "cursor-default border-dashed bg-muted text-muted-foreground shadow-none focus-visible:ring-0 dark:bg-muted";
 const BTN = "max-sm:min-h-11";
 type Note = { tone: "success" | "danger" | "warning" | "info"; text: string } | null;
 const entry: SettingEntry = ENTRIES.find((e) => e.configKey === FEEDBACK_URL_KEY)!;
@@ -51,17 +55,20 @@ export function FeedbackServer({ config, write }: Props) {
       : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>;
   }
   const current = String(row.value ?? row.default ?? "");
+  const canChange = write && config.view.local && row.hidden !== true;
+  // Why the field is locked: another computer's dashboard, or this computer's dashboard started read-only.
+  const lockedNote = canChange ? null : config.view.local ? READ_ONLY_NOTE : SERVER_REMOTE_NOTE;
   // Remount on a new value or etag so the field shows what was saved.
   return <ServerForm key={`${current}:${config.view.etag}`} current={current} fallback={String(row.default ?? "")} hidden={row.hidden === true}
-    etag={config.view.etag} canChange={write && config.view.local && row.hidden !== true} onSaved={config.reload} note={note} setNote={setNote} results={results} setResults={setResults} />;
+    etag={config.view.etag} canChange={canChange} lockedNote={lockedNote} onSaved={config.reload} note={note} setNote={setNote} results={results} setResults={setResults} />;
 }
 
 interface FormProps {
-  current: string; fallback: string; hidden: boolean; etag: string; canChange: boolean; onSaved: () => void;
+  current: string; fallback: string; hidden: boolean; etag: string; canChange: boolean; lockedNote: string | null; onSaved: () => void;
   note: Note; setNote: (n: Note) => void; results: UrlResult[] | null; setResults: (r: UrlResult[] | null) => void;
 }
 
-function ServerForm({ current, fallback, hidden, etag, canChange, onSaved, note, setNote, results, setResults }: FormProps) {
+function ServerForm({ current, fallback, hidden, etag, canChange, lockedNote, onSaved, note, setNote, results, setResults }: FormProps) {
   const field = useId();
   const [draft, setDraft] = useState(current);
   const [busy, setBusy] = useState(false);
@@ -102,14 +109,14 @@ function ServerForm({ current, fallback, hidden, etag, canChange, onSaved, note,
 
   const dirty = draft.trim() !== current;
   const isDefault = sameValue(current, fallback);
-  const remoteNote = <span className="text-xs text-fg-subtle">{SERVER_REMOTE_NOTE}</span>;
   return (
-    <SettingBlock entry={entry} stack note={canChange ? null : remoteNote}>
+    <SettingBlock entry={entry} stack note={lockedNote && <span className="text-xs text-fg-subtle">{lockedNote}</span>}>
       <form className="flex flex-col gap-2" onSubmit={submit}>
         <label htmlFor={field} className="text-xs font-medium text-muted-foreground">{canChange ? "Change server" : "Server address"}</label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input id={field} type="url" inputMode="url" autoComplete="off" spellCheck={false} value={hidden ? "" : draft} placeholder={hidden ? "Hidden" : fallback}
-            readOnly={!canChange} disabled={busy} onChange={(e) => setDraft(e.target.value)} className="font-mono text-xs" />
+            readOnly={!canChange} aria-readonly={!canChange || undefined} disabled={busy} onChange={(e) => setDraft(e.target.value)}
+            className={cn("font-mono text-xs", !canChange && LOCKED_FIELD)} />
           {canChange && (
             <div className="flex shrink-0 flex-wrap gap-2">
               <Button type="submit" size="sm" className={BTN} disabled={busy || !dirty}>{busy ? "Saving…" : "Save"}</Button>

@@ -37,8 +37,11 @@ export interface ConfigPutResult extends ConfigView { change: ConfigChange }
 // Loaded on first use: config.settings.ts imports dashboard.api.ts (the default port), which imports this module through api.routes.ts.
 const control = () => Promise.all([import("../control/config.change.ts"), import("../control/config.settings.ts")]);
 
-/** `https://host/…`, `ssh://…`: an address on the network, not a place on this computer. Two letters or more, so `C://` stays a drive; `file://` names a local file, so it stays a path. */
-const NETWORK_URL = /^(?!file:)[a-z][a-z\d+.-]+:\/\//i;
+/**
+ * `https://host/…`, `ssh://…`: an address on the network, not a place on this computer. Two letters or more, so `C://` stays a
+ * drive; a scheme with "file" in it (`file://`, `git+file://`) or a `file` host (`vscode://file/…`) names a local file, so it stays a path.
+ */
+const NETWORK_URL = /^(?![^:]*file)[a-z][a-z\d+.-]+:\/\/(?!file(?:[/:]|$))/i;
 /** True when a value (or a list entry) names a place on this computer: `/abs`, `~/x`, `a/b`, `C:\x`, `file://…`; never a network URL. */
 export const holdsPath = (v: unknown): boolean =>
   typeof v === "string" ? /[/\\]/.test(v) && !NETWORK_URL.test(v) : Array.isArray(v) && v.some(holdsPath);

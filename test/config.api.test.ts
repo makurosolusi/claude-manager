@@ -164,8 +164,8 @@ test("a GET from a remote peer with a forged Host is not local: values that name
 });
 
 test("holdsPath: a network URL is not a path; /abs, ~/, a/b, C:\\ and file:// are", () => {
-  for (const url of ["https://cm-feedback.example.com", "https://proxy.example/a/b", "http://127.0.0.1:8080/x", "ssh://box/path", ["https://a.example"]]) expect([url, holdsPath(url)]).toEqual([url, false]);
-  for (const path of ["/usr/bin/notify", "~/bin/x", "bin/notify", "C:\\Tools\\notify.exe", "C:/Tools", "C://Tools", "file:///Users/me/x", ["notify", "/tmp/x"]]) expect([path, holdsPath(path)]).toEqual([path, true]);
+  for (const url of ["https://cm-feedback.example.com", "https://proxy.example/a/b", "https://files.example.com/x", "https://example.com/file/x", "http://127.0.0.1:8080/x", "ssh://box/path", ["https://a.example"]]) expect([url, holdsPath(url)]).toEqual([url, false]);
+  for (const path of ["/usr/bin/notify", "~/bin/x", "bin/notify", "C:\\Tools\\notify.exe", "C:/Tools", "C://Tools", "file:///Users/me/x", "FILE:///x", "git+file:///srv/repo.git", "vscode://file/Users/me/x", ["notify", "/tmp/x"]]) expect([path, holdsPath(path)]).toEqual([path, true]);
   for (const plain of ["paired", "", 3, null, ["a", "b"]]) expect(holdsPath(plain)).toBe(false);
 });
 

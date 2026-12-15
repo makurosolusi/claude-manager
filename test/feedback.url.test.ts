@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { configPath } from "../src/config/config.store.ts";
+import { assertUrlUsable, isLoopbackUrl } from "../src/feedback/feedback.config.ts";
 import { urlToRemotes } from "../src/feedback/feedback.remotes.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { runFeedbackUrl } from "../src/nodes/nodes.feedback.command.ts";
@@ -47,6 +48,22 @@ describe("urlToRemotes (on the laptop)", () => {
   });
 });
 
+describe("the address check", () => {
+  test("refuses a user name or password in the address, without echoing it", () => {
+    for (const bad of ["http://owner:s3cret-pw@127.0.0.1:9", "http://owner@127.0.0.1:9"]) {
+      const err = (() => { try { assertUrlUsable(bad); return null; } catch (e) { return e as Error; } })();
+      expect(err?.message).toContain("must not contain a user name or password");
+      expect(err?.message).not.toContain("s3cret");
+    }
+    expect(() => assertUrlUsable(LOCAL_URL)).not.toThrow();
+  });
+
+  test("isLoopbackUrl: localhost, 127.0.0.1 and [::1] are loopback; a public host or junk is not", () => {
+    for (const u of ["http://localhost:8080", "http://127.0.0.1:9/x", "http://[::1]:9"]) expect([u, isLoopbackUrl(u)]).toEqual([u, true]);
+    for (const u of ["https://feedback.example.com", "not a url"]) expect([u, isLoopbackUrl(u)]).toEqual([u, false]);
+  });
+});
+
 describe("nodes feedback-url (on the remote)", () => {
   test("saves the address as the owner and prints the new value; `default` resets it", async () => {
     const printed: string[] = [];
@@ -63,6 +80,7 @@ describe("nodes feedback-url (on the remote)", () => {
     await expect(runFeedbackUrl([], set)).rejects.toThrow(/expected one URL/);
     await expect(runFeedbackUrl([LOCAL_URL, "x"], set)).rejects.toThrow(/expected one URL/);
     await expect(runFeedbackUrl(["ftp://example.invalid"])).rejects.toThrow(/https/);
+    await expect(runFeedbackUrl(["http://owner:pw@127.0.0.1:9"])).rejects.toThrow(/user name or password/);
     process.env.CLAUDECODE = "1";
     await expect(runFeedbackUrl([LOCAL_URL], set)).rejects.toThrow(/owner-only/);
   });

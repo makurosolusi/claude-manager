@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { readDeviceMap } from "../src/feedback/feedback.tokens.ts";
 import { ADMIN_TOKEN_NAME, DEVICE_TOKEN_NAME } from "../src/feedback/feedback.types.ts";
@@ -129,7 +130,8 @@ describe("the owner's routes", () => {
   test("Use on all remotes sends this computer's address to each remote and answers per remote", async () => {
     seedNode("noc");
     seedNode("old");
-    const url = `http://127.0.0.1:${health.port}`; // setupFeedbackEnv saved it as feedbackUrl
+    const url = "https://feedback.example.com"; // test-only; written as is: no request goes there, ssh is faked
+    writeFileSync(configPath(), JSON.stringify({ feedbackUrl: url }));
     nodesApiDeps.runSsh = async (alias, remote, opts) => {
       sshCalls.push({ remote, opts });
       return alias === "old-ssh"
@@ -143,6 +145,14 @@ describe("the owner's routes", () => {
       { node: "old", ok: false, reason: expect.stringContaining("too old") },
     ]);
     expect(sshCalls.map((c) => [c.remote, c.opts.stdin])).toEqual([[["nodes", "feedback-url", url], undefined], [["nodes", "feedback-url", url], undefined]]);
+  });
+
+  test("Use on all remotes refuses a localhost address, which would point each remote at itself", async () => {
+    seedNode("noc");
+    const r = await call(req("POST", "/api/feedback/remotes/url", {})); // setupFeedbackEnv saved http://127.0.0.1:<port>
+    expect([r.status, r.body.code]).toEqual([400, "loopback-url"]);
+    expect(String(r.body.error)).toContain("localhost address");
+    expect(sshCalls).toEqual([]);
   });
 
   test("Use on all remotes is refused through a tunnel: the remotes belong to the computer itself", async () => {

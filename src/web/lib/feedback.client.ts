@@ -122,6 +122,7 @@ export const deliveredText = (count: number): string => `${plural(count, "waitin
 /** A failed call as the owner should read it: what happened and what to do next, never the raw server text. */
 export function failureText(err: unknown): string {
   if (!(err instanceof ApiWriteError)) return "The dashboard couldn't be reached. Check that claude-manager is running, then try again.";
+  if (err.code === "loopback-url") return "The saved server is a localhost address, which on a remote would mean the remote itself. Save a public https address, then press Use on all remotes.";
   if (err.code === "local-only") return "Set up feedback on the computer that runs claude-manager, or through your own ssh tunnel.";
   if (err.status === CONFLICT && !err.path.endsWith("/generate")) return "Only you can change feedback tokens, from this page. An agent can't do it for you.";
   if (err.status === BAD_REQUEST && err.path.endsWith("/generate")) return "Two devices (this computer or remotes) have names that become the same device name. Rename one remote, then press Generate again.";

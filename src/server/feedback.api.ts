@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
+import { isLoopbackUrl } from "../feedback/feedback.config.ts";
 import { applyToRemotes, remoteTokens, urlToRemotes } from "../feedback/feedback.remotes.ts";
 import { localView, markDeliveredSeen, sendNow, testFeedback } from "../feedback/feedback.status.ts";
 import { clearToken, generateTokens, saveToken, type TokenWhich } from "../feedback/feedback.tokens.ts";
@@ -45,6 +46,7 @@ const TEST_KINDS: readonly string[] = ["url", "device", "admin"];
 const AGENT = "Only the owner can do this: read or change the feedback tokens. Ask them.";
 const localOnly = () => Response.json({ error: "Set up feedback on the computer that runs claude-manager (or through your own ssh tunnel)", code: "local-only" }, { status: FORBIDDEN });
 const noStore = { headers: { "Cache-Control": "no-store" } };
+const LOOPBACK_REFUSED = "This computer's feedback server is a localhost address; on a remote it would point at the remote itself. Save a public https address first.";
 
 /** Runs `fn` with nodes.db, or null when this machine never registered a node. */
 async function withNodes<T>(fn: (db: Database | null) => Promise<T>): Promise<T> {
@@ -93,6 +95,7 @@ async function run(route: Route, url: URL, body: Record<string, unknown>): Promi
     case "POST apply": return Response.json(await withNodes(async (db) => (db ? applyToRemotes({ db, ssh: nodesApiDeps.runSsh }, selfName()) : { results: [], line: null })), noStore);
     case "POST url": {
       const value = (await loadConfig()).feedbackUrl ?? null; // none saved: the remotes go back to the built-in default too
+      if (value !== null && isLoopbackUrl(value)) return Response.json({ error: LOOPBACK_REFUSED, code: "loopback-url" }, { status: STATUS.badRequest });
       return Response.json({ results: await withNodes(async (db) => (db ? urlToRemotes({ db, ssh: nodesApiDeps.runSsh }, value) : [])) }, noStore);
     }
   }

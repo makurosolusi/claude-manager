@@ -66,4 +66,6 @@ In the claude-manager project only, a manager's session start shows how many new
 
 ## Server address
 
-The default is `https://cm-feedback.malikkurosaki.com`. Change it in Settings › Feedback or with `claude-manager config set feedbackUrl https://feedback.example.com`. Only you can change it, because the device token is sent to that address. Only https is accepted, except for localhost.
+The default is `https://cm-feedback.malikkurosaki.com`. Change it in Settings › Feedback or with `claude-manager config set feedbackUrl https://feedback.example.com`. Only you can change it, because the device token is sent to that address. Only https is accepted, except for localhost, and the address may not contain a user name or password.
+
+On the computer that runs claude-manager, Settings › Feedback › Server has a Change server field, Reset to default, and Use on all remotes. Use on all remotes gives every registered remote the saved address over ssh and shows a result per remote; it refuses a localhost address, since that would point each remote at itself. Every other dashboard, such as a remote opened through a tunnel, shows the address read-only.
