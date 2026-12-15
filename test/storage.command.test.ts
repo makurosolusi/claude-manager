@@ -70,11 +70,13 @@ describe("storage command", () => {
     expect(rowsFor(["m1"]).get("m1")).toHaveLength(1);
   });
 
-  test("without --older-than it runs the host's tick now", async () => {
+  test("--dry-run previews exactly what the same clean removes, with the same defaults", async () => {
     const { gone } = setup();
-    const { code, out } = await run("clean");
-    expect(code).toBe(0);
-    expect(out).toContain("1 deleted image file(s)");
+    for (const args of [["clean"], ["clean", "--trash-only"], ["clean", "--older-than", "0"]]) {
+      const preview = JSON.parse((await run(...args, "--dry-run", "--json")).out) as { count: number; bytes: number };
+      const result = JSON.parse((await run(...args, "--json")).out) as { removed: { files: number; bytes: number } };
+      expect([args.join(" "), result.removed]).toEqual([args.join(" "), { files: preview.count, bytes: preview.bytes }]);
+    }
     expect(existsSync(blobPath(gone.sha))).toBe(false);
   });
 

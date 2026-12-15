@@ -160,6 +160,11 @@ export function unreferencedBlobs(db = attachmentsDb()): { sha: string; bytes: n
 const unreferenced = (db: ReturnType<typeof attachmentsDb>): FileTotals =>
   unreferencedBlobs(db).reduce((t, b) => ({ files: t.files + 1, bytes: t.bytes + b.bytes }), { files: 0, bytes: 0 });
 
+/** Images only chats in the trash hold (no live row names them): a storage clean never removes these; purging those chats frees them. */
+export const heldByTrashedChats = (db = attachmentsDb()): FileTotals => totals(db, `SELECT sha, MAX(bytes) AS bytes FROM
+  (SELECT sha, bytes, batch FROM trashed_rows UNION ALL SELECT sha, bytes, batch FROM trashed_attachments)
+  WHERE batch NOT IN (SELECT batch FROM deleted_attachments) AND sha NOT IN (SELECT sha FROM message_attachments) GROUP BY sha`);
+
 /** What chat images take: live, in the trash (chats' and deleted images'), orphaned, unreferenced, thumbnails, and the whole folder on disk. */
 export async function storageSummary(db = attachmentsDb()): Promise<StorageSummary> {
   const live = "SELECT sha, MAX(bytes) AS bytes FROM message_attachments GROUP BY sha";
@@ -169,7 +174,7 @@ export async function storageSummary(db = attachmentsDb()): Promise<StorageSumma
   const orphans = "SELECT m.sha, MAX(m.bytes) AS bytes FROM attachment_orphans o JOIN message_attachments m ON m.uuid = o.uuid AND m.idx = o.idx GROUP BY m.sha";
   const disk = await walkSize(attachmentsDir());
   return {
-    live: totals(db, live), trash: { ...totals(db, trashed), batches }, orphans: totals(db, orphans), unreferenced: unreferenced(db),
+    live: totals(db, live), trash: { ...totals(db, trashed), batches }, heldByTrashedChats: heldByTrashedChats(db), orphans: totals(db, orphans), unreferenced: unreferenced(db),
     thumbs: thumbTotals(), disk: { files: disk.files, bytes: disk.bytes }, trashKeepDays: TRASH_KEEP_DAYS as StorageSummary["trashKeepDays"], orphanKeepDays: ORPHAN_KEEP_DAYS,
   };
 }

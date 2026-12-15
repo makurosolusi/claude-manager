@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { CleanPreview, StorageGroup, StorageItem, StorageSummary } from "../src/attachments/storage.types.ts";
 import { PreviewBody, previewText } from "../src/web/components/storage.clean.dialog.tsx";
 import { GroupRow, ItemRow } from "../src/web/components/storage.lists.tsx";
-import { emptyTrashText, StoragePanel, summaryLines } from "../src/web/components/storage.panel.tsx";
+import { deletedTotals, emptyTrashText, StoragePanel, summaryLines } from "../src/web/components/storage.panel.tsx";
 import { loadSession } from "../src/web/lib/api.write.ts";
 import { cleanPreview, cleanResultText, runClean, storageGroups, storageItems } from "../src/web/lib/storage.client.ts";
 
@@ -11,7 +11,7 @@ import { cleanPreview, cleanResultText, runClean, storageGroups, storageItems } 
 const MB = 1024 * 1024;
 const NOW = Date.UTC(2026, 11, 15);
 const summary = (over: Partial<StorageSummary> = {}): StorageSummary => ({
-  live: { files: 120, bytes: 340 * MB }, trash: { files: 4, bytes: 12 * MB, batches: 2 }, orphans: { files: 2, bytes: MB }, unreferenced: { files: 1, bytes: MB },
+  live: { files: 120, bytes: 340 * MB }, trash: { files: 4, bytes: 12 * MB, batches: 2 }, heldByTrashedChats: { files: 0, bytes: 0 }, orphans: { files: 2, bytes: MB }, unreferenced: { files: 1, bytes: MB },
   thumbs: { files: 100, bytes: 2 * MB }, disk: { files: 230, bytes: 356 * MB }, trashKeepDays: 30, orphanKeepDays: 7, ...over,
 });
 const ROOT = "/work/app";
@@ -42,6 +42,7 @@ describe("Machine › Chat images", () => {
       "On disk: 356.0 MB.",
     ]);
     expect(summaryLines(summary({ orphans: { files: 0, bytes: 0 }, unreferenced: { files: 0, bytes: 0 } }))).not.toContain(expect.stringContaining("No chat shows"));
+    expect(summaryLines(summary({ heldByTrashedChats: { files: 3, bytes: 9 * MB } }))[2]).toBe("3 images (9.0 MB) held by trashed chats; freed when those chats are purged.");
   });
   test("the owner gets Empty trash and Delete older than…; a read-only dashboard gets neither", () => {
     const owner = panel(false);
@@ -52,9 +53,12 @@ describe("Machine › Chat images", () => {
     expect(ro).not.toContain("Delete older than");
     expect(ro).toContain("Biggest images");
     expect(panel(false, summary({ trash: { files: 0, bytes: 0, batches: 0 } }))).not.toContain("Empty trash");
+    // Only trashed chats hold the trash: Empty trash would remove nothing, so it is not offered.
+    expect(panel(false, summary({ heldByTrashedChats: { files: 4, bytes: 12 * MB } }))).not.toContain("Empty trash");
   });
-  test("Empty trash confirms with the size it frees", () => {
-    expect(emptyTrashText(12 * MB)).toBe("Permanently delete 12.0 MB of chat images from the trash? This can't be undone.");
+  test("Empty trash confirms with the size of the images you deleted, and says trashed chats keep theirs", () => {
+    expect(emptyTrashText(deletedTotals(summary({ heldByTrashedChats: { files: 1, bytes: 2 * MB } })).bytes)).toBe(
+      "Permanently delete the 10.0 MB of images you deleted? This can't be undone. Chats in the trash keep their images until those chats are purged.");
   });
   test("a big image links to its chat at the message, and has no Delete", () => {
     const html = renderToStaticMarkup(<ul><ItemRow it={big} /></ul>);
@@ -76,7 +80,7 @@ describe("Machine › Chat images", () => {
 
 describe("Delete older than…", () => {
   const preview: CleanPreview = {
-    olderThanDays: 30, scope: "all", count: 3, bytes: 4 * MB, more: true, keptReferenced: 5,
+    olderThanDays: 30, scope: "all", count: 3, bytes: 4 * MB, more: true, keptReferenced: 5, heldByTrashedChats: { files: 2, bytes: 3 * MB },
     items: [{ sha: "d".repeat(64), bytes: 3 * MB, reason: "deleted", since: NOW, title: "Fix login" }, { sha: "e".repeat(64), bytes: MB, reason: "orphan", since: NOW }],
   };
   test("the preview lists each file with why, the rest as a count, and what a live chat keeps", () => {
@@ -86,6 +90,7 @@ describe("Delete older than…", () => {
     expect(html).toContain("Image · 1.0 MB · no chat shows it");
     expect(html).toContain("And 1 more.");
     expect(html).toContain("5 images kept: a chat still shows them.");
+    expect(html).toContain("2 images (3.0 MB) held by trashed chats; freed when those chats are purged.");
     expect(previewText({ ...preview, count: 0 })).toBe("Nothing to delete with this setting.");
   });
   test("the result line says what was freed and kept", () => {

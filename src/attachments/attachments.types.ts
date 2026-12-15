@@ -12,6 +12,8 @@ export interface AttachmentRef {
   size?: number;
   /** Why the image cannot be shown (the page shows this on a placeholder instead of dropping it). */
   missing?: string;
+  /** Index of the image in its message (or tool result), which names it for Delete; set by the history read, as a gap can make it differ from the position. */
+  idx?: number;
   /** Set when the owner deleted this image: the trash batch that can restore it and when (ms since the epoch) the file is purged for good. */
   deleted?: { batch: string; until: number };
 }

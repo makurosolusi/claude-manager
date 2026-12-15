@@ -14,6 +14,8 @@ export interface FileTotals { files: number; bytes: number }
 export interface StorageSummary {
   live: FileTotals;
   trash: FileTotals & { batches: number };
+  /** Of the trash: images only trashed chats hold. Freed when those chats are purged (after 30 days or from the chat trash), never by a storage clean. */
+  heldByTrashedChats: FileTotals;
   orphans: FileTotals;
   unreferenced: FileTotals;
   thumbs: FileTotals;
@@ -52,7 +54,7 @@ export interface StorageItem {
 }
 
 /** Why a file is on the clean list. */
-export type CleanReason = "trash" | "deleted" | "orphan" | "unreferenced";
+export type CleanReason = "deleted" | "orphan" | "unreferenced";
 
 /** One file the clean would remove. */
 export interface CleanEntry { sha: string; bytes: number; reason: CleanReason; since: number; title?: string }
@@ -66,6 +68,8 @@ export interface CleanPreview {
   items: CleanEntry[];
   more: boolean;
   keptReferenced: number;
+  /** Images trashed chats hold: never removed by a clean, freed when those chats are purged. */
+  heldByTrashedChats: FileTotals;
 }
 
 /** `POST /api/storage/clean`: what the clean removed. */

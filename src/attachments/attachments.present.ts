@@ -32,10 +32,10 @@ export function presentSessions(log: (m: string) => void = console.warn): Set<st
   return out;
 }
 
-/** One stored image row and a session that shows it. */
-export interface RowSession { uuid: string; idx: number; sha: string; bytes: number; session: string }
+/** One stored image row and a session that shows it; `held` is 1 when a chat in the trash shows its message too (its Undo needs it). */
+export interface RowSession { uuid: string; idx: number; sha: string; bytes: number; session: string; held: 0 | 1 }
 
 /** Every live row with each session that shows it (linked, else the session it was recorded under). */
 export const rowSessions = (db = attachmentsDb()): RowSession[] =>
-  db.query<RowSession, []>(`SELECT m.uuid, m.idx, m.sha, m.bytes, COALESCE(l.session_id, m.session_id) AS session
-    FROM message_attachments m LEFT JOIN attachment_links l ON l.uuid = m.uuid`).all();
+  db.query<RowSession, []>(`SELECT m.uuid, m.idx, m.sha, m.bytes, COALESCE(l.session_id, m.session_id) AS session,
+    EXISTS (SELECT 1 FROM trashed_links k WHERE k.uuid = m.uuid) AS held FROM message_attachments m LEFT JOIN attachment_links l ON l.uuid = m.uuid`).all();

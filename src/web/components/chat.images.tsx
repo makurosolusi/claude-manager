@@ -145,10 +145,11 @@ function Thumb({ image, index, onOpen, deleted: marked, onRestored }: ThumbProps
 export function ImageGrid({ images, align = "start", owner }: { images: readonly AttachmentRef[]; align?: "start" | "end"; owner?: string }) {
   const [open, setOpen] = useState<number | null>(null);
   const marks = useDeletedMarks();
-  const deleted = images.map((im, i) => deletedOf(im, owner === undefined ? undefined : marks.get(imageKey(owner, i))));
+  // The image's own index (a gap shifts positions), else its position for a transcript-only message.
+  const deleted = images.map((im, i) => deletedOf(im, owner === undefined ? undefined : marks.get(imageKey(owner, im.idx ?? i))));
   const viewable = images.flatMap((im, i) => (im.key && !deleted[i] && (!im.missing || im.deleted) ? [{ ...im, key: im.key, label: imageLabel(im, i), at: i }] : []));
   // A Restore brings back every image of its batch on screen, including the ones the server sent as deleted.
-  const restored = (batch: string) => markRestored(batch, owner === undefined ? [] : images.flatMap((im, i) => (im.deleted?.batch === batch ? [imageKey(owner, i)] : [])));
+  const restored = (batch: string) => markRestored(batch, owner === undefined ? [] : images.flatMap((im, i) => (im.deleted?.batch === batch ? [imageKey(owner, im.idx ?? i)] : [])));
   return (
     <>
       <ul aria-label={images.length === 1 ? "1 image" : `${images.length} images`} className={cn("flex flex-wrap gap-2", align === "end" && "justify-end")}>

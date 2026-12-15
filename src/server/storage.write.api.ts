@@ -3,7 +3,8 @@ import { CLEAN_MAX_DAYS, type CleanOptions } from "../attachments/attachments.cl
 import { DELETE_MAX } from "../attachments/attachments.delete.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { StoragePort } from "./storage.api.ts";
-import { errorResponse, fail } from "./workspace.http.ts";
+import { storageError } from "./storage.sessions.ts";
+import { fail } from "./workspace.http.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 // POST /api/storage/{delete,restore,clean}: the owner deletes single chat images (to the trash, with Undo), restores them, and
@@ -73,6 +74,6 @@ export async function routeStorageWrite(req: Request, pathname: string, session:
   try {
     return Response.json(await run(path, body, store), { headers: { "cache-control": "no-store" } });
   } catch (err) {
-    return errorResponse(err, `POST ${path}`);
+    return storageError(err, `POST ${path}`);
   }
 }

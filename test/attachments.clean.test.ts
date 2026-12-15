@@ -5,10 +5,12 @@ import { cleanPlan, runClean, storageLockPath, storageTick } from "../src/attach
 import { deleteImages } from "../src/attachments/attachments.delete.ts";
 import { markOrphans, ORPHAN_MASS_MIN_CHATS } from "../src/attachments/attachments.orphans.ts";
 import { presentSessions } from "../src/attachments/attachments.present.ts";
-import { attachmentsDb, blobPath, putBlob, rowsFor } from "../src/attachments/attachments.store.ts";
+import { attachmentsDb, blobPath, linkRows as linkRowsTo, putBlob, rowsFor } from "../src/attachments/attachments.store.ts";
+import { restoreAttachments, trashAttachments } from "../src/attachments/attachments.trash.ts";
 import { sha256Of } from "../src/attachments/attachments.blocks.ts";
 import { CliError } from "../src/cli.error.ts";
 import { vaultDir } from "../src/host/vault.ts";
+import { trashRoot } from "../src/server/workspace.chats.trash.ts";
 import { withFileLock } from "../src/storage/file.lock.ts";
 import { blob, DAY, image, sid, transcript } from "./attachments.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -109,7 +111,57 @@ describe("the tick and the owner's clean", () => {
     const first = await storageTick(log, T0 + 14 * DAY);
     expect(first.orphans).toBe(1);
     const again = await storageTick(log, T0 + 14 * DAY);
-    expect(again).toEqual({ trash: 0, deleted: 0, orphans: 0, thumbs: 0 });
+    expect(again).toEqual({ deleted: 0, orphans: 0, thumbs: 0 });
+  });
+
+  test("Empty trash, Delete older than and the tick leave a trashed chat's transcript and its images in place", async () => {
+    transcript(ctx.claude, P);
+    const kept = blob(9);
+    image(A, "a1", kept);
+    const batch = "20260101T000000000Z-c0ffee00"; // test-only chat trash batch, 60 days old
+    const dir = join(trashRoot(), batch);
+    mkdirSync(join(dir, "files", "-proj"), { recursive: true });
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({ v: 1, at: new Date(T0 - 60 * DAY).toISOString(), sessions: [A], moved: [`-proj/${A}.jsonl`] }));
+    writeFileSync(join(dir, "files", "-proj", `${A}.jsonl`), "{}\n");
+    trashAttachments([A], batch);
+    const preview = cleanPlan({ olderThanDays: 0, scope: "trash" }, T0);
+    expect(preview).toMatchObject({ count: 0, heldByTrashedChats: { files: 1, bytes: kept.bytes.byteLength } });
+    await runClean({ olderThanDays: 0, scope: "trash" }, { now: T0, log }); // Empty trash
+    await runClean({ olderThanDays: 7, scope: "all" }, { now: T0, log }); // Delete older than 7 days
+    await storageTick(log, T0 + 60 * DAY);
+    expect(existsSync(join(dir, "files", "-proj", `${A}.jsonl`))).toBe(true);
+    expect(existsSync(blobPath(kept.sha))).toBe(true);
+    expect(restoreAttachments(batch)).toBe(1);
+  });
+
+  test("with 0 days an orphan still waits 7 days from its mark, and the preview is exactly what the clean removes", async () => {
+    const { gone } = setup();
+    const recent = blob(20);
+    image(sid(9), "r1", recent); // gone too, but first marked only 3 days ago
+    await storageTick(log, T0 - 8 * DAY); // marks A's rows
+    attachmentsDb().query("UPDATE attachment_orphans SET since = ? WHERE uuid = 'r1'").run(T0 - 3 * DAY);
+    const o = { olderThanDays: 0, scope: "all" as const };
+    const p = cleanPlan(o, T0);
+    expect(p.items.map((e) => e.sha)).toEqual([gone.sha]);
+    const r = await runClean(o, { now: T0, log });
+    expect(r).toEqual({ removed: { files: p.count, bytes: p.bytes }, keptReferenced: p.keptReferenced });
+    expect(existsSync(blobPath(recent.sha))).toBe(true);
+    expect(rowsFor(["r1"]).size).toBe(1);
+  });
+
+  test("an image a trashed chat also shows is never an orphan, so restoring that chat keeps it", async () => {
+    transcript(ctx.claude, P);
+    const both = blob(30);
+    image(A, "m", both); // A is gone; P shows the same message
+    linkRowsTo(["m"], P);
+    trashAttachments([P], "chat-p");
+    await storageTick(log, T0);
+    await storageTick(log, T0 + 8 * DAY);
+    expect(marks()).toEqual([]);
+    expect(rowsFor(["m"]).size).toBe(1);
+    restoreAttachments("chat-p");
+    expect(existsSync(blobPath(both.sha))).toBe(true);
+    expect(rowsFor(["m"]).get("m")).toHaveLength(1);
   });
 
   test("a dry run lists deleted, orphaned and unreferenced files with reasons, and changes nothing", async () => {

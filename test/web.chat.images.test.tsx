@@ -149,6 +149,18 @@ describe("an image the owner deleted", () => {
     expect(grid()).not.toContain(MISSING.deleted);
   });
 
+  test("a delete mark names the image by its index, not its position, when the message has a gap", () => {
+    const other = "f".repeat(64);
+    // The message lost its image 0 (gone from disk and transcript): position 0 is index 1, position 1 is index 2.
+    const grid = () => renderToStaticMarkup(<ImageGrid owner="u1" images={[{ ...png, idx: 1 }, { ...png, key: other, idx: 2 }]} />);
+    markDeleted([{ uuid: "u1", idx: 2 }], BATCH, UNTIL);
+    const html = grid();
+    expect(html).toContain(`src="/api/attachments/${SHA}?size=thumb"`); // index 1 still shows
+    expect(html).not.toContain(other); // index 2 is the deleted one
+    expect(html).toContain(MISSING.deleted);
+    markRestored(BATCH);
+  });
+
   test("this tab's mark wins over the ref; a restored ref with no key asks for a reload", () => {
     const ref = { ...png, deleted: { batch: BATCH, until: UNTIL } };
     expect(deletedOf(ref, undefined)).toEqual(ref.deleted);

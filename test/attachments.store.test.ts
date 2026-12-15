@@ -45,7 +45,7 @@ describe("send → reload → image still there", () => {
     expect(sent.blocks[0]!.source.data).toBe(PNG_B64);
     expect(sent.refs).toEqual([{ key: SHA, mime: "image/png", size: PNG.byteLength, name: "screen shot.png" }]);
     const page = resolvePage(readPage(transcript(false), { showUserText: true }), MGR);
-    expect(page.items[0]!.images).toEqual(sent.refs);
+    expect(page.items[0]!.images).toEqual(sent.refs.map((r, idx) => ({ ...r, idx }))); // history names each by its index
     const res = await get(`/api/attachments/${SHA}`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
@@ -79,7 +79,7 @@ describe("missing images", () => {
     await storeSent([STAGED], meta);
     rmSync(blobPath(SHA));
     const page = resolvePage(readPage(transcript(false), { showUserText: true }), MGR);
-    expect(page.items[0]!.images).toEqual([{ mime: "image/png", size: PNG.byteLength, missing: MISSING.removed }]);
+    expect(page.items[0]!.images).toEqual([{ mime: "image/png", size: PNG.byteLength, missing: MISSING.removed, idx: 0 }]);
     const res = await get(`/api/attachments/${SHA}`);
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: MISSING.removed });

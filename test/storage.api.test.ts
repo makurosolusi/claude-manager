@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { storageLockPath } from "../src/attachments/attachments.clean.ts";
 import type { Page, StorageGroup, StorageItem } from "../src/attachments/storage.types.ts";
 import { CliError } from "../src/cli.error.ts";
@@ -8,7 +8,8 @@ import { imageTooLargeText, MAX_IMAGE_BYTES } from "../src/workspace.limits.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import type { ApiModule } from "../src/server/api.routes.ts";
 import { saveState } from "../src/host/host.state.ts";
-import { makeStorageModule, sessionLookup, storageModule, type StoragePort } from "../src/server/storage.api.ts";
+import { makeStorageModule, storageModule, type StoragePort } from "../src/server/storage.api.ts";
+import { sessionLookup } from "../src/server/storage.sessions.ts";
 import { workspaceModule } from "../src/server/workspace.api.ts";
 import { blob, image, sid } from "./attachments.fixture.ts";
 import { BASE, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
@@ -49,6 +50,23 @@ function post(mod: ApiModule, path: string, body: unknown, o: { agent?: boolean;
 }
 const CLEAN_BODY = { olderThanDays: 30, scope: "all", confirm: true };
 const WRITES: [string, unknown][] = [["/delete", { items: [{ uuid: "m1", idx: 0 }] }], ["/restore", { batch: "b1" }], ["/clean", CLEAN_BODY]];
+
+test("an unexpected failure is a 500 that names no file on this computer", async () => {
+  const leak = "ENOENT: no such file or directory, stat '/Users/someone/.claude-manager/attachments/blobs/abc'"; // test-only
+  const { mod } = fakes({ summary: () => Promise.reject(new Error(leak)), clean: () => Promise.reject(new Error(leak)) });
+  const errors = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    for (const res of [await get(mod, ""), await post(mod, "/clean", CLEAN_BODY)]) {
+      expect(res.status).toBe(500);
+      const text = await res.text();
+      expect(text).not.toContain("/Users");
+      expect(text).toContain("the details are in the dashboard log");
+    }
+    expect(String(errors.mock.calls[0]?.[0])).toContain(leak); // the log keeps the cause
+  } finally {
+    errors.mockRestore();
+  }
+});
 
 describe("write gate", () => {
   test("an agent caller gets 403 on delete, restore and clean, and the service is never called", async () => {

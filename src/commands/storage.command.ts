@@ -1,12 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { parseArgs } from "node:util";
-import { cleanPlan, runClean, storageTick } from "../attachments/attachments.clean.ts";
+import { cleanPlan, runClean } from "../attachments/attachments.clean.ts";
 import { DELETED_KEEP_DAYS } from "../attachments/attachments.delete.ts";
 import { storageGroups, storageSummary, type SessionLookup } from "../attachments/attachments.usage.ts";
-import type { CleanPreview, FileTotals } from "../attachments/storage.types.ts";
+import { ORPHAN_KEEP_DAYS, type CleanPreview, type FileTotals } from "../attachments/storage.types.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { openDb } from "../db/db.schema.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
+import { TRASH_KEEP_DAYS } from "../server/workspace.chats.trash.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 
@@ -14,16 +15,16 @@ const USAGE = `Usage: claude-manager storage list [--by project|chat] [--project
        claude-manager storage clean [--older-than <days>] [--trash-only] [--dry-run] [--json]
 
 Chat images stored on this computer. "list" shows what they take, by project or by chat (largest first). "clean" removes
-for good the images of deleted chats and deleted images, images whose chats are gone, and files nothing names, once they
-are older than N days; an image a chat still shows is never removed. Without --older-than it does what the host does every
-6 hours: deleted chats and images after ${DELETED_KEEP_DAYS} days, images of gone chats after 7.
+for good the images you deleted, images whose chats are gone from this computer (only once they were found gone at least
+${ORPHAN_KEEP_DAYS} days ago) and files nothing names, once they are older than N days. It never removes an image a chat still
+shows, nor a chat in the trash: images of trashed chats go when the chat trash purges those chats (after ${TRASH_KEEP_DAYS} days).
 
   --by          Group by project (default) or chat
   --project     With --by chat: only that project's chats
   --limit       Rows to show, 1 to 100 (default 50)
-  --older-than  Only what was deleted at least N days ago (0 = everything)
-  --trash-only  Only deleted chats and images, not gone chats or loose files
-  --dry-run     Show what would go (without --older-than: as --older-than ${DELETED_KEEP_DAYS}); change nothing.
+  --older-than  Only what was deleted at least N days ago (0 = everything; default ${DELETED_KEEP_DAYS})
+  --trash-only  Only the images you deleted, not those of gone chats or loose files
+  --dry-run     Show exactly what the same clean would remove; change nothing.
                 Agents may run this and list; a real clean is the owner's alone
 
 Examples:
@@ -48,8 +49,9 @@ export const dbSessionLookup = (db: Database): SessionLookup => (ids) =>
 
 /** The preview as lines: totals, then each file with why it goes. */
 export function previewLines(p: CleanPreview): string[] {
-  const head = `Would remove ${filesText({ files: p.count, bytes: p.bytes })} older than ${p.olderThanDays} day(s)${p.scope === "trash" ? " (trash only)" : ""}; ${p.keptReferenced} kept because a chat still shows them.`;
-  return [head, ...p.items.map((e) => `  ${e.reason.padEnd(12)} ${bytesText(e.bytes).padStart(9)}  ${new Date(e.since).toISOString().slice(0, 10)}  ${e.sha.slice(0, 12)}`), ...(p.more ? [`  … and ${p.count - p.items.length} more`] : [])];
+  const head = `Would remove ${filesText({ files: p.count, bytes: p.bytes })} older than ${p.olderThanDays} day(s)${p.scope === "trash" ? " (deleted images only)" : ""}; ${p.keptReferenced} kept because a chat still shows them.`;
+  const held = p.heldByTrashedChats.files > 0 ? [`${filesText(p.heldByTrashedChats)} held by trashed chats; freed when those chats are purged.`] : [];
+  return [head, ...held, ...p.items.map((e) => `  ${e.reason.padEnd(12)} ${bytesText(e.bytes).padStart(9)}  ${new Date(e.since).toISOString().slice(0, 10)}  ${e.sha.slice(0, 12)}`), ...(p.more ? [`  … and ${p.count - p.items.length} more`] : [])];
 }
 
 async function list(args: string[]): Promise<number> {
@@ -94,11 +96,6 @@ async function clean(args: string[]): Promise<number> {
     return 0;
   }
   ownerOnly(callerOf(), "delete stored chat images");
-  if (days === undefined && !values["trash-only"]) {
-    const r = await storageTick(console.warn);
-    out(r, r.skipped ? `Nothing done: ${r.skipped}.` : `Done: ${r.trash ?? "?"} chat trash batch(es), ${r.deleted ?? "?"} deleted image file(s), ${r.orphans ?? "?"} orphaned file(s), ${r.thumbs ?? "?"} thumbnail(s) removed.`);
-    return r.skipped ? 1 : 0;
-  }
   const r = await runClean(o);
   out(r, `Removed ${filesText(r.removed)}; ${r.keptReferenced} kept because a chat still shows them.`);
   return 0;

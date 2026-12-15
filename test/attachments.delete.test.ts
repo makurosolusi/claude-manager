@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { deleteImages, purgeDeletedBefore, restoreDeleted, tombstonesFor } from "../src/attachments/attachments.delete.ts";
 import { resolvePage } from "../src/attachments/attachments.resolve.ts";
-import { blobPath, linkRows, rowsFor } from "../src/attachments/attachments.store.ts";
+import { attachmentsDb, blobPath, linkRows, rowsFor } from "../src/attachments/attachments.store.ts";
 import { purgeAttachments, restoreAttachments, trashAttachments } from "../src/attachments/attachments.trash.ts";
 import { MISSING, type AttachmentRef } from "../src/attachments/attachments.types.ts";
 import type { TranscriptPage } from "../src/managers/transcript.read.ts";
@@ -56,7 +56,7 @@ describe("deleting single images", () => {
     expect(shown).toHaveLength(2);
     expect(shown[0]!.key).toBe(rowsFor(["m1"]).get("m1")![0]!.sha); // index 0 is still the stored image
     // The key stays, so the page can show the image again after Restore without a reload.
-    expect(shown[1]).toEqual({ key: own.sha, mime: "image/png", size: own.bytes.byteLength, name: "m1-1.png", missing: MISSING.deleted, deleted: { batch: batch!, until: T0 + 30 * DAY } });
+    expect(shown[1]).toEqual({ key: own.sha, mime: "image/png", size: own.bytes.byteLength, name: "m1-1.png", missing: MISSING.deleted, deleted: { batch: batch!, until: T0 + 30 * DAY }, idx: 1 });
     expect(restoreDeleted(batch!)).toBe(1);
     expect(imagesOf(resolvePage(page(), A))[1]!.key).toBe(own.sha);
     expect(() => restoreDeleted(batch!)).toThrow("no deleted images");
@@ -67,6 +67,10 @@ describe("deleting single images", () => {
     deleteImages([{ uuid: "m1", idx: 0 }], { now: T0 });
     const shown = imagesOf(resolvePage(page(), A));
     expect(shown.map((i) => i.missing ?? i.key)).toEqual([MISSING.deleted, rowsFor(["m1"]).get("m1")![0]!.sha]);
+    // With no transcript copy, only index 1 is left at position 0: it still carries its index for Delete.
+    const bare: TranscriptPage = { ...page(), items: [{ ...page().items[0]!, images: [] }] };
+    attachmentsDb().query("DELETE FROM deleted_attachments").run();
+    expect(imagesOf(resolvePage(bare, A)).map((i) => i.idx)).toEqual([1]);
   });
 
   test("after 30 days the file goes only when no other row names it, and the placeholder stays without Restore", () => {

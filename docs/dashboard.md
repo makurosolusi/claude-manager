@@ -188,7 +188,8 @@ When the check fails, `latest` and `url` are null and `error` says why. Installi
   - Restored files keep their content and get a fresh date, so Claude Code's own sweep doesn't remove them again. A batch interrupted by a crash or a full disk is still restorable.
   - A cleanup is refused when the trash would be on another disk.
 - **Chat images.** How much space the images in chats take: what chats show, the trash (kept 30 days), images no chat shows any more (removed after 7 days), previews and the total on disk. Below are the projects by size (**Show chats** lists a project's chats, each linking to its chat) and the biggest images, each with **Locate**, which opens its chat at the message. To delete one image, use the chat's Files card.
-  - **Empty trash** permanently deletes the chat images in the trash, after a confirm that shows the size.
-  - **Delete older than…** previews what goes (up to 100 files, with why each goes) and how many a chat still shows and are kept, then **Delete permanently**. Archived chats keep their images. This one can't be undone.
+  - **Empty trash** permanently deletes the images you deleted from chats, after a confirm that shows the size.
+  - **Delete older than…** previews exactly what goes (up to 100 files, with why each goes) and how many a chat still shows and are kept, then **Delete permanently**. An image no chat shows goes only once it was found so at least 7 days earlier. Archived chats keep their images. This one can't be undone.
+  - Neither ever removes a chat in the trash or its images: the panel and the preview show them as "N images (X MB) held by trashed chats; freed when those chats are purged" (after 30 days, or from the chat trash).
 
 Writes need the dashboard token and are off in `--read-only` mode.

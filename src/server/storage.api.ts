@@ -4,14 +4,11 @@ import { cleanPlan, runClean, type CleanOptions } from "../attachments/attachmen
 import { deleteImages, restoreDeleted, type ImageKey } from "../attachments/attachments.delete.ts";
 import type { CleanPreview, CleanResult, DeleteResult, Page, StorageGroup, StorageItem, StorageSummary } from "../attachments/storage.types.ts";
 import { biggestImages, storageGroups, storageSummary, STORAGE_PAGE_MAX, type GroupQuery, type ItemQuery, type SessionLookup } from "../attachments/attachments.usage.ts";
-import { loadState } from "../host/host.state.ts";
-import type { ManagerRecord } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import type { ApiModule } from "./api.routes.ts";
-import { privatePath } from "./privacy.state.ts";
+import { sessionLookup, storageError } from "./storage.sessions.ts";
 import { CLEAN, cleanPath, isStorageWriteRoute, parseDays, parseScope, routeStorageWrite, STORAGE_API } from "./storage.write.api.ts";
-import { chatTitle, FIRST_PROMPT_SQL } from "./workspace.api.ts";
-import { errorResponse, fail } from "./workspace.http.ts";
+import { fail } from "./workspace.http.ts";
 
 // GET /api/storage[/groups|/items|/clean]: what stored chat images take, by project and chat, the biggest files, and what a
 // clean would remove. Read-only and agent-safe; same-origin only, as the images themselves. Writes are in storage.write.api.ts.
@@ -37,41 +34,6 @@ export interface StoragePort {
   /** How many images came back. */
   restore(batch: string): number;
 }
-
-/** The manager id (what `#/workspace?chat=` opens) of each session a manager runs or started as, from one read of the host state. */
-export function managerIdsBySession(): Map<string, string> {
-  const out = new Map<string, string>();
-  let managers: Pick<ManagerRecord, "id" | "sessionId">[];
-  try {
-    managers = loadState().managers;
-  } catch (err) {
-    // A broken state file costs only the chat links; the host reports and repairs it.
-    console.warn(`storage: chat links skipped, host state unreadable: ${(err as Error).message}`);
-    return out;
-  }
-  for (const m of managers) {
-    if (typeof m.id !== "string") continue;
-    out.set(m.id, m.id);
-    if (typeof m.sessionId === "string") out.set(m.sessionId, m.id);
-  }
-  return out;
-}
-
-/**
- * Sessions from the server's db, with the manager that runs each (one host-state read per lookup, never one per row): the
- * project id is the one GET /api/workspace/roots shows (masked in privacy mode).
- */
-export const sessionLookup = (db: Database, managers: () => Map<string, string> = managerIdsBySession): SessionLookup => (ids) => {
-  if (!ids.length) return new Map();
-  const rows = db.query<{ id: string; project_cwd: string | null; title: string | null; main_agent: string | null; first: string | null }, [string]>(
-    `SELECT s.id, s.project_cwd, s.title, s.main_agent, ${FIRST_PROMPT_SQL} AS first FROM sessions s WHERE s.id IN (SELECT value FROM json_each(?))`,
-  ).all(JSON.stringify(ids));
-  const byManager = managers();
-  return new Map(rows.map((r) => {
-    const managerId = byManager.get(r.id);
-    return [r.id, { root: r.project_cwd ? privatePath(r.project_cwd) : null, title: chatTitle(r, r.project_cwd ?? ""), ...(managerId ? { managerId } : {}) }];
-  }));
-};
 
 /** `limit`: absent (the service's default) or a whole number from 1 to PAGE_MAX. */
 function limitOf(url: URL): number | undefined {
@@ -126,7 +88,7 @@ async function routeRead(db: Database, url: URL, req: Request | undefined, store
     }
     return fail(STATUS.notAllowed, "method not allowed");
   } catch (err) {
-    return errorResponse(err, `GET ${path}`);
+    return storageError(err, `GET ${path}`);
   }
 }
 

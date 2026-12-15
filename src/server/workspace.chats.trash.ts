@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { appDir, claudeDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { purgeAttachments, restoreAttachments, trashAttachments } from "../attachments/attachments.trash.ts";
@@ -59,8 +59,12 @@ const forgetFileRows = (db: Database, paths: readonly string[]): void => {
 /** When a batch was deleted (ms): its manifest's time, or, if that is unreadable, its folder's. */
 function batchTime(dir: string): number {
   const at = statSync(dir).mtimeMs;
-  try { return Date.parse((JSON.parse(readFileSync(join(dir, MANIFEST), "utf8")) as Manifest).at) || at; } catch { /* no readable manifest: the folder's age decides */ }
-  return at;
+  try {
+    return Date.parse((JSON.parse(readFileSync(join(dir, MANIFEST), "utf8")) as Manifest).at) || at;
+  } catch (err) {
+    console.warn(`trash: batch ${basename(dir)} has no readable manifest, so its folder's age decides when it is purged: ${(err as Error).message}`);
+    return at;
+  }
 }
 
 /** The trash batches with when each was deleted (ms); a batch whose folder cannot be read is logged and left out. */

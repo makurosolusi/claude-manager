@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { CleanPreview, CleanReason } from "../../attachments/storage.types.ts";
+import { ORPHAN_KEEP_DAYS, type CleanPreview, type CleanReason } from "../../attachments/storage.types.ts";
+import { heldText } from "@/components/storage.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { fmtBytes, machineError } from "@/lib/machine.ts";
@@ -10,7 +11,6 @@ const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-soli
 export const CLEAN_DAYS = [7, 30, 90, 365] as const;
 
 export const REASON_TEXT: Record<CleanReason, string> = {
-  trash: "its chat is in the trash",
   deleted: "you deleted it",
   orphan: "no chat shows it",
   unreferenced: "no message uses it",
@@ -48,7 +48,7 @@ export function StorageCleanDialog({ open, busy, onConfirm, onCancel }: Props) {
   return (
     <dialog ref={ref} aria-labelledby={`${id}-t`} onCancel={(e) => { e.preventDefault(); if (!busy) onCancel(); }} className={`m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-5 text-card-foreground shadow-lg backdrop:bg-black/50 ${FOCUS}`}>
       <h2 id={`${id}-t`} className="text-base font-semibold">Delete chat images older than…</h2>
-      <p className="mt-2 text-sm text-muted-foreground">Only images no live chat shows: deleted ones, those of chats in the trash, and those no chat shows any more. Archived chats keep theirs.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Only images no live chat shows: ones you deleted, and those no chat shows any more (after {ORPHAN_KEEP_DAYS} days). Archived chats keep theirs, and chats in the trash keep theirs until those chats are purged.</p>
       <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         Older than
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} disabled={busy} className={`h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-8 ${FOCUS}`}>
@@ -80,6 +80,7 @@ export function PreviewBody({ p }: { p: CleanPreview }) {
         </ul>
       )}
       {p.keptReferenced > 0 && <p className="text-muted-foreground">{plural(p.keptReferenced, "image")} kept: a chat still shows them.</p>}
+      {p.heldByTrashedChats.files > 0 && <p className="text-muted-foreground">{heldText(p.heldByTrashedChats)}</p>}
     </>
   );
 }
