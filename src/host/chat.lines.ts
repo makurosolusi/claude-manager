@@ -59,6 +59,8 @@ export interface Exit {
   signal: string | null;
   reason: ExitReason;
   stderrTail: string;
+  /** Non-JSON stdout lines since the last result (a garbled stream); absent when none. */
+  garbled?: number;
 }
 
 /** Classifies an exit. Stderr markers win over our own stop, which wins over an interrupt signal. Pure. */

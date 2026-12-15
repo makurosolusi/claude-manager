@@ -75,6 +75,9 @@ export interface ManagerRecord {
   name?: string;
   /** The Claude session name claude-manager generated for it (session.name.ts); the dashboard ignores a custom title equal to it. */
   sessionName?: string;
+  /** The chat's one title for every view (server/chat.title.ts), and the rank of its source (lower wins); never replaced by an empty or lower-ranked one. */
+  title?: string;
+  titleRank?: 1 | 2 | 3 | 4;
   /** Owner-picked permission mode (`permissionMode` verb); wins over the policy preset at the next spawn. */
   permissionMode?: PermissionMode;
   /** The live Claude session when `/clear` replaced it (the record `id` stays); resume and transcript lookup use it. */

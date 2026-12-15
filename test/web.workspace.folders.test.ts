@@ -97,7 +97,7 @@ describe("folder calls", () => {
 
 describe("rail entry points", () => {
   const rail = (onFolder?: () => void) => renderToStaticMarkup(createElement(WorkspaceRail, {
-    roots: [], root: undefined, chatId: undefined, recents: { live: [], past: [], loaded: true, more: false, loadMore: noop, titles: {}, reload: noop } as never, onNavigate: noop, onFolder,
+    roots: [], root: undefined, chatId: undefined, recents: { live: [], past: [], loaded: true, more: false, loadMore: noop, reload: noop } as never, onNavigate: noop, onFolder,
   }));
   test("Open folder… and New project… show in the picker when writable, not in a read-only dashboard", () => {
     expect(rail(noop)).toContain("Open folder…");

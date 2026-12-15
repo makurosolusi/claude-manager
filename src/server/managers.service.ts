@@ -14,6 +14,7 @@ import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
 import { outsideSessions, type AgentEntry, type OutsideSession } from "../managers/outside.sessions.ts";
 import { runningBots } from "../managers/terminal.workers.ts";
 import { readBeats, validBeatId, workerHealth } from "../policy/heartbeat.ts";
+import { withTitles } from "./chat.title.facts.ts";
 import { contextWindow } from "./context.window.ts";
 import { LIVE_LIMIT, LIVE_WINDOW_MIN } from "./dashboard.types.ts";
 import { HttpError } from "./filter.params.ts";
@@ -45,6 +46,11 @@ export function hostCallAs<T>(req: HostCall): Promise<T> {
   if (OWNER_VERBS.includes(req.verb)) clearStoppedByOwner();
   return hostCall<T>(req);
 }
+
+/** The host's `list`, every chat titled (chat.title.facts.ts, prompts only with "Keep prompt text" on) and each better title saved back with the `title` verb. */
+export const titledManagers = async (db: Database): Promise<ManagerRow[]> =>
+  withTitles(db, (await hostCall<{ managers: ManagerRow[] }>({ verb: "list", args: {} })).managers, (managerId, t) => hostCall({ verb: "title", args: { managerId, ...t, by: "dashboard" } }),
+    (await loadConfig()).storePromptText);
 
 /** Host down → 503 with `action: "start-host"` (and `hostStoppedByOwner` after `host stop`); a host error reply keeps its status; bad input → 400; anything else 500. */
 export function hostErrorResponse(err: unknown, what: string): Response {

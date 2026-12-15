@@ -156,7 +156,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     <WorkspaceFrame
       open={open}
       setOpen={setOpen}
-      title={tasksTab ? "Tasks" : live ? chatTitle(live, recents.titles) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat"}
+      title={tasksTab ? "Tasks" : live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat"}
       project={awaitingOpen ? undefined : root?.name}
       onRename={writable && chatActionsShown(place) ? renameChat : undefined}
       onDelete={writable && chatActionsShown(place) ? deleteChat : undefined}

@@ -12,6 +12,7 @@ import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
 import { RegistrySwitch } from "./manager.switch.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
+import { forkTitle, renameTitle } from "../server/chat.title.ts";
 
 export type { ChildExitHook, ExitInfo, ManagerStatusView, RegistryDeps, UnansweredTurn } from "./manager.types.ts";
 export { mcpConfigPath } from "./manager.spawn.ts";
@@ -50,7 +51,7 @@ export class ManagerRegistry extends RegistrySwitch {
    */
   async adopt(o: { sessionId: string; cwd: string; mode: "resume" | "fork"; agent?: string; workspace?: boolean }): Promise<ManagerRecord> {
     checkCwd(o.cwd);
-    if (o.mode === "fork") return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, forkedFrom: o.sessionId, ...(o.workspace ? { workspace: true } : {}) }, { fork: o.sessionId })) };
+    if (o.mode === "fork") return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, forkedFrom: o.sessionId, ...forkTitle(this.state.managers, o.sessionId), ...(o.workspace ? { workspace: true } : {}) }, { fork: o.sessionId })) };
     if (this.state.managers.some((m) => m.id === o.sessionId)) throw new CliError(`session ${o.sessionId} is already a host manager`, 1, "conflict");
     const rec = await this.launch({ id: o.sessionId, cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.workspace ? { workspace: true } : {}) }, "resume");
     const child = this.live.get(rec.id)?.child;
@@ -191,8 +192,7 @@ export class ManagerRegistry extends RegistrySwitch {
     this.get(id);
     return this.locks.withWriter(id, async () => {
       const r = this.get(id);
-      if (clean) r.name = clean;
-      else delete r.name;
+      renameTitle(r, clean || null);
       this.setStatus(r, r.status, true);
       this.log(`manager ${id}: ${clean ? "renamed" : "name cleared"} (by ${by})`);
       return { ...r };

@@ -41,7 +41,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
     return () => clearTimeout(h);
   }, [q]);
   const [creating, setCreating] = useState(false);
-  const managers: ManagerChoice[] = recents.live.map((m) => ({ id: m.id, label: chatTitle(m, recents.titles) }));
+  const managers: ManagerChoice[] = recents.live.map((m) => ({ id: m.id, label: chatTitle(m) }));
   const labelOf = (id: string) => managers.find((m) => m.id === id)?.label ?? `Manager ${id.slice(0, 8)} (removed)`;
   const newest = [...recents.live].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]?.id ?? "";
   const defaultManager = params.get("chat") && managers.some((m) => m.id === params.get("chat")) ? params.get("chat")! : newest;

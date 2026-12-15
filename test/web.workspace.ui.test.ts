@@ -9,7 +9,10 @@ import { stateOf } from "../src/web/components/workspace.recents.tsx";
 import { clampPanelWidth, PANEL_MIN_PX } from "../src/web/components/workspace.split.tsx";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import { groupRecents, modelShort, modeShort, recentGroup, riskyMode } from "../src/web/lib/workspace.model.ts";
-import { chatTitle, UNTITLED } from "../src/web/lib/workspace.use.ts";
+import { chatTitle } from "../src/web/lib/workspace.use.ts";
+import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
+import { buildSidebar, NO_FILTERS } from "../src/web/lib/workspace.sidebar.model.ts";
+import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 
 // test-only fixtures
 const noop = () => {};
@@ -32,18 +35,18 @@ describe("recents grouping", () => {
     expect(g.map((x) => [x.group, x.items.length])).toEqual([["Today", 2], ["Older", 1]]);
   });
 
-  test("an unnamed live chat takes its first message from history", () => {
-    expect(chatTitle({ id: "c1", name: undefined, sessionId: "s1" } as never, { s1: "Fix the login form" })).toBe("Fix the login form");
-    expect(chatTitle({ id: "c1", name: "Named" } as never, { c1: "History" })).toBe("Named");
-    expect(chatTitle({ id: "c1", name: undefined, sessionId: "s1" } as never, { s1: "[claude-manager] Message sent with the command line by cli:\nOrder: ship it" })).toBe("Order: ship it");
-    expect(chatTitle({ id: "c1", name: undefined, sessionId: "s1" } as never, { s1: "[claude-manager] Approval ab12: your worker w1 asks to run the request below." })).toBe("Approval request");
-    expect(chatTitle({ id: "c1", name: undefined } as never, {})).toBe(UNTITLED);
+  test("a live chat shows the owner's name, else the record's title, else its folder and day, never \"Untitled chat\"", () => {
+    const c = (over: Record<string, unknown>) => ({ cwd: "/p/acme", createdAt: "2026-12-03T12:00:00Z", ...over }) as never;
+    expect(chatTitle(c({ title: "Fix the login form" }))).toBe("Fix the login form");
+    expect(chatTitle(c({ name: "Named", title: "Named" }))).toBe("Named");
+    expect(chatTitle(c({ title: "[claude-manager] Message sent with the command line by cli:\nOrder: ship it" }))).toBe("Order: ship it");
+    expect(chatTitle(c({}))).toBe("acme · 2026-12-03");
   });
 
   test("the rail groups rows, marks state, and offers row actions on every chat", () => {
     const html = renderToStaticMarkup(createElement(WorkspaceRail, {
       roots: [root], root, chatId: "c1", onNavigate: noop,
-      recents: { live: [live({ status: "working", sessionId: "s1" })], past: [{ sessionId: "s9", title: "Old chat", cwd: null, lastTs: at(40), continueOptions: ["resume"], agent: "claude" }], loaded: true, more: false, loadMore: noop, titles: { s1: "First question" } },
+      recents: { live: [live({ status: "working", sessionId: "s1", title: "First question" })], past: [{ sessionId: "s9", title: "Old chat", cwd: null, lastTs: at(40), continueOptions: ["resume"], agent: "claude" }], loaded: true, more: false, loadMore: noop },
     }));
     expect(html).toContain('aria-label="Search chats"');
     expect(html).toContain('aria-keyshortcuts="Meta+Shift+O"');
@@ -52,6 +55,20 @@ describe("recents grouping", () => {
     expect(html).toContain('aria-label="Working"');
     expect(html.match(/aria-label="More for (First question|Old chat)"/g)).toHaveLength(2); // open and past
     expect(html).toContain("Find a project");
+  });
+
+  test("the projects sidebar titles chats of a project that is not open, the same whichever project is open", () => {
+    const roots = [{ ...root, id: "/p/acme" }, { id: "/p/shop", name: "shop", path_display: "/p/shop" }];
+    const managers = [live({ id: "c1", title: "Fix the login form" }), live({ id: "c2", cwd: "/p/shop", status: "working", title: "Invoice export bug" })];
+    // the rail hands `chatTitle` to the projects pane as `titleOf`: the row title depends on the chat alone, never on the open project
+    const model = buildSidebar({ roots, doc: emptySidebar(), managers, titleOf: chatTitle, sort: "manual", filters: NO_FILTERS, query: "", now: NOW.getTime() });
+    const tree = (open: string) => renderToStaticMarkup(createElement(ProjectsTree, { model, selected: open, chatId: undefined, now: NOW.getTime(), editable: false, folded: new Set(), onFold: noop,
+      renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop, handlers: { onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop, teams: [] } } as never));
+    for (const html of [tree("/p/acme"), tree("/p/shop")]) {
+      expect(html).toContain("Invoice export bug");
+      expect(html).toContain("Fix the login form");
+      expect(html).not.toContain("Untitled chat");
+    }
   });
 
   test("state dots: working, needs you and paused; idle has none", () => {
