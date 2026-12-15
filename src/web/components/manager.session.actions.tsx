@@ -1,5 +1,5 @@
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { brainApi, type CheckpointResult } from "@/lib/brain.client.ts";
@@ -97,16 +97,28 @@ export function useSessionActions(id: string) {
     }
   };
 
-  const loadEarlier = async () => {
-    if (earlier.loading || earlier.before === null) return;
+  // The pager's cursor, read through a ref: Locate calls loadEarlier again and again from one render, whose `earlier` is stale.
+  const cursor = useRef<{ before: number | null | undefined; loading: boolean }>({ before: undefined, loading: false });
+  /** Loads the previous page; resolves true when one came in, false when none was loaded (start reached, busy or failed). */
+  const loadEarlier = async (): Promise<boolean> => {
+    const c = cursor.current;
+    if (c.loading || c.before === null) return false;
+    c.loading = true;
     setEarlier((e) => ({ ...e, loading: true, error: null }));
     try {
-      const page = await fetchTranscript(id, earlier.before);
+      const page = await fetchTranscript(id, c.before);
+      c.before = page.before;
       setEarlier((e) => ({ items: [...page.items, ...e.items], before: page.before, loading: false, error: null }));
+      return true;
     } catch (e) {
       // No transcript yet (a fresh manager) is the start of the conversation, not an error.
-      if (e instanceof ManagersApiError && e.status === 404) setEarlier((x) => ({ ...x, before: null, loading: false }));
-      else setEarlier((x) => ({ ...x, loading: false, error: whyOf(e) }));
+      if (e instanceof ManagersApiError && e.status === 404) {
+        c.before = null;
+        setEarlier((x) => ({ ...x, before: null, loading: false }));
+      } else setEarlier((x) => ({ ...x, loading: false, error: whyOf(e) }));
+      return false;
+    } finally {
+      c.loading = false;
     }
   };
 
@@ -156,5 +168,5 @@ export function useSessionActions(id: string) {
         }
       }),
   };
-  return { pending, busy, error, note, switchBlock, clearError: () => setError(null), earlier, actions };
+  return { pending, busy, error, note, switchBlock, clearError: () => setError(null), earlier, loadEarlier, actions };
 }

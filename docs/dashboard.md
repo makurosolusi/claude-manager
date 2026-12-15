@@ -78,6 +78,7 @@ The panel beside the chat at `#/workspace` has five tabs: Files, Editor, Changes
 - **Autosave**: the editor saves 800 ms after you stop typing, and when you leave the file or close the panel. The pill shows saved, saving, unsaved, conflict or not saved. Many quick saves count as one entry in Changes.
 - **Conflicts**: if a file changes on disk while you have unsaved edits, a banner pauses autosave until you pick **Compare**, **Use disk version** (Undo brings yours back) or **Keep mine**. If you have no edits, the file reloads by itself.
 - **Badges**: file rows and tabs show **Conflict**, **Not saved**, **Saving**, **Unsaved**, or **Claude** for files in Claude's latest reply (it clears when you open the file).
+- **Images in a chat**: the chat shows small previews; a click opens the full image. The Files card beside the chat lists every image sent or returned by a tool, with who and when. **Show in chat** scrolls to the message, loading earlier messages when needed. **Delete** (one image, or **Select** several, up to 100) asks first and names the space it frees; the image leaves Files and its message shows "You deleted this image." with **Restore** for 30 days, and a toast offers **Undo**. Claude Code's transcript keeps its own copy. A read-only dashboard shows no Delete or Restore.
 - **Suggestions**: a strip under the panel offers to start your dev script and preview it, preview `index.html`, preview a port that is listening, open a file at an error line, restart a task that crashed, or ask Claude to fix an error or failing test (it fills the chat box; you press send). Dismiss one with the x; it stays away for the session. Toasts report a crashed task, a preview error, and a file that changed on disk.
 
 ## Screenshots
@@ -186,5 +187,8 @@ When the check fails, `latest` and `url` are null and `error` says why. Installi
   - They never touch active or recent (24 h) sessions, `memory/`, `backups/`, history or credentials.
   - Restored files keep their content and get a fresh date, so Claude Code's own sweep doesn't remove them again. A batch interrupted by a crash or a full disk is still restorable.
   - A cleanup is refused when the trash would be on another disk.
+- **Chat images.** How much space the images in chats take: what chats show, the trash (kept 30 days), images no chat shows any more (removed after 7 days), previews and the total on disk. Below are the projects by size (**Show chats** lists a project's chats, each linking to its chat) and the biggest images, each with **Locate**, which opens its chat at the message. To delete one image, use the chat's Files card.
+  - **Empty trash** permanently deletes the chat images in the trash, after a confirm that shows the size.
+  - **Delete older than…** previews what goes (up to 100 files, with why each goes) and how many a chat still shows and are kept, then **Delete permanently**. Archived chats keep their images. This one can't be undone.
 
 Writes need the dashboard token and are off in `--read-only` mode.

@@ -1,8 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MISSING } from "../src/attachments/attachments.types.ts";
 import { senderOf } from "../src/web/components/chat.attachments.list.tsx";
-import { failReason, fmtBytes, ImageGrid, LOAD_FAILED, LocateLink, TrashedActions } from "../src/web/components/chat.images.tsx";
+import { DeletedActions, failReason, fmtBytes, ImageGrid, LOAD_FAILED, LocateLink, RESTORED_RELOAD, thumbUrl, TrashedActions } from "../src/web/components/chat.images.tsx";
+import { loadSession } from "../src/web/lib/api.write.ts";
+import { deletedOf, markDeleted, markRestored, resetDeleted } from "../src/web/lib/attachments.deleted.ts";
 import { ToolBlocks } from "../src/web/components/chat.tool.blocks.tsx";
 import { UserBubble, withSentNames } from "../src/web/components/workspace.message.tsx";
 import { applyEvent, emptyChat } from "../src/web/lib/managers.model.ts";
@@ -17,7 +19,7 @@ const png = { key: SHA, mime: "image/png", size: 2048 };
 describe("images in the chat", () => {
   test("a user bubble shows a thumbnail grid with name and size, a skeleton while loading", () => {
     const html = renderToStaticMarkup(<UserBubble images={[{ ...png, name: "screen.png" }]}>look</UserBubble>);
-    expect(html).toContain(`src="/api/attachments/${SHA}"`);
+    expect(html).toContain(`src="/api/attachments/${SHA}?size=thumb"`);
     expect(html).toContain('alt="screen.png"');
     expect(html).toContain("screen.png · 2 KB");
     expect(html).toContain('data-testid="image-skeleton"');
@@ -34,7 +36,13 @@ describe("images in the chat", () => {
 
   test("a tool result's screenshot renders in its tool block", () => {
     const html = renderToStaticMarkup(<ToolBlocks tool={{ id: "t", name: "mcp__browser__screenshot", input: {}, status: "done", preview: "", images: [png] }} />);
-    expect(html).toContain(`src="/api/attachments/${SHA}"`);
+    expect(html).toContain(`src="/api/attachments/${SHA}?size=thumb"`);
+  });
+
+  test("the chat loads the small preview of a stored image; a transcript image has none", () => {
+    expect(thumbUrl(SHA)).toBe(`/api/attachments/${SHA}?size=thumb`);
+    const tkey = "t.4b0cf840-1111-4222-8333-44445555aaaa.10.0"; // test-only transcript key
+    expect(thumbUrl(tkey)).toBe(`/api/attachments/${tkey}`);
   });
 
   test("the live user event keeps its images; the send answer adds their names", () => {
@@ -97,5 +105,56 @@ describe("an image whose chats are all in the trash", () => {
 
   test("no actions for an image that is missing for another reason", () => {
     expect(renderToStaticMarkup(<TrashedActions failure={{ error: MISSING.removed }} onRestored={() => {}} />)).toBe("");
+  });
+});
+
+describe("an image the owner deleted", () => {
+  const BATCH = "20261215T000000000Z-img-abcd1234"; // test-only batch
+  const UNTIL = Date.UTC(2027, 0, 14, 12);
+  const real = globalThis.fetch;
+  /** The session answer the write check reads. */
+  const session = async (write: boolean) => {
+    globalThis.fetch = (async () => Response.json({ write, token: "t" })) as unknown as typeof fetch; // test-only token
+    await loadSession();
+  };
+  afterEach(() => { globalThis.fetch = real; resetDeleted(); });
+
+  test("the chat shows the placeholder with Restore and until when, never the image", async () => {
+    await session(true);
+    const html = renderToStaticMarkup(<UserBubble owner="u1" images={[{ ...png, missing: MISSING.deleted, deleted: { batch: BATCH, until: UNTIL } }]}>look</UserBubble>);
+    expect(html).toContain(MISSING.deleted);
+    expect(MISSING.deleted).toBe("You deleted this image.");
+    expect(html).toContain(">Restore</button>");
+    expect(html).toContain(`Until ${new Date(UNTIL).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`);
+    expect(html).not.toContain("<img");
+  });
+
+  test("a read-only dashboard shows the placeholder without Restore", async () => {
+    await session(false);
+    const html = renderToStaticMarkup(<ImageGrid owner="u1" images={[{ ...png, missing: MISSING.deleted, deleted: { batch: BATCH, until: UNTIL } }]} />);
+    expect(html).toContain(MISSING.deleted);
+    expect(html).not.toContain("Restore");
+    expect(renderToStaticMarkup(<DeletedActions deleted={{ batch: BATCH, until: UNTIL }} onRestored={() => {}} />)).toBe("");
+  });
+
+  test("a delete in this tab switches the image at once; Restore or Undo brings it back", () => {
+    const grid = () => renderToStaticMarkup(<ImageGrid owner="u1" images={[png, { ...png, key: "f".repeat(64) }]} />);
+    expect(grid()).not.toContain(MISSING.deleted);
+    markDeleted([{ uuid: "u1", idx: 1 }], BATCH, UNTIL);
+    const after = grid();
+    expect(after).toContain(MISSING.deleted);
+    expect(after).toContain(`src="/api/attachments/${SHA}?size=thumb"`);
+    expect(after).not.toContain("f".repeat(64));
+    markRestored(BATCH);
+    expect(grid()).not.toContain(MISSING.deleted);
+  });
+
+  test("this tab's mark wins over the ref; a restored ref with no key asks for a reload", () => {
+    const ref = { ...png, deleted: { batch: BATCH, until: UNTIL } };
+    expect(deletedOf(ref, undefined)).toEqual(ref.deleted);
+    expect(deletedOf(ref, "restored")).toBeNull();
+    expect(deletedOf(png, { batch: "B2", until: 1 })).toEqual({ batch: "B2", until: 1 });
+    markRestored(BATCH, ["u1:0"]);
+    expect(renderToStaticMarkup(<ImageGrid owner="u1" images={[{ mime: "image/png", missing: MISSING.deleted, deleted: { batch: BATCH, until: UNTIL } }]} />)).toContain(RESTORED_RELOAD);
   });
 });

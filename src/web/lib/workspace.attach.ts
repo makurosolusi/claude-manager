@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
+import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 import { getSession, loadSession } from "./api.write.ts";
 
 /** Largest image (bytes) and most images per message (PLAN/workspace decision 5). */
@@ -31,7 +31,7 @@ export const isImage = (f: Pick<File, "type">): boolean => IMAGE_TYPES.includes(
 export function validateAttachment(file: Pick<File, "name" | "type" | "size">, imagesSoFar: number): string | null {
   if (file.size === 0) return `${file.name} is empty.`;
   if (isImage(file)) {
-    if (file.size > IMAGE_MAX_BYTES) return `${file.name} is over ${IMAGE_MAX_BYTES / MB} MB.`;
+    if (file.size > IMAGE_MAX_BYTES) return imageTooLargeText(file.name, file.size);
     if (imagesSoFar >= IMAGES_PER_MESSAGE) return `You can add up to ${IMAGES_PER_MESSAGE} images to one message.`;
     return null;
   }

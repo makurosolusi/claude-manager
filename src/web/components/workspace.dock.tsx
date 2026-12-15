@@ -4,6 +4,7 @@ import { DockCard, RunningBody, SessionBody, WorkBody, dockCardDomId, runMeta, s
 import { TeamCard, teamMeta } from "@/components/workspace.dock.team.tsx";
 import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import type { TeamProps } from "@/components/workspace.team.tsx";
+import type { LocateTarget } from "@/lib/chat.locate.ts";
 import { DOCK_ID, readCollapsed, writeCollapsed, type DockCardId } from "@/lib/workspace.layout.ts";
 
 /** What the dock shows: the team (a plain Claude chat has none), what runs, the session's numbers and the Work board's summary. */
@@ -13,8 +14,8 @@ export interface DockData {
   session: SessionData;
   board: Board | null;
   onOpenBoard: () => void;
-  /** The chat whose images the Files card lists; `refresh` changes when a message or tool result came in. */
-  files?: { managerId: string; refresh: unknown };
+  /** The chat whose images the Files card lists; `refresh` changes when a message or tool result came in; `onLocate` shows an image in the chat. */
+  files?: { managerId: string; refresh: unknown; onLocate?: (t: LocateTarget) => void };
 }
 
 /** Scrolls the Running card into view, opens it and puts the focus on its title row. */
@@ -54,7 +55,7 @@ function DockCards({ team, run, session, board, onOpenBoard, files, focus, onFoc
       <DockCard {...card("running")} title="Running" meta={runMeta(run)}><RunningBody run={run} /></DockCard>
       <DockCard {...card("session")} title="Session" meta={sessionMeta(session)}><SessionBody session={session} /></DockCard>
       <DockCard {...card("work")} title="Work" meta={workMeta(board)}><WorkBody board={board} onOpenBoard={onOpenBoard} /></DockCard>
-      {files && <DockCard {...card("files")} title="Files"><ChatAttachments managerId={files.managerId} refresh={files.refresh} /></DockCard>}
+      {files && <DockCard {...card("files")} title="Files"><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} /></DockCard>}
     </>
   );
 }
