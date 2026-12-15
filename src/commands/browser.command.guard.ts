@@ -2,12 +2,18 @@ import { CliError } from "../cli.error.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { parseVerb } from "../browser/browser.verb.ts";
 import { auditBrowser } from "../browser/browser.audit.ts";
+import { claimAttach, isOwnerStarted } from "../browser/browser.owner.ts";
 import { readSession } from "../browser/browser.registry.ts";
 
 /** Verbs that load a page: their address must be http or https (amendment 11). */
 const NAVIGATE_VERBS = ["open", "goto", "navigate"];
-/** Verbs never passed on: `stream` would open the live-view port, which only the broker may use. */
-const BLOCKED_VERBS = ["stream"];
+/**
+ * Verbs never passed on: `stream` would open the live-view port, which only the broker may use; `connect`, `inspect`
+ * and `dashboard` attach to, or hand out, Chrome's debugging port or start agent-browser's own dashboard.
+ */
+const BLOCKED_VERBS = ["stream", "connect", "inspect", "dashboard"];
+/** Flags never passed on: `--cdp` attaches to a Chrome by its debugging port, outside the session lock. */
+const BLOCKED_FLAGS = ["--cdp"];
 const SCHEME_RE = /^([a-z][a-z0-9+.-]*):(.*)$/i;
 const HOST_PORT_RE = /^\d+(?:[/?#]|$)/;
 
@@ -23,10 +29,19 @@ export function ownerOnly(caller: Caller, what: string, verb: string): void {
   if (caller.agent) throw deny(caller, verb, "owner-only", refused(`${what} is owner-only: run it in your own terminal, not from an agent session.`));
 }
 
-/** Refuses an agent that targets a session it did not start; the owner may target any. */
+/**
+ * Refuses an agent that targets a session it did not start; the owner may target any. An owner-started session is
+ * the exception: the first agent to use it attaches (claimAttach), any other is refused, and none may close it.
+ */
 export function assertMine(id: string, caller: Caller, verb: string): void {
   const rec = readSession(id);
   if (!rec || !caller.agent) return;
+  if (isOwnerStarted(rec)) {
+    if (rec.login) throw deny(caller, verb, "login-session", refused(`Browser ${id} is the owner's login window; agents never use it. Open your own: \`claude-manager browser open <url>\`.`), rec);
+    if (verb === "close") throw deny(caller, verb, "owner-started", refused(`Browser ${id} was started by the owner; only they close it. Just stop using it.`), rec);
+    if (!claimAttach(id, caller)) throw deny(caller, verb, "attached-other", refused(`Browser ${id} was started by the owner and another agent is using it. Open your own: \`claude-manager browser open <url>\`.`), rec);
+    return;
+  }
   if (caller.id === null || (rec.owner.callerId ?? null) !== caller.id) throw deny(caller, verb, "not-yours", refused(`Browser ${id} belongs to another session. Use your own: \`claude-manager browser list\`.`), rec);
 }
 
@@ -44,15 +59,17 @@ const badScheme = (url: string): boolean => {
   return !hostWithPort;
 };
 
-/** Throws when a passthrough command line would load a non-http(s) page or touch the stream. */
+/** Throws when a passthrough command line would load a non-http(s) page, touch the stream or reach Chrome's debugging port. */
 export function guardVerb(args: string[], caller: Caller): void {
   const p = parseVerb(args);
   const words = args.filter((a) => !a.startsWith("-"));
-  const guarded = [...NAVIGATE_VERBS, ...BLOCKED_VERBS, "tab"];
+  const guarded = [...NAVIGATE_VERBS, ...BLOCKED_VERBS, "tab", "cdp-url"];
   if (!p.known && words.some((w) => guarded.includes(w))) throw deny(caller, "other", "unchecked-verb", new CliError("browser: an option before the verb is not known, so the verb cannot be checked. Put the verb first."));
   if (BLOCKED_VERBS.includes(p.verb)) throw deny(caller, p.verb, "blocked", refused(`browser ${p.verb} is not available: the live view is run by the dashboard.`));
+  if (args.some((a) => BLOCKED_FLAGS.includes(a.split("=")[0]!))) throw deny(caller, p.verb || "other", "blocked", refused("browser --cdp is not available: use the session claude-manager opened for you."));
   const at = p.rest.indexOf(p.verb);
   const after = p.rest.slice(at + 1).filter((a) => !a.startsWith("-"));
+  if (p.verb === "get" && after[0] === "cdp-url") throw deny(caller, "get", "blocked", refused("browser get cdp-url is not available: the browser's debugging port is never handed out."));
   const url = NAVIGATE_VERBS.includes(p.verb) ? after[0] : p.verb === "tab" && after[0] === "new" ? after[1] : undefined;
   if (url !== undefined && badScheme(url)) throw deny(caller, p.verb, `scheme:${SCHEME_RE.exec(url.trim())?.[1]?.toLowerCase() ?? "none"}`, new CliError(`only http and https pages can be opened, not ${JSON.stringify(url.slice(0, 40))}`));
 }

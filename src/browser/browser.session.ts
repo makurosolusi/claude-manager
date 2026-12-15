@@ -31,7 +31,14 @@ export interface OpenOpts {
   task?: string;
   agent?: string;
   headed?: boolean;
+  /** Set when the owner opens it from the dashboard: control is theirs from the start; `by` is who asked. */
+  owner?: { by: string; login: boolean };
 }
+
+/** Where an owner-started session opens when no address is given; only the owner's open may use it. */
+export const BLANK_URL = "about:blank";
+/** The id part of owner-started sessions: b-owner-N. */
+export const OWNER_KEY = "owner";
 
 export interface ExecResult {
   code: number;
@@ -80,20 +87,25 @@ function readDaemonPid(id: string, deps: BrowserDeps): number | null {
 
 /** Launches the session (stealth flags, the profile, stream off, pid recorded) and returns its record; undoes it all if any step fails. */
 export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps): Promise<StoredSession> {
-  const url = checkUrl(o.url);
+  const href = o.owner && o.url === BLANK_URL ? BLANK_URL : checkUrl(o.url).href;
   const profile = o.profile ?? DEFAULT_PROFILE;
   const agent = o.agent ?? caller.managerAgent ?? DEFAULT_AGENT;
   const cap = sessionCap(deps.totalMem());
   const now = deps.now();
   const make = (id: string): StoredSession => ({
-    id, owner: { callerId: caller.id, agent, task: o.task ?? "" }, profile, clone: null, streamPort: null, daemonPid: null,
-    createdAt: now, lastBeat: now, lastAction: "open", url: hostPath(url.href), control: "agent", attention: null, headed: !!o.headed,
+    id, owner: { callerId: o.owner ? null : caller.id, agent, task: o.task ?? "" }, profile, clone: null, streamPort: null, daemonPid: null,
+    // `acting` stays set until the launch and its `stream disable` are done: a dashboard viewer that turned the stream on
+    // meanwhile waits for it and turns it on again (wave 1 acceptance bug A); a takeover waits for it like for any verb.
+    createdAt: now, lastBeat: now, lastAction: "open", acting: now, url: href === BLANK_URL ? BLANK_URL : hostPath(href), control: "agent", attention: null, headed: !!o.headed,
+    ...(o.owner && { control: "owner" as const, controlBy: `dashboard:${o.owner.by}`, ownerSince: now, startedBy: "owner" as const, attached: null, login: o.owner.login }),
   });
   // The cap check and the claim are one locked step; if full, make room (a slow close, outside the lock) and claim again.
-  let rec = claimSession(caller.id, make, cap);
-  if (!rec) {
+  // The owner's open never closes an agent's browser to make room: it is refused with the open ids instead.
+  const key = o.owner ? OWNER_KEY : caller.id;
+  let rec = claimSession(key, make, cap);
+  if (!rec && !o.owner) {
     await makeRoom(caller.id, cap, deps);
-    rec = claimSession(caller.id, make, cap);
+    rec = claimSession(key, make, cap);
   }
   if (!rec) throw new CliError(`At most ${cap} browsers at once: ${readSessions().map((s) => s.id).join(", ")}. Close one with \`claude-manager browser close <id>\`.`, 1, "conflict");
   const sid = rec.id;
@@ -107,8 +119,8 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   try {
     ensureLaunchConfig();
     const launch = buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed });
-    const opened = await deps.run([...launch, "open", url.href]);
-    if (opened.code !== 0) throw new CliError(`could not open ${hostPath(url.href)}: ${failText(opened)}`);
+    const opened = await deps.run([...launch, "open", href]);
+    if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${failText(opened)}`);
     // The stream is on from launch on a random loopback port (wave 0, S3); only a viewer turns it on.
     const off = await deps.run(["--session", sid, "stream", "disable"]);
     if (off.code !== 0) throw new CliError(`could not turn off the live stream of ${sid}: ${failText(off)}`);
@@ -121,6 +133,7 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     r.clone = held.clone;
     r.warning = held.warning ?? null;
     r.daemonPid = readDaemonPid(sid, deps);
+    r.acting = null;
   });
   auditBrowser({ verb: "open", decision: "allow", session: sid, profile, agent, target: rec.url, callerId: caller.id });
   return done ?? rec;

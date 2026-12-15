@@ -2,11 +2,14 @@ import { useEffect, useState, type RefObject } from "react";
 import { WS_CLOSE } from "../../server/managers.types.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, WS_PATH, type SocketLike } from "./managers.socket.ts";
-import type { BrowserError, BrowserFrame, BrowserSession, StageInput, ViewMode } from "./browser.view.ts";
+import type { BrowserError, BrowserFrame, BrowserSession, BrowserState, StageInput, ViewMode } from "./browser.view.ts";
 
 const OPEN = 1;
 
-interface Events { frame: BrowserFrame; sessions: BrowserSession[]; error: BrowserError; connection: boolean }
+/** Frame rate asked per view: the stage wants smooth motion (the server caps paired devices lower), a thumbnail one picture a second. */
+export const MAX_FPS: Record<ViewMode, number> = { stage: 30, thumb: 1 };
+
+interface Events { frame: BrowserFrame; state: BrowserState; sessions: BrowserSession[]; error: BrowserError; connection: boolean }
 type Listener<K extends keyof Events> = (value: Events[K]) => void;
 
 export interface FeedOptions {
@@ -15,6 +18,9 @@ export interface FeedOptions {
   createSocket?: (url: string) => SocketLike;
   getToken?: (fresh: boolean) => Promise<string | null>;
 }
+
+/** A subscribe at a mode's frame rate; every v2 viewer acks what it draws (`back`). */
+const bsub = (id: string, mode: ViewMode) => ({ type: "bsub", id, mode, maxFps: MAX_FPS[mode] });
 
 const defaultUrl = () => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${WS_PATH}`;
 const defaultToken = async (fresh: boolean) => (fresh || !getSession() ? await loadSession() : getSession()!).token;
@@ -31,7 +37,10 @@ export class BrowserFeed {
   private tokenRetried = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly wanted = new Map<string, ViewMode>();
-  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), sessions: new Set(), error: new Set(), connection: new Set() };
+  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), state: new Set(), sessions: new Set(), error: new Set(), connection: new Set() };
+  private readonly states = new Map<string, BrowserState>();
+  /** True while the dashboard socket is up and said ready. */
+  get connected(): boolean { return this.ready; }
 
   constructor(private readonly o: FeedOptions = {}) { void this.connect(false); }
 
@@ -45,12 +54,18 @@ export class BrowserFeed {
   subscribe(id: string, mode: ViewMode): void {
     if (this.wanted.get(id) === mode) return;
     this.wanted.set(id, mode);
-    this.send({ type: "bsub", id, mode });
+    this.send(bsub(id, mode));
   }
 
   unsubscribe(id: string): void {
     if (this.wanted.delete(id)) this.send({ type: "bunsub", id });
   }
+
+  /** The viewer drew frame `seq` of a session (cumulative): the server sends the next ones. */
+  ack(id: string, seq: number): boolean { return this.send({ type: "back", id, seq }); }
+
+  /** The last `bstate` of a session, or null before one arrived. */
+  state(id: string): BrowserState | null { return this.states.get(id) ?? null; }
 
   /** Owner input for a session; false when the socket is down (keystrokes are never queued). */
   input(id: string, event: StageInput): boolean { return this.send({ type: "binput", id, event }); }
@@ -103,9 +118,14 @@ export class BrowserFeed {
       this.ready = true;
       this.attempt = 0;
       this.tokenRetried = false;
-      for (const [id, mode] of this.wanted) this.send({ type: "bsub", id, mode });
+      for (const [id, mode] of this.wanted) this.send(bsub(id, mode));
       this.emit("connection", true);
     } else if (f.type === "bframe") this.emit("frame", f as unknown as BrowserFrame);
+    else if (f.type === "bstate" && typeof f.id === "string") {
+      const s = f as unknown as BrowserState;
+      this.states.set(s.id, s);
+      this.emit("state", s);
+    }
     else if (f.type === "bevent" && Array.isArray(f.sessions)) this.emit("sessions", f.sessions as BrowserSession[]);
     else if (f.type === "berror") this.emit("error", f as unknown as BrowserError);
   }
@@ -173,11 +193,4 @@ export function useOnScreen(ref: RefObject<Element | null>): boolean {
     return () => document.removeEventListener("visibilitychange", on);
   }, []);
   return inView && shown;
-}
-
-/** The latest frame of one session; null until one arrives. Set again after a resubscribe, the server keeps the last frame. */
-export function useFrame(feed: BrowserFeed | null, id: string): BrowserFrame | null {
-  const [frame, setFrame] = useState<BrowserFrame | null>(null);
-  useEffect(() => feed?.on("frame", (f) => { if (f.id === id) setFrame(f); }), [feed, id]);
-  return frame;
 }

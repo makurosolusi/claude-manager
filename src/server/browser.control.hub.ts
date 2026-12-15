@@ -1,0 +1,148 @@
+import { clearNeedsYou } from "../browser/browser.attention.ts";
+import { setControl } from "../browser/browser.control.ts";
+import type { BrowserDeps } from "../browser/browser.deps.ts";
+import { reap } from "../browser/browser.reap.ts";
+import { readSessions, updateSession, type StoredSession } from "../browser/browser.registry.ts";
+import type { TerminalInput } from "../config/config.managers.ts";
+import { sessionView } from "./browser.api.ts";
+import { inputRefusal, type TermWs } from "./managers.term.ts";
+import type { ServerFrame } from "./managers.types.ts";
+
+// Who holds each browser, seen from the dashboard: take over / hand back (bcontrol), the 30 s hand-back once the
+// owner's last tab is gone, the session list pushed as bevent, and the 60 s reap tick (which first marks every
+// watched session active, so a session someone looks at is never reaped as idle).
+
+/** How often the dashboard reaps idle and dead sessions. */
+export const REAP_INTERVAL_MS = 60_000;
+/** How often the session files are read for changes to push (CLI agents write them from other processes). */
+export const SESSION_SCAN_MS = 1000;
+/** With the owner in control and no tab of theirs left, control goes back to the agent after this. */
+export const HAND_BACK_MS = 30_000;
+export const DASHBOARD = "dashboard";
+const STATUS = { badRequest: 400, forbidden: 403, notFound: 404, internal: 500 } as const;
+
+export interface ControlHubOptions {
+  deps: () => BrowserDeps;
+  readOnly: boolean;
+  terminalInput: () => TerminalInput;
+  handBackMs?: number;
+  reapMs?: number;
+  scanMs?: number;
+  /** Every session the broker has a feed for, and how many viewers it has now. */
+  feeds(): Iterable<{ id: string; viewers: number }>;
+  /** A session's file is gone: end its views. */
+  gone(id: string): void;
+  /** Some socket with input rights watches this session now: the owner is still there. */
+  present(id: string): boolean;
+}
+
+type Send = (ws: TermWs, frame: ServerFrame) => void;
+
+/** Nobody waits for an owner-started session the owner holds while no agent is attached: no automatic hand-back. */
+const handsBack = (s: StoredSession) => s.control === "owner" && !!s.controlBy?.startsWith(DASHBOARD) && !(s.startedBy === "owner" && !s.attached);
+
+export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: ControlHubOptions) {
+  const handBackMs = o.handBackMs ?? HAND_BACK_MS;
+  /** Sockets that took control, per session: when the last one goes, the hand-back countdown starts. */
+  const owners = new Map<string, Set<TermWs>>();
+  const handBacks = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
+  let lastList: string | null = null;
+  let reaping = false;
+  const refuse = (ws: TermWs, id: string, status: number, error: string) => send(ws, { type: "berror", id, error, status });
+  const here = (id: string) => !!owners.get(id)?.size || o.present(id);
+
+  function cancelHandBack(id: string) {
+    const h = handBacks.get(id);
+    if (h) clearTimeout(h.timer);
+    handBacks.delete(id);
+  }
+
+  /** Starts the countdown back to the agent; bevent carries its end (`handBackAt`) for the tile. */
+  function startHandBack(id: string) {
+    if (handBacks.has(id) || o.readOnly) return;
+    const timer = setTimeout(() => {
+      handBacks.delete(id);
+      if (here(id)) return;
+      setControl(id, "agent", `${DASHBOARD}:auto`)
+        .then((rec) => rec && clearNeedsYou(id))
+        .catch((err: Error) => console.warn(`dashboard: hand ${id} back to the agent: ${err.message}`))
+        .finally(push);
+    }, handBackMs);
+    handBacks.set(id, { at: Date.now() + handBackMs, timer });
+  }
+
+  async function control(ws: TermWs, id: string, take: unknown) {
+    const why = inputRefusal(o.readOnly, ws.data.by, o.terminalInput);
+    if (why) return refuse(ws, id, STATUS.forbidden, why);
+    if (typeof take !== "boolean") return refuse(ws, id, STATUS.badRequest, "bcontrol: take must be a boolean");
+    try {
+      const rec = await setControl(id, take ? "owner" : "agent", `${DASHBOARD}:${ws.data.by}`);
+      if (!rec) return refuse(ws, id, STATUS.notFound, `no browser session ${id}`);
+      cancelHandBack(id);
+      if (take) owners.set(id, (owners.get(id) ?? new Set()).add(ws));
+      else (owners.delete(id), clearNeedsYou(id)); // the owner dealt with what the agent needed them for
+    } catch (err) {
+      console.error(`dashboard: ${take ? "take over" : "hand back"} ${id}: ${(err as Error).message}`);
+      return refuse(ws, id, STATUS.internal, `${take ? "take over" : "hand back"} ${id}: ${(err as Error).message}`);
+    }
+    push();
+  }
+
+  /** Reads the sessions, ends views of closed ones, starts orphaned countdowns, and sends bevent when the list changed. */
+  function push() {
+    const live = readSessions();
+    const ids = new Set(live.map((s) => s.id));
+    for (const { id } of [...o.feeds()]) if (!ids.has(id)) o.gone(id);
+    for (const id of [...owners.keys(), ...handBacks.keys()]) if (!ids.has(id)) (owners.delete(id), cancelHandBack(id));
+    // The owner took over from a dashboard that has since restarted or lost every tab: count down from now.
+    // The owner is there while a tab of theirs took control or watches with input rights (an owner-started session is
+    // held from the start, with no bcontrol): only once none is left does the countdown run.
+    for (const s of live) if (handsBack(s) && !here(s.id)) startHandBack(s.id);
+    for (const s of live) if (!handsBack(s) || here(s.id)) cancelHandBack(s.id);
+    const sessions = live.map((s) => sessionView(s, handBacks.get(s.id)?.at ?? null));
+    const json = JSON.stringify(sessions);
+    if (json === lastList) return;
+    lastList = json;
+    for (const ws of sockets) if (ws.data.hello) send(ws, { type: "bevent", sessions });
+  }
+
+  function scan() {
+    try {
+      push();
+    } catch (err) {
+      console.warn(`dashboard: read browser sessions: ${(err as Error).message}`);
+    }
+  }
+
+  function reapTick() {
+    if (reaping) return;
+    reaping = true;
+    const now = o.deps().now();
+    for (const { id } of [...o.feeds()].filter((f) => f.viewers > 0)) updateSession(id, (r) => void (r.lastBeat = Math.max(r.lastBeat, now)));
+    reap(o.deps())
+      .then((r) => {
+        for (const f of r.failed) console.warn(`dashboard: browser reap could not close ${f.id}: ${f.error}`);
+        if (r.closed.length) scan();
+      })
+      .catch((err: Error) => console.warn(`dashboard: browser reap: ${err.message}`))
+      .finally(() => (reaping = false));
+  }
+
+  const scanTimer = setInterval(scan, o.scanMs ?? SESSION_SCAN_MS);
+  const reapTimer = o.readOnly ? null : setInterval(reapTick, o.reapMs ?? REAP_INTERVAL_MS);
+
+  return {
+    control,
+    scan,
+    /** A socket closed (its views already ended): if it was the owner's last presence for a session, the hand-back countdown starts. */
+    leaveAll(ws: TermWs) {
+      for (const [id, set] of owners) if (set.delete(ws) && !set.size) owners.delete(id);
+      scan();
+    },
+    stop() {
+      clearInterval(scanTimer);
+      if (reapTimer) clearInterval(reapTimer);
+      for (const id of [...handBacks.keys()]) cancelHandBack(id);
+    },
+  };
+}

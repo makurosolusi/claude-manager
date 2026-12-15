@@ -1,12 +1,13 @@
 import { useEffect, useRef } from "react";
 import { Globe } from "lucide-react";
+import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { COPY_HINT, needsYouReason, OPEN_COMMAND, profileLabel, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
-import { useFrame, useOnScreen, type BrowserFeed } from "@/lib/use.browser.feed.ts";
+import { browserName, COPY_HINT, needsYouReason, profileLabel, startedByText, statusOf, whoOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
+import { useOnScreen, type BrowserFeed } from "@/lib/use.browser.feed.ts";
 
 /** Props of one grid tile. */
 export interface BrowserTileProps {
@@ -15,6 +16,8 @@ export interface BrowserTileProps {
   /** The stage for this session is open: the tile's subscription switches to full rate (no new stream). */
   staged: boolean;
   onOpen: (id: string) => void;
+  /** Socket state for the status chip; defaults to the feed's own. */
+  connected?: boolean;
 }
 
 /**
@@ -23,11 +26,8 @@ export interface BrowserTileProps {
  */
 export const tileWatch = (visible: boolean, staged: boolean): { watch: boolean; mode: ViewMode } => ({ watch: visible || staged, mode: staged ? "stage" : "thumb" });
 
-/** Frame as an image source. */
-export const frameSrc = (data: string): string => `data:image/jpeg;base64,${data}`;
-
-/** One session in the grid: a live thumbnail, who is driving and on what, and where it is. Watches only while on screen. */
-export function BrowserTile({ session: s, feed, staged, onOpen }: BrowserTileProps) {
+/** One session in the grid: a live thumbnail, who started it and who drives, on what, and where it is. Watches only while on screen. */
+export function BrowserTile({ session: s, feed, staged, onOpen, connected }: BrowserTileProps) {
   const ref = useRef<HTMLElement>(null);
   const visible = useOnScreen(ref);
   const { watch, mode } = tileWatch(visible, staged);
@@ -38,18 +38,15 @@ export function BrowserTile({ session: s, feed, staged, onOpen }: BrowserTilePro
   useEffect(() => {
     if (feed && watch) feed.subscribe(s.id, mode);
   }, [feed, s.id, watch, mode]);
-  const frame = useFrame(feed, s.id);
   const status = statusOf(s);
   const needs = needsYouReason(s);
   return (
     <article ref={ref} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3">
-      <button type="button" onClick={() => onOpen(s.id)} aria-label={`Open ${s.owner.agent}'s browser`} className="group relative block aspect-video w-full overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50">
-        {frame
-          ? <img src={frameSrc(frame.data)} alt={`Live view of ${s.url || "the page"}`} className="size-full object-cover object-top" />
-          : <span className="flex size-full items-center justify-center text-xs text-muted-foreground"><Globe aria-hidden className="mr-1.5 size-4" />{s.url ? "Waiting for a picture…" : "Page is blank"}</span>}
+      <button type="button" onClick={() => onOpen(s.id)} aria-label={`Open ${browserName(s)}`} className="group relative block aspect-video w-full overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50">
+        <BrowserCanvas feed={feed} id={s.id} connected={connected ?? feed?.connected ?? false} input={false} variant="thumb" label={`Live view of ${s.url || "the page"}`} placeholder={s.url ? "Waiting for a picture…" : "Page is blank"} />
       </button>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium">{s.owner.agent}</span>
+        <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium">{whoOf(s)}</span>
         <StatusPill status={status} />
         <Tooltip content={s.clone ? COPY_HINT : `Profile ${s.profile}`}>
           <span className={cn("rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground", s.clone && "border-dashed")}>{profileLabel(s)}</span>
@@ -58,25 +55,40 @@ export function BrowserTile({ session: s, feed, staged, onOpen }: BrowserTilePro
       {needs && (
         <div role="alert" className="flex items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2 py-1.5">
           <p className="min-w-0 flex-1 text-xs font-medium text-tone-warning-fg">Needs you: {needs}</p>
-          <Button size="xs" onClick={() => { feed?.control(s.id, true); onOpen(s.id); }}>Take over</Button>
+          {s.control === "owner"
+            ? <Button size="xs" onClick={() => feed?.control(s.id, false)}>Hand over</Button>
+            : <Button size="xs" onClick={() => { feed?.control(s.id, true); onOpen(s.id); }}>Take over</Button>}
         </div>
       )}
-      <p className="line-clamp-2 text-sm text-foreground">{s.owner.task || "No task given"}</p>
+      <p className="text-xs text-muted-foreground">{startedByText(s)}</p>
+      {s.startedBy !== "owner" && <p className="line-clamp-2 text-sm text-foreground">{s.owner.task || "No task given"}</p>}
       <p className="truncate text-xs text-muted-foreground" title={s.url}>{s.url || "about:blank"}</p>
       {s.lastAction && <p className="truncate text-xs text-fg-subtle" title={s.lastAction}>Last: {s.lastAction}</p>}
     </article>
   );
 }
 
-/** The tiles in a grid; before the first answer a loading line, with no sessions how an agent starts one. */
-export function BrowserGrid({ sessions, loading, feed, stageId, onOpen }: { sessions: BrowserSession[]; loading: boolean; feed: BrowserFeed | null; stageId: string | null; onOpen: (id: string) => void }) {
+/** Props of the tile grid. */
+export interface BrowserGridProps {
+  sessions: BrowserSession[];
+  loading: boolean;
+  feed: BrowserFeed | null;
+  connected?: boolean;
+  stageId: string | null;
+  onOpen: (id: string) => void;
+  /** Opens the New browser form. */
+  onNew: () => void;
+}
+
+/** The tiles in a grid; before the first answer a loading line, with no sessions a New browser button. */
+export function BrowserGrid({ sessions, loading, feed, connected, stageId, onOpen, onNew }: BrowserGridProps) {
   if (sessions.length > 0) {
     return (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {sessions.map((s) => <BrowserTile key={s.id} session={s} feed={feed} staged={s.id === stageId} onOpen={onOpen} />)}
+        {sessions.map((s) => <BrowserTile key={s.id} session={s} feed={feed} connected={connected} staged={s.id === stageId} onOpen={onOpen} />)}
       </div>
     );
   }
   if (loading) return <p role="status" className="py-4 text-sm text-muted-foreground">Loading…</p>;
-  return <EmptyState icon={Globe} title="No browsers open" line={`An agent starts one with: ${OPEN_COMMAND}`} />;
+  return <EmptyState icon={Globe} title="No browsers open" line="Start one yourself, or an agent opens one when it needs a web page." action={{ label: "New browser", onClick: onNew }} />;
 }

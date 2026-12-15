@@ -19,6 +19,14 @@ claude-manager browser close
 - `browser list` shows open sessions, `browser shot` saves a screenshot under `browser/shots/`.
 - The guide for agents is `claude-manager guide browser`, and the same rules are in the claude-manager skill.
 
+## Browsers you start
+
+On the Browser page, **New browser** opens a browser for you: pick a profile (or type a new name, which creates it) and an optional address (a blank page otherwise). Its tile says "started by you", you hold it from the start, and it is not handed back by itself. Close it when you are done. If nobody uses it for 15 minutes and no agent is attached, it is closed; it does not count as unused while a tile or the enlarged view of it is open. It counts toward the browser cap, and a full cap refuses it and lists the open ids, without closing an agent's browser.
+
+To let an agent help, give it the session id (`b-owner-1`, say). The first agent that runs a command with `--session <id>` attaches; any other agent is refused, and no agent can close it. While you hold it, the agent can only read (`snapshot`, `get`, `screenshot`); anything else exits 75 as above. It can ask for you with `needs-you` and wait. Click **Hand back** to let it drive, **Take over** to take it back.
+
+**Log in to a profile** is a New browser on that profile with a **Done** button: log in by hand in the view, then click Done. The browser closes and the profile records the login time. It is refused while another browser uses the profile, because the login would land in a copy and be lost. Some sites refuse a login in a browser without a window; `claude-manager browser login <profile>` (below) opens a visible window instead.
+
 ## When a page needs you
 
 On a CAPTCHA, a "verify you are human" page or a login wall, the agent runs `browser needs-you "why"` and then `browser wait`; agents never try to solve a CAPTCHA themselves. After `open` and any action that may load a page, claude-manager also checks the page for the usual checks (the reCAPTCHA, hCaptcha and Cloudflare challenge addresses, and titles such as "Just a moment..." or "verify you are human") and does the same on its own, once per page. A page that only talks about CAPTCHAs is not flagged.
@@ -32,7 +40,7 @@ claude-manager browser wait
 
 ## Profiles and logins
 
-A profile is a named Chrome folder (`browser/profiles/<name>/`, names `[a-z0-9][a-z0-9_-]`, up to 32 characters). Log in once by hand:
+A profile is a named Chrome folder (`browser/profiles/<name>/`, names `[a-z0-9][a-z0-9_-]`, up to 32 characters). Log in once by hand, with **Log in to a profile** on the Browser page (above) or in a visible window from the terminal:
 
 ```bash
 claude-manager browser login admin https://example.com   # opens a visible window; log in, then close it
@@ -73,9 +81,10 @@ All under `~/.claude-manager/browser/`: `bin/` (the pinned binary), `sessions/` 
 ## Safety rules
 
 - We only close sessions we started, by exact session id (`agent-browser --session <id> close`) or a recorded daemon pid whose command line still says agent-browser. Never `pkill`, `killall` or name patterns; your own Chrome is never touched.
-- Browsers idle for 15 minutes with you not in control, or whose live view is gone, are closed.
+- Browsers idle for 15 minutes with you not in control, or whose live view is gone, are closed. A browser you started with no agent attached is closed after 15 idle minutes even while you hold it.
 - Every action writes one audit line (verb, session, profile, page host and path). Typed text is never logged.
 - Only the dashboard talks to the live-view port, and only while someone is watching. Input from the page is accepted only while you hold control, and not from a paired device unless `terminalInput` allows it.
+- Chrome's debugging port: each browser also listens on a random port on 127.0.0.1 that gives full control of it without a password, to any program on this machine, under any user account. agent-browser offers no other way to talk to Chrome yet. Programs under your own account can already read the profile folders, so on a machine only you use this adds nothing. Agents are refused the commands that hand out or use that port (`get cdp-url`, `connect`, `--cdp`, `inspect`, and agent-browser's own `dashboard`). If other people log in to this machine with their own accounts, do not use the browser there.
 
 ## Limits
 

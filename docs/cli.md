@@ -152,6 +152,7 @@ A user-scope `install` (and each update) also writes the Claude Code skill `~/.c
 ```bash
 claude-manager browser open <url> --profile <name> --task "what for"   # start a browser, prints its session id
 claude-manager browser snapshot                                         # or click, fill, ...: any agent-browser verb
+claude-manager browser snapshot --session b-owner-1                      # use a browser the owner started and pointed you to
 claude-manager browser wait                                             # after exit 75: the owner has control
 claude-manager browser needs-you "a CAPTCHA on the login page"           # a human check: tells the owner, then run wait
 claude-manager browser close                                            # close your own sessions
@@ -159,7 +160,7 @@ claude-manager browser login <profile> [<url>]                          # owner:
 claude-manager browser check                                            # robot-detection test pages
 ```
 
-Also `list`, `shot`, `profiles` and `install`. Only http and https pages open; exit 75 means the owner took over. See [browser.md](browser.md).
+Also `list`, `shot`, `profiles` and `install`. Only http and https pages open; exit 75 means the owner took over. The first agent to use a browser the owner started attaches to it; others are refused, and none can close it. `get cdp-url`, `connect`, `--cdp`, `inspect` and `dashboard` are refused. See [browser.md](browser.md).
 
 ## Workers status and hooks
 

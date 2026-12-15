@@ -1,24 +1,14 @@
 // Fake agent-browser CLI for tests. Run via the wrapper that fake.ab.helper.ts writes; state lives in $FAKE_AB_DIR.
-// Each session has a detached daemon (this script with --daemon) that hosts a control HTTP server and the stream WebSocket.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+// Each session has a detached daemon (this script with --daemon, fake.ab.daemon.ts) that hosts a control HTTP server and the stream WebSocket.
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { daemon, readJson, sdir, type SessionState, sfile, stateDir } from "./fake.ab.daemon";
 
+export { homeDir, type Knobs, type SessionState, TINY_JPEG, writeJsonAtomic } from "./fake.ab.daemon";
 export const FAKE_VERSION = "0.45.1";
-// 8x8 mid-gray baseline JPEG and 8x8 PNG, so frames and screenshots decode as real images.
-export const TINY_JPEG = Buffer.from("/9j/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAAIAAgBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z", "base64");
+// 8x8 PNG, so screenshots decode as real images.
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAD0lEQVR4nGNowAEYhpYEAILzYAGc7g8kAAAAAElFTkSuQmCC", "base64");
 
-export type Knobs = {
-  frameMs?: number; // 0 = only on demand (POST /frame); default 100
-  frameBytes?: number; // pad each JPEG with zero bytes up to this size (big frames for backpressure tests)
-  refuseForeignOrigin?: boolean; // default true, like the real stream: 403 an upgrade whose Origin is not its own loopback origin; false accepts any
-  slowConsumerMs?: number; // delay before each received input message is recorded
-};
-export type SessionState = { id: string; pid: number; ctl: number; streamPort: number | null; url: string; profile: string | null; headed: boolean; executablePath: string | null; args: string[]; createdAt: number };
-
-const stateDir = () => process.env.FAKE_AB_DIR ?? fail("FAKE_AB_DIR is not set");
-const sdir = () => join(stateDir(), "sessions");
-const sfile = (id: string) => join(sdir(), `${id}.json`);
 // Errors print like the real CLI: JSON on stdout under --json, else "✗ msg" on stderr; exit 1.
 let jsonMode = false;
 const fail = (m: string): never => {
@@ -26,18 +16,8 @@ const fail = (m: string): never => {
   process.exit(1);
 };
 const ok = (data: unknown, text: string) => console.log(jsonMode ? JSON.stringify({ success: true, data }) : text);
-// Fake of ~/.agent-browser: <session>.pid/.stream while running; .lock/.target are left behind after close, as the real one does.
-export const homeDir = (state: string) => join(state, "home", ".agent-browser");
-/** Writes JSON via <path>.<pid>.tmp and a rename, so a concurrent reader (another fake CLI process) never sees a half-written file. */
-export function writeJsonAtomic(path: string, value: unknown): void {
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(value));
-  renameSync(tmp, path);
-}
-const readJson = <T>(p: string, d: T): T => (existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as T) : d);
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-function knobs(): Knobs { return readJson<Knobs>(join(stateDir(), "knobs.json"), {}); }
 function loadSession(id: string): SessionState | null {
   const s = readJson<SessionState | null>(sfile(id), null);
   return s && alive(s.pid) ? s : null;
@@ -47,81 +27,6 @@ async function ctl(id: string, path: string): Promise<any> {
   const s = loadSession(id) ?? fail(`no session ${id}`);
   const r = await fetch(`http://127.0.0.1:${s.ctl}${path}`, { method: "POST" });
   return r.json();
-}
-
-// ---- daemon ----
-const STATUS = { type: "status", connected: true, screencasting: true, viewportWidth: 1280, viewportHeight: 720 };
-function frame(): string {
-  const pad = knobs().frameBytes ?? 0;
-  const jpg = pad > TINY_JPEG.length ? Buffer.concat([TINY_JPEG, Buffer.alloc(pad - TINY_JPEG.length)]) : TINY_JPEG;
-  return JSON.stringify({ type: "frame", data: jpg.toString("base64") });
-}
-
-async function daemon(id: string, init: Omit<SessionState, "pid" | "ctl" | "streamPort">) {
-  const sockets = new Set<{ send(m: string): unknown }>();
-  let stream: ReturnType<typeof Bun.serve> | null = null;
-  let timer: ReturnType<typeof setInterval> | null = null;
-  const inputs = join(sdir(), `${id}.input.jsonl`);
-  const home = homeDir(stateDir());
-  const save = () => {
-    writeJsonAtomic(sfile(id), { ...init, pid: process.pid, ctl: control.port, streamPort: stream?.port ?? null });
-    mkdirSync(home, { recursive: true });
-    writeFileSync(join(home, `${id}.pid`), String(process.pid));
-    if (stream) writeFileSync(join(home, `${id}.stream`), String(stream.port)); else rmSync(join(home, `${id}.stream`), { force: true });
-  };
-  const log = (file: string, o: unknown) => appendFileSync(join(sdir(), `${id}.${file}.jsonl`), `${JSON.stringify(o)}\n`);
-  const broadcast = () => { for (const ws of sockets) ws.send(frame()); };
-  const stopStream = () => { if (timer) clearInterval(timer); timer = null; sockets.clear(); stream?.stop(true); stream = null; save(); };
-  const startStream = () => {
-    if (stream) return;
-    stream = Bun.serve<undefined>({
-      port: 0, hostname: "127.0.0.1",
-      fetch(req, srv) {
-        const origin = req.headers.get("origin");
-        if (origin) log("origins", { origin });
-        const own = origin === `http://127.0.0.1:${stream?.port}` || origin === `http://localhost:${stream?.port}`;
-        if (origin && !own && (knobs().refuseForeignOrigin ?? true)) return new Response("foreign origin", { status: 403 });
-        return srv.upgrade(req, { data: undefined }) ? undefined : new Response("ws only", { status: 426 });
-      },
-      websocket: {
-        open(ws) { sockets.add(ws); ws.send(JSON.stringify(STATUS)); ws.send(frame()); },
-        close(ws) { sockets.delete(ws); },
-        async message(_ws, m) {
-          const delay = knobs().slowConsumerMs ?? 0;
-          if (delay) await Bun.sleep(delay);
-          appendFileSync(inputs, `${String(m)}\n`);
-        },
-      },
-    });
-    const ms = knobs().frameMs ?? 100;
-    if (ms > 0) timer = setInterval(broadcast, ms);
-    save();
-  };
-  const control = Bun.serve({
-    port: 0, hostname: "127.0.0.1",
-    fetch(req) {
-      const p = new URL(req.url).pathname;
-      if (p === "/enable") startStream();
-      else if (p === "/disable") stopStream();
-      else if (p === "/frame") broadcast();
-      else if (p === "/crash") process.exit(137);
-      else if (p === "/stall") {
-        // Block the whole daemon event loop: it neither reads nor sends, so clients' socket buffers fill (a real slow reader).
-        const ms = Number(new URL(req.url).searchParams.get("ms") ?? 0);
-        setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms), 20);
-      } else if (p === "/close") {
-        stopStream();
-        rmSync(sfile(id), { force: true });
-        rmSync(join(home, `${id}.pid`), { force: true });
-        for (const ext of ["lock", "target"]) writeFileSync(join(home, `${id}.${ext}`), "");
-        setTimeout(() => process.exit(0), 10);
-      }
-      return Response.json({ enabled: !!stream, port: stream?.port ?? null, clients: sockets.size });
-    },
-  });
-  startStream(); // the real daemon streams from launch, before any `stream enable`
-  save();
-  setInterval(() => undefined, 1 << 30); // keep the daemon alive
 }
 
 // ---- cookie jar + page fetch (so a profile really keeps a login between runs) ----
@@ -196,7 +101,7 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     await openSession(p, url, script);
     const s = state();
     const r = await visit(url, jar(s.id, s.profile));
-    writeJsonAtomic(sfile(s.id), { ...s, url: r.url });
+    await ctl(s.id, `/url?u=${encodeURIComponent(r.url)}`); // the daemon keeps the url and tells the stream
     writeFileSync(join(sdir(), `${s.id}.page.txt`), textOf(r.text));
     console.log(`${r.status} ${r.url}`);
   } else if (verb === "snapshot") {

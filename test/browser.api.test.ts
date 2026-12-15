@@ -26,22 +26,13 @@ beforeEach(async () => {
   rig = makeRig();
   site = await startPage();
   browserApiDeps.deps = () => rig.deps;
-  browserApiDeps.login = { pollMs: 50 }; // test-only
 });
 afterEach(async () => {
   browserApiDeps.deps = savedDeps;
-  browserApiDeps.login = {};
   await site.stop();
   rig.stop();
 });
 
-/** The owner closes a login window; waits until the background login flow has noticed, recorded and closed it. */
-async function closeWindow(id: string) {
-  await rig.fake.run(["--session", id, "close"]);
-  for (let i = 0; i < 150 && readSession(id); i++) await Bun.sleep(20);
-  expect(readSession(id)).toBeNull();
-  await Bun.sleep(50); // its noteProfile runs right after the close
-}
 const open = () => openSession({ url: `${site.url}/account`, profile: "admin", task: "read the bill" }, caller(), rig.deps);
 const get = async (path: string) => {
   const res = await browserModule.read(undefined as never, new URL(`${BASE}${path}`));
@@ -62,11 +53,11 @@ const write = async (r: Request) => {
 };
 
 test("the write routes are registered as writes; the GETs are not", () => {
-  expect(isWriteRoute("POST", "/api/browser/profiles/admin/login")).toBe(true);
+  expect(isWriteRoute("POST", "/api/browser/sessions")).toBe(true);
   expect(isWriteRoute("DELETE", "/api/browser/sessions/b-abcdef12-1")).toBe(true);
   expect(isWriteRoute("DELETE", "/api/browser/profiles/admin")).toBe(true);
   expect(isWriteRoute("GET", "/api/browser/sessions")).toBe(false);
-  expect(isWriteRoute("POST", "/api/browser/sessions")).toBe(false);
+  expect(isWriteRoute("POST", "/api/browser/profiles/admin/login")).toBe(false); // removed in v2: Log in is POST sessions {login: true}
 });
 
 test("GET sessions lists each one without its daemon pid, stream port or caller id", async () => {
@@ -106,43 +97,52 @@ test("a write without the page's token is refused before anything runs", async (
   expect(readSession(s.id)).not.toBeNull();
 });
 
-test("POST login opens a headed window on that profile at the given URL; agents get 403", async () => {
-  expect((await write(req("POST", "/api/browser/profiles/admin/login", { url: `${site.url}/login` }, true))).status).toBe(403);
-  const { status, body } = await write(req("POST", "/api/browser/profiles/admin/login", { url: `${site.url}/login` }));
+test("POST sessions opens a headless browser the owner holds from the start; agents get 403", async () => {
+  expect((await write(req("POST", "/api/browser/sessions", { profile: "admin", url: `${site.url}/login` }, true))).status).toBe(403);
+  expect(rig.fake.calls()).toEqual([]);
+  const { status, body } = await write(req("POST", "/api/browser/sessions", { profile: "admin", url: `${site.url}/login` }));
   expect(status).toBe(200);
-  expect(body.session).toMatchObject({ profile: "admin", headed: true, owner: { agent: "owner", task: "log in by hand" } });
+  expect(body.session).toMatchObject({
+    profile: "admin", headed: false, control: "owner", startedBy: "owner", attached: null, login: false,
+    owner: { callerId: null, agent: "owner", task: "" }, daemonPid: null, streamPort: null,
+  });
   const id = body.session.id as string;
-  const fake = rig.fake.session(id)!;
-  expect(fake.headed).toBe(true);
-  expect(fake.url).toContain("/login");
-  // The profile is busy now: a second login would land in a copy and be lost, so it is refused and that copy closed.
-  const again = await write(req("POST", "/api/browser/profiles/admin/login", { url: `${site.url}/login` }));
-  expect([400, 409]).toContain(again.status);
-  expect(again.body.error).toMatch(/in use/);
-  expect(readSession(id)).not.toBeNull();
-  expect((await write(req("POST", "/api/browser/profiles/Bad Name/login", {}))).status).toBe(400);
-  expect((await write(req("POST", "/api/browser/profiles/other/login", { url: "file:///etc/passwd" }))).status).toBe(400);
-  await closeWindow(id);
+  expect(id).toMatch(/^b-owner-\d+$/);
+  expect(rig.fake.session(id)!.headed).toBe(false);
+  expect(rig.fake.session(id)!.url).toContain("/login");
+  expect(readSession(id)!.controlBy).toMatch(/^dashboard/);
+  // GET lists it with the same v2 fields; a v1 file without them reads as agent-started.
+  const listed = (await get("/api/browser/sessions")).body.sessions.find((s: { id: string }) => s.id === id);
+  expect(listed).toMatchObject({ startedBy: "owner", attached: null, login: false });
+  const old = await open();
+  expect((await get("/api/browser/sessions")).body.sessions.find((s: { id: string }) => s.id === old.id)).toMatchObject({ startedBy: "agent", attached: null, login: false });
 });
 
-test("a dashboard login keeps its window from looking idle and records lastLoginAt when the owner closes it", async () => {
-  const { body } = await write(req("POST", "/api/browser/profiles/admin/login", { url: `${site.url}/login` }));
-  const id = body.session.id as string;
-  const beat = readSession(id)!.lastBeat;
-  await Bun.sleep(150);
-  expect(readSession(id)!.lastBeat).toBeGreaterThan(beat); // polled: the idle reaper sees activity
-  expect(listProfiles().find((p) => p.name === "admin")?.lastLoginAt ?? null).toBeNull();
-  await closeWindow(id);
-  expect(listProfiles().find((p) => p.name === "admin")?.lastLoginAt).toEqual(expect.any(String));
+test("POST sessions refuses a bad body with 400 before anything runs", async () => {
+  for (const body of [{}, { profile: "Bad Name" }, { profile: "a", url: 5 }, { profile: "a", login: "yes" }, { profile: "a", url: "file:///etc/passwd" }]) {
+    expect((await write(req("POST", "/api/browser/sessions", body))).status).toBe(400);
+  }
+  expect(rig.fake.calls().filter((c) => c.argv.includes("open"))).toEqual([]);
 });
 
-test("a login on a profile a session holds is refused with 409 before any window opens", async () => {
+test("Log in: a busy profile is refused with 409 before any window opens; Done records lastLoginAt", async () => {
   const held = await acquireProfile("busy", "b-abcdef12-9");
-  const r = await write(req("POST", "/api/browser/profiles/busy/login", {}));
+  const r = await write(req("POST", "/api/browser/sessions", { profile: "busy", login: true, url: `${site.url}/login` }));
   expect(r.status).toBe(409);
   expect(r.body.error).toMatch(/in use/);
   expect(rig.fake.calls()).toEqual([]);
   await held.release();
+  const { body } = await write(req("POST", "/api/browser/sessions", { profile: "admin", login: true, url: `${site.url}/login` }));
+  expect(body.session).toMatchObject({ login: true, control: "owner", owner: { task: "log in by hand" } });
+  expect(listProfiles().find((p) => p.name === "admin")?.lastLoginAt ?? null).toBeNull();
+  expect(await write(req("DELETE", `/api/browser/sessions/${body.session.id}`))).toEqual({ status: 200, body: { closed: body.session.id } });
+  expect(listProfiles().find((p) => p.name === "admin")?.lastLoginAt).toEqual(expect.any(String));
+});
+
+test("closing a plain owner session records no login", async () => {
+  const { body } = await write(req("POST", "/api/browser/sessions", { profile: "admin", url: `${site.url}/login` }));
+  expect((await write(req("DELETE", `/api/browser/sessions/${body.session.id}`))).status).toBe(200);
+  expect(listProfiles().find((p) => p.name === "admin")?.lastLoginAt ?? null).toBeNull();
 });
 
 test("DELETE a profile removes it; 409 while a session holds it; agents get 403", async () => {

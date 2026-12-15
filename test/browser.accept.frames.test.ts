@@ -40,7 +40,7 @@ test("bframe w and h are the real page size (frame metadata), not the status def
       : rig.fake.run(argv);
   const frames: { w: number; h: number }[] = [];
   const got = Promise.withResolvers<void>();
-  const up = await openUpstream(s.id, status, { frame: (json) => { frames.push(JSON.parse(json)); got.resolve(); }, ended: () => {} });
+  const up = await openUpstream(s.id, status, { frame: (f) => { frames.push(f); got.resolve(); }, state: () => {}, ended: () => {} });
   try {
     await Promise.race([got.promise, Bun.sleep(3000)]);
     expect(frames[0]).toMatchObject({ w: 1440, h: 813 });

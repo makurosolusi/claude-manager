@@ -1,7 +1,16 @@
 /** Who holds the browser right now. */
 export type Control = "agent" | "owner";
 
-/** The agent that opened a session. */
+/** Who opened a session: an agent with `browser open`, or the owner from the dashboard (New browser, Log in). */
+export type StartedBy = "agent" | "owner";
+
+/** The one agent using an owner-started session; the first agent to run a verb on it claims it. */
+export interface AttachedAgent {
+  callerId: string | null;
+  agent: string;
+}
+
+/** The agent that opened a session ("owner" with a null callerId when the owner started it). */
 export interface SessionOwner {
   callerId: string | null;
   agent: string;
@@ -26,6 +35,12 @@ export interface SessionRec {
   control: Control;
   attention: string | null;
   headed: boolean;
+  /** Absent in files written before v2: read it as "agent". */
+  startedBy?: StartedBy;
+  /** Owner-started sessions only: the agent attached to it; null or absent while none is. */
+  attached?: AttachedAgent | null;
+  /** True for a "Log in to a profile" session: closing it (Done) records the profile's lastLoginAt. */
+  login?: boolean;
 }
 
 /** A Chrome found on this machine. */

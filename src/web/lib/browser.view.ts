@@ -1,18 +1,34 @@
 import type { SessionRec } from "../../browser/browser.types.ts";
 import type { ProfileInfo } from "../../browser/browser.profiles.ts";
+import type { BrowserKeyCommand } from "../../server/managers.types.ts";
 import type { RowStatus } from "./managers.status.ts";
 import { fmtRelative } from "./format.ts";
 
 // Pure view logic of the Browser page: what a tile says, how a stage click becomes a page coordinate, what the owner's input looks like on the wire.
 
-/** A session as `bevent` and GET /api/browser/sessions send it: the stored record plus when the owner's control ends by itself (epoch ms, null while the agent holds it or someone is still watching). */
+/**
+ * A session as `bevent` and GET /api/browser/sessions send it: the stored record plus when the owner's control ends by itself
+ * (epoch ms, null while the agent holds it or someone is still watching). The server always sets startedBy/attached/login (v2).
+ */
 export type BrowserSession = SessionRec & { handBackAt?: number | null; needsYou?: { reason: string; at: number } | null };
 
-/** Why the agent waits for the owner to take over, or null: nothing asked, or the owner already holds it. */
-export const needsYouReason = (s: Pick<BrowserSession, "attention" | "control" | "headed">): string | null => (s.attention && s.control !== "owner" && !s.headed ? s.attention : null);
+/**
+ * Why the agent waits for the owner, or null. On an agent's browser the owner taking over answers it. On the owner's
+ * browser the owner holds control from the start, so an attached agent's request shows until it is withdrawn (it waits for the hand-over).
+ */
+export function needsYouReason(s: Pick<BrowserSession, "attention" | "control" | "headed" | "startedBy" | "attached">): string | null {
+  if (!s.attention || s.headed) return null;
+  return s.control !== "owner" || (s.startedBy === "owner" && s.attached) ? s.attention : null;
+}
 
-/** One `bframe`: a base64 JPEG and the page size it was taken at. */
-export interface BrowserFrame { id: string; data: string; w: number; h: number }
+/** One `bframe`: a base64 JPEG, the page size it was taken at and the broker's rising frame number (acked with `back`). */
+export interface BrowserFrame { id: string; seq?: number; data: string; w: number; h: number }
+
+/** One tab of a session, as `bstate` lists it. */
+export interface BrowserTab { id: string; title: string; url: string; active: boolean }
+
+/** One `bstate`: where the session is and whether its stream is up. */
+export interface BrowserState { id: string; url: string; tabs: BrowserTab[]; stream: "connecting" | "live" | "ended"; loading: boolean }
 
 /** One `berror`: why a subscribe, input or control request was refused. */
 export interface BrowserError { id: string; error: string; status: number }
@@ -20,13 +36,15 @@ export interface BrowserError { id: string; error: string; status: number }
 /** `thumb` = low rate for the grid, `stage` = every frame for the one enlarged view. */
 export type ViewMode = "thumb" | "stage";
 
-/** Input the stage relays to the page (agent-browser stream format); `input_text` is a paste, typed one character at a time by the server. */
-export type StageInput =
-  | { type: "input_mouse"; eventType: "mousePressed" | "mouseReleased" | "mouseMoved"; x: number; y: number; button: "left" | "middle" | "right"; clickCount: number }
-  | { type: "input_mouse"; eventType: "mouseWheel"; x: number; y: number; deltaX: number; deltaY: number }
-  | { type: "input_keyboard"; eventType: "keyDown" | "keyUp"; key: string; text?: string }
-  | { type: "input_text"; text: string };
+/** A CDP mouse button; "none" for a move with no button held and for the wheel. */
+export type MouseButton = "left" | "middle" | "right" | "none";
 
+/** Input the canvas relays to the page (agent-browser stream format); `input_insert_text` is a paste, inserted at once. */
+export type StageInput =
+  | { type: "input_mouse"; eventType: "mousePressed" | "mouseReleased" | "mouseMoved"; x: number; y: number; button: MouseButton; clickCount: number; modifiers: number }
+  | { type: "input_mouse"; eventType: "mouseWheel"; x: number; y: number; button: "none"; clickCount: 0; deltaX: number; deltaY: number; modifiers: number }
+  | { type: "input_keyboard"; eventType: "keyDown" | "rawKeyDown" | "keyUp" | "char"; key: string; code: string; text?: string; windowsVirtualKeyCode: number; modifiers: number; commands?: BrowserKeyCommand[] }
+  | { type: "input_insert_text"; text: string };
 /** List endpoints answer an array or `{ sessions }` / `{ profiles }`. */
 function listOf<T>(body: unknown, key: string): T[] {
   if (Array.isArray(body)) return body as T[];
@@ -36,12 +54,34 @@ function listOf<T>(body: unknown, key: string): T[] {
 export const sessionsOf = (body: unknown): BrowserSession[] => listOf<BrowserSession>(body, "sessions");
 export const profilesOf = (body: unknown): ProfileInfo[] => listOf<ProfileInfo>(body, "profiles");
 
-/** The pill of a tile: a login window beats everything, then the owner holding it, then the agent asking for the owner. */
-export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention">): RowStatus {
+/** The pill of a tile: a login window beats everything, then the owner's own browser, then the agent asking for the owner, then the owner holding it. */
+export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login">): RowStatus {
   if (s.headed) return { key: "working", label: "Login window", tone: "info" };
+  if (s.login) return { key: "working", label: "Logging in", tone: "info" };
+  if (stageMode(s) === "own") return { key: "working", label: "Yours", tone: "info" };
+  const needs = needsYouReason(s);
+  if (needs) return { key: "needs_you", label: "Needs you", tone: "warning", reason: needs };
   if (s.control === "owner") return { key: "paused", label: "Paused", tone: "neutral" };
-  if (s.attention) return { key: "needs_you", label: "Needs you", tone: "warning", reason: s.attention };
   return { key: "working", label: "Working", tone: "success" };
+}
+
+/** How the stage drives a session: `login` (the owner logs in, then Done), `own` (the owner started it and no agent is attached: Close only), `shared` (Take over / Hand back). */
+export type StageMode = "login" | "own" | "shared";
+export function stageMode(s: Pick<BrowserSession, "startedBy" | "attached" | "login">): StageMode {
+  if (s.login) return "login";
+  return s.startedBy === "owner" && !s.attached ? "own" : "shared";
+}
+
+/** The name on a tile: "You" for a session the owner started, else the agent that started it. */
+export const whoOf = (s: Pick<BrowserSession, "startedBy" | "owner">): string => (s.startedBy === "owner" ? "You" : s.owner.agent);
+
+/** "Your browser" or "coder's browser". */
+export const browserName = (s: Pick<BrowserSession, "startedBy" | "owner">): string => (s.startedBy === "owner" ? "Your browser" : `${s.owner.agent}'s browser`);
+
+/** "Started by you", "Started by coder", plus "· coder attached" when an agent uses an owner-started session. */
+export function startedByText(s: Pick<BrowserSession, "startedBy" | "owner" | "attached">): string {
+  const by = s.startedBy === "owner" ? "Started by you" : `Started by ${s.owner.agent}`;
+  return s.attached ? `${by} · ${s.attached.agent} attached` : by;
 }
 
 /** "admin", or "admin (copy)" when the profile was busy and the session uses a copy. */
@@ -74,24 +114,23 @@ export function scalePoint(client: { x: number; y: number }, rect: { left: numbe
   return { x: at(client.x, rect.left, rect.width, frame.w), y: at(client.y, rect.top, rect.height, frame.h) };
 }
 
-const BUTTONS = ["left", "middle", "right"] as const;
-
-/** A mouse event on the stage image as page input. */
-export function mouseInput(kind: "mousePressed" | "mouseReleased" | "mouseMoved", p: { x: number; y: number }, button = 0, detail = 1): StageInput {
-  return { type: "input_mouse", eventType: kind, x: p.x, y: p.y, button: BUTTONS[button] ?? "left", clickCount: Math.max(1, detail) };
+/** A mouse event on the canvas as page input, at a frame point. Moves carry the held button and clickCount 0. */
+export function mouseInput(kind: "mousePressed" | "mouseReleased" | "mouseMoved", p: { x: number; y: number }, button: MouseButton = "left", clickCount = 1, modifiers = 0): StageInput {
+  return { type: "input_mouse", eventType: kind, x: p.x, y: p.y, button, clickCount: kind === "mouseMoved" ? 0 : Math.max(1, clickCount), modifiers };
 }
 
-export const wheelInput = (p: { x: number; y: number }, deltaX: number, deltaY: number): StageInput => ({ type: "input_mouse", eventType: "mouseWheel", x: p.x, y: p.y, deltaX, deltaY });
+/** A wheel turn as page input (deltas in pixels). */
+export const wheelInput = (p: { x: number; y: number }, deltaX: number, deltaY: number, modifiers = 0): StageInput =>
+  ({ type: "input_mouse", eventType: "mouseWheel", x: p.x, y: p.y, button: "none", clickCount: 0, deltaX, deltaY, modifiers });
 
-/** A key on the stage as page input; printable keys carry their text. Esc is not sent: it closes the stage. */
-export function keyInput(eventType: "keyDown" | "keyUp", e: { key: string; ctrlKey?: boolean; metaKey?: boolean }): StageInput | null {
-  if (e.key === "Escape") return null;
-  const text = e.key.length === 1 && !e.ctrlKey && !e.metaKey ? e.key : undefined;
-  return text === undefined ? { type: "input_keyboard", eventType, key: e.key } : { type: "input_keyboard", eventType, key: e.key, text };
+/** A paste as page input, inserted in one go; null for an empty clipboard. */
+export const pasteInput = (text: string): StageInput | null => (text ? { type: "input_insert_text", text } : null);
+
+/** Body of POST /api/browser/sessions: a profile (an existing or a new name), an optional start URL, and whether it is a login. */
+export interface OpenRequest { profile: string; url?: string; login?: boolean }
+
+/** The request for the New browser form; the URL is left out when blank. */
+export function openRequest(profile: string, url: string, login: boolean): OpenRequest {
+  const u = url.trim();
+  return { profile: profile.trim(), ...(u ? { url: u } : {}), ...(login ? { login: true } : {}) };
 }
-
-/** A paste as page input; null for an empty clipboard. */
-export const pasteInput = (text: string): StageInput | null => (text ? { type: "input_text", text } : null);
-
-/** Command an agent runs to start a session; shown on the empty page. */
-export const OPEN_COMMAND = "claude-manager browser open <url> --profile <name>";

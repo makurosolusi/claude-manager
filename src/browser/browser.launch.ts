@@ -10,7 +10,7 @@ export const HEADLESS_WINDOW = "--window-size=1440,900";
 /** Headless Chrome reports an 800x600 screen; this makes it report 1440x900 like a real display (spike S1). */
 export const HEADLESS_SCREEN = "--screen-info={0,0 1440x900 workAreaTop=25}";
 const ENV_PREFIX = "AGENT_BROWSER_";
-/** The one AGENT_BROWSER_* variable we set: where the daemon keeps its <session>.pid, .sock, .lock and .target files. */
+/** Where the daemon keeps its <session>.pid, .sock, .lock and .target files (set by us, with STREAM_SIZE_ENV). */
 export const SOCKET_DIR_ENV = "AGENT_BROWSER_SOCKET_DIR";
 
 /** Our own agent-browser runtime dir, so the pid files are where we look whatever XDG_RUNTIME_DIR or HOME say. Kept short: it holds unix sockets. */
@@ -48,12 +48,18 @@ export function buildLaunchArgs(o: LaunchOpts): string[] {
   return argv;
 }
 
-/** Environment for the runner: `base` without any AGENT_BROWSER_* variable (so the owner's shell cannot change our flags), plus our runtime dir. */
+/**
+ * The live view's frame size cap: the headless window's own size, so a 1440x813 page streams 1:1 (agent-browser's
+ * default 1280x720 cap downscales it; wave 0 spike c: about +30% bytes a frame). Read when the daemon starts.
+ */
+export const STREAM_SIZE_ENV = { AGENT_BROWSER_STREAM_MAX_WIDTH: "1440", AGENT_BROWSER_STREAM_MAX_HEIGHT: "900" } as const;
+
+/** Environment for the runner: `base` without any AGENT_BROWSER_* variable (so the owner's shell cannot change our flags), plus our runtime dir and stream size. */
 export function launchEnv(base: Record<string, string | undefined> = process.env): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) if (v !== undefined && !k.startsWith(ENV_PREFIX)) env[k] = v;
   env[SOCKET_DIR_ENV] = runtimeDir();
-  return env;
+  return { ...env, ...STREAM_SIZE_ENV };
 }
 
 /** Writes our empty agent-browser config, which --config loads instead of ~/.agent-browser/config.json or ./agent-browser.json. */

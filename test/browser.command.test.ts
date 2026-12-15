@@ -187,6 +187,17 @@ describe("browser command: who may do what", () => {
   });
 });
 
+describe("browser command: Chrome's debugging port is never reachable", () => {
+  test("get cdp-url, connect, inspect, dashboard and --cdp are refused before agent-browser runs", async () => {
+    await run(["open", page()]);
+    const before = rig.fake.calls().length;
+    const blocked = [["get", "cdp-url"], ["--json", "get", "cdp-url"], ["connect", "9222"], ["inspect"], ["dashboard", "start"], ["--cdp", "9222", "snapshot"], ["snapshot", "--cdp=9222"], ["--bogus", "x", "get", "cdp-url"]];
+    for (const args of blocked) await expect(run(args)).rejects.toThrow(/not available|cannot be checked/);
+    expect(rig.fake.calls().length).toBe(before);
+    expect(await run(["get", "url"])).toBe(0);
+  });
+});
+
 describe("browser command: refusals are audited without the page address", () => {
   test("a refused address leaves a deny line with the scheme only", async () => {
     await expect(run(["open", "javascript:1/fetch('sekret-token')"])).rejects.toThrow(/only http and https/);

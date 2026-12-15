@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { escCloses } from "../src/web/components/browser.stage.tsx";
+import { escCloses, inputRefused, stageHint } from "../src/web/components/browser.stage.tsx";
 import { tileWatch } from "../src/web/components/browser.tile.tsx";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 
@@ -32,9 +32,9 @@ describe("tile watch", () => {
     sock.onmessage?.({ data: JSON.stringify({ type: "ready" }) });
     for (const staged of [false, true, false]) feed.subscribe("b1", tileWatch(true, staged).mode); // what the tile's effect sends
     expect(sock.sent.slice(1)).toEqual([
-      { type: "bsub", id: "b1", mode: "thumb" },
-      { type: "bsub", id: "b1", mode: "stage" },
-      { type: "bsub", id: "b1", mode: "thumb" },
+      { type: "bsub", id: "b1", mode: "thumb", maxFps: 1 },
+      { type: "bsub", id: "b1", mode: "stage", maxFps: 30 },
+      { type: "bsub", id: "b1", mode: "thumb", maxFps: 1 },
     ]);
     feed.close();
   });
@@ -45,5 +45,20 @@ describe("stage Esc", () => {
     expect(escCloses("Escape", false)).toBe(true);
     expect(escCloses("Escape", true)).toBe(false);
     expect(escCloses("Enter", false)).toBe(false);
+  });
+});
+
+describe("stage input and hints", () => {
+  test("a 403 refusal turns input off; other refusals do not", () => {
+    expect(inputRefused({ id: "b1", error: "paired devices cannot type", status: 403 })).toBe(true);
+    expect(inputRefused({ id: "b1", error: "taken", status: 409 })).toBe(false);
+    expect(inputRefused(null)).toBe(false);
+  });
+  test("the hint follows the mode and who drives, with no command lines", () => {
+    expect(stageHint("login", true, "shop")).toBe("Log in on the page, then press Done. The login is kept in profile shop.");
+    expect(stageHint("own", true, "shop")).toContain("Close browser ends it");
+    expect(stageHint("shared", true, "shop")).toContain("Hand back");
+    expect(stageHint("shared", false, "shop")).toContain("Esc closes this view");
+    for (const m of ["login", "own", "shared"] as const) expect(stageHint(m, true, "shop")).not.toMatch(/claude-manager|`/);
   });
 });

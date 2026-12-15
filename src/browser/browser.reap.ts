@@ -6,7 +6,7 @@ import type { BrowserDeps } from "./browser.deps.ts";
 import { shotsDir } from "./browser.paths.ts";
 import { readSessions, type StoredSession } from "./browser.registry.ts";
 
-/** A session with no action for this long, and the owner not in control, is closed. */
+/** A session with no action for this long, and the owner not in control (or owner-started with no agent attached), is closed. */
 export const IDLE_CLOSE_MS = 15 * 60_000;
 /** A session younger than this may still be launching: its pid file and stream are not there yet. */
 export const LAUNCH_GRACE_MS = 60_000;
@@ -24,7 +24,10 @@ export async function reapReason(rec: StoredSession, deps: BrowserDeps): Promise
     if (rec.daemonPid === null || !deps.pidAlive(rec.daemonPid)) return "unreachable";
     if (rec.streamPort !== null && !(await deps.portOpen(rec.streamPort))) return "unreachable";
   }
-  if (rec.control !== "owner" && now - rec.lastBeat >= IDLE_CLOSE_MS) return "idle";
+  // An owner-started session nobody is attached to is reaped when idle even while the owner holds it: the dashboard
+  // refreshes lastBeat while anyone watches, so only a forgotten one goes.
+  const unattendedOwn = rec.startedBy === "owner" && !rec.attached;
+  if ((rec.control !== "owner" || unattendedOwn) && now - rec.lastBeat >= IDLE_CLOSE_MS) return "idle";
   return null;
 }
 
