@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Maximize2 } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
-import { buttonOf, ClickCounter, clientPlatform, heldButton, isMacPlatform, isPasteKey, keyEvent, modifiersOf, wheelPixels } from "@/lib/browser.keys.ts";
+import { buttonOf, ClickCounter, clientPlatform, heldButton, isMacPlatform, isPasteKey, keyEvent, modifiersOf, navShortcut, wheelPixels, type NavShortcut } from "@/lib/browser.keys.ts";
 import { mouseInput, pasteInput, scalePoint, wheelInput, type StageInput } from "@/lib/browser.view.ts";
 import { useBrowserCanvas, VIEW_STATUS_LABEL, type ViewStatus } from "@/lib/use.browser.canvas.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
@@ -22,16 +22,18 @@ export interface BrowserCanvasProps {
   label: string;
   /** Shown until the first picture. */
   placeholder: string;
+  /** Called for Alt+Left/Right, Cmd/Ctrl+R and Cmd/Ctrl+L instead of sending them to the page. */
+  onShortcut?: (s: NavShortcut) => void;
 }
 
 /** A live session drawn on a canvas, with a status chip; on the stage, also fullscreen and (for the control holder) input. */
-export function BrowserCanvas({ feed, id, connected, input, variant, label, placeholder }: BrowserCanvasProps) {
+export function BrowserCanvas({ feed, id, connected, input, variant, label, placeholder, onShortcut }: BrowserCanvasProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
   const view = useBrowserCanvas(feed, id, canvas, connected);
   const [focused, setFocused] = useState(false);
-  useCanvasInput({ on: input && view.size !== null, canvas, keys, size: view.size, send: (ev) => void feed?.input(id, ev), setFocused });
+  useCanvasInput({ on: input && view.size !== null, canvas, keys, size: view.size, send: (ev) => void feed?.input(id, ev), setFocused, onShortcut });
   const stage = variant === "stage";
   const fullscreen = () => {
     const el = wrap.current;
@@ -74,15 +76,17 @@ interface InputWiring {
   size: { w: number; h: number } | null;
   send: (ev: StageInput) => void;
   setFocused: (on: boolean) => void;
+  /** Back, forward, reload and address-bar shortcuts; without it every key goes to the page. */
+  onShortcut?: (s: NavShortcut) => void;
 }
 
 /**
  * Native listeners while `on`: pointer (with capture and our own click count), wheel (non-passive, summed per animation
  * frame), keys and paste through a hidden textarea that takes focus on a press. Moves go once per animation frame.
  */
-function useCanvasInput({ on, canvas, keys, size, send, setFocused }: InputWiring): void {
-  const latest = useRef({ size, send });
-  latest.current = { size, send };
+function useCanvasInput({ on, canvas, keys, size, send, setFocused, onShortcut }: InputWiring): void {
+  const latest = useRef({ size, send, onShortcut });
+  latest.current = { size, send, onShortcut };
   useEffect(() => {
     const c = canvas.current;
     const k = keys.current;
@@ -131,6 +135,7 @@ function useCanvasInput({ on, canvas, keys, size, send, setFocused }: InputWirin
     };
     // A press on the canvas must not move focus off the textarea (or select text around it).
     const keepFocus = (e: MouseEvent) => e.preventDefault();
+    // The right press and release already went to the page as pointer events (button "right"); no menu of ours.
     const noMenu = (e: MouseEvent) => e.preventDefault();
 
     const held = new Map<string, KeyboardEvent>();
@@ -140,6 +145,14 @@ function useCanvasInput({ on, canvas, keys, size, send, setFocused }: InputWirin
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (isPasteKey(e, mac)) return; // the paste event brings the text
+      const nav = navShortcut(e, mac);
+      if (nav && latest.current.onShortcut) {
+        // Browser shortcuts act on the page, not on the dashboard behind it.
+        e.preventDefault();
+        e.stopPropagation();
+        latest.current.onShortcut(nav);
+        return;
+      }
       const ev = keyEvent("down", e, mac);
       if (!ev) return;
       e.preventDefault();

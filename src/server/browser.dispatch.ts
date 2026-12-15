@@ -1,0 +1,37 @@
+import { isSessionId } from "../browser/browser.registry.ts";
+import type { NavFrame } from "./browser.nav.ts";
+import type { TermWs } from "./managers.term.ts";
+import { BROWSER_FRAMES, type BrowserFrame, type ClientFrame } from "./managers.types.ts";
+
+// Which broker action a browser frame on the hub socket goes to (the per-message handling of browser.broker.ts).
+
+const BAD_REQUEST = 400;
+
+export interface BrowserActions {
+  refuse: (ws: TermWs, id: string, status: number, error: string) => void;
+  join: (ws: TermWs, id: string, mode: unknown, maxFps: unknown) => unknown;
+  leave: (ws: TermWs, id: string) => unknown;
+  ack: (ws: TermWs, id: string, seq: unknown) => unknown;
+  input: (ws: TermWs, id: string, event: unknown) => unknown;
+  nav: (ws: TermWs, frame: NavFrame) => unknown;
+  control: (ws: TermWs, id: string, take: boolean) => unknown;
+}
+
+/** Sends one browser frame from a socket that passed hello to its action. */
+export function runBrowserFrame(a: BrowserActions, ws: TermWs, frame: BrowserFrame) {
+  const id = String(frame.id);
+  if (!isSessionId(id)) return a.refuse(ws, id, BAD_REQUEST, `${frame.type}: id must be a browser session id`);
+  if (frame.type === "bsub") return a.join(ws, id, frame.mode, frame.maxFps);
+  if (frame.type === "bunsub") return a.leave(ws, id);
+  if (frame.type === "back") return a.ack(ws, id, frame.seq);
+  if (frame.type === "binput") return a.input(ws, id, frame.event);
+  if (frame.type === "bnav") return a.nav(ws, { id, action: frame.action, url: frame.url });
+  return a.control(ws, id, frame.take);
+}
+
+/** One frame from a socket past hello: true when it was a browser frame (handled here), false to let the hub go on. */
+export function handleBrowserFrame(a: BrowserActions, ws: TermWs, frame: ClientFrame): boolean {
+  if (!(BROWSER_FRAMES as readonly string[]).includes(frame.type)) return false;
+  void runBrowserFrame(a, ws, frame as BrowserFrame);
+  return true;
+}

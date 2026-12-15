@@ -19,6 +19,10 @@ claude-manager browser close
 - `browser list` shows open sessions, `browser shot` saves a screenshot under `browser/shots/`.
 - The guide for agents is `claude-manager guide browser`, and the same rules are in the claude-manager skill.
 
+## The big view
+
+The enlarged view has a normal browser toolbar: **Back**, **Forward**, **Reload** (a spinner shows while the page loads) and an address bar with the current address. Type an address and press Enter; a bare host such as `example.com` gets `https://`, and anything other than http or https is refused. Escape puts the current address back. The toolbar works only while you hold the browser (**Take over** first); otherwise it is read-only and shows host and path. A refused navigation shows its reason under the bar for a few seconds. Right click reaches the page (no menu of ours). With the picture focused: Alt+Left is back, Alt+Right forward, Cmd/Ctrl+R reload and Cmd/Ctrl+L the address bar (Cmd on a Mac, Ctrl elsewhere); they do not reach the dashboard.
+
 ## Browsers you start
 
 On the Browser page, **New browser** opens a browser for you: pick a profile (or type a new name, which creates it) and an optional address (a blank page otherwise). Its tile says "started by you", you hold it from the start, and it is not handed back by itself. Close it when you are done. If nobody uses it for 15 minutes and no agent is attached, it is closed; it does not count as unused while a tile or the enlarged view of it is open. It counts toward the browser cap, and a full cap refuses it and lists the open ids, without closing an agent's browser.

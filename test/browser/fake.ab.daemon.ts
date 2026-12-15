@@ -12,6 +12,8 @@ export type Knobs = {
   frameBytes?: number; // pad each JPEG with zero bytes up to this size (big frames for backpressure tests)
   refuseForeignOrigin?: boolean; // default true, like the real stream: 403 an upgrade whose Origin is not its own loopback origin; false accepts any
   slowConsumerMs?: number; // delay before each received input message is recorded
+  navMs?: number; // delay of each open/back/forward/reload (a slow page)
+  navFail?: string; // back/forward/reload fail with this message
 };
 export type SessionState = { id: string; pid: number; ctl: number; streamPort: number | null; url: string; profile: string | null; headed: boolean; executablePath: string | null; args: string[]; createdAt: number };
 

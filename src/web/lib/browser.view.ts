@@ -45,6 +45,27 @@ export type StageInput =
   | { type: "input_mouse"; eventType: "mouseWheel"; x: number; y: number; button: "none"; clickCount: 0; deltaX: number; deltaY: number; modifiers: number }
   | { type: "input_keyboard"; eventType: "keyDown" | "rawKeyDown" | "keyUp" | "char"; key: string; code: string; text?: string; windowsVirtualKeyCode: number; modifiers: number; commands?: BrowserKeyCommand[] }
   | { type: "input_insert_text"; text: string };
+/** What a `bnav` asks the page to do. */
+export type NavAction = "back" | "forward" | "reload" | "goto";
+
+/** One `bnavres` (server to client): whether the navigation was accepted, and why not. */
+export interface BrowserNavResult { id: string; ok: boolean; error?: string }
+
+/** Shown when the address has a scheme other than http or https; the server checks again. */
+export const NAV_REFUSED = "Only http and https addresses work here.";
+const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
+/** "example.com:8080" is a host and port, not a scheme. */
+const HOST_PORT = /^[^/\s:]+:\d+(?:[/?#]|$)/;
+
+/** What the owner typed as an address: a full URL, or why it cannot be sent. A bare host gets https://. */
+export function addressOf(text: string): { url: string } | { error: string } {
+  const t = text.trim();
+  if (!t) return { error: "Type an address first." };
+  const scheme = HOST_PORT.test(t) ? undefined : SCHEME.exec(t)?.[1]?.toLowerCase();
+  if (scheme === undefined) return { url: `https://${t}` };
+  return scheme === "http" || scheme === "https" ? { url: t } : { error: NAV_REFUSED };
+}
+
 /** List endpoints answer an array or `{ sessions }` / `{ profiles }`. */
 function listOf<T>(body: unknown, key: string): T[] {
   if (Array.isArray(body)) return body as T[];
