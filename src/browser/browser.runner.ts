@@ -8,8 +8,8 @@ export interface RunResult {
   err: string;
 }
 
-/** Runs agent-browser with these args; injected in tests. */
-export type Runner = (argv: string[]) => Promise<RunResult>;
+/** Runs agent-browser with these args; `stdin` is for text that must stay off argv (see browser.secret.ts). Injected in tests. */
+export type Runner = (argv: string[], stdin?: string) => Promise<RunResult>;
 
 /**
  * The real runner: the pinned binary (installed on first use), our env (own runtime dir, no owner AGENT_BROWSER_*).
@@ -17,7 +17,7 @@ export type Runner = (argv: string[]) => Promise<RunResult>;
  */
 export function realRunner(ensure: () => Promise<string> = ensureAgentBrowser): Runner {
   let bin: Promise<string> | undefined;
-  return async (argv) => {
+  return async (argv, stdin) => {
     if (!bin) {
       const attempt = ensure();
       bin = attempt;
@@ -26,7 +26,7 @@ export function realRunner(ensure: () => Promise<string> = ensureAgentBrowser): 
       });
     }
     const exe = await bin;
-    const p = Bun.spawn([exe, ...argv], { env: launchEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+    const p = Bun.spawn([exe, ...argv], { env: launchEnv(), stdout: "pipe", stderr: "pipe", stdin: stdin === undefined ? "ignore" : new Blob([stdin]) });
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     return { code, out, err };
   };

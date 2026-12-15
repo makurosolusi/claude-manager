@@ -16,6 +16,10 @@ export type StoredSession = SessionRec & {
   acting?: number | null;
   /** Note from the profile store, e.g. that a clone may miss recent logins; shown to the agent on open. */
   warning?: string | null;
+  /** When `attention` (the agent needs the owner) was set; one owner notification per value. Null once cleared. */
+  needsYouAt?: number | null;
+  /** The page (host+path) auto-detection last flagged, so the same challenge page is flagged once per session. */
+  needsYouPage?: string | null;
 };
 
 const ID_RE = /^b-[a-z0-9]{1,8}-\d+$/;

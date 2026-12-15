@@ -43,6 +43,8 @@ export type BrowserSessionView = SessionRec & {
   warning: string | null;
   /** While the owner holds control with no dashboard tab open: when it goes back to the agent (epoch ms), else null. */
   handBackAt: number | null;
+  /** The agent asked for the owner (`attention`, masked like it) and since when; null when it does not. */
+  needsYou: { reason: string; at: number } | null;
 };
 
 /** The page's view of one stored session. */
@@ -52,6 +54,7 @@ export function sessionView(s: StoredSession, handBackAt: number | null = null):
     streamPort: null, daemonPid: null, createdAt: s.createdAt, lastBeat: s.lastBeat, lastAction: s.lastAction, url: s.url,
     control: s.control, attention: s.attention === null ? null : maskPaths(s.attention), headed: s.headed,
     ownerSince: s.ownerSince ?? null, warning: s.warning ? maskPaths(s.warning) : null, handBackAt,
+    needsYou: s.attention && s.needsYouAt ? { reason: maskPaths(s.attention), at: s.needsYouAt } : null,
   };
 }
 

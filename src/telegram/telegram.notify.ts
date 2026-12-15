@@ -1,6 +1,7 @@
 import type { Approval } from "../host/approvals.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
 import type { Card } from "../board/board.types.ts";
+import type { NeedsYouNote } from "../browser/browser.attention.ts";
 import type { Kind, OutboxItem } from "../nodes/nodes.types.ts";
 import type { CallbackAction } from "./telegram.contracts.ts";
 import { MD_MARK } from "./telegram.text.ts";
@@ -50,6 +51,8 @@ export interface TelegramNotifier {
   onNodeReports(node: string, items: readonly OutboxItem[]): void;
   /** A Telegram follow-up or promise notice ("done" kind, quiet hours apply); never held back by an open dashboard tab. */
   followUp(text: string, dedupe?: string): void;
+  /** An agent's browser needs the owner (a CAPTCHA, a login wall): one message per session and state. */
+  onBrowserNeedsYou(note: NeedsYouNote): void;
 }
 
 type AskQuestion = { question?: unknown; multiSelect?: unknown; options?: { label?: unknown }[] };
@@ -176,6 +179,11 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     },
     followUp(text, dedupe) {
       send("done", null, { text, urgent: false, ...(dedupe ? { dedupe } : {}) });
+    },
+    onBrowserNeedsYou(n) {
+      // As a permission question: urgent (quiet hours do not hold it), and quiet while the owner watches that manager
+      // unless AFK. The reason is the agent's words; the outbox redacts it.
+      send("questions", n.managerId, { text: `${n.agent}'s browser needs you: ${n.reason}\nOpen the Browser page in the dashboard to take over.`, urgent: true, dedupe: `browser:${n.session}:${n.at}` });
     },
     tick(summary) {
       const now = d.now();

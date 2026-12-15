@@ -1,3 +1,4 @@
+import { clearNeedsYou } from "../browser/browser.attention.ts";
 import { setControl } from "../browser/browser.control.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { reap } from "../browser/browser.reap.ts";
@@ -162,6 +163,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
       handBacks.delete(id);
       if (owners.get(id)?.size) return;
       setControl(id, "agent", `${DASHBOARD}:auto`)
+        .then((rec) => rec && clearNeedsYou(id))
         .catch((err: Error) => console.warn(`dashboard: hand ${id} back to the agent: ${err.message}`))
         .finally(push);
     }, o.handBackMs);
@@ -177,7 +179,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
       if (!rec) return refuse(ws, id, STATUS.notFound, `no browser session ${id}`);
       cancelHandBack(id);
       if (take) owners.set(id, (owners.get(id) ?? new Set()).add(ws));
-      else owners.delete(id);
+      else (owners.delete(id), clearNeedsYou(id)); // the owner dealt with what the agent needed them for
     } catch (err) {
       console.error(`dashboard: ${take ? "take over" : "hand back"} ${id}: ${(err as Error).message}`);
       return refuse(ws, id, STATUS.internal, `${take ? "take over" : "hand back"} ${id}: ${(err as Error).message}`);

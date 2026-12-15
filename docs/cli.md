@@ -153,6 +153,7 @@ A user-scope `install` (and each update) also writes the Claude Code skill `~/.c
 claude-manager browser open <url> --profile <name> --task "what for"   # start a browser, prints its session id
 claude-manager browser snapshot                                         # or click, fill, ...: any agent-browser verb
 claude-manager browser wait                                             # after exit 75: the owner has control
+claude-manager browser needs-you "a CAPTCHA on the login page"           # a human check: tells the owner, then run wait
 claude-manager browser close                                            # close your own sessions
 claude-manager browser login <profile> [<url>]                          # owner: log in once in a visible window
 claude-manager browser check                                            # robot-detection test pages
