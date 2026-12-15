@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { DeleteResult } from "../../attachments/storage.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Toast } from "@/components/toaster.tsx";
-import { markDeleted, markRestored } from "@/lib/attachments.deleted.ts";
+import { markDeleted, markRestored, onBatchRestored } from "@/lib/attachments.deleted.ts";
 import { plural } from "@/lib/format.ts";
 import { machineError } from "@/lib/machine.ts";
 import { deleteConfirmText, deleteImages, deletedUntil, restoreImages, type ImageId } from "@/lib/storage.client.ts";
@@ -32,6 +32,8 @@ export function addUndoHost(): () => void {
 }
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 const current = () => state;
+// A restore of the offer's batch by any path (a thumbnail's Restore, Undo) makes the offer stale: take it away.
+onBatchRestored((batch) => { if (state.offer?.batch === batch) setUndoOffer(null); });
 
 /** The delete flow of one Files card; `onDeleted` runs after a delete. */
 export function useImageDelete(onDeleted: () => void) {

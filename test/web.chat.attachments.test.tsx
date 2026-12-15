@@ -4,7 +4,7 @@ import type { DeleteResult } from "../src/attachments/storage.types.ts";
 import { ChatAttachments, FileRow, filesRefresh } from "../src/web/components/chat.attachments.list.tsx";
 import { addUndoHost, DeleteFlowView, setUndoOffer, UndoDeleteBar, UndoDeleteToast, type ImageDelete } from "../src/web/components/chat.attachments.delete.tsx";
 import { raiseRegion } from "../src/web/components/toaster.tsx";
-import { imagesChanged, markRestored, useImagesVersion } from "../src/web/lib/attachments.deleted.ts";
+import { imagesChanged, markRestored, resetDeleted, useImagesVersion } from "../src/web/lib/attachments.deleted.ts";
 import { pickAll, pickedItems, SelectBar, togglePick } from "../src/web/components/chat.attachments.select.tsx";
 import type { AttachmentItem } from "../src/attachments/attachments.types.ts";
 import { loadSession } from "../src/web/lib/api.write.ts";
@@ -129,6 +129,19 @@ describe("delete", () => {
     expect(toast.split(">Undo</button>")).toHaveLength(2);
     setUndoOffer(null);
     expect(renderToStaticMarkup(<UndoDeleteBar />)).toBe("");
+  });
+  test("a restore of the offer's batch by any path (a thumbnail's Restore) takes the stale offer away; another batch leaves it", () => {
+    setUndoOffer({ text: "Deleted 1 image.", batch: "B4" });
+    try {
+      markRestored("B-other");
+      expect(renderToStaticMarkup(<UndoDeleteToast />)).toContain("Deleted 1 image.");
+      markRestored("B4", ["u1:0"]); // what ImageGrid does after a thumbnail's Restore
+      expect(renderToStaticMarkup(<UndoDeleteToast />)).toBe("");
+      expect(renderToStaticMarkup(<UndoDeleteBar />)).toBe("");
+    } finally {
+      setUndoOffer(null);
+      resetDeleted();
+    }
   });
   test("only the drawer's Files card hosts the offer; the docked card leaves it to the toast", async () => {
     globalThis.fetch = (async () => Response.json({ write: true, token: "t" })) as unknown as typeof fetch; // test-only token

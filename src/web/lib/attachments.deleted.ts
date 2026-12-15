@@ -31,12 +31,21 @@ export function imagesChanged(): void {
 export const markDeleted = (items: readonly { uuid: string; idx: number }[], batch: string, until: number): void =>
   update((m) => { for (const i of items) m.set(imageKey(i.uuid, i.idx), { batch, until }); });
 
+const restoreWatchers = new Set<(batch: string) => void>();
+/** Calls `fn` with each batch restored in this tab, by any path (Undo, a thumbnail's Restore); returns the unsubscribe. */
+export function onBatchRestored(fn: (batch: string) => void): () => void {
+  restoreWatchers.add(fn);
+  return () => { restoreWatchers.delete(fn); };
+}
+
 /** Marks every image of trash batch `batch` as restored, those this tab deleted and those the chat showed as deleted (`keys`). */
-export const markRestored = (batch: string, keys: readonly string[] = []): void =>
+export function markRestored(batch: string, keys: readonly string[] = []): void {
   update((m) => {
     for (const [k, v] of m) if (v !== "restored" && v.batch === batch) m.set(k, "restored");
     for (const k of keys) m.set(k, "restored");
   });
+  for (const fn of restoreWatchers) fn(batch);
+}
 
 /** Test hook: forgets every mark. */
 export const resetDeleted = (): void => update((m) => m.clear());
