@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Maximize2 } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
-import { buttonOf, ClickCounter, clientPlatform, heldButton, isMacPlatform, isPasteKey, keyEvent, modifiersOf, navShortcut, wheelPixels, type NavShortcut } from "@/lib/browser.keys.ts";
+import { buttonOf, ClickCounter, clientPlatform, heldButton, isCopyKey, isMacPlatform, isPasteKey, keyEvent, modifiersOf, navShortcut, wheelDeltas, type NavShortcut } from "@/lib/browser.keys.ts";
+import { COPY_FAILED, writeClip } from "@/lib/browser.clip.ts";
 import { mouseInput, pasteInput, scalePoint, wheelInput, type StageInput } from "@/lib/browser.view.ts";
-import { useBrowserCanvas, VIEW_STATUS_LABEL, type ViewStatus } from "@/lib/use.browser.canvas.ts";
+import { useBrowserCanvas, useStageResize, VIEW_STATUS_LABEL, type ViewStatus } from "@/lib/use.browser.canvas.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 
 const CHIP: Record<ViewStatus, string> = {
   live: "bg-tone-success-bg text-tone-success-fg", idle: "bg-muted text-muted-foreground", connecting: "bg-muted text-muted-foreground",
   reconnecting: "bg-tone-warning-bg text-tone-warning-fg", ended: "bg-tone-danger-bg text-tone-danger-fg",
 };
+
+/** How long the copy-failed note stays. */
+const NOTE_MS = 4000;
 
 export interface BrowserCanvasProps {
   feed: BrowserFeed | null;
@@ -33,8 +37,20 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
   const keys = useRef<HTMLTextAreaElement>(null);
   const view = useBrowserCanvas(feed, id, canvas, connected);
   const [focused, setFocused] = useState(false);
-  useCanvasInput({ on: input && view.size !== null, canvas, keys, size: view.size, send: (ev) => void feed?.input(id, ev), setFocused, onShortcut });
+  const [note, setNote] = useState<string | null>(null);
   const stage = variant === "stage";
+  // Started inside the key press so the clipboard write keeps its user gesture while the page's answer travels.
+  const onCopy = () => {
+    if (!feed) return;
+    void writeClip(feed.copy(id)).then((ok) => setNote(ok ? null : COPY_FAILED));
+  };
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), NOTE_MS);
+    return () => clearTimeout(t);
+  }, [note]);
+  useCanvasInput({ on: input && view.size !== null, canvas, keys, size: view.size, send: (ev) => void feed?.input(id, ev), setFocused, onShortcut, onCopy });
+  useStageResize(feed, id, wrap, stage && input);
   const fullscreen = () => {
     const el = wrap.current;
     if (!el) return;
@@ -56,6 +72,7 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
         )}
       />
       {!view.size && <span className="text-xs text-muted-foreground">{placeholder}</span>}
+      {note && <span role="alert" className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-2 py-1 text-xs text-white">{note}</span>}
       {input && <textarea ref={keys} aria-label="Keyboard input for the page" autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false} className="sr-only" />}
       <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
         <span role="status" title={`${view.stats.fps} fps · ${view.stats.kbps} KB/s`} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", CHIP[view.status])}>{VIEW_STATUS_LABEL[view.status]}</span>
@@ -78,15 +95,17 @@ interface InputWiring {
   setFocused: (on: boolean) => void;
   /** Back, forward, reload and address-bar shortcuts; without it every key goes to the page. */
   onShortcut?: (s: NavShortcut) => void;
+  /** The copy shortcut: asks the page for its selection (the key itself is not sent). */
+  onCopy?: () => void;
 }
 
 /**
  * Native listeners while `on`: pointer (with capture and our own click count), wheel (non-passive, summed per animation
  * frame), keys and paste through a hidden textarea that takes focus on a press. Moves go once per animation frame.
  */
-function useCanvasInput({ on, canvas, keys, size, send, setFocused, onShortcut }: InputWiring): void {
-  const latest = useRef({ size, send, onShortcut });
-  latest.current = { size, send, onShortcut };
+function useCanvasInput({ on, canvas, keys, size, send, setFocused, onShortcut, onCopy }: InputWiring): void {
+  const latest = useRef({ size, send, onShortcut, onCopy });
+  latest.current = { size, send, onShortcut, onCopy };
   useEffect(() => {
     const c = canvas.current;
     const k = keys.current;
@@ -130,7 +149,8 @@ function useCanvasInput({ on, canvas, keys, size, send, setFocused, onShortcut }
       e.preventDefault();
       const p = at(e);
       const page = latest.current.size?.h ?? 0;
-      wheel = { ...p, dx: (wheel?.dx ?? 0) + wheelPixels(e.deltaX, e.deltaMode, page), dy: (wheel?.dy ?? 0) + wheelPixels(e.deltaY, e.deltaMode, page), mods: modifiersOf(e) };
+      const d = wheelDeltas(e, page);
+      wheel = { ...p, dx: (wheel?.dx ?? 0) + d.dx, dy: (wheel?.dy ?? 0) + d.dy, mods: modifiersOf(e) };
       later();
     };
     // A press on the canvas must not move focus off the textarea (or select text around it).
@@ -144,7 +164,14 @@ function useCanvasInput({ on, canvas, keys, size, send, setFocused, onShortcut }
       held.clear();
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return; // an IME is composing: compositionend brings the text
       if (isPasteKey(e, mac)) return; // the paste event brings the text
+      if (isCopyKey(e, mac) && latest.current.onCopy) {
+        e.preventDefault();
+        e.stopPropagation();
+        latest.current.onCopy();
+        return;
+      }
       const nav = navShortcut(e, mac);
       if (nav && latest.current.onShortcut) {
         // Browser shortcuts act on the page, not on the dashboard behind it.
@@ -172,6 +199,10 @@ function useCanvasInput({ on, canvas, keys, size, send, setFocused, onShortcut }
       e.preventDefault();
       send(pasteInput(e.clipboardData?.getData("text/plain") ?? ""));
     };
+    const onCompositionEnd = (e: CompositionEvent) => {
+      send(pasteInput(e.data));
+      k.value = "";
+    };
     const onFocus = () => setFocused(true);
     const onBlur = () => { release(); setFocused(false); };
 
@@ -179,7 +210,7 @@ function useCanvasInput({ on, canvas, keys, size, send, setFocused, onShortcut }
       [c, "pointerdown", onDown as EventListener], [c, "pointerup", onUp as EventListener], [c, "pointercancel", onUp as EventListener],
       [c, "pointermove", onMove as EventListener], [c, "wheel", onWheel as EventListener, { passive: false }],
       [c, "mousedown", keepFocus as EventListener], [c, "contextmenu", noMenu as EventListener],
-      [k, "keydown", onKeyDown as EventListener], [k, "keyup", onKeyUp as EventListener], [k, "paste", onPaste as EventListener],
+      [k, "keydown", onKeyDown as EventListener], [k, "keyup", onKeyUp as EventListener], [k, "paste", onPaste as EventListener], [k, "compositionend", onCompositionEnd as EventListener],
       [k, "focus", onFocus], [k, "blur", onBlur],
     ];
     for (const [t, type, fn, opts] of pairs) t.addEventListener(type, fn, opts);

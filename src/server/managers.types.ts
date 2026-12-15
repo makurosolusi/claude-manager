@@ -98,6 +98,14 @@ export type ClientFrame =
   | { type: "binput"; id: string; event: BrowserInputEvent }
   /** Navigate the page (input rights and the owner in control, as binput); `goto` needs an http(s) `url` (≤2048). One at a time per session. Answered with bnavres. */
   | { type: "bnav"; id: string; action: "back" | "forward" | "reload" | "goto"; url?: string }
+  /** Wave 3, same rights as binput, each answered with one bopres. Switch to, open or close a tab (`tab` = tN; switch needs it, close defaults to the current one). */
+  | { type: "btab"; id: string; action: "switch" | "new" | "close"; tab?: string }
+  /** Copy the page's selection: the sender alone gets bclip, then bopres. */
+  | { type: "bcopy"; id: string }
+  /** Answer the open JS dialog: accept (with `text` for a prompt, ≤10k, sent literally) or dismiss. */
+  | { type: "bdialog"; id: string; accept: boolean; text?: string }
+  /** The owner's pane size in CSS pixels: the page is resized to it (clamped 500-1440 x 300-900, debounced) while the owner holds control. */
+  | { type: "bresize"; id: string; w: number; h: number }
   /** Take over (`take: true`) or hand back the browser. */
   | { type: "bcontrol"; id: string; take: boolean };
 
@@ -126,7 +134,7 @@ export interface BrowserTab {
 }
 
 /** The browser client frame types. */
-export const BROWSER_FRAMES = ["bsub", "bunsub", "back", "binput", "bnav", "bcontrol"] as const;
+export const BROWSER_FRAMES = ["bsub", "bunsub", "back", "binput", "bnav", "btab", "bcopy", "bdialog", "bresize", "bcontrol"] as const;
 export type BrowserFrame = Extract<ClientFrame, { type: (typeof BROWSER_FRAMES)[number] }>;
 
 /** The terminal client frame types. */
@@ -168,6 +176,13 @@ export type ServerFrame =
   | { type: "bevent"; sessions: BrowserSessionView[] }
   /** The outcome of a bnav; `error` is one short line. While it runs, bstate carries loading: true. */
   | { type: "bnavres"; id: string; ok: boolean; error?: string }
+  /** The page's selected text (≤100k characters), only to the socket that sent bcopy. */
+  | { type: "bclip"; id: string; text: string }
+  /** A JS dialog (confirm, prompt, beforeunload) the page waits on, or `closed`: sent to viewers with input rights while the owner holds control. */
+  | { type: "bdialog"; id: string; kind: "alert" | "confirm" | "prompt" | "beforeunload"; message: string; prompt?: string }
+  | { type: "bdialog"; id: string; closed: true }
+  /** The outcome of a btab, bcopy, bdialog or bresize, to its sender; `error` is one short line. */
+  | { type: "bopres"; id: string; op: "tab" | "copy" | "dialog" | "resize"; ok: boolean; error?: string }
   /** A refused browser action: 400 bad frame, 403 no input rights, 404 no session, 409 owner not in control, 429 backed up, 502 stream failed. */
   | { type: "berror"; id: string; error: string; status: number };
 

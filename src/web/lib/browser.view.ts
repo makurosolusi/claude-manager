@@ -45,6 +45,21 @@ export type StageInput =
   | { type: "input_mouse"; eventType: "mouseWheel"; x: number; y: number; button: "none"; clickCount: 0; deltaX: number; deltaY: number; modifiers: number }
   | { type: "input_keyboard"; eventType: "keyDown" | "rawKeyDown" | "keyUp" | "char"; key: string; code: string; text?: string; windowsVirtualKeyCode: number; modifiers: number; commands?: BrowserKeyCommand[] }
   | { type: "input_insert_text"; text: string };
+/** What a `btab` asks for: show a tab, open a blank one, close one (`tab` is the "tN" id of switch and close). */
+export type TabAction = "switch" | "new" | "close";
+
+/** One `bdialog` that opens: the page's own alert, confirm, prompt or leave-page question. `prompt` is the default text of a prompt. */
+export interface BrowserDialogOpen { id: string; kind: "alert" | "confirm" | "prompt" | "beforeunload"; message: string; prompt?: string }
+/** One `bdialog` that closes (answered here, by the agent or by the page). */
+export interface BrowserDialogClosed { id: string; closed: true }
+export type BrowserDialogMsg = BrowserDialogOpen | BrowserDialogClosed;
+
+/** One `bclip`: the page's selected text, answering a `bcopy`. */
+export interface BrowserClip { id: string; text: string }
+
+/** One `bopres`: whether a tab, copy, dialog or resize request worked, and why not. */
+export interface BrowserOpResult { id: string; op: "tab" | "copy" | "dialog" | "resize"; ok: boolean; error?: string }
+
 /** What a `bnav` asks the page to do. */
 export type NavAction = "back" | "forward" | "reload" | "goto";
 

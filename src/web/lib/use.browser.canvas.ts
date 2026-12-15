@@ -114,6 +114,51 @@ export function forgetDecoders(live: readonly string[]): void {
   }
 }
 
+/** A resize of the stage area is sent once it has been still this long. */
+export const RESIZE_DEBOUNCE_MS = 300;
+
+/** Sends the stage area's size (CSS pixels) once it settles; a zero size is ignored. */
+export class ResizeSender {
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private lastSent = "";
+
+  constructor(private readonly send: (w: number, h: number) => void, private readonly wait: number = RESIZE_DEBOUNCE_MS) {}
+
+  /** The area is now w×h; the last call within the wait wins, and an unchanged size is not sent again. */
+  set(w: number, h: number): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    const [rw, rh] = [Math.round(w), Math.round(h)];
+    if (rw <= 0 || rh <= 0) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      if (this.lastSent === `${rw}x${rh}`) return;
+      this.lastSent = `${rw}x${rh}`;
+      this.send(rw, rh);
+    }, this.wait);
+  }
+
+  stop(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+  }
+}
+
+/** While `on` (the owner holds control), tells the page the size of `area` and again whenever it changes. */
+export function useStageResize(feed: BrowserFeed | null, id: string, area: RefObject<HTMLElement | null>, on: boolean): void {
+  useEffect(() => {
+    const el = area.current;
+    if (!on || !el || !feed || typeof ResizeObserver === "undefined") return;
+    const sender = new ResizeSender((w, h) => void feed.resize(id, w, h));
+    const watch = new ResizeObserver((entries) => {
+      const r = entries[entries.length - 1]?.contentRect;
+      if (r) sender.set(r.width, r.height);
+    });
+    watch.observe(el);
+    return () => { watch.disconnect(); sender.stop(); };
+  }, [feed, id, area, on]);
+}
+
 /** What the status chip says. */
 export type ViewStatus = "connecting" | "live" | "idle" | "ended" | "reconnecting";
 export const VIEW_STATUS_LABEL: Record<ViewStatus, string> = { connecting: "Connecting", live: "Live", idle: "Idle", ended: "Ended", reconnecting: "Reconnecting" };

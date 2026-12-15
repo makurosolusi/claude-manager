@@ -34,6 +34,8 @@ export interface ControlHubOptions {
   gone(id: string): void;
   /** Some socket with input rights watches this session now: the owner is still there. */
   present(id: string): boolean;
+  /** A session the owner held changed hands: "owner" on take-over, "agent" on hand-back, null once closed. Seen on any write, from any process. */
+  onControl?(id: string, control: "owner" | "agent" | null): void;
 }
 
 type Send = (ws: TermWs, frame: ServerFrame) => void;
@@ -46,6 +48,8 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
   /** Sockets that took control, per session: when the last one goes, the hand-back countdown starts. */
   const owners = new Map<string, Set<TermWs>>();
   const handBacks = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
+  /** Sessions last seen held by the owner, for onControl. */
+  const held = new Set<string>();
   let lastList: string | null = null;
   let reaping = false;
   const refuse = (ws: TermWs, id: string, status: number, error: string) => send(ws, { type: "berror", id, error, status });
@@ -99,6 +103,14 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
     // held from the start, with no bcontrol): only once none is left does the countdown run.
     for (const s of live) if (handsBack(s) && !here(s.id)) startHandBack(s.id);
     for (const s of live) if (!handsBack(s) || here(s.id)) cancelHandBack(s.id);
+    for (const s of live) {
+      const owner = s.control === "owner";
+      if (owner === held.has(s.id)) continue;
+      if (owner) held.add(s.id);
+      else held.delete(s.id);
+      o.onControl?.(s.id, owner ? "owner" : "agent");
+    }
+    for (const id of [...held]) if (!ids.has(id)) (held.delete(id), o.onControl?.(id, null));
     const sessions = live.map((s) => sessionView(s, handBacks.get(s.id)?.at ?? null));
     const json = JSON.stringify(sessions);
     if (json === lastList) return;

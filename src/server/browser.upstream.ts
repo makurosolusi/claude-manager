@@ -1,0 +1,159 @@
+import { hostPath } from "../browser/browser.audit.ts";
+import { ACTING_STALE_MS } from "../browser/browser.control.ts";
+import type { BrowserDeps } from "../browser/browser.deps.ts";
+import { readSession } from "../browser/browser.registry.ts";
+import { openUpstream, type StreamTab, type Upstream, type UpstreamFrame } from "./browser.frames.ts";
+import { upstreamFps, type Latest, type Pacer } from "./browser.pacing.ts";
+import type { TermWs } from "./managers.term.ts";
+import type { ServerFrame } from "./managers.types.ts";
+
+// The per-session feed of the browser broker: one ack-paced upstream per watched session, its page state (bstate) and
+// the open/stop lifecycle that follows the viewers. The broker (browser.broker.ts) owns the frames from the sockets.
+
+const BAD_GATEWAY = 502;
+
+type StreamState = "connecting" | "live" | "ended";
+export interface PageState {
+  url: string;
+  tabs: StreamTab[];
+  stream: StreamState;
+  loading: boolean;
+}
+
+export interface Feed {
+  viewers: Map<TermWs, Pacer>;
+  upstream: Upstream | null;
+  /** The newest frame, for a viewer who joins or acks later. */
+  last: Latest | null;
+  /** The broker's own frame counter: it keeps rising across stream reconnects. */
+  seq: number;
+  /** The upstream rate last asked for. */
+  fps: number;
+  state: PageState;
+  /** Upstream opens and stops of this session, one at a time. */
+  chain: Promise<void>;
+  dropped: number;
+}
+
+/** How often a viewer of a session still being opened checks whether the open is done. */
+const OPEN_POLL_MS = 100;
+
+/** True while the session's own open runs (browser.session.ts keeps `acting` set through its launch and `stream disable`); a crashed open counts as done after ACTING_STALE_MS. */
+function opening(id: string): boolean {
+  const r = readSession(id);
+  if (!r) throw new Error(`browser session ${id} was closed`);
+  return r.lastAction === "open" && !!r.acting && Date.now() - r.acting < ACTING_STALE_MS;
+}
+
+/** Resolves once the session's own open is done; throws if the session went away meanwhile. */
+async function opened(id: string): Promise<void> {
+  while (opening(id)) await Bun.sleep(OPEN_POLL_MS);
+}
+
+export interface UpstreamHooks {
+  send: (ws: TermWs, frame: ServerFrame) => void;
+  refuse: (ws: TermWs, id: string, status: number, error: string) => void;
+  canDrive: (ws: TermWs) => boolean;
+  deps: () => BrowserDeps;
+}
+
+/** The feeds of a broker, keyed by session id, with the state and upstream handling that goes with them. */
+export function createUpstreams(h: UpstreamHooks) {
+  const feeds = new Map<string, Feed>();
+
+  function feedOf(id: string, url: string): Feed {
+    let f = feeds.get(id);
+    const state: PageState = { url, tabs: [], stream: "connecting", loading: false };
+    if (!f) feeds.set(id, (f = { viewers: new Map(), upstream: null, last: null, seq: 0, fps: 0, state, chain: Promise.resolve(), dropped: 0 }));
+    return f;
+  }
+
+  /** The page state for one socket: full URLs only where it may drive the page, else host and path. */
+  function sendState(ws: TermWs, id: string, s: PageState) {
+    const full = h.canDrive(ws);
+    const url = (u: string) => (full ? u : hostPath(u));
+    h.send(ws, { type: "bstate", id, url: url(s.url), tabs: s.tabs.map((t) => ({ ...t, url: url(t.url) })), stream: s.stream, loading: s.loading });
+  }
+
+  function setState(id: string, feed: Feed, patch: Partial<PageState>) {
+    const next = { ...feed.state, ...patch };
+    if (JSON.stringify(next) === JSON.stringify(feed.state)) return;
+    feed.state = next;
+    for (const ws of feed.viewers.keys()) sendState(ws, id, next);
+  }
+
+  function onFrame(id: string, feed: Feed, f: UpstreamFrame) {
+    const seq = ++feed.seq;
+    feed.last = { seq, json: JSON.stringify({ type: "bframe", id, seq, data: f.data, w: f.w, h: f.h }) };
+    for (const v of feed.viewers.values()) v.offer();
+    if (f.seq !== null) feed.upstream?.ack(f.seq); // passed on: the stream may send the next one
+  }
+
+  /** Asks the upstream for the rate its viewers need now (a stage watching or only thumbs). */
+  function retune(feed: Feed) {
+    const fps = upstreamFps(feed.viewers.values());
+    if (!feed.upstream || fps === feed.fps) return;
+    feed.fps = fps;
+    feed.upstream.setFps(fps);
+  }
+
+  /** Ends every view of a session with one berror (stream failed or session gone); the page subscribes again if it wants. */
+  function endViews(id: string, feed: Feed, status: number, error: string) {
+    setState(id, feed, { stream: "ended" });
+    for (const [ws, v] of feed.viewers) {
+      v.stop();
+      h.refuse(ws, id, status, error);
+    }
+    feed.viewers.clear();
+    feed.last = null;
+  }
+
+  /** Brings the upstream in line with the viewers: open for the first, stop (stream disable) after the last. */
+  async function reconcile(id: string, feed: Feed) {
+    for (;;) {
+      if (feed.viewers.size > 0 && !feed.upstream) {
+        setState(id, feed, { stream: "connecting" });
+        // While the session's own open runs, its `stream disable` may land after our enable (acceptance bug A): a
+        // failure or an end then is not final; wait for the open to finish and connect again (enable is idempotent).
+        const early = opening(id);
+        const fps = upstreamFps(feed.viewers.values());
+        let up: Upstream;
+        try {
+          up = await openUpstream(id, h.deps().run, {
+            frame: (f) => feed.upstream === up && onFrame(id, feed, f),
+            state: (s) => feed.upstream === up && setState(id, feed, s),
+            ended: (why) => {
+              if (feed.upstream !== up) return;
+              feed.upstream = null;
+              if (early) return void sync(id, feed);
+              endViews(id, feed, BAD_GATEWAY, `live view ended: ${why}`);
+            },
+          }, { maxFps: fps });
+        } catch (err) {
+          if (!early) throw err;
+          await opened(id);
+          continue;
+        }
+        [feed.upstream, feed.fps] = [up, fps];
+        setState(id, feed, { stream: "live" });
+        retune(feed);
+      } else if (feed.viewers.size === 0 && feed.upstream) {
+        const up = feed.upstream;
+        [feed.upstream, feed.last] = [null, null];
+        await up.stop();
+      } else return;
+    }
+  }
+
+  function sync(id: string, feed: Feed) {
+    feed.chain = feed.chain
+      .then(() => reconcile(id, feed))
+      .catch((err: Error) => {
+        console.warn(`dashboard: browser live view of ${id}: ${err.message}`);
+        endViews(id, feed, BAD_GATEWAY, `live view of ${id} failed: ${err.message}`);
+      });
+    return feed.chain;
+  }
+
+  return { feeds, feedOf, sendState, setState, retune, endViews, sync };
+}

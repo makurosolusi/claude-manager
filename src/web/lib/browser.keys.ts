@@ -82,6 +82,9 @@ export interface KeyLike { key: string; code?: string; altKey?: boolean; ctrlKey
 /** The paste shortcut (Meta+V on a Mac, Ctrl+V elsewhere): left to the browser so a paste event brings the clipboard text. */
 export const isPasteKey = (e: KeyLike, mac: boolean): boolean => e.key.toLowerCase() === "v" && !e.altKey && !!(mac ? e.metaKey : e.ctrlKey);
 
+/** The copy shortcut (Meta+C on a Mac, Ctrl+C elsewhere): the canvas asks the page for its selection instead of sending the key. */
+export const isCopyKey = (e: KeyLike, mac: boolean): boolean => e.key.toLowerCase() === "c" && !e.altKey && !e.shiftKey && !!(mac ? e.metaKey : e.ctrlKey);
+
 /** A browser shortcut the canvas answers itself instead of sending to the page. */
 export type NavShortcut = "back" | "forward" | "reload" | "address";
 
@@ -94,7 +97,7 @@ export function navShortcut(e: KeyLike, mac: boolean): NavShortcut | null {
   return null;
 }
 
-/** IME composition keys are not keystrokes of their own (IME text arrives in wave 3 via compositionend). */
+/** IME composition keys are not keystrokes of their own; the composed text arrives with compositionend. */
 const composing = (e: KeyLike): boolean => !!e.isComposing || e.keyCode === 229;
 
 /** Text a key types: one character with no Ctrl/Meta held; Enter types "\r" so forms submit. */
@@ -156,3 +159,10 @@ export const LINE_PX = 16;
 
 /** A wheel delta in pixels: lines ×16, pages × the view height. */
 export const wheelPixels = (delta: number, mode: number, pageHeight: number): number => (mode === LINE ? delta * LINE_PX : mode === PAGE ? delta * pageHeight : delta);
+
+/** A wheel turn in pixels. Chrome sends no sideways scroll for Shift+wheel on a mouse, so a vertical turn with Shift becomes a horizontal one. */
+export function wheelDeltas(e: { deltaX: number; deltaY: number; deltaMode: number; shiftKey?: boolean }, pageHeight: number): { dx: number; dy: number } {
+  const dx = wheelPixels(e.deltaX, e.deltaMode, pageHeight);
+  const dy = wheelPixels(e.deltaY, e.deltaMode, pageHeight);
+  return e.shiftKey && dx === 0 ? { dx: dy, dy: 0 } : { dx, dy };
+}
