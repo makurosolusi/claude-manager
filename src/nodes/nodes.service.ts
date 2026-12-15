@@ -116,8 +116,8 @@ export async function noteMachine(kind: "machine.added" | "machine.removed", det
   }
 }
 
-/** Registers a node: checks it over ssh (protocol, sign-in), joins it as this laptop, stores it. The warning says what needs the owner's attention. */
-export async function addNode(c: NodesCtx, name: string, alias: string): Promise<{ name: string; alias: string; warning: string | null; status: RemoteStatus }> {
+/** Registers a node: checks it over ssh (protocol, sign-in), joins it as this laptop, stores it, and fires one machine.added event naming it as `what`. The warning says what needs the owner's attention. */
+export async function addNode(c: NodesCtx, name: string, alias: string, what: "node" | "remote" = "node"): Promise<{ name: string; alias: string; warning: string | null; status: RemoteStatus }> {
   assertNodeName(name); assertAlias(alias);
   const exists = () => new CliError(`node ${name} already exists; remove it first: claude-manager nodes rm ${name}`, 1, "conflict");
   if (c.db.query("SELECT 1 FROM nodes WHERE name=?").get(name)) throw exists();
@@ -134,7 +134,7 @@ export async function addNode(c: NodesCtx, name: string, alias: string): Promise
     if (/UNIQUE|constraint/i.test((e as Error).message)) throw exists();
     throw new CliError(`could not store node ${name}: ${(e as Error).message}`, 1, "server");
   }
-  await noteMachine("machine.added", `node ${name}`, at);
+  await noteMachine("machine.added", `${what} ${name}`, at);
   return { name, alias, warning: signInWarning(st, alias), status: st };
 }
 

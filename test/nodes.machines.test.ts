@@ -3,13 +3,21 @@ import type { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { handleLifecycle, SESSION_CONTEXT_MAX_CHARS } from "../src/commands/hook.lifecycle.ts";
+import { readBrain, writeBrain } from "../src/brain/brain.store.ts";
+import { emptyBrain } from "../src/brain/brain.types.ts";
+import { fitContext, handleLifecycle, SESSION_CONTEXT_MAX_CHARS } from "../src/commands/hook.lifecycle.ts";
+import { commands } from "../src/commands/commands.registry.ts";
+import { pageOf, renderPage } from "../src/guide/guide.render.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
+import { MANAGER_IDENTITY_MAX } from "../src/policy/policy.identity.ts";
+import { addReminder } from "../src/reminders/reminder.store.ts";
 import { pendingContext } from "../src/commands/hook.context.ts";
 import { nodesBlock } from "../src/nodes/nodes.context.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { MACHINES_HEADER, MACHINES_RULE } from "../src/nodes/nodes.machines.ts";
 import { addNode, removeNode, type NodesCtx } from "../src/nodes/nodes.service.ts";
 import type { RunSsh } from "../src/nodes/nodes.ssh.ts";
+import { addRemote, editRemote } from "../src/nodes/remotes.service.ts";
 import { SEEN_WRITE_MS } from "../src/nodes/nodes.supervisor.stream.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -69,6 +77,42 @@ describe("machines block", () => {
   });
 });
 
+test("guide machines opens the nodes topic; guide machine stays the machine command alone", () => {
+  expect(renderPage(pageOf(["machines"], "claude-manager", commands))).toContain("Machines you can reach");
+  const machine = renderPage(pageOf(["machine"], "claude-manager", commands));
+  expect(machine).toStartWith("# machine:");
+  expect(machine).not.toContain("nodes");
+});
+
+describe("session context cap", () => {
+  const IDENTITY = "You are the manager of the workers";
+
+  test("fitContext cuts the blocks, never the identity tail", () => {
+    const tail = `${IDENTITY} (tail).`;
+    const out = fitContext(["a".repeat(SESSION_CONTEXT_MAX_CHARS), "b".repeat(5000)], tail);
+    expect(out.length).toBeLessThanOrEqual(SESSION_CONTEXT_MAX_CHARS);
+    expect(out.endsWith(`\n\n${tail}`)).toBe(true);
+    expect(fitContext(["short"], tail)).toBe(`short\n\n${tail}`);
+  });
+
+  test("a long brain, reminders and many machines still end with the whole identity line", async () => {
+    for (let i = 0; i < 40; i++) node(`n${String(i).padStart(2, "0")}-${"x".repeat(50)}`);
+    const cwd = project();
+    const brain = emptyBrain();
+    brain.sections.decisions = Array.from({ length: 50 }, (_, i) => ({ id: `b${i + 1}`, text: `decision ${i} ${"y".repeat(150)}`, src: "owner", at: new Date().toISOString() }));
+    writeBrain(projectKeyOf(cwd), brain, readBrain(projectKeyOf(cwd)).etag);
+    for (let i = 0; i < 8; i++) await addReminder({ text: `reminder ${i} ${"z".repeat(150)}`, due: "next-session", scope: "project", project: cwd }, "owner");
+    const out = handleLifecycle("session-start", manager(cwd, { source: "startup" }), {}, {});
+    const text = (JSON.parse(out) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
+    expect(text.length).toBeLessThanOrEqual(SESSION_CONTEXT_MAX_CHARS);
+    expect(text).toContain("Machines you can reach");
+    expect(text).toContain("Reminders:");
+    const identity = text.slice(text.lastIndexOf(IDENTITY));
+    expect(identity).toContain("workers status --json");
+    expect(identity.length).toBeLessThanOrEqual(MANAGER_IDENTITY_MAX);
+  });
+});
+
 describe("machine events", () => {
   const ssh: RunSsh = async (_alias, remote) => ({ code: 0, stdout: remote[1] === "status" ? JSON.stringify({ protocol: 1, nodeVersion: "3.22.1", claudeSignedIn: true }) : "", stderr: "", timedOut: false, authFailed: false });
   const ctx = (): NodesCtx => ({ db, ssh, now: () => NOW, host: "laptop" });
@@ -83,5 +127,20 @@ describe("machine events", () => {
     expect(added).toContain("claude-manager nodes list");
     await removeNode(ctx(), "noc-9");
     expect(pendingContext(manager(cwd), process.env, {})).toContain("Machine removed: node noc-9");
+  });
+
+  test("remotes add of a new node is one event; a rename is removed then added", async () => {
+    const remoteSsh: RunSsh = async (_alias, remote) => ({ code: 0, stdout: remote[1] === "status" ? JSON.stringify({ protocol: 1, nodeVersion: "3.22.1", claudeSignedIn: true, dashboard: { port: 6000, running: true } }) : "", stderr: "", timedOut: false, authFailed: false });
+    const c: NodesCtx = { db, ssh: remoteSsh, now: () => NOW, host: "laptop" };
+    const cwd = project();
+    pendingContext(manager(cwd), process.env, {}); // sets the cursor
+    expect((await addRemote(c, "box", "box-ssh", { bindable: () => true })).remote).not.toBeNull();
+    const added = pendingContext(manager(cwd), process.env, {});
+    expect(added.match(/Machine added/g)).toHaveLength(1);
+    expect(added).toContain("Machine added: remote box");
+    await editRemote(c, "box", { newName: "box2" });
+    const renamed = pendingContext(manager(cwd), process.env, {});
+    expect(renamed.indexOf("Machine removed: node box")).toBeLessThan(renamed.indexOf("Machine added: node box2"));
+    expect(renamed.indexOf("Machine removed: node box")).toBeGreaterThanOrEqual(0);
   });
 });

@@ -140,7 +140,16 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  return startOutput(startTitle(input, env), [ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
+  const blocks = [ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager)];
+  return startOutput(startTitle(input, env), fitContext(blocks, managerIdentity(loadSnapshot(), env)));
+}
+
+/** The blocks then `tail` (who this session is), within `max`: the blocks are cut to make room, never `tail`. */
+export function fitContext(blocks: string[], tail: string, max = SESSION_CONTEXT_MAX_CHARS): string {
+  const head = blocks.filter(Boolean).join("\n\n");
+  if (!tail) return head.slice(0, max);
+  const room = max - tail.length - 2;
+  return [room > 0 ? head.slice(0, room) : "", tail].filter(Boolean).join("\n\n");
 }
 
 /**
