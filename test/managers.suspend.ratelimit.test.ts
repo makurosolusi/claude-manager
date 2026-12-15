@@ -31,14 +31,14 @@ function scene(port: MemPort) {
   const work = (what: string) => {
     calls.push(what);
     return new Promise<void>((res) => pending.push(() => {
-      Object.assign(rec, { pid: 1, exit: null, conn: { ...rec.conn!, id: port.pick(new Date(clock.t)).entry?.id ?? null } });
+      Object.assign(rec, { pid: 1, exit: null, resumeAt: undefined, conn: { ...rec.conn!, id: port.pick(new Date(clock.t)).entry?.id ?? null } }); // a send drops resumeAt
       res();
     }));
   };
   const registry: FailoverRegistry = {
     list: () => [{ ...rec }],
     stop: async (_id, reason) => (calls.push(`stop ${reason}`), Object.assign(rec, { pid: null, exit: { code: 0, signal: null, at: "x", reason } })),
-    recordExit: (_id, p) => Object.assign(rec, { note: p.note }),
+    recordExit: (_id, p) => Object.assign(rec, { note: p.note, ...(p.resumeAt ? { resumeAt: p.resumeAt } : {}) }),
     sendNote: () => work("note"),
     resendTurn: () => work("resend").then(() => true),
     lastTurnUuid: () => "turn-m0",
@@ -80,7 +80,7 @@ describe("every connection rate-limited after earlier failovers", () => {
     await s.advanceTo(T0 + 3000);
     await s.finishAll();
     expect(s.rec.conn?.id).toBe("b");
-    // 2. B rate-limited too: none usable, parked until A's reset (switch 2 of 2).
+    // 2. B rate-limited too: none usable, parked until A's reset (a park, not a switch: the cap does not count it).
     s.ev(limit(resetB));
     s.ev(r429);
     await s.flush();
@@ -97,12 +97,74 @@ describe("every connection rate-limited after earlier failovers", () => {
     await s.flush();
     expect(s.calls.slice(before)).toEqual(["stop connection"]); // parked, not left with a dead turn
     expect(s.turns.at(-1)).toMatchObject({ ok: false, error: { class: "rate_limit", message: expect.stringContaining("Every Claude connection is exhausted; this chat resumes at") } });
+    expect(s.rec.resumeAt).toBeDefined(); // the record shows the armed resume
     // 5. Both resets pass: the parked chat resumes by itself.
     await s.advanceTo(T0 + 40 * MIN);
     await s.advanceTo(T0 + 40 * MIN + 3001);
     await s.finishAll();
     expect(s.calls.slice(before)).toEqual(["stop connection", "note"]);
     expect(s.logs.some((l) => l.includes("connection switches this turn; leaving the error to the owner"))).toBe(false);
+  });
+
+  test("past the switch cap with a connection still usable: parked for the earliest reset, then resumed", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const s = scene(port);
+    const at = (ms: number) => new Date(T0 + ms).toISOString();
+    const step = async (resetsAt: string, t: number) => {
+      s.ev(limit(resetsAt));
+      s.ev(r429);
+      await s.flush();
+      await s.advanceTo(t);
+      await s.finishAll();
+    };
+    await step(at(MIN), T0 + 3000); // A limited a minute: switch 1, to B
+    await s.advanceTo(T0 + MIN + 1);
+    await step(at(MIN + 20_000), T0 + MIN + 4000); // B limited 20 s, A is back: switch 2, to A
+    expect(s.rec.conn?.id).toBe("a");
+    await s.advanceTo(T0 + MIN + 30_000); // B is back too
+    const before = s.calls.length;
+    s.ev(limit(at(30 * MIN)));
+    s.ev(r429); // A again: B is usable, but this turn already switched twice
+    await s.flush();
+    expect(s.calls.slice(before)).toEqual(["stop connection"]);
+    expect(s.turns.at(-1)?.error?.message).toBe(`Claude connections failed 2 times this turn; this chat resumes at ${at(30 * MIN)}`);
+    expect(s.rec.resumeAt).toBe(at(30 * MIN));
+    await s.advanceTo(T0 + 30 * MIN);
+    await s.advanceTo(T0 + 30 * MIN + 3001);
+    await s.finishAll();
+    expect(s.calls.slice(before)).toEqual(["stop connection", "note"]);
+  });
+});
+
+describe("the watchdog during a long all-429 outage", () => {
+  const open = (rec: ManagerRecord, alerts: string[], now: () => number) =>
+    new SuspendWatch({ list: () => [rec], openTasks: () => 2, alert: (r) => void alerts.push(r.id), now });
+
+  test("6 hours of hourly park and resume, each with its resume armed: at most one alert", () => {
+    let now = T0;
+    const alerts: string[] = [];
+    const rec: ManagerRecord = { ...newRecord({ id: "m1", cwd: "/w", agent: "manager" }, new Date(T0)), status: "suspended", exit: null };
+    const watch = open(rec, alerts, () => now);
+    for (let t = 0; t <= 6 * 60; t += 5) {
+      now = T0 + t * MIN;
+      if (t % 60 === 0) Object.assign(rec, { exit: { code: 0, signal: null, at: new Date(now + 1000).toISOString(), reason: "connection" }, resumeAt: new Date(now + 60 * MIN).toISOString() });
+      watch.tick();
+    }
+    expect(alerts.length).toBeLessThanOrEqual(1);
+  });
+
+  test("a resume time that passed with the chat still suspended alerts once, after the grace time", () => {
+    let now = T0;
+    const alerts: string[] = [];
+    const rec: ManagerRecord = { ...newRecord({ id: "m1", cwd: "/w", agent: "manager" }, new Date(T0)), status: "suspended", resumeAt: new Date(T0 + 60 * MIN).toISOString(), exit: { code: 0, signal: null, at: new Date(T0).toISOString(), reason: "connection" } };
+    const watch = open(rec, alerts, () => now);
+    now = T0 + (60 + SUSPENDED_ALERT_MIN - 1) * MIN;
+    expect(watch.tick()).toEqual([]); // armed, or not yet past the grace time after it
+    now = T0 + (60 + SUSPENDED_ALERT_MIN) * MIN;
+    expect(watch.tick()).toEqual(["m1"]);
+    now += 3 * 60 * MIN;
+    expect(watch.tick()).toEqual([]);
+    expect(alerts).toEqual(["m1"]);
   });
 });
 

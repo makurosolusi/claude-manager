@@ -45,7 +45,8 @@ export interface TurnFailureInput {
 }
 
 /** A denied tool result in the host's own words: a policy hook reason, the unattended-node deny or the approval timeout. */
-const AUTO_DENY = /claude-manager[: ]|This node is unattended|The owner did not answer within/;
+// Anchored at the start of the preview, so a tool's own output that merely mentions "claude-manager" never counts.
+const AUTO_DENY = /^\s*(?:claude-manager(?: sleep mode)?: |This node is unattended: nobody answers prompts here|The owner did not answer within \d+ minutes|The owner is asleep until )/;
 
 /** What interrupted a turn, for the interrupted marker: a person, a named host rule, an automatic deny, or Claude Code itself. */
 function interrupter(i: TurnFailureInput): string {
@@ -53,7 +54,8 @@ function interrupter(i: TurnFailureInput): string {
   if (c?.by === "owner") return "the owner (a person)";
   const host = c && (c.rule ?? { budget: "the budget guard", "send-now": `a new message sent with "now"`, restart: "a restart of the session", host: "the host" }[c.by]);
   if (host) return `${host}; no person did it`;
-  const denied = i.events.some((e) => e.type === "tool_result" && e.isError && AUTO_DENY.test(e.preview));
+  const last = i.events.filter((e) => e.type === "tool_result").at(-1); // only the call the turn ended on
+  const denied = last?.type === "tool_result" && last.isError && AUTO_DENY.test(last.preview);
   return denied ? "Claude Code after a tool call the policy denied automatically; no person did it" : "Claude Code itself; no person and no host interrupt was recorded";
 }
 

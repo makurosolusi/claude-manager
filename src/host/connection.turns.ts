@@ -60,14 +60,18 @@ export class TurnResults {
     this.fails.set(id, f);
   }
 
-  /** One event of `id`'s running turn: the ones that explain a failure (API retries, errors, tool calls) are kept. */
+  /**
+   * One event of `id`'s running turn: the ones that explain a failure (API retries, errors, tool calls) are kept. A good
+   * tool result is kept without its text, so the classifier knows which call the turn really ended on.
+   */
   note(id: string, ev: UiEvent): void {
-    const keep = ev.type === "retry" || (ev.type === "message" && (ev.error || ev.toolUses.length)) || (ev.type === "tool_result" && ev.isError) || (ev.type === "worker" && ev.toolUses?.length);
+    const keep = ev.type === "retry" || (ev.type === "message" && (ev.error || ev.toolUses.length)) || ev.type === "tool_result" || (ev.type === "worker" && ev.toolUses?.length);
     if (!keep) return;
     const tools = sideEffectTools([ev]);
     if (tools.length) this.effects.set(id, new Set([...(this.effects.get(id) ?? []), ...tools]));
     const list = this.events.get(id) ?? [];
-    list.push(ev.type === "message" ? { ...ev, text: ev.text.slice(0, 300), toolUses: ev.toolUses.map(({ id: tid, name }) => ({ id: tid, name, input: null })) } : ev);
+    list.push(ev.type === "message" ? { ...ev, text: ev.text.slice(0, 300), toolUses: ev.toolUses.map(({ id: tid, name }) => ({ id: tid, name, input: null })) }
+      : ev.type === "tool_result" && !ev.isError ? { type: "tool_result", toolUseId: ev.toolUseId, isError: false, preview: "" } : ev);
     if (list.length > TURN_EVENTS_MAX) list.shift();
     this.events.set(id, list);
   }

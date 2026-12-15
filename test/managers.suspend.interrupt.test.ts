@@ -38,6 +38,31 @@ describe("the interrupted marker names who did it", () => {
     expect(none.cause).not.toContain('a stop or a message sent with "now"');
   });
 
+  test("a tool's own output that mentions claude-manager, or a deny that is not the last call, is no policy deny", () => {
+    const itself = "The turn was interrupted by Claude Code itself; no person and no host interrupt was recorded";
+    const failingTest = denied("error: expect(received).toBe(expected)\n  at claude-manager src/host/x.ts: claude-manager: bad");
+    expect(classifyTurn(interrupted({ events: [failingTest] })).cause).toBe(itself);
+    expect(classifyTurn(interrupted({ events: [denied("bun test v1.4\nclaude-manager: 3 fail")] })).cause).toBe(itself);
+    const laterOk: UiEvent = { type: "tool_result", toolUseId: "tu2", isError: false, preview: "" };
+    expect(classifyTurn(interrupted({ events: [denied(SLEEP_UNATTENDED_DENY), laterOk] })).cause).toBe(itself);
+  });
+
+  test("TurnResults keeps a good tool result (without its text), so an earlier deny does not colour the marker", () => {
+    const notes: { ok: boolean; error?: TurnError }[] = [];
+    const t = new TurnResults({
+      registry: { noteTurn: (_id, r) => void notes.push(r), lastTurnUuid: () => "u1", list: () => [{ id: "m" } as ManagerRecord], childStderr: () => "", resendTurn: async () => true },
+      port: memPort([]), now: () => T0, log: () => undefined, timers: { set: () => 0, clear: () => undefined },
+    });
+    const end = { type: "turn_end", subtype: "error_during_execution", isError: true, costUsd: 0, durationMs: 1, terminalReason: "interrupted", userMessageUuid: "u1" } as const;
+    t.note("m", denied(SLEEP_UNATTENDED_DENY));
+    t.note("m", { type: "tool_result", toolUseId: "tu2", isError: false, preview: "secret-ish output" });
+    t.end("m", end, undefined, false);
+    expect(notes.at(-1)?.error?.message).toContain("Claude Code itself");
+    t.note("m", denied(SLEEP_UNATTENDED_DENY));
+    t.end("m", end, undefined, false);
+    expect(notes.at(-1)?.error?.message).toContain("the policy denied automatically");
+  });
+
   test("lastError carries the cut the turn_end brought", () => {
     const notes: { ok: boolean; error?: TurnError }[] = [];
     const t = new TurnResults({

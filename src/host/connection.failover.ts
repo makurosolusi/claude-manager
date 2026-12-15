@@ -18,6 +18,8 @@ import type { WorkerView } from "./workers.types.ts";
 
 export const FAILOVER_CONCURRENCY = 2;
 export const FAILOVER_JITTER_MS = 3_000;
+/** After a timed release, how long the other parked chats wait for the first one's good turn before the next goes. */
+export const FAILOVER_PROBE_GAP_MS = 60_000;
 
 /** The turn a resumed chat gets when its last turn already reached Claude Code. */
 export const failoverNote = (from: string, why: "rate-limited" | "rejected", to: string) =>
@@ -103,8 +105,11 @@ export class ConnectionFailover {
       if (pick.waitUntil) this.armWait(pick.waitUntil);
       return 0;
     }
-    const jobs = [...this.waiting.values()];
-    this.waiting.clear();
+    // A timed release sends one chat first: the rest follow its good turn (`onTurnEnd`) or, at the latest, one per
+    // FAILOVER_PROBE_GAP_MS, so N parked chats don't each burn a turn on an entry that is still limited.
+    const jobs = owner ? [...this.waiting.values()] : [this.waiting.values().next().value!];
+    for (const j of jobs) this.waiting.delete(j.id);
+    if (this.waiting.size) this.armWait(new Date(this.now() + FAILOVER_PROBE_GAP_MS).toISOString());
     if (!owner) {
       this.guard("-", "saving the current connection", () => this.d.port.setCurrent(pick.entry!.id));
       this.emit({ kind: this.toTop(pick.entry, null) ? "back-to-primary" : "switch", cause: "429", from: null, to: this.ref(pick.entry), managers: jobs.map((j) => j.id), workers: [] });
@@ -169,17 +174,19 @@ export class ConnectionFailover {
     }
     this.turns.seen(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
     if (rec.mode === "terminal") return; // the owner restarts it (health: "Restart with <next>")
-    // The cap stops switches between usable entries; with none usable the chat is parked for the earliest reset, never
-    // left with a dead turn nothing resumes (it was then reaped idle and stayed suspended silently).
+    // The cap stops ping-pong between entries within one turn. Capped, or with none usable, the chat is parked for the
+    // earliest reset, never left with a dead turn nothing resumes (it was then reaped idle and stayed suspended silently).
     const n = (this.switches.get(id) ?? 0) + (to ? 1 : 0);
-    if (to && n > Math.max(1, port.list().entries.length)) return this.d.log(`manager ${id}: ${n - 1} connection switches this turn; leaving the error to the owner`);
-    this.switches.set(id, n);
+    const capped = !!to && n > Math.max(1, port.list().entries.length);
+    if (capped) [to, waitUntil] = [null, this.earliestReset(at)];
+    else this.switches.set(id, n);
     this.handling.add(id);
     if (to && !replaced) this.guard(id, "saving the current connection", () => port.setCurrent(to!.id));
     const job: Job = { id, from: from.name, why };
+    const parked = capped ? `Claude connections failed ${n - 1} times this turn` : "Every Claude connection is exhausted";
     this.turns.error(id, to
       ? { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause}); switching to ${to.name}`, retrying: true }
-      : { class: cls, message: waitUntil ? `Every Claude connection is exhausted; this chat resumes at ${waitUntil}` : "Every Claude connection was rejected; replace a token in Settings › Claude › Connections" });
+      : { class: cls, message: waitUntil ? `${parked}; this chat resumes at ${waitUntil}` : `${capped ? parked : "Every Claude connection was rejected"}; replace a token in Settings › Claude › Connections` });
     this.d.log(`manager ${id}: connection ${job.from} ${why}; stopping to switch`);
     void this.d.registry.stop(id, "connection")
       .then(() => (to ? this.enqueue(job) : this.wait(job, waitUntil)))
@@ -238,9 +245,19 @@ export class ConnectionFailover {
     if (until) this.armWait(until);
   }
 
+  /** Arms the release timer and writes its time as every parked chat's `resumeAt` (health; the watchdog stays quiet till then). */
   private armWait(until: string): void {
     if (this.waitTimer !== null) this.timers.clear(this.waitTimer);
     this.waitTimer = this.timers.set(() => (this.waitTimer = null, this.release(false)), Math.max(0, Date.parse(until) - this.now()));
+    for (const id of this.waiting.keys()) {
+      const rec = this.d.registry.list().find((m) => m.id === id);
+      if (rec?.exit && rec.pid === null) this.guard(id, "recording the resume time", () => this.d.registry.recordExit(id, { exit: rec.exit, resumeAt: until }));
+    }
+  }
+
+  /** The earliest time an exhausted entry frees up, or null when none has one (rejected entries wait for the owner). */
+  private earliestReset(at: Date): string | null {
+    return this.d.port.list().entries.map((e) => this.d.port.health(e, at)).filter((h) => h.status === "exhausted" && h.until).map((h) => h.until!).sort()[0] ?? null;
   }
 
   /** True when `to` is the top of the try order (manual: the preferred entry) and `fromId` is not. */

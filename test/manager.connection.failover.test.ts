@@ -140,7 +140,11 @@ describe("session failover", () => {
     expect(s.calls.filter((c) => !c.startsWith("stop"))).toEqual([]);
     await s.advance(60_000); // the reset passed
     await s.advance(3000); // the jitter
-    expect(s.calls.filter((c) => !c.startsWith("stop")).sort()).toEqual(["resend m0", "resend m1"]);
+    expect(s.calls.filter((c) => !c.startsWith("stop"))).toEqual(["resend m0"]); // one chat first
+    await s.finishAll();
+    s.ev("m0", { type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null });
+    await s.advance(3000); // its good turn lets the rest go
+    expect(s.calls.filter((c) => !c.startsWith("stop"))).toEqual(["resend m0", "resend m1"]);
   });
 
   test("5xx and overloaded never stop a chat; the failed turn records the class and is sent again once", async () => {
@@ -159,7 +163,7 @@ describe("session failover", () => {
     expect(s.turns.get("m0")).toEqual({ ok: true });
   });
 
-  test("switches per turn are capped at the entry count", async () => {
+  test("switches per turn are capped at the entry count; past the cap the chat is parked, not left with a dead turn", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
     const s = scene(port, 1);
     for (let i = 0; i < 4; i++) {
@@ -170,8 +174,9 @@ describe("session failover", () => {
       await s.finishAll();
       Object.assign(s.recs[0]!, { conn: { ...s.recs[0]!.conn!, id: "a" } });
     }
-    expect(s.calls.filter((c) => c.startsWith("stop")).length).toBe(2);
-    expect(s.notes.some((l) => l.includes("connection switches this turn"))).toBe(true);
+    expect(s.calls.filter((c) => c.startsWith("stop")).length).toBe(3); // two switches, then the park
+    expect(s.calls.filter((c) => c.startsWith("resend") || c.startsWith("note")).length).toBe(2); // the park resumes nothing by itself
+    expect(s.turns.get("m0")?.error?.message).toBe("Claude connections failed 2 times this turn; replace a token in Settings › Claude › Connections");
   });
 
   test("a terminal session is marked but never switched; health offers a restart with the next entry", async () => {
