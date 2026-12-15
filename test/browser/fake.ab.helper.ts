@@ -2,7 +2,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { homeDir, type Knobs, type SessionState } from "./fake.ab";
+import { homeDir, type Knobs, type SessionState, writeJsonAtomic } from "./fake.ab";
 
 const FAKE_SCRIPT = join(import.meta.dir, "fake.ab.ts");
 
@@ -64,7 +64,7 @@ export function writeFakeAb(root = mkdtempSync(join(tmpdir(), "fake-ab-"))): Fak
       const s = session(id) ?? (() => { throw new Error(`no session ${id} to stall`); })();
       await fetch(`http://127.0.0.1:${s.ctl}/stall?ms=${ms}`, { method: "POST" });
     },
-    setKnobs: (k) => writeFileSync(join(dir, "knobs.json"), JSON.stringify(k)),
+    setKnobs: (k) => writeJsonAtomic(join(dir, "knobs.json"), k),
     async streamPort(id) {
       const st = JSON.parse((await fake.run(["--session", id, "stream", "status", "--json"])).out);
       if (!st.data?.port) throw new Error(`stream is off for ${id}: ${JSON.stringify(st)}`);
