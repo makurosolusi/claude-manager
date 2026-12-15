@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Info, SquareTerminal } from "lucide-react";
+import { Info, Monitor, SquareTerminal } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
 import { ApprovalRequestCard, CompactedDivider } from "@/components/chat.system.cards.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -80,6 +80,7 @@ function MessageCard({ msg }: { msg: SysMessage }) {
       <header className="flex flex-wrap items-center gap-2 text-sm">
         <Avatar msg={msg} />
         <SenderName msg={msg} />
+        {msg.sender.remote && <ToneBadge tone="info" icon={Monitor}>from another machine</ToneBadge>}
         <ToneBadge tone={badge.tone}>{badge.label}</ToneBadge>
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
           <RelativeTime iso={msg.time} />

@@ -6,10 +6,12 @@ const ESCAPES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b
 // eslint-disable-next-line no-control-regex -- same
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 const WHITESPACE = new RegExp("[\\t\\r\\n\\u2028\\u2029]+", "g");
+/** Zero-width and text-direction (bidi) characters: they can make one name or title read as another. */
+export const INVISIBLE = /[​-‏‪-‮⁦-⁩﻿]/g;
 
 /** One safe line of node-written text: escapes and control characters removed, newlines and tabs as single spaces, cut to `max` with "…". */
 export function cleanLine(s: string, max: number): string {
-  const line = String(s).replace(ESCAPES, "").replace(WHITESPACE, " ").replace(CONTROLS, "").trim();
+  const line = String(s).replace(ESCAPES, "").replace(WHITESPACE, " ").replace(CONTROLS, "").replace(INVISIBLE, "").trim();
   return line.length > max ? `${line.slice(0, Math.max(0, max - 1))}…` : line;
 }
 

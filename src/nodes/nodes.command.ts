@@ -5,6 +5,7 @@ import type { Command } from "../commands/command.types.ts";
 import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { projectRootOf } from "../host/pins.ts";
+import { callerIdentity } from "../host/manager.label.self.ts";
 import { follow } from "./nodes.follow.ts";
 import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
 import { openNodesDb } from "./nodes.db.ts";
@@ -52,7 +53,8 @@ function report(v: Values): number {
   try {
     const caller = callerOf();
     if (v.kind === "done") { const refusal = doneGate(caller.id, `${v.title ?? ""}\n${v.body ?? ""}`); if (refusal) throw new CliError(refusal, 1, "conflict"); }
-    const item = appendReport(db, { kind: need(v.kind, "kind"), title: need(v.title, "title"), body: v.body, refs: v.ref, managerId: caller.id ?? undefined, project: projectRootOf(process.cwd()) });
+    const { label } = callerIdentity(caller.id, process.cwd(), "nodes report");
+    const item = appendReport(db, { kind: need(v.kind, "kind"), title: need(v.title, "title"), body: v.body, refs: v.ref, managerId: caller.id ?? undefined, project: projectRootOf(process.cwd()), label });
     out(v, item, `Reported ${item.kind} ${item.id}`);
   } finally {
     db.close();

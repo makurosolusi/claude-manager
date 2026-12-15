@@ -94,6 +94,16 @@ describe("start and send", () => {
     expect(one(s.reg, b.id).pinned).toBe(true);
     expect((await s.reg.start({ cwd })).id).toBe(b.id);
   });
+
+  test("a new manager gets the permanent label '<machine> · <folder>'; a second of the same project gets ' 2'", async () => {
+    const s = setup();
+    const cwd = project("shop");
+    const a = await s.reg.start({ cwd });
+    const b = await s.reg.start({ cwd, separate: true });
+    expect(one(s.reg, a.id).label).toMatch(/^\S+ · shop$/);
+    expect(one(s.reg, b.id).label).toBe(`${one(s.reg, a.id).label} 2`);
+    expect(one(s.reg, a.id).name).toBeUndefined(); // the label is not the owner's name
+  });
 });
 
 describe("stop and resume", () => {

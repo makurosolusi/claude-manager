@@ -1,7 +1,9 @@
 import { MARK_RE } from "../../control/message.mark.ts";
+import { headerTrusted, parseIdentity } from "../../control/peer.identity.ts";
 
 export type SysKind = "order" | "addendum" | "report" | "approval" | "notice" | "compacted" | "peer";
-export interface SysSender { type: "owner-cli" | "manager" | "system"; name: string; managerId?: string }
+/** `remote` = a manager on another machine (a `nodes send` message); its name is that manager's permanent label. */
+export interface SysSender { type: "owner-cli" | "manager" | "system"; name: string; managerId?: string; remote?: { machine: string; project: string } }
 export interface SysApproval { id: string; worker: string; tool: string; command: string; deadline: string | null }
 export interface SysMessage { kind: SysKind; sender: SysSender; title: string; body: string; time: string | null; approval?: SysApproval }
 export interface SysMeta { role: "user" | "notice"; system?: string; at?: string | null; nameOf?: (managerId: string) => string | undefined }
@@ -38,10 +40,16 @@ function kindOf(body: string, fallback: SysKind): SysKind {
 
 function fromMark(text: string, meta: SysMeta, by: string): SysMessage {
   const body = text.replace(MARK_RE, "");
+  const peer = headerTrusted(by) ? parseIdentity(body) : null;
+  if (peer) {
+    const sender: SysSender = { type: "manager", name: peer.from.label, remote: { machine: peer.from.machine, project: peer.from.project } };
+    return { kind: kindOf(peer.rest, "peer"), sender, title: titleOf(peer.rest), body: peer.rest, time: meta.at ?? null };
+  }
   const id = by.startsWith("manager:") ? by.slice("manager:".length) : null;
   if (id === null) return { kind: kindOf(body, "order"), sender: { type: "owner-cli", name: "Owner via CLI" }, title: titleOf(body), body, time: meta.at ?? null };
   const known = id !== "unknown";
-  const sender: SysSender = { type: "manager", name: (known ? meta.nameOf?.(id) : undefined) ?? `Manager ${id.slice(0, ID_SHORT)}`, ...(known ? { managerId: id } : {}) };
+  // No id and no identity header: a session that named nobody (the host logs it); never shown as "Manager unknown".
+  const sender: SysSender = { type: "manager", name: known ? (meta.nameOf?.(id) ?? `Manager ${id.slice(0, ID_SHORT)}`) : "A manager with no identity", ...(known ? { managerId: id } : {}) };
   return { kind: kindOf(body, "peer"), sender, title: titleOf(body), body, time: meta.at ?? null };
 }
 

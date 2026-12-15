@@ -10,6 +10,7 @@ import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
 import { RegistrySwitch } from "./manager.switch.ts";
+import { senderLogLine } from "../control/peer.identity.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
 import { forkTitle, renameTitle } from "../server/chat.title.ts";
@@ -72,6 +73,7 @@ export class ManagerRegistry extends RegistrySwitch {
   async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = [], by = "owner", o: { ownerTry?: boolean } = {}): Promise<void> {
     const rec = this.get(id);
     checkMessage(text, `message ${uuid}`);
+    const senderLine = senderLogLine(id, uuid, text); if (senderLine) this.log(senderLine);
     if (imageIds.length && rec.mode === "terminal") throw new CliError(`manager ${id} runs in a terminal; images need a chat manager`, 1, "invalid");
     const sent = imageIds.length ? await storeSent(imageIds, { uuid, managerId: id, sessionId: rec.sessionId ?? id, by }) : null; // 400 before anything is spawned
     try {

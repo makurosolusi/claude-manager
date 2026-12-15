@@ -33,6 +33,7 @@ function ReportRow({ r, now, busy, onAck }: { r: ReportView; now: number; busy: 
           <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground transition-transform", open && "rotate-90")} />
           <Badge variant="outline" className={cn("uppercase", TONE_CLASSES[kindTone(r.kind)].badge)}>{r.kind}</Badge>
           <span className={cn("min-w-0 flex-1 truncate", unread && "font-medium")}>{r.title}</span>
+          {r.from && <span className="max-w-40 flex-none truncate text-xs text-muted-foreground">from {r.from}</span>}
           <time dateTime={new Date(r.createdAt).toISOString()} className="flex-none text-xs text-muted-foreground">{fmtRelative(new Date(r.createdAt).toISOString(), now)}</time>
         </button>
         {unread ? <Button size="sm" variant="outline" disabled={busy} aria-label={`Mark done: ${r.title}`} onClick={() => onAck(r.id)}>Done</Button> : <span className="px-2 text-xs text-muted-foreground">Handled</span>}

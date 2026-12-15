@@ -4,6 +4,7 @@ import { KINDS, REF_MAX, REFS_MAX, TITLE_MAX, BODY_MAX } from "./nodes.types.ts"
 import { openNodesDb } from "./nodes.db.ts";
 import { appendReport } from "./nodes.outbox.ts";
 import { readRole } from "./nodes.role.ts";
+import { callerIdentity } from "../host/manager.label.self.ts";
 import { doneGate } from "../verify/verify.gate.ts";
 
 const optStr = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
@@ -40,7 +41,7 @@ export function nodeTools(d: ToolDeps): McpTool[] {
       try {
         const db = openNodesDb();
         try {
-          return toolOk(`Reported (${appendReport(db, { kind, title, body: optStr(args.body), refs, managerId: d.managerId, project: d.project }).id}).`);
+          return toolOk(`Reported (${appendReport(db, { kind, title, body: optStr(args.body), refs, managerId: d.managerId, project: d.project, label: callerIdentity(d.managerId, d.project ?? process.cwd(), "node_report").label }).id}).`);
         } finally {
           db.close();
         }

@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { immediate, principalId } from "./nodes.db.ts";
-import { addNode, getNode, remoteStatus, signInWarning, STATUS_TIMEOUT_MS, type NodeRow, type NodesCtx, type RemoteStatus } from "./nodes.service.ts";
+import { addNode, getNode, noteMachine, remoteStatus, signInWarning, STATUS_TIMEOUT_MS, type NodeRow, type NodesCtx, type RemoteStatus } from "./nodes.service.ts";
 import { assertAlias, assertNodeName } from "./nodes.ssh.ts";
 import { ipUrl, nameUrl } from "./remotes.label.ts";
 import { registerLabel } from "./remotes.register.ts";
@@ -115,8 +115,10 @@ export async function setTunnel(c: NodesCtx, name: string, on: boolean, o: Remot
   const st = await remoteStatus(c, n.alias, STATUS_TIMEOUT_MS);
   const remotePort = dashboardPort(st, n.alias);
   const had = remoteOf(c.db, name);
-  if (!had) insertRemote(c.db, name, remotePort, c.now(), o.bindable);
-  else if (had.localPort === remotePort) claimPort(c.db, name, remotePort, (port) => c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=?, localPort=? WHERE node=?", [remotePort, port, name]), o.bindable ?? ((p) => canBind(p)));
+  if (!had) {
+    insertRemote(c.db, name, remotePort, c.now(), o.bindable);
+    await noteMachine("machine.added", `remote ${name}`, c.now());
+  } else if (had.localPort === remotePort) claimPort(c.db, name, remotePort, (port) => c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=?, localPort=? WHERE node=?", [remotePort, port, name]), o.bindable ?? ((p) => canBind(p)));
   else c.db.run("UPDATE remotes SET tunnelOn=1, remotePort=? WHERE node=?", [remotePort, name]);
   await registerLabel(c, name, n.alias, reportsNames(st));
   return remoteOf(c.db, name)!;
@@ -129,7 +131,7 @@ export async function setTunnel(c: NodesCtx, name: string, on: boolean, o: Remot
 export async function addRemote(c: NodesCtx, name: string, alias?: string, o: RemoteOpts = {}): Promise<{ remote: RemoteRow | null; warning: string | null }> {
   if (c.db.query("SELECT 1 FROM nodes WHERE name=?").get(name)) return { remote: await setTunnel(c, name, true, o), warning: null };
   if (!alias) throw new CliError(`node ${name} is new: give its ssh alias with --ssh <alias>`);
-  const added = await addNode(c, name, alias);
+  const added = await addNode(c, name, alias, "remote"); // its one machine.added event covers the tunnel too
   let remotePort: number;
   try {
     remotePort = dashboardPort(added.status, alias);
@@ -205,6 +207,11 @@ export async function editRemote(c: NodesCtx, name: string, e: RemoteEdit, o: Re
     throw new CliError(`could not store the edit of ${name}: ${m}`, 1, "server");
   }
   const now = newName ?? name;
+  if (newName !== undefined) {
+    // Running managers know machines by name: the old one is gone, the new one reachable.
+    await noteMachine("machine.removed", `node ${name}`, c.now());
+    await noteMachine("machine.added", `node ${newName}`, c.now());
+  }
   // A new address or name re-registers the label (a rename gets the new name's label). Without a fresh status, only a remote that
   // accepted its old label is asked; an older one just keeps 127.0.0.1.
   if ((checked || newName !== undefined) && remoteOf(c.db, now)) await registerLabel(c, now, alias ?? n.alias, checked?.names ?? had?.localhostNames === true, newName !== undefined);

@@ -7,6 +7,8 @@ import type { Api } from "../control/control.types.ts";
 import { findOp } from "../control/ops.catalog.ts";
 import { openDb } from "../db/db.schema.ts";
 import type { UiMessage } from "../managers/transcript.read.ts";
+import type { PeerIdentity } from "../control/peer.identity.ts";
+import { hostManagerIdentity } from "../host/manager.label.self.ts";
 
 // `managers message --wait`, `managers wait` and `managers reply`: drive a manager from a script or over SSH, through the
 // same dashboard routes `managers show` and the transcript page use (no new host protocol; the status is polled).
@@ -19,6 +21,8 @@ export interface DriveDeps extends CliDeps {
   pollMs?: number;
   /** How long a manager that never showed work may sit in an end state before the wait gives up waiting for the turn to start. */
   graceMs?: number;
+  /** Who a host manager is (a JSON reply's `from`); defaults to its record in the host state file. */
+  identity?: (managerId: string) => PeerIdentity | null;
 }
 
 export const DRIVE_USAGE = `  managers message <id> --text <text> --wait [--timeout <duration>] [--json]
@@ -158,6 +162,8 @@ export async function runDrive(verb: "message" | "wait" | "reply", args: string[
   const json = rest.includes("--json");
   const timing = { timeoutMs: parseTimeout(timeout ?? DEFAULT_TIMEOUT, verb), pollMs: deps.pollMs ?? POLL_MS, graceMs: deps.graceMs ?? GRACE_MS };
   const print = (plain: string, data: Record<string, unknown>) => out(json ? JSON.stringify({ ok: true, ...data }) : plain);
+  // A JSON reply names the manager that wrote it (label, machine, project), so another machine reading it over ssh can show who.
+  const replyFrom = (id: string) => { const from = (deps.identity ?? ((m: string) => hostManagerIdentity(m, `managers ${verb}`)))(id); return from ? { from } : {}; };
   if (until !== undefined && (verb !== "wait" || until !== "idle")) throw usageError(verb, `--until accepts only "idle", on managers wait`);
   if (wait && verb !== "message") throw usageError(verb, "--wait belongs to managers message");
 
@@ -172,7 +178,7 @@ export async function runDrive(verb: "message" | "wait" | "reply", args: string[
       if (verb === "reply") {
         const m = await lastReply(api, id);
         if (!m) throw new CliError(`managers reply ${id}: no assistant message with text yet`, 1, "not_found");
-        print(m.text, { id, text: m.text, ts: m.ts });
+        print(m.text, { id, text: m.text, ts: m.ts, ...(json ? replyFrom(id) : {}) });
         return 0;
       }
       const s = await settle(api, id, { verb, ...timing });
@@ -187,7 +193,7 @@ export async function runDrive(verb: "message" | "wait" | "reply", args: string[
     const baseline = (await page(api, id)).items.at(-1)?.id ?? null;
     await withOwnerYes(caller, deps.ask, () => runOp(op, values, { db, caller, ensure: deps.ensure }));
     const s = await settle(api, id, { verb, ...timing, baseline });
-    print(s.text, { id, status: s.status, text: s.text, turnEndedAt: s.turnEndedAt });
+    print(s.text, { id, status: s.status, text: s.text, turnEndedAt: s.turnEndedAt, ...(json ? replyFrom(id) : {}) });
     return 0;
   } finally {
     db.close();

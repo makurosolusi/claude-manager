@@ -2,16 +2,18 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { immediate } from "./nodes.db.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
+import { cleanLabel, cleanPart } from "../control/peer.identity.ts";
 import { BODY_MAX, type Envelope, type Kind, type OutboxItem, REF_MAX, REFS_MAX, SUPPORTED_PROTOCOLS, TITLE_MAX } from "./nodes.types.ts";
 
 /** One stored report. */
-export interface InboxRow { id: string; node: string; rowid: number; kind: string; title: string; body: string; refs: string; createdAt: number; receivedAt: number; ackedAt: number | null }
+export interface InboxRow { id: string; node: string; rowid: number; kind: string; title: string; body: string; refs: string; createdAt: number; receivedAt: number; ackedAt: number | null; managerId?: string | null; label?: string | null; project?: string | null }
 /** What one ingest did; `skipped` counts items rejected as malformed, `received` all items the node sent. */
 export interface IngestResult { added: number; cursor: number; reset: boolean; received: number; skipped: number; gap?: { after: number; before: number }; items: OutboxItem[] }
 
 /** Most unacked reports kept per node; a node that floods past it is dropped with one alert row until the owner acks. */
 export const INBOX_UNACKED_MAX = 2000;
 const ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+const MANAGER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** Largest gap the laptop believes; anything bigger is a fabricated number. */
 const GAP_MAX = 1_000_000_000;
 const isRowid = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 1;
@@ -24,9 +26,21 @@ function clean(it: Partial<OutboxItem> | null): (OutboxItem & { rowid: number })
   const body = typeof it.body === "string" ? it.body.replace(/\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "").slice(0, BODY_MAX) : "";
   return {
     id: it.id, v: 1, kind: cleanKind(it.kind) as Kind, title: text(it.title, TITLE_MAX), body, refs, createdAt: Number.isFinite(it.createdAt) ? it.createdAt! : 0, rowid: it.rowid,
-    ...(Number.isFinite(it.tgSentAt) ? { tgSentAt: it.tgSentAt } : {}),
+    ...(Number.isFinite(it.tgSentAt) ? { tgSentAt: it.tgSentAt } : {}), ...sender(it),
   };
 }
+
+/** The reporting manager as the node named it, validated and cut like node names; fields that fail are left out. */
+function sender(it: Partial<OutboxItem>): Pick<OutboxItem, "managerId" | "label" | "project"> {
+  const managerId = typeof it.managerId === "string" && MANAGER_ID_RE.test(it.managerId) ? it.managerId : undefined;
+  const label = cleanLabel(it.label);
+  // A node stores the project as an absolute path; only its folder name crosses over.
+  const project = cleanPart(typeof it.project === "string" ? it.project.split(/[\\/]/).filter(Boolean).at(-1) : "");
+  return { ...(managerId ? { managerId } : {}), ...(label ? { label } : {}), ...(project ? { project } : {}) };
+}
+
+/** Who wrote a stored report: its manager's label, else the node's name (an older node sends none). Never "unknown". */
+export const reportFrom = (r: { node: string; label?: string | null }): string => r.label || r.node;
 
 /** Stores a node's envelope: items validated and clamped, deduped per node, cursor only forward (except reset), gap recorded; one transaction. */
 export function ingest(db: Database, node: string, env: Envelope, now = Date.now()): IngestResult {
@@ -51,8 +65,8 @@ export function ingest(db: Database, node: string, env: Envelope, now = Date.now
     const inserted: OutboxItem[] = [];
     for (const it of items) {
       if (room <= 0) { dropped++; continue; }
-      const n = db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt) VALUES (?,?,?,?,?,?,?,?,?)",
-        [it.id, node, it.rowid, it.kind, it.title, it.body, JSON.stringify(it.refs), it.createdAt, now]).changes;
+      const n = db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt,managerId,label,project) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        [it.id, node, it.rowid, it.kind, it.title, it.body, JSON.stringify(it.refs), it.createdAt, now, it.managerId ?? null, it.label ?? null, it.project ?? null]).changes;
       if (n === 1) inserted.push(it);
       added += n;
       room -= n;
