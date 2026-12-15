@@ -11,11 +11,14 @@ export interface Fake {
   retryAfter?: string;
   /** Device tokens the Test probe (POST `{}`) accepts, like the real server: known device 400, admin 403, else 401. */
   devices: string[];
+  /** Names enrolled with POST /v1/devices (each gets a token added to `devices`); `enrollStatus` answers instead (404 = an old server). */
+  enrolled: string[];
+  enrollStatus?: number;
 }
 export const FAKE_ADMIN = "admin-secret-token"; // test-only
 
 export function startFakeServer(): Fake {
-  const f: Fake = { posts: [], status: 200, inbox: [], patches: [], hits: 0, url: "", stop: () => void 0, devices: [] };
+  const f: Fake = { posts: [], status: 200, inbox: [], patches: [], hits: 0, url: "", stop: () => void 0, devices: [], enrolled: [] };
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -32,6 +35,14 @@ export function startFakeServer(): Fake {
         return new Response("no", { status: f.status, headers: f.status === 429 && f.retryAfter ? { "retry-after": f.retryAfter } : {} });
       }
       if (auth !== `Bearer ${FAKE_ADMIN}`) return new Response("no", { status: 401 });
+      if (req.method === "POST" && u.pathname === "/v1/devices") {
+        if (f.enrollStatus) return Response.json({ error: `fake server answered ${f.enrollStatus}` }, { status: f.enrollStatus });
+        const { name } = (await req.json()) as { name: string };
+        const token = `enrolled-${name}-${f.enrolled.length}-0123456789abcdef`; // test-only, like the real server's one-time answer
+        f.enrolled.push(name);
+        f.devices.push(token);
+        return Response.json({ name, token });
+      }
       if (req.method === "GET" && u.pathname === "/v1/feedback") return Response.json({ items: f.inbox.filter((i) => !u.searchParams.get("status") || (i as { status: string }).status === u.searchParams.get("status")) });
       if (req.method === "PATCH") {
         f.patches.push({ id: u.pathname.split("/").pop()!, body: await req.json() });

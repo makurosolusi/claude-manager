@@ -91,13 +91,13 @@ describe("migrations", () => {
     dirs.push(dir);
     openDb(dir).close();
     const db = openDb(dir);
-    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
+    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(3);
     expect((db.query("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
     db.close();
   });
 });
 
-describe("migration v1 to v2", () => {
+describe("migration v1 to v3", () => {
   const V1 = `CREATE TABLE feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, cm_version TEXT NOT NULL, os TEXT NOT NULL, device TEXT NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', note TEXT, count INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE occurrence (id INTEGER PRIMARY KEY AUTOINCREMENT, feedback_id INTEGER NOT NULL REFERENCES feedback(id) ON DELETE CASCADE, body TEXT NOT NULL, cm_version TEXT NOT NULL, os TEXT NOT NULL, device TEXT NOT NULL, created_at INTEGER NOT NULL);
     INSERT INTO feedback (kind,title,body,cm_version,os,device,fingerprint,created_at,updated_at) VALUES ('bug','old','b','1','x','phone','fp-old-12345',1,1);
@@ -113,7 +113,8 @@ describe("migration v1 to v2", () => {
     raw.close();
 
     const db = openDb(dir);
-    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
+    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(3);
+    expect(db.query("SELECT COUNT(*) AS n FROM device").get()).toEqual({ n: 0 }); // v3 adds the enrolled-device table
     expect(getFeedback(db, 1)).toMatchObject({ title: "old", device: "phone", count: 1, status: "new" });
     const first = addFeedback(db, f("cid-1"), "phone");
     expect(addFeedback(db, f("cid-1"), "phone")).toEqual(first);
@@ -121,7 +122,7 @@ describe("migration v1 to v2", () => {
     db.close();
 
     const again = openDb(dir);
-    expect((again.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
+    expect((again.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(3);
     expect(getFeedback(again, 1)).toMatchObject({ title: "old" });
     expect(findByClientId(again, "phone", "cid-1")).toEqual(first);
     again.close();

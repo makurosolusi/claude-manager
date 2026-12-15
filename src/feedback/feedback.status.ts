@@ -1,10 +1,9 @@
 import { existsSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
+import { readRole } from "../nodes/nodes.role.ts";
 import { assertUrlUsable, feedbackUrl } from "./feedback.config.ts";
-import { isClaudeManagerProject } from "./feedback.context.ts";
 import { countPending, getMeta, META, openOutbox, outboxPath, queueTimes, setMeta } from "./feedback.db.ts";
-import { knownProjectCwds } from "./feedback.projects.ts";
 import { flush } from "./feedback.send.ts";
 import { tokenVaultName } from "./feedback.tokens.ts";
 import { DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, SEND_TIMEOUT_MS } from "./feedback.types.ts";
@@ -64,25 +63,14 @@ export async function sendNow(): Promise<SendNowResult> {
   return { sent: r.sent, dropped: r.dropped, delivered: r.delivered, queue: queueStatus(token !== null) };
 }
 
-/** True when the admin field belongs on this machine: it develops claude-manager, or an admin token is already set. */
-export function adminRelevant(adminSet: boolean): boolean {
-  if (adminSet) return true;
-  return knownProjectCwds().some((cwd) => {
-    try {
-      return existsSync(cwd) && isClaudeManagerProject(cwd);
-    } catch {
-      return false; // an unreadable package.json there: that project cannot be the claude-manager repo for this purpose
-    }
-  });
-}
-
-/** Everything the Settings page shows about this machine (group B adds the remotes). */
+/** Everything the Settings page shows about this machine (the API adds the remotes). Admin = the admin token is set here. */
 export async function localView(): Promise<FeedbackLocalView> {
   const [device, admin] = await Promise.all([readVaultValue(DEVICE_TOKEN_NAME), readVaultValue(ADMIN_TOKEN_NAME)]);
   return {
     url: feedbackUrl(await loadConfig()),
     device: { set: device !== null },
-    admin: { set: admin !== null, relevant: adminRelevant(admin !== null) },
+    admin: { set: admin !== null },
+    isNode: readRole() !== null,
     queue: queueStatus(device !== null),
     delivered: readDelivered(),
   };
