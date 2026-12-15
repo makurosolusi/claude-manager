@@ -81,3 +81,13 @@ describe("telegram host: follow-up wiring", () => {
     expect(s.texts()).toEqual(["Analysis running; I send the conclusion when done."]);
   });
 });
+
+describe("closing cards (owner bug 2026-12-15: the same card every 1-3 minutes)", () => {
+  test("five closing cards, as the Stop hook sends at every turn end, put nothing on Telegram", () => {
+    const s = start();
+    for (let i = 0; i < 5; i++) {
+      host!.onCard(MAIN.id, { at: `2026-12-15T14:1${i}:00.000Z`, state: "done-debt", done: ["claude-manager [verified]"], debt: [{ kind: "unpushed", text: "31 unpushed commits, 31 unreleased changes" }], next: ["stable sidebar order + drag (coder)"], open: 0 } as Parameters<TelegramHost["onCard"]>[1]); // test-only: the screenshot's card
+    }
+    expect(s.pushed).toEqual([]);
+  });
+});
