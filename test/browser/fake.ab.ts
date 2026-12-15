@@ -2,12 +2,15 @@
 // Each session has a detached daemon (this script with --daemon, fake.ab.daemon.ts) that hosts a control HTTP server and the stream WebSocket.
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { tabVerb } from "./fake.ab.tabs";
 import { daemon, knobs, readJson, sdir, type SessionState, sfile, stateDir } from "./fake.ab.daemon";
 
 export { homeDir, type Knobs, type SessionState, TINY_JPEG, writeJsonAtomic } from "./fake.ab.daemon";
 export const FAKE_VERSION = "0.45.1";
 // 8x8 PNG, so screenshots decode as real images.
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAD0lEQVR4nGNowAEYhpYEAILzYAGc7g8kAAAAAElFTkSuQmCC", "base64");
+
+export const FAKE_CDP_URL = "ws://127.0.0.1:9/devtools/browser/FAKE"; // what `get cdp-url` says unless <id>.cdpurl.json (a JSON string) holds another
 
 // Errors print like the real CLI: JSON on stdout under --json, else "✗ msg" on stderr; exit 1.
 let jsonMode = false;
@@ -120,7 +123,11 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     if (args[0] === "url") ok({ url: s.url }, s.url);
     else if (args[0] === "title") ok({ title: "test page" }, "test page");
     else if (args[0] === "text") ok({ text: args[1] ? text : fail("get text requires a selector") }, text);
+    else if (args[0] === "cdp-url") { const u = readJson<string | null>(join(sdir(), `${s.id}.cdpurl.json`), null) ?? FAKE_CDP_URL; ok({ cdpUrl: u }, u); }
     else fail(`Unknown get subcommand: ${args[0]}`);
+  } else if (verb === "tab") {
+    state();
+    tabVerb(p.session, args, ok, fail);
   } else if (verb === "click") { state(); appendFileSync(join(sdir(), `${p.session}.click.jsonl`), `${JSON.stringify({ target: args[0] })}\n`); }
   else if (verb === "screenshot") {
     state();
