@@ -1,0 +1,154 @@
+import { describe, expect, test } from "bun:test";
+import { formatCaption, formatParts, mdToHtml } from "../src/telegram/telegram.format.ts";
+import { splitHtml, stripHtml, visibleLength } from "../src/telegram/telegram.html.split.ts";
+import { phoneChunk } from "../src/telegram/telegram.phone.ts";
+
+// The Markdown to Telegram HTML converter, the splitter and the plain fallback; all pure.
+
+/** Shaped like a manager reply the owner saw with literal markers (test-only text). */
+const OWNER_REPLY = [
+  "**Mesin dan identitas manager:**",
+  "",
+  "- Mesin ini: `bipmac` (macOS)",
+  "  - nodes: `guide` dan `office`",
+  "    - aman dipakai",
+  "- Remote: *belum ada*",
+  "",
+  "1. Jalankan `nodes list`",
+  "2. Baca [panduan](https://example.com/a_b?x=1&y=2)",
+].join("\n");
+
+describe("mdToHtml mapping", () => {
+  test.each([
+    ["**bold**", "<b>bold</b>"],
+    ["__bold__", "<b>bold</b>"],
+    ["*it*", "<i>it</i>"],
+    ["_it_", "<i>it</i>"],
+    ["~~gone~~", "<s>gone</s>"],
+    ["`code`", "<code>code</code>"],
+    ["# Title", "<b>Title</b>"],
+    ["### Sub **x**", "<b>Sub x</b>"],
+    ["- item", "• item"],
+    ["* item", "• item"],
+    ["1. item", "1. item"],
+    ["> quoted", "<blockquote>quoted</blockquote>"],
+    ["[t](https://a.b/c?d=1&e=\"2\")", '<a href="https://a.b/c?d=1&amp;e=&quot;2&quot;">t</a>'],
+    ["plain a < b & c > d", "plain a &lt; b &amp; c &gt; d"],
+    ["snake_case_name and 2*3*4 and src/*.ts, lib/*.js", "snake_case_name and 2*3*4 and src/*.ts, lib/*.js"],
+  ])("%s", (md, html) => expect(mdToHtml(md)).toBe(html));
+
+  test("a fenced block, with and without a language, keeps its content escaped and unformatted", () => {
+    expect(mdToHtml("```ts\nconst a = <T>(x: T) => x && **y**;\n```")).toBe('<pre><code class="language-ts">const a = &lt;T&gt;(x: T) =&gt; x &amp;&amp; **y**;</code></pre>');
+    expect(mdToHtml("```\nplain\n```")).toBe("<pre>plain</pre>");
+  });
+
+  test("code spans keep < & \" literally and block inline rules inside", () => {
+    expect(mdToHtml('use `a<b && "c" **d**` now')).toBe('use <code>a&lt;b &amp;&amp; "c" **d**</code> now');
+  });
+
+  test("an unsafe link scheme is not made a link", () => {
+    expect(mdToHtml("[x](javascript:alert(1))")).not.toContain("<a");
+  });
+
+  test("nested bullets: two spaces per level, alternating the marker", () => {
+    expect(mdToHtml("- a\n  - b\n    - c\n- d")).toBe("• a\n  ◦ b\n    • c\n• d");
+    expect(mdToHtml("- a\n    - b (4-space indent)")).toBe("• a\n  ◦ b (4-space indent)");
+  });
+
+  test("a table becomes a pre block with the raw rows", () => {
+    const table = "| a | b |\n|---|---|\n| 1 | <2> |";
+    expect(mdToHtml(`before\n${table}\nafter`)).toBe("before\n<pre>| a | b |\n|---|---|\n| 1 | &lt;2&gt; |</pre>\nafter");
+  });
+
+  test("a long quote is expandable", () => {
+    expect(mdToHtml(`> ${"word ".repeat(200)}`)).toStartWith("<blockquote expandable>");
+  });
+
+  test("the owner's reply has no literal ** or backticks, and only supported tags", () => {
+    const html = mdToHtml(OWNER_REPLY);
+    expect(html).not.toContain("**");
+    expect(html).not.toContain("`");
+    expect(html).toContain("<b>Mesin dan identitas manager:</b>");
+    expect(html).toContain("• Mesin ini: <code>bipmac</code> (macOS)");
+    expect(html).toContain("  ◦ nodes: <code>guide</code> dan <code>office</code>");
+    expect(html).toContain('<a href="https://example.com/a_b?x=1&amp;y=2">panduan</a>');
+    expect([...html.matchAll(/<\/?([a-z-]+)/g)].every((m) => ["b", "i", "s", "code", "pre", "a", "blockquote"].includes(m[1]!))).toBe(true);
+    expect(stripHtml(html)).not.toMatch(/\*\*|`/);
+  });
+});
+
+describe("splitting after conversion", () => {
+  test("a break inside bold closes and reopens the tag, and no part exceeds the limit", () => {
+    const parts = splitHtml(`<b>${"word ".repeat(40)}</b>`, 50);
+    expect(parts.length).toBeGreaterThan(3);
+    for (const p of parts) {
+      expect(visibleLength(p)).toBeLessThanOrEqual(50);
+      expect(p.startsWith("<b>") && p.endsWith("</b>")).toBe(true);
+    }
+  });
+
+  test("a break inside a code fence keeps each part a complete pre/code block", () => {
+    const code = Array.from({ length: 30 }, (_, i) => `line ${i} <x>`).join("\n");
+    const parts = formatParts(`\`\`\`ts\n${code}\n\`\`\``, 120);
+    expect(parts.length).toBeGreaterThan(2);
+    for (const p of parts) {
+      expect(p.html).toStartWith('<pre><code class="language-ts">');
+      expect(p.html).toEndWith("</code></pre>");
+      expect(visibleLength(p.html)).toBeLessThanOrEqual(120);
+    }
+    expect(parts.map((p) => stripHtml(p.html)).join("\n")).toBe(code);
+  });
+
+  test("length counts the text after entity parsing: escaped characters count one", () => {
+    const parts = formatParts("<&>".repeat(1500), 4096);
+    expect(parts).toHaveLength(2); // 4500 characters, though escaped it is 13500
+    expect(visibleLength(parts[0]!.html)).toBe(4096);
+    expect(parts[0]!.html).not.toMatch(/&[a-z]*$/); // never cut inside an entity
+  });
+
+  test("a surrogate pair is never cut", () => {
+    for (const p of splitHtml("😀".repeat(5), 3)) expect(p).toMatch(/^(?:😀)+$/u);
+  });
+});
+
+describe("plain fallback", () => {
+  test("unbalanced markers are stripped and bullets and links read cleanly", () => {
+    const [part] = formatParts("**unclosed bold and - a < b\n- item\n  - sub\n[t](https://a.b/c)");
+    expect(part!.plain).toBe("unclosed bold and - a < b\n• item\n  ◦ sub\nt (https://a.b/c)");
+    expect(part!.plain).not.toContain("**");
+  });
+
+  test("code and quotes lose their tags, keep their text", () => {
+    expect(formatParts("a `x<y` b\n> q")[0]!.plain).toBe("a x<y b\nq");
+  });
+});
+
+describe("captions", () => {
+  test("use the same conversion and end in an ellipsis when cut to 1024", () => {
+    const c = formatCaption(`**${"w".repeat(1500)}** tail`)!;
+    expect(c.html).toStartWith("<b>");
+    expect(c.html).toEndWith("…");
+    expect(visibleLength(c.html)).toBe(1024);
+    expect(formatCaption("a **b**")!.html).toBe("a <b>b</b>");
+    expect(formatCaption("   ")).toBeNull();
+  });
+});
+
+describe("phoneChunk", () => {
+  test("short text is one part; long text breaks on a blank line near 1500", () => {
+    expect(phoneChunk("short")).toEqual({ head: "short", rest: "" });
+    const para = "x".repeat(700);
+    const c = phoneChunk(`${para}\n\n${para}\n\n${para}`);
+    expect(c.head).toBe(`${para}\n\n${para}`);
+    expect(c.rest).toBe(para);
+  });
+
+  test("a cut inside a fence closes it in the head and reopens it in the rest", () => {
+    const body = Array.from({ length: 200 }, (_, i) => `row ${i}`).join("\n");
+    const c = phoneChunk(`intro\n\`\`\`sh\n${body}\n\`\`\`\nend`);
+    expect(c.head.endsWith("\n```")).toBe(true);
+    expect(c.head.length).toBeLessThanOrEqual(1520);
+    expect(c.rest.startsWith("```sh\nrow ")).toBe(true);
+    expect(c.rest.endsWith("end")).toBe(true);
+  });
+});

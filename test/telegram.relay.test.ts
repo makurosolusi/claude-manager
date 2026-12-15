@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
-import { createRelay, RELAY_ACK_MS, RELAY_ACK_TEXT, RELAY_CUT_NOTE, RELAY_MAX_CHARS, relayText } from "../src/telegram/telegram.relay.ts";
+import { createRelay, MORE_HINT, RELAY_ACK_MS, RELAY_ACK_TEXT, RELAY_CUT_NOTE, RELAY_MAX_CHARS, relayText } from "../src/telegram/telegram.relay.ts";
 import type { OutItem } from "../src/telegram/telegram.types.ts";
 
 /** A relay with manual timers: `fire(ms)` runs the timers armed with that delay. */
@@ -86,6 +86,20 @@ describe("telegram reply relay (M8)", () => {
     expect(out.length).toBe(RELAY_MAX_CHARS);
     expect(out.endsWith(RELAY_CUT_NOTE)).toBe(true);
     expect(relayText("  short  ")).toBe("short");
+  });
+
+  test("a reply over the phone size goes out in parts: the first now, the rest on /more, then nothing", () => {
+    const { relay, sent } = setup();
+    const para = (c: string) => c.repeat(1000);
+    relay.track("a", "u1");
+    relay.onEvent(user("a", "u1"));
+    relay.onEvent(message("a", `${para("a")}\n\n${para("b")}\n\n${para("c")}`));
+    relay.onEvent(turnEnd("a", { uuid: "u1" }));
+    expect(sent.map((s) => s.text)).toEqual([`${para("a")}\n\n${MORE_HINT}`]);
+    expect(relay.more()).toBe(true);
+    expect(relay.more()).toBe(true);
+    expect(sent.map((s) => s.text.replace(/[a-c]+/, (m) => m[0]!))).toEqual([`a\n\n${MORE_HINT}`, `b\n\n${MORE_HINT}`, "c"]);
+    expect(relay.more()).toBe(false);
   });
 
   test("a failed turn names its cause and next step; a transient one waits for the host's one retry", () => {

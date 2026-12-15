@@ -1,6 +1,7 @@
 import type { UiEvent } from "../host/chat.events.ts";
 import type { HostEvent } from "../host/host.types.ts";
 import { classifyTurn, NO_UUID_REASON, sideEffectTools } from "../host/turn.error.classify.ts";
+import { phoneChunk } from "./telegram.phone.ts";
 import type { OutItem } from "./telegram.types.ts";
 
 // Reply relay (M8): a Telegram message injected into a manager chat is followed through its turn. The owner gets a short
@@ -48,6 +49,8 @@ export interface TelegramRelay {
   /** Follows the turn of message `uuid`, just sent to `managerId`. */
   track(managerId: string, uuid: string): void;
   onEvent(e: HostEvent): void;
+  /** Sends the next part of the last long reply; false when nothing is waiting. */
+  more(): boolean;
   /** Tracked messages. */
   size(): number;
   dispose(): void;
@@ -60,12 +63,22 @@ export function relayText(text: string): string {
 }
 
 const reply = (text: string): OutItem => ({ kind: "other", text, urgent: true });
+export const MORE_HINT = "(more: send /more)";
 
 /** Creates the relay. Every reply is a direct answer to the owner, so it goes out whatever kinds or quiet hours say. */
 export function createRelay(d: RelayDeps): TelegramRelay {
   const setTimer = d.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = d.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const tracks = new Map<string, Track>();
+  /** What is left of the last long answer; a newer answer replaces it. */
+  let rest = "";
+
+  /** The first phone-sized part of an answer, with the pointer to /more when something is left. */
+  const phone = (text: string): string => {
+    const c = phoneChunk(text);
+    rest = c.rest;
+    return c.rest ? `${c.head}\n\n${MORE_HINT}` : c.head;
+  };
 
   const drop = (t: Track) => {
     clearTimer(t.ack);
@@ -93,7 +106,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       if (f.retry) return (t.retried = true, d.push(reply(`${name}: ${f.message}.`)));
       return finish(t, `${name}: the turn failed. ${f.message}.`);
     }
-    finish(t, t.last ? relayText(t.last) : `${name} finished without a written answer.`);
+    finish(t, t.last ? phone(relayText(t.last)) : `${name} finished without a written answer.`);
   }
 
   return {
@@ -126,6 +139,11 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       } else if (ev.type === "turn_end") {
         onTurnEnd(e.managerId, ev);
       }
+    },
+    more() {
+      if (!rest) return false;
+      d.push(reply(phone(rest)));
+      return true;
     },
     size: () => tracks.size,
     dispose() {

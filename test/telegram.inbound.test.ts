@@ -12,7 +12,7 @@ const STRANGER = 7;
 const NOW = 1_800_000_000_000;
 useTempHome();
 
-function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void } = {}) {
+function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean } = {}) {
   const pushed: OutItem[] = [];
   const apiCalls: { method: string; params: unknown }[] = [];
   const delivered: { id: string; text: string; uuid: string }[] = [];
@@ -50,7 +50,7 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
     managers: () => [{ id: "m1", mode: "chat", status: "working" } as ManagerRecord], nameOf: (id) => `chat-${id}`, sessionOf: (id) => `s-${id}`,
     deliver: async (id, text, uuid) => void delivered.push({ id, text, uuid }),
     call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => (calls.push({ verb, args }), results[verb] as HostResult<V>),
-    recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid),
+    recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}),
     setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined,
   });
   const msg = (text: string, p: Partial<TgMessage> = {}): TgMessage => ({ message_id: 1, from: { id: OWNER, is_bot: false, first_name: "Owner" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p });
@@ -151,6 +151,15 @@ describe("telegram inbound: commands and buttons", () => {
     expect(s.pushed[0]!.text).toBe("Managers: 1 (1 working)\nMessages go to: chat-m1\nTasks: open 2, running 1");
     expect(s.pushed[1]!.text).toBe("T-1 [open] Login\nT-2 [running] Logout");
     expect(s.delivered).toEqual([]);
+  });
+
+  test("/more sends the relay's next part, or says there is nothing more", async () => {
+    const s = setup({ more: () => false });
+    await s.say("/more");
+    expect(s.pushed.at(-1)!.text).toBe("Nothing more to show.");
+    const t = setup({ more: () => true });
+    await t.say("/more");
+    expect(t.pushed).toEqual([]); // the relay itself queues the part
   });
 
   test("/pause and /continue control every worker of the target; /afk switches AFK; unknown shows help", async () => {

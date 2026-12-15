@@ -2,7 +2,8 @@ import { hostLog } from "../host/host.state.ts";
 import { backoffDelay } from "../nodes/nodes.supervisor.stream.ts";
 import { isParseError } from "./telegram.api.ts";
 import type { OutboxDeps, TelegramOutbox } from "./telegram.contracts.ts";
-import { clipText, escapeHtml, splitText, TG_TEXT_MAX } from "./telegram.text.ts";
+import { clipPart, formatCaption, formatParts } from "./telegram.format.ts";
+import { TG_TEXT_MAX } from "./telegram.text.ts";
 import { TgApiError, type OutItem, type OutRow, type TgApi, type TgMessage } from "./telegram.types.ts";
 
 // The outbox keeps every item in tg_outbox (M7) until Telegram accepts it, so a restart re-sends what is pending; the
@@ -38,21 +39,21 @@ export interface OutboxOptions {
 /** A 4xx the item itself causes (bad request, bot blocked); network, 5xx and a dead token (401) are worth waiting out. */
 const permanent = (err: unknown): boolean => err instanceof TgApiError && err.code >= 400 && err.code < 500 && err.code !== 401;
 
-/** Sends `text` as HTML parts (buttons on the last part); a part Telegram cannot parse is resent as plain text. */
+/** Sends `text` (Markdown) as HTML parts (buttons on the last part); a part Telegram cannot parse is resent as clean plain text. */
 async function sendParts(api: TgApi, chatId: number, item: OutItem, paceBefore: (first: boolean) => Promise<void>, silent: boolean): Promise<number[]> {
-  let parts = splitText(item.text);
-  if (parts.length > OUTBOX_MAX_PARTS) parts = [...parts.slice(0, OUTBOX_MAX_PARTS - 1), clipText(parts[OUTBOX_MAX_PARTS - 1]!, TG_TEXT_MAX - CUT_NOTE.length) + CUT_NOTE];
+  let parts = formatParts(item.text);
+  if (parts.length > OUTBOX_MAX_PARTS) parts = [...parts.slice(0, OUTBOX_MAX_PARTS - 1), clipPart(parts[OUTBOX_MAX_PARTS - 1]!, TG_TEXT_MAX, CUT_NOTE)];
   const ids: number[] = [];
   for (const [i, part] of parts.entries()) {
     const markup = { ...(i === parts.length - 1 && item.buttons?.length ? { reply_markup: { inline_keyboard: item.buttons } } : {}), ...(silent ? { disable_notification: true } : {}) };
     await paceBefore(i === 0);
     let msg: TgMessage;
     try {
-      msg = await api.call<TgMessage>("sendMessage", { chat_id: chatId, text: escapeHtml(part), parse_mode: "HTML", ...markup });
+      msg = await api.call<TgMessage>("sendMessage", { chat_id: chatId, text: part.html, parse_mode: "HTML", ...markup });
     } catch (err) {
       if (!isParseError(err)) throw err;
       await paceBefore(false);
-      msg = await api.call<TgMessage>("sendMessage", { chat_id: chatId, text: part, ...markup });
+      msg = await api.call<TgMessage>("sendMessage", { chat_id: chatId, text: part.plain, ...markup });
     }
     ids.push(msg.message_id);
   }
@@ -186,15 +187,15 @@ export async function sendPhoto(deps: Pick<OutboxDeps, "api" | "chatId" | "redac
   form.set(method === "sendPhoto" ? "photo" : "document", photo, o.filename ?? "screenshot.png");
   if (o.silent) form.set("disable_notification", "true");
   const send = async () => (await api.call<TgMessage>(method, form, o.timeoutMs)).message_id;
-  const text = clipText(deps.redact(caption));
+  const text = formatCaption(deps.redact(caption));
   if (!text) return send();
-  form.set("caption", escapeHtml(text));
+  form.set("caption", text.html);
   form.set("parse_mode", "HTML");
   try {
     return await send();
   } catch (err) {
     if (!isParseError(err)) throw err;
-    form.set("caption", text);
+    form.set("caption", text.plain);
     form.delete("parse_mode");
     return send();
   }
