@@ -172,7 +172,7 @@ describe("managers page", () => {
   test("the row menu follows the state", () => {
     const menu = (r: ManagerRecord) => view({}, list([r]));
     const idle = menu(rec("a"));
-    for (const t of ["Open", "Stop", "Rename", "Make default", "Model", "Switch to terminal", "Forget"]) expect(idle).toContain(t);
+    for (const t of ["Open", "Stop", "Rename", "Make default", "Model", "Return to terminal", "Forget"]) expect(idle).toContain(t);
     expect(idle).not.toContain("Resume");
     const asleep = menu(rec("a", { status: "suspended", exit: { code: null, signal: null, at: "2026-11-28T10:30:00.000Z", reason: "reaped" } }));
     expect(asleep).toContain("Sleeping");
