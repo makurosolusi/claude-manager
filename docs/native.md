@@ -27,7 +27,7 @@ What the build does (`scripts/build.native.ts`):
 2. Compiles `native/macos/*.swift` (AppKit + WKWebView; `main.swift`, `AppDelegate.swift`, `AppDelegate+Restart.swift`, `AgentFileOpen.swift`, `AppUpdater.swift`, `SetupCLI.swift`, `SetupSheet.swift`, `WorkspaceBridge.swift`) with `xcrun swiftc` for macOS 13 or later, and copies `native/macos/app.swap.sh` to `Contents/Resources`.
 3. Draws the manager bot as the app icon (`native/macos/icon.render.swift`, then `iconutil`).
 4. Writes `Info.plist`: bundle id `dev.makurosolusi.claude-manager`, version from `package.json`, plain HTTP allowed only to `127.0.0.1` and `localhost`.
-5. Signs (ad hoc, or Developer ID with hardened runtime when `CM_SIGN_IDENTITY` is set), notarizes and staples when notary credentials are set, then makes the zip and the dmg. Logic: `scripts/native.signing.ts`; entitlements for the bundled Bun runtime: `native/macos/entitlements.plist`.
+5. Signs ad hoc (the CLI inside, then the bundle), checks the signature, then makes the zip and the dmg.
 
 ## What the app does
 
@@ -57,23 +57,14 @@ The app updates itself; your data in `~/.claude-manager` stays as it is.
 
 ## Opening it the first time
 
-The app is signed ad hoc, not with a Developer ID, and is not notarized. On the Mac that built it, it opens normally. On another Mac, macOS blocks the first open of a downloaded copy:
+The app is signed ad hoc. On the Mac that built it, it opens normally. On another Mac, macOS blocks the first open of a downloaded copy:
 
 1. Right-click the app in Finder and choose **Open**, then **Open** again in the dialog. Or, on macOS 15 and later, open it once, then go to System Settings > Privacy & Security and click **Open Anyway**.
 2. Or remove the quarantine flag: `xattr -dr com.apple.quarantine /Applications/claude-manager.app`.
 
-Signed and notarized builds open with a normal double-click. See "Signing and notarizing" below.
+## Release builds
 
-## Signing and notarizing
-
-| Variable | Meaning |
-|---|---|
-| `CM_SIGN_IDENTITY` | Developer ID Application identity (`security find-identity -v -p codesigning`) |
-| `CM_NOTARY_KEYCHAIN_PROFILE`, `CM_NOTARY_KEYCHAIN` | profile made with `xcrun notarytool store-credentials` (recommended locally) |
-| `CM_APPLE_ID`, `CM_TEAM_ID`, `CM_APP_PASSWORD` | Apple ID, team and app-specific password (all three) |
-| `CM_NOTARY_KEY_PATH`, `CM_NOTARY_KEY_ID`, `CM_NOTARY_ISSUER` | App Store Connect API key (`CM_NOTARY_ISSUER` optional) |
-
-Set one notary method only. No `CM_SIGN_IDENTITY`: ad hoc, as before. Notary variables without an identity, or a half-set group, stop the build with a message naming the missing variable. With an identity and credentials the build signs the CLI, the app program and the bundle (hardened runtime, secure timestamp), submits the zip with `notarytool submit --wait`, staples the ticket to the app, then builds the zip and dmg from the stapled app. The release workflow's `native-app` job (self-hosted Apple silicon runner) runs on every release tag and builds the arm64 app, then the Intel app (Swift cross-compiles), one after the other. It attaches `claude-manager-macos-arm64.app.zip`/`.dmg` and `claude-manager-macos-x86_64.app.zip`/`.dmg`, adding both zips' sha256 to `SHA256SUMS`. The CLI inside each is the release's own `claude-manager-darwin-arm64` or `-x64`; the Intel one runs only when Rosetta is installed on the runner, otherwise the job summary says it was checked by checksum and architecture only (checked against `SHA256SUMS`; `bun run build:native --cli <file>` bundles a prebuilt binary), and the app's version comes from `package.json` like the CLI's; the job fails if app, CLI and tag disagree. With the repository secret `CM_SIGN_CERT_P12` (base64) it signs and notarizes, and never falls back to ad hoc: a missing `CM_SIGN_CERT_PASSWORD`, `CM_SIGN_IDENTITY` or notary method fails the job, and it checks the result with `spctl -a -vv` and `xcrun stapler validate`. Without the P12 the app is signed ad hoc and the job summary says so. Real notarization has not been exercised yet: it needs an Apple Developer account.
+The release workflow's `native-app` job (self-hosted Apple silicon runner) runs on every release tag and builds the arm64 app, then the Intel app (Swift cross-compiles), one after the other. It attaches `claude-manager-macos-arm64.app.zip`/`.dmg` and `claude-manager-macos-x86_64.app.zip`/`.dmg`, adding both zips' sha256 to `SHA256SUMS`. The CLI inside each is the release's own `claude-manager-darwin-arm64` or `-x64`; the Intel one runs only when Rosetta is installed on the runner, otherwise the job summary says it was checked by checksum and architecture only (checked against `SHA256SUMS`; `bun run build:native --cli <file>` bundles a prebuilt binary), and the app's version comes from `package.json` like the CLI's; the job fails if app, CLI and tag disagree. The app is signed ad hoc.
 
 ## First-run setup
 
@@ -106,4 +97,4 @@ Stop or remove it from `~/actions-runners/claude-manager`:
 
 ## Tests
 
-`bun test test/build.native.test.ts` checks the plist, version, paths and icon; `test/native.signing.test.ts` checks how the signing mode follows the environment; `test/setup.service.test.ts` checks setup in a temporary HOME; `test/update.app.test.ts` checks update-check and update-stage against a local fake release server; `test/app.swap.test.ts` runs `app.swap.sh` on small signed apps in a folder whose name has spaces and quotes (success, failed move, broken signature, failed or silent launch, read-only folder, an app that does not quit). `NATIVE_BUILD_TEST=1 bun test test/build.native.test.ts` also builds the app with `swiftc` and checks the signature and the bundled CLI (macOS only, about 30 seconds).
+`bun test test/build.native.test.ts` checks the plist, version, paths and icon; `test/setup.service.test.ts` checks setup in a temporary HOME; `test/update.app.test.ts` checks update-check and update-stage against a local fake release server; `test/app.swap.test.ts` runs `app.swap.sh` on small signed apps in a folder whose name has spaces and quotes (success, failed move, broken signature, failed or silent launch, read-only folder, an app that does not quit). `NATIVE_BUILD_TEST=1 bun test test/build.native.test.ts` also builds the app with `swiftc` and checks the signature and the bundled CLI (macOS only, about 30 seconds).
