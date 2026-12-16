@@ -16,8 +16,8 @@ export const WORKERS_MAX = 4;
 export const BYTES_PER_WORKER = 1.5 * 1024 ** 3;
 /** Load per CPU the machine may carry before workers are held back. */
 export const LOAD_PER_CPU = 1.5;
-/** A "running" worker launched longer ago than this is a missed end event, not a worker (the longest size is M, 4 h). */
-export const RUNNING_STALE_MS = 8 * 3_600_000;
+/** A "running" worker whose last event or heartbeat is older than this is not counted: stale data never blocks work. */
+export const RUNNING_FRESH_MS = 10 * 60_000;
 export const GOVERNOR_RULE = "worker:governor";
 
 export interface MachineLoad { availableBytes: number; load1: number; cores: number }
@@ -37,10 +37,10 @@ export function holdReason(running: number, m: MachineLoad): string {
 
 const readMachine = (): MachineLoad => ({ availableBytes: availableMemory(), load1: loadavg()[0] ?? 0, cores: cpus().length || 1 });
 
-/** `host/workers/<managerId>.running.json` (written by src/host/workers.running.ts): `{ running: number[] }`, launch times in ms. */
+/** `host/workers/<managerId>.running.json` (written by src/host/workers.running.ts): `{ running: number[] }`, last-seen times in ms. */
 export const runningFilePath = (managerId: string) => join(appDir(), "host", "workers", `${managerId}.running.json`);
 
-/** How many launch times in the manager's running file are not stale; 0 when the file is missing or not ours. */
+/** How many workers in the manager's running file were seen within `RUNNING_FRESH_MS`; 0 when the file is missing or not ours. */
 function runningWorkers(managerId: string, now: number): number {
   let text: string;
   try {
@@ -50,7 +50,7 @@ function runningWorkers(managerId: string, now: number): number {
     throw err; // the hook goes on without the governor
   }
   const running = (JSON.parse(text) as { running?: unknown } | null)?.running;
-  return Array.isArray(running) ? running.filter((t) => typeof t === "number" && now - t < RUNNING_STALE_MS).length : 0;
+  return Array.isArray(running) ? running.filter((t) => typeof t === "number" && now - t < RUNNING_FRESH_MS).length : 0;
 }
 
 /** The denial for a manager's Agent launch when too many workers run for this machine, or null. `machine` is a test seam. */
@@ -58,7 +58,14 @@ export function governorResult(input: HookInput, env: Record<string, string | un
   if ((input.tool_name !== "Agent" && input.tool_name !== "Task") || (input.agent_id !== undefined && input.agent_id !== null)) return null;
   const managerId = env[HOST_SESSION_ENV] || input.session_id;
   if (typeof managerId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(managerId)) return null;
-  const running = runningWorkers(managerId, now);
+  let running: number;
+  try {
+    running = runningWorkers(managerId, now);
+  } catch (err) {
+    // Fail open: a file we cannot read must never block a launch. Name only, the message can quote the file.
+    process.stderr.write(`claude-manager hook: worker governor allowed the launch, running file unreadable (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})\n`);
+    return null;
+  }
   if (!running) return null;
   const m = machine();
   if (running < workerCap(m)) return null;

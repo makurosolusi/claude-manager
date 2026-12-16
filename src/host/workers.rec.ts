@@ -1,8 +1,9 @@
 import { maskText } from "../claude/secret.mask.ts";
 import type { ToolUse } from "./chat.events.ts";
 import type { ShellsSaved } from "./workers.shells.ts";
-import type { WorkerStatus, WorkerView } from "./workers.types.ts";
-import type { Sized } from "./workers.size.ts";
+import type { WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
+import { WORKER_PROMPT_MAX_BYTES, capBytes } from "./workers.carry.ts";
+import { sizeOf, type Sized } from "./workers.size.ts";
 
 // The host's record of one worker (WorkerRegistry), its report text, and the JSON a host handoff carries to the next host.
 
@@ -35,6 +36,22 @@ export interface Rec {
 
 export const idOf = (r: Rec) => r.taskId ?? r.agentId ?? r.toolUseId;
 export const fresh = (now: number) => ({ openBash: null, activeAt: now, stopTo: null, resumed: false, lastNote: null, runId: null, callId: null, endedAt: null, result: null, parent: null, name: "" });
+
+/** Target id of a TaskStop input (same keys as the hook guard reads), or "". */
+export function stopTarget(input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  return [i.task_id, i.shell_id, i.id].find((id): id is string => typeof id === "string" && !!id) ?? "";
+}
+
+/** The record of a carried (resumable) worker: its view and brief from an earlier child. */
+export function carriedRec(v: WorkerView, b: WorkerBrief, now: number): Rec {
+  return {
+    ...fresh(now), toolUseId: v.taskId, taskId: v.taskId, agentId: v.agentId && /^[\w-]+$/.test(v.agentId) ? v.agentId : null,
+    type: b.type || v.type, description: v.description, prompt: capBytes(b.prompt, WORKER_PROMPT_MAX_BYTES), background: true,
+    status: v.status, by: v.by, startedAt: v.startedAt, lastTool: v.lastTool, sized: sizeOf(b.prompt),
+    callId: v.toolUseId ?? null, endedAt: v.endedAt ?? null, result: v.result ?? null,
+  };
+}
 
 /** A child's workers as `WorkerRegistry.save` writes them into `handoff.json`. */
 export interface WorkersSaved {

@@ -54,6 +54,12 @@ export function noteEdit(sized: Sized | null, outside: string[], path: string): 
   return [...outside, path].slice(-OUTSIDE_KEEP);
 }
 
+/** Records a worker's Edit/Write call that falls outside its brief on `rec`. */
+export function trackEdit(rec: { sized?: Sized | null; outside?: string[] }, tool: string, input: unknown): void {
+  const path = editedPath(tool, input);
+  if (path) rec.outside = noteEdit(rec.sized ?? null, rec.outside ?? [], path);
+}
+
 /** "45 min", "2 h", "2 h 5 min". */
 export function duration(min: number): string {
   const m = Math.round(min);

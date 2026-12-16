@@ -4,7 +4,7 @@ import { tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { holdReason, governorResult, RUNNING_STALE_MS, WORKERS_MAX, workerCap } from "../src/policy/worker.governor.ts";
+import { holdReason, governorResult, RUNNING_FRESH_MS, WORKERS_MAX, workerCap } from "../src/policy/worker.governor.ts";
 import { availableMemory, parseMeminfo, parseVmStat, resetMemoryCache } from "../src/storage/machine.memory.ts";
 import { WorkerRegistry } from "../src/host/workers.registry.ts";
 import { duration, matchesOwn, noteEdit, sizeOf, sizeWarnings } from "../src/host/workers.size.ts";
@@ -115,7 +115,16 @@ describe("governor", () => {
       expect(governorResult(input, {}, T0, roomy)).toBeNull();
       expect(governorResult({ ...input, agent_id: "a1" }, {}, T0, tight)).toBeNull();
       expect(governorResult({ ...input, tool_name: "Bash" }, {}, T0, tight)).toBeNull();
-      expect(governorResult(input, {}, T0 + RUNNING_STALE_MS + 5000, tight)).toBeNull();
+    });
+    test("a stale entry does not count, a fresh one beside it does", () => {
+      file([T0 - RUNNING_FRESH_MS - 1000]);
+      expect(governorResult(input, {}, T0, tight)).toBeNull();
+      file([T0 - RUNNING_FRESH_MS - 1000, T0 - 1000]);
+      expect(governorResult(input, {}, T0, tight)?.reason).toContain("1 running");
+    });
+    test("an unreadable running file allows the launch", () => {
+      mkdirSync(join(home, "host", "workers", `${MID}.running.json`), { recursive: true });
+      expect(governorResult(input, {}, T0, tight)).toBeNull();
     });
     test("nothing running means no machine read at all", () => {
       let reads = 0;
@@ -124,7 +133,7 @@ describe("governor", () => {
     });
   });
 
-  test("the registry writes the launch times of running workers, and removes the file when none run", () => {
+  test("the registry writes the last-seen time of running workers, and removes the file when none run", () => {
     const writes: unknown[] = [];
     const r = new WorkerRegistry({ managerId: MID, now: () => T0, writeUnsafe: () => {}, writeRunning: (_p, data) => void writes.push(data) });
     r.onEvent(agentCall("t1", { description: "d", prompt: "p", run_in_background: true }));
