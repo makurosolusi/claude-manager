@@ -20,6 +20,10 @@ export function machineName(role = readRole(), host = hostname()): string {
 /** The project folder part of a label: the repo root's folder name. */
 export const projectPart = (cwd: string): string => cleanPart(basename(projectRootOf(cwd))) || "project";
 
+/** "You are <name>, machine <machine>, project <project>.": a manager's own name and place, so its owner-facing texts need not repeat them. */
+export const identityLine = (who: { name?: string; cwd: string }, machine = machineName()): string =>
+  `You are ${who.name?.trim() || projectPart(who.cwd)}, machine ${machine}, project ${projectPart(who.cwd)}.`;
+
 /** "<machine> · <folder>", then " 2", " 3"... until no label in `taken` has it. */
 export function uniqueLabel(base: string, taken: ReadonlySet<string>): string {
   if (!taken.has(base)) return base;

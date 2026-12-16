@@ -25,7 +25,7 @@ describe("node report relay limit", () => {
     const { n, pushed, at } = notifier();
     n.onNodeReports("box", batch("a", NODE_REPORTS_PER_HOUR + 5));
     expect(pushed.filter((p) => p.dedupe?.startsWith("node:box:"))).toHaveLength(NODE_REPORTS_PER_HOUR);
-    expect(pushed.at(-1)).toMatchObject({ kind: "summary", text: "[node box] 5 more report(s) this hour are not sent here; read them in the dashboard." });
+    expect(pushed.at(-1)).toMatchObject({ kind: "summary", text: "[box · shop] 5 more report(s) this hour are not sent here; read them in the dashboard." });
     at(60_000);
     n.onNodeReports("box", batch("b", 3)); // still over: no second "more" line within the hour
     expect(pushed).toHaveLength(NODE_REPORTS_PER_HOUR + 1);

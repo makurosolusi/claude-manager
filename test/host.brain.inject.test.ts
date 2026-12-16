@@ -5,7 +5,8 @@ import * as store from "../src/brain/brain.store.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { contextPctOf } from "../src/host/chat.events.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
-import { identityLine, TAKEOVER_TEXT } from "../src/host/host.brain.inject.ts";
+import { TAKEOVER_TEXT } from "../src/host/host.brain.inject.ts";
+import { identityLine } from "../src/host/manager.label.ts";
 import { hostCall, hostSubscribe } from "../src/host/host.client.ts";
 import { startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
 import { buildHandlers } from "../src/host/host.dispatch.ts";
@@ -34,7 +35,8 @@ describe("injection", () => {
     expect(identityLine({ ...m, name: "Shopper" })).toStartWith("You are Shopper, machine ");
     expect(first).toEndWith("\n\nhello");
     expect(store.readMeta(KEY).injected).toEqual({ etag: view.etag, at: new Date(T0).toISOString() });
-    expect(brain.firstTurn(m, "again")).toBe("again"); // a resumed session with an unchanged brain
+    const again = brain.firstTurn(m, "again"); // a resumed session with an unchanged brain: no summary, but still its identity
+    expect(again).toBe(`${identityLine(m)}\n\nagain`);
   });
 
   test("with lifecycle hooks the turn is unchanged and meta.injected is written at the child's init", async () => {

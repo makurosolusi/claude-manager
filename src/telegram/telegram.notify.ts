@@ -173,7 +173,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       }
       if (more && now - rate.moreAt >= HOUR_MS) {
         rate.moreAt = now;
-        send("summary", null, { text: `[node ${node}] ${more} more report(s) this hour are not sent here; read them in the dashboard.`, urgent: false });
+        send("summary", null, { text: `[${senderPrefix({ machine: node, project: items.find((i) => i.project)?.project }, d.log)}] ${more} more report(s) this hour are not sent here; read them in the dashboard.`, urgent: false });
       }
     },
     followUp(item) {

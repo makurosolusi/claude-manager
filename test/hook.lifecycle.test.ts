@@ -12,6 +12,7 @@ import { capsule, CAPSULE_MAX } from "../src/policy/resume.capsule.ts";
 import { orderPath, writeOrder } from "../src/policy/policy.orders.ts";
 import { HOST_SESSION_ENV, writeOwned } from "../src/host/host.owned.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
+import { identityLine } from "../src/host/manager.label.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -113,9 +114,16 @@ describe("session-start", () => {
     expect(run("session-start", input(cwd, { source: "resume" }))).toContain("- B");
   });
 
+  test("a manager's start context says who it is, on startup and on resume", () => {
+    const cwd = project();
+    const line = identityLine({ cwd });
+    expect(line).toMatch(/^You are .+, machine .+, project .+\.$/);
+    for (const source of ["startup", "resume"]) expect(run("session-start", input(cwd, { source }))).toContain(line);
+  });
+
   test("an empty brain adds nothing and writes no meta", () => {
     const cwd = project();
-    expect(JSON.parse(run("session-start", input(cwd, { source: "startup" }))).hookSpecificOutput.additionalContext).toStartWith("You are the manager of");
+    expect(JSON.parse(run("session-start", input(cwd, { source: "startup" }))).hookSpecificOutput.additionalContext).toContain("\n\nYou are the manager of"); // after the identity line
     expect(readMeta(projectKeyOf(cwd)).injected).toBeUndefined();
   });
 

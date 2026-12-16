@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { reportTextOnNode } from "../src/host/connection.announce.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { appendReport } from "../src/nodes/nodes.outbox.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
@@ -64,6 +65,21 @@ test("path: a milestone whose report has no project is sent as unknown and logs 
     const { lines, log } = logsOf();
     expect(dueMilestones(db, "office", T0 + MILESTONE_BATCH_MS, log)!.text).toBe(asMarkdown(`**office · ${PROJECT_UNKNOWN}** · all out`));
     expect(lines).toHaveLength(1);
+  } finally {
+    db.close();
+  }
+});
+
+test("path: a node's outage report is labelled as a host report, not an unknown project", () => {
+  joinRole("office", { id: "p1", name: "laptop" });
+  const db = openNodesDb();
+  try {
+    markChannelReady(db, Date.now()); // the host's owner channel polled, so the report is queued as a milestone
+    expect(reportTextOnNode("alert", "Every Claude connection is exhausted", "chats wait")).toBe(true);
+    const { lines, log } = logsOf();
+    const at = Date.now() + MILESTONE_BATCH_MS;
+    expect(dueMilestones(db, "office", at, log)!.text).toStartWith(asMarkdown("**office · connections** · "));
+    expect(lines).toEqual([]);
   } finally {
     db.close();
   }
