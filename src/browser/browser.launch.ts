@@ -1,6 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentBrowserConfigPath, browserDir } from "./browser.paths.ts";
+import { agentBrowserConfigPath, browserDir, sessionId } from "./browser.paths.ts";
 import type { ChromeInfo, LaunchOpts, Stealth } from "./browser.types.ts";
 
 /** Chrome flag that hides navigator.webdriver's automation hint. */
@@ -13,8 +15,50 @@ const ENV_PREFIX = "AGENT_BROWSER_";
 /** Where the daemon keeps its <session>.pid, .sock, .lock and .target files (set by us, with STREAM_SIZE_ENV). */
 export const SOCKET_DIR_ENV = "AGENT_BROWSER_SOCKET_DIR";
 
-/** Our own agent-browser runtime dir, so the pid files are where we look whatever XDG_RUNTIME_DIR or HOME say. Kept short: it holds unix sockets. */
-export const runtimeDir = () => join(browserDir(), "run");
+/** agent-browser refuses a socket path longer than this many bytes ("Socket path would be N bytes (max 103)"). */
+export const MAX_SOCKET_PATH_BYTES = 103;
+/** Session counter allowed for in the socket name; 3 digits also covers the 6-char b-check-/b-probe- throwaway ids. */
+const SOCKET_COUNTER_HEADROOM = 999;
+/** The longest socket file name we expect: a full 8-char caller part, a 3-digit counter and agent-browser's ".sock". */
+export const LONGEST_SOCKET_NAME = `${sessionId("z".repeat(64), SOCKET_COUNTER_HEADROOM)}.sock`;
+/** Prefix of the short runtime dir under /tmp, used when the default one would make the socket path too long. */
+const SHORT_DIR_PREFIX = "cm-";
+const SHORT_DIR_HASH_LEN = 8;
+const PRIVATE_DIR_MODE = 0o700;
+
+/** True when a socket for any session in `dir` fits agent-browser's limit. */
+export const socketFits = (dir: string) => Buffer.byteLength(join(dir, LONGEST_SOCKET_NAME)) <= MAX_SOCKET_PATH_BYTES;
+
+/** Short, stable dir for this app home: /tmp/cm-<sha1(browserDir) 8 hex>, or under os.tmpdir() if there is no /tmp. */
+export function shortRuntimeDir(): string {
+  const hash = createHash("sha1").update(browserDir()).digest("hex").slice(0, SHORT_DIR_HASH_LEN);
+  return join(existsSync("/tmp") ? "/tmp" : tmpdir(), `${SHORT_DIR_PREFIX}${hash}`);
+}
+
+/** Creates `dir` as 0700 and refuses it unless it is a real directory owned by us (it sits in a shared /tmp). */
+function ensurePrivateDir(dir: string): string {
+  let st = lstatSync(dir, { throwIfNoEntry: false });
+  if (!st) {
+    mkdirSync(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
+    st = lstatSync(dir);
+  }
+  const uid = process.getuid?.();
+  if (!st.isDirectory() || (uid !== undefined && st.uid !== uid)) {
+    throw new Error(`browser runtime dir ${dir} is not a directory owned by uid ${uid} (owner uid ${st.uid}); remove it and retry`);
+  }
+  if ((st.mode & 0o777) !== PRIVATE_DIR_MODE) chmodSync(dir, PRIVATE_DIR_MODE);
+  return dir;
+}
+
+/**
+ * Our own agent-browser runtime dir, so the pid files are where we look whatever XDG_RUNTIME_DIR or HOME say. It holds
+ * unix sockets, so when <appDir>/browser/run is too long for one (long CLAUDE_MANAGER_HOME or HOME) a short private
+ * dir under /tmp is used instead; the same app home always maps to the same dir, so the reaper finds its files.
+ */
+export function runtimeDir(): string {
+  const dir = join(browserDir(), "run");
+  return socketFits(dir) ? dir : ensurePrivateDir(shortRuntimeDir());
+}
 
 /** Stealth is on only when a real Chrome was found. */
 export const stealthOf = (chrome: ChromeInfo | null): Stealth => (chrome ? "on" : "off");

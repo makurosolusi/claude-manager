@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { AUTOMATION_FLAG, buildLaunchArgs, chromeUserAgent, ensureLaunchConfig, HEADLESS_SCREEN, HEADLESS_WINDOW, launchEnv, runtimeDir, SOCKET_DIR_ENV, stealthOf, STREAM_SIZE_ENV } from "../src/browser/browser.launch.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { AUTOMATION_FLAG, buildLaunchArgs, chromeUserAgent, ensureLaunchConfig, HEADLESS_SCREEN, HEADLESS_WINDOW, launchEnv, LONGEST_SOCKET_NAME, MAX_SOCKET_PATH_BYTES, runtimeDir, shortRuntimeDir, SOCKET_DIR_ENV, socketFits, stealthOf, STREAM_SIZE_ENV } from "../src/browser/browser.launch.ts";
+import { sessionId } from "../src/browser/browser.paths.ts";
 import type { ChromeInfo } from "../src/browser/browser.types.ts";
 
 const chrome: ChromeInfo = { path: "/opt/chrome", version: "131.0.6778.86", major: 131 }; // test-only
@@ -51,7 +53,7 @@ describe("launch isolation", () => {
     const env = launchEnv({ AGENT_BROWSER_USER_AGENT: "x", AGENT_BROWSER_HEADED: "1", AGENT_BROWSER_CONFIG: "/evil", AGENT_BROWSER_ARGS: "--a", AGENT_BROWSER_STREAM_MAX_WIDTH: "320", PATH: "/bin", HOME: "/h", UNSET: undefined });
     expect(env).toEqual({ PATH: "/bin", HOME: "/h", [SOCKET_DIR_ENV]: runtimeDir(), AGENT_BROWSER_STREAM_MAX_WIDTH: "1440", AGENT_BROWSER_STREAM_MAX_HEIGHT: "900" });
     expect<string>(STREAM_SIZE_ENV.AGENT_BROWSER_STREAM_MAX_WIDTH).toBe(HEADLESS_WINDOW.split("=")[1]!.split(",")[0]!); // 1:1 with the window
-    expect(runtimeDir()).toMatch(/browser[\\/]run$/);
+    expect(socketFits(runtimeDir())).toBe(true);
     expect(launchEnv({ [SOCKET_DIR_ENV]: "/elsewhere", XDG_RUNTIME_DIR: "/x" })[SOCKET_DIR_ENV]).toBe(runtimeDir());
   });
   test("--config points at our own empty config, which exists", () => {
@@ -59,5 +61,53 @@ describe("launch isolation", () => {
     const path = argv[argv.indexOf("--config") + 1]!;
     expect(existsSync(ensureLaunchConfig())).toBe(true);
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({});
+  });
+});
+
+describe("runtimeDir socket length", () => {
+  const savedHome = process.env.CLAUDE_MANAGER_HOME;
+  const made: string[] = [];
+  const useHome = (dir: string) => {
+    process.env.CLAUDE_MANAGER_HOME = dir;
+    return runtimeDir();
+  };
+  const longHome = `/private/tmp/claude/${"long-home-".repeat(8)}/.claude-manager`; // test-only, never created
+  afterEach(() => {
+    process.env.CLAUDE_MANAGER_HOME = savedHome;
+    for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  test("the longest socket name comes from the real session id code", () => {
+    expect(LONGEST_SOCKET_NAME.startsWith(sessionId("abcdefgh", 1).slice(0, 2))).toBe(true);
+    expect(LONGEST_SOCKET_NAME.length).toBeGreaterThanOrEqual(`${sessionId("abcdefgh", 99)}.sock`.length);
+  });
+  test("a normal home keeps <appDir>/browser/run", () => {
+    expect(useHome("/h/.claude-manager")).toBe(join("/h/.claude-manager", "browser", "run"));
+  });
+  test("a long home gives a short private dir under /tmp that fits the socket limit", () => {
+    expect(socketFits(join(longHome, "browser", "run"))).toBe(false);
+    const dir = useHome(longHome);
+    made.push(dir);
+    expect(dir).toMatch(/^\/tmp\/cm-[0-9a-f]{8}$/);
+    expect(Buffer.byteLength(join(dir, LONGEST_SOCKET_NAME))).toBeLessThanOrEqual(MAX_SOCKET_PATH_BYTES);
+    const st = statSync(dir);
+    expect(st.isDirectory()).toBe(true);
+    expect(st.mode & 0o777).toBe(0o700);
+    expect(st.uid).toBe(process.getuid!());
+  });
+  test("the same home always maps to the same dir, another home to another", () => {
+    const a = useHome(longHome);
+    made.push(a);
+    expect(useHome(longHome)).toBe(a);
+    const b = useHome(`${longHome}-2`);
+    made.push(b);
+    expect(b).not.toBe(a);
+  });
+  test("refuses a short dir that is not a directory", () => {
+    process.env.CLAUDE_MANAGER_HOME = longHome;
+    const path = shortRuntimeDir();
+    made.push(path);
+    writeFileSync(path, "x");
+    expect(() => runtimeDir()).toThrow(/not a directory owned by/);
   });
 });
