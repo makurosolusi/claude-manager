@@ -49,9 +49,10 @@ test("tracking overwrites one small file with the time and the path before resol
   realPath(dir);
   realPathOr(join(dir, "second"));
   const lines = readFileSync(crumb, "utf8").trim().split("\n");
-  expect(lines).toHaveLength(1);
+  expect(lines).toHaveLength(2); // the path line, then who asked
   expect(lines[0]).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z /);
   expect(lines[0]!.endsWith(join(dir, "second"))).toBe(true);
+  expect(lines[1]).toContain("path.real.test.ts");
 });
 
 test("a breadcrumb that cannot be written never breaks the resolution", () => {
@@ -67,4 +68,11 @@ test("guard: no src file calls the JS realpathSync (it open()s the target and ca
     if (/realpathSync\(/.test(text)) offenders.push(file);
   }
   expect(offenders).toEqual([]);
+});
+
+test("a privacy-protected path is returned as given and never looked up", () => {
+  for (const p of ["/Users/x/Library/Containers/com.apple.notificationcenterui/Data", "/Users/x/Library/Group Containers/g", "/Users/x/Library/Containers"]) {
+    expect(realPath(p)).toBe(p); // would throw ENOENT if it were looked up
+  }
+  expect(() => realPath("/Users/x/Library/Caches/none")).toThrow();
 });
