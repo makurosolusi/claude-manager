@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import pkg from "../package.json" with { type: "json" };
 import { admin } from "./admin.route.ts";
 import { identify, safeEqual } from "./auth.ts";
-import { MAX_BODY_BYTES, type Config } from "./config.ts";
+import { IMPORT_MAX_BYTES, type Config } from "./config.ts";
 import { fail, intParam, json, readJson } from "./http.ts";
 import { inbox, inboxAction, inboxItem, me } from "./inbox.route.ts";
 import { getFeedback, listFeedback, updateFeedback } from "./items.store.ts";
@@ -28,7 +28,8 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
     return who.role === "admin" ? null : fail(403, "this endpoint needs the admin token", "forbidden");
   };
 
-  return new Elysia({ serve: { maxRequestBodySize: MAX_BODY_BYTES } })
+  // The server-wide cap fits an import; submit enforces its own, smaller cap (MAX_BODY_BYTES) before reading the body.
+  return new Elysia({ serve: { maxRequestBodySize: IMPORT_MAX_BYTES } })
     .onAfterResponse(({ request, path, response, set }) => log(`${request.method} ${path} ${response instanceof Response ? response.status : (set.status ?? 200)}`))
     .onError(({ error, request, path, code }) => {
       if (code === "NOT_FOUND") return fail(404, "not found");

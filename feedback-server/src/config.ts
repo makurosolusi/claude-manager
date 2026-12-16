@@ -17,6 +17,18 @@ export const MAX_COMMENTS_PER_ITEM = 200;
 /** Reader tokens are stamped as used at most this often, so reads do not write on every request. */
 export const LAST_USED_GRANULARITY_MS = 60_000;
 
+/** Trashed items are purged for good after this many days (hourly sweep, and once at start). */
+export const TRASH_KEEP_DAYS = 30;
+export const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+/** Admin item API: ids per bulk call, items per import, import body size, samples in a clean preview, page sizes, export batch. */
+export const BULK_MAX = 500;
+export const IMPORT_MAX = 1000;
+export const IMPORT_MAX_BYTES = 8 * 1024 * 1024;
+export const CLEAN_SAMPLES = 20;
+export const ADMIN_PAGE_DEFAULT = 50;
+export const ADMIN_PAGE_MAX = 200;
+export const EXPORT_BATCH = 200;
+
 export interface Limits {
   perIpPerHour: number;
   dailyCap: number;

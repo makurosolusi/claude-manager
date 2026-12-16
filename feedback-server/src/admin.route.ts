@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { ITEM_AREAS, adminItems } from "./admin.items.route.ts";
 import { identify } from "./auth.ts";
 import type { Config } from "./config.ts";
 import { fail, json, readJson } from "./http.ts";
@@ -22,12 +23,13 @@ async function body<T>(req: Request, parse: (x: unknown) => Result<T>): Promise<
   return p.ok ? { value: p.value } : fail(400, p.error, "bad-request");
 }
 
-/** Admin routes: reader tokens, project owners, intake state and blocks. `sub` is the path after /v1/admin/. */
+/** Admin routes: reader tokens, project owners, intake state, blocks, and (admin.items.route.ts) items, clean, export and import. `sub` is the path after /v1/admin/. */
 export async function admin(req: Request, sub: string[], cfg: Config, db: Database): Promise<Response> {
   const no = denied(req, cfg, db);
   if (no) return no;
   const [area, arg] = sub;
   const m = req.method;
+  if (area && ITEM_AREAS.has(area)) return adminItems(req, sub, db);
   if (area === "tokens" && m === "POST" && !arg) {
     const b = await body(req, parseTokenCreate);
     if (b instanceof Response) return b;

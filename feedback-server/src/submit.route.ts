@@ -15,6 +15,7 @@ const retry =(s: number) => ({ "retry-after": String(Math.max(Math.ceil(s), 1)) 
 export async function submit(req: Request, cfg: Config, db: Database, limiter: ReturnType<typeof createRateLimiter>, server?: IpSource | null): Promise<Response> {
   const intake = getIntake(db);
   if (intake.state === "stopped") return fail(503, intake.message || "the feedback inbox is stopped", "stopped", undefined, retry(STOP_RETRY_AFTER_S));
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return fail(413, "body too large", "too-large");
   const text = await req.text();
   if (text.length > MAX_BODY_BYTES) return fail(413, "body too large", "too-large");
   let input: unknown;
