@@ -8,6 +8,7 @@ import { winProcess, type WinProcRun } from "../machine/process.list.win.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { HostDownError, pingHost } from "./host.client.ts";
+import { captureWedgeSample } from "./host.sample.ts";
 import { sockPathProblem } from "./host.socket.ts";
 import type { PingResult } from "./host.types.ts";
 import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath, hostStoppedPath, removeHostSock } from "./host.paths.ts";
@@ -93,6 +94,8 @@ export interface WedgeDeps {
   ps: (pid: number) => { ppid: number; command: string } | null;
   kill: (pid: number, signal: NodeJS.Signals) => void;
   alive: (pid: number) => boolean;
+  /** Takes a stack sample of the host before it is stopped; never throws. Absent: none is taken. */
+  sample?: (pid: number) => Promise<unknown>;
 }
 
 function psInfo(pid: number): { ppid: number; command: string } | null {
@@ -109,7 +112,7 @@ function psInfo(pid: number): { ppid: number; command: string } | null {
   return m ? { ppid: Number(m[1]), command: m[2]! } : null;
 }
 
-const REAL_WEDGE: WedgeDeps = { ps: psInfo, kill: (pid, sig) => process.kill(pid, sig), alive: pidAlive };
+const REAL_WEDGE: WedgeDeps = { ps: psInfo, kill: (pid, sig) => process.kill(pid, sig), alive: pidAlive, sample: (pid) => captureWedgeSample(pid) };
 
 /**
  * Stops a wedged host (Unix): first the manager children state.json lists, each only after `ps` shows it is the host's
@@ -135,6 +138,7 @@ export async function stopWedgedHost(hostPid: number, d: WedgeDeps = REAL_WEDGE)
       hostLog(`wedged host ${hostPid}: ${sig} to pid ${pid} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
+  if (d.sample) await d.sample(hostPid); // before any signal: a restart destroys the frozen stack
   for (const pid of ours) signal(pid, "SIGTERM");
   signal(hostPid, "SIGTERM");
   for (const deadline = Date.now() + HOST_STOP_GRACE_MS; d.alive(hostPid) && Date.now() < deadline;) await Bun.sleep(POLL_MS);

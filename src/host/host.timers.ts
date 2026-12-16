@@ -10,6 +10,7 @@ import { STORAGE_TICK_MS } from "../attachments/storage.types.ts";
 import { sweepUploads, UPLOAD_SWEEP_MS, UPLOAD_TTL_MS } from "./chat.attachments.ts";
 import type { ConnectionWiring } from "./connection.wiring.ts";
 import type { HostBudget } from "./host.budget.ts";
+import { markTick, startLagWatch } from "./host.lag.ts";
 import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
@@ -47,23 +48,25 @@ export interface HostTimerDeps {
 export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, watch, vaultCopy, refreshInstalls }: HostTimerDeps): ReturnType<typeof setInterval>[] {
   return [
     setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
-    setInterval(() => void cleanProjectsTick(log), PROJECTS_CLEAN_INTERVAL_MS),
-    setInterval(() => (sweepUploads(log), sweepOrphanBlobs(log, UPLOAD_TTL_MS)), UPLOAD_SWEEP_MS), // a blob left by a failed send gets the same grace as its upload
+    startLagWatch(log),
+    setInterval(() => (markTick("projects.clean"), void cleanProjectsTick(log)), PROJECTS_CLEAN_INTERVAL_MS),
+    setInterval(() => (markTick("uploads.sweep"), sweepUploads(log), sweepOrphanBlobs(log, UPLOAD_TTL_MS)), UPLOAD_SWEEP_MS), // a blob left by a failed send gets the same grace as its upload
     setTimeout(() => void storageTick(log).catch((err: unknown) => log(`storage tick failed: ${msg(err)}`)), STORAGE_BOOT_DELAY_MS),
-    setInterval(() => void storageTick(log).catch((err: unknown) => log(`storage tick failed: ${msg(err)}`)), STORAGE_TICK_MS),
-    setInterval(() => (lessonsTick(log, (id) => reg.list().find((m) => m.id === id)?.projectKey), void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`))), WATCH_INTERVAL_MS),
-    setInterval(() => (void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
-    setInterval(() => (conn.expiryTick(), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
+    setInterval(() => (markTick("storage"), void storageTick(log).catch((err: unknown) => log(`storage tick failed: ${msg(err)}`))), STORAGE_TICK_MS),
+    setInterval(() => (markTick("watchdog"), lessonsTick(log, (id) => reg.list().find((m) => m.id === id)?.projectKey), void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`))), WATCH_INTERVAL_MS),
+    setInterval(() => (markTick("reap"), void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
+    setInterval(() => (markTick("reminders"), conn.expiryTick(), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
-    setInterval(() => void jobTick({
+    setInterval(() => (markTick("jobs"), void jobTick({
       registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
       sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
       notify: (text) => void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
-    }), JOB_INTERVAL_MS),
-    setInterval(() => void marketRefreshTick({
+    })), JOB_INTERVAL_MS),
+    setInterval(() => (markTick("market"), void marketRefreshTick({
       log, notify: (text) => void runNotify(notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),
-    }), MARKET_REFRESH_INTERVAL_MS),
+    })), MARKET_REFRESH_INTERVAL_MS),
     setInterval(() => {
+      markTick("vault.copy");
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
       void refreshInstalls();
     }, VAULT_COPY_INTERVAL_MS),

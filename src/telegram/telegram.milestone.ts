@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { markTick } from "../host/host.lag.ts";
 import { hostname } from "node:os";
 import { immediate, openNodesDb } from "../nodes/nodes.db.ts";
 import { readRole } from "../nodes/nodes.role.ts";
@@ -195,6 +196,7 @@ export function startMilestones(d: MilestoneDeps): Milestones {
   const open = d.openDb ?? (() => (readRole() ? openNodesDb() : null));
   const nodeName = d.nodeName ?? (() => readRole()?.nodeName ?? hostname());
   function tick(): void {
+    markTick("milestones");
     try {
       if (!d.sendable()) return;
       const db = open();

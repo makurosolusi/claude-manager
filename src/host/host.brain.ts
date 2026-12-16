@@ -1,3 +1,4 @@
+import { markTick } from "./host.lag.ts";
 import { Checkpointer, type CheckpointDeps, type CheckpointTrigger } from "../brain/brain.checkpoint.ts";
 import { readDelta } from "../brain/brain.delta.ts";
 import { writeMirror } from "../brain/brain.mirror.ts";
@@ -129,6 +130,7 @@ export class HostBrain {
    */
   drain(): number {
     if (this.closing) return 0;
+    markTick("brain.drain");
     let queued = 0;
     try {
       drainQueue((lines) => {
