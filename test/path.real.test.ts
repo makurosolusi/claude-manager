@@ -23,7 +23,8 @@ test("a symlink resolves to its target, like the JS realpathSync", () => {
   expect(realPath(link)).toBe(realpathSync(link));
 });
 
-test("/tmp and /private/tmp resolve alike (macOS /tmp is a symlink)", () => {
+// /private exists on macOS only (there /tmp is a symlink into it); on Linux the lstat of /private is ENOENT.
+test.skipIf(process.platform !== "darwin")("/tmp and /private/tmp resolve alike (macOS /tmp is a symlink)", () => {
   expect(realPath("/tmp")).toBe(realpathSync("/tmp"));
   expect(realPath("/private/tmp")).toBe(realpathSync("/private/tmp"));
 });
