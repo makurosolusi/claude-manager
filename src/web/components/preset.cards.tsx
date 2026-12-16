@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn.ts";
 import type { PresetView } from "../../server/presets.types.ts";
 
 const TAP = "min-h-11 sm:min-h-8";
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 interface CardProps { preset: PresetView; checked: boolean; tabIndex: number; locked: boolean; onPick: () => void }

@@ -19,7 +19,7 @@ import { modeSaved } from "@/lib/protection.text.ts";
 import type { PolicyMatrix } from "../../policy/policy.types.ts";
 
 const LOGS_HREF = "#/logs";
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 
 /** "Done · Undo"; Undo goes once it is used or a newer change reached the page. */
 export function UndoNotice({ text, canUndo, busy, onUndo, onClose }: { text: string; canUndo: boolean; busy: boolean; onUndo: () => void; onClose: () => void }) {

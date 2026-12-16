@@ -21,7 +21,7 @@ import { refreshInbox, useInbox, useManagersSocket } from "@/lib/use.managers.ts
 
 /** "Checking the sync…" goes away on its own; the result shows in the card. */
 const INFO_TOAST_MS = 4000;
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 /** How often the card asks how a restart is going, and how long it waits before giving up on it. */
 export const RESTART_POLL_MS = 1000;

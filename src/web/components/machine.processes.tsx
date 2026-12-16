@@ -18,7 +18,7 @@ import { baseName } from "@/lib/palette.sources.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
 
 const MS_PER_SEC = 1000;
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 /** Sortable columns: label and the value sorted on (largest first). */
 const SORTS = { cpu: ["CPU", (p: ProcRow) => p.cpu], mem: ["Memory", (p: ProcRow) => p.rssMb], age: ["Uptime", (p: ProcRow) => p.ageSec] } as const;
 export type ProcSort = keyof typeof SORTS;

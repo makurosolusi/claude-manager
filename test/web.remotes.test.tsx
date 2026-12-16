@@ -146,7 +146,7 @@ describe("reports, wizard, summary and the rest", () => {
   test("the summary strip and the sticky bar show the counts, filters and search", () => {
     const strip = renderToStaticMarkup(<RemotesSummaryStrip summary={{ remotes: 3, online: 2, unread: 5, blockers: 1 }} />);
     for (const s of ["Remotes", "Online", "Unread reports", "Blockers"]) expect(strip).toContain(s);
-    const bar = renderToStaticMarkup(<RemotesFilterBar query="" onQuery={notify} filter="online" onFilter={notify} onAdd={notify} shown={1} total={3} />);
+    const bar = renderToStaticMarkup(<RemotesFilterBar query="" onQuery={notify} filter="online" onFilter={notify} onAdd={notify} shown={1} total={3} attention={0} />);
     expect(bar).toContain("sticky");
     expect(bar).toContain("1 of 3");
     expect(bar).toContain('aria-pressed="true"');

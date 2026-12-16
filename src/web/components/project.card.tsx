@@ -14,7 +14,7 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import { facesOf, projectName, type ProjectCardModel } from "@/lib/projects.view.ts";
 import { CACHE_GOOD, CACHE_POOR, cacheLevel, sessionStatus } from "@/lib/status.level.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 /** What the cache-hit badge means, in plain words (thresholds from status.level.ts). */
 export const CACHE_EXPLAINER = `Cache hit: the share of prompt tokens Claude read from its prompt cache instead of paying full price for them. ${fmtPct(CACHE_GOOD)}+ is good; below ${fmtPct(CACHE_POOR)} usually means the same context is sent again at full price (short sessions, edited early messages), which costs more.`;
 

@@ -12,7 +12,7 @@ import { TIER_NEW_SESSIONS_NOTE } from "../../roles/model.ids.ts";
 import { normalizeModelId, selectionChanged, validateModelId } from "@/lib/tier.models.ts";
 import { focusInitial } from "@/lib/dialog.focus.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 
 interface Props {
   open: boolean;

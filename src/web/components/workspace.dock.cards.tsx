@@ -121,7 +121,7 @@ export function SessionBody({ session: s }: { session: SessionData }) {
           </div>
         </div>
       )}
-      <div className={row}><dt className="text-xs text-muted-foreground">Cost</dt><dd className="tabular-nums">{s.costUsd > 0 ? fmtUsd(s.costUsd) : "—"}</dd></div>
+      <div className={row}><dt className="text-xs text-muted-foreground">Cost</dt><dd className="tabular-nums">{s.costUsd > 0 ? fmtUsd(s.costUsd) : <span className="text-muted-foreground">not reported yet</span>}</dd></div>
     </dl>
   );
 }

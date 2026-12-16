@@ -17,7 +17,7 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { usePolicy } from "@/lib/policy.use.ts";
 import { useManagerName } from "@/lib/use.manager.name.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 const LINK = `inline-flex items-center rounded-sm text-sm underline underline-offset-4 max-sm:min-h-11 ${FOCUS}`;
 
 /** The expanded part; mounted only when open, so a manager's name is fetched for the rows the owner looks at. */

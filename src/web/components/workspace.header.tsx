@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Ellipsis, ExternalLink, PanelRight, Pencil, Trash2 } from "lucide-react";
+import { Ellipsis, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { cn } from "@/lib/cn.ts";
 
-export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+export const FOCUS = "focus-ring";
 /** A 32 px icon button (44 px on phones) with hover and pressed states. */
 export const ICON_BTN = `inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground max-sm:size-11 ${FOCUS}`;
 export const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover sm:min-h-8";
@@ -64,21 +64,18 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
   );
 }
 
-/** Header "More" menu: Rename, the technical view, Delete (asks first), and what a narrow header folds in (the Files panel) and the live chat's Work board item. */
-export function ChatMenu({ details, onRename, onDelete, files }: { details?: string; onRename?: () => void; onDelete?: () => void; /** The Files panel: its button leaves the header below `md` and appears here. */ files?: { open: boolean; toggle: () => void } }) {
+/** Header "More" menu: Rename, the technical view, Delete (asks first) and the live chat's Work board item. */
+export function ChatMenu({ details, onRename, onDelete }: { details?: string; onRename?: () => void; onDelete?: () => void }) {
   const [asking, setAsking] = useState(false);
-  // Files is the only item that shows below `md` only: with nothing else the menu would open empty from there, so its button goes too.
-  const wideItems = !!(details || onRename || onDelete);
   return (
     <>
       <Popover align="end" label="Chat actions" trigger={(p) => (
-        <Tooltip side="bottom" content="More" className={wideItems ? undefined : "md:hidden"}>
+        <Tooltip side="bottom" content="More">
           <button type="button" aria-haspopup="menu" aria-label="More" {...p} className={ICON_BTN}><Ellipsis aria-hidden className="size-4" /></button>
         </Tooltip>
       )}>
         <div role="menu" aria-label="Chat actions" className="py-1">
           <div id={HEADER_MENU_SLOT_ID} className="empty:hidden" />
-          {files && <button type="button" role="menuitem" className={`${MENU_ITEM} md:hidden`} onClick={(e) => closeMenu(e, files.toggle)}><PanelRight aria-hidden className="size-4 text-muted-foreground" />{files.open ? "Hide files" : "Show files"}</button>}
           {onRename && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onRename)}><Pencil aria-hidden className="size-4 text-muted-foreground" />Rename</button>}
           {details && <a role="menuitem" href={details} className={MENU_ITEM}><ExternalLink aria-hidden className="size-4 text-muted-foreground" />Open technical view</a>}
           {onDelete && <button type="button" role="menuitem" className={`${MENU_ITEM} text-tone-danger-fg`} onClick={(e) => closeMenu(e, () => setAsking(true))}><Trash2 aria-hidden className="size-4" />Delete</button>}

@@ -4,6 +4,7 @@ import { OVERVIEW_REFRESH_MS } from "../../board/board.types.ts";
 import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cardLabel } from "@/components/work.card.tsx";
 import { listRoots } from "@/lib/workspace.client.ts";
 import { listManagers, whyOf } from "@/lib/managers.client.ts";
@@ -12,6 +13,9 @@ import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { mergeOverview, NO_BOARD, progressOf, type OverviewRow, type RemoteBoards } from "@/lib/work.overview.ts";
 
+
+/** What the Debt column counts, in the header's tooltip. */
+export const DEBT_HELP = "Work left open: reports nobody checked, work not pushed or released, skipped checks, TODOs left and questions waiting on you.";
 
 /** Every remote's managers from its status; one that cannot answer, or an older node, has `managers` undefined (its row says "—"). */
 async function loadRemotes(): Promise<RemoteBoards[]> {
@@ -72,7 +76,7 @@ export function WorkOverviewPage() {
         {rows.length > 0 && (
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr>{["Machine", "Manager", "Step", "Done", "Stalled", "Debt", "Card"].map((h) => <th key={h} scope="col" className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
+              <thead className="text-left text-xs text-muted-foreground"><tr>{["Machine", "Manager", "Step", "Done", "Stalled", "Debt", "Card"].map((h) => <th key={h} scope="col" className="px-3 py-2 font-medium">{h === "Debt" ? <Tooltip content={DEBT_HELP}><span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-4 focus-ring">Debt</span></Tooltip> : h}</th>)}</tr></thead>
               <tbody>{body}</tbody>
             </table>
           </div>

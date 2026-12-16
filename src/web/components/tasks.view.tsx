@@ -8,12 +8,13 @@ import { RemoteTasks, TasksList } from "@/components/tasks.list.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { useTasks } from "@/lib/tasks.client.ts";
 import { tasksHref } from "@/lib/tasks.route.ts";
-import { distinct, filtersOf, paramsOf, remoteRows, showingNote, STATUS_LABEL, type TaskFilters } from "@/lib/tasks.view.ts";
+import { distinct, filtersOf, paramsOf, remoteRows, showingNote, STATUS_LABEL, tasksSummary, type TaskFilters } from "@/lib/tasks.view.ts";
 import { chatTitle, type Recents } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { parseTaskRef, taskRef, TASK_STATUSES, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
@@ -53,6 +54,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const empty = !t.loading && !t.error && t.items.length === 0 && remote.length === 0;
   return (
     <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
+      <p data-tasks-summary className="text-xs text-muted-foreground tabular-nums">{t.loading && t.items.length === 0 ? "Loading tasks…" : tasksSummary(t.items, t.counts)}</p>
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="View" className="inline-flex overflow-hidden rounded-md border">
           <button type="button" aria-pressed={f.mode === "board"} onClick={() => go({ ...f, mode: "board" })} className={seg(f.mode === "board")}><LayoutGrid aria-hidden className="size-4" />Board</button>
@@ -79,11 +81,13 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
           <option value="">All agents</option>{agents.map((a) => <option key={a} value={a}>{a}</option>)}
         </Select>
       </div>
-      <div role="group" aria-label="Status" className="flex flex-wrap gap-1.5">
-        {TASK_STATUSES.map((s) => (
-          <button key={s} type="button" aria-pressed={f.statuses.includes(s)} onClick={() => toggle(s)} className={cn("inline-flex h-7 items-center rounded-full border px-2.5 text-xs max-sm:min-h-11", f.statuses.includes(s) ? "border-foreground bg-accent font-medium" : "text-muted-foreground hover:bg-accent")}>{STATUS_LABEL[s]}{t.counts ? ` ${t.counts[s]}` : ""}</button>
-        ))}
-      </div>
+      <ScrollFade className="-mx-1 px-1 py-0.5">
+        <div role="group" aria-label="Status" className="flex w-max gap-1.5">
+          {TASK_STATUSES.map((s) => (
+            <button key={s} type="button" aria-pressed={f.statuses.includes(s)} onClick={() => toggle(s)} className={cn("inline-flex h-7 flex-none items-center rounded-full border px-2.5 text-xs whitespace-nowrap focus-ring max-sm:min-h-11", f.statuses.includes(s) ? "border-foreground bg-accent font-medium" : "text-muted-foreground hover:bg-accent")}>{STATUS_LABEL[s]}{t.counts ? ` ${t.counts[s]}` : ""}</button>
+          ))}
+        </div>
+      </ScrollFade>
       <AnalyticsStrip project={f.thisProject ? root?.id : undefined} now={now} rev={t.items.length} />
       {t.error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the tasks: {t.error} <button type="button" onClick={t.reload} className="underline">Retry</button></p>}
       {t.loading && t.items.length === 0 && <div role="status" aria-label="Loading tasks" className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}

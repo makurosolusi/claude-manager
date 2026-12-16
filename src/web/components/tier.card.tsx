@@ -13,7 +13,7 @@ import { fmtPrice } from "@/lib/tier.models.ts";
 
 const MAX_CHIPS = 8;
 const MAX_CHIPS_NARROW = 4;
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 interface Props {
   tier: Tier;

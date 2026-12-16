@@ -12,7 +12,7 @@ import { settingsHref } from "@/lib/settings.routes.ts";
 export type Auth = ReturnType<typeof useAuth>;
 /** The Terminal fallback when the browser flow does not finish. */
 export const LOGIN_COMMAND = "claude auth login";
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 const TERMINAL = "Try again, or finish in Terminal:";
 
 type Shown = Exclude<SignInStep, "done">;

@@ -6,7 +6,7 @@ import { fmtInt, plural } from "@/lib/format.ts";
 import { fmtBytes, machineError } from "@/lib/machine.ts";
 import { cleanPreview } from "@/lib/storage.client.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 /** The "Older than" choices, in days. */
 export const CLEAN_DAYS = [7, 30, 90, 365] as const;
 

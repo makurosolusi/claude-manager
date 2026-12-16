@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 
 /** Row checkbox with an indeterminate state; `onPick(shift)` reports whether Shift was held (range select). `roving` = inside the treegrid, where the row holds focus and Space selects. */
 export function SelectBox({ state, label, onPick, roving }: { state: "all" | "some" | "none"; label: string; onPick: (shift: boolean) => void; roving?: boolean }) {

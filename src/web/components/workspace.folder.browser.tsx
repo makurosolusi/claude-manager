@@ -6,7 +6,7 @@ import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { browseFolders, crumbs, moveIndex, tildePath, type FolderEntry, type FolderListing, type Place } from "@/lib/workspace.folders.ts";
 
-export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+export const FOCUS = "focus-ring";
 const PLACE = `flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-hover sm:min-h-8 ${FOCUS}`;
 
 /** What the browser points at: the folder shown and the highlighted sub-folder (null when none). */

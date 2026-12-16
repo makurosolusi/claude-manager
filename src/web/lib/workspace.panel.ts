@@ -24,6 +24,27 @@ export function usePanelController(rootId?: string) {
 }
 export type PanelController = ReturnType<typeof usePanelController>;
 
+/** The panel's tabs in key order: Alt+1 is the first. */
+export const PANEL_TAB_ORDER: readonly PanelTab[] = ["files", "editor", "changes", "terminal", "preview"];
+
+/** The tab an Alt+digit key press asks for (by physical key, since Alt+digit types a symbol on a Mac); null for anything else. */
+export function tabForAltKey(e: { altKey: boolean; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; code: string }): PanelTab | null {
+  if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return null;
+  const n = /^Digit([1-9])$/.exec(e.code)?.[1];
+  return n ? PANEL_TAB_ORDER[Number(n) - 1] ?? null : null;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** The panel's one-line state: "1 change · 2 files open · preview off · no shell". */
+export function panelSummary(s: { changes: number; openFiles: number; previewUp: boolean; shells: number }): string {
+  return [
+    s.changes === 0 ? "no changes" : plural(s.changes, "change"),
+    s.openFiles === 0 ? "no files open" : `${plural(s.openFiles, "file")} open`,
+    s.previewUp ? "preview on" : "preview off",
+    s.shells === 0 ? "no shell" : plural(s.shells, "shell"),
+  ].join(" · ");
+}
+
 /** Open-file tabs after `path` is opened: appended once, order kept. */
 export const withTab = (files: readonly string[], path: string): string[] => (files.includes(path) ? [...files] : [...files, path]);
 

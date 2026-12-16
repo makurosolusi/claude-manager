@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
 import { fmtBytes, NOTHING_TEXT, OLDER_THAN, TRASH_NOTE } from "@/lib/machine.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 const MS_PER_DAY = 86_400_000;
 
 export const ITEM_TEXT: Record<CleanupId, string> = {

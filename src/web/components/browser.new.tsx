@@ -8,6 +8,10 @@ import { openRequest, type OpenRequest } from "@/lib/browser.view.ts";
 /** The select value for "type a new profile name". */
 export const NEW_PROFILE = "";
 
+/** Why Start is off: no profile is picked and the new profile's name is empty. */
+export const startBlock = (picked: string, name: string): string =>
+  picked === NEW_PROFILE && name.trim() === "" ? "Type a name for the new profile to start." : "Pick a profile to start.";
+
 export interface NewBrowserProps {
   open: boolean;
   profiles: readonly ProfileInfo[];
@@ -58,6 +62,7 @@ export function NewBrowserDialog({ open, profiles, loginTo, busy, error, onStart
         <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/login" inputMode="url" autoComplete="off" spellCheck={false} />
       </label>
       {error && <p role="alert" className="text-tone-danger-fg">{error}</p>}
+      {!profile && <p role="status" className="text-xs text-muted-foreground">{startBlock(picked, name)}</p>}
       <button type="submit" hidden />
     </form>
   );

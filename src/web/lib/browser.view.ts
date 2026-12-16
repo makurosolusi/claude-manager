@@ -108,6 +108,16 @@ export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attenti
   return { key: "working", label: "Working", tone: "success" };
 }
 
+/** The page's summary line: "2 live · 1 needs you · 3 profiles" ("none live" and "no profiles" when empty; the needs-you part only when one does). */
+export function browserSummary(sessions: readonly Parameters<typeof statusOf>[0][], profiles: number): string {
+  const needs = sessions.filter((s) => statusOf(s).key === "needs_you").length;
+  return [
+    sessions.length ? `${sessions.length} live` : "none live",
+    needs > 0 && `${needs} ${needs === 1 ? "needs" : "need"} you`,
+    profiles ? `${profiles} ${profiles === 1 ? "profile" : "profiles"}` : "no profiles",
+  ].filter(Boolean).join(" · ");
+}
+
 /** How the stage drives a session: `login` (the owner logs in, then Done), `own` (the owner started it and no agent is attached: Close only), `shared` (Take over / Hand back). */
 export type StageMode = "login" | "own" | "shared";
 export function stageMode(s: Pick<BrowserSession, "startedBy" | "attached" | "login">): StageMode {

@@ -62,6 +62,9 @@ export function summaryOf(a: TaskAnalytics): AnalyticsSummary {
   };
 }
 
+/** "1 of 2 runs passed": the runs a person can count, not a percentage over a handful of them. */
+export const passedText = (successPct: number, runs: number): string => `${Math.round((successPct * runs) / 100)} of ${runs} ${runs === 1 ? "run" : "runs"} passed`;
+
 /** "—", "<1m", "45m", "2h 5m", "3d 4h": minutes as a person reads them. */
 export function humanMin(min: number | null | undefined): string {
   if (min == null || !Number.isFinite(min)) return "—";

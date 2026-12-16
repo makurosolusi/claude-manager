@@ -82,10 +82,10 @@ describe("More menu above a full-page view (regression: the empty box on Tasks)"
   }));
   const moreWrapper = (html: string) => html.match(/<span class="([^"]*)"[^>]*aria-describedby="[^"]*"><button[^>]*aria-label="More"/)?.[1] ?? "";
 
-  test("a full view with no chat: the menu is a top-layer popover and its button leaves the wide header", () => {
+  test("a full view with no chat has no More menu at all (it would open empty); the Files button stays at every width", () => {
     const html = frame({});
-    expect(html).toContain('popover="auto"');
-    expect(moreWrapper(html).split(" ")).toContain("md:hidden");
+    expect(html).not.toContain('aria-label="More"');
+    expect(html).toContain('aria-label="Show files"');
   });
 
   test("with a chat it stays, so Rename, the technical view and Delete can open", () => {
