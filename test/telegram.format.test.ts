@@ -64,9 +64,27 @@ describe("mdToHtml mapping", () => {
     expect(mdToHtml("- a\n    - b (4-space indent)")).toBe("• a\n  ◦ b (4-space indent)");
   });
 
-  test("a table becomes a pre block with the raw rows", () => {
-    const table = "| a | b |\n|---|---|\n| 1 | <2> |";
-    expect(mdToHtml(`before\n${table}\nafter`)).toBe("before\n<pre>| a | b |\n|---|---|\n| 1 | &lt;2&gt; |</pre>\nafter");
+  test("a narrow table becomes an aligned pre block", () => {
+    const table = "| a | bb |\n|---|---|\n| 1 | <2> |";
+    expect(mdToHtml(`before\n${table}\nafter`)).toBe("before\n<pre>a │ bb\n──┼────\n1 │ &lt;2&gt;</pre>\nafter");
+  });
+
+  test("a wide table becomes one card per row", () => {
+    const table = "| Name | Status | Detail |\n|---|---|---|\n| alpha | running | a long description of it |\n| beta | <done> | x |";
+    expect(mdToHtml(table)).toBe(
+      "<b>alpha</b>\nStatus: running\nDetail: a long description of it\n\n<b>beta</b>\nStatus: &lt;done&gt;\nDetail: x");
+  });
+
+  test("a long table is cut with a continued line", () => {
+    const rows = Array.from({ length: 20 }, (_, i) => `| r${i} | v |`).join("\n");
+    const html = mdToHtml(`| k | v |\n|---|---|\n${rows}`);
+    expect(html).toContain("r14");
+    expect(html).not.toContain("r15");
+    expect(html).toEndWith("</pre>\n(continued: 5 more rows in the dashboard)");
+  });
+
+  test("a pipe in ordinary text is untouched", () => {
+    expect(mdToHtml("a | b | c\nx || y")).toBe("a | b | c\nx || y");
   });
 
   test("a long quote is expandable", () => {
