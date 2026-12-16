@@ -73,6 +73,17 @@ describe("all connections out: one alert", () => {
     expect(sent).toHaveLength(1);
     expect(log.some((l) => l.includes("notifying failed: no notifier"))).toBe(true);
   });
+
+  test("an alert Telegram refused is not deduped: the next all-out sends it again, then it is", () => {
+    let answer = "refused";
+    const tg: string[] = [];
+    const alerts = new OutageAlerts({ notify: () => undefined, telegram: (t) => (tg.push(t), answer), report: () => undefined, store: memoryStore(), now: () => T0, log: () => undefined });
+    alerts.onEvent(out());
+    answer = "queued";
+    expect(alerts.onEvent(out())).toBe("alerted");
+    expect(alerts.onEvent(out())).toBe("deduped");
+    expect(tg).toHaveLength(2);
+  });
 });
 
 describe("a connection works again: one kembali normal", () => {

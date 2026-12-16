@@ -98,7 +98,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
   /** test-only: the real call through an entry (default probeConnection) and the outage alert state (default the host file). */
   probe?: RecheckDeps["probe"]; alertStore?: AlertStore;
   /** The owner's Telegram for the all-out alert and the heal (host.wiring.ts: the milestone sender; nothing on a node). */
-  telegram?: (title: string, body: string) => void;
+  telegram?: (title: string, body: string) => unknown;
 }): ConnectionWiring {
   const port = o.port ?? fileConnections();
   const reminded = o.reminded ?? fileReminded();

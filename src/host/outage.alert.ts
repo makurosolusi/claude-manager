@@ -56,7 +56,7 @@ export interface OutageAlertDeps {
   /** The owner notification (kind "connection"). */
   notify: (title: string) => void;
   /** Telegram text; where it goes is the wiring's choice. */
-  telegram?: (title: string, body: string) => void;
+  telegram?: (title: string, body: string) => unknown;
   /** The node report for the principal (filed as an alert; false/no-op off a node). */
   report: (title: string, body: string) => void;
   /** When the earliest rate limit ends (ms epoch), for "until HH:MM"; null when unknown. */
@@ -113,9 +113,10 @@ export class OutageAlerts {
     const s = this.state();
     const last = s.sent[cause];
     if (last !== undefined && this.now() - last < OUTAGE_DEDUPE_MS) return "deduped";
-    this.persist({ sent: { ...s.sent, [cause]: this.now() }, open: cause });
     const until = cause === "rate-limit" ? this.d.until?.() ?? null : null;
-    this.send("Claude connections: all out", this.text(cause, until), ev, this.owner(cause, until));
+    const sent = this.send("Claude connections: all out", this.text(cause, until), ev, this.owner(cause, until));
+    // Deduped only once every channel took it: a failed send is tried again at the next all-out, never dropped for 6 h.
+    this.persist({ sent: sent ? { ...s.sent, [cause]: this.now() } : s.sent, open: cause });
     return "alerted";
   }
 
@@ -141,18 +142,24 @@ export class OutageAlerts {
     return ["Semua koneksi Claude gagal (jaringan atau gangguan Anthropic).", "Manager mencoba lagi sendiri.\nYang bisa kamu lakukan: cek koneksi internet mesin ini."];
   }
 
-  private send(title: string, body: string, ev: ConnSwitchEvent, owner?: [string, string]): void {
+  /** Every channel, each failure logged and the others still sent; true when none failed. */
+  private send(title: string, body: string, ev: ConnSwitchEvent, owner?: [string, string]): boolean {
+    let ok = true;
     const step = (what: string, fn: () => void) => {
       try {
         fn();
       } catch (err) {
+        ok = false;
         this.d.log(`connection alert (${ev.kind}): ${what} failed: ${(err as Error).message}`);
       }
     };
     step("notifying", () => this.d.notify(body));
-    step("sending to Telegram", () => this.d.telegram?.(owner?.[0] ?? title, owner?.[1] ?? body));
+    step("sending to Telegram", () => {
+      if (this.d.telegram?.(owner?.[0] ?? title, owner?.[1] ?? body) === "refused") throw new Error("the Telegram outbox refused it");
+    });
     step("reporting to the principal", () => this.d.report(title, body));
     this.d.log(`${title}: ${body}`);
+    return ok;
   }
 }
 

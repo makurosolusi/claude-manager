@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { writeSecretFile } from "./connection.file.ts";
 import { entryFp } from "./connection.fingerprint.ts";
+import { readList } from "./connection.store.ts";
 import type { ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnResult, ConnStateFile } from "./connections.types.ts";
 
 // Health of each connection, `<appDir>/claude-connection.state.json`, marked only from real errors and written only by
@@ -93,10 +94,15 @@ export function markFailure(e: ConnEntry, failure: ConnFailure, now = new Date()
   return next;
 }
 
-/** Drops the marks of `e` and of every entry marked under the same token (fingerprint); true when one was dropped. */
+/**
+ * Drops the marks of `e` and of every listed entry with the same token (fingerprint) through the same base URL: one
+ * account on one route. Another base URL with that token is another route (a proxy's 5xx is not the direct API's), so
+ * its mark stays. True when one was dropped.
+ */
 function clearMarks(state: ConnStateFile, e: ConnEntry): boolean {
   const fp = entryFp(e);
-  const ids = Object.keys(state.entries).filter((id) => id === e.id || (fp !== null && state.entries[id]!.fp === fp));
+  const same = new Set(readList().entries.filter((p) => fp !== null && entryFp(p) === fp && (p.baseUrl ?? null) === (e.baseUrl ?? null)).map((p) => p.id));
+  const ids = Object.keys(state.entries).filter((id) => id === e.id || (same.has(id) && state.entries[id]!.fp === fp));
   for (const id of ids) delete state.entries[id];
   return ids.length > 0;
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fingerprint } from "../src/claude/connection.fingerprint.ts";
 import { BACKOFF_MS, getCurrent, healthNow, markFailure, markOk, nextHealth, readState, recordResult, setCurrent, statePath } from "../src/claude/connections.state.ts";
+import { writeList } from "../src/claude/connection.store.ts";
 import type { ConnEntry } from "../src/claude/connections.types.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode } from "./test.platform.ts";
@@ -58,18 +59,20 @@ describe("connection health", () => {
     expect(readState().results?.a?.lastOk).toBe(min(3).toISOString());
   });
 
-  test("a call that went through clears the rejected mark of every entry with the same token, not another token's", () => {
+  test("a call that went through clears the marks of entries with the same token and base URL, not another token's or route's", () => {
     const dup: ConnEntry = { ...entry(), id: "dup", name: "Default" };
     const other: ConnEntry = { ...entry("sk-test-other-token-wxyz"), id: "b", name: "B" };
-    for (const e of [entry(), dup, other]) markFailure(e, { kind: "rejected" }, NOW);
+    const proxy: ConnEntry = { ...entry(), id: "px", name: "Proxy", baseUrl: "https://other-proxy.example.test" }; // same token, another route
+    writeList({ version: 2, mode: "auto", setAt: "", source: "ui", entries: [entry(), dup, other, proxy] }, "none");
+    for (const e of [entry(), dup, other, proxy]) markFailure(e, { kind: "rejected" }, NOW);
     recordResult(entry(), { ok: false, errorClass: "auth" }, min(1));
-    expect(Object.keys(readState().entries).sort()).toEqual(["a", "b", "dup"]); // a failed call keeps every mark
+    expect(Object.keys(readState().entries).sort()).toEqual(["a", "b", "dup", "px"]); // a failed call keeps every mark
     recordResult(dup, { ok: true }, min(5));
-    expect(Object.keys(readState().entries)).toEqual(["b"]);
+    expect(Object.keys(readState().entries).sort()).toEqual(["b", "px"]);
     expect(healthNow(entry(), readState(), min(6)).status).toBe("ok");
     markFailure(entry(), { kind: "rejected" }, min(7));
     markOk(dup); // a good turn on the duplicate does the same
-    expect(Object.keys(readState().entries)).toEqual(["b"]);
+    expect(Object.keys(readState().entries).sort()).toEqual(["b", "px"]);
   });
 
   test("setCurrent keeps a sticky id beside the health records", () => {

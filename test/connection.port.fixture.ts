@@ -48,8 +48,9 @@ export function memPort(entries: ConnEntry[]): MemPort {
     },
     result: (e, outcome) => {
       p.results.push({ id: e.id, ok: outcome.ok });
-      // as recordResult: a call that went through clears the mark, and that of every entry with the same token
-      if (outcome.ok) for (const [id, h] of p.health_) if (id === e.id || h.fp === fp(e)) p.health_.delete(id);
+      // as recordResult: a call that went through clears the mark, and that of every entry with the same token and base URL
+      const sameRoute = (id: string) => p.entries.some((x) => x.id === id && fp(x) === fp(e) && x.baseUrl === e.baseUrl);
+      if (outcome.ok) for (const [id, h] of p.health_) if (id === e.id || (h.fp === fp(e) && sameRoute(id))) p.health_.delete(id);
     },
     setCurrent: (id) => void (p.current = id),
     env: (base: Env, e: ConnEntry) => ({ ...p.bare(base), ...(e.kind === "token" ? { ANTHROPIC_BASE_URL: e.baseUrl, ANTHROPIC_AUTH_TOKEN: e.token } : {}) }),
