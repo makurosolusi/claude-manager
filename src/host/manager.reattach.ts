@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { checkpointPath, dropCheckpoint, handoffFileOf, writeJsonAtomic } from "./manager.checkpoint.ts";
+import { answeredRequests, checkpointPath, dropCheckpoint, handoffFileOf, writeJsonAtomic } from "./manager.checkpoint.ts";
 import { withImages } from "./chat.images.ts";
 import { ChatProcess, type ChatTimeouts } from "./chat.process.ts";
 import { chatRoot, childIdentity, childPaths } from "./chat.stdio.ts";
@@ -172,7 +172,7 @@ export async function reattachChildren(h: ReattachHost): Promise<BootReport> {
         // Ours but not the snapshot's process: never adopted on a guess, and never left running unsupervised either.
         if (who === "marked") throw new Error(`pid ${f.pid} carries this manager's --mcp-config but started at another time`);
         const alive = who === "same";
-        h.adopt(rec, (h.reattach ?? ((x, a) => ChatProcess.reattach(id, x.pid, x, a, h.timeouts)))(f, alive), f);
+        h.adopt(rec, (h.reattach ?? ((x, a) => ChatProcess.reattach(id, x.pid, x, a, h.timeouts, answeredRequests(id))))(f, alive), f);
         if (alive) r.reattached++;
         else r.resumed++;
       } catch (err) {

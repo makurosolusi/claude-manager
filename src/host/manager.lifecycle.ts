@@ -1,7 +1,6 @@
 import type { ImageBlock } from "./chat.attachments.ts";
 import { followSession, keepEventImages, noteSentImages } from "./chat.images.ts";
 import { CliError } from "../cli.error.ts";
-import type { ManagersSettings } from "../config/config.managers.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { UNATTENDED_ENV } from "../policy/policy.unattended.ts";
@@ -13,6 +12,7 @@ import type { Approvals } from "./approvals.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import type { BootReport, HandoffFile, HandoffSummary } from "./host.handoff.types.ts";
 import { scheduleCheckpoint } from "./manager.checkpoint.ts";
+import { workerBusyMaxMs } from "./manager.worker.busy.ts";
 import { handoffChildren, loadHandoffs, reattachChildren, requeueTurns, type HandoffOptions } from "./manager.reattach.ts";
 import { signalGroup, within } from "./chat.lines.ts";
 import { OUT_FILE_CAP_BYTES } from "./chat.stdio.ts";
@@ -29,15 +29,7 @@ import { RegistryBase } from "./manager.base.ts";
 export const STOPPED_MESSAGE = "manager stopped";
 export const SHUTTING_DOWN_MESSAGE = "host is shutting down";
 
-/**
- * How many idle windows (`hostIdleSuspendMin`) a running worker may stay silent and still keep its manager
- * awake. A silent worker is usually in one long Bash call (a build, a test suite) that can outlast one idle window; 3x
- * covers that with room, while a worker silent that long is most likely wedged and shouldn't pin a child forever.
- */
-export const WORKER_BUSY_IDLE_WINDOWS = 3;
-const MINUTE_MS = 60_000;
-/** `WORKER_BUSY_MAX_MS`: after this long without a task or worker event, a running worker no longer counts as busy. */
-export const workerBusyMaxMs = (s: ManagersSettings) => WORKER_BUSY_IDLE_WINDOWS * s.hostIdleSuspendMin * MINUTE_MS;
+export { WORKER_BUSY_IDLE_WINDOWS, workerBusyMaxMs } from "./manager.worker.busy.ts";
 
 /**
  * The registry's child lifecycle (PLAN/10 §4, §5): boot, the cap, spawning a child, its events and exit, status and
