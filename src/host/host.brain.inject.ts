@@ -7,6 +7,7 @@ import type { InstallRecord } from "../install/install.manifest.ts";
 import { readPage } from "../managers/transcript.read.ts";
 import { USER_MESSAGE_MAX_BYTES } from "./chat.process.ts";
 import type { ManagerRecord } from "./host.types.ts";
+import { machineName, projectPart } from "./manager.label.ts";
 import { projectRootOf } from "./pins.ts";
 import { vaultDir } from "./vault.ts";
 import { markNextSession } from "../reminders/reminder.store.ts";
@@ -57,6 +58,9 @@ function remindersFor(rec: ManagerRecord): string {
   }
 }
 
+/** "You are <name>, machine <machine>, project <project>.": the manager's own name and place, so its owner-facing texts need not repeat them. */
+export const identityLine = (rec: ManagerRecord): string => `You are ${rec.name?.trim() || projectPart(rec.cwd)}, machine ${machineName()}, project ${projectPart(rec.cwd)}.`;
+
 /** `text` with the brain summary prepended and the etag injected, or null when there is nothing to add or it won't fit. */
 export function withSummary(rec: ManagerRecord, text: string): { text: string; etag: string } | null {
   const view = store.readBrain(rec.brainKey);
@@ -65,12 +69,14 @@ export function withSummary(rec: ManagerRecord, text: string): { text: string; e
   const reminders = remindersFor(rec);
   const language = ownerLanguageLine();
   const nodes = nodesBlock();
-  if (!summary && !reminders && !language && !nodes) return null;
+  // A resumed session already has its identity line; a fresh one always gets it.
+  if (source === "resume" && !summary && !reminders && !language && !nodes) return null;
+  const who = identityLine(rec);
   const fit = (parts: string[]) => {
     const out = [...parts.filter(Boolean), text].join("\n\n");
     return bytes(out) <= USER_MESSAGE_MAX_BYTES ? out : null;
   };
-  const out = fit([language, summary, reminders, nodes]) ?? fit([language, summary, reminders]) ?? fit([language, summary]) ?? (summary ? fit([summary]) : null);
+  const out = fit([who, language, summary, reminders, nodes]) ?? fit([who, language, summary, reminders]) ?? fit([who, language, summary]) ?? fit([who, summary]) ?? fit([who]);
   return out ? { text: out, etag: view.etag } : null;
 }
 

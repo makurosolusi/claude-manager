@@ -7,7 +7,7 @@ import type { OutItem, TelegramSettings } from "../src/telegram/telegram.types.t
 // Node reports relayed to Telegram: at most NODE_REPORTS_PER_HOUR per node and rolling hour, then one "N more" line an hour.
 
 const HOUR = 3_600_000;
-const item = (id: string, o: Partial<OutboxItem> = {}): OutboxItem => ({ id, v: 1, kind: "blocker", title: `t ${id}`, body: "", refs: [], createdAt: 1, rowid: 1, ...o }); // test-only
+const item = (id: string, o: Partial<OutboxItem> = {}): OutboxItem => ({ id, v: 1, kind: "blocker", title: `t ${id}`, body: "", project: "shop", refs: [], createdAt: 1, rowid: 1, ...o }); // test-only
 
 function notifier(settings: Partial<TelegramSettings> = {}) {
   let now = Date.parse("2026-12-14T10:00:00Z");
@@ -46,6 +46,6 @@ describe("node report relay limit", () => {
     const { n, pushed } = notifier({ kinds: ["approvals", "questions", "failed"] });
     n.onNodeReports("box", [item("1", { kind: "approval" }), item("2", { kind: "ask" }), item("3", { kind: "alert" }), item("4", { kind: "done" }), item("5", { kind: "progress" })]);
     expect(pushed.map((p) => [p.kind, p.urgent])).toEqual([["approvals", true], ["questions", true], ["failed", false]]);
-    expect(pushed.every((p) => !p.buttons && p.text.startsWith("[node box, unverified]"))).toBe(true);
+    expect(pushed.every((p) => !p.buttons && p.text.startsWith("[box · shop, unverified]"))).toBe(true);
   });
 });

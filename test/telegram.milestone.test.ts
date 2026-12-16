@@ -47,7 +47,7 @@ const tick = (at: number, openDb: () => Database | null = () => openNodesDb()) =
 /** A report at `at`; while the channel is configured its host has just polled (as it does every 15 s). */
 const report = (over: Partial<ReportInput> & { kind: string }, at = T0) => {
   if (configured) markChannelReady(db, at);
-  return appendReport(db, { title: "t", ...over }, at);
+  return appendReport(db, { title: "t", project: "/work/panel-termux", ...over }, at);
 };
 const queued = () => db.query<{ n: number }, []>("SELECT count(*) AS n FROM tgMilestones").get()!.n;
 const html = (i: number) => formatParts(sent[i]!.text).map((p) => p.html).join("");
@@ -58,7 +58,7 @@ test("a milestone report sends one Telegram message once the batch window passed
   expect(sent).toEqual([]);
   tick(T0 + MILESTONE_BATCH_MS);
   expect(sent).toHaveLength(1);
-  expect(html(0)).toBe("<b>office</b> · Browser v2 wave 4 sudah terpasang di office.\nCoba: <code>Browser &gt; New browser</code>.");
+  expect(html(0)).toBe("<b>office · panel-termux</b> · Browser v2 wave 4 sudah terpasang di office.\nCoba: <code>Browser &gt; New browser</code>.");
   expect(db.query<{ t: number | null }, [string]>("SELECT tgSentAt AS t FROM outbox WHERE id = ?").get(item.id)!.t).toBe(T0 + MILESTONE_BATCH_MS);
   tick(T0 + MILESTONE_BATCH_MS + MILESTONE_GAP_MS);
   expect(sent).toHaveLength(1); // the same report never goes twice

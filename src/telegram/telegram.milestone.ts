@@ -1,10 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { markTick } from "../host/host.lag.ts";
+import { machineName } from "../host/manager.label.ts";
 import { hostname } from "node:os";
 import { immediate, openNodesDb } from "../nodes/nodes.db.ts";
 import { readRole } from "../nodes/nodes.role.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { sha256 } from "../storage/json.file.ts";
+import { senderPrefix, senderProject } from "./telegram.sender.ts";
 import { asMarkdown } from "./telegram.text.ts";
 
 // Milestone reports to the owner's Telegram (owner order 2026-12-16), sent by the machine where the report is written.
@@ -35,6 +37,8 @@ const ITEMS_MAX = 5;
 const MESSAGE_MAX = 3500;
 const HASH_LEN = 16;
 const NAME_MAX = 64;
+/** The "project" of a host-level alert (all Claude connections out): it is about the connections, not one project. */
+const HOST_ALERT_PROJECT = "connections";
 const GATE_KEY = "tgMilestoneGate";
 /** meta key: when this host's owner channel last polled ready to send. */
 const CHANNEL_KEY = "tgMilestoneChannelAt";
@@ -48,7 +52,7 @@ const NOISE_RE = /^(\|.*|```.*|[-=*_]{3,}|:?-{3,}:?(\s*\|.*)?)$/;
 const LINK_RE = /\[([^\]\n]*)\]\(([^)\s]*)\)/g;
 
 interface Gate { last: number | null; recent: Record<string, number> }
-interface Pending { rowid: number; id: string; text: string; createdAt: number; tgSentAt: number | null }
+interface Pending { rowid: number; id: string; text: string; createdAt: number; tgSentAt: number | null; project: string | null }
 /** A message that may go now: its text, its Telegram dedupe key and the queue rows it carries. */
 export interface MilestoneBatch { rowids: number[]; hashes: string[]; text: string; dedupe: string }
 /** What the outbox did with a message: took it, already has or had it (same dedupe), or refused it (retry later). */
@@ -125,9 +129,9 @@ function readGate(db: Database, now: number): Gate {
   return { last: typeof j.last === "number" ? j.last : null, recent };
 }
 
-/** The message text: the machine in bold, then one report as written, or a bullet per report; `more` reports follow later. */
-export function milestoneText(node: string, texts: string[], more = 0): string {
-  const name = `**${cleanLine(node, NAME_MAX).replace(/\*/g, "")}**`;
+/** The message text: the sender prefix ("machine · project", see `senderPrefix`) in bold, then one report as written, or a bullet per report; `more` reports follow later. */
+export function milestoneText(prefix: string, texts: string[], more = 0): string {
+  const name = `**${cleanLine(prefix, NAME_MAX).replace(/\*/g, "")}**`;
   const tail = more ? `\n+${more} update lagi menyusul` : "";
   if (texts.length === 1) return asMarkdown(`${name} · ${texts[0]}${tail}`);
   return asMarkdown(`${name} · ${texts.length} update:\n${texts.map((t) => `• ${t.replace(/\n/g, "\n  ")}`).join("\n")}${tail}`);
@@ -137,12 +141,12 @@ export function milestoneText(node: string, texts: string[], more = 0): string {
  * The batch that may go now, or null. Stale rows, repeats and rows the offline fallback already sent (`tgSentAt`) are
  * ended first; then the oldest pending one must have waited MILESTONE_BATCH_MS and the last message be MILESTONE_GAP_MS ago.
  */
-export function dueMilestones(db: Database, node: string, now: number): MilestoneBatch | null {
+export function dueMilestones(db: Database, node: string, now: number, log?: (line: string) => void): MilestoneBatch | null {
   return immediate(db, () => {
     prune(db, now);
     const gate = readGate(db, now);
     const fresh: (Pending & { hash: string })[] = [];
-    const rows = db.query<Pending, []>("SELECT m.rowid AS rowid, m.id AS id, m.text AS text, m.createdAt AS createdAt, o.tgSentAt AS tgSentAt FROM tgMilestones m LEFT JOIN outbox o ON o.rowid = m.rowid WHERE m.state = 'pending' ORDER BY m.rowid").all();
+    const rows = db.query<Pending, []>("SELECT m.rowid AS rowid, m.id AS id, m.text AS text, m.createdAt AS createdAt, o.tgSentAt AS tgSentAt, o.project AS project FROM tgMilestones m LEFT JOIN outbox o ON o.rowid = m.rowid WHERE m.state = 'pending' ORDER BY m.rowid").all();
     for (const r of rows) {
       const hash = hashOf(r.text);
       if (r.tgSentAt !== null) db.run("UPDATE tgMilestones SET state = 'sent', doneAt = ? WHERE rowid = ?", [now, r.rowid]);
@@ -151,14 +155,16 @@ export function dueMilestones(db: Database, node: string, now: number): Mileston
     }
     if (!fresh.length || now < fresh[0]!.createdAt + MILESTONE_BATCH_MS) return null;
     if (gate.last !== null && now < gate.last + MILESTONE_GAP_MS) return null;
+    // One message names one project (its prefix), so a batch holds the reports of the first one's project only; the rest follow.
+    const project = senderProject({ project: fresh[0]!.project });
     const take = [fresh[0]!];
-    for (const r of fresh.slice(1, ITEMS_MAX)) {
+    for (const r of fresh.slice(1).filter((f) => senderProject({ project: f.project }) === project).slice(0, ITEMS_MAX - 1)) {
       if ([...take, r].reduce((n, t) => n + t.text.length + 4, 0) > MESSAGE_MAX) break;
       take.push(r);
     }
     return {
       rowids: take.map((r) => r.rowid), hashes: take.map((r) => r.hash),
-      text: milestoneText(node, take.map((r) => r.text), fresh.length - take.length),
+      text: milestoneText(senderPrefix({ machine: node, project: fresh[0]!.project }, log), take.map((r) => r.text), fresh.length - take.length),
       dedupe: `milestone:${sha256(take.map((r) => r.id).join(",")).slice(0, HASH_LEN)}`,
     };
   });
@@ -204,7 +210,7 @@ export function startMilestones(d: MilestoneDeps): Milestones {
       try {
         const now = d.now();
         markChannelReady(db, now);
-        const b = dueMilestones(db, nodeName(), now);
+        const b = dueMilestones(db, nodeName(), now, d.log);
         // "duplicate": this batch went out (or is queued) before and only its mark was lost, so it is marked now.
         if (b && d.push(b.text, b.dedupe) !== "refused") markMilestonesSent(db, b, now);
       } finally {
@@ -225,9 +231,11 @@ export function startMilestones(d: MilestoneDeps): Milestones {
  * text as a milestone. "node": on a node the alert is already filed as a report (kind alert, a milestone) that this node
  * sends itself or the laptop relays, so nothing is sent here. "off": no paired channel here.
  */
-export function ownerAlert(d: Pick<MilestoneDeps, "sendable" | "push" | "now"> & { isNode?: () => boolean }, title: string, body: string): PushResult | "node" | "off" {
+export function ownerAlert(d: Pick<MilestoneDeps, "sendable" | "push" | "now"> & Partial<Pick<MilestoneDeps, "log" | "nodeName">> & { isNode?: () => boolean }, title: string, body: string): PushResult | "node" | "off" {
   if ((d.isNode ?? (() => !!readRole()))()) return "node";
   const text = ownerText(title, body);
   if (!text || !d.sendable()) return "off";
-  return d.push(asMarkdown(text), `conn:${hashOf(text)}:${Math.floor(d.now() / MILESTONE_DEDUPE_MS)}`);
+  // A host alert is about no one project: it names the connections it is about.
+  const prefix = senderPrefix({ machine: (d.nodeName ?? machineName)(), project: HOST_ALERT_PROJECT }, d.log);
+  return d.push(milestoneText(prefix, [text]),`conn:${hashOf(text)}:${Math.floor(d.now() / MILESTONE_DEDUPE_MS)}`);
 }
