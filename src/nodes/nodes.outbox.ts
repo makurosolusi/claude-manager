@@ -10,7 +10,7 @@ import {
 } from "./nodes.types.ts";
 import { readRole } from "./nodes.role.ts";
 import { cleanLabel } from "../control/peer.identity.ts";
-import { isMilestone, nodeSendsMilestones, ownerText, queueMilestone } from "../telegram/telegram.milestone.ts";
+import { nodeSendsMilestones, offerMilestone } from "../telegram/telegram.milestone.ts";
 
 const DAY_MS = 86_400_000;
 const MIN_MS = 60_000;
@@ -77,11 +77,9 @@ export function appendReport(db: Database, input: ReportInput, now = Date.now())
     const label = cleanLabel(input.label);
     if (label) db.run("UPDATE outbox SET label = ? WHERE rowid = ?", [label, id]);
     if (thread) db.run("UPDATE outbox SET thread = ? WHERE rowid = ?", [thread, id]);
-    if (isMilestone(input.kind, input.milestone)) {
-      const tg = input.telegram === undefined ? undefined : maskText(input.telegram, { prose: true }).text;
-      const text = ownerText(title, body, tg);
-      if (text) queueMilestone(db, id, db.query<{ id: string }, [number]>("SELECT id FROM outbox WHERE rowid = ?").get(id)!.id, text, now);
-    }
+    const reportId = db.query<{ id: string }, [number]>("SELECT id FROM outbox WHERE rowid = ?").get(id)!.id;
+    const telegram = input.telegram === undefined ? undefined : maskText(input.telegram, { prose: true }).text;
+    offerMilestone(db, { rowid: id, id: reportId, kind: input.kind, milestone: input.milestone, title, body, telegram }, now);
     prune(db, now);
     return id;
   });
@@ -109,7 +107,7 @@ export function readSince(db: Database, o: ReadOpts, now = Date.now()): Envelope
   const gap = min !== null && since < min - 1 ? { after: since, before: min } : undefined;
   const rows = db.query<Row, [number, number]>("SELECT * FROM outbox WHERE rowid > ? ORDER BY rowid LIMIT ?").all(since, o.limit);
   if (o.principalId && !reset && readRole()?.principals.some((p) => p.id === o.principalId)) recordSeen(db, o.principalId, since, now);
-  const own = nodeSendsMilestones(db, rows.map((r) => r.rowid), now);
+  const own = nodeSendsMilestones(db, rows.map((r) => r.rowid));
   return {
     protocol: PROTOCOL, nodeVersion: pkg.version, instanceId, nodeName: readRole()?.nodeName ?? hostname(),
     items: rows.map((r) => (own.has(r.rowid) ? { ...toItem(r), tg: "node" as const } : toItem(r))), ...(reset ? { reset } : {}), ...(gap ? { gap } : {}),

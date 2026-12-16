@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { nodeTools } from "../src/nodes/nodes.mcp.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { markChannelReady } from "../src/telegram/telegram.milestone.ts";
 import { useTempHome } from "./test.home.ts";
 import { writeRole } from "./nodes.test.fixture.ts";
 
@@ -33,6 +34,9 @@ test("with a role, node_report appends one outbox row and rejects a bad kind", a
 
 test("node_report queues a milestone with its owner Telegram text; plain progress is not one", async () => {
   writeRole("office");
+  const ready = openNodesDb();
+  markChannelReady(ready, Date.now()); // this host's paired owner channel just polled
+  ready.close();
   const [tool] = nodeTools(deps);
   await tool!.handler({ kind: "progress", title: "worker 2 started" });
   await tool!.handler({ kind: "progress", title: "wave 4 installed", milestone: true, telegram: "Wave 4 sudah terpasang di office.\nCoba: Browser > New browser." });

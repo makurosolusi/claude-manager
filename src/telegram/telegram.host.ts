@@ -89,8 +89,8 @@ export interface TelegramHostDeps {
   secretStore?: VerbContext["secretStore"];
   /** test-only: the dashboard key, instead of writing a fresh one to `dashboard.key`. */
   dashboardKey?: string;
-  /** test-only: the longest wait for the link-change warning. */
-  changeNoticeMs?: number;
+  /** test-only: the longest wait for the link-change warning; the milestone poll interval (telegram.milestone.ts). */
+  changeNoticeMs?: number; milestonePollMs?: number;
   /** test-only: fake ssh and remotes for the remote link verbs. */
   nodeLink?: Pick<NodeLinkContext, "ssh" | "nodes" | "laptop">;
 }
@@ -247,7 +247,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     svc.store.prune(now());
   }, TELEGRAM_TICK_MS);
   timer.unref?.(); // never what keeps the host (or a test) alive
-  const milestones = startMilestones({ sendable: () => looping && !!owner(), push: (text, dedupe) => push({ kind: "done", text, urgent: true, dedupe }), now, log: d.log });
+  const milestones = startMilestones({ sendable: () => looping && !!owner(), push: (text, dedupe) => (push({ kind: "done", text, urgent: true, dedupe }) ? "queued" : svc.store.sent(dedupe) ? "duplicate" : "refused"), now, log: d.log, pollMs: d.milestonePollMs });
 
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });

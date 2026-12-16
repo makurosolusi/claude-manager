@@ -7,7 +7,7 @@ import { appendReport, readSince, type ReportInput } from "../src/nodes/nodes.ou
 import { joinRole } from "../src/nodes/nodes.role.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import { formatParts } from "../src/telegram/telegram.format.ts";
-import { MILESTONE_BATCH_MS, MILESTONE_CHANNEL_FRESH_MS, MILESTONE_DEDUPE_MS, MILESTONE_GAP_MS, ownerText, startMilestones } from "../src/telegram/telegram.milestone.ts";
+import { markChannelReady, MILESTONE_BATCH_MS, MILESTONE_CHANNEL_FRESH_MS, MILESTONE_DEDUPE_MS, MILESTONE_GAP_MS, ownerText, startMilestones, type PushResult } from "../src/telegram/telegram.milestone.ts";
 import { createNotifier } from "../src/telegram/telegram.notify.ts";
 import type { OutItem } from "../src/telegram/telegram.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -21,6 +21,9 @@ let db: Database;
 let clock = T0;
 let sent: { text: string; dedupe: string }[];
 let configured: boolean;
+/** What the fake outbox answers next; "queued" records the message. */
+let answers: PushResult[];
+const logs: string[] = [];
 
 beforeEach(() => {
   db = openNodesDb();
@@ -28,14 +31,25 @@ beforeEach(() => {
   clock = T0;
   sent = [];
   configured = true;
+  answers = [];
 });
 
 /** A fresh gate each time, as after a host restart: everything it knows comes from nodes.db. */
-const tick = (at: number) => {
+const tick = (at: number, openDb: () => Database | null = () => openNodesDb()) => {
   clock = at;
-  startMilestones({ sendable: () => configured, push: (text, dedupe) => (sent.push({ text, dedupe }), true), now: () => clock, log: () => undefined, openDb: () => openNodesDb(), nodeName: () => "office", pollMs: 0 }).tick();
+  const push = (text: string, dedupe: string): PushResult => {
+    const a = answers.shift() ?? "queued";
+    if (a === "queued") sent.push({ text, dedupe });
+    return a;
+  };
+  startMilestones({ sendable: () => configured, push, now: () => clock, log: (l) => void logs.push(l), openDb, nodeName: () => "office", pollMs: 0 }).tick();
 };
-const report = (over: Partial<ReportInput> & { kind: string }, at = T0) => appendReport(db, { title: "t", ...over }, at);
+/** A report at `at`; while the channel is configured its host has just polled (as it does every 15 s). */
+const report = (over: Partial<ReportInput> & { kind: string }, at = T0) => {
+  if (configured) markChannelReady(db, at);
+  return appendReport(db, { title: "t", ...over }, at);
+};
+const queued = () => db.query<{ n: number }, []>("SELECT count(*) AS n FROM tgMilestones").get()!.n;
 const html = (i: number) => formatParts(sent[i]!.text).map((p) => p.html).join("");
 
 test("a milestone report sends one Telegram message once the batch window passed, and marks the report sent", () => {
@@ -98,9 +112,70 @@ test("an ask \"ready to deploy\" sends one message with the steps", () => {
   expect(sent[0]!.text).not.toContain("3. confirm"); // 4 lines at most
 });
 
-test("without a configured owner channel nothing is sent and the manager sees no error", () => {
+test("a never-paired node queues nothing, sends nothing, and the manager sees no error", () => {
   configured = false;
   expect(() => report({ kind: "blocker", title: "stuck" })).not.toThrow();
+  tick(T0 + MILESTONE_BATCH_MS);
+  expect(sent).toEqual([]);
+  expect(queued()).toBe(0);
+});
+
+test("more than 5 reports: 5 in the first message with a +N line, the rest after the gap", () => {
+  for (let i = 0; i < 7; i++) report({ kind: "done", title: `order ${i} finished` }, T0 + i);
+  tick(T0 + MILESTONE_BATCH_MS);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.text).toContain("5 update:");
+  expect(sent[0]!.text).toContain("+2 update lagi menyusul");
+  expect(sent[0]!.text).not.toContain("order 5 finished");
+  tick(T0 + MILESTONE_BATCH_MS + MILESTONE_GAP_MS);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]!.text).toContain("2 update:");
+  expect(sent[1]!.text).toContain("order 6 finished");
+});
+
+test("a long batch stays under the Telegram limit", () => {
+  const long = (i: number) => Array.from({ length: 4 }, (_, l) => `${i}.${l} ${"x".repeat(250)}`).join("\n");
+  for (let i = 0; i < 5; i++) report({ kind: "done", title: "t", telegram: long(i) }, T0 + i);
+  tick(T0 + MILESTONE_BATCH_MS);
+  expect(sent[0]!.text.length).toBeLessThan(4096);
+});
+
+test("a refused push is retried at the next poll, once, with no gap started", () => {
+  report({ kind: "done", title: "wave 1 merged" });
+  answers = ["refused"];
+  tick(T0 + MILESTONE_BATCH_MS);
+  expect(sent).toEqual([]);
+  tick(T0 + MILESTONE_BATCH_MS + 15_000);
+  expect(sent).toHaveLength(1);
+  tick(T0 + MILESTONE_BATCH_MS + MILESTONE_GAP_MS + 15_000);
+  expect(sent).toHaveLength(1);
+});
+
+test("a lost mark: the next poll finds the batch already in the outbox, marks it sent, and later milestones still go", () => {
+  report({ kind: "done", title: "wave 1 merged" });
+  let calls = 0;
+  const failing = () => { // the mark after a successful push fails once (database locked), as a crash would
+    const d = openNodesDb();
+    if (++calls === 1) d.run("CREATE TEMP TRIGGER fail_mark BEFORE UPDATE ON tgMilestones BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
+    return d;
+  };
+  tick(T0 + MILESTONE_BATCH_MS, failing);
+  expect(sent).toHaveLength(1);
+  expect(logs.at(-1)).toContain("database is locked");
+  expect(db.query<{ s: string }, []>("SELECT state AS s FROM tgMilestones").get()!.s).toBe("pending");
+  answers = ["duplicate"]; // the outbox already has this dedupe key
+  tick(T0 + MILESTONE_BATCH_MS + 15_000);
+  expect(sent).toHaveLength(1);
+  expect(db.query<{ s: string }, []>("SELECT state AS s FROM tgMilestones").get()!.s).toBe("sent");
+  report({ kind: "done", title: "wave 2 merged" }, T0 + 2 * MILESTONE_BATCH_MS);
+  tick(T0 + 3 * MILESTONE_BATCH_MS + MILESTONE_GAP_MS);
+  expect(sent.map((s) => s.dedupe)).toHaveLength(2);
+  expect(sent[1]!.dedupe).not.toBe(sent[0]!.dedupe);
+});
+
+test("a row the offline fallback already sent is not sent again", () => {
+  const item = report({ kind: "blocker", title: "disk full" });
+  db.run("UPDATE outbox SET tgSentAt = ? WHERE id = ?", [T0 + 1, item.id]);
   tick(T0 + MILESTONE_BATCH_MS);
   expect(sent).toEqual([]);
 });
@@ -120,18 +195,21 @@ test("a report the node sends itself reaches the laptop flagged and is not relay
       laptop.close();
     }
   };
-  report({ kind: "blocker", title: "no paired owner here" }); // no channel seen yet: unflagged
+  configured = false;
+  report({ kind: "blocker", title: "no paired owner here" }); // not queued: unflagged
   const before = relay();
   expect(before.items[0]!.tg).toBeUndefined();
   expect(before.texts).toEqual([expect.stringContaining("no paired owner here")]);
-  tick(T0 + 1); // the paired channel polls once (nothing due yet)
+  configured = true;
+  report({ kind: "done", title: "wave 4 installed" }, T0 + 1); // queued for this node's own Telegram
   const after = relay();
-  expect(after.items.map((i) => i.tg)).toEqual(["node"]);
-  expect(after.texts).toEqual([]);
-  tick(T0 + 1 + MILESTONE_CHANNEL_FRESH_MS + MILESTONE_BATCH_MS); // sent, then the channel went quiet: tgSentAt keeps the laptop off it
+  expect(after.items.map((i) => i.tg)).toEqual([undefined, "node"]);
+  expect(after.texts).toEqual([expect.stringContaining("no paired owner here")]); // only the unflagged one
+  tick(T0 + 1 + MILESTONE_BATCH_MS);
+  expect(sent).toHaveLength(1);
   configured = false;
-  clock += MILESTONE_CHANNEL_FRESH_MS;
-  expect(relay().texts).toEqual([]);
+  clock += MILESTONE_CHANNEL_FRESH_MS; // the channel went quiet afterwards: the row stays flagged and sent
+  expect(relay().items.map((i) => i.tg)).toEqual([undefined, "node"]);
 });
 
 test("the owner text is masked, cut to 4 lines, and a link never hides its URL", () => {
