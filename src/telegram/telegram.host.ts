@@ -103,7 +103,7 @@ export interface TelegramHost {
   onNodeReports(node: string, items: readonly OutboxItem[]): void;
   /** An agent's browser needs the owner (host verb `browser.needsYou`). */
   onBrowserNeedsYou(note: NeedsYouNote): void;
-  ownerAlert(title: string, body: string): void; // host alert to the owner; nothing on a node (its report is the alert)
+  ownerAlert(title: string, body: string): ReturnType<typeof ownerAlert>; // host alert to the owner; "node": its report is the alert
   /** Settles once the stored token was read and the loops started. */
   ready: Promise<void>;
   /** Stops the timer and the loops: the long poll is aborted, a send in flight finishes; resolves once both loops returned. */
@@ -129,7 +129,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, ownerAlert: () => undefined, ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, ownerAlert: () => "off", ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -254,7 +254,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
   return {
     handlers: { ...verbs, ...photos.handlers, ...links.handlers },
-    ownerAlert: (title, body) => void ownerAlert(channel, title, body),
+    ownerAlert: (title, body) => ownerAlert(channel, title, body),
     onEvent(e) {
       try {
         relay.onEvent(e);

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ConnSwitchCause, ConnSwitchEvent } from "../src/claude/connections.types.ts";
 import { OUTAGE_DEDUPE_MS, OutageAlerts, fileAlertStore, outageAnnouncer, type AlertState, type AlertStore } from "../src/host/outage.alert.ts";
+import { ownerAlert, type PushResult } from "../src/telegram/telegram.milestone.ts";
 
 // test-only fixtures: a fake clock and an in-memory store that outlives one OutageAlerts (a host restart)
 const T0 = Date.parse("2026-12-16T08:00:00Z");
@@ -83,6 +84,25 @@ describe("all connections out: one alert", () => {
     expect(alerts.onEvent(out())).toBe("alerted");
     expect(alerts.onEvent(out())).toBe("deduped");
     expect(tg).toHaveLength(2);
+  });
+
+  test("through the production Telegram adapter: off and refused are not sent, so not deduped; node and queued are", () => {
+    const tg = { paired: false, push: "refused" as PushResult, node: false, pushed: 0 };
+    const telegram = (t: string, b: string) => ownerAlert({ sendable: () => tg.paired, push: () => (tg.pushed++, tg.push), now: () => T0, isNode: () => tg.node }, t, b);
+    const log: string[] = [];
+    const alerts = new OutageAlerts({ notify: () => undefined, telegram, report: () => undefined, store: memoryStore(), now: () => T0, log: (l) => void log.push(l) });
+    expect(alerts.onEvent(out())).toBe("alerted"); // off: no paired channel
+    tg.paired = true;
+    expect(alerts.onEvent(out())).toBe("alerted"); // refused by the outbox
+    expect([tg.pushed, log.filter((l) => l.includes("sending to Telegram failed")).length]).toEqual([1, 2]);
+    tg.node = true; // a node: its report is the alert
+    expect(alerts.onEvent(out())).toBe("alerted");
+    expect(alerts.onEvent(out())).toBe("deduped");
+    expect(alerts.onEvent(out("429"))).toBe("alerted");
+    tg.node = false;
+    tg.push = "queued";
+    expect(alerts.onEvent(out("timeout"))).toBe("alerted");
+    expect(alerts.onEvent(out("timeout"))).toBe("deduped");
   });
 });
 
