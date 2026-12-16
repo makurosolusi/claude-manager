@@ -249,7 +249,7 @@ describe("telegram host: wiring", () => {
   test("owner messages from the poller reach the manager as an app turn with the Telegram label", async () => {
     const s = start({ managers: [rec({ id: "m1" })] });
     await s.host.ready;
-    await s.wiring().poller.onUpdate({ update_id: 1, message: { message_id: 1, from: { id: 42, is_bot: false, first_name: "O" }, chat: { id: 42, type: "private" }, date: Date.now() / 1000, text: "status?" } });
+    await s.wiring().poller.onUpdate({ update_id: 1, message: { message_id: 1, from: { id: 42, is_bot: false, first_name: "O" }, chat: { id: 42, type: "private" }, date: Date.now() / 1000, text: "run the tests" } });
     expect(s.sent).toHaveLength(1);
     expect(s.sent[0]).toMatchObject({ id: "m1", from: "app", ownerTry: true }); // policy label stays "app"; only the spawn may try an exhausted connection
     expect(s.sent[0]!.text).toStartWith("[claude-manager] Message from the owner via Telegram");
