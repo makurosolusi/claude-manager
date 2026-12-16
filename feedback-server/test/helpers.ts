@@ -16,11 +16,16 @@ export function makeServer(extraEnv: Record<string, string> = {}) {
   const db = openDb(dir);
   const logs: string[] = [];
   const app = createApp(cfg, db, (l) => logs.push(l));
-  const call = (method: string, path: string, opts: { token?: string; body?: unknown; raw?: string } = {}) =>
+  const call = (method: string, path: string, opts: { token?: string; body?: unknown; raw?: string; ip?: string } = {}) =>
     app.handle(new Request(`http://localhost${path}`, {
       method,
-      headers: { ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}), "content-type": "application/json" },
+      headers: { ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}), ...(opts.ip ? { "cf-connecting-ip": opts.ip } : {}), "content-type": "application/json" },
       body: opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
     }));
-  return { app, db, dir, logs, call, close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); } };
+  /** Makes a reader token through the admin API and returns the raw token. */
+  const reader = async (name: string, projects: string[]) => {
+    const r = await call("POST", "/v1/admin/tokens", { token: ADMIN, body: { name, projects } });
+    return ((await r.json()) as { token: string }).token;
+  };
+  return { app, db, dir, logs, call, reader, close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); } };
 }

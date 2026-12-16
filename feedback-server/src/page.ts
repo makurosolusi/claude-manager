@@ -1,4 +1,4 @@
-import type { FeedbackRow } from "./db.ts";
+import type { FeedbackRow } from "./items.store.ts";
 
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => ESC[c]!);
@@ -9,7 +9,7 @@ export function renderPage(items: FeedbackRow[]): string {
     .map(
       (i) => `<tr><td>#${i.id}</td><td>${esc(i.status)}</td><td>${esc(i.kind)}</td><td>${i.count}</td>
 <td><details><summary>${esc(i.title)}</summary><pre>${esc(i.body)}</pre>${i.note ? `<p>Note: ${esc(i.note)}</p>` : ""}</details></td>
-<td>${esc(i.device)} ${esc(i.cm_version)} ${esc(i.os)}</td><td>${esc(new Date(i.updated_at).toISOString())}</td></tr>`,
+<td>${esc(i.machine || i.device)} ${esc(i.project)} ${esc(i.cm_version)} ${esc(i.os)}</td><td>${esc(new Date(i.updated_at).toISOString())}</td></tr>`,
     )
     .join("\n");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

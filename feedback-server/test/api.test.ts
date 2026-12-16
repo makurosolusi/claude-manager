@@ -17,20 +17,22 @@ describe("health", () => {
 });
 
 describe("auth", () => {
-  test("missing, wrong and malformed tokens get 401", async () => {
+  test("reading with a missing, wrong or malformed token gets 401; submitting never does", async () => {
     fresh();
     for (const token of [undefined, "wrong-token-0123456789", ""]) {
       expect((await s.call("GET", "/v1/feedback", { token })).status).toBe(401);
-      expect((await s.call("POST", "/v1/feedback", { token, body: valid })).status).toBe(401);
+      expect((await s.call("POST", "/v1/feedback", { token, body: { ...valid, title: `t-${token}` } })).status).toBe(200);
     }
     const r = await s.app.handle(new Request("http://localhost/v1/feedback", { headers: { authorization: `Basic ${ADMIN}` } }));
     expect(r.status).toBe(401);
   });
-  test("device token cannot read or patch; admin cannot post", async () => {
+  test("device and reader tokens cannot use the legacy admin routes", async () => {
     fresh();
-    expect((await s.call("GET", "/v1/feedback", { token: DEV_A })).status).toBe(403);
-    expect((await s.call("PATCH", "/v1/feedback/1", { token: DEV_A, body: { status: "done" } })).status).toBe(403);
-    expect((await s.call("POST", "/v1/feedback", { token: ADMIN, body: valid })).status).toBe(403);
+    const r = await s.reader("rd", ["*"]);
+    for (const token of [DEV_A, r]) {
+      expect((await s.call("GET", "/v1/feedback", { token })).status).toBe(403);
+      expect((await s.call("PATCH", "/v1/feedback/1", { token, body: { status: "done" } })).status).toBe(403);
+    }
   });
   test("tokens never reach the log", async () => {
     fresh();
@@ -97,11 +99,13 @@ describe("POST /v1/feedback", () => {
     expect(b.duplicate).toBe(false);
     expect(b.id).not.toBe(a.id);
   });
-  test("rate limit is 30 per hour per token", async () => {
+  test("rate limit is 30 per hour per address, with Retry-After", async () => {
     fresh();
-    for (let i = 0; i < 30; i++) expect((await s.call("POST", "/v1/feedback", { token: DEV_A, body: { ...valid, title: `t${i}` } })).status).toBe(200);
-    expect((await s.call("POST", "/v1/feedback", { token: DEV_A, body: valid })).status).toBe(429);
-    expect((await s.call("POST", "/v1/feedback", { token: DEV_B, body: valid })).status).toBe(200);
+    for (let i = 0; i < 30; i++) expect((await s.call("POST", "/v1/feedback", { token: DEV_A, ip: "1.1.1.1", body: { ...valid, title: `t${i}` } })).status).toBe(200);
+    const r = await s.call("POST", "/v1/feedback", { token: DEV_A, ip: "1.1.1.1", body: valid });
+    expect(r.status).toBe(429);
+    expect(Number(r.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await s.call("POST", "/v1/feedback", { token: DEV_B, ip: "2.2.2.2", body: valid })).status).toBe(200);
   });
 });
 
@@ -175,7 +179,7 @@ describe("PATCH /v1/feedback/:id", () => {
     fresh();
     await s.call("POST", "/v1/feedback", { token: DEV_A, body: valid });
     const r = await s.call("PATCH", "/v1/feedback/1", { token: ADMIN, body: { status: "accepted", note: "planned" } });
-    expect(await r.json()).toMatchObject({ status: "accepted", note: "planned" });
+    expect(await r.json()).toMatchObject({ status: "claimed", note: "planned" });
     const r2 = await s.call("PATCH", "/v1/feedback/1", { token: ADMIN, body: { status: "done" } });
     expect(await r2.json()).toMatchObject({ status: "done", note: "planned" });
   });

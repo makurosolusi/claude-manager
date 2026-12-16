@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.ts";
 import { Database } from "bun:sqlite";
-import { addFeedback, findByClientId, getFeedback, openDb } from "../src/db.ts";
+import { openDb } from "../src/db.ts";
+import { addFeedback, findByClientId, getFeedback } from "../src/items.store.ts";
+
+const who = (scope: string) => ({ scope, machine: scope, senderHash: "", ipHash: "" });
 import { ADMIN, DEV_A } from "./helpers.ts";
 
 const ENTRY = join(import.meta.dir, "../src/index.ts");
@@ -91,7 +94,7 @@ describe("migrations", () => {
     dirs.push(dir);
     openDb(dir).close();
     const db = openDb(dir);
-    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
+    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(4);
     expect((db.query("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
     db.close();
   });
@@ -102,7 +105,7 @@ describe("migration v1 to v2", () => {
     CREATE TABLE occurrence (id INTEGER PRIMARY KEY AUTOINCREMENT, feedback_id INTEGER NOT NULL REFERENCES feedback(id) ON DELETE CASCADE, body TEXT NOT NULL, cm_version TEXT NOT NULL, os TEXT NOT NULL, device TEXT NOT NULL, created_at INTEGER NOT NULL);
     INSERT INTO feedback (kind,title,body,cm_version,os,device,fingerprint,created_at,updated_at) VALUES ('bug','old','b','1','x','phone','fp-old-12345',1,1);
     PRAGMA user_version = 1;`;
-  const f = (clientId: string | null) => ({ kind: "bug" as const, title: "new", body: "n", cmVersion: "1", os: "x", fingerprint: "fp-new-12345", clientId });
+  const f = (clientId: string | null) => ({ kind: "bug" as const, title: "new", body: "n", cmVersion: "1", os: "x", fingerprint: "fp-new-12345", clientId, project: "", projectName: "", machine: "", sender: "" });
 
   test("keeps the row, adds clientId dedupe, and reopening is safe", () => {
     const dir = mkdtempSync(join(tmpdir(), "fb-mig-"));
@@ -113,15 +116,15 @@ describe("migration v1 to v2", () => {
     raw.close();
 
     const db = openDb(dir);
-    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
+    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(4);
     expect(getFeedback(db, 1)).toMatchObject({ title: "old", device: "phone", count: 1, status: "new" });
-    const first = addFeedback(db, f("cid-1"), "phone");
-    expect(addFeedback(db, f("cid-1"), "phone")).toEqual(first);
+    const first = addFeedback(db, f("cid-1"), who("phone"));
+    expect(addFeedback(db, f("cid-1"), who("phone"))).toEqual(first);
     expect(findByClientId(db, "phone", "cid-1")).toEqual(first);
     db.close();
 
     const again = openDb(dir);
-    expect((again.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
+    expect((again.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(4);
     expect(getFeedback(again, 1)).toMatchObject({ title: "old" });
     expect(findByClientId(again, "phone", "cid-1")).toEqual(first);
     again.close();
