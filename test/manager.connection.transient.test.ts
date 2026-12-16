@@ -71,6 +71,19 @@ describe("transient failures heal by themselves", () => {
     expect(port.marks).toEqual([]);
   });
 
+  test("a login-only setup parked after a network error resumes by itself once the login answers", async () => {
+    const port = memPort([{ id: "login", name: "Login", kind: "login", tokenSetAt: "" }]);
+    let up = false;
+    const s = scene(port, 1, { probe: async () => answer(up ? null : "network") });
+    await failThenResend(s, [], "fail", "fetch failed: ECONNRESET");
+    expect(s.calls).toEqual(["resend m0", "stop m0 connection"]);
+    up = true;
+    await s.advance(MIN);
+    await s.flush();
+    await s.advance(3000);
+    expect(s.calls).toEqual(["resend m0", "stop m0 connection", "resend m0"]);
+  });
+
   test("a 401 whose check hits a network error leaves no mark; the chat moves to another token", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
     const s = scene(port, 1, { probe: async () => answer("network") });

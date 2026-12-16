@@ -4,7 +4,7 @@ import type { ConnectionsPort } from "./connections.port.ts";
 
 // The cheap automatic recheck of marked connections: a mark is a hypothesis, so once an exhausted entry's reset time
 // passes, on the RECHECK_BACKOFF_MS schedule for a dead one (rejected or billing), or when the owner changes the list,
-// one tiny real call (the Test ping) checks each marked token entry. An ok call clears the mark (recordResult) and parked
+// one tiny real call (the Test ping) checks each marked entry, token or login. An ok call clears the mark (recordResult) and parked
 // chats resume; a usage limit marks it again with the next backoff; a dead entry keeps its mark on another 401/403 or
 // billing error, and a network-type failure on it is not recorded at all (it says nothing about the token).
 
@@ -20,7 +20,7 @@ const isDead = (h: ConnHealthNow) => h.status === "dead";
 
 export interface RecheckDeps {
   port: ConnectionsPort;
-  /** One real call through `entry` (connection.check.ts testConnection); throws TestThrottledError inside its cooldown. `signal` kills it. */
+  /** One real call through `entry`, token or login (connection.check.ts probeConnection); a TestThrottledError means retry later. `signal` kills it. */
   probe: (entry: ConnEntry, signal: AbortSignal) => Promise<ConnTestResult>;
   /** A recheck went through: chats waiting for a usable connection go now. */
   onOk: () => void;
@@ -29,9 +29,9 @@ export interface RecheckDeps {
 }
 
 export class ConnectionRecheck {
-  /** Token entries seen exhausted, with their reset time; one whose time passed is rechecked at the next tick. */
+  /** Entries seen exhausted, with their reset time; one whose time passed is rechecked at the next tick. */
   private readonly watched = new Map<string, string>();
-  /** Token entries seen dead: when first seen or last checked (ms), and how many checks failed (the backoff step). */
+  /** Entries seen dead: when first seen or last checked (ms), and how many checks failed (the backoff step). */
   private readonly dead = new Map<string, { since: number; step: number }>();
   /** Checks that could not run (another check or a Test was running): run at the next tick. */
   private readonly retry = new Set<string>();
@@ -55,7 +55,7 @@ export class ConnectionRecheck {
     const due = [...this.retry];
     this.retry.clear();
     for (const e of this.d.port.list().entries) {
-      if (e.kind !== "token" || due.includes(e.id)) continue;
+      if (due.includes(e.id)) continue; // a login entry too: its mark is rechecked the same way
       const h = this.d.port.health(e, now);
       if (isDead(h)) {
         const seen = this.dead.get(e.id);
@@ -72,11 +72,11 @@ export class ConnectionRecheck {
     return this.check(due);
   }
 
-  /** The owner changed the list: every token entry exhausted or dead now gets one real call. */
+  /** The owner changed the list: every entry exhausted or dead now gets one real call. */
   ownerChanged(): Promise<void> {
     const now = new Date(this.now());
     const marked = (e: ConnEntry) => this.d.port.health(e, now).status !== "ok";
-    return this.check(this.d.port.list().entries.filter((e) => e.kind === "token" && marked(e)).map((e) => e.id));
+    return this.check(this.d.port.list().entries.filter(marked).map((e) => e.id));
   }
 
   /** One at a time; ids that can't run now (a check or a Test is already running) stay due for the next tick. */

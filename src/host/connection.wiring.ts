@@ -4,7 +4,7 @@ import { writeSecretFile } from "../claude/connection.file.ts";
 import { appendHistory, hostLabel } from "../claude/connections.history.ts";
 import type { ConnEntry, ConnErrorClass, ConnRef, ConnSwitchEvent } from "../claude/connections.types.ts";
 import { findEntry } from "../claude/connections.use.ts";
-import { testConnection } from "../claude/connection.check.ts";
+import { probeConnection } from "../claude/connection.check.ts";
 import { CliError } from "../cli.error.ts";
 import { announce, reportTextOnNode } from "./connection.announce.ts";
 import { ConnectionFailover } from "./connection.failover.ts";
@@ -95,7 +95,7 @@ export interface ConnectionWiring {
 /** Hooks the owner's connection list into the registry and builds the failover, health and verbs. */
 export function wireConnections(reg: ManagerRegistry, o: {
   notify: (title: string) => void; log: (line: string) => void; port?: ConnectionsPort; reminded?: RemindedStore; env?: Env;
-  /** test-only: the real call through an entry (default testConnection) and the outage alert state (default the host file). */
+  /** test-only: the real call through an entry (default probeConnection) and the outage alert state (default the host file). */
   probe?: RecheckDeps["probe"]; alertStore?: AlertStore;
   /** The owner's Telegram for the all-out alert and the heal (host.wiring.ts: the milestone sender; nothing on a node). */
   telegram?: (title: string, body: string) => void;
@@ -104,7 +104,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
   const reminded = o.reminded ?? fileReminded();
   const env = o.env ?? process.env;
   reg.useConnections(port);
-  const probe = o.probe ?? ((e: ConnEntry, signal: AbortSignal) => testConnection({ id: e.id }, { signal }));
+  const probe = o.probe ?? ((e: ConnEntry, signal: AbortSignal) => probeConnection(e, { signal })); // token or login, outside the Test cooldown
   // One all-out alert and one "kembali normal" (6 h dedupe); Telegram goes through `o.telegram`.
   const until = () => {
     const at = port.pick(new Date()).waitUntil;

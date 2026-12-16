@@ -59,7 +59,7 @@ export class ConnectionFailover {
   constructor(private readonly d: FailoverDeps) {
     this.timers = d.timers ?? REAL_TIMERS;
     this.now = d.now ?? Date.now;
-    this.probes = new ProbeGate({ probe: d.probe, log: d.log });
+    this.probes = new ProbeGate({ probe: d.probe, log: d.log, now: this.now });
     this.notices = new SwitchNotices({ ...d, now: this.now });
     this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls)) });
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
