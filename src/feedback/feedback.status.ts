@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { assertUrlUsable, feedbackUrl } from "./feedback.config.ts";
-import { countPending, getMeta, META, openOutbox, outboxPath, queueTimes, setMeta } from "./feedback.db.ts";
+import { countPending, getMeta, META, openOutbox, outboxPath, queueTimes } from "./feedback.db.ts";
 import { knownProjectKeys } from "./feedback.projects.ts";
 import { flush } from "./feedback.send.ts";
 import { readInboxToken } from "./feedback.tokens.ts";
@@ -41,9 +41,6 @@ export function queueStatus(): QueueStatus {
 
 /** The unseen "X waiting reports delivered" notice, or null. */
 export const readDelivered = (): DeliveredNotice | null => withOutbox((db) => getMeta<DeliveredNotice>(db, META.delivered), null);
-
-/** Clears the delivered notice once the owner has seen it. */
-export const markDeliveredSeen = (): void => withOutbox((db) => setMeta(db, META.delivered, null), undefined);
 
 /** "3 waiting reports delivered" (singular for 1). */
 export const deliveredText = (n: number): string => `${n} waiting report${n === 1 ? "" : "s"} delivered`;

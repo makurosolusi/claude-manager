@@ -140,7 +140,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   statusLineModule, // /api/statusline (exact path)
   telegramModule, // /api/telegram and /api/telegram/{token,pair,pair/confirm,unpair,test,afk,settings} (exact paths)
   telegramRemotesModule, // /api/telegram/remotes/{link,unlink} (exact paths)
-  feedbackModule, // /api/feedback and /api/feedback/{token,test,send,notice/seen,generate,remotes/apply} (exact paths)
+  feedbackModule, // /api/feedback and /api/feedback/{token,test,send,generate,remotes/apply} (exact paths)
   soundsModule, // /api/sounds and /api/sounds/{test,upload,adopt} (exact paths)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   autopilotModule, // /api/autopilot (exact path)

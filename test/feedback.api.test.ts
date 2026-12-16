@@ -49,7 +49,7 @@ function seedProject(name: string): string {
 describe("who may use /api/feedback", () => {
   const ROUTES: [string, string, unknown?][] = [
     ["GET", "/api/feedback"], ["PUT", "/api/feedback/token", { token: TOKEN }], ["DELETE", "/api/feedback/token"],
-    ["POST", "/api/feedback/test", { which: "url" }], ["POST", "/api/feedback/send", {}], ["POST", "/api/feedback/notice/seen", {}],
+    ["POST", "/api/feedback/test", { which: "url" }], ["POST", "/api/feedback/send", {}],
     ["GET", "/api/feedback/inbox"], ["POST", "/api/feedback/inbox", { id: 1, action: "take" }], ["POST", "/api/feedback/remotes/url", {}],
   ];
 
@@ -192,9 +192,8 @@ describe("the owner's routes", () => {
     expect(sshCalls).toEqual([]);
   });
 
-  test("Send now and the delivered notice answer with the queue", async () => {
+  test("Send now answers with the queue", async () => {
     const s = await call(req("POST", "/api/feedback/send", {}));
     expect(s.body).toMatchObject({ sent: 0, queue: { waiting: 0 } });
-    expect((await call(req("POST", "/api/feedback/notice/seen", {}))).body).toEqual({ ok: true });
   });
 });

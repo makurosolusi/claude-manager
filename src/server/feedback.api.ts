@@ -16,7 +16,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   PUT    /api/feedback/token           { which?: reader, token } -> { saved }
 //   DELETE /api/feedback/token           -> { removed }
 //   POST   /api/feedback/test            { which: url|reader, url?, token? } -> TestResult (url = live /health)
-//   POST   /api/feedback/send            -> SendNowResult;  POST /api/feedback/notice/seen -> { ok }
+//   POST   /api/feedback/send            -> SendNowResult
 //   GET    /api/feedback/inbox?status=   -> { items } of this computer's projects;  POST /api/feedback/inbox { id, action: take|release|resolve, note? }
 //   POST   /api/feedback/remotes/url     -> { results }: every remote gets this computer's feedbackUrl (this computer only, not a tunnel)
 
@@ -27,7 +27,7 @@ const FORBIDDEN = 403;
 const INBOX_PATH = `${FEEDBACK_PATH}/inbox`;
 const ROUTES: Record<string, Route[]> = {
   [`${FEEDBACK_PATH}/token`]: ["PUT token", "DELETE token"], [`${FEEDBACK_PATH}/test`]: ["POST test"], [`${FEEDBACK_PATH}/send`]: ["POST send"],
-  [`${FEEDBACK_PATH}/notice/seen`]: ["POST seen"], [`${FEEDBACK_PATH}/remotes/url`]: ["POST url"], [INBOX_PATH]: ["GET inbox", "POST inbox"],
+  [`${FEEDBACK_PATH}/remotes/url`]: ["POST url"], [INBOX_PATH]: ["GET inbox", "POST inbox"],
 };
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

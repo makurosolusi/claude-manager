@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { getMeta, openOutbox } from "../src/feedback/feedback.db.ts";
 import { feedbackTick } from "../src/feedback/feedback.host.ts";
 import { sendFeedback } from "../src/feedback/feedback.send.ts";
-import { localView, markDeliveredSeen, queueStatus, readDelivered, sendNow, testFeedback } from "../src/feedback/feedback.status.ts";
+import { localView, queueStatus, readDelivered, sendNow, testFeedback } from "../src/feedback/feedback.status.ts";
 import { FAKE_ADMIN, FAKE_READER, setupFeedbackEnv, startFakeServer, type Fake } from "./feedback.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -89,8 +89,6 @@ test("send now drains the queue, clears the reason and counts the waiting report
   const r = await sendNow();
   expect(r).toMatchObject({ sent: 2, delivered: 2, queue: { waiting: 0, reason: null, nextAt: null } });
   expect(readDelivered()).toMatchObject({ count: 2 });
-  markDeliveredSeen();
-  expect(readDelivered()).toBeNull();
 });
 
 test("the delivered count leaves out the report just written", async () => {

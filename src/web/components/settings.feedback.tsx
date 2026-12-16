@@ -21,6 +21,7 @@ type Note = { tone: "success" | "danger" | "warning" | "info"; text: string } | 
 const entry = (id: string): SettingEntry => ENTRIES.find((e) => e.id === id)!;
 const Code = ({ children }: { children: string }) => <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs break-all">{children}</code>;
 const BTN = "max-sm:min-h-11";
+const OLD_SERVER_TEXT = "Waiting: the feedback server needs its update. Reports stay queued and send by themselves later.";
 
 /** An entry's label and help with its body underneath, and the anchor `?focus=` scrolls to. */
 function Block({ id, children }: { id: string; children: ReactNode }) {
@@ -142,13 +143,13 @@ export function QueueCard({ view, disabled, onChanged, now = Date.now() }: { vie
     }
   }
   const retry = nextRetryText(q.nextAt, now);
+  const oldServer = q.reason === "unauthorized"; // no token accepted: only a server update helps, so no Send now
   return (
     <div className="flex flex-col gap-2 text-sm">
       <p role="status" className="font-medium">{q.waiting ? `${plural(q.waiting, "report")} waiting` : "Nothing waiting. Every report was delivered."}</p>
       {q.waiting > 0 && q.reason && (
         <div className="rounded-md border border-tone-warning-border bg-tone-warning-bg p-3 text-tone-warning-fg">
-          <p>{REASON_TEXT[q.reason]}</p>
-          <p className="mt-1 text-xs">{REASON_FIX[q.reason]}</p>
+          {oldServer ? <p>{OLD_SERVER_TEXT}</p> : <><p>{REASON_TEXT[q.reason]}</p><p className="mt-1 text-xs">{REASON_FIX[q.reason]}</p></>}
         </div>
       )}
       {q.waiting > 0 && (
@@ -158,7 +159,7 @@ export function QueueCard({ view, disabled, onChanged, now = Date.now() }: { vie
         </dl>
       )}
       {note && <NoticeBar tone={note.tone} onClose={() => setNote(null)}>{note.text}</NoticeBar>}
-      {q.waiting > 0 && <div><Button type="button" size="sm" className={BTN} disabled={disabled || busy} onClick={send}>{busy ? "Sending…" : "Send now"}</Button></div>}
+      {q.waiting > 0 && !oldServer && <div><Button type="button" size="sm" className={BTN} disabled={disabled || busy} onClick={send}>{busy ? "Sending…" : "Send now"}</Button></div>}
     </div>
   );
 }

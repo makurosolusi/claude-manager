@@ -163,6 +163,14 @@ describe("settings render", () => {
     expect(empty).not.toContain("Send now");
   });
 
+  test("queue card: an unauthorized queue says the server needs its update and offers no Send now", () => {
+    const q: QueueStatus = { waiting: 2, oldestAt: NOW - 60_000, reason: "unauthorized", lastError: null, nextAt: NOW + 120_000 };
+    const out = html(createElement(QueueCard, { view: view({ queue: q }), disabled: false, onChanged: noop, now: NOW }));
+    expect(out).toContain("Waiting: the feedback server needs its update. Reports stay queued and send by themselves later.");
+    expect(out).not.toContain("Send now");
+    expect(out).not.toContain("Press");
+  });
+
   test("the section shows the URL row and loads the rest; no device, admin or guide parts", () => {
     const out = html(createElement(FeedbackSettings, { write: true, urlRow: createElement("div", { id: "url-row" }) }));
     expect(out).toContain('id="url-row"');

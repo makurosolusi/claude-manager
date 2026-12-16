@@ -14,7 +14,9 @@ Before anything is stored, claude-manager removes:
 
 - secret-looking text, and every vault value that can be read without a prompt;
 - absolute paths (they become `<path>`);
-- your home and project folder names (they become `<project>`).
+- your home and project folder names inside the text (they become `<project>`).
+
+The report text is redacted, but its envelope is not: each report also carries, in plain text, the project key (`<folder>-<short hash>`, so the folder name is visible), the machine's hostname and the claude-manager version.
 
 The item is saved in `~/.claude-manager/feedback/outbox.db` first, then sent with a 10 second timeout. Every report carries the project it came from and the name of the machine. If the server is down, paused or asks you to slow down, the item stays in the queue and nothing nags you: every `feedback` call retries the waiting items, and the host retries them every 10 minutes, waiting longer after each failure (a server that is paused tells the client when to come back). The queue keeps the newest 200 items. The server merges repeated reports (same kind and title) into one item with a count.
 

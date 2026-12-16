@@ -4,7 +4,7 @@ import { isLoopbackUrl } from "../feedback/feedback.config.ts";
 import { fetchInbox, inboxAction } from "../feedback/feedback.inbox.ts";
 import { knownProjectKeys } from "../feedback/feedback.projects.ts";
 import { urlToRemotes } from "../feedback/feedback.remotes.ts";
-import { markDeliveredSeen, sendNow, testFeedback } from "../feedback/feedback.status.ts";
+import { sendNow, testFeedback } from "../feedback/feedback.status.ts";
 import { clearToken, saveToken } from "../feedback/feedback.tokens.ts";
 import { INBOX_ACTIONS, type InboxAction } from "../feedback/feedback.types.ts";
 import type { TestWhich } from "../feedback/feedback.view.types.ts";
@@ -14,7 +14,7 @@ import { fail, STATUS } from "./policy.api.ts";
 // What each Settings › Feedback route does (feedback.api.ts holds the guards and the routing). The reader token is only
 // ever read here, in this process: the inbox routes answer items, never the token.
 
-export type Route = "PUT token" | "DELETE token" | "POST test" | "POST send" | "POST seen" | "POST url" | "GET inbox" | "POST inbox";
+export type Route = "PUT token" | "DELETE token" | "POST test" | "POST send" | "POST url" | "GET inbox" | "POST inbox";
 const TEST_KINDS: readonly string[] = ["url", "reader"];
 const noStore = { headers: { "Cache-Control": "no-store" } };
 const LOOPBACK_REFUSED = "This computer's feedback server is a localhost address; on a remote it would point at the remote itself. Save a public https address first.";
@@ -50,7 +50,6 @@ export async function run(route: Route, url: URL, body: Record<string, unknown>)
       return Response.json(await testFeedback(body.which as TestWhich, { url: body.url as string | undefined, token: body.token as string | undefined }), noStore);
     }
     case "POST send": return Response.json(await sendNow());
-    case "POST seen": return markDeliveredSeen(), Response.json({ ok: true });
     case "POST url": {
       const value = (await loadConfig()).feedbackUrl ?? null; // none saved: the remotes go back to the built-in default too
       if (value !== null && isLoopbackUrl(value)) return Response.json({ error: LOOPBACK_REFUSED, code: "loopback-url" }, { status: STATUS.badRequest });

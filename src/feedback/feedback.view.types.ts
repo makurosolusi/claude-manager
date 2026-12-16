@@ -15,7 +15,7 @@ export interface QueueStatus {
   nextAt: number | null;
 }
 
-/** Set once reports that had waited are sent; shown once as "X waiting reports delivered", cleared by markDeliveredSeen. */
+/** Set once reports that had waited are sent; shown by `claude-manager feedback status`. */
 export interface DeliveredNotice { count: number; at: number }
 
 /** What a Test checks: the server URL (/health) or the reader token. */
