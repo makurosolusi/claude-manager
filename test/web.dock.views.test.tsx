@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board } from "../src/board/board.types.ts";
-import { DeleteFlowView, setUndoOffer, type ImageDelete } from "../src/web/components/chat.attachments.delete.tsx";
-import { ChatAttachments } from "../src/web/components/chat.attachments.list.tsx";
+import { askReducer, DeleteFlowView, deleteTitle, setUndoOffer, type ImageDelete } from "../src/web/components/chat.attachments.delete.tsx";
+import { ChatAttachments, ConfirmLayer, keepOpen } from "../src/web/components/chat.attachments.list.tsx";
 import { Lightbox } from "../src/web/components/chat.lightbox.tsx";
 import { ExpandButton, OverlayFrame } from "../src/web/components/dock.expand.tsx";
 import { ViewToggle } from "../src/web/components/files.toolbar.tsx";
@@ -11,7 +11,7 @@ import { ChatDock, type DockData } from "../src/web/components/workspace.dock.ts
 import { loadSession } from "../src/web/lib/api.write.ts";
 import { clampDockWidth, DOCK_DEFAULT_PX, DOCK_MAX_PX, DOCK_MIN_PX, DOCK_WIDTH_KEY, dockKeyWidth, dragDockWidth, readDockWidth, saveDockWidth } from "../src/web/lib/dock.width.ts";
 import { FILES_DEFAULTS, FILES_VIEW_KEY, gridColumns, readFilesPrefs, writeFilesPrefs } from "../src/web/lib/files.view.ts";
-import { lightboxAct, stepIndex } from "../src/web/lib/lightbox.keys.ts";
+import { claimEscape, layerTakesEscape, lightboxAct, restoreFocus, shownIndex, stepIndex } from "../src/web/lib/lightbox.keys.ts";
 
 // test-only fixtures
 const store = new Map<string, string>();
@@ -22,7 +22,7 @@ const realFetch = globalThis.fetch;
 afterEach(() => { store.clear(); g.localStorage = real; globalThis.fetch = realFetch; setUndoOffer(null); });
 const noop = () => {};
 const SHA = "c".repeat(64);
-const images = [0, 1, 2].map((i) => ({ key: SHA, mime: "image/png", label: `shot ${i}.png`, size: 1024 }));
+const images = [0, 1, 2].map((i) => ({ id: `u${i}:0`, key: SHA, mime: "image/png", label: `shot ${i}.png`, size: 1024 }));
 const prefs = { view: "grid" as const, size: "medium" as const, setView: noop, setSize: noop };
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
@@ -119,6 +119,70 @@ describe("Expand", () => {
     const board: Board = { managerId: "m1", at: "2026-12-14T10:00:00Z", now: [], steps: [{ id: "T-1", text: "ship it", state: "doing" }], debt: [], card: null };
     const data: DockData = { run: { speaker: { role: "manager", nickname: "Max", title: "Manager", manager: true }, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [] }, session: { usedPct: 10, costUsd: 0 }, board, onOpenBoard: noop };
     expect(renderToStaticMarkup(createElement(ChatDock, { docked: true, ...data }))).toContain('id="dock-work-expand"');
+  });
+});
+
+describe("delete and the viewer stay on the right image", () => {
+  const ask = (target: string) => ({ items: [{ uuid: target, idx: 0 }], check: { deleted: 1, batch: null, freesBytes: 0, otherChats: 0 }, target });
+  test("a new request clears an earlier confirm, so one that ends in nothing or a failure cannot delete the old image", () => {
+    const open = askReducer(null, { type: "set", ask: ask("a.png") });
+    expect(open?.target).toBe("a.png");
+    expect(askReducer(open, { type: "clear" })).toBeNull();
+    expect(askReducer(open, { type: "set", ask: ask("b.png") })?.target).toBe("b.png");
+  });
+  test("the confirm names what it deletes", () => {
+    expect(deleteTitle(1, "report.png")).toBe('Delete "report.png"?');
+    expect(deleteTitle(3, "report.png")).toBe('Delete 3 images, starting with "report.png"?');
+    const flow = { ask: ask("report.png"), busy: false, error: null, cancel: noop, confirm: noop } as unknown as ImageDelete;
+    expect(renderToStaticMarkup(<DeleteFlowView flow={flow} inline />)).toContain("Delete &quot;report.png&quot;?");
+  });
+  test("the viewer follows the image by id: a longer list keeps it, a removed one gives the neighbour, an empty list closes", () => {
+    expect(shownIndex(["a", "b", "c"], "b", 1)).toBe(1);
+    expect(shownIndex(["new", "a", "b", "c"], "b", 1)).toBe(2);
+    expect(shownIndex(["a", "c"], "b", 1)).toBe(1);
+    expect(shownIndex(["a", "b"], "c", 2)).toBe(1);
+    expect(shownIndex(["x"], "gone", 5)).toBe(0);
+    expect(shownIndex([], "a", 0)).toBeNull();
+  });
+  test("an image list the viewer was opened on and then lost renders no viewer, never an undefined image", () => {
+    expect(renderToStaticMarkup(<Lightbox images={[]} start={0} onClose={noop} embedded />)).toBe("");
+    const html = renderToStaticMarkup(<Lightbox images={[{ ...images[0]!, id: "x" }, { ...images[1]!, id: "y" }]} start={5} onClose={noop} embedded />);
+    expect(html).not.toContain("undefined");
+  });
+  test("the last delete's Undo stays above the inline confirm", async () => {
+    globalThis.fetch = (async () => Response.json({ write: true, token: "t" })) as unknown as typeof fetch; // test-only token
+    await loadSession();
+    setUndoOffer({ text: "Deleted 2 images.", batch: "B8" });
+    const flow = { ask: ask("report.png"), busy: false, error: null, cancel: noop, confirm: noop } as unknown as ImageDelete;
+    const html = renderToStaticMarkup(<ConfirmLayer flow={flow} />);
+    expect(html).toContain(">Undo</button>");
+    expect(html).toContain('role="group"');
+    expect(html.indexOf("Undo")).toBeLessThan(html.indexOf('role="group"'));
+  });
+  test("the viewer's open key is dropped once nothing is left to show, so it cannot reopen by itself", () => {
+    expect(keepOpen("u1:0", ["u1:0", "u2:0"])).toBe("u1:0");
+    expect(keepOpen("u1:0", [])).toBeNull();
+    expect(keepOpen(null, ["u1:0"])).toBeNull();
+  });
+  test("Esc goes to the open confirm first; the layer closes on the next one", () => {
+    let cancelled = 0;
+    const esc = () => ({ key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation: noop });
+    const first = esc();
+    expect(claimEscape(first, () => cancelled++)).toBe(true);
+    expect(cancelled).toBe(1);
+    expect(layerTakesEscape(first)).toBe(false);
+    expect(layerTakesEscape(esc())).toBe(true);
+    expect(claimEscape({ ...esc(), key: "a" }, () => cancelled++)).toBe(false);
+  });
+  test("focus returns to the opening thumbnail, else to the layer, and never steals it from another control", () => {
+    const thumb = { focus: () => { focused.push("thumb"); } };
+    const collapse = { focus: () => { focused.push("collapse"); } };
+    const focused: string[] = [];
+    const doc = (active: unknown, hasThumb: boolean) => ({ body: "body", activeElement: active, querySelector: (s: string) => (s.includes("data-file-key") ? (hasThumb ? thumb : null) : collapse) }) as unknown as Parameters<typeof restoreFocus>[1];
+    restoreFocus("u1:0", doc("body", true));
+    restoreFocus("u1:0", doc("body", false));
+    restoreFocus("u1:0", doc({}, true));
+    expect(focused).toEqual(["thumb", "collapse"]);
   });
 });
 

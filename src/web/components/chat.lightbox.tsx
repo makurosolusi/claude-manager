@@ -4,10 +4,10 @@ import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Plus, R
 import { attachmentUrl } from "../../attachments/attachments.types.ts";
 import { fmtBytes, ImagePlaceholder, LOAD_FAILED } from "@/components/chat.images.tsx";
 import { Z } from "@/lib/layers.ts";
-import { lightboxAct, stepIndex } from "@/lib/lightbox.keys.ts";
+import { lightboxAct, shownIndex, stepIndex } from "@/lib/lightbox.keys.ts";
 
 /** One image the lightbox can show. */
-export interface LightboxImage { key: string; mime: string; label: string; size?: number }
+export interface LightboxImage { key: string; mime: string; label: string; size?: number; /** Names this image in its list (two entries can share a file); the viewer follows it when the list changes. Default: `key`. */ id?: string }
 
 const ZOOM = { min: 1, max: 8, step: 1.5, double: 2.5 } as const;
 /** How long a status note ("Copied") stays, in ms. */
@@ -41,16 +41,24 @@ interface LightboxProps {
 
 /** Full-screen viewer: zoom (buttons, wheel, double-click, + / - / 0), pan by dragging, previous/next (arrows), download, copy, open original; Esc closes. */
 export function Lightbox({ images, start, onClose, actions, embedded = false }: LightboxProps) {
-  const [index, setIndex] = useState(start);
+  const ids = images.map((i) => i.id ?? i.key);
+  // The shown image is tracked by its id, so a list that grows, shrinks or reorders never moves the viewer to another image.
+  const [shown, setShown] = useState(ids[start] ?? "");
+  const lastIndex = useRef(start);
+  const index = shownIndex(ids, shown, lastIndex.current);
+  useEffect(() => {
+    if (index === null) { onClose(); return; }
+    lastIndex.current = index;
+    if (ids[index] !== shown) { setShown(ids[index]!); setZoom(1); setPan({ x: 0, y: 0 }); setFailed(false); }
+  });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const image = images[index]!;
-  const url = attachmentUrl(image.key);
-  const go = (d: number) => { setIndex((i) => stepIndex(i, d, images.length)); setZoom(1); setPan({ x: 0, y: 0 }); setFailed(false); };
+  const image = images[index ?? 0];
+  const go = (d: number) => { if (index !== null) setShown(ids[stepIndex(index, d, images.length)]!); setZoom(1); setPan({ x: 0, y: 0 }); setFailed(false); };
   const zoomTo = (z: number) => { const next = clampZoom(z); setZoom(next); if (next === 1) setPan({ x: 0, y: 0 }); };
   const say = (text: string) => { setNote(text); setTimeout(() => setNote(null), NOTE_MS); };
 
@@ -83,6 +91,9 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
   const onWheel = (e: ReactWheelEvent) => zoomTo(zoom * (e.deltaY < 0 ? ZOOM.step : 1 / ZOOM.step));
   const onDown = (e: ReactPointerEvent) => { if (zoom > 1) { drag.current = { x: e.clientX - pan.x, y: e.clientY - pan.y }; e.currentTarget.setPointerCapture(e.pointerId); } };
   const onMove = (e: ReactPointerEvent) => { if (drag.current) setPan({ x: e.clientX - drag.current.x, y: e.clientY - drag.current.y }); };
+  // Every hook is above: an emptied list renders nothing while the effect closes the viewer.
+  if (!image || index === null) return null;
+  const url = attachmentUrl(image.key);
   const copy = () => copyImage(url).then(() => say("Copied"), (e: unknown) => say(`Could not copy: ${(e as Error).message}`));
   const many = images.length > 1;
 

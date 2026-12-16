@@ -4,6 +4,7 @@ import { Portal } from "@/components/ui/portal.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Z } from "@/lib/layers.ts";
+import { layerTakesEscape } from "@/lib/lightbox.keys.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
 
 /** DOM id of a card's Expand button, or of the Collapse button in its overlay (the focus returns to the first when the overlay closes). */
@@ -52,7 +53,7 @@ export function OverlayFrame({ id, title, onClose, actions, children }: { id: Do
       <div className={`fixed inset-0 ${Z.overlay} bg-black/50`} onClick={onClose} aria-hidden />
       <div
         role="dialog" aria-modal="true" aria-label={`${title} (expanded)`}
-        onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); closeNow.current(); } else trapTab(e, e.currentTarget); }}
+        onKeyDown={(e) => { if (layerTakesEscape(e)) { e.preventDefault(); closeNow.current(); } else trapTab(e, e.currentTarget); }}
         className={`fixed inset-3 ${Z.overlay} flex flex-col rounded-xl border bg-background shadow-xl sm:inset-8`}
       >
         <header className="flex items-center gap-2 border-b px-4 py-2">
