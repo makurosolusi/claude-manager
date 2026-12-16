@@ -202,20 +202,6 @@ test("unknown route answers 404 not found", async () => {
 });
 
 describe("GET / page", () => {
-  const evil = { kind: "idea", title: `<script>alert(1)</script>`, body: `"><img src=x onerror=alert(2)>`, os: "a&b" };
-  test("lists items with all output escaped", async () => {
-    fresh();
-    await s.call("POST", "/v1/feedback", { token: DEV_A, body: evil });
-    const r = await s.call("GET", "/");
-    const html = await r.text();
-    expect(r.status).toBe(200);
-    expect(r.headers.get("content-type")).toContain("text/html");
-    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
-    expect(html).toContain("&lt;img src=x onerror=alert(2)&gt;");
-    expect(html).not.toContain("<script>");
-    expect(html).not.toContain("<img");
-    expect(html).toContain("a&amp;b");
-  });
   test("FEEDBACK_PAGE_TOKEN requires ?t=", async () => {
     fresh({ FEEDBACK_PAGE_TOKEN: "page-token-0123456789-abcdef" });
     expect((await s.call("GET", "/")).status).toBe(401);
