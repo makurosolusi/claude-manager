@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { CLEAN_SAMPLES, EXPORT_BATCH, IMPORT_MAX } from "./config.ts";
-import { fail, json, readJson } from "./http.ts";
+import { CLEAN_SAMPLES, EXPORT_BATCH, IMPORT_MAX, IMPORT_MAX_BYTES } from "./config.ts";
+import { fail, json, readCapped, readJson } from "./http.ts";
 import { bulkItems, patchItem, restoreItems, trashMatches } from "./items.admin.store.ts";
 import { importItems, splitImport } from "./items.import.ts";
 import { decodeCursor, exportBatch, getAdminItem, listItems, previewMatches } from "./items.query.ts";
@@ -13,7 +13,7 @@ export const ITEM_AREAS = new Set(["items", "clean", "export", "import"]);
 /** Runs `parse` on the JSON body, answering 400 on bad JSON or a bad shape. */
 async function body<T>(req: Request, parse: (x: unknown) => Result<T>): Promise<{ value: T } | Response> {
   const raw = await readJson(req);
-  if (!raw.ok) return fail(400, "body must be valid JSON", "bad-request");
+  if (!raw.ok) return raw.tooLarge ? fail(413, "body too large", "too-large") : fail(400, "body must be valid JSON", "bad-request");
   const p = parse(raw.value);
   return p.ok ? { value: p.value } : fail(400, p.error, "bad-request");
 }
@@ -38,6 +38,10 @@ export async function adminItems(req: Request, sub: string[], db: Database): Pro
   const [area, arg] = sub;
   const m = req.method;
   const params = Object.fromEntries(new URL(req.url).searchParams);
+  if (area === "items" && m === "GET" && arg && /^\d+$/.test(arg)) {
+    const item = getAdminItem(db, Number(arg));
+    return item ? json(200, item, { "cache-control": "no-store" }) : fail(404, "not found", "not-found");
+  }
   if (area === "items" && m === "GET" && !arg) {
     const q = parseListQuery(params);
     if (!q.ok) return fail(400, q.error, "bad-request");
@@ -70,7 +74,9 @@ export async function adminItems(req: Request, sub: string[], db: Database): Pro
     return f.ok ? exportStream(db, f.value) : fail(400, f.error, "bad-request");
   }
   if (area === "import" && m === "POST" && !arg) {
-    const entries = splitImport(await req.text());
+    const text = await readCapped(req, IMPORT_MAX_BYTES);
+    if (text === null) return fail(413, "import body too large", "too-large");
+    const entries = splitImport(text);
     if (!entries) return fail(400, "body must be a JSON array or one JSON object per line", "bad-request");
     if (entries.length > IMPORT_MAX) return fail(413, `import is capped at ${IMPORT_MAX} items`, "too-many");
     return json(200, importItems(db, entries));

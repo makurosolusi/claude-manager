@@ -79,7 +79,7 @@ describe("POST /v1/admin/clean", () => {
   test("rejects an empty filter, a filter on the trash and a bad dryRun", async () => {
     fresh();
     seed(s.db);
-    for (const body of [{ filter: {} }, { filter: { status: "trash" } }, { filter: { kind: "bug" }, dryRun: "no" }, { dryRun: true }, { filter: { olderThanDays: -1 } }]) {
+    for (const body of [{ filter: {} }, { filter: { status: "trash" } }, { filter: { kind: "bug" }, dryRun: "no" }, { dryRun: true }, { filter: { olderThanDays: -1 } }, { filter: { olderThanDays: 0 } }, { filter: { olderThanDays: "0" } }]) {
       expect((await post("/v1/admin/clean", body)).status).toBe(400);
     }
     expect(s.db.query("SELECT COUNT(*) AS n FROM feedback WHERE status = 'trashed'").get()).toEqual({ n: 0 });
@@ -137,6 +137,24 @@ describe("POST /v1/admin/import", () => {
     } finally {
       other.close();
     }
+  });
+
+  test("the claim follows the status and count is capped", async () => {
+    fresh();
+    const r = await send(JSON.stringify([
+      entry(1, { status: "claimed" }),
+      entry(2, { status: "claimed", claimedBy: "bob", claimedAt: 50 }),
+      entry(3, { status: "done", claimedBy: "bob", claimedAt: 50 }),
+      entry(4, { status: "trashed", claimedBy: "bob" }),
+      entry(5, { count: 100_001 }),
+      entry(6, { count: 100_000 }),
+    ]));
+    expect(await r.json()).toEqual({ added: 4, skipped: 0, invalid: 2 });
+    const row = (c: string) => s.db.query("SELECT status, claimed_by, claimed_at, count FROM feedback WHERE client_id = ?").get(c);
+    expect(row("imp-2")).toMatchObject({ status: "claimed", claimed_by: "bob", claimed_at: 50 });
+    expect(row("imp-3")).toMatchObject({ status: "done", claimed_by: null, claimed_at: null });
+    expect(row("imp-4")).toMatchObject({ status: "trashed", claimed_by: null });
+    expect(row("imp-6")).toMatchObject({ count: 100_000 });
   });
 
   test("is capped at 1000 items: 1000 pass, 1001 are refused whole", async () => {

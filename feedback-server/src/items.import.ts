@@ -39,7 +39,7 @@ export function importItems(db: Database, entries: unknown[], now = Date.now()):
       if (stored(db, x)) { counts.skipped++; continue; }
       const created = x.createdAt ?? now;
       insert.run(x.kind, x.title, x.body, x.cmVersion, x.os, x.device, x.fingerprint, x.clientId, x.project, x.machine, x.status, x.note, x.count, JSON.stringify(x.labels),
-        x.claimedBy, x.claimedAt, x.status === "trashed" ? (x.trashedAt ?? now) : null, created, x.updatedAt ?? created);
+        x.claimedBy, x.claimedAt ?? (x.claimedBy ? created : null), x.status === "trashed" ? (x.trashedAt ?? now) : null, created, x.updatedAt ?? created);
       counts.added++;
     }
   })();

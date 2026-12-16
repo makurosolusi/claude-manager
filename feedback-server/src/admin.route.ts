@@ -18,7 +18,7 @@ function denied(req: Request, cfg: Config, db: Database): Response | null {
 /** Runs `parse` on the JSON body of the request, answering 400 on bad JSON or a bad shape. */
 async function body<T>(req: Request, parse: (x: unknown) => Result<T>): Promise<{ value: T } | Response> {
   const raw = await readJson(req);
-  if (!raw.ok) return fail(400, "body must be valid JSON", "bad-request");
+  if (!raw.ok) return raw.tooLarge ? fail(413, "body too large", "too-large") : fail(400, "body must be valid JSON", "bad-request");
   const p = parse(raw.value);
   return p.ok ? { value: p.value } : fail(400, p.error, "bad-request");
 }

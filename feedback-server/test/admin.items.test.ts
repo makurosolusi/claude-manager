@@ -96,6 +96,18 @@ describe("GET /v1/admin/items", () => {
   });
 });
 
+describe("GET /v1/admin/items/:id", () => {
+  test("answers the full item with body, 404 for an unknown or non-numeric id, and is admin only", async () => {
+    fresh();
+    const id = seed(s.db, { title: "T", body: "the body", clientId: "cid-1" });
+    expect(await get(`/v1/admin/items/${id}`)).toMatchObject({ id, title: "T", body: "the body", clientId: "cid-1", device: "phone" });
+    expect((await s.call("GET", "/v1/admin/items/9999", { token: ADMIN })).status).toBe(404);
+    expect((await s.call("GET", "/v1/admin/items/abc", { token: ADMIN })).status).toBe(404);
+    expect((await s.call("GET", `/v1/admin/items/${id}`, { token: await s.reader("r2", ["*"]) })).status).toBe(403);
+    expect((await s.call("GET", `/v1/admin/items/${id}`)).status).toBe(401);
+  });
+});
+
 describe("PATCH /v1/admin/items/:id", () => {
   test("edits title, body, kind, labels and status, validated, and answers the full item", async () => {
     fresh();

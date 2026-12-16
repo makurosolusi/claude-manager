@@ -6,6 +6,8 @@ export const MAX_LABEL = 40;
 const MAX_QUERY = 200;
 const MAX_MACHINE = 64;
 const MAX_AGE_DAYS = 3650;
+/** The most occurrences one imported item may claim (the counter is otherwise unbounded input). */
+export const IMPORT_MAX_COUNT = 100_000;
 
 export const SORTS = ["createdAt", "updatedAt", "count"] as const;
 export type SortKey = (typeof SORTS)[number];
@@ -47,7 +49,7 @@ export function parseFilter(src: Record<string, unknown>): Result<ItemFilter> {
   const age = src.olderThanDays;
   if (age !== undefined && age !== "") {
     const n = typeof age === "number" ? age : typeof age === "string" && /^\d+$/.test(age) ? Number(age) : NaN;
-    if (!Number.isInteger(n) || n < 0 || n > MAX_AGE_DAYS) return bad(`olderThanDays must be an integer 0-${MAX_AGE_DAYS}`);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_AGE_DAYS) return bad(`olderThanDays must be an integer 1-${MAX_AGE_DAYS}`);
     f.olderThanDays = n;
   }
   return { ok: true, value: f };
@@ -180,10 +182,13 @@ export function parseImportItem(input: unknown): Result<ImportItem> {
   if (!labels) return bad("labels are not valid");
   const [exportId, createdAt, updatedAt, claimedAt, trashedAt] = [x.id, x.createdAt, x.updatedAt, x.claimedAt, x.trashedAt].map(optInt);
   if ([exportId, createdAt, updatedAt, claimedAt, trashedAt].includes(undefined)) return bad("id and timestamps must be non-negative integers");
-  if (x.count !== undefined && (!Number.isInteger(x.count) || (x.count as number) < 1)) return bad("count must be a positive integer");
+  if (x.count !== undefined && (!Number.isInteger(x.count) || (x.count as number) < 1 || (x.count as number) > IMPORT_MAX_COUNT)) return bad(`count must be an integer 1-${IMPORT_MAX_COUNT}`);
   const str = (k: string, max: number): string | null | undefined => (x[k] === undefined || x[k] === null ? null : typeof x[k] === "string" && (x[k] as string).length <= max ? (x[k] as string) : undefined);
   const [device, note, claimedBy] = [str("device", MAX_MACHINE), str("note", MAX_NOTE), str("claimedBy", MAX_MACHINE)];
   if ([device, note, claimedBy].includes(undefined)) return bad("device, note and claimedBy must be short strings");
+  // The claim follows the status: a claimed item needs its claimer; any other status carries none (a trashed item restores as new).
+  if (status === "claimed" && !claimedBy) return bad("a claimed item needs claimedBy");
+  const claimed = status === "claimed";
   return {
     ok: true,
     value: {
@@ -196,8 +201,8 @@ export function parseImportItem(input: unknown): Result<ImportItem> {
       labels,
       createdAt: createdAt as number | null,
       updatedAt: updatedAt as number | null,
-      claimedBy: claimedBy as string | null,
-      claimedAt: claimedAt as number | null,
+      claimedBy: claimed ? (claimedBy as string) : null,
+      claimedAt: claimed ? ((claimedAt as number | null) ?? (updatedAt as number | null) ?? (createdAt as number | null)) : null,
       trashedAt: trashedAt as number | null,
     },
   };
