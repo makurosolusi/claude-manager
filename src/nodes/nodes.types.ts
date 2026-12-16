@@ -62,6 +62,8 @@ export interface OutboxItem {
   rowid: number;
   /** When the node itself sent this to the owner's Telegram (laptop offline); the laptop then skips it. */
   tgSentAt?: number;
+  /** "node": the node sends this milestone to the owner's Telegram itself (telegram.milestone.ts); the laptop never relays it. */
+  tg?: "node";
 }
 
 /** One stream message from node to laptop. */

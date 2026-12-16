@@ -11,7 +11,8 @@ import { asMarkdown } from "./telegram.text.ts";
 // owner text in nodes.db `tgMilestones`. The host with a paired Telegram owner channel sends them: a batch waits BATCH_MS
 // from its first report, one message per GAP_MS at most, a text sent within DEDUPE_MS is never sent again, each report
 // once (its row). The queue, the last send and the sent hashes live in nodes.db, so a host restart keeps them. A sent row
-// marks the outbox `tgSentAt`, so the laptop relay and the node's offline fallback skip it.
+// marks the outbox `tgSentAt`, so the laptop relay and the node's offline fallback skip it; while the channel is ready,
+// a queued one is flagged `tg: "node"` in the envelope, so the laptop does not relay it before it went out either.
 
 /** Reports arriving within this long after the first pending one go out together. */
 export const MILESTONE_BATCH_MS = 60_000;
@@ -31,6 +32,10 @@ const ITEMS_MAX = 5;
 const HASH_LEN = 16;
 const NAME_MAX = 64;
 const GATE_KEY = "tgMilestoneGate";
+/** meta key: when the host last saw its owner channel ready to send milestones. */
+const CHANNEL_KEY = "tgMilestoneChannelAt";
+/** The owner channel counts as set up while its last sighting is this recent (many polls, so a slow tick never flaps). */
+export const MILESTONE_CHANNEL_FRESH_MS = 5 * 60_000;
 
 const SCHEMA = `CREATE TABLE IF NOT EXISTS tgMilestones (
   rowid INTEGER PRIMARY KEY, id TEXT NOT NULL, text TEXT NOT NULL, createdAt INTEGER NOT NULL,
@@ -108,6 +113,21 @@ export function dueMilestones(db: Database, node: string, now: number): Mileston
   });
 }
 
+/** Records that this host's owner channel can send milestones now (each poll while it can). */
+export const markChannelReady = (db: Database, now: number): void =>
+  void db.run("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [CHANNEL_KEY, String(now)]);
+
+/**
+ * The rowids among `rowids` this node sends to Telegram itself: queued milestones, while its owner channel was seen ready
+ * within MILESTONE_CHANNEL_FRESH_MS. The laptop skips them (`tg: "node"`); a node without a paired owner flags nothing.
+ */
+export function nodeSendsMilestones(db: Database, rowids: number[], now: number): Set<number> {
+  const at = Number(db.query<{ value: string }, [string]>("SELECT value FROM meta WHERE key = ?").get(CHANNEL_KEY)?.value);
+  if (!rowids.length || !Number.isFinite(at) || now - at >= MILESTONE_CHANNEL_FRESH_MS) return new Set();
+  db.run(SCHEMA);
+  return new Set(db.query<{ rowid: number }, [string]>("SELECT rowid FROM tgMilestones WHERE rowid IN (SELECT value FROM json_each(?)) AND state IN ('pending', 'sent')").all(JSON.stringify(rowids)).map((r) => r.rowid));
+}
+
 /** The batch went out: its rows are sent (and marked `tgSentAt` in the outbox), its texts remembered, the gap starts. */
 export function markMilestonesSent(db: Database, b: MilestoneBatch, now: number): void {
   immediate(db, () => {
@@ -148,6 +168,7 @@ export function startMilestones(d: MilestoneDeps): Milestones {
       if (!db) return;
       try {
         const now = d.now();
+        markChannelReady(db, now);
         const b = dueMilestones(db, nodeName(), now);
         if (b && d.push(b.text, `milestone:${b.rowids.join(",")}`)) markMilestonesSent(db, b, now);
       } finally {

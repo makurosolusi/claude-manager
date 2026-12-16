@@ -1,10 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { beforeEach, expect, test } from "bun:test";
-import { openNodesDb } from "../src/nodes/nodes.db.ts";
-import { appendReport, type ReportInput } from "../src/nodes/nodes.outbox.ts";
+import { join } from "node:path";
+import { nodesDir, openNodesDb } from "../src/nodes/nodes.db.ts";
+import { ingest } from "../src/nodes/nodes.inbox.ts";
+import { appendReport, readSince, type ReportInput } from "../src/nodes/nodes.outbox.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
+import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import { formatParts } from "../src/telegram/telegram.format.ts";
-import { MILESTONE_BATCH_MS, MILESTONE_DEDUPE_MS, MILESTONE_GAP_MS, ownerText, startMilestones } from "../src/telegram/telegram.milestone.ts";
+import { MILESTONE_BATCH_MS, MILESTONE_CHANNEL_FRESH_MS, MILESTONE_DEDUPE_MS, MILESTONE_GAP_MS, ownerText, startMilestones } from "../src/telegram/telegram.milestone.ts";
+import { createNotifier } from "../src/telegram/telegram.notify.ts";
+import type { OutItem } from "../src/telegram/telegram.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Owner order 2026-12-16: milestone reports reach the owner's Telegram from the machine that wrote them, batched, deduped
@@ -98,6 +103,35 @@ test("without a configured owner channel nothing is sent and the manager sees no
   expect(() => report({ kind: "blocker", title: "stuck" })).not.toThrow();
   tick(T0 + MILESTONE_BATCH_MS);
   expect(sent).toEqual([]);
+});
+
+test("a report the node sends itself reaches the laptop flagged and is not relayed; an unflagged one still is", () => {
+  const relay = () => {
+    const env = readSince(db, { since: 0, limit: 100 }, clock);
+    const laptop = openNodesDb(join(nodesDir(), "laptop.db"));
+    try {
+      laptop.run("INSERT OR REPLACE INTO nodes (name, alias, addedAt) VALUES ('office', 'office', 1)"); // a fresh cursor each pull
+      const pushed: OutItem[] = [];
+      createNotifier({ push: (i) => (pushed.push(i), true), issue: () => "nonce", settings: () => TELEGRAM_DEFAULTS, afk: () => false, watching: () => false, nameOf: (id) => id, inQuiet: () => false, now: () => clock })
+        .onNodeReports("office", ingest(laptop, "office", env, clock).items);
+      return { items: env.items, texts: pushed.map((p) => p.text) };
+    } finally {
+      laptop.run("DELETE FROM inbox");
+      laptop.close();
+    }
+  };
+  report({ kind: "blocker", title: "no paired owner here" }); // no channel seen yet: unflagged
+  const before = relay();
+  expect(before.items[0]!.tg).toBeUndefined();
+  expect(before.texts).toEqual([expect.stringContaining("no paired owner here")]);
+  tick(T0 + 1); // the paired channel polls once (nothing due yet)
+  const after = relay();
+  expect(after.items.map((i) => i.tg)).toEqual(["node"]);
+  expect(after.texts).toEqual([]);
+  tick(T0 + 1 + MILESTONE_CHANNEL_FRESH_MS + MILESTONE_BATCH_MS); // sent, then the channel went quiet: tgSentAt keeps the laptop off it
+  configured = false;
+  clock += MILESTONE_CHANNEL_FRESH_MS;
+  expect(relay().texts).toEqual([]);
 });
 
 test("the owner text is masked, cut to 4 lines, and a link never hides its URL", () => {

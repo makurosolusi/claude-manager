@@ -10,7 +10,7 @@ import {
 } from "./nodes.types.ts";
 import { readRole } from "./nodes.role.ts";
 import { cleanLabel } from "../control/peer.identity.ts";
-import { isMilestone, ownerText, queueMilestone } from "../telegram/telegram.milestone.ts";
+import { isMilestone, nodeSendsMilestones, ownerText, queueMilestone } from "../telegram/telegram.milestone.ts";
 
 const DAY_MS = 86_400_000;
 const MIN_MS = 60_000;
@@ -109,8 +109,9 @@ export function readSince(db: Database, o: ReadOpts, now = Date.now()): Envelope
   const gap = min !== null && since < min - 1 ? { after: since, before: min } : undefined;
   const rows = db.query<Row, [number, number]>("SELECT * FROM outbox WHERE rowid > ? ORDER BY rowid LIMIT ?").all(since, o.limit);
   if (o.principalId && !reset && readRole()?.principals.some((p) => p.id === o.principalId)) recordSeen(db, o.principalId, since, now);
+  const own = nodeSendsMilestones(db, rows.map((r) => r.rowid), now);
   return {
     protocol: PROTOCOL, nodeVersion: pkg.version, instanceId, nodeName: readRole()?.nodeName ?? hostname(),
-    items: rows.map(toItem), ...(reset ? { reset } : {}), ...(gap ? { gap } : {}),
+    items: rows.map((r) => (own.has(r.rowid) ? { ...toItem(r), tg: "node" as const } : toItem(r))), ...(reset ? { reset } : {}), ...(gap ? { gap } : {}),
   };
 }
