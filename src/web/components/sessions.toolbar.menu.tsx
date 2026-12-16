@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { Archive, ArrowDownUp, Download, Ellipsis, Link2, Settings, X } from "lucide-react";
 import { Popover } from "@/components/ui/popover.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 
-const FIELD = "h-11 rounded-md border border-input bg-transparent text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-8 dark:bg-input/30";
 const ITEM = "flex min-h-11 w-full items-center gap-2 rounded-sm px-2 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent sm:min-h-8";
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 /** How long "Link copied" stays in the menu. */
 const COPIED_MS = 2000;
 
@@ -18,10 +18,10 @@ export function SortSelect({ value, options, onChange }: { value: string; option
     <label className="flex items-center gap-2 text-sm text-muted-foreground">
       <ArrowDownUp aria-hidden className="size-4" />
       <span className="sr-only">Sort</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={cn(FIELD, "px-2 text-foreground")}>
+      <Select label="Sort" value={value} onChange={(e) => onChange(e.target.value)}>
         {!known && <option value={value}>Custom order</option>}
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
+      </Select>
     </label>
   );
 }

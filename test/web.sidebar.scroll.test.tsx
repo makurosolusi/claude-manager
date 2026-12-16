@@ -5,8 +5,10 @@ import { expect, test } from "bun:test";
 const read = (f: string) => Bun.file(new URL(`../src/web/components/${f}`, import.meta.url)).text();
 
 test("the nav list scrolls on its own inside the fixed-height column", async () => {
-  const nav = (await read("shell.sidebar.tsx")).match(/<nav [^>]*>/)?.[0] ?? "";
-  for (const cls of ["min-h-0", "flex-1", "overflow-y-auto"]) expect(nav).toContain(cls);
+  // The scroller is the ScrollFade around the nav (it adds overflow-y-auto and the edge fade, ui/scroll.fade.tsx).
+  const scroller = (await read("shell.sidebar.tsx")).match(/<ScrollFade axis="y" [^>]*>/)?.[0] ?? "";
+  for (const cls of ["min-h-0", "flex-1"]) expect(scroller).toContain(cls);
+  expect(await read("ui/scroll.fade.tsx")).toContain("overflow-y-auto");
 });
 
 test("the drawer wrapper does not scroll, so its header and footer stay pinned", async () => {
