@@ -64,10 +64,20 @@ describe("one account behind two entries", () => {
     expect(sameAccount([A, B])).toEqual([]);
   });
 
-  test("skipFp never picks a duplicate of the failed token as its backup", () => {
+  test("skipSame never picks a duplicate of the failed token on the same base URL as its backup", () => {
     const l = list({ entries: [A, D, B] });
-    expect(pickConnection(l, state({ a: h(A, "dead") }), NOW, { fromTop: true, skipFp: fingerprint(A.token!) }).entry).toBe(B);
-    expect(pickConnection(list({ entries: [A, D] }), state({ a: h(A, "dead") }), NOW, { skipFp: fingerprint(A.token!) }).entry).toBeNull();
+    expect(pickConnection(l, state({ a: h(A, "dead") }), NOW, { fromTop: true, skipSame: A }).entry).toBe(B);
+    expect(pickConnection(list({ entries: [A, D] }), state({ a: h(A, "dead") }), NOW, { skipSame: A }).entry).toBeNull();
+  });
+
+  test("skipSame keeps the same token behind another base URL: another route, as the mark clear rule says", () => {
+    const P = tok("p", { token: A.token, baseUrl: "https://other.example.test" }); // test-only
+    expect(pickConnection(list({ entries: [A, P] }), state({ a: h(A, "dead") }), NOW, { fromTop: true, skipSame: A }).entry).toBe(P);
+  });
+
+  test("avoid never picks the listed ids, usable or not", () => {
+    expect(pickConnection(list({ entries: [A, B, C] }), state(), NOW, { avoid: ["a"] }).entry).toBe(B);
+    expect(pickConnection(list({ entries: [A] }), state(), NOW, { avoid: ["a"] }).entry).toBeNull();
   });
 });
 

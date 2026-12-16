@@ -1,6 +1,7 @@
 import type { ConnEntry, ConnFailure, ConnRef, ConnSwitchCause } from "../claude/connections.types.ts";
 import type { UiEvent } from "./chat.events.ts";
-import { AUTH_OK_BEFORE_MARK, failureOf, NETWORK_CLASSES, retryingSameConnection, SERVER_FAILS_BEFORE_MARK, type SeenFailure } from "./connection.failure.ts";
+import { ModelBlocks } from "./connection.blocks.ts";
+import { failureOf, NETWORK_CLASSES, retryingSameConnection, SERVER_FAILS_BEFORE_MARK, type SeenFailure } from "./connection.failure.ts";
 import { fromRef, SwitchNotices, VERB } from "./connection.notices.ts";
 import { ChatParking, ResumeQueue, type ParkJob } from "./connection.park.ts";
 import { ProbeGate, type ProbeVerdict } from "./connection.probe.ts";
@@ -36,9 +37,10 @@ export class ConnectionFailover {
   private readonly resent = new Map<string, string>();
   /** Switches since the manager's last good turn (capped at the entry count). */
   private readonly switches = new Map<string, number>();
-  /** Since the last good turn: transient 5xx spells per entry id, and 401/403s whose check went through per `chat|entry` (each marks at its limit). */
+  /** Transient 5xx spells per entry id since its last good turn (marks at SERVER_FAILS_BEFORE_MARK). */
   private readonly serverFails = new Map<string, number>();
-  private readonly authOk = new Map<string, number>();
+  /** Chats with no access to their model on an entry whose check goes through: never resumed there (connection.blocks.ts). */
+  private readonly blocks: ModelBlocks;
   /** Managers stopped for a switch and not resumed yet. */
   private readonly handling = new Set<string>();
   private readonly queue: ResumeQueue;
@@ -57,9 +59,10 @@ export class ConnectionFailover {
     this.now = d.now ?? Date.now;
     this.probes = new ProbeGate({ probe: d.probe, log: d.log, now: this.now });
     this.notices = new SwitchNotices({ ...d, now: this.now });
+    this.blocks = new ModelBlocks(d.port);
     this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls, resendable) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls, resendable)) });
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
-    this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
+    this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), avoid: (id) => this.blocks.avoid(id, this.modelOf(id)), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
     const resume = { ...d, now: this.now, disposed: () => this.disposed, accepted: this.accepted, resent: this.resent };
     this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => resumeJob(resume, job).finally(() => this.handling.delete(job.id)) });
   }
@@ -86,6 +89,16 @@ export class ConnectionFailover {
     return this.d.registry.list().find((m) => m.id === id)?.conn?.id ?? null;
   }
 
+  private modelOf(id: string): string | undefined {
+    return this.d.registry.list().find((m) => m.id === id)?.model;
+  }
+
+  /** The owner's Test of entry `entryId` went through: its model-access blocks go, and parked chats resume. */
+  tested(entryId: string): number {
+    this.blocks.cleared(entryId);
+    return this.release(true);
+  }
+
   /**
    * Host start: chats a previous run stopped for a switch (exit reason "connection", still no child) are taken up again,
    * resumed now when an entry is usable, else when the earliest one frees up.
@@ -110,7 +123,8 @@ export class ConnectionFailover {
   /** The released chats: a timed (or `heal`) release announces it, a timed one also makes the pick current; each is queued. */
   private resumeParked(jobs: Job[], entry: ConnEntry, owner: boolean, heal: boolean): void {
     if (!owner) this.guard("-", "saving the current connection", () => this.d.port.setCurrent(entry.id));
-    if (!owner || heal) {
+    const ended = this.notices.outageEnded(); // a heal is told only after an announced all-out (not a capped chat's park)
+    if (!owner || (heal && ended)) {
       this.notices.emit({ kind: this.notices.toTop(entry, null) ? "back-to-primary" : "switch", cause: "429", from: null, to: this.notices.ref(entry), managers: jobs.map((j) => j.id), workers: [] });
     }
     for (const job of jobs) {
@@ -125,7 +139,7 @@ export class ConnectionFailover {
     const entry = connId ? this.d.port.list().entries.find((e) => e.id === connId) : undefined;
     if (!this.turns.end(id, ev, entry, this.handling.has(id) || this.parking.has(id))) return;
     this.switches.delete(id);
-    if (entry) (this.serverFails.delete(entry.id), this.authOk.delete(`${id}|${entry.id}`));
+    if (entry) (this.serverFails.delete(entry.id), this.blocks.ok(id, entry, this.modelOf(id)));
     if (entry && this.parking.size) this.release(true, true); // a turn went through: parked chats go now, and the heal is told
   }
 
@@ -165,13 +179,10 @@ export class ConnectionFailover {
     const entry = conn.id ? port.list().entries.find((e) => e.id === conn.id) : undefined;
     if (!entry) return;
     if (seen.failure.kind === "rejected" && this.probes.enabled && verdict === undefined) return this.confirm(id, entry, seen);
-    const loop = `${id}|${entry.id}`; // per chat: chats failing together once are no loop
-    const checkedOk = verdict === "ok" ? (this.authOk.get(loop) ?? 0) + 1 : 0;
-    if (checkedOk) this.authOk.set(loop, checkedOk);
-    if (checkedOk && checkedOk < AUTH_OK_BEFORE_MARK) return this.move(id, rec, { ...f, to: entry, waitUntil: null, working: true });
-    if (checkedOk) { // refused again although its check went through: marked, so the owner hears of it
+    if (verdict === "ok") { // the entry works (its check pings the default model): this chat, on its model, may not
+      if (!this.blocks.refused(id, entry, rec.model)) return this.move(id, rec, { ...f, to: entry, waitUntil: null, working: true });
       f.detail = "again, although a check went through: likely no access to this chat's model";
-      this.authOk.delete(loop);
+      return this.away(id, rec, entry, f, null); // blocked, never marked: a recheck ping would clear a mark and loop
     }
     this.turns.result(entry, { ok: false, errorClass: cls });
     this.resets.delete(entry.id); // used: a later 429 on this entry needs a fresh reading
@@ -202,7 +213,7 @@ export class ConnectionFailover {
     const at = new Date(this.now());
     const first = port.pick(at).entry?.id === entry.id; // no chat moved off `entry` yet: an unmarked move is announced once
     const marked = failure ? port.mark(entry, failure, at) : null;
-    const pick = this.notices.usable(port.pick(at, { fromTop: true, skipFp: port.fp(entry) })); // a duplicate of the token fails alike
+    const pick = this.notices.usable(port.pick(at, { fromTop: true, skipSame: entry, avoid: this.blocks.avoid(id, rec.model) })); // a duplicate of the route fails alike
     const to = pick.entry;
     if (marked || (!failure && first && to)) this.notices.emit({ kind: marked && f.why === "rejected" ? "dead" : this.notices.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: f.cause, from: f.from, to: to ? this.notices.ref(to) : null, ...this.notices.moved(entry.id) });
     if (!to) this.notices.allOut(f.from, f.cause, entry.id);

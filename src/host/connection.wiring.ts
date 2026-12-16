@@ -147,7 +147,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
         if (errorClass !== null && errorClass !== undefined && !ERROR_CLASSES.has(errorClass)) throw new CliError(`errorClass: expected one of ${[...ERROR_CLASSES].join(", ")} or null`);
         const entry = findEntry(port.list(), id);
         port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date());
-        if (ok) failover.release(true); // its exhausted mark is gone: parked chats go now
+        if (ok) failover.tested(entry.id); // its marks and model blocks are gone: parked chats go now
         return { recorded: true as const };
       },
       "connections.usedBy": () => ({ usedBy: connectionsUsedBy(port, reg.list(), (id) => failover.runningWorkers(id), new Date()) }),

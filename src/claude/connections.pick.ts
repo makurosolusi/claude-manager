@@ -15,10 +15,17 @@ export function tryOrder(list: ConnList): ConnEntry[] {
 }
 
 /**
- * `fromTop`: skip the sticky current entry; `tryExhausted`: fall back to an exhausted entry rather than none; `skipFp`:
- * never pick an entry with this token fingerprint (a failover away from a failed token, which a duplicate entry shares).
+ * `fromTop`: skip the sticky current entry; `tryExhausted`: fall back to an exhausted entry rather than none; `skipSame`:
+ * never pick an entry with this entry's token fingerprint and base URL (a failover away from a failed token, which a
+ * duplicate entry shares; the rule that clears marks); `avoid`: never pick these entry ids (a chat blocked on them).
  */
-export interface PickOptions { fromTop?: boolean; tryExhausted?: boolean; skipFp?: Fingerprint | null }
+export interface PickOptions { fromTop?: boolean; tryExhausted?: boolean; skipSame?: ConnEntry; avoid?: readonly string[] }
+
+/** True when `a` and `b` are one route: the same token (or login) fingerprint and the same base URL. */
+export const sameRoute = (a: ConnEntry, b: ConnEntry): boolean => {
+  const fp = entryFp(a);
+  return fp !== null && entryFp(b) === fp && (a.baseUrl ?? null) === (b.baseUrl ?? null);
+};
 
 /**
  * The sticky `state.current` while it is in the list and usable, else the first usable entry in try order (dead ones
@@ -29,7 +36,7 @@ export interface PickOptions { fromTop?: boolean; tryExhausted?: boolean; skipFp
  */
 export function pickConnection(list: ConnList, state: ConnStateFile, now = new Date(), o: PickOptions = {}): ConnPick {
   const all = tryOrder(list);
-  const order = o.skipFp ? all.filter((e) => entryFp(e) !== o.skipFp) : all;
+  const order = all.filter((e) => !(o.skipSame && sameRoute(e, o.skipSame)) && !o.avoid?.includes(e.id));
   const usable = (e: ConnEntry) => healthNow(e, state, now).status === "ok";
   const exhausted = (e: ConnEntry) => healthNow(e, state, now).status === "exhausted";
   const current = o.fromTop ? undefined : order.find((e) => e.id === state.current);

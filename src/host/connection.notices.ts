@@ -20,6 +20,8 @@ export type NoticeDeps = Pick<FailoverDeps, "registry" | "port" | "notify" | "lo
 
 export class SwitchNotices {
   private allOutAnnounced = false;
+  /** An all-out was announced and no resume told its end yet: only then is a heal worth telling. */
+  private outageOpen = false;
 
   constructor(private readonly d: NoticeDeps) {}
 
@@ -40,7 +42,15 @@ export class SwitchNotices {
   allOut(from: ConnRef, cause: ConnSwitchCause, entryId: string): void {
     if (this.allOutAnnounced) return;
     this.allOutAnnounced = true;
+    this.outageOpen = true;
     this.emit({ kind: "all-exhausted", cause, from, to: null, ...this.moved(entryId) });
+  }
+
+  /** True once after an announced all-out (parked chats resume now): the end of the outage is told, and only once. */
+  outageEnded(): boolean {
+    const open = this.outageOpen;
+    this.outageOpen = false;
+    return open;
   }
 
   emit(e: Omit<ConnSwitchEvent, "at" | "host">): void {

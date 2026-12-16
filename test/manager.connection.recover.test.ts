@@ -45,7 +45,7 @@ describe("a rejected mark recovers by itself", () => {
     expect(port.current).toBe("a");
   });
 
-  test("a 403 that repeats while its check goes through (model access) is marked and the all-out is announced, not looped", async () => {
+  test("a 403 that repeats while its check goes through (model access) blocks the chat, never marks; the all-out is announced", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a)]);
     let probes = 0;
     const s = scene(port, 1, { probe: async () => (probes++, answer(true)) });
@@ -57,8 +57,8 @@ describe("a rejected mark recovers by itself", () => {
     await s.finishAll();
     s.ev("m0", r403); // the resent turn is refused again
     await s.flush();
-    expect(port.marks).toEqual([{ id: "a", failure: { kind: "rejected" } }]);
-    expect(s.announced.map((e) => e.kind)).toEqual(["dead", "all-exhausted"]);
+    expect(port.marks).toEqual([]); // a recheck ping of the default model would clear a mark: the loop (connection.blocks.ts)
+    expect(s.announced.map((e) => e.kind)).toEqual(["all-exhausted"]);
     expect(s.turns.get("m0")?.error?.message).toContain("likely no access to this chat's model");
     expect(probes).toBe(1); // the second answer reused within PROBE_REUSE_MS
   });

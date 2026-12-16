@@ -29,6 +29,8 @@ export interface ParkingDeps {
   check?: (entry: ConnEntry) => Promise<boolean>;
   /** The failover's pick hook (a usable pick ends an all-out spell). */
   usable: (pick: ConnPick) => ConnPick;
+  /** Entry ids parked chat `id` may not resume on (the failover's model-access blocks); none when absent. */
+  avoid?: (id: string) => readonly string[];
   /** Resumes `jobs` on `entry`; `owner` = released by the owner's fix or pick, not by the timer. */
   resume: (jobs: ParkJob[], entry: ConnEntry, owner: boolean, heal: boolean) => void;
 }
@@ -113,18 +115,22 @@ export class ChatParking {
     if (this.timer !== null) this.d.timers.clear(this.timer);
     this.timer = null;
     if (this.disposed || !this.waiting.size) return 0;
-    const pick = this.d.usable(this.d.port.pick(new Date(this.d.now()), { fromTop: !owner }));
-    if (!pick.entry) {
-      this.arm(pick.waitUntil ?? this.nextRecheck());
+    // Each chat's own pick: one blocked on an entry (no access to its model there) waits for another, never resumes on it.
+    const at = new Date(this.d.now());
+    const picks = [...this.waiting.values()].map((job) => ({ job, pick: this.d.usable(this.d.port.pick(at, { fromTop: !owner, avoid: this.d.avoid?.(job.id) })) }));
+    const entry = picks.find((p) => p.pick.entry)?.pick.entry;
+    if (!entry) {
+      this.arm(picks.map((p) => p.pick.waitUntil).filter((u): u is string => !!u).sort()[0] ?? this.nextRecheck());
       return 0;
     }
     this.idleLooks = 0;
     // A timed release sends one chat first: the rest follow its good turn (the failover's `onTurnEnd`) or, at the
     // latest, one per FAILOVER_PROBE_GAP_MS, so N parked chats don't each burn a turn on an entry that is still limited.
-    const jobs = owner ? [...this.waiting.values()] : [this.waiting.values().next().value!];
+    const ready = picks.filter((p) => p.pick.entry?.id === entry.id).map((p) => p.job);
+    const jobs = owner ? ready : ready.slice(0, 1);
     for (const j of jobs) this.waiting.delete(j.id);
     if (this.waiting.size) this.arm(new Date(this.d.now() + FAILOVER_PROBE_GAP_MS).toISOString());
-    this.d.resume(jobs, pick.entry, owner, heal);
+    this.d.resume(jobs, entry, owner, heal);
     return jobs.length;
   }
 

@@ -30,7 +30,8 @@ export function memPort(entries: ConnEntry[]): MemPort {
       return { status: h.status, until: h.until ?? null, reason: h.status === "dead" ? "rejected" : "rate_limit" };
     },
     pick: (now, o): ConnPick => {
-      const usable = (e: ConnEntry) => fp(e) !== o?.skipFp && p.health(e, now).status === "ok";
+      const skipped = (e: ConnEntry) => (!!o?.skipSame && fp(e) === fp(o.skipSame) && e.baseUrl === o.skipSame.baseUrl) || !!o?.avoid?.includes(e.id);
+      const usable = (e: ConnEntry) => !skipped(e) && p.health(e, now).status === "ok";
       const cur = o?.fromTop ? undefined : p.entries.find((e) => e.id === p.current);
       const exhausted = (e: ConnEntry) => p.health(e, now).status === "exhausted";
       const entry = (cur && usable(cur) ? cur : p.entries.find(usable)) ?? (o?.tryExhausted ? p.entries.find(exhausted) : undefined) ?? null;
