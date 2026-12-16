@@ -5,7 +5,7 @@ import { type DelegationPatch, isHighRisk, SCOPE_CAPS, toggleCap } from "@/lib/a
 import { CAP_PLAIN } from "@/lib/protection.text.ts";
 import type { Capability, DelegationConfig } from "../../policy/policy.types.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 /** Grant length choices in minutes (stored as minutes). */
 export const GRANT_MINUTES = [60, 240, 720, 1440] as const;
 export const grantLabel = (min: number): string => (min % 60 === 0 ? `${min / 60} h` : `${min} min`);

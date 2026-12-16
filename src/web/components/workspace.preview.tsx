@@ -7,7 +7,7 @@ import { fileFromUrl, parsePreviewMessage, previewOrigin, pushLog, type PreviewI
 export const PREVIEW_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads";
 /** Frame widths: Fill follows the panel, the rest are phone, tablet and desktop. */
 const WIDTHS = [{ label: "Fill", px: 0 }, { label: "390", px: 390 }, { label: "768", px: 768 }, { label: "1280", px: 1280 }];
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 const LEVEL: Record<string, string> = { error: "text-tone-danger-fg", warn: "text-tone-warning-fg" };
 
 export interface LogLine extends PreviewMsg { n: number }

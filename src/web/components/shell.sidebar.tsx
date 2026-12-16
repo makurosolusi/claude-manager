@@ -16,7 +16,7 @@ import { workspaceNavHref } from "@/lib/workspace.restore.ts";
 import { activeNav, NAV_GROUPS, SETTINGS_NAV, type NavItem } from "@/lib/shell.routes.ts";
 import { Z } from "@/lib/layers.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0 }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number }) {
   const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";

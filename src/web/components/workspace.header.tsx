@@ -7,7 +7,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { cn } from "@/lib/cn.ts";
 
-export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+export const FOCUS = "focus-ring";
 /** A 32 px icon button (44 px on phones) with hover and pressed states. */
 export const ICON_BTN = `inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground max-sm:size-11 ${FOCUS}`;
 export const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover sm:min-h-8";

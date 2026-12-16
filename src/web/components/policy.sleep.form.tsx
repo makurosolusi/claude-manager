@@ -13,7 +13,7 @@ export const SLEEP_SCOPE_TEXT: Record<SleepScope, [string, string]> = {
   all: ["All Claude sessions on this machine", "Every session skips prompts. Written to ~/.claude/settings.json until you wake."],
 };
 export const SLEEP_SCOPE_HELP = "A manager that is already running gets this the next time it starts; until then its prompts are skipped for you.";
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 
 /** Ways to sleep without a wake time: no end, or a length. Sent as `until` or `for` of PUT /api/policy/sleep. */
 export const SLEEP_SPANS: { label: string; body: { until: string } | { for: string } }[] = [

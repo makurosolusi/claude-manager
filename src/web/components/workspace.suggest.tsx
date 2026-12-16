@@ -10,7 +10,7 @@ import { dismiss, readDismissed, suggest, type HintEntry, type SuggestAct, type 
 const HINTS_MAX = 20;
 /** Suggestions shown at once; the rest wait their turn. */
 const SHOWN_MAX = 2;
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 
 /** The live suggestions for one project (hints come from the shells' `sh.hint` frames), minus the ones the owner dismissed this session. */
 export function useSuggestions(socket: ManagersSocket, root: string, enabled: boolean, inputs: { detect: Detect | null; previews: readonly PreviewInfo[]; shells: readonly ShellInfo[] }) {

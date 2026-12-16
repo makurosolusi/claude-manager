@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useWhatsnew, WHATSNEW_PATH } from "@/lib/whatsnew.client.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 /** The unread dot; it clears only with Mark all as seen. */
 export const UnreadDot = ({ className }: { className?: string }) => <span aria-hidden data-unread-dot className={cn("size-2 shrink-0 rounded-full bg-tone-info", className)} />;

@@ -6,7 +6,7 @@ import { NAV_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { paletteActions } from "@/lib/palette.actions.ts";
 import { groupItems, mergeItems, usePaletteData, type PaletteAction, type PaletteItem, type PaletteState } from "@/lib/palette.sources.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 
 /** True on Apple platforms, where the shortcut is written ⌘K. */
 export const isMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);

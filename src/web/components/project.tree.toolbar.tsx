@@ -5,7 +5,7 @@ import { fmtInt, plural } from "@/lib/format.ts";
 import type { ProjectsMode } from "@/lib/projects.table.ts";
 import { SORT_CHOICES } from "@/lib/projects.view.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 const BTN = `inline-flex h-10 max-sm:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap sm:h-8 ${FOCUS}`;
 const VIEWS = [{ v: "grid", label: "Grid", icon: LayoutGrid }, { v: "list", label: "List", icon: List }, { v: "tree", label: "Tree", icon: ListTree }] as const;
 

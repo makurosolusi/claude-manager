@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { EMPTY_STAYS_ARCHIVED } from "@/lib/sessions.archive.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 const DANGER = "border-tone-danger-border text-tone-danger-fg hover:bg-tone-danger-bg/70";
 
 interface BulkBarProps { count: number; archived: boolean; busy: boolean; onArchive: () => void; onUnarchive: () => void; onForget: () => void; onClear: () => void; /** Saves the picked rows as CSV; absent = no Export button. */ onExport?: () => void; /** Picked rows the empty rule keeps archived; Unarchive is disabled when all are. */ empty?: number }

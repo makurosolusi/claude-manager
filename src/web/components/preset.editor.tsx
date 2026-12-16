@@ -9,7 +9,7 @@ import { MODE_TEXT, MODES, NAME_MAX, nameProblem, NOTES_MAX, previewLines, SKIP_
 import type { PolicyResponse } from "../../server/policy.types.ts";
 import { focusInitial } from "@/lib/dialog.focus.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 const FIELD = `w-full rounded-md border border-input bg-background px-2 text-sm ${FOCUS}`;
 const TAP = "max-sm:min-h-11";
 
