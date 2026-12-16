@@ -10,6 +10,8 @@ const FEEDBACK_COLUMNS: [string, string][] = [
   ["category", "TEXT"],
   ["priority", "TEXT"],
   ["assigned_to", "TEXT"],
+  // Set on the sources of a merge: their reports now live on the target, so they must not be restored (that would count them twice).
+  ["merged_into", "INTEGER"],
 ];
 
 const TABLES = `

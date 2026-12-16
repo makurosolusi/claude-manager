@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { TRASH_KEEP_DAYS } from "./config.ts";
 import { whereOf } from "./items.query.ts";
+import { assertNotMerged } from "./items.merge.ts";
 import { writeAudit, writeAuditMany } from "./triage.audit.ts";
 import type { BulkAction, ItemFilter, ItemPatch } from "./validate.items.ts";
 import type { Status } from "./validate.ts";
@@ -47,7 +48,11 @@ export function patchItem(db: Database, id: number, p: ItemPatch, now = Date.now
     for (const [col, v] of triage) { sets.push(`${col} = ?`); args.push(v ?? null); }
     if (sets.length) db.query(`UPDATE feedback SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...args, now, id);
     if (triage.length) writeAudit(db, "admin", id, "edit", Object.fromEntries(triage), now);
-    if (p.status) { auditSpamUndo(db, [id], p.status, now); setStatus(db, byIds([id]), p.status, now); }
+    if (p.status) {
+      if (p.status !== "trashed") assertNotMerged(db, [id]);
+      auditSpamUndo(db, [id], p.status, now);
+      setStatus(db, byIds([id]), p.status, now);
+    }
     return true;
   })();
 }
@@ -55,6 +60,7 @@ export function patchItem(db: Database, id: number, p: ItemPatch, now = Date.now
 /** Puts trashed items back where they were (their `trashed_from`, else new). Returns how many were restored. */
 export function restoreItems(db: Database, ids: number[], now = Date.now()): number {
   const sel = byIds(ids);
+  assertNotMerged(db, ids);
   return db.query(`UPDATE feedback SET status = COALESCE(trashed_from, 'new'), trashed_from = NULL, trashed_at = NULL, updated_at = ? WHERE status = 'trashed' AND ${sel.sql}`)
     .run(now, ...sel.args).changes;
 }
@@ -63,7 +69,11 @@ export function restoreItems(db: Database, ids: number[], now = Date.now()): num
 export function bulkItems(db: Database, b: BulkAction, now = Date.now()): number {
   const sel = byIds(b.ids);
   switch (b.action) {
-    case "status": return db.transaction(() => { auditSpamUndo(db, b.ids, b.status, now); return setStatus(db, sel, b.status, now); })();
+    case "status": return db.transaction(() => {
+      if (b.status !== "trashed") assertNotMerged(db, b.ids);
+      auditSpamUndo(db, b.ids, b.status, now);
+      return setStatus(db, sel, b.status, now);
+    })();
     case "trash": return setStatus(db, { sql: `status <> 'trashed' AND ${sel.sql}`, args: sel.args }, "trashed", now);
     case "restore": return restoreItems(db, b.ids, now);
     case "delete-forever": return db.query(`DELETE FROM feedback WHERE status = 'trashed' AND ${sel.sql}`).run(...sel.args).changes;

@@ -33,10 +33,12 @@ export const EXPORT_BATCH = 200;
 export const SIMILAR_THRESHOLD = 0.6;
 export const SIMILAR_CANDIDATES = 500;
 export const SIMILAR_WORD_CAP = 80;
-/** Spam: more links than this, or more than SPAM_BURST_MAX items from one address within SPAM_BURST_MINUTES, sets status spam. */
+/** Spam: more distinct hosts linked than this, or SPAM_BURST_MAX near-identical (Jaccard at least SPAM_BURST_SIMILARITY) reports from one address within SPAM_BURST_MINUTES, sets status spam. At most SPAM_BURST_SCAN recent reports of that address are compared. */
 export const SPAM_MAX_LINKS = 3;
 export const SPAM_BURST_MAX = 8;
 export const SPAM_BURST_MINUTES = 10;
+export const SPAM_BURST_SIMILARITY = 0.9;
+export const SPAM_BURST_SCAN = 100;
 /** Triage admin API: rules the server keeps, rules and audit entries per page. */
 export const RULES_MAX = 200;
 /** Clean-up suggestions: spam and done items older than these many days, and untouched new items. */

@@ -24,15 +24,15 @@ export function triageNew(db: Database, id: number, f: NewFeedback, ipHash: stri
   if (reason) {
     out.status = "spam";
     writeAudit(db, "system", id, "spam", { reason }, now);
-  } else {
-    const similar = findSimilar(db, f.project, f.title, f.body, id);
-    if (similar) {
-      out.groupId = similar.groupId ?? similar.id;
-      if (similar.groupId === null) db.query("UPDATE feedback SET group_id = ? WHERE id = ?").run(similar.id, similar.id);
-      writeAudit(db, "system", id, "group", { with: similar.id, groupId: out.groupId, score: Math.round(similar.score * 100) / 100 }, now);
-    }
-    out.assignedTo = f.project ? (ownersOf(db, f.project)[0] ?? null) : null;
   }
+  // Spam gets its group and assignee too, so undoing the spam guess leaves a complete item.
+  const similar = findSimilar(db, f.project, f.title, f.body, id);
+  if (similar) {
+    out.groupId = similar.groupId ?? similar.id;
+    if (similar.groupId === null) db.query("UPDATE feedback SET group_id = ? WHERE id = ?").run(similar.id, similar.id);
+    writeAudit(db, "system", id, "group", { with: similar.id, groupId: out.groupId, score: Math.round(similar.score * 100) / 100 }, now);
+  }
+  out.assignedTo = f.project ? (ownersOf(db, f.project)[0] ?? null) : null;
 
   for (const rule of enabledRules(db)) {
     if (!matches(rule.match, { project: f.project, kind: f.kind, text, category: out.category })) continue;

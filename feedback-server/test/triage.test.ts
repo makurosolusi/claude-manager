@@ -7,7 +7,7 @@ import { SIMILAR_CANDIDATES, SIMILAR_THRESHOLD, SIMILAR_WORD_CAP, SPAM_MAX_LINKS
 import { openDb } from "../src/db.ts";
 import { migrateToV6 } from "../src/db.migrate.v6.ts";
 import { addFeedback, type Sender } from "../src/items.store.ts";
-import { classify, STACK_TRACE_RE } from "../src/triage.classify.ts";
+import { classify, hasStackTrace } from "../src/triage.classify.ts";
 import { findSimilar, jaccard, wordSet } from "../src/triage.similar.ts";
 import { countLinks } from "../src/triage.spam.ts";
 import { parseNewFeedback } from "../src/validate.ts";
@@ -38,8 +38,17 @@ describe("category and priority tables", () => {
     });
   }
   test("a plain sentence with 'at' is not a stack trace", () => {
-    expect(STACK_TRACE_RE.test("at home the app is slow: 3 times")).toBe(false);
-    expect(STACK_TRACE_RE.test("  at Object.run (/app/src/x.js:12:3)")).toBe(true);
+    expect(hasStackTrace("at home the app is slow: 3 times")).toBe(false);
+    expect(hasStackTrace("  at Object.run (/app/src/x.js:12:3)")).toBe(true);
+    expect(hasStackTrace("Error\n\tat com.acme.Main.run(Main.java:42)\n")).toBe(true);
+  });
+  test("a 64 KiB body classifies in under 20 ms (one long line, many lines, many spaces)", () => {
+    const bodies = ["word ".repeat(13_000), "at x\n".repeat(13_000), `at ${" ".repeat(65_000)}x`, `at a${".b".repeat(30_000)}`];
+    for (const body of bodies) {
+      const t0 = performance.now();
+      classify("bug", "title", body);
+      expect(performance.now() - t0).toBeLessThan(20);
+    }
   });
   test("the word crash always makes p1", () => {
     expect(classify("idea", "make it never crash", "").priority).toBe("p1");
@@ -96,6 +105,9 @@ describe("links", () => {
   test("counts http(s) and www links", () => {
     expect(countLinks("see https://a.io and http://b.io/x?y=1, www.c.io.")).toBe(3);
     expect(countLinks("no links, only a.b words")).toBe(0);
+    // distinct hosts only, and never the reporter's own machine
+    expect(countLinks("http://a.io/1 http://a.io/2 http://A.io/3 http://a.io/4 http://a.io/5")).toBe(1);
+    expect(countLinks("http://localhost:3000/a http://127.0.0.1:1/b http://[::1]:8/c http://localhost/d")).toBe(0);
     expect(SPAM_MAX_LINKS).toBe(3);
   });
 });
@@ -112,7 +124,7 @@ describe("migration to v6", () => {
     // Put the database back to v5: no triage columns or tables, user_version 5.
     const raw = new Database(join(dir, "feedback.db"));
     raw.exec("DROP INDEX feedback_group; DROP INDEX feedback_category; DROP INDEX feedback_assigned; DROP INDEX audit_item; DROP INDEX feedback_project_status; DROP INDEX feedback_ip_recent;");
-    raw.exec("ALTER TABLE feedback DROP COLUMN group_id; ALTER TABLE feedback DROP COLUMN category; ALTER TABLE feedback DROP COLUMN priority; ALTER TABLE feedback DROP COLUMN assigned_to; DROP TABLE rule; DROP TABLE audit; PRAGMA user_version = 5;");
+    raw.exec("ALTER TABLE feedback DROP COLUMN group_id; ALTER TABLE feedback DROP COLUMN category; ALTER TABLE feedback DROP COLUMN priority; ALTER TABLE feedback DROP COLUMN assigned_to; ALTER TABLE feedback DROP COLUMN merged_into; DROP TABLE rule; DROP TABLE audit; PRAGMA user_version = 5;");
     expect(cols(raw)).not.toContain("group_id");
     raw.close();
 

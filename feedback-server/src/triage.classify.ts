@@ -3,8 +3,18 @@ export const PRIORITIES = ["p1", "p2", "p3"] as const;
 export type Category = (typeof CATEGORIES)[number];
 export type Priority = (typeof PRIORITIES)[number];
 
-/** A stack trace: a JS/Bun `at fn (file:line:col)` frame, a Python traceback header, a Java/Kotlin frame or a panic line. */
-export const STACK_TRACE_RE = /^\s*at\s+(?:[\w$.<>]+\s+)?\(?[^\s():]*[./\\][^\s():]*:\d+(?::\d+)?\)?\s*$|Traceback \(most recent call last\)|\bException in thread\b|\bpanic:|\bSIGSEGV\b|\bat [\w$.]+\([\w$]+\.(java|kt):\d+\)/m;
+/** One stack frame on its own line: a JS/Bun `at fn (file:line:col)` frame or a Java/Kotlin `at pkg.Class(File.java:12)` frame. */
+const STACK_FRAME_RE = /^\s*at\s+(?:(?:[\w$.<>]+\s+)?\(?(?:\w+:\/\/[^\s()]*|[^\s():]*[./\\][^\s():]*):\d+(?::\d+)?\)?|[\w$.]+\([\w$]+\.(?:java|kt):\d+\))\s*$/;
+/** Lines longer than this are never a frame, so a huge single-line body costs nothing. */
+const MAX_FRAME_LINE = 500;
+/** Markers that need no line structure: a Python traceback header, a Java thread dump, a panic or a segfault. */
+const STACK_MARKER_RE = /Traceback \(most recent call last\)|\bException in thread\b|\bpanic:|\bSIGSEGV\b/;
+
+/** True when the text holds a stack trace. Frames are matched line by line, so the cost stays linear in the text size. */
+export function hasStackTrace(text: string): boolean {
+  if (STACK_MARKER_RE.test(text)) return true;
+  return text.split("\n").some((line) => line.length <= MAX_FRAME_LINE && STACK_FRAME_RE.test(line));
+}
 
 /** Keyword tables, checked top to bottom: the first row that matches decides. Words are matched case-insensitively. */
 export const CATEGORY_RULES: readonly { category: Category; re: RegExp }[] = [
@@ -32,7 +42,7 @@ export interface Guess { category: Category | null; priority: Priority }
 /** Guesses category and priority from the report text: a stack trace or the word "crash" is always p1. */
 export function classify(kind: string, title: string, body: string): Guess {
   const text = `${title}\n${body}`;
-  const trace = STACK_TRACE_RE.test(text);
+  const trace = hasStackTrace(text);
   const category = trace ? "crash" : (CATEGORY_RULES.find((r) => r.re.test(text))?.category ?? DEFAULT_CATEGORY[kind] ?? null);
   const priority = trace ? "p1" : (PRIORITY_RULES.find((r) => r.re.test(text))?.priority ?? DEFAULT_PRIORITY[kind] ?? "p3");
   return { category, priority };

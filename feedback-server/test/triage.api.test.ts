@@ -51,7 +51,11 @@ describe("merge", () => {
     expect(out.item).toMatchObject({ id: a, title: "newest title", body: "newest body", count: 6, groupId: a });
     expect((await item(b)).status).toBe("trashed");
     expect((await item(b)).groupId).toBe(a);
-    expect(s.db.query("SELECT COUNT(*) AS n FROM occurrence WHERE feedback_id = ?").get(a)).toEqual({ n: 3 });
+    // nothing is lost: b's report, c's report, b's own occurrence and the replaced text of a (title and body)
+    const occ = (s.db.query("SELECT body FROM occurrence WHERE feedback_id = ? ORDER BY id").all(a) as { body: string }[]).map((o) => o.body);
+    expect(occ.length).toBe(4);
+    expect(occ).toEqual(expect.arrayContaining(["b-occ", "newest body", "old title\n\nold body"]));
+    expect(s.db.query("SELECT merged_into FROM feedback WHERE id = ?").get(b)).toEqual({ merged_into: a });
     const log = await audit(`?itemId=${a}`);
     expect(log.entries[0]).toMatchObject({ actor: "admin", action: "merge", detail: { ids: [b, c], count: 6, titleFrom: b } });
   });
@@ -116,15 +120,71 @@ describe("spam", () => {
     expect((await item(b)).status).toBe("new");
     expect((await audit(`?itemId=${b}`)).entries.map((e) => e.action)).toEqual(["spam-undo", "spam"]);
   });
-  test("a burst from one address sets spam; spam is never deleted by the server", async () => {
-    const ip = "9.9.9.9";
+  const statusOf = async (ids: number[]) => Promise.all(ids.map(async (id) => (await item(id)).status));
+  test("near-identical reports from one address in a burst set spam; spam is never deleted by the server", async () => {
+    const base = Array.from({ length: 30 }, (_, i) => `word${i}`).join(" ");
     const ids: number[] = [];
-    for (let i = 0; i <= SPAM_BURST_MAX; i++) ids.push(await submit({ title: `unique report number ${i} zebra${i}`, fingerprint: `burstfp${i}x` }, ip));
-    const statuses = await Promise.all(ids.map(async (id) => (await item(id)).status));
+    for (let i = 0; i < 10; i++) ids.push(await submit({ title: "same report", body: `${base} extra${i}`, fingerprint: `burstfp${i}x` }, "9.9.9.9"));
+    const statuses = await statusOf(ids);
     expect(statuses.slice(0, SPAM_BURST_MAX)).toEqual(Array(SPAM_BURST_MAX).fill("new"));
-    expect(statuses[SPAM_BURST_MAX]).toBe("spam");
-    expect((await audit(`?itemId=${ids[SPAM_BURST_MAX]}`)).entries[0]).toMatchObject({ detail: { reason: "burst" } });
-    expect(s.db.query("SELECT COUNT(*) AS n FROM feedback WHERE status = 'spam'").get()).toEqual({ n: 1 });
+    expect(statuses.slice(SPAM_BURST_MAX)).toEqual(["spam", "spam"]);
+    expect((await audit(`?itemId=${ids[SPAM_BURST_MAX]}`)).entries.find((e) => e.action === "spam")).toMatchObject({ detail: { reason: "burst" } });
+    expect(s.db.query("SELECT COUNT(*) AS n FROM feedback WHERE status = 'spam'").get()).toEqual({ n: 2 });
+  });
+  test("a queue flush of 15 different reports from one address is not spam", async () => {
+    const topics = ["sync", "login", "export", "theme", "doctor", "update", "token", "budget", "backup", "search", "paste", "scroll", "agent", "log", "keys"];
+    const ids: number[] = [];
+    for (const t of topics) ids.push(await submit({ title: `${t} problem`, body: `the ${t} feature behaves oddly when I use ${t} twice in a row on my machine`, fingerprint: `flush-${t}-x` }, "8.8.8.8"));
+    expect((await statusOf(ids)).every((x) => x === "new")).toBe(true);
+  });
+  test("spam keeps its group and assignee, so undoing it leaves a complete item", async () => {
+    await s.reader("alice", ["p"]);
+    await s.call("PUT", "/v1/admin/owners/p", { token: ADMIN, body: { tokens: ["alice"] } });
+    const long = "Sync button does nothing on the settings page after I log in again and wait for the spinner to stop";
+    const first = await submit({ title: long, project: "p" });
+    const spam = await submit({ title: long, project: "p", fingerprint: "dupspamfp1", body: "https://a.io https://b.io https://c.io https://d.io" });
+    expect(await item(spam)).toMatchObject({ status: "spam", groupId: first, assignedTo: "alice" });
+  });
+  test("a browser stack trace with many localhost frames is a p1 crash, not spam", async () => {
+    const frames = Array.from({ length: 6 }, (_, i) => `    at fn${i} (http://localhost:3000/static/app.js:${i + 1}:5)`).join("\n");
+    const id = await submit({ title: "TypeError in the console", body: `TypeError: x is undefined\n${frames}\nsee http://localhost:3000/a http://127.0.0.1:3000/b http://[::1]:3000/c http://localhost:3000/d` });
+    expect(await item(id)).toMatchObject({ status: "new", category: "crash", priority: "p1" });
+    const traceWithLinks = await submit({ title: "Trace with docs", body: `Error: x\n    at run (/app/src/a.ts:1:2)\nhttps://a.io https://b.io https://c.io https://d.io`, fingerprint: "traceflinks" });
+    expect((await item(traceWithLinks)).status).toBe("new");
+  });
+});
+
+describe("triage failure and merged restore", () => {
+  test("a triage error rolls back its writes and the submit still succeeds as a plain new item", async () => {
+    s.db.query("INSERT INTO rule (match_json, action_json, enabled, created_at) VALUES ('not json', '{}', 1, 1)").run();
+    const warns: string[] = [];
+    const real = console.warn;
+    console.warn = (m: string) => { warns.push(m); };
+    try {
+      const id = await submit({ title: "App crashes on start", body: "https://a.io https://b.io https://c.io https://d.io SECRET-BODY-TEXT" });
+      expect(await item(id)).toMatchObject({ status: "new", category: null, priority: null, groupId: null });
+      expect(s.db.query("SELECT COUNT(*) AS n FROM audit").get()).toEqual({ n: 0 });
+    } finally {
+      console.warn = real;
+    }
+    expect(warns.length).toBe(1);
+    expect(warns[0]).toContain("triage failed");
+    expect(warns[0]).not.toContain("SECRET-BODY-TEXT");
+  });
+  test("a merged source cannot be restored (409), by restore, bulk, PATCH, and stays in the trash", async () => {
+    const a = seed(s.db, { project: "p", createdAt: 100 });
+    const b = seed(s.db, { project: "p", createdAt: 200 });
+    const plain = seed(s.db, { project: "p", status: "trashed", trashedAt: 1, trashedFrom: "new" });
+    expect((await s.call("POST", "/v1/admin/items/merge", { token: ADMIN, body: { into: a, ids: [b] } })).status).toBe(200);
+    const restore = await s.call("POST", "/v1/admin/items/restore", { token: ADMIN, body: { ids: [b] } });
+    expect(restore.status).toBe(409);
+    expect(await restore.json()).toMatchObject({ code: "merged", ids: [b] });
+    expect((await s.call("POST", "/v1/admin/items/bulk", { token: ADMIN, body: { ids: [b], action: "restore" } })).status).toBe(409);
+    expect((await s.call("POST", "/v1/admin/items/bulk", { token: ADMIN, body: { ids: [b], action: "status", status: "new" } })).status).toBe(409);
+    expect((await patch(b, { status: "new" })).status).toBe(409);
+    expect((await item(b)).status).toBe("trashed");
+    // an ordinary trashed item still restores, even in the same call as nothing merged
+    expect(await (await s.call("POST", "/v1/admin/items/restore", { token: ADMIN, body: { ids: [plain] } })).json()).toEqual({ restored: 1 });
   });
 });
 

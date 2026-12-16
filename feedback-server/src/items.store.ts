@@ -54,7 +54,12 @@ export function addFeedback(db: Database, f: NewFeedback, who: Sender, now = Dat
     const r = db.query("INSERT INTO feedback (kind, title, body, cm_version, os, device, fingerprint, client_id, project, machine, sender_hash, ip_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(f.kind, f.title, f.body, f.cmVersion, f.os, who.scope, f.fingerprint, f.clientId, f.project, who.machine, who.senderHash, who.ipHash, now, now);
     const id = Number(r.lastInsertRowid);
-    triageNew(db, id, f, who.ipHash, now);
+    // Triage is a nicety: if it fails, its writes roll back with its own savepoint (a nested transaction) and the report stays a plain new item.
+    try {
+      db.transaction(() => triageNew(db, id, f, who.ipHash, now))();
+    } catch (e) {
+      console.warn(`triage failed for item ${id}, kept as new: ${e instanceof Error ? `${e.name}: ${e.message}` : "unknown error"}`);
+    }
     return { id, duplicate: false };
   })();
 }
