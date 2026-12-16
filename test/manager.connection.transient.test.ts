@@ -71,6 +71,20 @@ describe("transient failures heal by themselves", () => {
     expect(port.marks).toEqual([]);
   });
 
+  test("a good turn on another chat heals the outage: the resume is announced once, a later good turn adds nothing", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const s = scene(port, 2);
+    await failThenResend(s, [], "fail", "fetch failed: ECONNRESET");
+    expect(s.announced.map((e) => e.kind)).toEqual(["all-exhausted"]);
+    s.ev("m1", end("turn-m1", true)); // m1 still runs on A and gets through
+    await s.advance(3000);
+    expect(s.announced.map((e) => [e.kind, e.to?.id ?? null, e.managers])).toEqual([["all-exhausted", null, ["m0", "m1"]], ["back-to-primary", "a", ["m0"]]]); // all out names who ran on A then
+    expect(s.calls).toEqual(["resend m0", "stop m0 connection", "resend m0"]);
+    s.ev("m1", end("turn-m1", true));
+    await s.flush();
+    expect(s.announced).toHaveLength(2);
+  });
+
   test("a login-only setup parked after a network error resumes by itself once the login answers", async () => {
     const port = memPort([{ id: "login", name: "Login", kind: "login", tokenSetAt: "" }]);
     let up = false;

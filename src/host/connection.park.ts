@@ -30,7 +30,7 @@ export interface ParkingDeps {
   /** The failover's pick hook (a usable pick ends an all-out spell). */
   usable: (pick: ConnPick) => ConnPick;
   /** Resumes `jobs` on `entry`; `owner` = released by the owner's fix or pick, not by the timer. */
-  resume: (jobs: ParkJob[], entry: ConnEntry, owner: boolean) => void;
+  resume: (jobs: ParkJob[], entry: ConnEntry, owner: boolean, heal: boolean) => void;
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -106,9 +106,10 @@ export class ChatParking {
 
   /**
    * Resumes the parked chats. `owner`: after the owner fixed the list or picked, all of them with the pick as it stands;
-   * else (timer, boot) the top usable entry, one chat first. Returns how many.
+   * else (timer, boot) the top usable entry, one chat first. `heal`: announce the resume though it is not timed (a good
+   * turn on another chat proved the connection). Returns how many.
    */
-  release(owner: boolean): number {
+  release(owner: boolean, heal = false): number {
     if (this.timer !== null) this.d.timers.clear(this.timer);
     this.timer = null;
     if (this.disposed || !this.waiting.size) return 0;
@@ -123,7 +124,7 @@ export class ChatParking {
     const jobs = owner ? [...this.waiting.values()] : [this.waiting.values().next().value!];
     for (const j of jobs) this.waiting.delete(j.id);
     if (this.waiting.size) this.arm(new Date(this.d.now() + FAILOVER_PROBE_GAP_MS).toISOString());
-    this.d.resume(jobs, pick.entry, owner);
+    this.d.resume(jobs, pick.entry, owner, heal);
     return jobs.length;
   }
 

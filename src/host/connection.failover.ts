@@ -64,7 +64,7 @@ export class ConnectionFailover {
     this.notices = new SwitchNotices({ ...d, now: this.now });
     this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls)) });
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
-    this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), resume: (jobs, entry, owner) => this.resumeParked(jobs, entry, owner) });
+    this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
     this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => this.resume(job) });
   }
 
@@ -107,14 +107,14 @@ export class ConnectionFailover {
    * Resumes the parked chats (connection.park.ts). `owner`: after the owner fixed the list or picked (connections.apply,
    * connections.use), with the pick as it stands; else (timer, boot) the top usable entry becomes current. Returns how many.
    */
-  release(owner: boolean): number {
-    return this.parking.release(owner);
+  release(owner: boolean, heal = false): number {
+    return this.parking.release(owner, heal);
   }
 
-  /** The released chats: a timed release makes the pick current and announces it; each is resumed through the queue. */
-  private resumeParked(jobs: Job[], entry: ConnEntry, owner: boolean): void {
-    if (!owner) {
-      this.guard("-", "saving the current connection", () => this.d.port.setCurrent(entry.id));
+  /** The released chats: a timed (or `heal`) release announces it, a timed one also makes the pick current; each is queued. */
+  private resumeParked(jobs: Job[], entry: ConnEntry, owner: boolean, heal: boolean): void {
+    if (!owner) this.guard("-", "saving the current connection", () => this.d.port.setCurrent(entry.id));
+    if (!owner || heal) {
       this.notices.emit({ kind: this.notices.toTop(entry, null) ? "back-to-primary" : "switch", cause: "429", from: null, to: this.notices.ref(entry), managers: jobs.map((j) => j.id), workers: [] });
     }
     for (const job of jobs) {
@@ -130,7 +130,7 @@ export class ConnectionFailover {
     if (!this.turns.end(id, ev, entry, this.handling.has(id) || this.parking.has(id))) return;
     this.switches.delete(id);
     if (entry) (this.serverFails.delete(entry.id), this.authOk.delete(`${id}|${entry.id}`));
-    if (entry && this.parking.size) this.release(true); // a turn went through, so its mark is gone: parked chats go now
+    if (entry && this.parking.size) this.release(true, true); // a turn went through: parked chats go now, and the heal is told
   }
 
   /** Clears the timers; later events and fires are ignored (host shutdown). */
