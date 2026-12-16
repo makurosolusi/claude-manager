@@ -1,4 +1,5 @@
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { Truncate } from "@/components/ui/truncate.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Elapsed, Face, STATE_TONE, TeamView, type TeamProps } from "@/components/workspace.team.tsx";
@@ -35,8 +36,8 @@ export function TeamCard(props: TeamProps) {
               <>
                 <Face role={b.name} size={22} working={b.state === "working"} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="flex items-center gap-2"><span className="truncate text-sm font-medium">{b.name}</span><ToneBadge tone={STATE_TONE[b.state].tone} className="ml-auto shrink-0">{STATE_TONE[b.state].label}</ToneBadge></span>
-                  {task && <span className="truncate text-xs text-muted-foreground">{task}{b.state === "working" && w && <> · <Elapsed since={w.startedAt} /></>}</span>}
+                  <span className="flex items-center gap-2"><Truncate className="text-sm font-medium">{b.name}</Truncate><ToneBadge tone={STATE_TONE[b.state].tone} className="ml-auto shrink-0">{STATE_TONE[b.state].label}</ToneBadge></span>
+                  {task && <span className="flex min-w-0 gap-1 text-xs text-muted-foreground"><Truncate>{task}</Truncate>{b.state === "working" && w && <>· <Elapsed since={w.startedAt} /></>}</span>}
                 </span>
               </>
             );
@@ -49,7 +50,7 @@ export function TeamCard(props: TeamProps) {
       {idle.length > 0 && (
         <details className="group/idle">
           <summary className={`flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-md px-1 hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden ${FOCUS}`}>
-            <span aria-hidden className="flex -space-x-1.5">{idle.slice(0, FACES_MAX).map((b) => <AgentAvatar key={b.name} role={b.name} size={20} decorative className="rounded-full ring-2 ring-card" />)}</span>
+            <span aria-hidden className="flex gap-1">{idle.slice(0, FACES_MAX).map((b) => <AgentAvatar key={b.name} role={b.name} size={20} decorative className="rounded-full" />)}</span>
             <span className="text-xs text-muted-foreground">{idle.length === props.bots.length ? plural(idle.length, "bot") : `${idle.length} idle`} · {active.length ? "the rest quiet" : "all quiet"}</span>
           </summary>
           <div className="-mx-3 mt-2 border-t"><TeamView {...props} className="w-full" /></div>

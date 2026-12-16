@@ -4,6 +4,7 @@ import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
+import { Truncate } from "@/components/ui/truncate.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -56,10 +57,10 @@ function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act
         <Face role={b.name} size={32} working={b.state === "working"} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm font-medium">{b.name}</span>
+            <Truncate className="text-sm font-medium">{b.name}</Truncate>
             <ToneBadge tone={s.tone} className="ml-auto shrink-0">{s.label}</ToneBadge>
           </span>
-          {b.job && <span className="line-clamp-1 text-xs text-muted-foreground">{b.job}</span>}
+          {b.job && <Truncate className="text-xs text-muted-foreground">{b.job}</Truncate>}
           {b.state === "working" && task && <span className="text-xs break-words">{task} · <Elapsed since={b.worker!.startedAt} /></span>}
           {b.state !== "working" && b.state !== "idle" && task && <span className="line-clamp-1 text-xs text-muted-foreground">Last: {task}</span>}
           <span className="text-xs text-muted-foreground tabular-nums">{fmtModel(b.model)} · {b.spendUsd === undefined ? "no spend yet" : fmtUsd(b.spendUsd)}</span>
