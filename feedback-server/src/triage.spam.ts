@@ -11,11 +11,11 @@ export type SpamReason = "links" | "burst";
 
 /**
  * Why a new report looks like spam, or null: more than SPAM_MAX_LINKS links, or more than SPAM_BURST_MAX reports from the
- * same address hash in the last SPAM_BURST_MINUTES (the new one not counted yet). An empty address hash never bursts.
+ * same address hash in the last SPAM_BURST_MINUTES (not counting the new item `selfId` itself). An empty address hash never bursts.
  */
-export function spamReason(db: Database, text: string, ipHash: string, now = Date.now()): SpamReason | null {
+export function spamReason(db: Database, text: string, ipHash: string, selfId: number, now = Date.now()): SpamReason | null {
   if (countLinks(text) > SPAM_MAX_LINKS) return "links";
   if (!ipHash) return null;
-  const n = (db.query("SELECT COUNT(*) AS n FROM feedback WHERE ip_hash = ? AND created_at >= ?").get(ipHash, now - SPAM_BURST_MINUTES * MINUTE_MS) as { n: number }).n;
+  const n = (db.query("SELECT COUNT(*) AS n FROM feedback WHERE ip_hash = ? AND created_at >= ? AND id <> ?").get(ipHash, now - SPAM_BURST_MINUTES * MINUTE_MS, selfId) as { n: number }).n;
   return n >= SPAM_BURST_MAX ? "burst" : null;
 }

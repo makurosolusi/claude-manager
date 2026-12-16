@@ -37,6 +37,7 @@ const SUGGESTIONS: readonly { id: string; label: string; status: "spam" | "done"
 export function suggestionsOf(db: Database, now = Date.now()): Suggestion[] {
   const sums = SUGGESTIONS.map(() => "COALESCE(SUM(status = ? AND updated_at < ?), 0)").join(", ");
   const args = SUGGESTIONS.flatMap((s) => [s.status, now - s.days * DAY_MS]);
-  const counts = Object.values(db.query(`SELECT ${sums} FROM feedback`).get(...args) as Record<string, number>);
+  // `.values()` keeps one cell per column; an object row would merge the identical column names.
+  const counts = db.query(`SELECT ${sums} FROM feedback`).values(...args)[0] as number[];
   return SUGGESTIONS.map((s, i) => ({ id: s.id, label: s.label, count: counts[i]!, filter: { status: s.status, olderThanDays: s.days } })).filter((s) => s.count > 0);
 }

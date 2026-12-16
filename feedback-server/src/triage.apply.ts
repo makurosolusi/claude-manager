@@ -20,7 +20,7 @@ export function triageNew(db: Database, id: number, f: NewFeedback, ipHash: stri
   const guess = classify(f.kind, f.title, f.body);
   const out: Outcome = { status: "new", category: guess.category, priority: guess.priority, assignedTo: null, groupId: null, labels: [] };
 
-  const reason = spamReason(db, text, ipHash, now);
+  const reason = spamReason(db, text, ipHash, id, now);
   if (reason) {
     out.status = "spam";
     writeAudit(db, "system", id, "spam", { reason }, now);
