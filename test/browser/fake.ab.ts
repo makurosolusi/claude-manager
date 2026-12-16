@@ -81,7 +81,8 @@ async function openSession(p: Parsed, url: string, script: string) {
     if (holder && alive(holder.pid)) fail(`Browser launch failed: Failed to create a ProcessSingleton for your profile directory (profile in use by ${holder.session}, pid ${holder.pid})`);
   }
   const init = { id: p.session, url, profile: p.profile, headed: p.headed, executablePath: p.executablePath, args: p.args, createdAt: Date.now() };
-  const child = Bun.spawn([process.execPath, script, "--daemon", p.session, JSON.stringify(init)], { env: process.env, stdio: ["ignore", "ignore", "ignore"], detached: true });
+  // The state dir in argv lets a test tell this daemon from a process that reused its pid.
+  const child = Bun.spawn([process.execPath, script, "--daemon", p.session, JSON.stringify(init), stateDir()], { env: process.env, stdio: ["ignore", "ignore", "ignore"], detached: true });
   child.unref();
   for (let i = 0; i < 200 && !loadSession(p.session); i++) await Bun.sleep(25);
   const s = loadSession(p.session) ?? fail(`daemon for ${p.session} did not start`);
