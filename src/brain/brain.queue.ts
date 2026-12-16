@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { claudeDir } from "../app.paths.ts";
+import { realPath } from "../storage/path.real.ts";
 import { brainQueueFile } from "./brain.paths.ts";
 
 /** One line a hook appended to `brain/queue.jsonl` while the host was down (PLAN/10 §7.4). */
@@ -30,8 +31,8 @@ export function checkQueueLine(l: Pick<QueueLine, "session" | "transcript_path">
   let real: string;
   let root: string;
   try {
-    real = realpathSync(l.transcript_path);
-    root = realpathSync(join(claudeDir(), "projects"));
+    real = realPath(l.transcript_path);
+    root = realPath(join(claudeDir(), "projects"));
   } catch (err) {
     return { reason: `transcript path unreadable: ${(err as NodeJS.ErrnoException).code ?? "error"}` };
   }

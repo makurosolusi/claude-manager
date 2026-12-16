@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { realpathSync } from "node:fs";
+import { realPathOr } from "../storage/path.real.ts";
 import { gitRoot } from "../claude/claude.paths.ts";
 import { knownFolders } from "../claude/claude.projects.ts";
 import { openDb } from "../db/db.schema.ts";
@@ -22,7 +22,7 @@ export function reposOf(folders: readonly string[]): string[] {
   return [...repos];
 }
 
-const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+const real = realPathOr;
 
 /** Last recorded chat per project folder, in ms. */
 function lastChats(db: Database): Map<string, number> {

@@ -1,4 +1,5 @@
-import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { basename, join, resolve, sep } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { appDir } from "../app.paths.ts";
@@ -24,7 +25,7 @@ export const stagingDir = () => join(appDir(), "app-update");
 
 /** The .app folder the running program is in, or undefined when it is not inside one. */
 export function runningApp(execPath: string = process.execPath): string | undefined {
-  const self = realpathSync(execPath);
+  const self = realPath(execPath);
   const at = self.indexOf(BUNDLE_SEGMENT);
   return at === -1 ? undefined : self.slice(0, at + ".app".length);
 }

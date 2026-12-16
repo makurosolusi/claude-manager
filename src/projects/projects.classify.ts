@@ -1,4 +1,5 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { realPathOr } from "../storage/path.real.ts";
 import { tmpdir } from "node:os";
 import { readGit } from "../server/workspace.git.ts";
 
@@ -13,7 +14,7 @@ const TEMP_ROOTS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folder
 
 export interface ProjectClass { kind: ProjectClassKind; /** Main checkout of a worktree; else null. */ parent: string | null; branch: string | null }
 
-const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } }; // gone folder: compare the name as given
+const real = realPathOr; // gone folder: compare the name as given
 const isUnder = (p: string, dir: string): boolean => p === dir || p.startsWith(`${dir}/`);
 
 /** True when `path` lies under os.tmpdir() or a well-known temp root. HOME under a temp root is the caller's concern (tests use temp HOMEs on purpose). */

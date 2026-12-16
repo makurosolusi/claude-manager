@@ -1,4 +1,5 @@
-import { lstatSync, mkdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, readlinkSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { home } from "../app.paths.ts";
 import { liveBinPath } from "./live.binary.ts";
@@ -24,7 +25,7 @@ export const linkPath = (dir: string = linkDir()): string => join(dir, BIN_NAME)
 
 const same = (a: string, b: string): boolean => {
   try {
-    return realpathSync(a) === realpathSync(b);
+    return realPath(a) === realPath(b);
   } catch {
     return false; // a dangling link or a missing live binary is not "ours"
   }

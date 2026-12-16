@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync, type Dirent } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmdirSync, statSync, type Dirent } from "node:fs";
+import { realPath, realPathOr } from "../storage/path.real.ts";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { addOpenedFolder, openedFolders } from "../claude/projects.opened.ts";
@@ -28,7 +29,7 @@ export interface Created { path: string; openedAt: string; git: GitOutcome; note
 const TEMP_AREAS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
 
 const homeDir = () => process.env.HOME || homedir();
-const realOr = (p: string) => { try { return realpathSync(p); } catch { return p; } }; // a missing root still compares by its own name
+const realOr = realPathOr; // a missing root still compares by its own name
 const errno = (err: unknown) => (err as NodeJS.ErrnoException).code;
 
 /** Remembers an opened folder; a project the owner removed from the Workspace comes back. */
@@ -47,7 +48,7 @@ export function expandPath(input: string): string {
 function realFolder(p: string): string {
   let real: string;
   try {
-    real = realpathSync(p);
+    real = realPath(p);
   } catch (err) {
     if (errno(err) === "ENOENT" || errno(err) === "ENOTDIR") throw new FileError(`${p}: folder not found`, HTTP.notFound, "not-found");
     if (errno(err) === "EACCES" || errno(err) === "EPERM") throw new FileError(`${p}: permission denied`, HTTP.forbidden, "denied");
@@ -61,7 +62,7 @@ function realFolder(p: string): string {
 /** The real folder of a sub-folder entry (symlinks resolved), or null for files, dangling links and unreadable ones. */
 function folderOf(path: string): string | null {
   try {
-    const real = realpathSync(path);
+    const real = realPath(path);
     return statSync(real).isDirectory() ? real : null;
   } catch {
     return null; // a dangling or unreadable link is simply not offered as a folder

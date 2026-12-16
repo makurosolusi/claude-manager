@@ -5,7 +5,7 @@ import { applyConfig } from "../config/config.apply.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { openDb } from "../db/db.schema.ts";
 import { projectsPage } from "../db/dashboard.repository.ts";
-import { realpathSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { jsonErrors } from "../control/control.cli.ts";
 import { addOpenedFolder } from "../claude/projects.opened.ts";
 import { rootProblem } from "../server/workspace.path.ts";
@@ -47,7 +47,7 @@ async function add(raw: string | undefined, extra: number, json: boolean): Promi
   const path = absolute(raw);
   const problem = rootProblem(path);
   if (problem) throw new CliError(`projects add: ${path}: ${problem}`, 1, "invalid");
-  const real = realpathSync(path);
+  const real = realPath(path);
   const openedAt = addOpenedFolder(real);
   console.log(json ? JSON.stringify({ ok: true, path: real, openedAt }) : real);
   return 0;

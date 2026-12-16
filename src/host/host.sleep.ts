@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import type { HookGroup } from "../install/settings.hooks.ts";
 import { isUnattended } from "../nodes/nodes.role.ts";
 import { sleepHooks } from "../policy/policy.hook.ts";
@@ -14,7 +14,7 @@ import type { PolicySnapshot } from "../policy/policy.types.ts";
 /** The realpath (the sleep project is stored realpath'd), or `dir` itself when it can't be resolved (`log` says so). */
 export function realOr(dir: string, log: (line: string) => void = () => undefined): string {
   try {
-    return realpathSync(dir);
+    return realPath(dir);
   } catch (err) {
     log(`sleep: cannot resolve ${dir}, matching it as given: ${(err as Error).message}`); // a missing cwd fails the spawn itself
     return dir;

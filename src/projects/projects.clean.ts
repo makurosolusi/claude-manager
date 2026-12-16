@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { realPathOr } from "../storage/path.real.ts";
 import { hidden } from "../machine/process.group.ts";
 import { adminDir, lastTouch } from "../machine/housekeep.worktrees.ts";
 import { checkRemovable } from "../server/workspace.worktree.ts";
@@ -28,7 +28,7 @@ async function git(cwd: string, args: string[]): Promise<{ code: number; out: st
   }
 }
 
-const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+const real = realPathOr;
 
 /** Cwds of all processes of this user, from one `lsof` run. Throws when it cannot tell (no lsof, Windows, failure). */
 export async function lsofCwds(): Promise<string[]> {

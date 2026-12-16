@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { home } from "../app.paths.ts";
 
@@ -59,7 +60,7 @@ const startsBlock = (line: string) => line.trim() === SSH_BLOCK_START;
 
 /** Writes through a symlinked dotfile to where it lives, via a temp file and a rename. */
 function replaceFile(file: string, text: string): void {
-  const real = existsSync(file) ? realpathSync(file) : file;
+  const real = existsSync(file) ? realPath(file) : file;
   const tmp = join(dirname(real), `.${basename(real)}.${process.pid}.tmp`);
   writeFileSync(tmp, text, { mode: FILE_MODE });
   if (existsSync(real)) chmodSync(tmp, statSync(real).mode & 0o777);
