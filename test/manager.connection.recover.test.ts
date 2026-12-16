@@ -79,6 +79,15 @@ describe("a rejected mark recovers by itself", () => {
     expect(s.timers.filter((t) => t.live)).toEqual([]); // nothing parked
   });
 
+  test("four chats parking together look again at the first backoff step, not the fourth", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const s = scene(port, 4);
+    for (const m of s.recs) s.ev(m.id, r401);
+    await s.flush();
+    expect(s.calls.filter((c) => c.startsWith("stop"))).toHaveLength(4);
+    expect(s.timers.filter((t) => t.live).map((t) => t.at)).toEqual([T0 + MIN]);
+  });
+
   test("a chat parked with every entry rejected resumes by itself once a recheck goes through", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a)]);
     const s = scene(port, 1);

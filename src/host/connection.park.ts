@@ -69,6 +69,8 @@ export class ChatParking {
   private disposed = false;
   /** Looks in a row that found no usable entry and no reset time: the backoff step of the next one. */
   private idleLooks = 0;
+  /** When the armed timer fires (ms), meaningful while `timer` is set. */
+  private armedAt: number | null = null;
 
   constructor(private readonly d: ParkingDeps) {}
 
@@ -98,7 +100,8 @@ export class ChatParking {
    */
   park(job: ParkJob, until: string | null): void {
     this.waiting.set(job.id, job);
-    this.arm(until ?? this.nextRecheck());
+    const at = until ?? this.nextRecheck(); // parking never steps the backoff: only a look that found nothing does
+    this.arm(this.timer !== null && this.armedAt !== null && this.armedAt < Date.parse(at) ? new Date(this.armedAt).toISOString() : at); // the earliest wins
   }
 
   /**
@@ -126,7 +129,7 @@ export class ChatParking {
 
   /** When the dead entries are checked again (connection.recheck.ts backoff): a parked chat with no reset time waits for that. */
   private nextRecheck(): string {
-    return new Date(this.d.now() + recheckDelay(this.idleLooks++)).toISOString();
+    return new Date(this.d.now() + recheckDelay(this.idleLooks)).toISOString();
   }
 
   /** The earliest time an exhausted entry frees up, or null when none has one (rejected entries wait for a recheck). */
@@ -146,6 +149,7 @@ export class ChatParking {
    * through (an unmarked entry can still be unreachable); else the timer looks again on the recheck backoff.
    */
   private async timed(): Promise<void> {
+    this.idleLooks++; // the next look waits longer, unless this one resumes chats (`release` resets it)
     const entry = this.d.check && this.waiting.size ? this.d.port.pick(new Date(this.d.now()), { fromTop: true }).entry : null;
     if (entry && !(await this.d.check!(entry))) {
       if (!this.disposed && this.timer === null && this.waiting.size) this.arm(this.nextRecheck());
@@ -157,7 +161,8 @@ export class ChatParking {
   /** Arms the release timer and writes its time as every parked chat's `resumeAt`. */
   private arm(until: string): void {
     if (this.timer !== null) this.d.timers.clear(this.timer);
-    this.timer = this.d.timers.set(() => (this.timer = null, void this.timed()), Math.max(0, Date.parse(until) - this.d.now()));
+    this.armedAt = Date.parse(until);
+    this.timer = this.d.timers.set(() => (this.timer = null, void this.timed()), Math.max(0, this.armedAt - this.d.now()));
     for (const id of this.waiting.keys()) {
       const rec = this.d.registry.list().find((m) => m.id === id);
       if (!rec?.exit || rec.pid !== null) continue;
