@@ -15,7 +15,7 @@ const NOW = 1_800_000_000_000;
 useTempHome();
 
 describe("fast lane matcher", () => {
-  test.each(["berapa persen", "Sudah berapa persen?", "sekarang udah berapa persen?", "status", "Status!", "progress", "gimana progresnya", "status dong", "what's the status?", "how is the progress", "how far are we?", "what percent done"])("%s is a status question", (t) => {
+  test.each(["Sekarang udah berapa persen?", "sudah berapa persen total pengerjaannya ?", "berapa persen keseluruhan", "overall progress", "berapa persen","Sudah berapa persen?", "sekarang udah berapa persen?", "status", "Status!", "progress", "gimana progresnya", "status dong", "what's the status?", "how is the progress", "how far are we?", "what percent done"])("%s is a status question", (t) => {
     expect(isStatusQuestion(t)).toBe(true);
   });
   test.each(["status of the build is wrong, fix it", "fix the progress bar", "berapa persen diskon untuk pelanggan baru kita", "tolong cek status deploy production sekarang juga", "push", "", "hello", "status build gagal"])("%s goes to the manager", (t) => {

@@ -6,7 +6,7 @@
 export const FASTLANE_MAX_WORDS = 6;
 
 /** Words that add nothing to a status question ("status dong", "berapa persen sekarang ya"). */
-const FILLER = new Set(["dong", "ya", "yah", "nih", "deh", "sih", "kak", "bos", "please", "pls", "tolong", "sekarang", "now", "nya", "lagi", "sudah", "udah", "the", "is", "are", "we"]);
+const FILLER = new Set(["dong", "ya", "yah", "nih", "deh", "sih", "kak", "bos", "please", "pls", "tolong", "sekarang", "now", "nya", "lagi", "sudah", "udah", "the", "is", "are", "we", "total", "pengerjaannya", "pekerjaannya", "progressnya", "semuanya", "keseluruhan", "overall"]);
 
 const THING = "(?:status|statusnya|progress|progres|progresnya|perkembangan|perkembangannya|persentase)";
 const PATTERNS: readonly RegExp[] = [
