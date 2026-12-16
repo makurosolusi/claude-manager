@@ -62,6 +62,10 @@ describe("connection row", () => {
     expect(row(entry())).toContain("Used by: Not used right now");
   });
 
+  test("a server-failure exhausted mark says the servers fail and it retries by itself", () => {
+    expect(stateChip(entry({ health: { status: "exhausted", until: "2026-12-12T18:30:00Z", reason: "server" } }), false)).toEqual({ tone: "warning", text: "Claude servers failing; retrying by itself" });
+  });
+
   test("states: exhausted until HH:MM, expired-rejected with the fix hint, OK", () => {
     const until = "2026-12-12T18:30:00Z";
     expect(stateChip(entry({ health: { status: "exhausted", until, reason: "rate_limit" } }), false)).toEqual({ tone: "warning", text: `Exhausted until ${clock(until)}` });

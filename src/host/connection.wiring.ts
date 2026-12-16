@@ -97,18 +97,20 @@ export function wireConnections(reg: ManagerRegistry, o: {
   notify: (title: string) => void; log: (line: string) => void; port?: ConnectionsPort; reminded?: RemindedStore; env?: Env;
   /** test-only: the real call through an entry (default testConnection) and the outage alert state (default the host file). */
   probe?: RecheckDeps["probe"]; alertStore?: AlertStore;
+  /** The owner's Telegram for the all-out alert and the heal (host.wiring.ts: the milestone sender; nothing on a node). */
+  telegram?: (title: string, body: string) => void;
 }): ConnectionWiring {
   const port = o.port ?? fileConnections();
   const reminded = o.reminded ?? fileReminded();
   const env = o.env ?? process.env;
   reg.useConnections(port);
   const probe = o.probe ?? ((e: ConnEntry, signal: AbortSignal) => testConnection({ id: e.id }, { signal }));
-  // One all-out alert and one "kembali normal" (6 h dedupe); Telegram is not wired here: no host-level owner send exists for it yet.
+  // One all-out alert and one "kembali normal" (6 h dedupe); Telegram goes through `o.telegram`.
   const until = () => {
     const at = port.pick(new Date()).waitUntil;
     return at ? Date.parse(at) : null;
   };
-  const alerts = new OutageAlerts({ notify: o.notify, report: (title, body) => void reportTextOnNode("alert", title, body), until, store: o.alertStore ?? fileAlertStore(), log: o.log });
+  const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, store: o.alertStore ?? fileAlertStore(), log: o.log });
   const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }) });
   failover.boot(); // chats a previous host run stopped for a switch
   // A recheck that goes through releases like a timer (one chat first, announced), so the heal is told once.

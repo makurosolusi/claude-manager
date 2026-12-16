@@ -7,7 +7,7 @@ import { appendReport, readSince, type ReportInput } from "../src/nodes/nodes.ou
 import { joinRole } from "../src/nodes/nodes.role.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import { formatParts } from "../src/telegram/telegram.format.ts";
-import { markChannelReady, MILESTONE_BATCH_MS, MILESTONE_CHANNEL_FRESH_MS, MILESTONE_DEDUPE_MS, MILESTONE_GAP_MS, ownerText, startMilestones, type PushResult } from "../src/telegram/telegram.milestone.ts";
+import { markChannelReady, MILESTONE_BATCH_MS, MILESTONE_CHANNEL_FRESH_MS, MILESTONE_DEDUPE_MS, MILESTONE_GAP_MS, ownerAlert, ownerText, startMilestones, type PushResult } from "../src/telegram/telegram.milestone.ts";
 import { createNotifier } from "../src/telegram/telegram.notify.ts";
 import type { OutItem } from "../src/telegram/telegram.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -219,4 +219,17 @@ test("the owner text is masked, cut to 4 lines, and a link never hides its URL",
   expect(html(0)).toContain("docs (https://evil.example/x)");
   expect(html(0)).not.toContain("<a ");
   expect(ownerText("t", "", "a\nb\nc\nd\ne").split("\n")).toEqual(["a", "b", "c", "d"]);
+});
+
+test("a host alert is one Telegram message off a node, none on a node (its report is the alert), none without a paired channel", () => {
+  const pushed: { text: string; dedupe: string }[] = [];
+  const push = (text: string, dedupe: string): PushResult => (pushed.push({ text, dedupe }), "queued");
+  const deps = (o: { node: boolean; sendable?: boolean }) => ({ sendable: () => o.sendable ?? true, push, now: () => T0, isNode: () => o.node });
+  expect(ownerAlert(deps({ node: true }), "Koneksi Claude kembali normal.", "Manager lanjut.")).toBe("node");
+  expect(ownerAlert(deps({ node: false, sendable: false }), "Koneksi Claude kembali normal.", "Manager lanjut.")).toBe("off");
+  expect(pushed).toEqual([]);
+  expect(ownerAlert(deps({ node: false }), "Koneksi Claude kembali normal.", "Manager lanjut.")).toBe("queued");
+  expect(pushed).toHaveLength(1);
+  expect(pushed[0]!.text).toContain("Koneksi Claude kembali normal.");
+  expect(pushed[0]!.dedupe).toStartWith("conn:");
 });

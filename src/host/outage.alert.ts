@@ -115,7 +115,7 @@ export class OutageAlerts {
     if (last !== undefined && this.now() - last < OUTAGE_DEDUPE_MS) return "deduped";
     this.persist({ sent: { ...s.sent, [cause]: this.now() }, open: cause });
     const until = cause === "rate-limit" ? this.d.until?.() ?? null : null;
-    this.send("Claude connections: all out", this.text(cause, until), ev);
+    this.send("Claude connections: all out", this.text(cause, until), ev, this.owner(cause, until));
     return "alerted";
   }
 
@@ -123,7 +123,7 @@ export class OutageAlerts {
     const s = this.state();
     this.persist({ sent: s.sent, open: null });
     const n = ev.managers.length;
-    this.send("Claude connections: kembali normal", `Kembali normal: Claude connection ${ev.to!.name} works again; ${n} chat${n === 1 ? "" : "s"} resumed.`, ev);
+    this.send("Claude connections: kembali normal", `Kembali normal: Claude connection ${ev.to!.name} works again; ${n} chat${n === 1 ? "" : "s"} resumed.`, ev, ["Koneksi Claude kembali normal.", "Manager lanjut."]);
     return "healed";
   }
 
@@ -134,7 +134,14 @@ export class OutageAlerts {
     return "Claude is not reachable (network or an Anthropic outage); chats retry by themselves. Check this machine's internet connection.";
   }
 
-  private send(title: string, body: string, ev: ConnSwitchEvent): void {
+  /** The owner's Telegram text, Indonesian: the result first, then the one thing to do. [headline, rest]. */
+  private owner(cause: OutageCause, until: number | null): [string, string] {
+    if (cause === "rejected") return ["Semua koneksi Claude gagal (token ditolak).", "Manager menunggu dan lanjut sendiri saat pulih.\nYang bisa kamu lakukan: ganti token di Settings › Claude."];
+    if (cause === "rate-limit") return [`Semua koneksi Claude kena batas pemakaian${until ? ` sampai ${clock(until)}` : ""}.`, "Manager menunggu dan lanjut sendiri.\nYang bisa kamu lakukan: tambah koneksi dari akun lain di Settings › Claude."];
+    return ["Semua koneksi Claude gagal (jaringan atau gangguan Anthropic).", "Manager mencoba lagi sendiri.\nYang bisa kamu lakukan: cek koneksi internet mesin ini."];
+  }
+
+  private send(title: string, body: string, ev: ConnSwitchEvent, owner?: [string, string]): void {
     const step = (what: string, fn: () => void) => {
       try {
         fn();
@@ -143,7 +150,7 @@ export class OutageAlerts {
       }
     };
     step("notifying", () => this.d.notify(body));
-    step("sending to Telegram", () => this.d.telegram?.(title, body));
+    step("sending to Telegram", () => this.d.telegram?.(owner?.[0] ?? title, owner?.[1] ?? body));
     step("reporting to the principal", () => this.d.report(title, body));
     this.d.log(`${title}: ${body}`);
   }

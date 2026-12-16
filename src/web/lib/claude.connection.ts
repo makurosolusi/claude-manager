@@ -120,6 +120,7 @@ export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone;
   const h = e.health;
     if (h.status === "dead" && e.expiredAt) return { tone: "danger", text: `Expired at ${clock(e.expiredAt)}` };
   if (h.status === "dead") return { tone: "danger", text: h.reason === "billing" ? "Rejected (billing)" : "Expired or rejected" };
+  if (h.status === "exhausted" && h.reason === "server") return { tone: "warning", text: "Claude servers failing; retrying by itself" };
   if (h.status === "exhausted") return { tone: "warning", text: h.until ? `Exhausted until ${clock(h.until)}` : "Exhausted" };
   if (active && e.connected === false) return { tone: "danger", text: `Failing: ${e.lastError?.class ?? "error"}` };
   if (active && e.connected === true) return { tone: "success", text: "Connected" };

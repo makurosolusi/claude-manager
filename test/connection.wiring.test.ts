@@ -175,7 +175,8 @@ describe("outage alerts in the wiring", () => {
     const notes: string[] = [];
     let saved = { sent: {}, open: null } as { sent: Record<string, number>; open: string | null };
     const alertStore = { load: () => saved, save: (s: typeof saved) => void (saved = s) };
-    const w = wireConnections(reg as never, { notify: (t) => void notes.push(t), log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {}, probe, alertStore: alertStore as never });
+    const tg: string[][] = [];
+    const w = wireConnections(reg as never, { notify: (t) => void notes.push(t), telegram: (t, b) => void tg.push([t, b]), log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {}, probe, alertStore: alertStore as never });
     const r401 = { type: "message", msgId: "x", text: "", toolUses: [], error: "authentication_failed" };
     for (const id of ["m1", "m2"]) {
       w.onEvent({ type: "ev", managerId: id, ev: r401 });
@@ -184,11 +185,15 @@ describe("outage alerts in the wiring", () => {
     const alertsSent = () => notes.filter((n) => n.startsWith("Every Claude connection was rejected"));
     expect(alertsSent()).toHaveLength(1);
     expect(port.health_.get("a")?.status).toBe("dead");
+    expect(tg).toHaveLength(1); // one owner Telegram message for the whole outage, result first, then the one action
+    expect(tg[0]![0]).toBe("Semua koneksi Claude gagal (token ditolak).");
+    expect(tg[0]![1]).toContain("ganti token di Settings › Claude");
     up = true; // the token works again; the owner's save rechecks it
     await w.handlers["connections.apply"]({} as never);
     await Bun.sleep(0);
     expect(notes.filter((n) => n.startsWith("Kembali normal"))).toEqual(["Kembali normal: Claude connection A works again; 1 chat resumed."]);
     expect(alertsSent()).toHaveLength(1);
+    expect(tg.slice(1)).toEqual([["Koneksi Claude kembali normal.", "Manager lanjut."]]);
     w.dispose();
   });
 });

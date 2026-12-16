@@ -217,3 +217,15 @@ export function startMilestones(d: MilestoneDeps): Milestones {
   timer?.unref?.();
   return { tick, dispose: () => void (timer && clearInterval(timer)) };
 }
+
+/**
+ * A host-level alert (all Claude connections out, back to normal) for the owner's Telegram: one message, the same 2–4 line
+ * text as a milestone. "node": on a node the alert is already filed as a report (kind alert, a milestone) that this node
+ * sends itself or the laptop relays, so nothing is sent here. "off": no paired channel here.
+ */
+export function ownerAlert(d: Pick<MilestoneDeps, "sendable" | "push" | "now"> & { isNode?: () => boolean }, title: string, body: string): PushResult | "node" | "off" {
+  if ((d.isNode ?? (() => !!readRole()))()) return "node";
+  const text = ownerText(title, body);
+  if (!text || !d.sendable()) return "off";
+  return d.push(asMarkdown(text), `conn:${hashOf(text)}:${Math.floor(d.now() / MILESTONE_DEDUPE_MS)}`);
+}
