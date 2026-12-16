@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import type { Board, DebtKind, Step } from "../../board/board.types.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 import { ShellChip } from "@/components/shell.chip.tsx";
+import { EndedShellRow } from "@/components/shell.ended.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { WorkerChip } from "@/components/workspace.activity.tsx";
@@ -44,6 +45,8 @@ export function DockCard({ id, title, meta, collapsed, onToggle, flush = false, 
 export interface RunData {
   speaker: Speaker; live: boolean; mood: Mood; label: string; bots: ActiveBot[];
   shells: readonly ShellRun[]; shellInfos: readonly ShellInfo[];
+  /** Commands the host found finished without an end event, and what Dismiss needs. */
+  ended?: readonly ShellInfo[]; managerId?: string; readOnly?: boolean;
   onOpenShell?: (taskId: string) => void; onOpenWorker?: (taskId: string) => void;
 }
 
@@ -52,7 +55,7 @@ export const runMeta = (r: Pick<RunData, "live" | "label" | "bots" | "shells">) 
 
 /** Running: the manager's line, then its working bots and background commands, each one a button that opens its drawer. */
 export function RunningBody({ run: r }: { run: RunData }) {
-  const none = r.bots.length + r.shells.length === 0;
+  const none = r.bots.length + r.shells.length + (r.ended?.length ?? 0) === 0;
   return (
     <>
       <p className="flex min-w-0 items-center gap-2 text-sm">
@@ -63,6 +66,11 @@ export function RunningBody({ run: r }: { run: RunData }) {
       {r.shells.length > 0 && (
         <ul aria-label="Background commands" className="flex flex-col gap-2">
           {r.shells.map((s) => <li key={s.taskId}><ShellChip shell={s} info={r.shellInfos.find((i) => i.taskId === s.taskId)} onOpen={r.onOpenShell} layout="row" /></li>)}
+        </ul>
+      )}
+      {!!r.ended?.length && r.managerId && (
+        <ul aria-label="Finished commands" className="flex flex-col gap-2">
+          {r.ended.map((i) => <li key={i.taskId}><EndedShellRow info={i} managerId={r.managerId!} readOnly={r.readOnly === true} onOpen={r.onOpenShell} /></li>)}
         </ul>
       )}
       {r.bots.length > 0 && (

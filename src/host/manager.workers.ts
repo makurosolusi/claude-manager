@@ -10,6 +10,7 @@ import { watchOf } from "../supervise/watchdog.tick.ts";
 import type { Approval } from "./approvals.ts";
 import type { ShellRow, ShellTracker } from "./workers.shells.ts";
 import type { ShellInfo } from "./shells.types.ts";
+import { reconcileProcesses, REAL_PROBE, type ProcessProbe } from "./process.reconcile.ts";
 
 const MIN_MS = 60_000;
 
@@ -82,6 +83,13 @@ export abstract class RegistryWorkers extends RegistryDelivery {
     const last = live?.child.openToolCalls().at(-1)?.name ?? "thinking";
     const shells = (live?.workers ?? this.lastWorkers.get(id))?.shells.list(this.now().getTime(), workerBusyMaxMs(this.d.settings)) ?? [];
     return { working, last, shells };
+  }
+
+  /** Marks background shells and workers finished when the process behind them is gone (their end event was missed). Returns the manager ids changed. */
+  reconcileTick(probe: ProcessProbe = REAL_PROBE): string[] {
+    const ids = new Set([...this.live.keys(), ...this.terms.keys(), ...this.lastWorkers.keys()]);
+    const entries = [...ids].map((id) => ({ id, workers: this.live.get(id)?.workers ?? this.lastWorkers.get(id), cliPid: this.live.get(id)?.child.pid ?? this.terms.get(id)?.pty.pid ?? null }));
+    return reconcileProcesses(entries, this.now().getTime(), probe, (l) => this.log(l));
   }
 
   /** The manager's background shell tracker (chat mode: the live child's, else the last one's). */

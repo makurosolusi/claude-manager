@@ -18,6 +18,9 @@ export const fetchShellTail = (managerId: string, taskId: string) => apiJson<She
 /** Owner only: the API refuses agents. The body is `{}` because the write guard answers 415 to a request without a JSON content-type; If-Match is the wildcard the header check needs. */
 export const stopShell = (managerId: string, taskId: string) => sendJson<unknown>("POST", `${base(managerId)}/${encodeURIComponent(taskId)}/stop`, {}, "*");
 
+/** Owner only: removes one finished shell's row; the process is not touched. */
+export const dismissShell = (managerId: string, taskId: string) => sendJson<unknown>("POST", `${base(managerId)}/${encodeURIComponent(taskId)}/dismiss`, {}, "*");
+
 /**
  * Reads once now, then every `ms` while the tab is visible, until the returned stop is called. A failed read goes to `onError`
  * and the next tick tries again. `doc` and `timers` are injectable for tests.

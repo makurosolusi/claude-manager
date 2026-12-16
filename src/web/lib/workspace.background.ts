@@ -1,3 +1,4 @@
+import type { ShellInfo } from "../../host/shells.types.ts";
 import type { WireEvent } from "./managers.model.ts";
 
 // Background commands of a chat (a full `bun test` started with run_in_background): the host's `task` events name them, so the chat can say
@@ -22,6 +23,22 @@ export function reduceShells(list: readonly ShellRun[], ev: WireEvent): readonly
   if (ev.status) return list.some((s) => s.taskId === ev.taskId) ? list.filter((s) => s.taskId !== ev.taskId) : list;
   if (ev.phase !== "started" || !ev.kind || ev.kind === "local_agent" || list.some((s) => s.taskId === ev.taskId)) return list;
   return [...list, { taskId: ev.taskId, label: shellLabel(ev.description), since: ev.at ?? null }];
+}
+
+/** How long the host may take to list a shell the chat just saw start (the list is polled every few seconds). */
+export const SHELL_LISTING_GRACE_MS = 30_000;
+
+/**
+ * The host is the truth about which shells run: a shell it lists as ended, or no longer lists (finished, aged out or dismissed),
+ * is not running, however long the chat's own events say so. The ended ones come back as rows to show, newest end first.
+ */
+export function reconcileShells(shells: readonly ShellRun[], infos: readonly ShellInfo[], now: number): { running: readonly ShellRun[]; ended: readonly ShellInfo[] } {
+  const known = new Map(infos.map((i) => [i.taskId, i]));
+  const running = shells.filter((s) => {
+    const info = known.get(s.taskId);
+    return info ? info.endedAt === undefined : s.since === null || now - s.since < SHELL_LISTING_GRACE_MS;
+  });
+  return { running, ended: infos.filter((i) => i.endedAt !== undefined).sort((a, b) => b.endedAt! - a.endedAt!) };
 }
 
 /** A shell whose end event was never seen (the ring dropped it) stops counting after this long. */
