@@ -5,7 +5,7 @@ import { assertTestWriteSafe } from "../app.paths.ts";
 import { BACKOFF_MAX_MS, feedbackDir, QUEUE_CAP, RETRY_EVERY_MS } from "./feedback.types.ts";
 import type { DeliveredNotice, QueueReason } from "./feedback.view.types.ts";
 
-export interface QueuedItem { id: string; kind: string; title: string; body: string; fingerprint: string; createdAt: number; attempts: number; nextAt: number; lastError: string | null }
+export interface QueuedItem { id: string; kind: string; title: string; body: string; fingerprint: string; project: string; createdAt: number; attempts: number; nextAt: number; lastError: string | null }
 
 export const outboxPath = () => join(feedbackDir(), "outbox.db");
 
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS outbox (
   fingerprint TEXT NOT NULL, createdAt INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
   nextAt INTEGER NOT NULL DEFAULT 0, lastError TEXT
 );
--- Why: the queue must say why it is stuck (no token, 401, 429, unreachable) and that waiting reports went out, across
+-- Why: the queue must say why it is stuck (503 paused, 429, unreachable) and that waiting reports went out, across
 -- processes (CLI, host, dashboard). Key/value so later notes need no migration; old builds ignore the table.
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`;
 
@@ -28,13 +28,17 @@ export function openOutbox(path = outboxPath()): Database {
   db.run("PRAGMA busy_timeout = 5000");
   db.run("PRAGMA journal_mode = WAL");
   db.exec(SCHEMA);
+  // Why: the project key is chosen when the report is written, so a retry from the host (another cwd) still files it under the right project.
+  if (!db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('outbox')").all().some((c) => c.name === "project")) {
+    db.run("ALTER TABLE outbox ADD COLUMN project TEXT NOT NULL DEFAULT ''");
+  }
   return db;
 }
 
 /** Adds an item and drops the oldest beyond QUEUE_CAP; returns its id. */
-export function enqueue(db: Database, it: Pick<QueuedItem, "kind" | "title" | "body" | "fingerprint">, now = Date.now()): string {
+export function enqueue(db: Database, it: Pick<QueuedItem, "kind" | "title" | "body" | "fingerprint" | "project">, now = Date.now()): string {
   const id = Bun.randomUUIDv7();
-  db.run("INSERT INTO outbox (id, kind, title, body, fingerprint, createdAt) VALUES (?, ?, ?, ?, ?, ?)", [id, it.kind, it.title, it.body, it.fingerprint, now]);
+  db.run("INSERT INTO outbox (id, kind, title, body, fingerprint, project, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)", [id, it.kind, it.title, it.body, it.fingerprint, it.project, now]);
   db.run("DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY createdAt DESC, rowid DESC LIMIT -1 OFFSET ?)", [QUEUE_CAP]);
   return id;
 }

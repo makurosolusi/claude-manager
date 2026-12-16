@@ -3,9 +3,14 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { dbPath } from "../app.paths.ts";
 import { loadState } from "../host/host.state.ts";
+import { projectKey } from "./feedback.project.ts";
+import { PROJECTS_MAX } from "./feedback.types.ts";
 
 /** Folder names of every project claude-manager knows (host managers and recorded sessions), read-only. A failing source is skipped: masking still has the current project and the home name. */
 export const knownProjectNames = (): string[] => knownProjectCwds().map((c) => basename(c));
+
+/** Project keys of every project this machine knows, deduplicated (worktrees of one repo share a key) and capped; the inbox shows only these. */
+export const knownProjectKeys = (): string[] => [...new Set(knownProjectCwds().map((c) => projectKey(c)))].slice(0, PROJECTS_MAX);
 
 /** Folders of every project claude-manager knows (host managers and recorded sessions), read-only; same sources as above. */
 export function knownProjectCwds(): string[] {

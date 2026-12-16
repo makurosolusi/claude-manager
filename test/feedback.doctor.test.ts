@@ -7,49 +7,49 @@ import { useTempHome } from "./test.home.ts";
 useTempHome();
 let fake: Fake;
 let restore = () => {};
-const DEVICE = "device-token-value-0123456789"; // test-only
 const env = (secrets: Record<string, string>) => (restore = setupFeedbackEnv(fake.url, secrets).restore);
 
 beforeEach(() => { fake = startFakeServer(); });
 afterEach(() => { fake.stop(); restore(); });
 
-test("no token and nothing queued: one info line with the vault command", async () => {
+test("no token and nothing queued: no line at all", async () => {
   env({});
-  expect(await checkFeedback()).toEqual([{ ok: true, label: expect.stringContaining("claude-manager secret set cm-feedback-token") }]);
+  expect(await checkFeedback()).toEqual([]);
 });
 
-test("reports waiting without a token: a warning with its fix", async () => {
+test("a send without any token works and doctor stays quiet", async () => {
   env({});
-  await sendFeedback({ kind: "bug", title: "x" });
-  const [c] = await checkFeedback();
-  expect(c!.ok).toBe("warn");
-  expect(c!.label).toContain("1 report waiting, no-token");
-  expect(c!.label).toContain('Fix: run "claude-manager secret set cm-feedback-token"');
+  expect(await sendFeedback({ kind: "bug", title: "x" })).toMatchObject({ sent: 1, pending: 0 });
+  expect(await checkFeedback()).toEqual([]);
 });
 
-test("a 401 warns with the server-env fix and never names the token", async () => {
-  env({ "cm-feedback-token": DEVICE });
-  fake.status = 401;
+test("a paused server (503 + Retry-After) warns that nothing is needed and names no token", async () => {
+  env({});
+  fake.status = 503;
+  fake.retryAfter = "3600";
   await sendFeedback({ kind: "bug", title: "x" });
   const [c] = await checkFeedback();
   expect(c).toMatchObject({ ok: "warn" });
-  expect(c!.label).toContain("unauthorized");
-  expect(c!.label).toContain("Settings › Feedback");
-  expect(c!.label).not.toContain(DEVICE);
+  expect(c!.label).toContain("1 report waiting, paused");
+  expect(c!.label).toContain("none needed");
+  expect(c!.label.toLowerCase()).not.toContain("token");
 });
 
-test("an unreachable server warns with the URL fix", async () => {
-  env({ "cm-feedback-token": DEVICE });
+test("an older server's 401 warns to update the server, not to add a token", async () => {
+  env({});
+  fake.status = 401;
+  await sendFeedback({ kind: "bug", title: "x" });
+  const [c] = await checkFeedback();
+  expect(c!.label).toContain("unauthorized");
+  expect(c!.label).toContain("update the server");
+});
+
+test("an unreachable server warns with the address fix", async () => {
+  env({});
   fake.stop();
   await sendFeedback({ kind: "bug", title: "x" });
   const [c] = await checkFeedback();
   expect(c).toMatchObject({ ok: "warn" });
   expect(c!.label).toContain("unreachable");
-  expect(c!.label).toContain("server URL");
-});
-
-test("silent when the token is set and the queue is empty", async () => {
-  env({ "cm-feedback-token": DEVICE });
-  await sendFeedback({ kind: "bug", title: "x" });
-  expect(await checkFeedback()).toEqual([]);
+  expect(c!.label).toContain("server address");
 });

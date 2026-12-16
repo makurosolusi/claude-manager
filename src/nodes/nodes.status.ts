@@ -1,5 +1,5 @@
 import pkg from "../../package.json" with { type: "json" };
-import { queueStatus, readQueueStatus } from "../feedback/feedback.status.ts";
+import { queueStatus } from "../feedback/feedback.status.ts";
 import { nodeClaudeState } from "./nodes.auth.ts";
 import { nodesDir, openNodesDb } from "./nodes.db.ts";
 import { freeDiskBytes } from "./nodes.disk.ts";
@@ -11,12 +11,10 @@ import { localDashboard } from "./remotes.service.ts";
 
 /**
  * The feedback queue for `nodes status`; an error text when it cannot be read, so a broken queue never fails the status call.
- * The vault is read (for the "no-token" reason) only when something waits: an empty queue needs no keychain call.
  */
-async function feedbackQueue() {
+function feedbackQueue() {
   try {
-    const queue = queueStatus(true);
-    return queue.waiting > 0 ? await readQueueStatus() : queue;
+    return queueStatus();
   } catch (err) {
     return { error: `feedback queue unreadable: ${(err as Error).message}` };
   }
@@ -37,7 +35,7 @@ export async function nodeStatus(role: ReturnType<typeof readRole>) {
       protocol: PROTOCOL, nodeVersion: pkg.version, instanceId: meta("instanceId"), role: role?.role ?? null, nodeName: role?.nodeName ?? null,
       principals: role?.principals ?? [], unattended: role ? role.unattended !== false : null, freeDiskBytes: freeDiskBytes(nodesDir()), outbox: { total, undelivered }, followers,
       ...(await nodeClaudeState()), dashboard: await localDashboard(), managers, tasks,
-      feedback, feedbackToken: true, // feedbackToken: this release has `nodes feedback-token` (Apply to all remotes)
+      feedback, feedbackToken: true, // feedbackToken: this release has `nodes feedback-token`, which an older laptop's "Apply to all remotes" calls
     };
     return { data, total, undelivered };
   } finally {
