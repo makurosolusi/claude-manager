@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DeleteResult } from "../src/attachments/storage.types.ts";
-import { ChatAttachments, FileRow, filesRefresh } from "../src/web/components/chat.attachments.list.tsx";
+import { ChatAttachments, filesRefresh } from "../src/web/components/chat.attachments.list.tsx";
+import { FileRow } from "../src/web/components/files.cells.tsx";
 import { addUndoHost, DeleteFlowView, setUndoOffer, UndoDeleteBar, UndoDeleteToast, type ImageDelete } from "../src/web/components/chat.attachments.delete.tsx";
 import { raiseRegion } from "../src/web/components/toaster.tsx";
 import { imagesChanged, markRestored, resetDeleted, useImagesVersion } from "../src/web/lib/attachments.deleted.ts";
@@ -14,7 +15,8 @@ const SHA = "b".repeat(64); // test-only key
 const item = (uuid: string, idx = 0): AttachmentItem => ({ key: SHA, mime: "image/png", size: 2048, uuid, idx, kind: "user", by: "loopback", at: Date.UTC(2026, 11, 1) });
 const noop = () => {};
 const row = (over: Partial<Parameters<typeof FileRow>[0]> = {}) =>
-  renderToStaticMarkup(<FileRow it={item("u1", 0)} canWrite selecting={false} picked={false} busy={false} onToggle={noop} onDelete={noop} onLocate={noop} {...over} />);
+  renderToStaticMarkup(<FileRow it={item("u1", 0)} canWrite selecting={false} picked={false} busy={false} onToggle={noop} onOpen={noop} onDelete={noop} onLocate={noop} {...over} />);
+const prefs = { view: "grid" as const, size: "medium" as const, setView: noop, setSize: noop };
 
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; });
@@ -32,14 +34,14 @@ function fakeServer(answer: unknown) {
 describe("Files card rows", () => {
   test("each image offers Show in chat and Delete to the owner", () => {
     const html = row();
-    expect(html).toContain(">Show in chat</button>");
-    expect(html).toContain(">Delete</button>");
+    expect(html).toContain('aria-label="Show in chat"');
+    expect(html).toContain('aria-label="Delete"');
     expect(html).not.toContain('type="checkbox"');
   });
   test("a read-only dashboard shows no Delete, only Show in chat", () => {
     const html = row({ canWrite: false });
     expect(html).toContain("Show in chat");
-    expect(html).not.toContain(">Delete<");
+    expect(html).not.toContain('aria-label="Delete"');
   });
   test("in select mode each image has a checkbox and the per-item actions step aside", () => {
     const html = row({ selecting: true, picked: true });
@@ -148,8 +150,8 @@ describe("delete", () => {
     await loadSession();
     setUndoOffer({ text: "Deleted 1 image.", batch: "B3" });
     try {
-      expect(renderToStaticMarkup(<ChatAttachments managerId="m1" refresh={0} inDrawer />)).toContain("Deleted 1 image.");
-      expect(renderToStaticMarkup(<ChatAttachments managerId="m1" refresh={0} />)).not.toContain("Deleted 1 image.");
+      expect(renderToStaticMarkup(<ChatAttachments managerId="m1" refresh={0} prefs={prefs} inDrawer />)).toContain("Deleted 1 image.");
+      expect(renderToStaticMarkup(<ChatAttachments managerId="m1" refresh={0} prefs={prefs} />)).not.toContain("Deleted 1 image.");
     } finally {
       setUndoOffer(null);
     }

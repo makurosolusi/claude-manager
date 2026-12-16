@@ -1,0 +1,1 @@
+**Finished background commands no longer show as running.** When a background command or worker ends without the manager hearing of it, the Running panel now says "ended <time>" with a Dismiss button, and the manager stops saying it waits on it. [Open Chat](#/chat)

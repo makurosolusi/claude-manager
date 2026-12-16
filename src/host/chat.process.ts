@@ -1,24 +1,17 @@
 import type { ImageBlock } from "./chat.attachments.ts";
-import { ControlChannel } from "./chat.control.ts";
+import { ControlChannel, successAck } from "./chat.control.ts";
 import { mapLine, newMapState, publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { classifyExit, emit, signalGroup, within, type Exit } from "./chat.lines.ts";
 import { parsePermissionRequest, permissionResponse, type PermissionRequest, type PermissionResult } from "./chat.permission.ts";
 import { OpenCalls, Ring } from "./chat.ring.ts";
-import { adoptFilePort, pipePort, spawnFilePort, type ChildPort } from "./chat.stdio.ts";
+import { adoptFilePort, pipePort, spawnFilePort, type ChatSpawnOptions, type ChildPort } from "./chat.stdio.ts";
 import type { ChildSnapshot } from "./host.handoff.types.ts";
 import { restoreState, snapshotOf, type ChildState } from "./chat.handoff.ts";
 import { INTERRUPT_ACK_MS, SET_MODEL_ACK_MS, SET_PERMISSION_MODE_ACK_MS, STDERR_TAIL_MAX, STOP_SIGINT_AFTER_MS, STOP_SIGKILL_AFTER_MS, STOP_SIGTERM_AFTER_MS, STOP_TASK_ACK_MS, USER_MESSAGE_MAX_BYTES, type ChatTimeouts } from "./chat.timeouts.ts";
 
 export type { Exit } from "./chat.lines.ts";
+export type { ChatSpawnOptions } from "./chat.stdio.ts";
 export * from "./chat.timeouts.ts";
-
-export interface ChatSpawnOptions {
-  cwd: string;
-  /** Manager id: on Unix the child then runs on files under `host/chat/<id>/` and can outlive a host restart. Unset (or Windows): pipes. */
-  id?: string;
-  env: Record<string, string | undefined>;
-  timeouts?: Partial<ChatTimeouts>;
-}
 
 type Json = Record<string, any>;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -55,12 +48,15 @@ export class ChatProcess {
     return new ChatProcess(files ? spawnFilePort(opts.id!, cmd, opts.cwd, opts.env) : pipePort(cmd, opts.cwd, opts.env), opts.timeouts);
   }
 
-  /** Takes over a child the previous host handed off (`snap` from its `handoff()`); `alive` false drains it and reports the exit. */
-  static reattach(id: string, pid: number, snap: ChildSnapshot, alive: boolean, timeouts?: Partial<ChatTimeouts>): ChatProcess {
-    return new ChatProcess(adoptFilePort(id, pid, { out: snap.offset, err: snap.errOffset }, alive), timeouts, snap);
+  /**
+   * Takes over a child the previous host handed off (`snap` from its `handoff()` or `checkpoint()`); `alive` false drains it
+   * and reports the exit. Approvals in `answered` (the old host already wrote their answer) are never raised again.
+   */
+  static reattach(id: string, pid: number, snap: ChildSnapshot, alive: boolean, timeouts?: Partial<ChatTimeouts>, answered?: ReadonlySet<string>): ChatProcess {
+    return new ChatProcess(adoptFilePort(id, pid, { out: snap.offset, err: snap.errOffset }, alive), timeouts, snap, answered);
   }
 
-  private constructor(private readonly port: ChildPort, timeouts?: Partial<ChatTimeouts>, snap?: ChildSnapshot) {
+  private constructor(private readonly port: ChildPort, timeouts?: Partial<ChatTimeouts>, snap?: ChildSnapshot, private readonly answered: ReadonlySet<string> = new Set()) {
     this.t = {
       sigintAfterMs: STOP_SIGINT_AFTER_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, sigkillAfterMs: STOP_SIGKILL_AFTER_MS,
       interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, setModelAckMs: SET_MODEL_ACK_MS,
@@ -68,6 +64,7 @@ export class ChatProcess {
     };
     this.adopted = !!snap;
     if (snap) Object.assign(this, restoreState(this.state(), snap));
+    for (const id of answered) this.pending.delete(id);
     this.exited = port.exited.then(({ code, signal }) => {
       const exit: Exit = { code, signal, reason: classifyExit(code, this.stderrTail, { stopping: this.stopping, interruptSignalled: this.interruptSignalled }), stderrTail: this.stderrTail, ...(this.mapState.garbled ? { garbled: this.mapState.garbled } : {}) };
       this.stdinOpen = false;
@@ -95,6 +92,12 @@ export class ChatProcess {
     if (!f || this.result || !(await f.drain(ms)) || this.result) return null;
     f.detach();
     return snapshotOf(f.offsets(), this.state());
+  }
+
+  /** The state at the last handled line, reading on; null on pipes or after exit. Call between reads (not from an event callback): the offset then matches the state. */
+  checkpoint(): ChildSnapshot | null {
+    const f = this.port.files;
+    return f && !this.result ? snapshotOf(f.offsets(), this.state()) : null;
   }
 
   /** Tool calls of the current turn without a result (survives ring eviction). */
@@ -171,10 +174,7 @@ export class ChatProcess {
   async stopTask(taskId: string): Promise<"ack"> {
     const fail = (cause: string) => new Error(`chat: stop_task ${taskId} for session ${this.sessionId || "?"} (pid ${this.pid}) failed: ${cause}`);
     if (this.result || !this.stdinOpen) throw fail("the child exited");
-    const got = await this.control.request("stop-task", { subtype: "stop_task", task_id: taskId }, this.t.stopTaskAckMs);
-    if (got === "exited") throw fail("the child exited");
-    if (got === "timeout") throw fail(`no ack within ${this.t.stopTaskAckMs} ms`);
-    if (got.subtype === "error") throw fail(String(got.error ?? "error ack"));
+    successAck(await this.control.request("stop-task", { subtype: "stop_task", task_id: taskId }, this.t.stopTaskAckMs), this.t.stopTaskAckMs, fail);
     return "ack";
   }
 
@@ -185,10 +185,7 @@ export class ChatProcess {
   async setModel(model: string): Promise<string> {
     const fail = (cause: string) => new Error(`chat: set_model ${model} for session ${this.sessionId || "?"} (pid ${this.pid}) failed: ${cause}`);
     if (this.result || !this.stdinOpen) throw fail("the child exited");
-    const got = await this.control.request("set-model", { subtype: "set_model", model }, this.t.setModelAckMs);
-    if (got === "exited") throw fail("the child exited");
-    if (got === "timeout") throw fail(`no ack within ${this.t.setModelAckMs} ms`);
-    if (got.subtype === "error") throw fail(String(got.error ?? "error ack"));
+    const got = successAck(await this.control.request("set-model", { subtype: "set_model", model }, this.t.setModelAckMs), this.t.setModelAckMs, fail);
     const resolved = got.response?.model;
     if (typeof resolved !== "string" || !resolved) throw fail("the ack carried no model id");
     return resolved;
@@ -258,6 +255,7 @@ export class ChatProcess {
     if (m.type === "user" && m.isReplay && typeof m.uuid === "string") this.unechoed.delete(m.uuid);
     const req = parsePermissionRequest(m);
     if (req) {
+      if (this.answered.has(req.requestId)) return; // replayed after a forced restart: the child already has its answer
       this.pending.set(req.requestId, req);
       emit(this.permCbs, req);
       return;

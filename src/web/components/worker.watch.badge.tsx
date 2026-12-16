@@ -33,7 +33,8 @@ export function WatchBadges({ w, live }: { w: WorkerView; live: boolean }) {
   const alert = live ? w.alert : undefined;
   const waitsOn = live ? w.waitsOn : undefined;
   const spent = live && w.workUsed !== undefined && w.workBudget !== undefined;
-  if (!timed && !spent && !alert && !waitsOn && !w.verify) return null;
+  const warnings = w.warnings ?? [];
+  if (!timed && !spent && !alert && !waitsOn && !w.verify && !warnings.length) return null;
   const chip = w.verify ? verifyChip(w.verify) : null;
   return (
     <span className="flex flex-wrap items-center gap-1">
@@ -47,6 +48,7 @@ export function WatchBadges({ w, live }: { w: WorkerView; live: boolean }) {
           {tokenLabel(w.workUsed!)} / {tokenLabel(w.workBudget!)}
         </ToneBadge>
       )}
+      {warnings.map((text) => <ToneBadge key={text} tone="warning" icon={AlertTriangle} className="max-w-full">{text}</ToneBadge>)}
       {alert && <ToneBadge tone="danger" icon={AlertTriangle} className="max-w-full">{alert}</ToneBadge>}
       {alert && w.escalated && <ToneBadge tone="danger">owner</ToneBadge>}
       {waitsOn && <ToneBadge tone="neutral" icon={Users}>waits on {waitsOn}</ToneBadge>}

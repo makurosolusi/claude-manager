@@ -19,7 +19,8 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { forgetRoute } from "@/lib/workspace.sidebar.forget.ts";
 import { plural } from "@/lib/format.ts";
 import { addGroup, deleteGroup, hideRows, markSeen, newGroupId, nextColor, removeProjects, restoreGroup, restoreProjects, setAlias, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
-import { buildSidebar, isWorking, nextNeedsYou, type ChatLine, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+import { chatToOpen, rememberChat } from "@/lib/workspace.sidebar.last.ts";
+import { buildSidebar, isWorking, nextNeedsYou, nodeById, type ChatLine, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { checkWorktree, cleanProjects, isLinkedWorktree, removeWorktree, type WorktreeState } from "@/lib/workspace.worktree.ts";
 import { placeOf, SIDEBAR_ATTR, sidebarKey } from "@/lib/workspace.sidebar.keys.ts";
@@ -96,6 +97,9 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const model = useHeldModel(buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now }), doc, pointing || menu !== null);
   const folded = new Set(q.trim() ? [] : prefs.folded); // a search opens every group
   const open = (r: string, chat?: string) => { location.hash = hashHref("/workspace", { root: r, chat }); onNavigate(); };
+  // A project header selects the chat last open there, else its top chat; only a project without chats opens a new one.
+  const openProject = (r: string, chat?: string) => open(r, chat ?? chatToOpen(nodeById(model, r)?.chats ?? [], prefs.lastChat[r]));
+  useEffect(() => { if (root && chatId) setPrefs((p) => { const lastChat = rememberChat(p.lastChat, root.id, chatId); return lastChat === p.lastChat ? p : { ...p, lastChat }; }); }, [root?.id, chatId]);
   const collapse = (on: boolean) => setPrefs((p) => ({ ...p, collapsed: on }));
 
   // The open chat counts as seen: on opening, and whenever a turn ends while it is shown.
@@ -183,7 +187,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     return (
       <div {...{ [SIDEBAR_ATTR]: "", [RAIL_COLLAPSED_ATTR]: "" }} className="flex h-full min-h-0 w-full">
         {mounted && <LiveStatus onStatus={onStatus} />}
-        <ProjectsStrip model={model} selected={root?.id} onOpen={(r) => open(r)} onExpand={() => collapse(false)}
+        <ProjectsStrip model={model} selected={root?.id} onOpen={(r) => openProject(r)} onExpand={() => collapse(false)}
           onInbox={() => { const a = model.attention[0]; if (a) open(a.root, a.chat); else collapse(false); }} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
       </div>
@@ -215,7 +219,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
               renaming={renaming} setRenaming={setRenaming} apply={apply}
               onReorder={pa.toManual}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: open, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), lineOf: (id) => boardLineOf(live, id), teams, isExpanded: pa.isExpanded, onExpand: pa.onExpand }}
+              handlers={{ onOpen: openProject, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), lineOf: (id) => boardLineOf(live, id), teams, isExpanded: pa.isExpanded, onExpand: pa.onExpand }}
               temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp, cleaning, onClean: editable ? cleanNow : undefined }} />
           )}
           {model.groups.length === 0 && model.temp.length === 0 && (

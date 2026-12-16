@@ -4,6 +4,7 @@ import { redactSecrets } from "../policy/secret.redact.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { expectation, ShellHistory, type Expectation } from "./shells.expect.ts";
 import { looksLikeOutput, PROGRESS_READ_BYTES, parseProgress, readTail, safeOutputPath, TAIL_MAX_BYTES } from "./shells.progress.ts";
+import { findShellPid, shellAlive, type ProcRow } from "./shells.liveness.ts";
 import type { ShellInfo, ShellState } from "./shells.types.ts";
 
 // A manager's background shells (Bash run_in_background): the command comes from the Bash call, linked to the CLI's task
@@ -20,6 +21,8 @@ const CALLS_KEEP = 50;
 const OUTPUTS_KEEP = 100;
 /** A late shell is past its expectation, a very late one past this many times it. */
 export const VERY_LATE_FACTOR = 2;
+/** A finished shell row stays this long (the owner sees "ended 5m ago"), then goes. */
+export const SHELL_ENDED_KEEP_MS = 10 * 60_000;
 /** The Bash result of a background call: `Command running in background with ID: <id>. Output is being written to: <path>.` */
 const LAUNCHED_RE = /^Command running in background with ID: (\S+?)\. Output is being written to: (\/\S+?\.output)/;
 
@@ -31,7 +34,8 @@ export interface ShellRow {
 }
 
 interface Call { cmd: string; why?: string; timeoutMs?: number }
-interface Shell extends Call { taskId: string; toolUseId?: string; startedAt: number; at: number; expect: Expectation | null }
+/** `pid` is found in the process table (the CLI's events carry none); `endedAt` is set when that process is gone without an end event. */
+interface Shell extends Call { taskId: string; toolUseId?: string; startedAt: number; at: number; expect: Expectation | null; pid?: number; endedAt?: number }
 /** A tracker's state as JSON, for a host handoff. */
 export interface ShellsSaved { calls: [string, Call][]; shells: Shell[]; outputs: [string, string][]; launches: string[] }
 
@@ -91,7 +95,8 @@ export class ShellTracker {
     }
     const call = ev.toolUseId ? this.calls.get(ev.toolUseId) : undefined;
     const cmd = call?.cmd || ev.description || ev.summary || known?.cmd || ev.taskId;
-    const shell: Shell = known ? { ...known, at: now } : { taskId: ev.taskId, cmd, startedAt: now, at: now, expect: null, ...call, ...(ev.toolUseId ? { toolUseId: ev.toolUseId } : {}) };
+    // A live event after the host judged the process gone proves it wrong: the row runs again and finds its process anew.
+    const shell: Shell = known ? { ...known, at: now, endedAt: undefined, ...(known.endedAt === undefined ? {} : { pid: undefined }) } : { taskId: ev.taskId, cmd, startedAt: now, at: now, expect: null, ...call, ...(ev.toolUseId ? { toolUseId: ev.toolUseId } : {}) };
     shell.expect ??= expectation(shell.cmd, shell.timeoutMs, this.history());
     this.shells.set(ev.taskId, shell);
     if (ev.toolUseId) this.calls.delete(ev.toolUseId);
@@ -112,11 +117,50 @@ export class ShellTracker {
 
   /** A shell had an event within `maxMs` (its end event may be missed). */
   busy(now: number, maxMs: number): boolean {
-    return [...this.shells.values()].some((s) => now - s.at < maxMs);
+    return this.running(now, maxMs).length > 0;
   }
 
   private running(now: number, maxMs: number): Shell[] {
-    return [...this.shells.values()].filter((s) => now - s.at < maxMs);
+    return [...this.shells.values()].filter((s) => s.endedAt === undefined && now - s.at < maxMs);
+  }
+
+  /**
+   * Checks the shells against the process table: one whose process is gone has ended (its end event was missed), now. A shell
+   * without a pid yet gets the one of the process that runs its command under `cliPid`. Rows ended long ago are dropped.
+   * Returns how many shells ended just now. Reads only: nothing is signalled.
+   */
+  reconcile(now: number, scan: () => readonly ProcRow[], cliPid: number): number {
+    const claimed = new Set([...this.shells.values()].flatMap((s) => (s.pid !== undefined && s.endedAt === undefined ? [s.pid] : [])));
+    let procs: readonly ProcRow[] | undefined; // listed once, and only when a shell is open
+    let ended = 0;
+    for (const s of this.shells.values()) {
+      if (s.endedAt !== undefined) { if (now - s.endedAt >= SHELL_ENDED_KEEP_MS) this.remove(s.taskId); continue; }
+      procs ??= scan();
+      if (s.pid === undefined) {
+        const pid = findShellPid(s.cmd, cliPid, procs, claimed);
+        if (pid !== null) { s.pid = pid; claimed.add(pid); }
+      } else if (!shellAlive(s.cmd, s.pid, procs)) { s.endedAt = now; ended++; }
+    }
+    return ended;
+  }
+
+  /** The manager's process is gone, so every shell it ran is. Returns how many ended just now; old finished rows are dropped. */
+  endAll(now: number): number {
+    let ended = 0;
+    for (const s of this.shells.values()) {
+      if (s.endedAt === undefined) { s.endedAt = now; ended++; } else if (now - s.endedAt >= SHELL_ENDED_KEEP_MS) this.remove(s.taskId);
+    }
+    return ended;
+  }
+
+  /** The owner dismisses one row; false when this tracker has no such shell. */
+  dismiss(taskId: string): boolean {
+    return this.remove(taskId);
+  }
+
+  private remove(taskId: string): boolean {
+    this.outputs.delete(taskId);
+    return this.shells.delete(taskId);
   }
 
   /** Shells running within `maxMs`, oldest first. */
@@ -129,16 +173,17 @@ export class ShellTracker {
     return this.shells.has(taskId);
   }
 
-  /** Full detail of the running shells of one manager: masked command, expectation, state, progress from the output's end. `task` is the host's to fill. */
+  /** Full detail of the shells of one manager (running ones, and finished ones until they age out): masked command, expectation, state, progress from the output's end. `task` is the host's to fill. */
   info(now: number, maxMs: number, who: { managerId: string; cwd: string }): ShellInfo[] {
-    return this.running(now, maxMs).map((s) => {
+    const shown = [...this.shells.values()].filter((s) => s.endedAt !== undefined || now - s.at < maxMs);
+    return shown.map((s) => {
       const outputFile = this.outputs.get(s.taskId);
       const progress = outputFile ? this.progressOf(s.taskId, outputFile) : undefined;
       return {
         taskId: s.taskId, ...(s.toolUseId ? { toolUseId: s.toolUseId } : {}), cmd: redactSecrets(s.cmd.slice(0, SHELL_CMD_FULL_MAX)), cwd: who.cwd, startedBy: "manager", managerId: who.managerId,
         ...(s.why ? { why: redactSecrets(s.why) } : {}), startedAt: s.startedAt,
         ...(s.expect ? { expectedMs: s.expect.expectedMs, expectSource: s.expect.source } : {}), ...(progress ? { progress } : {}),
-        state: shellState(now - s.startedAt, s.expect?.expectedMs), ...(outputFile ? { outputFile } : {}),
+        state: s.endedAt === undefined ? shellState(now - s.startedAt, s.expect?.expectedMs) : "ok", ...(s.endedAt === undefined ? {} : { endedAt: s.endedAt }), ...(outputFile ? { outputFile } : {}),
       };
     });
   }

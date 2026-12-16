@@ -81,7 +81,6 @@ describe("stopWedgedHost with a sample", () => {
     const events: string[] = [];
     let up = true;
     const d: WedgeDeps = {
-      ps: () => null,
       kill: (pid, sig) => (events.push(`kill ${pid} ${sig}`), void (up = false)),
       alive: () => up,
       sample: async (pid) => void events.push(`sample ${pid}`),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
-import { createRelay, MORE_HINT, RELAY_ACK_MS, RELAY_ACK_TEXT, RELAY_CUT_NOTE, RELAY_MAX_CHARS, relayText } from "../src/telegram/telegram.relay.ts";
+import { createRelay, MORE_HINT, RELAY_ACK_MS,RELAY_CUT_NOTE, RELAY_MAX_CHARS, relayText } from "../src/telegram/telegram.relay.ts";
 import { MD_MARK } from "../src/telegram/telegram.text.ts";
 import type { OutItem } from "../src/telegram/telegram.types.ts";
 
@@ -52,8 +52,10 @@ describe("telegram reply relay (M8)", () => {
     expect(sent.map((s) => s.text)).toEqual(["mine"]);
   });
 
-  test("a turn still running after 20 s gets one ack; a finished one gets none", () => {
+  test("a turn still running after 5 s gets one ack; a finished one gets none", () => {
     const { relay, sent, fire } = setup();
+    const RELAY_ACK_TEXT = "I am working on an earlier turn; I will answer after this turn.";
+    expect(RELAY_ACK_MS).toBe(5_000);
     relay.track("a", "u1");
     fire(RELAY_ACK_MS);
     expect(sent.map((s) => s.text)).toEqual([RELAY_ACK_TEXT]);

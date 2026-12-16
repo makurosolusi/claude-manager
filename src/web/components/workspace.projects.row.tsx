@@ -138,6 +138,8 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
     onDrop: (e: DragEvent) => d.onDrop(e, id), onDragEnd: d.onDragEnd,
   } : {};
   const name = worktree && git?.branch ? git.branch : root.name;
+  const spentToday = node.costToday > 0 ? `Spent today ${fmtUsd(node.costToday)}` : ""; // in the name's tooltip: the row has no room for it
+  const twoLines = !worktree && !!git?.branch; // the branch sits under the name
   // The open chat's sub-row carries the selection when it is shown; the project row then steps back to a lighter fill.
   const chatShown = isSel && shownChats.some((c) => c.id === chatId);
   const hasKids = node.chats.length > 0 || node.worktrees.length > 0;
@@ -175,27 +177,29 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   return (
     <Item itemClass={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel && !chatShown}
         expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={dragProps} group={kids}
-        className={cn(worktree && "pl-6", isSel && (chatShown ? "bg-accent/25" : "bg-accent/60"))}>
+        className={cn(worktree && "pl-6", twoLines && "h-auto min-h-8 py-1", isSel && (chatShown ? "bg-accent/25" : "bg-accent/60"))}>
         <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
         {d?.draggable && !worktree && !node.synthetic && <DragHandle />}
         <StatusGlyph m={markers} live={node.live} repo={!!git} />
-        <span title={root.path_display} className={cn("min-w-0 truncate", worktree && !isSel ? "font-medium" : "font-semibold text-foreground")}>{name}</span>
-        {!worktree && git?.branch && (
-          <span className="flex min-w-0 max-w-[40%] items-center gap-1 rounded border px-1 text-[11px] text-muted-foreground" title={`Branch ${git.branch}${git.dirty ? ", uncommitted changes" : ""}`}>
-            <span className="truncate">{git.branch}</span>{git.dirty && <span role="img" aria-label="Uncommitted changes" className="size-1.5 flex-none rounded-full bg-amber-500" />}
+        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span title={spentToday ? `${root.path_display}\n${spentToday}` : root.path_display} className={cn("min-w-0 truncate", worktree && !isSel ? "font-medium" : "font-semibold text-foreground")}>{name}</span>
+            {worktree && git?.dirty && <span role="img" aria-label="Uncommitted changes" className="size-1.5 flex-none rounded-full bg-amber-500" />}
+            {worktree && git?.merged && <span role="img" aria-label="Merged" title="Merged: its work is already in the main branch" className="flex-none rounded border px-1 text-[10px] text-muted-foreground">merged</span>}
+            {git?.main && node.worktrees.length > 0 && <House role="img" aria-label="Main checkout" className="size-3 flex-none text-muted-foreground" />}
+            {node.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
+            {node.synthetic && <span title="This repo is not in your project list; its worktrees are" className="flex-none rounded border border-dashed px-1 text-[10px] text-muted-foreground">not opened</span>}
           </span>
-        )}
-        {worktree && git?.dirty && <span role="img" aria-label="Uncommitted changes" className="size-1.5 flex-none rounded-full bg-amber-500" />}
-        {worktree && git?.merged && <span role="img" aria-label="Merged" title="Merged: its work is already in the main branch" className="flex-none rounded border px-1 text-[10px] text-muted-foreground">merged</span>}
-        {git?.main && node.worktrees.length > 0 && <House role="img" aria-label="Main checkout" className="size-3 flex-none text-muted-foreground" />}
-        {node.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
-        {node.synthetic && <span title="This repo is not in your project list; its worktrees are" className="flex-none rounded border border-dashed px-1 text-[10px] text-muted-foreground">not opened</span>}
-        <span className="flex-1" />
+          {!worktree && git?.branch && (
+            <span data-slot="branch" className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground" title={`Branch ${git.branch}${git.dirty ? ", uncommitted changes" : ""}`}>
+              <span className="truncate">{git.branch}</span>{git.dirty && <span role="img" aria-label="Uncommitted changes" className="size-1.5 flex-none rounded-full bg-amber-500" />}
+            </span>
+          )}
+        </span>
         {node.live && <Plug role="img" aria-label="Manager connected" className="size-3 flex-none text-muted-foreground group-hover/row:hidden" />}
         {markers.unread && <UnreadDot />}
-        <span className="flex-none text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden">{shortAgo(node.at, now)}</span>
+        <span className="w-8 flex-none text-right text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden">{shortAgo(node.at, now)}</span>
         {!node.synthetic && <span className="hidden flex-none items-center gap-0.5 group-hover/row:flex">
-          {node.costToday > 0 && <span className="text-[11px] text-muted-foreground tabular-nums" title="Spent today">{fmtUsd(node.costToday)}</span>}
           <button type="button" tabIndex={-1} aria-label={`New chat in ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onNewChat(id); }} className="inline-flex size-6 items-center justify-center rounded hover:bg-accent"><SquarePen aria-hidden className="size-3.5" /></button>
           <button type="button" tabIndex={-1} aria-label={`More for ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className="inline-flex size-6 items-center justify-center rounded hover:bg-accent"><Ellipsis aria-hidden className="size-3.5" /></button>
         </span>}

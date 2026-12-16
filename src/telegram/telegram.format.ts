@@ -1,5 +1,6 @@
 import { emphasize } from "./telegram.emphasis.ts";
 import { splitHtml, stripHtml, visibleLength } from "./telegram.html.split.ts";
+import { layoutTable } from "./telegram.table.ts";
 import { escapeHtml, MD_MARK, TG_CAPTION_MAX, TG_TEXT_MAX } from "./telegram.text.ts";
 
 // Markdown to Telegram HTML (the tags core.telegram.org/bots/api lists for parse_mode HTML: b i s code pre a blockquote).
@@ -60,7 +61,10 @@ export function mdToHtml(markdown: string): string {
       const rows: string[] = [];
       for (; i < src.length && src[i]!.trimStart().startsWith("|"); i++) rows.push(src[i]!.trim());
       i--;
-      out.push(codeBlock("", rows));
+      const table = layoutTable(rows);
+      if (table.kind === "pre") out.push(codeBlock("", table.lines));
+      else out.push(table.lines.map((card) => card.split("\n").map((l) => inline(l, stash)).join("\n")).join("\n\n"));
+      if (table.continued) out.push(escapeHtml(table.continued));
       continue;
     }
     if (/^\s*>/.test(text)) {

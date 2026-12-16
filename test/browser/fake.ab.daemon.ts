@@ -157,5 +157,16 @@ export async function daemon(id: string, init: Omit<SessionState, "pid" | "ctl" 
   });
   startStream(); // the real daemon streams from launch, before any `stream enable`
   save();
-  setInterval(() => undefined, 1 << 30); // keep the daemon alive
+  // The daemon outlives its CLI by design, so a test that forgets it must not leave it running: it exits once its state
+  // dir is gone or the test process that started the run (CLAUDE_MANAGER_TEST_PID, set by useTempHome) is gone.
+  appendFileSync(join(stateDir(), PIDS_FILE), `${process.pid}\n`);
+  const testPid = Number(process.env.CLAUDE_MANAGER_TEST_PID ?? 0);
+  setInterval(() => {
+    if (!existsSync(stateDir()) || (testPid > 0 && !pidAlive(testPid))) process.exit(0);
+  }, WATCHDOG_MS); // also keeps the daemon alive
 }
+
+/** Every daemon pid ever started under a state dir (one per line), so a test can stop one that /close already unlisted. */
+export const PIDS_FILE = "daemons.pids";
+const WATCHDOG_MS = 500;
+const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };

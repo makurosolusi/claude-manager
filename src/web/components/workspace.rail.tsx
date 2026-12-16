@@ -159,12 +159,6 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
           </button>
         </Tooltip>
         <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-medium text-fg-subtle" title={root?.path_display}>{root ? <>Chats in <span className="font-semibold text-foreground">{root.name}</span></> : "Chats"}</h2>
-        <Tooltip side="bottom" content={<span className="flex items-center gap-2">New chat<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
-          <a href={workspaceHref(root?.id)} onClick={onNavigate} aria-label="New chat" aria-keyshortcuts="Meta+Shift+O"
-            className={`inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}>
-            <SquarePen aria-hidden className="size-4" />
-          </a>
-        </Tooltip>
         <Tooltip side="bottom" content="Clean up…">
           <button type="button" aria-label="Clean up chats" aria-haspopup="dialog" disabled={!root} onClick={() => setCleaning(true)}
             className={`inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50 max-sm:size-11 ${FOCUS}`}>
@@ -182,7 +176,14 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
         <h2 className="sr-only">Recents</h2>
         {archived && <ArchivedList key={clean.version} root={root?.id} names={names} query={q} onRestored={() => onChanged?.()} onTrash={(id, title) => clean.del([{ id, live: false, sessionId: id, title }])} />}
         {!archived && !recents.loaded && <div role="status" aria-label="Loading chats" className="flex flex-col gap-1.5 pt-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}</div>}
-        {!archived && recents.loaded && items.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">Your chats will show up here.</p>}
+        {!archived && recents.loaded && items.length === 0 && (
+          <div className="flex flex-col items-start gap-2 px-2 py-3">
+            <p className="text-sm text-muted-foreground">Your chats will show up here.</p>
+            <a href={workspaceHref(root?.id)} onClick={onNavigate} aria-keyshortcuts="Meta+Shift+O" className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-accent max-sm:h-11 ${FOCUS}`}>
+              <SquarePen aria-hidden className="size-4" />New chat
+            </a>
+          </div>
+        )}
         {!archived && recents.loaded && items.length > 0 && groups.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">No chat matches “{q.trim()}”.</p>}
         {!archived && groups.map((g) => {
           const past = g.items.filter((i) => i.kind === "past");

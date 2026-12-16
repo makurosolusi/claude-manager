@@ -7,6 +7,7 @@ import { crashMaxOf, systemRows } from "@/components/manager.session.model.tsx";
 import type { SessionViewProps } from "@/components/manager.session.view.tsx";
 import { ManagerTerminalView } from "@/components/manager.terminal.view.tsx";
 import { ScrollPane } from "@/components/scroll.pane.tsx";
+import { switchingPlaceholder } from "@/lib/handoff.ts";
 import { approvalIdsInChat } from "@/lib/chat.system.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
@@ -51,7 +52,7 @@ export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: 
             {terminal ? null : p.readOnly ? (
               <p className="py-1 text-sm text-muted-foreground">Read-only dashboard. Continue this manager from the terminal: <code className="font-mono">{RUN_HINT}</code></p>
             ) : (
-              <Composer onSend={(...args) => { scroll.follow(); return a.send(...args); }} sending={sending} fill={fill} />
+              <Composer onSend={(...args) => { scroll.follow(); return a.send(...args); }} sending={sending} fill={fill} switching={switchingPlaceholder(p.busy, m.mode)} />
             )}
           </div>
         </div>

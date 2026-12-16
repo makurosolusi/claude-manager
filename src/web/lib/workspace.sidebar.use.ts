@@ -75,9 +75,11 @@ export function useProjectFacts(): ProjectFacts {
 }
 
 /** UI choices that stay in this browser: the pane collapsed to its strip, folded groups, projects with "+N more" open, sort and filters. */
-export interface SidebarPrefs { collapsed: boolean; folded: string[]; expanded: string[]; sort: SortMode; filters: Filters }
+export interface SidebarPrefs { collapsed: boolean; folded: string[]; expanded: string[]; sort: SortMode; filters: Filters;
+  /** The chat last open per project: a click on the project row selects it. */
+  lastChat: Record<string, string> }
 export const PREFS_KEY = "cm-workspace-sidebar";
-export const DEFAULT_PREFS: SidebarPrefs = { collapsed: false, folded: [], expanded: [], sort: "manual", filters: NO_FILTERS };
+export const DEFAULT_PREFS: SidebarPrefs = { collapsed: false, folded: [], expanded: [], sort: "manual", filters: NO_FILTERS, lastChat: {} };
 
 /** Parses stored prefs; anything unreadable falls back to the defaults field by field. */
 export function parsePrefs(text: string | null | undefined): SidebarPrefs {
@@ -94,6 +96,7 @@ export function parsePrefs(text: string | null | undefined): SidebarPrefs {
       group: typeof f.group === "string" ? f.group : null,
       idleDays: typeof f.idleDays === "number" && f.idleDays > 0 ? f.idleDays : null,
     },
+    lastChat: Object.fromEntries(Object.entries(raw.lastChat && typeof raw.lastChat === "object" ? raw.lastChat : {}).filter((e): e is [string, string] => typeof e[1] === "string")),
   };
 }
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConnSwitchCause, ConnSwitchEvent } from "../src/claude/connections.types.ts";
 import { OUTAGE_DEDUPE_MS, OutageAlerts, fileAlertStore, outageAnnouncer, type AlertState, type AlertStore } from "../src/host/outage.alert.ts";
@@ -172,7 +173,7 @@ describe("announcer and file store", () => {
   });
 
   test("the file store round-trips, treats a missing file as empty and names the path of a bad one", () => {
-    const dir = mkdtempSync(join(process.env.TMPDIR ?? "/private/tmp/claude", "outage-"));
+    const dir = mkdtempSync(join(tmpdir(), "outage-"));
     dirs.push(dir);
     const store = fileAlertStore(join(dir, "alerts.json"));
     expect(store.load()).toEqual({ sent: {}, open: null });

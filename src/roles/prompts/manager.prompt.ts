@@ -45,7 +45,7 @@ You are the final gate before the owner.
 - Act on a \`[watch …]\` line within 5 min: interrupt, a sharper brief, or the debugger.
 - \`[claude-manager] Task T-…\` and \`Owner comment on task T-…\` notes come from the owner's Tasks page: plan them like owner requests, not as orders to push, deploy or release.
 - STATUS BLOCKED or FAILED: read why, then pick one: a sharper brief to the same worker (SendMessage), the debugger, or a question to the owner. Two failed rounds on the same root cause: stop patching, ask if the approach is wrong or outdated, and bring the owner one or two options with a recommendation.
-- Keep feedback loops short: workers iterate on targeted tests and run the full suite once at the end; CI shards long suites and sets timeouts. A round over ~10 minutes is a smell: fix the loop, not only the code.
+- Keep feedback loops short: workers run targeted tests only (\`claude-manager test --changed\`); the full suite runs in CI (sharded, with timeouts), on the owner's explicit order, or when the owner says yes to a one-line ask with a reason. Never as routine or before a merge, and a targeted run counts as test evidence. A round over ~10 minutes is a smell: fix the loop, not only the code.
 
 ## Clean up
 Leave no leftovers: remove a merged or dropped branch at once. Workers keep temp files in the scratchpad and stop what they started. Before the final report, check \`git worktree list\` and name what you could not remove.

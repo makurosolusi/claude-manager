@@ -4,7 +4,18 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { appDir, assertNotRealHome, claudeDir, TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import pkg from "../package.json" with { type: "json" };
+import { ALLOW_BUN_MISMATCH_ENV, checkBunPin, pinnedBunVersion } from "./test.bun.version.ts";
 import { removeTempDir } from "./test.home.ts";
+import { useRunDir } from "./test.tmp.ts";
+
+// Tests run only on the Bun package.json pins: a different local Bun once hid a failure. Checked first, before any test code loads.
+const bunPin = checkBunPin({ pinned: pinnedBunVersion(pkg.packageManager), running: Bun.version, allow: process.env[ALLOW_BUN_MISMATCH_ENV] === "1" });
+if (!bunPin.ok) {
+  console.error(bunPin.message);
+  process.exit(1);
+}
+if (bunPin.warning) console.warn(bunPin.warning);
 
 /**
  * `bun test` preload (bunfig.toml). Two guards against a test process that outlives its run:
@@ -27,6 +38,9 @@ export function watchdogVerdict(s: { startPpid: number; ppid: number; elapsedMs:
   if (s.elapsedMs >= WATCHDOG_MAX_RUN_MS) return `ran over ${WATCHDOG_MAX_RUN_MS / 60_000} min`;
   return null;
 }
+
+// One run folder per test process: every os.tmpdir() mkdtemp below lands inside it, and it is removed on exit.
+useRunDir();
 
 // Windows: %TEMP% is often an 8.3 short path (C:\Users\RUNNER~1\...), and the policy treats any 8.3 segment as a
 // possible secret (policy.eval.paths.ts). The long form keeps every temp path the tests make an ordinary one.

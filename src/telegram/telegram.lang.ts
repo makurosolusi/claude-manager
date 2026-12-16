@@ -1,0 +1,75 @@
+import { managersSettings } from "../config/config.managers.ts";
+import { loadConfigSync } from "../config/config.store.ts";
+
+// The language of the host's own notes to the owner on Telegram: the configured `ownerLanguage` first, else the language of
+// the owner's last message. Indonesian and English only; anything else is written in English.
+
+export type OwnerLang = "id" | "en";
+
+const ID_WORDS = new Set(["yang", "dan", "tidak", "apa", "berapa", "udah", "sudah", "belum", "sekarang", "ini", "itu", "dengan", "untuk", "bisa", "tolong", "kenapa", "bagaimana", "gimana", "saya", "aku", "kamu", "anda", "persen", "lagi", "dong", "nggak", "gak", "ya", "mau", "ada", "dari", "di", "ke", "kapan", "siapa", "kok", "sih", "masih", "kerja", "jawab"]);
+const EN_WORDS = new Set(["the", "is", "what", "how", "are", "you", "please", "can", "why", "this", "that", "with", "and", "for", "did", "does", "percent", "now", "when", "who", "still", "done", "it", "of", "to", "a"]);
+const ID_NAME_RE = /^(?:id|ind|indonesia|indonesian|bahasa)\b/i;
+const EN_NAME_RE = /^(?:en|english)\b/i;
+
+/** Indonesian when the text has at least as many Indonesian as English common words and one of them; else English. */
+export function detectLang(text: string): OwnerLang {
+  const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
+  const id = words.filter((w) => ID_WORDS.has(w)).length;
+  const en = words.filter((w) => EN_WORDS.has(w)).length;
+  return id > 0 && id >= en ? "id" : "en";
+}
+
+/** The owner's language: the configured one when it names Indonesian or English, else detected from `lastOwnerText`. */
+export function pickLang(configured: string | null | undefined, lastOwnerText: string): OwnerLang {
+  const c = configured?.trim() ?? "";
+  if (ID_NAME_RE.test(c)) return "id";
+  if (EN_NAME_RE.test(c)) return "en";
+  return detectLang(lastOwnerText);
+}
+
+/** The configured `ownerLanguage`, null when unset or when the config cannot be read (logged; detection takes over). */
+export function configuredLanguage(log: (line: string) => void): string | null {
+  try {
+    return managersSettings(loadConfigSync()).settings.ownerLanguage;
+  } catch (err) {
+    log(`telegram: owner language not read from the config, detecting it instead: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+/** Minutes as a short phrase: "2 mnt" / "2 min". */
+const mins = (l: OwnerLang, ms: number) => `${Math.max(1, Math.round(ms / 60_000))} ${l === "id" ? "mnt" : "min"}`;
+
+export interface AckInfo { doing: string | null; elapsedMs: number | null }
+
+/** Every host note, by language; `t(lang)` is the catalog for one. */
+export function t(l: OwnerLang) {
+  const id = l === "id";
+  return {
+    ack: ({ doing, elapsedMs }: AckInfo) => {
+      const how = elapsedMs && elapsedMs >= 60_000 ? ` (${id ? "sudah" : "running for"} ${mins(l, elapsedMs)})` : "";
+      return id
+        ? `Saya sedang mengerjakan ${doing ?? "giliran sebelumnya"}${how}; saya jawab setelah giliran ini.`
+        : `I am working on ${doing ?? "an earlier turn"}${how}; I will answer after this turn.`;
+    },
+    /** First line of an answer found after a host restart. */
+    delayed: () => (id ? "(Jawaban ini tertunda karena host dimulai ulang.)" : "(This answer was delayed because the host restarted.)"),
+    unanswered: () => (id ? "Belum menjawab pertanyaan Anda, saya ulangi." : "Your question was not answered yet, asking again."),
+    /** The question quoted to the manager when it is asked a second time (read by the manager, not the owner). */
+    reask: (question: string) => `${id ? "Pertanyaan pemilik di bawah belum dijawab. Jawab sekarang, dalam bahasa pemilik:" : "The owner's question below was not answered. Answer it now, in the owner's language:"}\n> ${question.replace(/\n/g, "\n> ")}`,
+    noAnswer: (name: string) => (id ? `${name} selesai tanpa jawaban tertulis.` : `${name} finished without a written answer.`),
+    interrupted: (name: string, last: string) => (id ? `${name}: giliran dihentikan${last ? `. Pesan terakhir:\n\n${last}` : " sebelum menjawab."}` : `${name}: the turn was interrupted${last ? `. Last message:\n\n${last}` : " before it answered."}`),
+    failed: (name: string, en: string, cls: string) => (id ? `${name}: giliran gagal (${cls}). Buka Details di dashboard, lalu kirim ulang.` : `${name}: the turn failed. ${en}.`),
+    retrying: (name: string, en: string, cls: string) => (id ? `${name}: giliran gagal sementara (${cls}). Host mengirim ulang sekali.` : `${name}: ${en}.`),
+    stopped: (name: string, status: string) => (id ? `${name} berhenti sebelum menjawab (${status}).` : `${name} stopped before it answered (${status}).`),
+    ping: (name: string, doing: string | null, ms: number) => (id ? `${name} belum menjawab pesan Anda (${mins(l, ms)}). Sedang berjalan: ${doing ?? "tidak diketahui"}.` : `${name} has not answered your message yet (${mins(l, ms)}). Running now: ${doing ?? "unknown"}.`),
+    alert: (name: string, cause: "busy" | "suspended" | "connection", doing: string | null, ms: number) => {
+      const why = {
+        busy: id ? `masih sibuk dengan ${doing ?? "giliran lain"}` : `still busy with ${doing ?? "another turn"}`,
+        suspended: id ? "sesi dihentikan (suspended)" : "the session is suspended",
+        connection: id ? "masalah koneksi ke Claude" : "a connection problem with Claude",
+      }[cause];
+      return id ? `${name} belum menjawab setelah ${mins(l, ms)}: ${why}.` : `${name} has not answered after ${mins(l, ms)}: ${why}.`;
+    },
+  };
+}
