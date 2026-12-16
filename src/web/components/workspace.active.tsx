@@ -47,7 +47,7 @@ import { mentionCandidates } from "@/lib/workspace.mention.ts";
 import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
 import { speakerOf } from "@/lib/workspace.persona.ts";
 import { botsOf, earlierCalls, taskText, teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
-import { liveShells } from "@/lib/workspace.background.ts";
+import { liveShells, reconcileShells } from "@/lib/workspace.background.ts";
 import { activityOf, withAnchors, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
 import { SEND_TO_TEAM } from "@/lib/workspace.hero.ts";
 
@@ -144,7 +144,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const turnWorkers = workersOf(lastCalls, s.view.workerViews);
   const activity = activityOf(working, s.view.workerViews, turnWorkers, pool, s.view.workers);
   // A background command (a full test run) keeps the chat live too: the strip names it, so a spinner never spins without a reason.
-  const shells = liveShells(s.view.shells, Date.now());
+  // The host knows which of them still run: a command it found finished is no spinner, and it shows as "ended".
+  const { running: shells, ended: endedShells } = reconcileShells(liveShells(s.view.shells, Date.now()), shellInfos, Date.now());
   const live = working || workingNow(s.view.workerViews).length > 0 || shells.length > 0;
   const idleShell = shells.length > 0 && !working && activity.bots.length === 0;
   const totals = lastReply ? totalsOf(s.view.footers, lastReply.ids) : {};
@@ -161,7 +162,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const runLabel = idleShell ? "Waiting on a background command" : activity.label;
   const dockData = {
     team: team ? { team, bots: botsOf(team, pool, s.view.workerViews, teamData.spend), managerId: id, workers: s.view.workerViews, readOnly, onWorkers: s.setWorkers, hidePaths, onOpenWorker: setOpenWorker, onJump: jumpToDelegation } : undefined,
-    run: { speaker, live, mood: runMood, label: runLabel, shells, shellInfos, onOpenShell: setOpenShell, onOpenWorker: setOpenWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
+    run: { speaker, live, mood: runMood, label: runLabel, shells, shellInfos, ended: endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: setOpenWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
     session: { model: crew.model, usedPct: chat.contextPct, costUsd: chat.costUsd },
     board: board.board, onOpenBoard: dock.openBoard,
     files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { if (dock.drawerOpen) dock.close(); locator.locate(t); } },

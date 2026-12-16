@@ -24,6 +24,9 @@ export function chipText(info: ShellInfo | undefined, now: number): string | nul
   return info.expectedMs ? `${span(now - info.startedAt)} / ~${span(info.expectedMs)}` : null;
 }
 
+/** "ended 2:41 PM": the time the host found the command gone, in the viewer's locale. */
+export const endedText = (endedAt: number, locale?: string): string => `ended ${new Date(endedAt).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}`;
+
 const ENV_ASSIGN = /^[A-Za-z_]\w*=\S*$/;
 const SUBCOMMAND = /^[A-Za-z][\w:-]*$/;
 /** "git push", "bun test": the program and its subcommand, without `cd … &&`, env var prefixes, flags, paths or what follows a pipe or `&&`; "" for an empty command. */
