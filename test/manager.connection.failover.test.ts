@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { FAILOVER_CONCURRENCY } from "../src/host/connection.failover.ts";
-import { REJECTED_RECHECK_MS } from "../src/host/connection.recheck.ts";
+import { RECHECK_BACKOFF_MS } from "../src/host/connection.recheck.ts";
 import { failureOf } from "../src/host/connection.failure.ts";
 import { connectionFacts } from "../src/host/connection.views.ts";
 import { connectionHealth } from "../src/host/health.ts";
@@ -195,7 +195,7 @@ describe("session failover", () => {
     const s = scene(port, 1);
     s.ev("m0", r401);
     await s.flush();
-    expect(s.timers.filter((t) => t.live).map((t) => t.at)).toEqual([T0 + REJECTED_RECHECK_MS]); // looks again at the next recheck
+    expect(s.timers.filter((t) => t.live).map((t) => t.at)).toEqual([T0 + RECHECK_BACKOFF_MS[0]]); // looks again at the next recheck
     expect(connectionHealth(s.recs[0]!, connectionFacts(port, s.recs[0]!, new Date(T0))).map((w) => w.code)).toEqual(["connection-none-usable"]);
     expect(s.f.release(true)).toBe(0); // still none usable
     port.replaceToken("a", "sk-unit-token-CC"); // the owner replaces the token

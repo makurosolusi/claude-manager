@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { TestThrottledError } from "../src/claude/connection.check.ts";
 import type { ConnEntry, ConnTestResult } from "../src/claude/connections.types.ts";
-import { ConnectionRecheck, REJECTED_RECHECK_MS } from "../src/host/connection.recheck.ts";
+import { ConnectionRecheck, RECHECK_BACKOFF_MS } from "../src/host/connection.recheck.ts";
 import { memPort, tokenEntry } from "./connection.port.fixture.ts";
 
 // The cheap automatic recheck: a fake probe stands in for the one-turn `claude -p` ping.
@@ -107,25 +107,30 @@ describe("rejected recheck", () => {
   const reject = (w: ReturnType<typeof setup>, id = "a") => w.port.mark(w.port.entries.find((e) => e.id === id)!, { kind: "rejected" }, new Date(T0));
   const status = (w: ReturnType<typeof setup>) => w.port.health(w.port.entries[0]!, new Date(T0)).status;
 
-  test("a rejected entry gets one real call every REJECTED_RECHECK_MS; an ok clears the mark and resumes parked chats", async () => {
-    const w = setup([rejected, ok]);
+  test("a rejected entry is checked after 1, 2, 5, then every 10 min; an ok clears the mark and resumes parked chats", async () => {
+    expect(RECHECK_BACKOFF_MS.map((ms) => ms / MIN)).toEqual([1, 2, 5, 10]);
+    const w = setup([rejected, rejected, rejected, rejected, ok]);
     reject(w);
-    await w.recheck.tick(); // seen: due one interval on
-    w.at(REJECTED_RECHECK_MS / MIN - 1);
-    await w.recheck.tick();
-    expect(w.probed).toEqual([]);
-    w.at(REJECTED_RECHECK_MS / MIN);
-    await w.recheck.tick();
-    expect(w.probed).toEqual(["a"]);
-    expect([status(w), w.released()]).toEqual(["dead", 0]); // another 401: kept
-    w.at((2 * REJECTED_RECHECK_MS) / MIN - 1);
-    await w.recheck.tick();
-    expect(w.probed).toEqual(["a"]); // the interval counts from the last call
-    w.at((2 * REJECTED_RECHECK_MS) / MIN);
-    await w.recheck.tick();
-    expect(w.probed).toEqual(["a", "a"]);
-    expect(w.port.results).toEqual([{ id: "a", ok: false }, { id: "a", ok: true }]);
+    await w.recheck.tick(); // seen
+    const at: number[] = [];
+    for (let min = 1; min <= 30; min++) {
+      w.at(min);
+      const before = w.probed.length;
+      await w.recheck.tick();
+      if (w.probed.length > before) at.push(min);
+    }
+    expect(at).toEqual([1, 3, 8, 18, 28]); // each wait counts from the last call; another 401 keeps the mark
+    expect(w.port.results).toEqual([...Array(4).fill({ id: "a", ok: false }), { id: "a", ok: true }]);
     expect([status(w), w.released()]).toEqual(["ok", 1]);
+  });
+
+  test("a billing (dead) mark is rechecked too", async () => {
+    const w = setup([ok]);
+    w.port.mark(w.port.entries[0]!, { kind: "billing" }, new Date(T0));
+    await w.recheck.tick();
+    w.at(1);
+    await w.recheck.tick();
+    expect([w.probed, status(w)]).toEqual([["a"], "ok"]);
   });
 
   test("a network error on the recheck keeps the mark and records nothing; a thrown one too", async () => {

@@ -2,19 +2,21 @@ import { TestThrottledError } from "../claude/connection.check.ts";
 import type { ConnEntry, ConnHealthNow, ConnTestResult } from "../claude/connections.types.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
 
-// The cheap automatic recheck of marked connections: a mark is a prediction, so once an exhausted entry's reset time
-// passes, every REJECTED_RECHECK_MS for a rejected one, or when the owner changes the list, one tiny real call (the Test
-// ping) checks each marked token entry. An ok call clears the mark (recordResult) and parked chats resume; a usage limit
-// marks it again with the next backoff; a rejected entry keeps its mark on another 401/403, and a network-type failure
-// on it is not recorded at all (it says nothing about the token).
+// The cheap automatic recheck of marked connections: a mark is a hypothesis, so once an exhausted entry's reset time
+// passes, on the RECHECK_BACKOFF_MS schedule for a dead one (rejected or billing), or when the owner changes the list,
+// one tiny real call (the Test ping) checks each marked token entry. An ok call clears the mark (recordResult) and parked
+// chats resume; a usage limit marks it again with the next backoff; a dead entry keeps its mark on another 401/403 or
+// billing error, and a network-type failure on it is not recorded at all (it says nothing about the token).
 
-/** How often a rejected (401/403) token entry gets one real call to see whether it works again. */
-export const REJECTED_RECHECK_MS = 5 * 60_000;
-/** Failures of a rejected entry's recheck that say something about its token: only these are recorded. */
+/** The wait before each next recheck of a dead entry (and of parked chats): 1, 2, 5, then every 10 min. */
+export const RECHECK_BACKOFF_MS = [60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000] as const;
+/** The wait before recheck number `step` (0-based), staying at the last one. */
+export const recheckDelay = (step: number): number => RECHECK_BACKOFF_MS[Math.min(step, RECHECK_BACKOFF_MS.length - 1)]!;
+/** Failures of a dead entry's recheck that say something about its token: only these are recorded. */
 const TOKEN_CLASSES: ReadonlySet<string> = new Set(["auth", "billing"]);
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const isRejected = (h: ConnHealthNow) => h.status === "dead" && h.reason === "rejected";
+const isDead = (h: ConnHealthNow) => h.status === "dead";
 
 export interface RecheckDeps {
   port: ConnectionsPort;
@@ -29,8 +31,8 @@ export interface RecheckDeps {
 export class ConnectionRecheck {
   /** Token entries seen exhausted, with their reset time; one whose time passed is rechecked at the next tick. */
   private readonly watched = new Map<string, string>();
-  /** Token entries seen rejected, with when they were first seen or last checked (ms): due REJECTED_RECHECK_MS later. */
-  private readonly rejected = new Map<string, number>();
+  /** Token entries seen dead: when first seen or last checked (ms), and how many checks failed (the backoff step). */
+  private readonly dead = new Map<string, { since: number; step: number }>();
   /** Checks that could not run (another check or a Test was running): run at the next tick. */
   private readonly retry = new Set<string>();
   private busy = false;
@@ -47,7 +49,7 @@ export class ConnectionRecheck {
     this.stop.abort();
   }
 
-  /** Each host minute: notes marked entries and rechecks exhausted ones past their reset time, rejected ones every REJECTED_RECHECK_MS. */
+  /** Each host minute: notes marked entries and rechecks exhausted ones past their reset time, dead ones on RECHECK_BACKOFF_MS. */
   tick(): Promise<void> {
     const now = new Date(this.now());
     const due = [...this.retry];
@@ -55,13 +57,13 @@ export class ConnectionRecheck {
     for (const e of this.d.port.list().entries) {
       if (e.kind !== "token" || due.includes(e.id)) continue;
       const h = this.d.port.health(e, now);
-      if (isRejected(h)) {
-        const since = this.rejected.get(e.id);
-        if (since === undefined) this.rejected.set(e.id, now.getTime());
-        else if (now.getTime() - since >= REJECTED_RECHECK_MS) due.push(e.id);
+      if (isDead(h)) {
+        const seen = this.dead.get(e.id);
+        if (!seen) this.dead.set(e.id, { since: now.getTime(), step: 0 });
+        else if (now.getTime() - seen.since >= recheckDelay(seen.step)) due.push(e.id);
         continue;
       }
-      this.rejected.delete(e.id); // cleared by a real call, or its token replaced
+      this.dead.delete(e.id); // cleared by a real call, or its token replaced
       const seen = this.watched.get(e.id);
       if (h.status === "exhausted" && h.until) this.watched.set(e.id, h.until);
       else if (seen !== undefined && h.status === "ok" && Date.parse(seen) <= now.getTime()) due.push(e.id);
@@ -70,13 +72,10 @@ export class ConnectionRecheck {
     return this.check(due);
   }
 
-  /** The owner changed the list: every token entry exhausted or rejected now gets one real call. */
+  /** The owner changed the list: every token entry exhausted or dead now gets one real call. */
   ownerChanged(): Promise<void> {
     const now = new Date(this.now());
-    const marked = (e: ConnEntry) => {
-      const h = this.d.port.health(e, now);
-      return h.status === "exhausted" || isRejected(h);
-    };
+    const marked = (e: ConnEntry) => this.d.port.health(e, now).status !== "ok";
     return this.check(this.d.port.list().entries.filter((e) => e.kind === "token" && marked(e)).map((e) => e.id));
   }
 
@@ -90,7 +89,8 @@ export class ConnectionRecheck {
       for (const [i, id] of ids.entries()) {
         if (this.stop.signal.aborted) return;
         this.watched.delete(id);
-        if (this.rejected.has(id)) this.rejected.set(id, this.now()); // the next check of a rejected entry is one interval on
+        const seen = this.dead.get(id);
+        if (seen) this.dead.set(id, { since: this.now(), step: seen.step + 1 }); // unless it clears, the next check waits longer
         const entry = this.d.port.list().entries.find((e) => e.id === id);
         if (entry && !(await this.one(entry))) return later(ids.slice(i));
       }
@@ -101,7 +101,7 @@ export class ConnectionRecheck {
 
   /** False when the probe was refused by the Test cooldown (retry later); every other outcome is recorded or logged. */
   private async one(entry: ConnEntry): Promise<boolean> {
-    const wasRejected = isRejected(this.d.port.health(entry, new Date(this.now())));
+    const wasDead = isDead(this.d.port.health(entry, new Date(this.now())));
     let r: ConnTestResult;
     try {
       r = await this.d.probe(entry, this.stop.signal);
@@ -114,13 +114,13 @@ export class ConnectionRecheck {
     if (this.stop.signal.aborted) return true; // the host stopped while it ran: never write after that
     const at = new Date(this.now());
     const cls = r.errorClass ?? "unknown";
-    const mark = wasRejected ? "rejected" : "exhausted";
-    if (!r.ok && wasRejected && !TOKEN_CLASSES.has(cls)) {
+    const mark = wasDead ? "rejected" : "exhausted";
+    if (!r.ok && wasDead && !TOKEN_CLASSES.has(cls)) {
       this.d.log(`connection ${entry.id}: recheck of the rejected mark inconclusive (${cls}); mark kept, checked again later`);
       return true;
     }
     this.d.port.result(entry, r.ok ? { ok: true } : { ok: false, errorClass: cls }, at);
-    if (r.ok) this.rejected.delete(entry.id);
+    if (r.ok) this.dead.delete(entry.id);
     this.d.log(`connection ${entry.id}: recheck ${r.ok ? `ok, ${mark} mark cleared` : `failed (${cls}), ${mark} mark kept`}`);
     if (r.ok) this.d.onOk();
     else if (r.errorClass === "rate_limit") this.d.port.mark(entry, { kind: "rate_limit" }, at);

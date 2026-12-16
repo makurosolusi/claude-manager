@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { ConnTestResult } from "../src/claude/connections.types.ts";
-import { ConnectionRecheck, REJECTED_RECHECK_MS } from "../src/host/connection.recheck.ts";
+import { ConnectionRecheck } from "../src/host/connection.recheck.ts";
 import { memPort, tokenEntry } from "./connection.port.fixture.ts";
 import { r401, scene, T0, TOKENS } from "./connection.scene.fixture.ts";
+
+const MIN = 60_000;
 
 // A rejected mark is a hypothesis: checked before it is set, skipped for duplicates of the same token, and rechecked
 // until it clears, so a parked chat resumes by itself.
@@ -60,12 +62,12 @@ describe("a rejected mark recovers by itself", () => {
     s.ev("m0", r401);
     await s.flush();
     await recheck.tick(); // seen rejected
-    await s.advance(REJECTED_RECHECK_MS);
+    await s.advance(MIN);
     await recheck.tick(); // still 401: kept, the chat stays parked
     expect(port.health(port.entries[0]!, new Date(s.clock.t)).status).toBe("dead");
-    expect(s.timers.filter((t) => t.live).map((t) => t.at)).toEqual([T0 + 2 * REJECTED_RECHECK_MS]); // re-armed to the next recheck
+    expect(s.timers.filter((t) => t.live).map((t) => t.at)).toEqual([T0 + 3 * MIN]); // the park looks again, backing off
     ok = true;
-    await s.advance(REJECTED_RECHECK_MS);
+    await s.advance(2 * MIN);
     await recheck.tick();
     await s.advance(3000);
     expect(port.health_.size).toBe(0);

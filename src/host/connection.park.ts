@@ -1,6 +1,6 @@
 import type { ConnEntry, ConnPick } from "../claude/connections.types.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
-import { REJECTED_RECHECK_MS } from "./connection.recheck.ts";
+import { recheckDelay } from "./connection.recheck.ts";
 import type { FailoverRegistry } from "./connection.types.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
 
@@ -65,6 +65,8 @@ export class ChatParking {
   private readonly waiting = new Map<string, ParkJob>();
   private timer: unknown = null;
   private disposed = false;
+  /** Looks in a row that found no usable entry and no reset time: the backoff step of the next one. */
+  private idleLooks = 0;
 
   constructor(private readonly d: ParkingDeps) {}
 
@@ -89,8 +91,8 @@ export class ChatParking {
   }
 
   /**
-   * Parks a chat until `until`. None (all rejected): until the next recheck of the rejected entries; one that goes
-   * through releases it (the recheck's `onOk`), as does the owner's fix; else the timer looks again and re-arms.
+   * Parks a chat until `until`. None (all rejected): until the next recheck of the dead entries (1, 2, 5, then every
+   * 10 min); one that goes through releases it (the recheck's `onOk`), as does the owner's fix; else the timer looks again.
    */
   park(job: ParkJob, until: string | null): void {
     this.waiting.set(job.id, job);
@@ -110,6 +112,7 @@ export class ChatParking {
       this.arm(pick.waitUntil ?? this.nextRecheck());
       return 0;
     }
+    this.idleLooks = 0;
     // A timed release sends one chat first: the rest follow its good turn (the failover's `onTurnEnd`) or, at the
     // latest, one per FAILOVER_PROBE_GAP_MS, so N parked chats don't each burn a turn on an entry that is still limited.
     const jobs = owner ? [...this.waiting.values()] : [this.waiting.values().next().value!];
@@ -119,9 +122,9 @@ export class ChatParking {
     return jobs.length;
   }
 
-  /** When the rejected entries are checked again (connection.recheck.ts): a parked chat with no reset time waits for that. */
+  /** When the dead entries are checked again (connection.recheck.ts backoff): a parked chat with no reset time waits for that. */
   private nextRecheck(): string {
-    return new Date(this.d.now() + REJECTED_RECHECK_MS).toISOString();
+    return new Date(this.d.now() + recheckDelay(this.idleLooks++)).toISOString();
   }
 
   /** The earliest time an exhausted entry frees up, or null when none has one (rejected entries wait for a recheck). */
