@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
+import { TOASTER_REGION } from "../src/web/components/toaster.tsx";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NoteCategory, NoteItem, Release, WhatsnewView } from "../src/whatsnew/whatsnew.types.ts";
 import { WhatsnewLink } from "../src/web/components/whatsnew.entry.tsx";
-import { UpdateToast } from "../src/web/components/whatsnew.toast.tsx";
+import { armUpdateToast, UPDATE_TOAST_MS, UpdateToast } from "../src/web/components/whatsnew.toast.tsx";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { crumbs } from "../src/web/lib/shell.routes.ts";
 import {
@@ -223,5 +224,49 @@ describe("whatsnew unread dot and toast", () => {
     const html = renderToStaticMarkup(<UpdateToast view={{ version: "3.22.0", unread: 4 }} onClose={noop} />);
     expect(html).toContain("Updated to 3.22.0 · 4 changes");
     expect(html).toMatch(/<a href="#\/whatsnew"[^>]*>View<\/a>/);
+  });
+
+  test("the toast stack is top-right under the header, never at the bottom over the composer", () => {
+    expect(TOASTER_REGION).toContain("top-14");
+    expect(TOASTER_REGION).toContain("bottom-auto");
+    expect(TOASTER_REGION).not.toMatch(/(^|\s)bottom-4/);
+  });
+
+  describe("closing", () => {
+    function target() {
+      const handlers = new Set<(e: KeyboardEvent) => void>();
+      return {
+        handlers,
+        addEventListener: (_t: string, h: (e: KeyboardEvent) => void) => void handlers.add(h),
+        removeEventListener: (_t: string, h: (e: KeyboardEvent) => void) => void handlers.delete(h),
+        press: (key: string) => handlers.forEach((h) => h({ key } as KeyboardEvent)),
+      };
+    }
+    test("Esc closes it, other keys do not, and the cleanup detaches", () => {
+      const t = target();
+      let closed = 0;
+      const off = armUpdateToast(() => closed++, t as never);
+      t.press("Enter");
+      expect(closed).toBe(0);
+      t.press("Escape");
+      expect(closed).toBe(1);
+      off();
+      expect(t.handlers.size).toBe(0);
+    });
+    test("it closes itself after UPDATE_TOAST_MS, not before; closing early cancels the timer", () => {
+      jest.useFakeTimers();
+      try {
+        let closed = 0;
+        armUpdateToast(() => closed++, target() as never);
+        jest.advanceTimersByTime(UPDATE_TOAST_MS - 1);
+        expect(closed).toBe(0);
+        jest.advanceTimersByTime(1);
+        expect(closed).toBe(1);
+        const off = armUpdateToast(() => closed++, target() as never);
+        off();
+        jest.advanceTimersByTime(UPDATE_TOAST_MS);
+        expect(closed).toBe(1);
+      } finally { jest.useRealTimers(); }
+    });
   });
 });

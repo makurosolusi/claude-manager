@@ -8,25 +8,22 @@ export const TOASTER_ID = "cm-toaster";
 // At most 3 toasts show (`nth-last-child(n+4)` hides older ones until a newer one closes); a static class, so Tailwind can see it.
 // The region is a manual popover in the browser's top layer, so a toast shows above a modal <dialog> (a drawer, a confirm); the
 // popover defaults (centered, bordered, full inset) are reset here.
-const REGION = `pointer-events-none fixed inset-x-4 top-auto bottom-4 m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
+// It sits top-right under the 3rem app header (top-14), never at the bottom: the chat composer's Send button, page footers and
+// bottom bars are there, and a toast covered them.
+export const TOASTER_REGION = `pointer-events-none fixed inset-x-4 top-14 bottom-auto m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
 
 /** Room kept between a bottom bar's top edge and the lowest toast, in px. */
 const LIFT_GAP_PX = 8;
 /** Bottom bars on screen now, by key → how far above the viewport bottom their top edge is (px). */
 const lifts = new Map<object, number>();
 
-/** How far the toast stack sits above its usual place: the highest registered bottom bar plus a gap; 0 with none. */
+/** The highest registered bottom bar plus a gap; 0 with none. The stack is at the top now, so nothing moves it by this (kept for the bars that register). */
 export const toastLift = (): number => (lifts.size ? Math.max(...lifts.values()) + LIFT_GAP_PX : 0);
 
-/** Registers (px) or removes (null) a fixed bottom bar, then moves the region if it exists. Prefer `useToastLift`. */
+/** Registers (px) or removes (null) a fixed bottom bar. Prefer `useToastLift`. */
 export function setToastLift(key: object, px: number | null): void {
   if (px === null) lifts.delete(key);
   else lifts.set(key, px);
-  if (typeof document !== "undefined") applyLift(document.getElementById(TOASTER_ID));
-}
-
-function applyLift(el: HTMLElement | null) {
-  if (el) el.style.transform = toastLift() ? `translateY(-${toastLift()}px)` : "";
 }
 
 /** A fixed bottom bar calls this while it shows, so toasts float above it instead of covering it; it measures the bar itself. */
@@ -50,9 +47,8 @@ function region(): HTMLElement {
   el.id = TOASTER_ID;
   el.setAttribute("aria-label", "Notifications");
   el.setAttribute("aria-live", "polite");
-  el.className = REGION;
+  el.className = TOASTER_REGION;
   el.setAttribute("popover", "manual");
-  if (toastLift()) applyLift(el); // a bottom bar registered before the first toast
   document.body.append(el);
   return el;
 }
@@ -86,7 +82,7 @@ export interface ToastProps {
   wide?: boolean;
 }
 
-/** A floating notice in the shared bottom-right stack (full width on phones); success and info are polite, danger is an alert. Render it while it should show. */
+/** A floating notice in the shared top-right stack (under the app header) (full width on phones); success and info are polite, danger is an alert. Render it while it should show. */
 export function Toast({ tone, onClose, autoDismissMs, children, wide }: ToastProps) {
   const item = (
     <div className={`pointer-events-auto w-full rounded-md shadow-lg ${wide ? "sm:w-[28rem]" : "sm:w-96"} [&>div]:bg-card motion-safe:transition motion-safe:duration-200 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0`}>
