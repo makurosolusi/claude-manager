@@ -7,6 +7,7 @@ import type { InstallRecord } from "../install/install.manifest.ts";
 import { readPage } from "../managers/transcript.read.ts";
 import { USER_MESSAGE_MAX_BYTES } from "./chat.process.ts";
 import type { ManagerRecord } from "./host.types.ts";
+import { identityLine } from "./manager.label.ts";
 import { projectRootOf } from "./pins.ts";
 import { vaultDir } from "./vault.ts";
 import { markNextSession } from "../reminders/reminder.store.ts";
@@ -65,12 +66,12 @@ export function withSummary(rec: ManagerRecord, text: string): { text: string; e
   const reminders = remindersFor(rec);
   const language = ownerLanguageLine();
   const nodes = nodesBlock();
-  if (!summary && !reminders && !language && !nodes) return null;
+  const who = identityLine(rec);
   const fit = (parts: string[]) => {
     const out = [...parts.filter(Boolean), text].join("\n\n");
     return bytes(out) <= USER_MESSAGE_MAX_BYTES ? out : null;
   };
-  const out = fit([language, summary, reminders, nodes]) ?? fit([language, summary, reminders]) ?? fit([language, summary]) ?? (summary ? fit([summary]) : null);
+  const out = fit([who, language, summary, reminders, nodes]) ?? fit([who, language, summary, reminders]) ?? fit([who, language, summary]) ?? fit([who, summary]) ?? fit([who]);
   return out ? { text: out, etag: view.etag } : null;
 }
 

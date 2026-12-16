@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import pkg from "../package.json" with { type: "json" };
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { appendReport } from "../src/nodes/nodes.outbox.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
@@ -45,12 +46,12 @@ test("on a node with a paired owner channel, a milestone report goes out as one 
   await Bun.sleep(POLL_MS * 5); // the host polls: its channel is ready
   const db = openNodesDb();
   try {
-    appendReport(db, { kind: "done", title: "Wave 4 merged", telegram: "Wave 4 sudah di-merge di office." }, Date.now() - MILESTONE_BATCH_MS);
+    appendReport(db, { kind: "done", title: "Wave 4 merged", project: "/work/my-app", telegram: "Wave 4 sudah di-merge di office." }, Date.now() - MILESTONE_BATCH_MS);
   } finally {
     db.close();
   }
   await Bun.sleep(POLL_MS * 10);
   expect(pushed).toHaveLength(1);
   expect(pushed[0]).toMatchObject({ kind: "done", urgent: true, dedupe: expect.stringMatching(/^milestone:/) });
-  expect(pushed[0]!.text).toContain("**office** · Wave 4 sudah di-merge di office.");
+  expect(pushed[0]!.text).toContain(`**office · my-app**\n\`office · v${pkg.version}\`\nWave 4 sudah di-merge di office.`);
 });

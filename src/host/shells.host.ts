@@ -55,6 +55,12 @@ export function shellHandlers(d: ShellsDeps): HostHandlers {
       const { tracker, taskId } = shell(a);
       return tracker.tail(taskId);
     },
+    "shells.dismiss": (a) => {
+      const { tracker, taskId } = shell(a);
+      tracker.dismiss(taskId);
+      d.log(`shells: ${a.by ?? "owner"} dismissed shell ${taskId} of manager ${a.managerId}`);
+      return { taskId, dismissed: true };
+    },
     "shells.stop": async (a) => {
       if (manager(a.managerId).mode === "terminal") throw new CliError(`manager ${a.managerId} is a terminal session; stop its shell there`, 1, "conflict");
       const { taskId } = shell(a);

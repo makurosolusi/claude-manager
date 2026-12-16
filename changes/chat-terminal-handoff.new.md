@@ -1,0 +1,1 @@
+**Hand a session between terminal and web.** A terminal session has Continue in web, and a chat's ⋯ menu has Return to terminal with the exact `claude --resume` command to copy; it waits for a running turn and stays off while an approval is pending. [Open Managers](#/managers)

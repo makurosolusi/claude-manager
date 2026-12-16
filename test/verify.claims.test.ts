@@ -73,6 +73,11 @@ describe("claims vs the transcript", () => {
     expect(verdicts("STATUS: DONE\ntests pass", [{ bash: "bun test | tail -5", out: bunOut(4, 1) }])).toEqual(["contradicted"]);
   });
 
+  test("a targeted run of the changed files is enough test evidence, no full suite needed", () => {
+    expect(verdicts("STATUS: DONE\ntests pass", [{ edit: "/p/a.ts" }, { bash: "bun test test/a.test.ts", out: bunOut(3) }])).toEqual(["verified"]);
+    expect(verdicts("STATUS: DONE\ntests pass", [{ edit: "/p/a.ts" }, { bash: "claude-manager test --changed", out: bunOut(3) }])).toEqual(["verified"]);
+  });
+
   test("a claimed test count that differs from the run's passes is untraced", () => {
     expect(check("STATUS: DONE\nAll 12 tests pass", [{ bash: "bun test", out: bunOut(9) }])[0]).toMatchObject({ verdict: "untraced", why: "claimed 12 passing, ran 9" });
     expect(verdicts("STATUS: DONE\nAll 9 tests pass", [{ bash: "bun test", out: bunOut(9) }])).toEqual(["verified"]);

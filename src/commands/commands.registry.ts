@@ -47,6 +47,7 @@ import { statuslineCommand } from "./statusline.command.ts";
 import { storageCommand } from "./storage.command.ts";
 import { syncCommand } from "./sync.command.ts";
 import { superviseCommand } from "./supervise.command.ts";
+import { testCommand } from "./test.command.ts";
 import { tierCommand } from "./tier.command.ts";
 import { uninstallCommand } from "./uninstall.command.ts";
 import { updateCommand } from "./update.command.ts";
@@ -58,7 +59,7 @@ import { whatsnewCommand } from "./whatsnew.command.ts";
 export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, hireCommand, fireCommand, exportCommand, marketCommand, divisionsCommand, tierCommand, connectionCommand, statuslineCommand, soundsCommand] },
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand, secretCommand] },
-  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, lessonsCommand, remindCommand, jobsCommand, nodesCommand, remotesCommand, telegramCommand, browserCommand]},
+  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, testCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, lessonsCommand, remindCommand, jobsCommand, nodesCommand, remotesCommand, telegramCommand, browserCommand]},
   { title: "Feedback", commands: [feedbackCommand] },
   { title: "Analytics", commands: [evalCommand, dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, whatsnewCommand, housekeepCommand, storageCommand, setupCommand] },

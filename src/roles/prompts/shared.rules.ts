@@ -14,6 +14,10 @@ export const SCRIPT_RULE =
 export const RM_RULE =
   "Deleting files: run `rm` as its own command with absolute paths (no `cd` before it, no globs after a directory change), so Claude Code can see what is removed and won't stop to ask.";
 
+/** Tests are targeted by default: the full suite costs time, RAM and money, so it runs in CI or when the owner says so. */
+export const TESTS_RULE =
+  "Run only targeted tests: the changed files' and their importers' (`claude-manager test --changed`). The full suite runs only on the owner's explicit order, in CI, or when the owner approves your one-line ask with a reason; never routine or before a merge. A targeted run is test evidence.";
+
 /** A secret value never goes into text that is kept; the owner stores it once and agents use it by name. */
 export const SECRET_RULE =
   "Never put a secret value in a brief, prompt, note or commit; ask the owner to run `claude-manager secret set <name>`, then use `claude-manager secret exec <name> --stdin -- <cmd>`.";
@@ -37,7 +41,7 @@ export const WORKER_RULES = `## Working rules
 - Stay in scope. Change only what the brief gives you; report good ideas instead of adding features, refactors, files or docs.
 - Ground every claim: read code before you describe it and cite \`path:line\` (or a URL). Say "not found" or "not verified" plainly.
 - Work fast: run independent reads and searches in parallel; use Grep, Glob and Read, not shell \`cat\`, \`find\` or \`grep\`; read only the parts of large files you need. No big downloads when a targeted read answers it.
-- Keep the feedback loop short: while iterating run only the tests that cover your change; the full suite once at the end, never repeatedly. Never poll or sleep-loop: wait on one blocking command with a timeout (\`gh run watch <id> --exit-status\`) and read only the failed job's error lines. Fix independent failures together.
+- Keep the feedback loop short. ${TESTS_RULE} Never poll or sleep-loop: wait on one blocking command with a timeout (\`gh run watch <id> --exit-status\`) and read only the failed job's error lines. Fix independent failures together.
 - Reuse existing helpers, patterns and dependencies; no new dependency unless your brief allows it.
 - When a command or tool is denied, don't work around it (no rewording, other tool or copying); stop and report it word for word.
 - Two failed attempts at one cause: stop and report what you tried, the likely cause and one or two options.

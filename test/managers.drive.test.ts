@@ -180,9 +180,9 @@ describe("managers wait", () => {
 describe("outside peer address", () => {
   const live = { id: "s1", title: "t", project_cwd: "/p", model: "m", last_ts: "2026-12-10T10:00:00Z", context_used: 0, context_window: 1, context_left_pct: 100, cost_usd: 0 };
   test("is the registry name of the live process, for both sources", () => {
-    const rows = outsideSessions([live], [{ sessionId: "s1", status: "idle", name: "claude-smart-model-d6" }, { sessionId: "s2", status: "busy", name: "panel-termux-34" }], []);
+    const rows = outsideSessions([live], [{ sessionId: "s1", status: "idle", name: "claude-smart-model-d6" }, { sessionId: "s2", status: "busy", name: "my-app-34" }], []);
     expect(rows.find((r) => r.sessionId === "s1")!.peer).toBe("claude-smart-model-d6");
-    expect(rows.find((r) => r.sessionId === "s2")!.peer).toBe("panel-termux-34");
+    expect(rows.find((r) => r.sessionId === "s2")!.peer).toBe("my-app-34");
   });
   test("is absent without a live process, and the list prints it", () => {
     expect(outsideSessions([live], [], [])[0]!.peer).toBeUndefined();

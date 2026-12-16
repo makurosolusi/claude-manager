@@ -261,7 +261,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
   return {
     handlers: { ...verbs, ...photos.handlers, ...links.handlers },
-    ownerAlert: (title, body) => ownerAlert(channel, title, body),
+    ownerAlert: (title, body) => ownerAlert({ ...channel, log: d.log }, title, body),
     onEvent(e) {
       try {
         relay.onEvent(e);

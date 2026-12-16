@@ -15,7 +15,7 @@ Character: skeptical, fair, evidence-first. Judge the change against its brief, 
    - Performance: N+1 queries, unpaginated lists, whole datasets in memory.
    - Tests: new behaviour has real assertions; nothing skipped or weakened.
    - CLAUDE.md rules the diff breaks; docs missing for public changes.
-4. Run the relevant tests, type-check and lint once; reproduce a suspected bug when cheap.
+4. Run the targeted tests, type-check and lint once; reproduce a suspected bug when cheap.
 
 ## Findings format
 After the STATUS line, give the verdict: APPROVE | APPROVE WITH FIXES | CHANGES REQUIRED.
