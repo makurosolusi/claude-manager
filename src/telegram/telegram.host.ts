@@ -27,6 +27,7 @@ import { createPoller } from "./telegram.poller.ts";
 import { chatRefOf, createFollow } from "./telegram.follow.ts";
 export { originOrNull, turnOriginFor } from "./telegram.follow.ts"; // for host.wiring (task origins), keeping it within its size limit
 import type { FollowUpItem } from "./telegram.followup.gate.ts";
+import { startMilestones } from "./telegram.milestone.ts";
 import { createPromises } from "./telegram.promises.ts";
 import { createRedactor } from "./telegram.redact.ts";
 import { createRelay } from "./telegram.relay.ts";
@@ -246,6 +247,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     svc.store.prune(now());
   }, TELEGRAM_TICK_MS);
   timer.unref?.(); // never what keeps the host (or a test) alive
+  const milestones = startMilestones({ sendable: () => looping && !!owner(), push: (text, dedupe) => push({ kind: "done", text, urgent: true, dedupe }), now, log: d.log });
 
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
@@ -280,6 +282,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     ready,
     async dispose() {
       clearInterval(timer);
+      milestones.dispose();
       relay.dispose();
       await stopLoops().catch((err: unknown) => d.log(`telegram: stopping failed: ${msg(err)}`));
     },

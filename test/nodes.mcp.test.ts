@@ -30,3 +30,16 @@ test("with a role, node_report appends one outbox row and rejects a bad kind", a
   expect(ok.isError).not.toBe(true);
   expect(outboxCount()).toBe(1);
 });
+
+test("node_report queues a milestone with its owner Telegram text; plain progress is not one", async () => {
+  writeRole("office");
+  const [tool] = nodeTools(deps);
+  await tool!.handler({ kind: "progress", title: "worker 2 started" });
+  await tool!.handler({ kind: "progress", title: "wave 4 installed", milestone: true, telegram: "Wave 4 sudah terpasang di office.\nCoba: Browser > New browser." });
+  const db = openNodesDb();
+  try {
+    expect(db.query<{ text: string }, []>("SELECT text FROM tgMilestones").all()).toEqual([{ text: "Wave 4 sudah terpasang di office.\nCoba: Browser > New browser." }]);
+  } finally {
+    db.close();
+  }
+});

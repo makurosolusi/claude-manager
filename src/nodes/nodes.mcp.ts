@@ -8,6 +8,8 @@ import { callerIdentity } from "../host/manager.label.self.ts";
 import { doneGate } from "../verify/verify.gate.ts";
 
 const optStr = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
+/** Longest owner Telegram text accepted; it is cut to 4 lines anyway (telegram.milestone.ts). */
+const TELEGRAM_MAX = 1000;
 
 /** The `node_report` tool, offered only on a node (role record present): writes to this node's outbox for its principal. */
 export function nodeTools(d: ToolDeps): McpTool[] {
@@ -28,6 +30,8 @@ export function nodeTools(d: ToolDeps): McpTool[] {
         title: { type: "string", maxLength: TITLE_MAX },
         body: { type: "string", maxLength: BODY_MAX },
         refs: { type: "array", maxItems: REFS_MAX, items: { type: "string", maxLength: REF_MAX } },
+        milestone: { type: "boolean", description: "A progress report that is a milestone (done, ask, blocker and alert always are): it also goes to the owner's Telegram." },
+        telegram: { type: "string", maxLength: TELEGRAM_MAX, description: "The owner's Telegram text of a milestone: 2-4 short lines in Indonesian, result first, then what to try or decide; no tables." },
       },
       required: ["kind", "title"],
     },
@@ -41,7 +45,7 @@ export function nodeTools(d: ToolDeps): McpTool[] {
       try {
         const db = openNodesDb();
         try {
-          return toolOk(`Reported (${appendReport(db, { kind, title, body: optStr(args.body), refs, managerId: d.managerId, project: d.project, label: callerIdentity(d.managerId, d.project ?? process.cwd(), "node_report").label }).id}).`);
+          return toolOk(`Reported (${appendReport(db, { kind, title, body: optStr(args.body), refs, telegram: optStr(args.telegram), milestone: args.milestone === true, managerId: d.managerId, project: d.project, label: callerIdentity(d.managerId, d.project ?? process.cwd(), "node_report").label }).id}).`);
         } finally {
           db.close();
         }

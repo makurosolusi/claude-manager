@@ -31,6 +31,8 @@ Each manager session on a node gets a start-of-session line naming the node and 
 2. The laptop pulls them over ssh (`nodes pull`) and stores them in `~/.claude-manager/nodes/nodes.db`.
 3. `nodes digest` lists unread reports; `nodes ack <id...>|--all` marks them read. A laptop manager session starts with counts and at most 3 blocker, approval or alert titles, never bodies.
 
+**Milestones to your Telegram.** A `done`, `ask`, `blocker` or `alert` report, and a `progress` report with `--milestone` (MCP `milestone: true`), also goes to your Telegram from the machine that wrote it, when that machine's host has the Telegram owner channel set up (token, on, paired); otherwise nothing is sent and the manager sees no error. The message is the report's `--telegram "<2-4 lines>"` text (MCP `telegram`), else its title and first body lines (tables and code fences dropped, 4 lines at most), with the machine name in bold. Reports within 60 s go as one message, at most one message every 2 minutes, each report once, and the same text never twice within 6 hours; the state lives in `nodes.db`, so a restart keeps it. A sent report is marked `tgSentAt`, so the laptop does not relay it again. Managers on a node are told this rule at session start: milestones only, in Indonesian, short.
+
 While the host runs, an `ask`, `done`, `blocker` or `alert` report wakes a laptop manager (progress and approvals stay quiet): see "Two-way messages". Escalation: `nodes.escalateAfterMin` (default 30) sends you a notification when a blocker, approval or alert stays unread that long; `config set nodes.escalateAfterMin none` turns it off. It uses `notifyCommand`, or the OS notifier (macOS, Linux with `notify-send`) when that is unset.
 
 ## Live stream and host notices

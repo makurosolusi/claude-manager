@@ -10,11 +10,13 @@ import {
 } from "./nodes.types.ts";
 import { readRole } from "./nodes.role.ts";
 import { cleanLabel } from "../control/peer.identity.ts";
+import { isMilestone, ownerText, queueMilestone } from "../telegram/telegram.milestone.ts";
 
 const DAY_MS = 86_400_000;
 const MIN_MS = 60_000;
 
-export interface ReportInput { kind: string; title: string; body?: string; refs?: string[]; managerId?: string; project?: string; label?: string; thread?: string }
+/** `telegram`: the owner's 2–4 line Telegram text of a milestone; `milestone`: a progress report that is one (telegram.milestone.ts). */
+export interface ReportInput { kind: string; title: string; body?: string; refs?: string[]; managerId?: string; project?: string; label?: string; thread?: string; telegram?: string; milestone?: boolean }
 
 interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; label: string | null; project: string | null; thread: string | null; createdAt: number; tgSentAt: number | null }
 
@@ -75,6 +77,11 @@ export function appendReport(db: Database, input: ReportInput, now = Date.now())
     const label = cleanLabel(input.label);
     if (label) db.run("UPDATE outbox SET label = ? WHERE rowid = ?", [label, id]);
     if (thread) db.run("UPDATE outbox SET thread = ? WHERE rowid = ?", [thread, id]);
+    if (isMilestone(input.kind, input.milestone)) {
+      const tg = input.telegram === undefined ? undefined : maskText(input.telegram, { prose: true }).text;
+      const text = ownerText(title, body, tg);
+      if (text) queueMilestone(db, id, db.query<{ id: string }, [number]>("SELECT id FROM outbox WHERE rowid = ?").get(id)!.id, text, now);
+    }
     prune(db, now);
     return id;
   });
