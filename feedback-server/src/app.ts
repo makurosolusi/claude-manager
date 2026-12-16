@@ -3,18 +3,17 @@ import type { Database } from "bun:sqlite";
 import pkg from "../package.json" with { type: "json" };
 import { admin } from "./admin.route.ts";
 import { identify, safeEqual } from "./auth.ts";
+import { consoleAsset } from "./console.route.ts";
 import { IMPORT_MAX_BYTES, type Config } from "./config.ts";
 import { fail, intParam, json, readJson } from "./http.ts";
 import { inbox, inboxAction, inboxItem, me } from "./inbox.route.ts";
 import { getFeedback, listFeedback, updateFeedback } from "./items.store.ts";
-import { renderPage } from "./page.ts";
 import { createRateLimiter } from "./rate.limit.ts";
 import { submit } from "./submit.route.ts";
 import { parsePatch, normalizeStatus, STATUSES, LEGACY_STATUSES, type Status } from "./validate.ts";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
-const PAGE_ITEMS = 200;
 const ACTIONS = new Set(["claim", "release", "resolve", "comments"]);
 
 /** Builds the HTTP app. Logs one line per request (method, path, status) and never the query or headers. */
@@ -40,12 +39,13 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
       return fail(500, "internal error");
     })
     .get("/health", () => ({ ok: true, version: pkg.version }))
+    // The console: static files, no data. Its API calls carry the admin token in Authorization; the files hold no secret.
     .get("/", ({ query }) => {
       if (cfg.pageToken && !safeEqual(String(query.t ?? ""), cfg.pageToken)) return new Response("unauthorized", { status: 401 });
-      return new Response(renderPage(listFeedback(db, { limit: PAGE_ITEMS })), {
-        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" },
-      });
+      return consoleAsset("html");
     })
+    .get("/app.js", () => consoleAsset("js"))
+    .get("/app.css", () => consoleAsset("css"))
     .post("/v1/feedback", ({ request, server }) => submit(request, cfg, db, limiter, server), { parse: "none" })
     .get("/v1/me", ({ request }) => me(request, cfg, db))
     .get("/v1/inbox", ({ request, query }) => inbox(request, query as Record<string, string | undefined>, cfg, db))

@@ -1,21 +1,32 @@
 {
   "name": "claude-manager-feedback-server",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun src/index.ts",
+    "start": "bun run build:console && bun src/index.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "build:android": "bun build --compile --target=bun-linux-arm64-android src/index.ts --outfile dist/app",
-    "build:linux-arm64": "bun build --compile --target=bun-linux-arm64 src/index.ts --outfile dist/app-linux-arm64",
-    "build:local": "bun build --compile src/index.ts --outfile dist/app-local"
+    "build:console": "bun scripts/build.console.ts",
+    "build:android": "bun run build:console && bun build --compile --target=bun-linux-arm64-android src/index.ts --outfile dist/app",
+    "build:linux-arm64": "bun run build:console && bun build --compile --target=bun-linux-arm64 src/index.ts --outfile dist/app-linux-arm64",
+    "build:local": "bun run build:console && bun build --compile src/index.ts --outfile dist/app-local"
   },
   "dependencies": {
     "elysia": "^1.4.32"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "bun-plugin-tailwind": "^0.1.2",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.82.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2"
   }
 }

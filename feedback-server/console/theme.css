@@ -1,0 +1,211 @@
+/* Theme tokens copied from claude-manager 3.22.1 (src/web/index.css, the @theme block and the light and dark palettes).
+   Copied, not imported: this project never reads the root project. Left out because the console has no use for them:
+   the model, role, chart and ext colour families. Re-copy by hand when the main look changes. */
+
+/* `dark:` = OS dark unless the user picked light, or an explicit dark choice. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+  &:where(:root[data-theme="dark"] *) {
+    @slot;
+  }
+}
+
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-surface-hover: var(--surface-hover);
+  --color-tone-success: var(--tone-success);
+  --color-tone-success-fg: var(--tone-success-fg);
+  --color-tone-success-bg: var(--tone-success-bg);
+  --color-tone-success-border: var(--tone-success-border);
+  --color-tone-warning: var(--tone-warning);
+  --color-tone-warning-fg: var(--tone-warning-fg);
+  --color-tone-warning-bg: var(--tone-warning-bg);
+  --color-tone-warning-border: var(--tone-warning-border);
+  --color-tone-danger: var(--tone-danger);
+  --color-tone-danger-fg: var(--tone-danger-fg);
+  --color-tone-danger-bg: var(--tone-danger-bg);
+  --color-tone-danger-border: var(--tone-danger-border);
+  --color-tone-info: var(--tone-info);
+  --color-tone-info-fg: var(--tone-info-fg);
+  --color-tone-info-bg: var(--tone-info-bg);
+  --color-tone-info-border: var(--tone-info-border);
+  --color-tone-neutral: var(--tone-neutral);
+  --color-tone-neutral-fg: var(--tone-neutral-fg);
+  --color-tone-neutral-bg: var(--tone-neutral-bg);
+  --color-tone-neutral-border: var(--tone-neutral-border);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  color-scheme: light;
+  --radius: 0.5rem;
+  --background: oklch(0.99 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.17 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.17 0 0);
+  --surface-hover: oklch(0.965 0 0);
+  --border: oklch(0 0 0 / 9%);
+  --input: oklch(0 0 0 / 46%); /* 3.45:1 on background: control boundary must pass 3:1 */
+  --foreground: oklch(0.17 0 0);
+  --muted-foreground: oklch(0.45 0 0);
+  --fg-subtle: oklch(0.52 0 0);
+  --muted: oklch(0.965 0 0);
+  --accent: oklch(0.965 0 0);
+  --accent-foreground: oklch(0.17 0 0);
+  --secondary: oklch(0.965 0 0);
+  --secondary-foreground: oklch(0.17 0 0);
+  --primary: oklch(0.17 0 0);
+  --primary-foreground: oklch(0.99 0 0);
+  --brand: oklch(0.53 0.19 255);
+  --ring: var(--brand);
+  --ok: oklch(0.52 0.14 155);
+  --warn: oklch(0.55 0.13 70);
+  --destructive: oklch(0.55 0.21 27);
+  --tone-success: #027e47;
+  --tone-success-fg: #036639;
+  --tone-success-bg: #e5faeb;
+  --tone-success-border: #addfbd;
+  --tone-warning: #9d6304;
+  --tone-warning-fg: #734c02;
+  --tone-warning-bg: #fff1df;
+  --tone-warning-border: #eccb9e;
+  --tone-danger: #d01d21;
+  --tone-danger-fg: #932b27;
+  --tone-danger-bg: #fef0ee;
+  --tone-danger-border: #fcc0b8;
+  --tone-info: #0169cd;
+  --tone-info-fg: #0c54a0;
+  --tone-info-bg: #ecf4fe;
+  --tone-info-border: #b3d4ff;
+  --tone-neutral: #747474;
+  --tone-neutral-fg: #555555;
+  --tone-neutral-bg: #f3f3f3;
+  --tone-neutral-border: #d1d1d1;
+}
+
+/* Dark palette. Written twice (OS preference / explicit choice) because CSS cannot
+   share one rule body between a media query and a plain selector; keep both in sync. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --background: oklch(0.145 0 0);
+    --card: oklch(0.175 0 0);
+    --card-foreground: oklch(0.97 0 0);
+    --popover: oklch(0.175 0 0);
+    --popover-foreground: oklch(0.97 0 0);
+    --surface-hover: oklch(0.21 0 0);
+    --border: oklch(1 0 0 / 9%);
+    --input: oklch(1 0 0 / 38%);
+    --foreground: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.72 0 0);
+    --fg-subtle: oklch(0.62 0 0);
+    --muted: oklch(0.21 0 0);
+    --accent: oklch(0.21 0 0);
+    --accent-foreground: oklch(0.97 0 0);
+    --secondary: oklch(0.21 0 0);
+    --secondary-foreground: oklch(0.97 0 0);
+    --primary: oklch(0.97 0 0);
+    --primary-foreground: oklch(0.17 0 0);
+    --brand: oklch(0.7 0.15 245);
+    --ok: oklch(0.76 0.15 155);
+    --warn: oklch(0.82 0.16 85);
+    --destructive: oklch(0.7 0.19 25);
+    --tone-success: #52cd86;
+    --tone-success-fg: #98e2b1;
+    --tone-success-bg: #092917;
+    --tone-success-border: #1c5434;
+    --tone-warning: #f3ba25;
+    --tone-warning-fg: #f4c582;
+    --tone-warning-bg: #2f1e02;
+    --tone-warning-border: #604008;
+    --tone-danger: #ff645f;
+    --tone-danger-fg: #febab2;
+    --tone-danger-bg: #361714;
+    --tone-danger-border: #6c3530;
+    --tone-info: #3ba6f5;
+    --tone-info-fg: #aed1fe;
+    --tone-info-bg: #102239;
+    --tone-info-border: #284972;
+    --tone-neutral: #808080;
+    --tone-neutral-fg: #cecece;
+    --tone-neutral-bg: #222222;
+    --tone-neutral-border: #484848;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: oklch(0.145 0 0);
+  --card: oklch(0.175 0 0);
+  --card-foreground: oklch(0.97 0 0);
+  --popover: oklch(0.175 0 0);
+  --popover-foreground: oklch(0.97 0 0);
+  --surface-hover: oklch(0.21 0 0);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 38%);
+  --foreground: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.72 0 0);
+  --fg-subtle: oklch(0.62 0 0);
+  --muted: oklch(0.21 0 0);
+  --accent: oklch(0.21 0 0);
+  --accent-foreground: oklch(0.97 0 0);
+  --secondary: oklch(0.21 0 0);
+  --secondary-foreground: oklch(0.97 0 0);
+  --primary: oklch(0.97 0 0);
+  --primary-foreground: oklch(0.17 0 0);
+  --brand: oklch(0.7 0.15 245);
+  --ok: oklch(0.76 0.15 155);
+  --warn: oklch(0.82 0.16 85);
+  --destructive: oklch(0.7 0.19 25);
+  --tone-success: #52cd86;
+  --tone-success-fg: #98e2b1;
+  --tone-success-bg: #092917;
+  --tone-success-border: #1c5434;
+  --tone-warning: #f3ba25;
+  --tone-warning-fg: #f4c582;
+  --tone-warning-bg: #2f1e02;
+  --tone-warning-border: #604008;
+  --tone-danger: #ff645f;
+  --tone-danger-fg: #febab2;
+  --tone-danger-bg: #361714;
+  --tone-danger-border: #6c3530;
+  --tone-info: #3ba6f5;
+  --tone-info-fg: #aed1fe;
+  --tone-info-bg: #102239;
+  --tone-info-border: #284972;
+  --tone-neutral: #808080;
+  --tone-neutral-fg: #cecece;
+  --tone-neutral-bg: #222222;
+  --tone-neutral-border: #484848;
+}

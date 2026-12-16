@@ -47,7 +47,7 @@ All JSON. Errors are `{ error, code? }` (400, 401, 403, 404, 409, 413, 429, 503)
   - `POST /v1/admin/import`: a JSON array or NDJSON (the export format), at most 1000 items (413 `too-many` otherwise), body up to 8 MiB. Returns `{ added, skipped, invalid }`. An item is skipped when its `clientId` is already stored, or, with no `clientId`, when its export `id`, title and `createdAt` match a stored item. New items always get new ids.
 - Legacy: `GET /v1/feedback?status=&since=&before=&limit=`, `GET /v1/feedback/:id` (with sender and address hashes, for blocking) and `PATCH /v1/feedback/:id` `{ status: new|claimed|done|spam|trashed (or the old accepted|duplicate|rejected), note? }`.
 
-**Open**: `GET /health` `{ ok, version }`; `GET /` read-only HTML list (latest 200), all output escaped.
+**Open**: `GET /health` `{ ok, version }`; `GET /` the owner console (a React app: list with search, filters, sort and bulk actions; detail with editing and copy as Markdown or JSON; trash with Undo; clean-up with a preview; intake pause/stop and blocks; import and export; reader tokens), with `GET /app.js` and `GET /app.css`. The files hold no data. The console asks for the admin token, keeps it in `sessionStorage` (this tab only), sends it as `Authorization`, and signs out on a 401. No cookies and no CORS headers. Every console response carries `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`; report text is rendered as React text only. With `FEEDBACK_PAGE_TOKEN` set, `GET /` needs `?t=`.
 
 Statuses: `new`, `claimed`, `done`, `spam`, `trashed`.
 
@@ -61,6 +61,8 @@ FEEDBACK_ADMIN_TOKEN=... bun start      # data in ./data/feedback.db
 ```
 
 ## Build
+
+The console source is in `console/` (React and Tailwind, the look copied from claude-manager 3.22.1 into `console/theme.css`, nothing imported from the root project). `bun run build:console` bundles it into `console/dist/` (not committed); `src/console.route.ts` imports the three files as text, so they end up inside the compiled binary. Every `build:*` script and `bun start` run it first, and `bun test` builds it when it is missing (rerun `bun run build:console` after you change `console/`).
 
 ```sh
 bun run build:android      # dist/app, aarch64 ELF, interpreter /system/bin/linker64 (panel-termux on the phone)
@@ -82,7 +84,7 @@ Check the Android build: `file dist/app` must say `ELF 64-bit LSB ... ARM aarch6
 
 ## Protect the page with Cloudflare Access
 
-Only `GET /` is meant for a browser. The API paths use bearer tokens and must stay reachable without a login.
+Only `GET /`, `/app.js` and `/app.css` are meant for a browser (the console). The API paths use bearer tokens and must stay reachable without a login.
 
 1. Cloudflare Zero Trust, Access, Applications, Add, Self-hosted.
 2. Application domain `cm-feedback.malikkurosaki.com`, no path (whole host).
