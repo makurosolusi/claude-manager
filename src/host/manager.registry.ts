@@ -35,10 +35,10 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 export class ManagerRegistry extends RegistrySwitch {
   /** Starts a manager, or continues the project's pinned one unless `separate`. `ownerTry`: the owner's own start, which may try an exhausted connection (`ownerTries`). */
   async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; unattended?: boolean; workspace?: boolean; ownerTry?: boolean }): Promise<ManagerRecord> {
-    await checkCwd(o.cwd);
     if (o.model) chatArgv({ id: crypto.randomUUID(), mode: "new", model: o.model }); // 400 on a bad model before anything is created
     const pinned = pinnedFor(this.state, projectKeyOf(o.cwd));
     if (pinned && !o.separate && !o.unattended) {
+      await checkCwd(o.cwd); // `launch` checks it otherwise, once it holds a cap slot
       if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID(), "owner", [], "owner", { ownerTry: o.ownerTry });
       return { ...pinned };
     }
@@ -51,7 +51,6 @@ export class ManagerRegistry extends RegistrySwitch {
    * when the resume is refused because the session runs in the background (spike F13).
    */
   async adopt(o: { sessionId: string; cwd: string; mode: "resume" | "fork"; agent?: string; workspace?: boolean }): Promise<ManagerRecord> {
-    await checkCwd(o.cwd);
     if (o.mode === "fork") return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, forkedFrom: o.sessionId, ...forkTitle(this.state.managers, o.sessionId), ...(o.workspace ? { workspace: true } : {}) }, { fork: o.sessionId })) };
     if (this.state.managers.some((m) => m.id === o.sessionId)) throw new CliError(`session ${o.sessionId} is already a host manager`, 1, "conflict");
     const rec = await this.launch({ id: o.sessionId, cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.workspace ? { workspace: true } : {}) }, "resume");

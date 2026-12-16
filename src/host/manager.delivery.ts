@@ -5,7 +5,7 @@ import { CliError } from "../cli.error.ts";
 import { markForgotten } from "./host.forgotten.ts";
 import { within } from "./chat.lines.ts";
 import type { CutBy, ManagerRecord } from "./host.types.ts";
-import { checkMessage, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
+import { checkCwd, checkMessage, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { dropOrder } from "../policy/policy.orders.ts";
 import { forgetDelivered, markApp } from "../policy/policy.orders.delivered.ts";
@@ -228,6 +228,12 @@ export abstract class RegistryDelivery extends TerminalChildren {
   protected async launch(o: Parameters<typeof newRecord>[0], mode: LaunchMode, prompt?: string, ownerTry = false): Promise<ManagerRecord> {
     if (prompt) checkMessage(prompt, "prompt");
     const release = await this.reserve();
+    try {
+      await checkCwd(o.cwd); // after the cap slot: concurrent starts meet the cap in the order they came, however long the look takes
+    } catch (err) {
+      release();
+      throw err;
+    }
     const rec = newRecord(o, this.now());
     rec.label = labelFor(rec.cwd, this.state.managers);
     try {
