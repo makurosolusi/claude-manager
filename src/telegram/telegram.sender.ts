@@ -6,7 +6,7 @@ import { loadState } from "../host/host.state.ts";
 import { projectPart } from "../host/manager.label.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
 
-// The one header of every Telegram message a manager triggers: line 1 "<machine> · <project>" ("office · panel-termux"), so
+// The one header of every Telegram message a manager triggers: line 1 "<machine> · <project>" ("office · my-app"), so
 // the owner knows what it is about when one machine runs several projects; line 2 the manager's identity ("<name> · id
 // <8> · <machine> · v<version> · <branch>"). Every field comes from the host registry or the runtime, never from model text.
 

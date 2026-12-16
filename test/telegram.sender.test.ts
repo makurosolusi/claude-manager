@@ -12,7 +12,7 @@ import { asMarkdown } from "../src/telegram/telegram.text.ts";
 import type { OutItem } from "../src/telegram/telegram.types.ts";
 import { useTempHome } from "./test.home.ts";
 
-// Every Telegram message a manager triggers names the machine and the project: "office · panel-termux", through one helper.
+// Every Telegram message a manager triggers names the machine and the project: "office · my-app", through one helper.
 
 useTempHome();
 const T0 = 1_800_000_000_000; // test-only clock
@@ -22,8 +22,8 @@ const logsOf = () => {
 };
 
 test("the prefix names the machine and the project of a manager in another project", () => {
-  expect(senderPrefix({ machine: "office", project: "panel-termux" })).toBe("office · panel-termux");
-  expect(senderPrefix({ machine: "office", project: "/work/panel-termux", cwd: "/work/other" })).toBe("office · panel-termux");
+  expect(senderPrefix({ machine: "office", project: "my-app" })).toBe("office · my-app");
+  expect(senderPrefix({ machine: "office", project: "/work/my-app", cwd: "/work/other" })).toBe("office · my-app");
 });
 
 test("without a project the folder of the manager's cwd names it", () => {
@@ -45,11 +45,11 @@ test("path: a milestone is sent under its sender's project, one project per mess
   const db = openNodesDb();
   try {
     markChannelReady(db, T0);
-    appendReport(db, { kind: "done", title: "a", telegram: "release done", project: "/work/panel-termux" }, T0);
+    appendReport(db, { kind: "done", title: "a", telegram: "release done", project: "/work/my-app" }, T0);
     appendReport(db, { kind: "done", title: "b", telegram: "docs done", project: "/work/shop" }, T0 + 1);
     const { lines, log } = logsOf();
     const first = dueMilestones(db, "office", T0 + MILESTONE_BATCH_MS, log);
-    expect(first!.text).toBe(asMarkdown(`**office · panel-termux**\n\`office · v${pkg.version}\`\nrelease done\n+1 update lagi menyusul`)); // the shop report follows in its own message
+    expect(first!.text).toBe(asMarkdown(`**office · my-app**\n\`office · v${pkg.version}\`\nrelease done\n+1 update lagi menyusul`)); // the shop report follows in its own message
     expect(first!.text).not.toContain("docs done");
     expect(lines).toEqual([]);
   } finally {
@@ -101,9 +101,9 @@ test("path: a node's report relayed by the laptop (ask, blocker, alert, done) na
     nameOf: (id) => id, inQuiet: () => false, now: () => T0, log,
   });
   const it = (id: string, kind: "ask" | "blocker" | "alert" | "done", project?: string) => ({ id, v: 1 as const, kind, title: `t ${id}`, body: "", refs: [], createdAt: 1, rowid: 1, ...(project ? { project } : {}) });
-  n.onNodeReports("office", [it("1", "ask", "panel-termux"), it("2", "blocker", "panel-termux"), it("3", "alert", "shop"), it("4", "done", "shop"), it("5", "done")]);
+  n.onNodeReports("office", [it("1", "ask", "my-app"), it("2", "blocker", "my-app"), it("3", "alert", "shop"), it("4", "done", "shop"), it("5", "done")]);
   expect(pushed.map((p) => p.text.split("]")[0])).toEqual([
-    "[office · panel-termux, unverified", "[office · panel-termux, unverified", "[office · shop, unverified", "[office · shop, unverified", `[office · ${PROJECT_UNKNOWN}, unverified`,
+    "[office · my-app, unverified", "[office · my-app, unverified", "[office · shop, unverified", "[office · shop, unverified", `[office · ${PROJECT_UNKNOWN}, unverified`,
   ]);
   expect(lines).toHaveLength(1);
 });

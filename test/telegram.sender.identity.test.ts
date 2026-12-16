@@ -59,12 +59,12 @@ test("node_report from this repo's manager, with no project in its deps, is pref
 
 test("an old row with no project but a known manager is named from the registry; the owner's name wins and a manager in another project differs", () => {
   writeRole("office");
-  register(MID, repo("panel-termux", "main"), { name: "Panel lead" });
+  register(MID, repo("my-app", "main"), { name: "Panel lead" });
   const db = openNodesDb();
   markChannelReady(db, Date.now());
   appendReport(db, { kind: "done", title: "a", telegram: "old row", managerId: MID });
   db.close();
-  expect(sent()).toBe(asMarkdown(`**office · panel-termux**\n\`Panel lead · id 731dc1fb · office · ${V} · main\`\nold row`));
+  expect(sent()).toBe(asMarkdown(`**office · my-app**\n\`Panel lead · id 731dc1fb · office · ${V} · main\`\nold row`));
 });
 
 test("a field that is not known is left out of line 2, never shown as unknown", () => {
