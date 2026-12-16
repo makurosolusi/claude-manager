@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { clampRailWidth, RAIL_DEFAULT_PX, RAIL_MIN_PX, RAIL_MAX_PX, railKeyWidth, readRailWidth, saveRailWidth } from "@/lib/workspace.rail.width.ts";
 
 /** Marks the collapsed icon strip inside the pane: the handle hides while it is there (`has-` on the aside). */
@@ -11,6 +11,7 @@ export const RAIL_COLLAPSED_ATTR = "data-rail-collapsed";
 export function ResizableRail({ className, children }: { className?: string; children: ReactNode }) {
   const box = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(RAIL_DEFAULT_PX);
+  const [dragging, setDragging] = useState(false); // no easing under the pointer
   useEffect(() => setWidth(clampRailWidth(readRailWidth(), innerWidth)), []); // storage is read after hydration, never during render
   const set = (w: number, persist: boolean) => {
     const next = clampRailWidth(w, innerWidth);
@@ -24,10 +25,12 @@ export function ResizableRail({ className, children }: { className?: string; chi
     const move = (ev: globalThis.PointerEvent) => set(ev.clientX - left, false);
     const up = (ev: globalThis.PointerEvent) => {
       set(ev.clientX - left, true);
+      setDragging(false);
       document.body.style.removeProperty("cursor");
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
     };
+    setDragging(true);
     document.body.style.cursor = "col-resize";
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
@@ -39,7 +42,9 @@ export function ResizableRail({ className, children }: { className?: string; chi
     set(next, true);
   };
   return (
-    <aside ref={box} style={{ width }} className={`group/rail relative flex-none border-r bg-card/40 ${className ?? ""}`}>
+    // The compact chats rail (52 px) beside the 52 px projects strip is 104 px; the width eases over 150 ms once the saved state is read, and not at all for reduced motion.
+    <aside ref={box} style={{ "--rail-w": `${width}px` } as CSSProperties}
+      className={`group/rail relative w-(--rail-w) flex-none border-r bg-card/40 has-[[data-rail-compact]]:w-26 has-[[data-rail-ready]]:motion-safe:transition-[width] has-[[data-rail-ready]]:motion-safe:duration-150 ${dragging ? "motion-safe:transition-none!" : ""} ${className ?? ""}`}>
       {children}
       <div
         role="separator" aria-orientation="vertical" aria-label="Resize chats pane" aria-valuemin={RAIL_MIN_PX} aria-valuemax={RAIL_MAX_PX} aria-valuenow={width} tabIndex={0}

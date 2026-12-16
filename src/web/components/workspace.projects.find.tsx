@@ -1,0 +1,18 @@
+import { Search } from "lucide-react";
+
+export const FIND_ID = "workspace-find-project";
+
+/** The "Find a project" box under the projects header; ⌘P focuses it and ↓ moves into the tree. */
+export function ProjectsFind({ value, onChange }: { value: string; onChange: (q: string) => void }) {
+  return (
+    <div className="px-2 pb-1.5">
+      <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
+        <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
+        <input id={FIND_ID} type="search" aria-label="Find a project" aria-keyshortcuts="Meta+P" placeholder="Find a project" value={value} onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); document.querySelector<HTMLElement>('[role=tree][aria-label="Projects"] [role=treeitem]')?.focus(); } }}
+          className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
+        <kbd className="hidden flex-none font-sans text-[11px] text-muted-foreground sm:inline">⌘P</kbd>
+      </label>
+    </div>
+  );
+}
