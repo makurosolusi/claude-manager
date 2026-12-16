@@ -71,20 +71,20 @@ FEEDBACK_ADMIN_TOKEN=... bun start      # data in ./data/feedback.db
 The console source is in `console/` (React and Tailwind, the look copied from claude-manager 3.22.1 into `console/theme.css`, nothing imported from the root project). `bun run build:console` bundles it into `console/dist/` (not committed); `src/console.route.ts` imports the three files as text, so they end up inside the compiled binary. Every `build:*` script and `bun start` run it first, and `bun test` builds it when it is missing (rerun `bun run build:console` after you change `console/`).
 
 ```sh
-bun run build:android      # dist/app, aarch64 ELF, interpreter /system/bin/linker64 (panel-termux on the phone)
+bun run build:android      # dist/app, aarch64 ELF, interpreter /system/bin/linker64 (the hosting panel on the phone)
 bun run build:linux-arm64  # dist/app-linux-arm64 (glibc)
 bun run build:local        # dist/app-local, for this machine
 ```
 
 Check the Android build: `file dist/app` must say `ELF 64-bit LSB ... ARM aarch64 ... interpreter /system/bin/linker64`.
 
-## Deploy on panel-termux (cm-feedback.malikkurosaki.com)
+## Deploy on the phone's hosting panel (cm-feedback.malikkurosaki.com)
 
 1. In the panel, create a site (name e.g. `cm-feedback`), domain `cm-feedback.malikkurosaki.com`, no database. The panel assigns `PORT`.
 2. Env for the site (site page, then "Save and restart"): `FEEDBACK_ADMIN_TOKEN`, optionally `FEEDBACK_PAGE_TOKEN` (and the legacy `FEEDBACK_DEVICE_TOKENS` until every machine is updated). Do not set `PORT`.
 3. Health check path: `/health` (expect 2xx/3xx).
 4. Upload `dist/app` in the site's Deploy card. The panel stores it as `app` and runs it with no arguments. State lives in the site's `data/` (the database); back it up with the panel's backup.
-5. Upgrading from 0.1.0 (migration v4 runs on first start and keeps every item; `accepted` becomes `claimed` by `owner`, `duplicate`/`rejected` become `done` with that label): back up in the panel first, keep the old binary as `app-0.1.0`, upload, check `GET /health` says the version you built (0.3.0 adds migration v5, which only adds `trashed_from` and indexes and fills in missing trash dates; rolling back to 0.2.0 is safe), then send a test report with no auth (`curl -X POST <url>/v1/feedback -H 'content-type: application/json' -d '{"kind":"question","title":"deploy check","project":"deploy-check"}'`, expect 200) and mark it `spam` with `PATCH`.
+5. Upgrading from 0.1.0 (migration v4 runs on first start and keeps every item; `accepted` becomes `claimed` by `owner`, `duplicate`/`rejected` become `done` with that label): back up in the panel first, keep the old binary as `app-0.1.0`, upload, check `GET /health` says the version you built (0.3.0 adds migration v5, which only adds `trashed_from` and indexes and fills in missing trash dates; 0.5.0 adds migration v6, which only adds the triage columns `group_id`, `category`, `priority`, `assigned_to`, `merged_into` and the `rule` and `audit` tables; rolling back to any earlier binary is safe), then send a test report with no auth (`curl -X POST <url>/v1/feedback -H 'content-type: application/json' -d '{"kind":"question","title":"deploy check","project":"deploy-check"}'`, expect 200) and mark it `spam` with `PATCH`.
 6. Rollback: upload the old binary again. Migration v4 only adds columns and tables, so the old code runs on the new database (old clients without a token get 401 again and keep their reports queued). Restore the backup only to undo the status mapping.
 7. Readers: create a token with `POST /v1/admin/tokens` (read the admin token from a file, not the command line) and store it on the machine as `cm-feedback-reader`. The admin token goes in as `cm-feedback-admin`. Deploy the server before the client release.
 
