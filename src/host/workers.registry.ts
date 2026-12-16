@@ -2,7 +2,8 @@ import { readBeats, workerHealth } from "../policy/heartbeat.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { isUnsafeCall } from "./crash.recovery.ts";
-import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, capBytes } from "./workers.carry.ts";import { STOP_NOT_CONFIRMED, StopTimeouts, canResume } from "./workers.control.ts";
+import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, capBytes } from "./workers.carry.ts";
+import { STOP_NOT_CONFIRMED, StopTimeouts, canResume } from "./workers.control.ts";
 import { subagentTranscripts, transcriptTokens } from "./workers.ledger.ts";
 import { RunningFileSync } from "./workers.running.ts";
 import { ShellTracker } from "./workers.shells.ts";
@@ -36,8 +37,7 @@ export interface WorkerRegistryOptions {
   /** Test seams for `writeUnsafeFile` and for `findTranscript` (the manager's transcript). */
   writeUnsafe?: (managerId: string, file: WorkersFile | null) => void;
   transcriptOf?: (sessionId: string) => string | null;
-  /** Test seam for the running-workers file; silent when `writeUnsafe` is given alone. */
-  writeRunning?: (path: string, data: unknown) => void;
+  writeRunning?: (path: string, data: unknown) => void; // test seam for the running-workers file; silent when `writeUnsafe` is given alone
   /** Asks the manager's child to stop a task again (`ChatProcess.stopTask`). Default: no retry. */
   retryStop?: (taskId: string) => Promise<unknown>;
   /** The `stopping` timeout's timers (tests; default `setTimeout`/`clearTimeout`) and its log (default silent). */

@@ -37,20 +37,21 @@ export function holdReason(running: number, m: MachineLoad): string {
 
 const readMachine = (): MachineLoad => ({ availableBytes: availableMemory(), load1: loadavg()[0] ?? 0, cores: cpus().length || 1 });
 
-/** `host/workers/<managerId>.running.json` (written by src/host/workers.running.ts): `{ running: number[] }`, last-seen times in ms. */
+/** `host/workers/<managerId>.running.json` (written by src/host/workers.running.ts): `{ running: { id, t }[] }`: Agent tool_use id and last-seen time in ms. */
 export const runningFilePath = (managerId: string) => join(appDir(), "host", "workers", `${managerId}.running.json`);
 
-/** How many workers in the manager's running file were seen within `RUNNING_FRESH_MS`; 0 when the file is missing or not ours. */
-function runningWorkers(managerId: string, now: number): number {
+/** The workers in the manager's running file seen within `RUNNING_FRESH_MS` (their tool_use ids); none when the file is missing or not ours. */
+function runningWorkers(managerId: string, now: number): string[] {
   let text: string;
   try {
     text = readFileSync(runningFilePath(managerId), "utf8");
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw err; // the hook goes on without the governor
   }
   const running = (JSON.parse(text) as { running?: unknown } | null)?.running;
-  return Array.isArray(running) ? running.filter((t) => typeof t === "number" && now - t < RUNNING_FRESH_MS).length : 0;
+  if (!Array.isArray(running)) return [];
+  return running.filter((e): e is { id: string; t: number } => !!e && typeof e.t === "number" && now - e.t < RUNNING_FRESH_MS).map((e) => String(e.id));
 }
 
 /** The denial for a manager's Agent launch when too many workers run for this machine, or null. `machine` is a test seam. */
@@ -58,15 +59,18 @@ export function governorResult(input: HookInput, env: Record<string, string | un
   if ((input.tool_name !== "Agent" && input.tool_name !== "Task") || (input.agent_id !== undefined && input.agent_id !== null)) return null;
   const managerId = env[HOST_SESSION_ENV] || input.session_id;
   if (typeof managerId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(managerId)) return null;
+  const self = typeof input.tool_use_id === "string" && input.tool_use_id ? input.tool_use_id : null;
   let running: number;
   try {
-    running = runningWorkers(managerId, now);
+    // The host records this very call before its hook runs: leave it out. Without its id it may be in the count, so allow one more.
+    const ids = runningWorkers(managerId, now);
+    running = self ? ids.filter((id) => id !== self).length : Math.max(0, ids.length - 1);
   } catch (err) {
     // Fail open: a file we cannot read must never block a launch. Name only, the message can quote the file.
     process.stderr.write(`claude-manager hook: worker governor allowed the launch, running file unreadable (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})\n`);
     return null;
   }
-  if (!running) return null;
+  if (!running) return null; // "refuse only when running > cap" without an id is the same as running - 1 >= cap
   const m = machine();
   if (running < workerCap(m)) return null;
   return { decision: "deny", row: "unknown", cap: null, rule: GOVERNOR_RULE, reason: holdReason(running, m) };

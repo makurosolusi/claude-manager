@@ -13,18 +13,31 @@ const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
 export interface Sized { size: SizeLabel; minutes: number; own: string[] }
 
-const SIZE_RE = /\bsize\s+(XS|S|M)\b/i;
-const MINUTES_RE = /[≈~]\s*(\d+)\s*min/i;
-const OWN_RE = /^[\s*_>-]*Own\**\s*:\**\s*(.+)$/im;
+/** "size M" with its minutes right after it: "size M (≈240 min)" or "S ≈60 min". */
+const SIZE_RE = /\bsize\s+(XS|S|M)\b(?:\s*\(?\s*[≈~]\s*(\d+)\s*min)?/i;
+const OWN_RE = /^[\s*_>-]*Own\**\s*:\**\s*(.*)$/im;
+const BULLET_RE = /^\s*[-*•]\s+\S/;
 const PATH_TOKEN = /[\w.*/@-]*\*[\w.*/@-]*|[\w.@-]+\/[\w.*/@-]*|[\w@-]+(?:\.[\w@-]+)*\.[A-Za-z0-9]{2,}/g;
 
 /** The size, expected minutes and Own globs of a brief, or null when it names no size. */
 export function sizeOf(prompt: string): Sized | null {
-  const size = SIZE_RE.exec(prompt)?.[1]?.toUpperCase() as SizeLabel | undefined;
+  const m = SIZE_RE.exec(prompt);
+  const size = m?.[1]?.toUpperCase() as SizeLabel | undefined;
   if (!size) return null;
-  const explicit = Number(MINUTES_RE.exec(prompt)?.[1]);
-  const line = (OWN_RE.exec(prompt)?.[1] ?? "").split(/don'?t touch/i)[0] ?? "";
-  return { size, minutes: explicit > 0 ? explicit : SIZE_MINUTES[size], own: [...new Set(line.match(PATH_TOKEN) ?? [])] };
+  const explicit = Number(m?.[2]);
+  return { size, minutes: explicit > 0 ? explicit : SIZE_MINUTES[size], own: [...new Set(ownText(prompt).match(PATH_TOKEN) ?? [])] };
+}
+
+/** The Own line plus the bullet lines right under it, cut at "Don't touch". */
+function ownText(prompt: string): string {
+  const m = OWN_RE.exec(prompt);
+  if (!m) return "";
+  const lines = [m[1] ?? ""];
+  for (const l of prompt.slice(m.index + m[0].length).split("\n").slice(1)) {
+    if (!BULLET_RE.test(l)) break;
+    lines.push(l.replace(/^\s*[-*•]\s+/, ""));
+  }
+  return lines.join("\n").split(/don'?t touch/i)[0] ?? "";
 }
 
 /** True when `path` falls under `glob` (a file, a folder, or a pattern with * and **), matched from any folder of the path. */

@@ -42,7 +42,7 @@ export interface MemoryDeps {
 
 const real = (): MemoryDeps => ({
   platform: process.platform,
-  vmStat: () => Bun.spawnSync(["vm_stat"]).stdout.toString(),
+  vmStat: () => Bun.spawnSync(["/usr/bin/vm_stat"]).stdout.toString(),
   meminfo: () => readFileSync("/proc/meminfo", "utf8"),
   now: Date.now,
   cachePath: join(appDir(), "machine-memory.json"),

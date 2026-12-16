@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { holdReason, governorResult, RUNNING_FRESH_MS, WORKERS_MAX, workerCap } from "../src/policy/worker.governor.ts";
 import { availableMemory, parseMeminfo, parseVmStat, resetMemoryCache } from "../src/storage/machine.memory.ts";
 import { WorkerRegistry } from "../src/host/workers.registry.ts";
+import { writeWorkersJson } from "../src/host/workers.unsafe.ts";
 import { duration, matchesOwn, noteEdit, sizeOf, sizeWarnings } from "../src/host/workers.size.ts";
 import { readMachine } from "../src/testing/test.governor.ts";
 import { WatchBadges } from "../src/web/components/worker.watch.badge.tsx";
@@ -33,6 +34,19 @@ describe("brief parse", () => {
     expect(sizeOf("size XS")?.minutes).toBe(15);
     expect(sizeOf("size S")?.minutes).toBe(60);
     expect(sizeOf("size M (no more)")?.minutes).toBe(240);
+  });
+  test("minutes are read only next to the size label", () => {
+    expect(sizeOf("takes ~3 min to read. size M (≈240 min)")?.minutes).toBe(240);
+    expect(sizeOf("about ~3 min to read. size S ≈60 min")?.minutes).toBe(60);
+    expect(sizeOf("about ~3 min to read. size M")?.minutes).toBe(240);
+  });
+  test("a bulleted Own list is read, and an edit to its second file gives no warning", () => {
+    const prompt = "size S\nOwn:\n- src/one.ts\n* src/two.ts\n\nNotes: other.ts";
+    expect(sizeOf(prompt)?.own).toEqual(["src/one.ts", "src/two.ts"]);
+    const { r } = reg();
+    r.onEvent(agentCall("t1", { description: "d", prompt, run_in_background: true }));
+    r.onEvent({ type: "worker", parentToolUseId: "t1", kind: "assistant", toolUses: [{ id: "e1", name: "Edit", input: { file_path: "/repo/src/two.ts" } }] });
+    expect(r.list()[0]!.warnings).toBeUndefined();
   });
   test("a missing size gives none, and a brief without Own has no globs", () => {
     expect(sizeOf("Run git status. Own: a.ts")).toBeNull();
@@ -104,31 +118,45 @@ describe("governor", () => {
     const input = { tool_name: "Agent", session_id: MID };
     const tight = () => ({ availableBytes: 1.1 * GB, load1: 9.2, cores: 8 });
     const roomy = () => ({ availableBytes: 40 * GB, load1: 0, cores: 8 });
-    const file = (running: number[]) => {
+    const file = (times: number[]) => {
       const dir = join(home, "host", "workers");
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, `${MID}.running.json`), JSON.stringify({ running }));
+      writeFileSync(join(dir, `${MID}.running.json`), JSON.stringify({ running: times.map((t, i) => ({ id: `w${i}`, t })) }));
     };
+    const me = { ...input, tool_use_id: "me" };
     test("holds a launch at the cap, lets it through below it, and ignores stale and worker calls", () => {
       file([T0 - 1000]);
-      expect(governorResult(input, {}, T0, tight)?.reason).toBe("Holding this worker: 1 running, the machine has 1.1 GB available and load 9.2 (cap 1). Wait for one to finish.");
-      expect(governorResult(input, {}, T0, roomy)).toBeNull();
-      expect(governorResult({ ...input, agent_id: "a1" }, {}, T0, tight)).toBeNull();
-      expect(governorResult({ ...input, tool_name: "Bash" }, {}, T0, tight)).toBeNull();
+      expect(governorResult(me, {}, T0, tight)?.reason).toBe("Holding this worker: 1 running, the machine has 1.1 GB available and load 9.2 (cap 1). Wait for one to finish.");
+      expect(governorResult(me, {}, T0, roomy)).toBeNull();
+      expect(governorResult({ ...me, agent_id: "a1" }, {}, T0, tight)).toBeNull();
+      expect(governorResult({ ...me, tool_name: "Bash" }, {}, T0, tight)).toBeNull();
     });
     test("a stale entry does not count, a fresh one beside it does", () => {
       file([T0 - RUNNING_FRESH_MS - 1000]);
-      expect(governorResult(input, {}, T0, tight)).toBeNull();
+      expect(governorResult(me, {}, T0, tight)).toBeNull();
       file([T0 - RUNNING_FRESH_MS - 1000, T0 - 1000]);
-      expect(governorResult(input, {}, T0, tight)?.reason).toContain("1 running");
+      expect(governorResult(me, {}, T0, tight)?.reason).toContain("1 running");
+    });
+    test("the launch being checked is not counted: the first launch passes at cap 1, the second is held", () => {
+      const r = new WorkerRegistry({ managerId: MID, now: () => T0, writeUnsafe: () => {}, writeRunning: writeWorkersJson });
+      r.onEvent(agentCall("t1", { description: "d", prompt: "p", run_in_background: true }));
+      expect(governorResult({ ...input, tool_use_id: "t1" }, {}, T0, tight)).toBeNull();
+      r.onEvent(agentCall("t2", { description: "d", prompt: "p", run_in_background: true }));
+      expect(governorResult({ ...input, tool_use_id: "t2" }, {}, T0, tight)?.reason).toContain("1 running");
+    });
+    test("without a tool_use_id one entry may be the call itself: held only above the cap", () => {
+      file([T0 - 1000]);
+      expect(governorResult(input, {}, T0, tight)).toBeNull();
+      file([T0 - 1000, T0 - 2000]);
+      expect(governorResult(input, {}, T0, tight)).not.toBeNull();
     });
     test("an unreadable running file allows the launch", () => {
       mkdirSync(join(home, "host", "workers", `${MID}.running.json`), { recursive: true });
-      expect(governorResult(input, {}, T0, tight)).toBeNull();
+      expect(governorResult(me, {}, T0, tight)).toBeNull();
     });
     test("nothing running means no machine read at all", () => {
       let reads = 0;
-      expect(governorResult(input, {}, T0, () => (reads++, tight()))).toBeNull();
+      expect(governorResult(me, {}, T0, () => (reads++, tight()))).toBeNull();
       expect(reads).toBe(0);
     });
   });
@@ -137,7 +165,7 @@ describe("governor", () => {
     const writes: unknown[] = [];
     const r = new WorkerRegistry({ managerId: MID, now: () => T0, writeUnsafe: () => {}, writeRunning: (_p, data) => void writes.push(data) });
     r.onEvent(agentCall("t1", { description: "d", prompt: "p", run_in_background: true }));
-    expect(writes).toEqual([{ running: [T0] }]);
+    expect(writes).toEqual([{ running: [{ id: "t1", t: T0 }] }]);
     expect(r.markAllStopped("test")).toBe(1);
     expect(writes.at(-1)).toBeNull();
   });

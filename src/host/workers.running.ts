@@ -11,13 +11,14 @@ const ROUND_MS = 60_000;
 const LIVE = new Set(["running", "stopping"]);
 
 /** Last event or heartbeat of each of the manager's own live workers (nested ones are their parent's business). */
-function lastSeen(recs: Iterable<Rec>, managerId: string, now: number): number[] {
+function lastSeen(recs: Iterable<Rec>, managerId: string, now: number): { id: string; t: number }[] {
   const live = [...recs].filter((r) => LIVE.has(r.status) && !r.parent);
   // The heartbeat dir is only read for a worker whose events went quiet (a long shell command).
   const beats = live.some((r) => now - r.activeAt >= ROUND_MS) ? readBeats(managerId) : null;
   return live.map((r) => {
     const beat = r.agentId ? beats?.get(r.agentId)?.ts ?? 0 : 0;
-    return Math.floor(Math.max(r.activeAt, beat) / ROUND_MS) * ROUND_MS;
+    // The Agent tool_use id lets the governor leave out the very launch it is checking.
+    return { id: r.toolUseId, t: Math.floor(Math.max(r.activeAt, beat) / ROUND_MS) * ROUND_MS };
   });
 }
 
