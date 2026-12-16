@@ -30,7 +30,7 @@ describe("the dock", () => {
   test("docked it is the 280 px aside#chat-dock with every card open", () => {
     const out = dock(true);
     expect(out).toContain('<aside id="chat-dock"');
-    expect(out).toContain("w-70");
+    expect(out).toContain("width:280px");
     for (const id of ["running", "session", "work"]) expect(out).toMatch(new RegExp(`<details id="dock-${id}" open=""`));
     expect(out).not.toContain('id="dock-team"');
   });

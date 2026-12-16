@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { DeleteResult } from "../../attachments/storage.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { markDeleted, markRestored, onBatchRestored } from "@/lib/attachments.deleted.ts";
 import { plural } from "@/lib/format.ts";
@@ -71,13 +72,29 @@ export function useImageDelete(onDeleted: () => void) {
 
 export type ImageDelete = ReturnType<typeof useImageDelete>;
 
-/** The confirm and the failure line of the delete flow. */
-export function DeleteFlowView({ flow }: { flow: ImageDelete }) {
+/**
+ * The confirm and the failure line of the delete flow. `inline` (inside an expanded panel, which is a modal layer already)
+ * asks in a card in that layer instead of a second dialog on top of it.
+ */
+export function DeleteFlowView({ flow, inline = false }: { flow: ImageDelete; inline?: boolean }) {
   const n = flow.ask?.items.length ?? 0;
+  const title = `Delete ${plural(n, "image")}?`;
+  const body = flow.ask ? deleteConfirmText(flow.ask.check) : "";
   return (
     <>
       {flow.error && <p role="alert" className="text-xs text-tone-danger-fg">{flow.error}</p>}
-      <ConfirmDialog open={flow.ask !== null} title={`Delete ${plural(n, "image")}?`} body={flow.ask ? deleteConfirmText(flow.ask.check) : ""} confirmLabel="Delete" destructive busy={flow.busy} onConfirm={flow.confirm} onCancel={flow.cancel} />
+      {inline && flow.ask && (
+        <div role="group" aria-label={title} className="flex flex-col gap-2 rounded-md border border-tone-danger-border bg-card p-3 text-sm">
+          <p className="font-medium">{title}</p>
+          <p className="text-muted-foreground">{body}</p>
+          <div className="flex justify-end gap-2">
+            {/* Starts on Cancel so a stray Enter never confirms. */}
+            <Button type="button" variant="outline" autoFocus disabled={flow.busy} onClick={flow.cancel}>Cancel</Button>
+            <Button type="button" variant="outline" disabled={flow.busy} onClick={flow.confirm} className="border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg hover:bg-tone-danger-bg/70">{flow.busy ? "Working…" : "Delete"}</Button>
+          </div>
+        </div>
+      )}
+      <ConfirmDialog open={!inline && flow.ask !== null} title={title} body={body} confirmLabel="Delete" destructive busy={flow.busy} onConfirm={flow.confirm} onCancel={flow.cancel} />
     </>
   );
 }

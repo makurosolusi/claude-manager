@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import type { Board, DebtKind, Step } from "../../board/board.types.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
+import { ExpandButton } from "@/components/dock.expand.tsx";
 import { ShellChip } from "@/components/shell.chip.tsx";
 import { EndedShellRow } from "@/components/shell.ended.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -26,18 +27,31 @@ export const WORK_TOP = 3;
 export const dockCardDomId = (id: DockCardId) => `dock-${id}`;
 
 /** One collapsible dock card: a `<details>` whose title row shows a one-line summary while closed; the open state is the owner's, remembered. */
-export function DockCard({ id, title, meta, collapsed, onToggle, flush = false, children }: {
-  id: DockCardId; title: string; meta?: string; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void; /** No body padding (the body brings its own). */ flush?: boolean; children: ReactNode;
+export function DockCard({ id, title, meta, collapsed, onToggle, onExpand, actions, flush = false, children }: {
+  id: DockCardId; title: string; meta?: string; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
+  /** Enlarges the card into the expanded layer (the header's Expand button). */ onExpand?: () => void;
+  /** Extra header controls beside Expand (Files: List / Grid). */ actions?: ReactNode;
+  /** No body padding (the body brings its own). */ flush?: boolean; children: ReactNode;
 }) {
   return (
+    // The header controls sit beside the details, not in it: a button inside the summary would also toggle the card, and a closed
+    // details hides everything but its summary. The summary keeps room for them.
+    <div className="relative">
     <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg border bg-card">
-      <summary className={`flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden ${FOCUS}`}>
+      <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden", actions ? "pr-24 max-sm:pr-36" : "pr-11 max-sm:pr-14", FOCUS)}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
         <span className="text-sm font-medium">{title}</span>
         {meta && <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{meta}</span>}
       </summary>
       <div className={cn("flex flex-col gap-2 border-t", !flush && "p-3")}>{children}</div>
     </details>
+    {(onExpand || actions) && (
+      <div className="absolute top-1.5 right-2 flex items-center gap-1.5 max-sm:top-0">
+        {actions}
+        {onExpand && <ExpandButton id={id} title={title} onClick={onExpand} />}
+      </div>
+    )}
+    </div>
   );
 }
 
