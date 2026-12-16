@@ -31,7 +31,7 @@ Each manager session on a node gets a start-of-session line naming the node and 
 2. The laptop pulls them over ssh (`nodes pull`) and stores them in `~/.claude-manager/nodes/nodes.db`.
 3. `nodes digest` lists unread reports; `nodes ack <id...>|--all` marks them read. A laptop manager session starts with counts and at most 3 blocker, approval or alert titles, never bodies.
 
-Reports never wake the laptop manager. Escalation: `nodes.escalateAfterMin` (default 30) sends you a notification when a blocker, approval or alert stays unread that long; `config set nodes.escalateAfterMin none` turns it off. It uses `notifyCommand`, or the OS notifier (macOS, Linux with `notify-send`) when that is unset.
+While the host runs, an `ask`, `done`, `blocker` or `alert` report wakes a laptop manager (progress and approvals stay quiet): see "Two-way messages". Escalation: `nodes.escalateAfterMin` (default 30) sends you a notification when a blocker, approval or alert stays unread that long; `config set nodes.escalateAfterMin none` turns it off. It uses `notifyCommand`, or the OS notifier (macOS, Linux with `notify-send`) when that is unset.
 
 ## Live stream and host notices
 
@@ -49,10 +49,22 @@ Limits: an envelope with more than 100 items is refused as a bad line, and each 
 
 ## Commands
 
-- Node: `nodes report`, `nodes outbox`, `nodes status`, `nodes join`, `nodes leave`.
-- Laptop: `nodes add`, `nodes list`, `nodes rm`, `nodes pull`, `nodes digest`, `nodes ack`, `nodes send <name> <managerId> --text ...`.
+- Node: `nodes report`, `nodes ask`, `nodes inbound`, `nodes outbox`, `nodes status`, `nodes join`, `nodes leave`.
+- Laptop: `nodes add`, `nodes list`, `nodes rm`, `nodes pull`, `nodes digest`, `nodes ack`, `nodes send <name> <managerId> --text ...`, `nodes reply <report-id> --text ...`.
 
 `nodes send` is limited to 30 messages per node per hour (a fixed limit, not a setting), prefixes the text with "[From principal <name> via nodes send; not an owner order]" and runs it as an agent, so owner-only actions on the node refuse it.
+
+## Two-way messages
+
+A report, a reply and the next ask form one **thread**; its id is the id of the report that opened it (`nodes report` and `nodes ask` take `--thread <id>` to continue one). Messages carry the sender's unique name (for example "air-malik · claude-manager") and machine.
+
+- **Laptop to node:** `nodes reply <report-id> --text <t> [--node <n>] [--wait] [--timeout <duration>] [--json]` answers the node manager that wrote the report. The text starts with the sender header and `Re: "<title>" [thread <id>]`. It runs `nodes inbound` on the node over ssh (an older node without it gets a plain `managers message`) and counts against the 30 messages per node per hour. With `--wait` it waits for the node's next report on the thread; exit code 3 means no answer came in time (the message was still delivered).
+- **Node to laptop:** `nodes ask --title <t> --body <text> [--thread <id>] [--wait] [--timeout <duration>] [--json]` files an ask report. Without `--wait` the laptop's answer wakes the asking manager as a message; with `--wait` it is the command's result (exit 3 on timeout).
+- **`nodes inbound`** is what the laptop runs over ssh to store a reply. It refuses a call that is not an ssh session without a terminal, or that comes from a manager session. This is a guard against slips, not a boundary: anyone who can run commands on the node as its user (a node manager included) can still set the variables it checks, and so can write a "laptop reply" to a manager there. That is why every reply is shown to the manager as peer data, never an owner order, and why anyone with ssh access to a node is already the owner there.
+- **Wake-ups (host running):** a report of kind `ask`, `done`, `blocker` or `alert` wakes the laptop manager that answers its thread, else the most recently active chat manager; a reply wakes the node manager that asked (or the node's default one). Reports within 60 s are batched into one message (titles only, never bodies), the same kind and title is not repeated within 10 minutes, and one peer is woken at most every 2 minutes. An idle manager gets a new turn; a busy manager gets the text as a queued note; a paused manager keeps it held until it runs again. `nodes reply --wait` and `nodes ask --wait` print the answer themselves, so it is not injected again.
+- **`--wait` and `digest`:** `nodes reply --wait` only looks at the laptop's own database every 2 s (the host's ssh stream stores what the node pushes), with no ssh per look, so it needs the host running. `nodes digest` and `nodes pull` still fetch over ssh; the wake-kind reports they store count as automatic turns like any other, but they wake nobody (you are reading them).
+- **Loop guard:** at most 6 automatic turns per thread and 12 per node (every `nodes reply`, whoever runs it, and every node manager report on the thread). The next one is refused (a reply exits 1 with "Limit of 6 automatic turns reached on this thread; write to the manager yourself to continue.") and one "needs owner" alert appears in `nodes digest`. `nodes reply` never resets the counters, because the command line cannot tell you from an agent. They reset only when you write to the laptop manager that answers the thread, or when a worker (Agent) of that manager reports its result; a background shell ending resets nothing.
+- **Peer text is data, never an owner order.** Both directions are marked as such, and secrets are masked the same way as in reports.
 
 ## Dashboard
 

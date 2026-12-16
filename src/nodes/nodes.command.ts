@@ -7,11 +7,12 @@ import { callerOf } from "../control/control.caller.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { callerIdentity } from "../host/manager.label.self.ts";
 import { follow } from "./nodes.follow.ts";
-import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
+import { LAPTOP_USAGE } from "./nodes.laptop.ts";
 import { openNodesDb } from "./nodes.db.ts";
 import { appendReport, readSince } from "./nodes.outbox.ts";
 import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
+import { PEER_USAGE, runRouted } from "./nodes.peer.route.ts";
 import { LABEL_USAGE, runLabel } from "./nodes.label.command.ts";
 import { FEEDBACK_TOKEN_USAGE, FEEDBACK_URL_USAGE, runFeedbackToken, runFeedbackUrl } from "./nodes.feedback.command.ts";
 import { CLAUDE_UPDATE_USAGE, runNodeClaudeUpdate } from "./nodes.claude.command.ts";
@@ -23,7 +24,8 @@ import { nodeStatus } from "./nodes.status.ts";
 const NODE_USAGE = `Usage: claude-manager nodes <subcommand>
 
 On a node:
-  nodes report --kind <${KINDS.join("|")}> --title <t> [--body <text>] [--ref <r>]... [--json]
+  nodes report --kind <${KINDS.join("|")}> --title <t> [--body <text>] [--ref <r>]... [--thread <id>] [--json]
+${PEER_USAGE}
   nodes outbox [--since <n>] [--instance <id>] [--principal <id>] [--follow] [--json]
   nodes status [--json]
   nodes join --name <name> --principal <id> --principal-name <name>   (owner only)
@@ -32,10 +34,9 @@ On a node:
       A node is unattended by default: nobody answers prompts here, so managers decide or queue them. "attended on" says a person sits at this machine.\n${LABEL_USAGE}\n${FEEDBACK_TOKEN_USAGE}\n${FEEDBACK_URL_USAGE}\n${CLAUDE_UPDATE_USAGE}\n${TELEGRAM_LINK_USAGE}\n`;
 const USAGE = `${NODE_USAGE}\nOn the laptop:\n${LAPTOP_USAGE}`;
 const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave", "attended", "label", "feedback-token", "feedback-url", "claude-update", "telegram-link", "telegram-unlink"]);
-const LAPTOP_VERBS = new Set(["add", "list", "rm", "pull", "digest", "ack", "send"]);
 
 const OPTIONS = {
-  kind: { type: "string" }, title: { type: "string" }, body: { type: "string" }, ref: { type: "string", multiple: true },
+  kind: { type: "string" }, title: { type: "string" }, body: { type: "string" }, ref: { type: "string", multiple: true }, thread: { type: "string" },
   since: { type: "string" }, instance: { type: "string" }, principal: { type: "string" }, follow: { type: "boolean", default: false },
   json: { type: "boolean", default: false }, name: { type: "string" }, "principal-name": { type: "string" },
 } as const;
@@ -54,7 +55,7 @@ function report(v: Values): number {
     const caller = callerOf();
     if (v.kind === "done") { const refusal = doneGate(caller.id, `${v.title ?? ""}\n${v.body ?? ""}`); if (refusal) throw new CliError(refusal, 1, "conflict"); }
     const { label } = callerIdentity(caller.id, process.cwd(), "nodes report");
-    const item = appendReport(db, { kind: need(v.kind, "kind"), title: need(v.title, "title"), body: v.body, refs: v.ref, managerId: caller.id ?? undefined, project: projectRootOf(process.cwd()), label });
+    const item = appendReport(db, { kind: need(v.kind, "kind"), title: need(v.title, "title"), body: v.body, refs: v.ref, thread: v.thread, managerId: caller.id ?? undefined, project: projectRootOf(process.cwd()), label });
     out(v, item, `Reported ${item.kind} ${item.id}`);
   } finally {
     db.close();
@@ -122,7 +123,7 @@ async function run(args: string[]): Promise<number> {
   const [verb, ...rest] = args;
   if (!verb || verb === "help" || verb === "--help") return console.log(USAGE), 0;
   if (process.platform === "win32") throw new CliError("nodes: not supported on Windows yet");
-  if (LAPTOP_VERBS.has(verb)) return runLaptop(verb, rest, {});
+  const routed = runRouted(verb, rest); if (routed) return routed;
   if (!NODE_VERBS.has(verb)) throw new CliError(`unknown nodes subcommand "${verb}"\n${USAGE}`);
   const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
   switch (verb) {

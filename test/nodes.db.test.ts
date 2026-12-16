@@ -128,3 +128,29 @@ test("forwards table exists with its columns and reopening the db is idempotent"
   expect(again.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(NODES_SCHEMA_VERSION);
   again.close();
 });
+
+test("a v3 file without the thread columns and tables gains them, keeps its rows, and reopening is a no-op", () => {
+  const path = join(nodesDir(), "nodes.db");
+  openNodesDb().close();
+  const raw = new Database(path);
+  for (const t of ["threads", "replies", "inbound", "wakes"]) raw.run(`DROP TABLE ${t}`);
+  raw.run("DROP INDEX inbox_node_thread");
+  raw.run("ALTER TABLE outbox DROP COLUMN thread");
+  raw.run("ALTER TABLE inbox DROP COLUMN thread");
+  raw.run("ALTER TABLE nodes DROP COLUMN autoTurns");
+  raw.run("ALTER TABLE nodes DROP COLUMN needsOwnerAt");
+  raw.run("INSERT INTO nodes (name, alias, addedAt) VALUES ('a', 'a1', 1)");
+  raw.close();
+  const db = openNodesDb();
+  const cols = (t: string) => db.query<{ name: string }, []>(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+  expect(cols("outbox")).toContain("thread");
+  expect(cols("inbox")).toContain("thread");
+  expect(db.query("SELECT name, autoTurns, needsOwnerAt FROM nodes").all()).toEqual([{ name: "a", autoTurns: 0, needsOwnerAt: null }]);
+  const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
+  for (const t of ["threads", "replies", "inbound", "wakes"]) expect(tables).toContain(t);
+  expect(db.query("SELECT 1 FROM sqlite_master WHERE name='inbox_node_thread'").get()).not.toBeNull();
+  db.close();
+  const again = openNodesDb();
+  expect(again.query("SELECT COUNT(*) AS n FROM nodes").get()).toEqual({ n: 1 });
+  again.close();
+});
