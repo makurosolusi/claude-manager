@@ -14,6 +14,8 @@ const SOURCE_EXT = /\.(?:[cm]?[jt]sx?|py|go)$/;
 const PACKAGE_MARKERS = ["package.json", "pyproject.toml", "go.mod"];
 /** A targeted run selects at most this many test files; more means the change touches shared code. */
 export const MAX_TEST_FILES = 80;
+/** Of those, at most this many may be tests found two imports away, so they cannot crowd out the hand-picked ones. */
+export const DEPTH2_MAX_TEST_FILES = 20;
 
 /** The refusal for a selection above the cap, or null when it is small enough to run. */
 export function breadthProblem(count: number): string | null {
@@ -57,8 +59,8 @@ function packageDir(root: string, file: string): string {
 
 export interface TestMapping {
   /**
-   * Test files to run (relative to the root): the sorted direct ones first, then those found through a module that
-   * imports a changed file, then the "also run" ones. Never more than MAX_TEST_FILES unless the direct ones alone are.
+   * Test files to run (relative to the root): the sorted direct ones first, then the "also run" ones, then up to
+   * DEPTH2_MAX_TEST_FILES found through a module that imports a changed file. Never more than MAX_TEST_FILES unless the direct ones alone are.
    */
   tests: string[];
   /** Changed files that exist and are not tests: the ones the tests were looked up for. */
@@ -70,8 +72,8 @@ export interface TestMapping {
 /**
  * Maps changed files to tests: the changed tests themselves, tests named after a changed file, and tests that directly
  * import one (the specifier must resolve to the changed file). A test in a sub-package is picked only when a changed
- * file lives in that sub-package. Room left under the cap is filled with tests two imports away, then with the
- * checked-in "also run" tests (test.also.ts); what does not fit is named in `note`.
+ * file lives in that sub-package. Room left under the cap is filled with the checked-in "also run" tests (test.also.ts),
+ * then a limited number of tests two imports away; what does not fit is named in `note`.
  */
 export function mapTests(root: string, changed: string[]): TestMapping {
   const existing = changed.filter((f) => existsSync(join(root, f)));
@@ -96,16 +98,17 @@ export function mapTests(root: string, changed: string[]): TestMapping {
     if (mids.size) via.push(...importersOf(root, mids, all.filter((t) => !tests.has(t)), aliases));
   }
   const direct = [...tests].sort();
-  const also = alsoRunFor(existing).filter((a) => existsSync(join(root, a.test)));
-  const viaSet = new Set(via);
-  const extra = [...via.sort(), ...also.map((a) => a.test).filter((t) => !tests.has(t) && !viaSet.has(t))];
+  const also = alsoRunFor(existing).filter((a) => existsSync(join(root, a.test)) && !tests.has(a.test));
+  const alsoNames = also.map((a) => a.test);
+  const via2 = via.filter((t) => !alsoNames.includes(t)).sort();
+  const extra = [...alsoNames, ...via2.slice(0, DEPTH2_MAX_TEST_FILES)];
   const room = Math.max(0, MAX_TEST_FILES - direct.length);
-  const dropped = extra.slice(room);
-  const why = new Map(also.map((a) => [a.test, a.why]));
+  const reason = new Map<string, string>(also.map((a) => [a.test, `also run: ${a.why}, over the cap of ${MAX_TEST_FILES}`]));
+  for (const t of via2) reason.set(t, `two imports away, over the ${DEPTH2_MAX_TEST_FILES} test budget for those`);
+  for (const t of via2.slice(0, DEPTH2_MAX_TEST_FILES)) reason.set(t, `two imports away, over the cap of ${MAX_TEST_FILES}`);
+  const dropped = [...extra.slice(room), ...via2.slice(DEPTH2_MAX_TEST_FILES)];
   const note = dropped.length && direct.length <= MAX_TEST_FILES
-    ? `test: the cap of ${MAX_TEST_FILES} test files left out ${dropped.length}, run them by hand if the change needs them: ` +
-      dropped.map((t) => (why.has(t) ? `${t} (also run: ${why.get(t)})` : `${t} (imports a module that imports a changed file)`)).join(", ")
+    ? `test: left out ${dropped.length} test file(s), run them by hand if the change needs them: ` + dropped.map((t) => `${t} (${reason.get(t)})`).join(", ")
     : null;
-  if (note) console.log(note);
   return { tests: [...direct, ...extra.slice(0, room)], sources, note };
 }

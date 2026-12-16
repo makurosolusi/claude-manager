@@ -1,19 +1,14 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { alsoRunFor } from "../src/testing/test.also.ts";
-import { mapTests, MAX_TEST_FILES } from "../src/testing/test.map.ts";
+import { DEPTH2_MAX_TEST_FILES, mapTests, MAX_TEST_FILES } from "../src/testing/test.map.ts";
 
 const repo = join(import.meta.dir, "..");
 let root: string;
-let log: ReturnType<typeof spyOn>;
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "cm-testalso-"));
-  log = spyOn(console, "log").mockImplementation(() => {});
-});
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), "cm-testalso-")); });
 afterEach(() => {
-  log.mockRestore();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -51,7 +46,19 @@ test("a test two imports away is selected, after the direct ones; three away is 
   expect(mapTests(root, ["src/a.ts"]).tests).toEqual(["test/direct.test.ts", "test/two.test.ts"]);
 });
 
-test("at the cap the also-run tests are dropped last and the note names them and why", () => {
+test("tests two imports away have their own budget and come after the also-run ones", () => {
+  put("src/host/approvals.ts");
+  put("src/mid.ts", 'import "./host/approvals.ts";\n');
+  put("test/manager.approvals.test.ts");
+  for (let i = 0; i < DEPTH2_MAX_TEST_FILES + 3; i++) put(`test/v${String(i).padStart(2, "0")}.test.ts`, 'import "../src/mid.ts";\n');
+  const m = mapTests(root, ["src/host/approvals.ts"]);
+  expect(m.tests).toHaveLength(1 + DEPTH2_MAX_TEST_FILES);
+  expect(m.tests[0]).toBe("test/manager.approvals.test.ts");
+  expect(m.note).toContain("left out 3");
+  expect(m.note).toContain(`test/v${DEPTH2_MAX_TEST_FILES}.test.ts (two imports away, over the ${DEPTH2_MAX_TEST_FILES} test budget`);
+});
+
+test("at the cap the depth-2 tests are dropped before the also-run ones, and the note names them and why", () => {
   put("src/host/approvals.ts");
   for (let i = 0; i < MAX_TEST_FILES - 2; i++) put(`test/d${String(i).padStart(2, "0")}.test.ts`, 'import "../src/host/approvals.ts";\n');
   put("test/two.test.ts", 'import "../src/mid.ts";\n');
@@ -60,10 +67,9 @@ test("at the cap the also-run tests are dropped last and the note names them and
   put("test/approvals.test.ts");
   const m = mapTests(root, ["src/host/approvals.ts"]);
   expect(m.tests).toHaveLength(MAX_TEST_FILES);
-  expect(m.tests.at(-1)).toBe("test/two.test.ts");
+  expect(m.tests.at(-1)).toBe("test/manager.approvals.test.ts");
   expect(m.note).toContain("left out 1");
-  expect(m.note).toContain("test/manager.approvals.test.ts (also run: approvals");
-  expect(log).toHaveBeenCalledWith(m.note);
+  expect(m.note).toContain("test/two.test.ts (two imports away, over the cap of 80)");
 });
 
 test("a selection that fits has no note", () => {
