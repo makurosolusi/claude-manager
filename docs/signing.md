@@ -5,7 +5,10 @@ requirement*, the rule its signature must meet. An ad hoc signature's requiremen
 changes with every build, so every update looked like a new program: grants were lost and the prompts came back. On a
 headless Mac nobody can answer them.
 
-claude-manager is a CLI; there is no Apple account and no notarization. Signing works in two layers.
+claude-manager is a CLI and needs no grant in normal use: nothing it runs by default reads Desktop, Documents,
+Downloads, other apps' containers or iCloud Drive (`test/tcc.protected.test.ts`; paths under the containers are never
+looked up, `src/storage/path.real.ts`). A project the owner opens in one of those folders is the owner's choice. For that
+case the signature keeps a grant across updates, in two layers.
 
 ## 1. Build: ad hoc with a stable identifier
 
@@ -33,10 +36,16 @@ the same for every version installed on that Mac, so a grant given once applies 
   `claude-manager-signing-keychain` (mode 600), so a headless `update` over ssh can unlock the keychain.
 - **Record:** `~/.claude-manager/signing/identity.json` (certificate SHA-1, keychain path). Made once; reused while the
   keychain and password exist. If either is lost, a new identity is made, and grants must be given once more.
-- **Search list:** codesign finds an identity only in a keychain on the user's search list, so the dedicated keychain is
-  added just for the codesign call and removed right after.
-- **Fallback:** if anything fails, the binary is signed ad hoc with the stable identifier, one warning line is printed,
-  and the install or update goes on. Grants then do not survive the next update.
+- **Search list and gui session:** codesign finds an identity only in a keychain on the user's search list, and in an
+  ssh session (launchd "Background") that list is ignored: only System.keychain is searched. So codesign runs in a
+  one-shot LaunchAgent bootstrapped into `gui/<uid>` (label `dev.claude-manager.sign.<random>`, Aqua only, run once,
+  `src/install/sign.agent.ts`). It unlocks the keychain, puts it on the search list for that call only, signs, removes
+  it again, and is booted out; its folder (with the password file it read as stdin, mode 600) is deleted. The password
+  is never on a command line. No security dialog appears: the key partition list lets codesign use the key.
+- **Fallback:** if anything fails, including no one logged in to the Mac's desktop (no gui session), the binary is
+  signed ad hoc with the stable identifier, one warning line is printed, and the install or update goes on. Grants then
+  do not survive that update; the next update made while someone is logged in signs it again.
+- **Check:** `claude-manager doctor` shows "macOS signature: stable local identity" or a warning.
 
 Check an installed binary:
 
@@ -61,6 +70,11 @@ turn it on. With the local identity this grant persists across updates on that M
 4. Step 1 shows the same hash, and step 2 still works without a prompt.
 
 ## Limits
+
+- Verified on a Mac (2026-12-17): signing two different builds through the gui agent gave both the same designated
+  requirement `identifier "com.makuro.claude-manager" and certificate leaf = H"…"`, `codesign --verify --strict` passed,
+  no dialog appeared, and the user search list was back to its old value afterwards. The same codesign call made directly
+  from an ssh session fails with "The specified item could not be found in the keychain".
 
 - Grant persistence is inferred from the designated requirement staying equal across builds; it was not observed,
   because TCC needs a person to click Allow.

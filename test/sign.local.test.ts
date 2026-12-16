@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CODE_SIGN_ID, codesignArgs, ensureIdentity, signKeychainPath, signLocal, SIGN_KEYCHAIN_SECRET, type SignIo } from "../src/install/sign.local.ts";
+import { CODE_SIGN_ID, codesignArgs, ensureIdentity, signDir, signKeychainPath, signLocal, SIGN_KEYCHAIN_SECRET, type SignIo } from "../src/install/sign.local.ts";
 import { liveBinPath, promoteBinary } from "../src/install/live.binary.ts";
 import { shouldSign, signBuild } from "../scripts/sign.ts";
 import { useTempHome } from "./test.home.ts";
@@ -10,26 +10,36 @@ import { scriptBin } from "./test.platform.ts";
 const ctx = useTempHome();
 const SHA1 = "52212BE9AB426D30718A81148A83CCAC97FDFC36"; // test-only
 
-/** A fake process runner: records every call; `fail` decides which ones exit 1. codesign -dv reports CODE_SIGN_ID. */
-function fakeIo(fail: (cmd: string[]) => boolean = () => false) {
+/**
+ * A fake process runner: records every call; `fail` decides which ones exit 1. codesign -dv reports CODE_SIGN_ID.
+ * `launchctl bootstrap` plays the agent: it writes `agentCode` to the result file (last program argument); null never does.
+ */
+function fakeIo(fail: (cmd: string[]) => boolean = () => false, agentCode: string | null = "0") {
   const calls: string[][] = [];
   const warnings: string[] = [];
   const secrets = new Map<string, string>();
+  const plists: string[] = [];
   const io: SignIo = {
     async run(cmd, stdin = "") {
       calls.push(cmd);
       if (fail(cmd)) return { code: 1, out: "", err: "error: The specified item could not be found in the keychain." };
       if (cmd[0] === "security" && stdin.includes("create-keychain")) writeFileSync(signKeychainPath(), "kc");
       if (cmd.includes("-fingerprint")) return { code: 0, out: `SHA1 Fingerprint=${SHA1.match(/../g)!.join(":")}\n`, err: "" };
-      if (cmd[0] === "security" && cmd[1] === "list-keychains" && !cmd.includes("-s")) return { code: 0, out: '    "/k/login.keychain-db"\n', err: "" };
       if (cmd[1] === "-dv") return { code: 0, out: "", err: `Executable=${cmd[2]}\nIdentifier=${CODE_SIGN_ID}\n` };
+      if (cmd[0] === "launchctl" && cmd[1] === "bootstrap") {
+        const plist = readFileSync(cmd[3]!, "utf8");
+        plists.push(plist);
+        const args = [...plist.split("<array>")[1]!.split("</array>")[0]!.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]!);
+        if (agentCode !== null) writeFileSync(args.at(-1)!, `${agentCode}\n`);
+      }
       return { code: 0, out: "", err: "" };
     },
+    agent: { domain: "gui/501", sleep: async () => {}, timeoutMs: 50 },
     readSecret: async (name) => secrets.get(name) ?? null,
     storeSecret: async (name, value) => void secrets.set(name, value),
     warn: (msg) => void warnings.push(msg),
   };
-  return { io, calls, warnings, secrets };
+  return { io, calls, warnings, secrets, plists };
 }
 
 /** A file that starts like a 64-bit Mach-O, so signLocal treats it as a binary to sign. */
@@ -40,9 +50,8 @@ function machO(name: string): string {
 }
 
 describe("sign arguments", () => {
-  test("ad hoc without an identity, the local identity with one; the stable identifier either way", () => {
+  test("ad hoc with the stable identifier", () => {
     expect(codesignArgs("/b")).toEqual(["codesign", "--force", "--sign", "-", "--identifier", "com.makuro.claude-manager", "/b"]);
-    expect(codesignArgs("/b", { sha1: SHA1, keychain: "/k.keychain-db" })).toEqual(["codesign", "--force", "--keychain", "/k.keychain-db", "--sign", SHA1, "--identifier", "com.makuro.claude-manager", "/b"]);
   });
 
   test("the build signs only darwin binaries, only on macOS, and checks the result", async () => {
@@ -58,25 +67,40 @@ describe("sign arguments", () => {
 });
 
 describe("signLocal", () => {
-  test("signs with the local identity, with its keychain on the search list only for the codesign call", async () => {
-    const { io, calls, warnings } = fakeIo();
-    expect(await signLocal(machO("cm"), io, "darwin")).toBe("local");
+  test("signs with the local identity through a one-shot Aqua agent in the gui domain, then boots it out and removes its files", async () => {
+    const { io, calls, warnings, secrets, plists } = fakeIo();
+    const file = machO("cm");
+    expect(await signLocal(file, io, "darwin")).toBe("local");
     expect(warnings).toEqual([]);
-    const sign = calls.findIndex((c) => c[0] === "codesign" && c.includes(SHA1));
-    const sets = calls.map((c, i) => [c, i] as const).filter(([c]) => c[1] === "list-keychains" && c.includes("-s"));
-    expect(sets.map(([c]) => c.slice(5))).toEqual([["/k/login.keychain-db", signKeychainPath()], ["/k/login.keychain-db"]]);
-    expect(sets[0]![1]).toBeLessThan(sign);
-    expect(sets[1]![1]).toBeGreaterThan(sign);
+    const boot = calls.find((c) => c[1] === "bootstrap")!;
+    expect(boot.slice(0, 3)).toEqual(["launchctl", "bootstrap", "gui/501"]);
+    const label = /<key>Label<\/key><string>([^<]+)</.exec(plists[0]!)![1]!;
+    expect(label).toStartWith("dev.claude-manager.sign.");
+    expect(plists[0]).toContain("<key>LimitLoadToSessionType</key><string>Aqua</string>");
+    expect(plists[0]).toContain(`<string>${signKeychainPath()}</string><string>${SHA1}</string><string>${CODE_SIGN_ID}</string><string>${file}</string>`);
+    expect(calls).toContainEqual(["launchctl", "bootout", `gui/501/${label}`]);
+    const password = secrets.get(SIGN_KEYCHAIN_SECRET)!;
+    expect(plists[0]).not.toContain(password);
+    expect(calls.some((c) => c.some((a) => a.includes(password)))).toBe(false);
+    expect(readdirSync(signDir()).filter((f) => f.startsWith("dev."))).toEqual([]); // the run folder, password file included, is gone
   });
 
-  test("a failing local signature falls back to ad hoc with the stable identifier and one warning line", async () => {
-    const { io, calls, warnings } = fakeIo((c) => c[0] === "codesign" && c.includes("--keychain"));
-    const file = machO("cm");
-    expect(await signLocal(file, io, "darwin")).toBe("adhoc");
-    expect(calls).toContainEqual(codesignArgs(file));
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("signed ad hoc as com.makuro.claude-manager");
-  });
+  const fallbacks: [string, Parameters<typeof fakeIo>, string][] = [
+    ["no gui login session (bootstrap fails)", [(c) => c[1] === "bootstrap"], "no gui login session"],
+    ["codesign fails in the agent", [() => false, "1"], "codesign in the signing agent: exit 1"],
+    ["the agent never finishes", [() => false, null], "did not finish within 50 ms"],
+  ];
+  for (const [name, args, why] of fallbacks) {
+    test(`falls back to ad hoc with the stable identifier and one warning line: ${name}`, async () => {
+      const { io, calls, warnings } = fakeIo(...args);
+      const file = machO("cm");
+      expect(await signLocal(file, io, "darwin")).toBe("adhoc");
+      expect(calls).toContainEqual(codesignArgs(file));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(why);
+      expect(warnings[0]).toContain("signed ad hoc as com.makuro.claude-manager");
+    });
+  }
 
   test("never throws: when ad hoc fails too it warns and leaves the file", async () => {
     const { io, warnings } = fakeIo((c) => c[0] === "codesign");

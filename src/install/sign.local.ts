@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { plainFile } from "../secrets/secrets.backend.ts";
 import { type Ran, runTool } from "../secrets/secrets.run.ts";
+import { SIGN_KEYCHAIN_SECRET } from "../secrets/secrets.names.ts";
+import { type AgentIo, signViaAgent } from "./sign.agent.ts";
 import { storeSecret } from "../secrets/secrets.store.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
 
@@ -11,12 +13,12 @@ import { readJson, writeJson } from "../storage/json.file.ts";
 // is a new program and its grants (Full Disk Access) are lost. Signed with one per-machine self-signed identity it is
 // `identifier "com.makuro.claude-manager" and certificate leaf = H"…"`, the same for every version on this Mac.
 // The identity lives in a dedicated keychain under the app dir (never the login keychain), unlocked with a password kept
-// in the secret store, so a headless `update` over ssh can sign without any prompt. See docs/signing.md.
+// in the secret store. codesign runs in the gui session through a one-shot agent (sign.agent.ts), so an `update` over
+// ssh signs without any prompt while someone is logged in; with nobody logged in it signs ad hoc. See docs/signing.md.
 
 /** The code identifier every macOS build carries, ad hoc or locally signed. */
 export const CODE_SIGN_ID = "com.makuro.claude-manager";
-/** The secret-store name of the dedicated signing keychain's password. */
-export const SIGN_KEYCHAIN_SECRET = "claude-manager-signing-keychain";
+export { SIGN_KEYCHAIN_SECRET };
 const CERT_NAME = "claude-manager local code signing";
 const CERT_DAYS = 3650 * 3;
 const SIGN_TIMEOUT_MS = 60_000;
@@ -31,9 +33,10 @@ const identityPath = () => join(signDir(), "identity.json");
 /** The local identity: the certificate's SHA-1 (what codesign takes) and the keychain holding it. */
 export interface LocalIdentity { sha1: string; keychain: string; created: string }
 
-/** Test seams: the process runner, the secret store and where the one warning line goes. */
+/** Test seams: the process runner, the secret store, the agent's clock and domain, and where the one warning line goes. */
 export interface SignIo {
   run: (cmd: string[], stdin?: string) => Promise<Ran>;
+  agent?: Omit<AgentIo, "run">;
   readSecret: (name: string) => Promise<string | null>;
   storeSecret: (name: string, value: string) => Promise<void>;
   warn: (msg: string) => void;
@@ -47,10 +50,9 @@ export const defaultSignIo = (): SignIo => ({
   warn: (msg) => process.stderr.write(`${msg}\n`),
 });
 
-/** `codesign` arguments: the local identity when given, else ad hoc; the identifier is the stable one either way. */
-export function codesignArgs(file: string, identity?: Pick<LocalIdentity, "sha1" | "keychain">): string[] {
-  const sign = identity ? ["--keychain", identity.keychain, "--sign", identity.sha1] : ["--sign", "-"];
-  return ["codesign", "--force", ...sign, "--identifier", CODE_SIGN_ID, file];
+/** `codesign` arguments for an ad hoc signature with the stable identifier (the local identity signs in sign.agent.ts). */
+export function codesignArgs(file: string): string[] {
+  return ["codesign", "--force", "--sign", "-", "--identifier", CODE_SIGN_ID, file];
 }
 
 /** True for a Mach-O file (thin or universal); anything else (a script stand-in, a Linux build) is never signed. */
@@ -84,9 +86,12 @@ export async function verifySigned(file: string, io: Pick<SignIo, "run">): Promi
   if (v.code !== 0) throw new Error(`codesign --verify ${file}: ${v.err.trim()}`);
 }
 
+/** The recorded local identity, or null before the first local signature. */
+export const localIdentity = async (): Promise<LocalIdentity | null> => (await readJson<LocalIdentity>(identityPath())) ?? null;
+
 /** Makes the self-signed identity and its keychain once; later calls return the recorded one while its keychain and password exist. */
 export async function ensureIdentity(io: SignIo): Promise<LocalIdentity> {
-  const known = await readJson<LocalIdentity>(identityPath());
+  const known = await localIdentity();
   if (known && existsSync(known.keychain) && (await io.readSecret(SIGN_KEYCHAIN_SECRET))) return known;
   const dir = signDir();
   const kc = signKeychainPath();
@@ -121,25 +126,11 @@ export async function ensureIdentity(io: SignIo): Promise<LocalIdentity> {
   }
 }
 
-const listKeychains = async (io: SignIo) =>
-  [...(await must(io, "list keychains", ["security", "list-keychains", "-d", "user"])).out.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
-
-/** Signs with the local identity. codesign finds an identity only in a keychain on the search list, so ours is on it for this call only. */
+/** Signs with the local identity, through a one-shot agent in the gui session (src/install/sign.agent.ts). */
 async function signWithIdentity(file: string, id: LocalIdentity, io: SignIo): Promise<void> {
   const password = await io.readSecret(SIGN_KEYCHAIN_SECRET);
   if (!password) throw new Error(`secret ${SIGN_KEYCHAIN_SECRET} is missing`);
-  await must(io, "unlock the signing keychain", ["security", "-i"], `unlock-keychain -p ${password} ${quoted(id.keychain)}\n`);
-  const before = await listKeychains(io);
-  const added = !before.includes(id.keychain);
-  if (added) await must(io, "add the signing keychain to the search list", ["security", "list-keychains", "-d", "user", "-s", ...before, id.keychain]);
-  try {
-    await must(io, `sign ${file}`, codesignArgs(file, id));
-  } finally {
-    if (added) {
-      const now = (await listKeychains(io)).filter((k) => k !== id.keychain);
-      await must(io, "restore the keychain search list", ["security", "list-keychains", "-d", "user", "-s", ...now]);
-    }
-  }
+  await signViaAgent(file, { ...id, identifier: CODE_SIGN_ID }, password, signDir(), { run: io.run, ...io.agent });
 }
 
 /**
