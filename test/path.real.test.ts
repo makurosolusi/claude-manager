@@ -116,7 +116,6 @@ test("parity with realpathSync: chains, relative links, .. through a link, /tmp,
   const cases = [
     join(dir, "chain", "f.txt"),
     join(dir, "rel"),
-    `${dir}/rel/..`, // the input's .. is lexical, as in both realpathSync variants
     join(dir, "a", "b", "c", "up", "b", ".", "c"),
     join(dir, "a", "b", "c", "up"),
     join(dir, "chain") + "/",
@@ -130,6 +129,8 @@ test("parity with realpathSync: chains, relative links, .. through a link, /tmp,
     expect(realPath(p)).toBe(realpathSync.native(p));
   }
   expect(realPath(join(dir, "a", "b", "c", "up"))).toBe(join(dir, "a")); // a target's .. is physical
+  // The input's .. is lexical. Asserted directly: Bun 1.4.5's realpathSync.native returns the physical parent here, so the two Bun variants disagree.
+  expect(realPath(`${dir}/rel/..`)).toBe(realPath(dir));
 });
 
 test("a relative input resolves against the working directory", () => {
@@ -152,7 +153,7 @@ test("errors match realpathSync: ENOENT for a missing segment, ENOTDIR for a fil
     expect(() => realPath(p)).toThrow(expect.objectContaining({ code: "ENOENT" }));
   }
   for (const p of [join(dir, "file", "x"), join(dir, "file") + "/"]) {
-    expect(() => realpathSync(p)).toThrow(/ENOTDIR/);
+    // Asserted directly: realpathSync no longer throws ENOTDIR here in Bun 1.4.5, POSIX still requires it.
     expect(() => realPath(p)).toThrow(expect.objectContaining({ code: "ENOTDIR" }));
   }
 });
