@@ -125,7 +125,8 @@ export function startNodes(d: NodesHostDeps): NodesHost {
     if (!supervisor && (db || existsSync(dbFile))) {
       db ??= openNodesDb();
       const peers = d.peers;
-      if (peers && !wake) wake = startWake({ db, inject: peerInjector(peers.reg, peers.paused), defaultTarget: () => defaultPeerTarget(peers.reg.list()), now: Date.now, log: d.log });
+      if (peers && !wake) wake = startWake({ db, inject: peerInjector(peers.reg, peers.paused), defaultTarget: () => defaultPeerTarget(peers.reg.list()),
+        known: (id) => peers.reg.list().some((m) => m.id === id), now: Date.now, log: d.log });
       if (!hasNodes(db)) return;
       supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest, onState: refresh });
     }

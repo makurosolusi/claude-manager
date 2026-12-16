@@ -90,6 +90,14 @@ export function markFailed(db: Database, peer: string, target: string, now: numb
   db.run("UPDATE wakes SET lastWakeAt=? WHERE peer=? AND target=?", [now, peer, target]);
 }
 
+/**
+ * The batch of this one target is not due before `at` (its manager is budget-paused, or nobody can be woken). Unlike
+ * `markFailed`, the peer's gap is untouched, so the peer's other targets still get their wakes.
+ */
+export function holdUntil(db: Database, peer: string, target: string, at: number): void {
+  db.run("UPDATE wakes SET firstPendingAt=? WHERE peer=? AND target=? AND firstPendingAt IS NOT NULL", [at - BATCH_MS, peer, target]);
+}
+
 const line = (s: string | undefined, max: number): string => cleanLine(s ?? "", max);
 const more = (items: WakeItem[]): string => (items.length > SHOW_MAX ? `; and ${items.length - SHOW_MAX} more` : "");
 
