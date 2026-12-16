@@ -26,13 +26,17 @@ export function ItemsTable({ items, selected, onToggle, onToggleAll, onOpen }: I
           <TableHead>Kind</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Project</TableHead>
+          <TableHead>Category</TableHead>
+          <TableHead>Priority</TableHead>
+          <TableHead>Assignee</TableHead>
+          <TableHead>Group</TableHead>
           <TableHead className="text-right">Count</TableHead>
           <TableHead>Created</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {items.length === 0 && (
-          <TableRow><TableCell colSpan={8} className="py-6 text-center text-muted-foreground">Nothing here.</TableCell></TableRow>
+          <TableRow><TableCell colSpan={12} className="py-6 text-center text-muted-foreground">Nothing here.</TableCell></TableRow>
         )}
         {items.map((i) => (
           <TableRow key={i.id} data-state={selected.has(i.id) ? "selected" : undefined}>
@@ -45,6 +49,10 @@ export function ItemsTable({ items, selected, onToggle, onToggleAll, onOpen }: I
             <TableCell>{i.kind}</TableCell>
             <TableCell><Badge variant={STATUS_VARIANT[i.status] ?? "secondary"}>{i.status}</Badge></TableCell>
             <TableCell className="text-muted-foreground">{i.project}</TableCell>
+            <TableCell>{i.category ?? ""}</TableCell>
+            <TableCell>{i.priority && <Badge variant={i.priority === "p1" ? "destructive" : "outline"}>{i.priority}</Badge>}</TableCell>
+            <TableCell className="text-muted-foreground">{i.assignedTo ?? ""}</TableCell>
+            <TableCell className="text-muted-foreground">{i.groupId ? `#${i.groupId}` : ""}</TableCell>
             <TableCell className="text-right">{i.count}</TableCell>
             <TableCell className="text-muted-foreground">{fmtDate(i.createdAt)}</TableCell>
           </TableRow>

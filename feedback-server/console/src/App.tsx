@@ -6,6 +6,8 @@ import { IntakeView } from "./components/IntakeView.tsx";
 import { ItemDetail } from "./components/ItemDetail.tsx";
 import { ItemsPanel } from "./components/ItemsPanel.tsx";
 import { Login } from "./components/Login.tsx";
+import { RulesView } from "./components/RulesView.tsx";
+import { StatsView } from "./components/StatsView.tsx";
 import { ToastProvider } from "./components/Toasts.tsx";
 import { TokensView } from "./components/TokensView.tsx";
 import { ApiContext, createApi, useApi } from "./lib/api.ts";
@@ -17,6 +19,8 @@ export const VIEWS = [
   { id: "items", label: "Items" },
   { id: "trash", label: "Trash" },
   { id: "clean", label: "Clean up" },
+  { id: "rules", label: "Rules" },
+  { id: "stats", label: "Stats" },
   { id: "data", label: "Import / export" },
   { id: "intake", label: "Intake" },
   { id: "tokens", label: "Tokens" },
@@ -47,6 +51,8 @@ export function Shell({ onSignOut }: { onSignOut: () => void }) {
             {view === "items" && <ItemsPanel mode="list" onOpen={setDetail} />}
             {view === "trash" && <ItemsPanel mode="trash" onOpen={setDetail} />}
             {view === "clean" && <CleanView />}
+            {view === "rules" && <RulesView />}
+            {view === "stats" && <StatsView />}
             {view === "data" && <DataView />}
             {view === "intake" && <IntakeView onChanged={loadIntake} />}
             {view === "tokens" && <TokensView />}
