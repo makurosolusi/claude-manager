@@ -37,6 +37,7 @@ import { createRelay } from "./telegram.relay.ts";
 import { createStore } from "./telegram.store.ts";
 import { createTokenService } from "./telegram.token.ts";
 import { createWatchdog } from "./telegram.watchdog.ts";
+import { withBugEvents } from "./telegram.bugevent.ts";
 import type { Clock, OutItem, TelegramSettings, TgApi } from "./telegram.types.ts";
 import { TELEGRAM_VERBS } from "./telegram.verbs.types.ts";
 
@@ -137,7 +138,8 @@ function offHost(why: string): TelegramHost {
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
-export function startTelegram(d: TelegramHostDeps): TelegramHost {
+export function startTelegram(deps: TelegramHostDeps): TelegramHost {
+  const d: TelegramHostDeps = { ...deps, log: withBugEvents(deps.log) };
   const now = d.now ?? Date.now;
   const settings = d.settings ?? (() => telegramSettings(loadConfigSync()));
   const apiFor = d.apiFor ?? ((token: string) => createTgApi(token));
