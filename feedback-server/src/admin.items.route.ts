@@ -4,6 +4,8 @@ import { fail, json, readCapped, readJson } from "./http.ts";
 import { bulkItems, patchItem, restoreItems, trashMatches } from "./items.admin.store.ts";
 import { importItems, splitImport } from "./items.import.ts";
 import { decodeCursor, exportBatch, getAdminItem, listItems, previewMatches } from "./items.query.ts";
+import { mergeItems } from "./items.merge.ts";
+import { parseMerge } from "./validate.triage.ts";
 import { parseBulk, parseClean, parseFilter, parseIds, parseItemPatch, parseListQuery } from "./validate.items.ts";
 import type { Result } from "./validate.ts";
 
@@ -52,6 +54,12 @@ export async function adminItems(req: Request, sub: string[], db: Database): Pro
   if (area === "items" && m === "POST" && arg === "bulk") {
     const b = await body(req, parseBulk);
     return b instanceof Response ? b : json(200, { action: b.value.action, affected: bulkItems(db, b.value) });
+  }
+  if (area === "items" && m === "POST" && arg === "merge") {
+    const b = await body(req, parseMerge);
+    if (b instanceof Response) return b;
+    const r = mergeItems(db, b.value.into, b.value.ids);
+    return r.ok ? json(200, { merged: r.merged, count: r.count, item: getAdminItem(db, b.value.into) }) : fail(r.code === "not-found" ? 404 : 409, r.error, r.code);
   }
   if (area === "items" && m === "POST" && arg === "restore") {
     const b = await body(req, (x) => parseIds((x as { ids?: unknown } | null)?.ids));

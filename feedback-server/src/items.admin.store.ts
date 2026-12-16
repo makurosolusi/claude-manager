@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { TRASH_KEEP_DAYS } from "./config.ts";
 import { whereOf } from "./items.query.ts";
+import { writeAudit, writeAuditMany } from "./triage.audit.ts";
 import type { BulkAction, ItemFilter, ItemPatch } from "./validate.items.ts";
 import type { Status } from "./validate.ts";
 
@@ -26,16 +27,27 @@ function setStatus(db: Database, sel: Selector, status: Status, now: number): nu
   return db.query(sql).run(...args).changes;
 }
 
-/** Edits an item: any of title, body, kind, note, labels and status, in one transaction. Returns false for an unknown id. */
+/** Audits the spam items among `ids` that are about to leave spam (the admin undoing the guess). Call before the status update. */
+function auditSpamUndo(db: Database, ids: number[], status: Status, now: number): void {
+  if (status === "spam" || status === "trashed") return;
+  const sel = byIds(ids);
+  const spam = (db.query(`SELECT id FROM feedback WHERE status = 'spam' AND ${sel.sql}`).all(...sel.args) as { id: number }[]).map((r) => r.id);
+  writeAuditMany(db, "admin", spam, "spam-undo", { status }, now);
+}
+
+/** Edits an item: any of title, body, kind, note, labels, category, priority, assignedTo and status, in one transaction. Returns false for an unknown id. */
 export function patchItem(db: Database, id: number, p: ItemPatch, now = Date.now()): boolean {
   return db.transaction(() => {
     if (!db.query("SELECT 1 FROM feedback WHERE id = ?").get(id)) return false;
     const sets: string[] = [];
-    const args: (string | number)[] = [];
+    const args: (string | number | null)[] = [];
     for (const [col, v] of [["title", p.title], ["body", p.body], ["kind", p.kind], ["note", p.note]] as const) if (v !== undefined) { sets.push(`${col} = ?`); args.push(v); }
     if (p.labels) { sets.push("labels = ?"); args.push(JSON.stringify(p.labels)); }
+    const triage = ([["category", p.category], ["priority", p.priority], ["assigned_to", p.assignedTo]] as const).filter(([, v]) => v !== undefined);
+    for (const [col, v] of triage) { sets.push(`${col} = ?`); args.push(v ?? null); }
     if (sets.length) db.query(`UPDATE feedback SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...args, now, id);
-    if (p.status) setStatus(db, byIds([id]), p.status, now);
+    if (triage.length) writeAudit(db, "admin", id, "edit", Object.fromEntries(triage), now);
+    if (p.status) { auditSpamUndo(db, [id], p.status, now); setStatus(db, byIds([id]), p.status, now); }
     return true;
   })();
 }
@@ -51,7 +63,7 @@ export function restoreItems(db: Database, ids: number[], now = Date.now()): num
 export function bulkItems(db: Database, b: BulkAction, now = Date.now()): number {
   const sel = byIds(b.ids);
   switch (b.action) {
-    case "status": return setStatus(db, sel, b.status, now);
+    case "status": return db.transaction(() => { auditSpamUndo(db, b.ids, b.status, now); return setStatus(db, sel, b.status, now); })();
     case "trash": return setStatus(db, { sql: `status <> 'trashed' AND ${sel.sql}`, args: sel.args }, "trashed", now);
     case "restore": return restoreItems(db, b.ids, now);
     case "delete-forever": return db.query(`DELETE FROM feedback WHERE status = 'trashed' AND ${sel.sql}`).run(...sel.args).changes;

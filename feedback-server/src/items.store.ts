@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { triageNew } from "./triage.apply.ts";
 import type { NewFeedback, Status } from "./validate.ts";
 
 /** Items in these states still collect duplicates (within the same project). */
@@ -52,7 +53,9 @@ export function addFeedback(db: Database, f: NewFeedback, who: Sender, now = Dat
     }
     const r = db.query("INSERT INTO feedback (kind, title, body, cm_version, os, device, fingerprint, client_id, project, machine, sender_hash, ip_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(f.kind, f.title, f.body, f.cmVersion, f.os, who.scope, f.fingerprint, f.clientId, f.project, who.machine, who.senderHash, who.ipHash, now, now);
-    return { id: Number(r.lastInsertRowid), duplicate: false };
+    const id = Number(r.lastInsertRowid);
+    triageNew(db, id, f, who.ipHash, now);
+    return { id, duplicate: false };
   })();
 }
 
