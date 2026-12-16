@@ -6,7 +6,6 @@ import { leftoverLine } from "../src/web/components/overview.processes.tsx";
 import { presenceSummary } from "../src/web/components/presence.pill.tsx";
 import { teamFills, teamHref, TeamSpendPanel } from "../src/web/components/team.spend.tsx";
 import { NotFoundPage } from "../src/web/pages/not-found.page.tsx";
-import { setToastLift, toastLift } from "../src/web/components/toaster.tsx";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import type { TeamSpendResponse } from "../src/server/team.spend.api.ts";
 
@@ -68,19 +67,6 @@ test("presence pill: managers that are on, working first, with a sentence", () =
   expect(presenceSummary([m("waiting")], NOW)).toMatchObject({ text: "1 manager idle", live: false });
   expect(presenceSummary([m("needs_you")], NOW).text).toBe("Needs you");
   expect(presenceSummary([m("exited")], NOW).bots).toEqual([]);
-});
-
-test("the toast stack rises above fixed bottom bars while they show, and settles back when they go", () => {
-  const a = {}, b = {};
-  expect(toastLift()).toBe(0);
-  setToastLift(a, 60);
-  expect(toastLift()).toBe(68); // the bar's height plus a small gap
-  setToastLift(b, 100);
-  expect(toastLift()).toBe(108); // the highest bar wins
-  setToastLift(b, null);
-  expect(toastLift()).toBe(68);
-  setToastLift(a, null);
-  expect(toastLift()).toBe(0);
 });
 
 test("presence pill: each division manager keeps its own face; phones get one link with a spoken summary", () => {

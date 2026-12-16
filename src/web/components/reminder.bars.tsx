@@ -1,6 +1,4 @@
-import { useRef } from "react";
 import { AlarmClock, BellRing, Check, Trash2, X } from "lucide-react";
-import { useToastLift } from "@/components/toaster.tsx";
 import { SnoozeMenu } from "@/components/reminder.snooze.menu.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -33,12 +31,10 @@ export function DueBanner({ count, canWrite, busy, onSnooze, onDone }: { count: 
 export function BulkBar({ count, canWrite, busy, onComplete, onSnooze, onDelete, onClear }: {
   count: number; canWrite: boolean; busy: boolean; onComplete: () => void; onSnooze: Snooze; onDelete: () => void; onClear: () => void;
 }) {
-  const bar = useRef<HTMLDivElement>(null);
-  useToastLift(bar, count > 0);
   if (!count) return null;
   return (
     <Portal>
-    <div ref={bar} role="toolbar" aria-label={`${plural(count, "reminder")} selected`}
+    <div role="toolbar" aria-label={`${plural(count, "reminder")} selected`}
       className={`fixed inset-x-3 bottom-3 ${Z.overlay} mx-auto flex max-w-xl items-center gap-1 rounded-xl border bg-popover p-1.5 pl-3 text-popover-foreground shadow-lg pb-[max(0.375rem,env(safe-area-inset-bottom))]`}>
       <p aria-live="polite" className="mr-auto text-sm font-medium tabular-nums">{plural(count, "selected", "selected")}</p>
       {canWrite && <>
