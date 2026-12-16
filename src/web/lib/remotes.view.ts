@@ -13,6 +13,15 @@ export function summarize(nodes: readonly NodeSummary[]): RemotesSummary {
   return nodes.reduce<RemotesSummary>((s, n) => ({ remotes: s.remotes + 1, online: s.online + (n.online ? 1 : 0), unread: s.unread + n.unacked, blockers: s.blockers + n.blockers }), { remotes: 0, online: 0, unread: 0, blockers: 0 });
 }
 
+/** The page's summary line: "2 remotes · 1 online · 1 blocker" (blockers only when there are any). */
+export function remotesLine(s: RemotesSummary): string {
+  return [
+    `${s.remotes} ${s.remotes === 1 ? "remote" : "remotes"}`,
+    `${s.online} online`,
+    s.blockers > 0 && `${s.blockers} ${s.blockers === 1 ? "blocker" : "blockers"}`,
+  ].filter(Boolean).join(" · ");
+}
+
 const tunnelBroken = (t?: Pick<TunnelView, "state">) => t?.state === "down" || t?.state === "reconnecting";
 
 /** A remote needs a look: offline, a protocol mismatch, a blocker or ask waiting, or its tunnel is out. */

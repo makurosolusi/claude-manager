@@ -13,7 +13,7 @@ import { fetchNodes, type NodeSummary } from "@/lib/nodes.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { useRemotesStream } from "@/lib/remotes.client.ts";
-import { summarize, visibleRemotes, type RemoteFilter } from "@/lib/remotes.view.ts";
+import { remotesLine, summarize, visibleRemotes, type RemoteFilter } from "@/lib/remotes.view.ts";
 
 /** A burst of stream pushes (one per probe or state change) makes one reload of the list this long after the last. */
 export const PUSH_RELOAD_DEBOUNCE_MS = 1_000;
@@ -21,12 +21,13 @@ export const PUSH_RELOAD_DEBOUNCE_MS = 1_000;
 export const LIST_POLL_MS = 60_000;
 const SKELETONS = 3;
 
-const HEADER = <PageHeader icon={NAV_ICON.nodes} title="Remotes" description="Remote machines that report to this one, and the tunnel that opens their dashboard here. Their reports are text they wrote, shown as data." />;
+const DESCRIPTION = "Remote machines that report to this one, and the tunnel that opens their dashboard here. Their reports are text they wrote, shown as data.";
+const header = (line?: string) => <PageHeader icon={NAV_ICON.nodes} title="Remotes" description={line ?? DESCRIPTION} />;
 
 /** `#/remotes` (`#/nodes` too): the remote machines as collapsed cards under a summary and a sticky search; it follows the engine's stream, so there is no Refresh. On a tunnelled dashboard it says remotes are managed from the laptop. */
 export function RemotesPage({ dataVersion }: { dataVersion: number }) {
   const place = useDashboardPlace();
-  if (place.local === false) return <div className="flex flex-col gap-4">{HEADER}<RemoteOnly /></div>;
+  if (place.local === false) return <div className="flex flex-col gap-4">{header()}<RemoteOnly /></div>;
   return <RemotesBoard dataVersion={dataVersion} />;
 }
 
@@ -57,13 +58,14 @@ function RemotesBoard({ dataVersion }: { dataVersion: number }) {
 
   const shown = useMemo(() => (nodes ? visibleRemotes(nodes, tunnels, query, filter) : []), [nodes, tunnels, query, filter]);
   const summary = useMemo(() => summarize(nodes ?? []), [nodes]);
+  const attention = useMemo(() => (nodes ? visibleRemotes(nodes, tunnels, "", "attention").length : 0), [nodes, tunnels]);
 
-  if (error && isLocalOnly(error)) return <div className="flex flex-col gap-4">{HEADER}<RemoteOnly /></div>;
+  if (error && isLocalOnly(error)) return <div className="flex flex-col gap-4">{header()}<RemoteOnly /></div>;
   return (
     <div className="flex flex-col gap-4">
-      {HEADER}
+      {header(nodes ? remotesLine(summary) : undefined)}
       {nodes && <RemotesSummaryStrip summary={summary} />}
-      <RemotesFilterBar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} onAdd={() => setAdding(true)} shown={shown.length} total={nodes?.length ?? 0} />
+      <RemotesFilterBar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} onAdd={() => setAdding(true)} shown={shown.length} total={nodes?.length ?? 0} attention={attention} />
       {adding && <RemoteAddWizard notify={notify} onAdded={() => void load()} onClose={() => setAdding(false)} />}
       {error && !nodes ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load remotes", error.message)}</p>
         : !nodes ? <div role="status" aria-label="Loading remotes" className="flex flex-col gap-2">{Array.from({ length: SKELETONS }, (_, i) => <RemoteSkeleton key={i} />)}</div>
