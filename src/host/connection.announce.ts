@@ -30,12 +30,16 @@ export function reportOnNode(ev: ConnSwitchEvent): boolean {
   return reportTextOnNode(ev.kind === "dead" || ev.kind === "all-exhausted" ? "alert" : "progress", announceTitle(ev), body);
 }
 
+/** The project label of host-level reports (connection outages), the same one `ownerAlert` uses on the laptop. */
+export const HOST_REPORT_PROJECT = "connections";
+
 /** On a node only: files one report for its principal. False off a node. */
 export function reportTextOnNode(kind: "alert" | "progress", title: string, body: string): boolean {
   if (!readRole()) return false;
   const db = openNodesDb();
   try {
-    appendReport(db, { kind, title, body });
+    // A host-level report belongs to no manager's project: the explicit label keeps its Telegram prefix "<machine> · connections".
+    appendReport(db, { kind, title, body, project: HOST_REPORT_PROJECT });
     return true;
   } finally {
     db.close();

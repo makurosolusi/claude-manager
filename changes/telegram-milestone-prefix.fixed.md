@@ -1,0 +1,1 @@
+**Telegram messages name the project.** Reports and alerts from a manager now start with "machine · project" (for example "office · panel-termux"), and a new manager is told its own name, machine and project.

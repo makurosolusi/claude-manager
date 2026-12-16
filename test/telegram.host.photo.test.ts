@@ -131,7 +131,7 @@ describe("the AFK note", () => {
 });
 
 describe("node reports", () => {
-  const item = (id: string, o: Partial<OutboxItem> = {}): OutboxItem => ({ id, v: 1, kind: "blocker", title: `stuck ${id}`, body: "needs a key", refs: [], createdAt: 1, rowid: 1, ...o });
+  const item = (id: string, o: Partial<OutboxItem> = {}): OutboxItem => ({ id, v: 1, kind: "blocker", title: `stuck ${id}`, body: "needs a key", project: "shop", refs: [], createdAt: 1, rowid: 1, ...o });
 
   test("a report is relayed once, labelled unverified; progress and ones the node already sent are skipped", async () => {
     await host.ready;
@@ -140,7 +140,7 @@ describe("node reports", () => {
     await until(() => texts().some((t) => t.includes("stuck r1")), "the relayed report");
     host.onNodeReports("box", [item("d1", { kind: "done" })]);
     await until(() => texts().some((t) => t.includes("stuck d1")), "a later report");
-    const nodeTexts = texts().filter((t) => t.startsWith("[node box"));
-    expect(nodeTexts).toEqual(["[node box, unverified] blocker: stuck r1\nneeds a key", "[node box, unverified] done: stuck d1\nneeds a key"]);
+    const nodeTexts = texts().filter((t) => t.startsWith("[box"));
+    expect(nodeTexts).toEqual(["[box · shop, unverified] blocker: stuck r1\nneeds a key", "[box · shop, unverified] done: stuck d1\nneeds a key"]);
   });
 });
