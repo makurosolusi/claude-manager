@@ -1,4 +1,5 @@
 import type { AgentRow, AgentScope } from "../../server/agents.types.ts";
+import { Truncate } from "@/components/ui/truncate.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { toolsLabel, toolsTitle } from "@/lib/agents.table.ts";
@@ -8,7 +9,7 @@ export const ATTENTION: AgentScope["state"][] = ["edited", "shadowed", "missing"
 
 /** Tools as text ("All tools", "Read-only · 3", "Read, Edit +1"); the title lists every tool. */
 export function ToolsCell({ row }: { row: Pick<AgentRow, "name" | "source" | "tools" | "disallowed_tools"> }) {
-  return <span title={toolsTitle(row)} className="block truncate text-[13px] text-muted-foreground">{toolsLabel(row)}</span>;
+  return <Truncate className="text-[13px] text-muted-foreground">{toolsLabel(row)}</Truncate>;
 }
 
 /** One scope chip; edited, shadowed or missing files get a warning dot and say why in the title. */

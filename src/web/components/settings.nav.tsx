@@ -44,7 +44,7 @@ export function SettingsNav({ active, rows }: Props) {
         />
         {q && (
           <button type="button" aria-label="Clear search" onClick={() => setQ("")}
-            className={cn("absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground md:size-8", FOCUS)}>
+            className={cn("absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground md:size-hit", FOCUS)}>
             <X aria-hidden className="size-4" />
           </button>
         )}
@@ -58,7 +58,7 @@ export function SettingsNav({ active, rows }: Props) {
             return (
               <a key={s.id} href={settingsHref(s.id)} aria-current={on ? "page" : undefined}
                 className={cn(
-                  "flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm whitespace-nowrap md:min-h-8 md:rounded-md md:px-2.5",
+                  "flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm whitespace-nowrap md:min-h-hit md:rounded-md md:px-2.5",
                   "max-md:-mb-px max-md:border-b-2",
                   on ? "font-medium text-foreground max-md:border-foreground md:bg-surface-hover" : "text-muted-foreground hover:text-foreground max-md:border-transparent md:hover:bg-surface-hover/60",
                   FOCUS,
@@ -81,7 +81,7 @@ function Results({ q, results, onPick }: { q: string; results: SettingEntry[]; o
       {results.map((e) => (
         <li key={e.id}>
           <a href={entryLink(e)} onClick={(ev) => { ev.preventDefault(); onPick(e); }}
-            className={cn("flex min-h-11 flex-col justify-center rounded-md px-2.5 py-1.5 hover:bg-surface-hover md:min-h-8", FOCUS)}>
+            className={cn("flex min-h-11 flex-col justify-center rounded-md px-2.5 py-1.5 hover:bg-surface-hover md:min-h-hit", FOCUS)}>
             <span className="text-sm text-foreground">{e.label}</span>
             <span className="text-xs text-muted-foreground">{sectionOf(e.section).label}</span>
           </a>

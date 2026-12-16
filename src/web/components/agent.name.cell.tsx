@@ -1,6 +1,7 @@
 import { TriangleAlert } from "lucide-react";
 import type { AgentRow } from "../../server/agents.types.ts";
 import { ATTENTION } from "@/components/agent.cells.tsx";
+import { Truncate } from "@/components/ui/truncate.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { ownerLabel, statusText } from "@/lib/agents.owner.ts";
@@ -27,8 +28,8 @@ export function AgentNameCell({ row, showMain }: Props) {
     <span className="block min-w-0">
       <span className="flex min-w-0 items-center gap-2">
         <AgentAvatar role={row.name} icon={row.icon} size={24} decorative />
-        <span className="min-w-0 truncate text-sm font-medium">{nick}</span>
-        {nick !== row.name && <code className="truncate font-mono text-xs text-muted-foreground">{row.name}</code>}
+        <Truncate className="min-w-0 text-sm font-medium">{nick}</Truncate>
+        {nick !== row.name && <code className="min-w-0 font-mono text-xs text-muted-foreground"><Truncate>{row.name}</Truncate></code>}
         {showMain && row.main_agent && row.kind !== "external" && <ToneBadge icon={UI_ICON.crown}>Main</ToneBadge>}
         {warn && (
           <span title={warn} className="inline-flex shrink-0">
@@ -37,7 +38,7 @@ export function AgentNameCell({ row, showMain }: Props) {
           </span>
         )}
       </span>
-      <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={`${ownerLabel(row)} · ${statusText(row).word}`}>{ownerLabel(row)} · {statusText(row).word}</span>
+      <Truncate className="mt-0.5 text-xs text-muted-foreground">{`${ownerLabel(row)} · ${statusText(row).word}`}</Truncate>
     </span>
   );
 }
