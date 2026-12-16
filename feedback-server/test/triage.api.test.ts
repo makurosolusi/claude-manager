@@ -182,6 +182,9 @@ describe("triage failure and merged restore", () => {
     expect((await s.call("POST", "/v1/admin/items/bulk", { token: ADMIN, body: { ids: [b], action: "restore" } })).status).toBe(409);
     expect((await s.call("POST", "/v1/admin/items/bulk", { token: ADMIN, body: { ids: [b], action: "status", status: "new" } })).status).toBe(409);
     expect((await patch(b, { status: "new" })).status).toBe(409);
+    const legacy = await s.call("PATCH", `/v1/feedback/${b}`, { token: ADMIN, body: { status: "new" } });
+    expect(legacy.status).toBe(409);
+    expect(await legacy.json()).toMatchObject({ code: "merged", ids: [b] });
     expect((await item(b)).status).toBe("trashed");
     // an ordinary trashed item still restores, even in the same call as nothing merged
     expect(await (await s.call("POST", "/v1/admin/items/restore", { token: ADMIN, body: { ids: [plain] } })).json()).toEqual({ restored: 1 });

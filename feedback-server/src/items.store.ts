@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { assertNotMerged } from "./items.merge.ts";
 import { triageNew } from "./triage.apply.ts";
 import type { NewFeedback, Status } from "./validate.ts";
 
@@ -91,6 +92,7 @@ export function updateFeedback(db: Database, id: number, p: { status: Status; la
   return db.transaction(() => {
     const row = db.query("SELECT labels FROM feedback WHERE id = ?").get(id) as { labels: string } | null;
     if (!row) return false;
+    if (p.status !== "trashed") assertNotMerged(db, [id]);
     const labels = JSON.parse(row.labels) as string[];
     if (p.label && !labels.includes(p.label)) labels.push(p.label);
     const claimed = p.status === "claimed";
