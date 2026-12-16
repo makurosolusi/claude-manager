@@ -44,6 +44,10 @@ export function stateOf(m: Pick<ManagerRecord, "status" | "waitingOn"> & { worke
 /** The exact command that reopens `sessionId` in a terminal, run in the project folder. */
 export const resumeCommand = (sessionId: string): string => `claude --resume ${sessionId}`;
 
+/** The composer's placeholder while a mode switch is in flight (the draft stays in the box, unsent); undefined when none is. */
+export const switchingPlaceholder = (busy: string | null, from: HandoffTarget): string | undefined =>
+  busy === "mode" ? `Switching to ${from === "chat" ? "terminal" : "web"}…` : undefined;
+
 export type Phase = { name: "idle" } | { name: "waiting" } | { name: "switching" } | { name: "error"; message: string };
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));

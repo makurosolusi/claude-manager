@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
+import { Composer } from "../src/web/components/manager.chat.composer.tsx";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
@@ -7,7 +9,7 @@ import { ResumeCommandDialog } from "../src/web/components/handoff.menu.tsx";
 import { TerminalCard } from "../src/web/components/handoff.card.tsx";
 import { SessionMenu } from "../src/web/components/manager.session.menu.tsx";
 import { RowMenu } from "../src/web/components/managers.row.menu.tsx";
-import { createHandoff, gateFor, REASON_APPROVALS, REASON_UNTRUSTED, REASON_WORKING, resumeCommand, stateOf, type HandoffState, type Phase } from "../src/web/lib/handoff.ts";
+import { createHandoff, gateFor, REASON_APPROVALS, REASON_UNTRUSTED, REASON_WORKING, resumeCommand, stateOf, switchingPlaceholder, type HandoffState, type Phase } from "../src/web/lib/handoff.ts";
 import type { RowCtl } from "../src/web/lib/managers.row.use.ts";
 
 // test-only fixtures
@@ -145,6 +147,28 @@ describe("menu entries", () => {
   }
   test("the chat menu shows Switching… while the host switches", () => {
     expect(session(rec(), "mode")).toMatch(/<button[^>]*disabled=""[^>]*>Switching…/);
+  });
+});
+
+describe("composer while switching", () => {
+  const composer = (switching?: string) => renderToStaticMarkup(createElement(Composer, { onSend: noop, sending: false, switching }));
+  test("the placeholder names the target and only a mode switch holds the box", () => {
+    expect(switchingPlaceholder("mode", "chat")).toBe("Switching to terminal…");
+    expect(switchingPlaceholder("mode", "terminal")).toBe("Switching to web…");
+    expect(switchingPlaceholder("recover", "chat")).toBeUndefined();
+    expect(switchingPlaceholder(null, "chat")).toBeUndefined();
+  });
+  test("switching: the box and Send are disabled and say why; otherwise both are live", () => {
+    const held = composer("Switching to terminal…");
+    expect(held).toMatch(/<textarea[^>]*disabled=""/);
+    expect(held).toContain('placeholder="Switching to terminal…"');
+    expect(held).toMatch(/<button[^>]*aria-label="Send"[^>]*disabled=""|<button[^>]*disabled=""[^>]*aria-label="Send"/);
+    expect(composer()).not.toMatch(/<textarea[^>]*disabled=""/);
+  });
+  test("a draft is kept: submit is a no-op while switching, so the text is neither sent nor cleared", () => {
+    // The box is controlled state changed only by typing or a successful submit; the guard sits before both onSend and the clear.
+    const src = readFileSync(new URL("../src/web/components/manager.chat.composer.tsx", import.meta.url), "utf8");
+    expect(src).toMatch(/if \(!text\.trim\(\) \|\| tooLong \|\| switching\) return;\n\s+onSend\(text\);\n\s+set\(""\);/);
   });
 });
 

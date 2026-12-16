@@ -23,10 +23,12 @@ interface Props {
   sending: boolean;
   /** An example prompt picked elsewhere: replaces the box content; `n` changes on every pick so the same prompt can be picked twice. */
   fill?: { text: string; n: number };
+  /** Set while the session switches mode: the placeholder shown; the box is locked, the draft kept and nothing is sent. */
+  switching?: string;
 }
 
 /** Autosizing composer: Enter sends on desktop (Shift+Enter = newline); on touch Enter is a newline and Send sends. */
-export function Composer({ onSend, sending, fill }: Props) {
+export function Composer({ onSend, sending, fill, switching }: Props) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
   const set = setText;
@@ -44,7 +46,7 @@ export function Composer({ onSend, sending, fill }: Props) {
   }, [fill?.n]);
   const tooLong = text.length > MESSAGE_MAX;
   const submit = () => {
-    if (!text.trim() || tooLong) return;
+    if (!text.trim() || tooLong || switching) return;
     onSend(text);
     set("");
   };
@@ -71,13 +73,14 @@ export function Composer({ onSend, sending, fill }: Props) {
           rows={1}
           value={text}
           aria-label="Message the manager"
-          placeholder="Message the manager"
+          placeholder={switching ?? "Message the manager"}
+          disabled={!!switching}
           enterKeyHint="enter"
           onChange={(e) => set(e.target.value)}
           onKeyDown={onKey}
           className="max-h-[200px] min-h-9 max-sm:min-h-11 max-sm:py-2.5 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-base outline-hidden placeholder:text-muted-foreground focus-visible:outline-solid focus-visible:outline-0 sm:text-sm"
         />
-        <Button type="button" size="icon" aria-label="Send" disabled={!text.trim() || tooLong} onClick={submit} className="max-sm:size-11">
+        <Button type="button" size="icon" aria-label="Send" disabled={!text.trim() || tooLong || !!switching} onClick={submit} className="max-sm:size-11">
           <SendHorizontal aria-hidden />
         </Button>
       </div>
