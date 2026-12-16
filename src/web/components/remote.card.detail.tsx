@@ -4,6 +4,7 @@ import { FieldHint } from "@/components/field.hint.tsx";
 import { RemoteEditInline } from "@/components/remote.edit.inline.tsx";
 import { RemoteForwards } from "@/components/remote.forwards.tsx";
 import { RemoteTunnelPanel } from "@/components/remote.card.tunnel.tsx";
+import { NodeThreadView } from "@/components/nodes.thread.tsx";
 import { RemoteReports } from "@/components/remote.reports.tsx";
 import type { Notify } from "@/components/remote.toasts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
@@ -58,6 +59,7 @@ export function RemoteDetail(p: { node: NodeSummary; tunnel: TunnelView | undefi
       <RemoteTunnelPanel node={node} tunnel={p.tunnel} hostRunning={p.hostRunning} notify={notify} onChanged={onChanged} />
       <RemoteForwards node={node.name} forwards={p.forwards} notify={notify} />
       <RemoteReports name={node.name} unread={node.unacked} now={p.now} notify={notify} onChanged={onChanged} />
+      <NodeThreadView name={node.name} unread={node.unacked} now={p.now} />
       {editing && <RemoteEditInline node={node} notify={notify} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged(); }} />}
       <div className="flex flex-wrap items-center gap-2 border-t pt-3">
         <Button size="sm" variant="outline" disabled={checking} onClick={() => setChecks((n) => n + 1)}>{checking ? "Checking…" : "Check now"}</Button>

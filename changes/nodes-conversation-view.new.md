@@ -1,0 +1,1 @@
+**See the conversation with each remote.** Open a remote on the Remotes page to read its reports and the replies sent back from this laptop in one thread, newest at the bottom. [Open Remotes](#/remotes)
