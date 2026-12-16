@@ -105,7 +105,7 @@ describe.skipIf(process.platform === "win32")("installed under a path with =", (
     writeFileSync(join(dir, "stub", "claude"), '#!/bin/sh\necho "2.1.332 (Claude Code)"\n', { mode: 0o755 });
     copyFileSync(join(dir, "cm"), join(home, "claude-manager"));
     chmodSync(join(home, "claude-manager"), 0o755);
-    const env = { PATH: `${join(dir, "stub")}:/usr/bin:/bin`, HOME: home, CLAUDE_CONFIG_DIR: claude, CLAUDE_MANAGER_HOME: app };
+    const env = { PATH: `${join(dir, "stub")}:/usr/bin:/bin`, HOME: home, CLAUDE_CONFIG_DIR: claude, CLAUDE_MANAGER_HOME: app, CM_LOCAL_SIGN: "off" };
     const run = (...args: string[]) => Bun.spawnSync([join(home, "claude-manager"), ...args], { cwd: home, env, timeout: 30_000 });
     const ok = (...args: string[]) => {
       const r = run(...args);

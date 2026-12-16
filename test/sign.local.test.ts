@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { CODE_SIGN_ID, codesignArgs, ensureIdentity, signDir, signKeychainPath, signLocal, SIGN_KEYCHAIN_SECRET, type SignIo } from "../src/install/sign.local.ts";
+import { CODE_SIGN_ID, codesignArgs, ensureIdentity, localSignDisabled, signDir, signKeychainPath, signLocal, SIGN_KEYCHAIN_SECRET, type SignIo } from "../src/install/sign.local.ts";
 import { liveBinPath, promoteBinary } from "../src/install/live.binary.ts";
 import { shouldSign, signBuild } from "../scripts/sign.ts";
 import { useTempHome } from "./test.home.ts";
@@ -236,4 +236,35 @@ test("the install copy keeps the source's bytes (nothing to sign in a script sta
   const info = await promoteBinary(src);
   expect(readFileSync(liveBinPath()).equals(readFileSync(src))).toBe(true);
   expect(info.sha256).toBe(new Bun.CryptoHasher("sha256").update(readFileSync(src)).digest("hex"));
+});
+
+describe("no real signing under test or a foreign HOME", () => {
+  test("the preload turns real signing off for every test process", () => {
+    expect(process.env.CM_LOCAL_SIGN).toBe("off");
+  });
+
+  test("localSignDisabled: env off, or a HOME that is not the user's", () => {
+    expect(localSignDisabled({ HOME: "/h", CM_LOCAL_SIGN: "off" }, "/h")).toBe(true);
+    expect(localSignDisabled({ HOME: "/tmp/x" }, "/h")).toBe(true);
+    expect(localSignDisabled({ HOME: "/h" }, "/h")).toBe(false);
+  });
+
+  test("signLocal with the real runner and CM_LOCAL_SIGN=off or a temp HOME skips: no security, no launchctl", async () => {
+    const file = machO("skip-bin");
+    const spawned: unknown[] = [];
+    const spy = spyOn(Bun, "spawn").mockImplementation(((...a: unknown[]) => void spawned.push(a)) as never);
+    try {
+      expect(await signLocal(file, undefined, "darwin")).toBe("skipped"); // env off, and HOME is a temp dir
+      const saved = process.env.CM_LOCAL_SIGN;
+      delete process.env.CM_LOCAL_SIGN;
+      try {
+        expect(await signLocal(file, undefined, "darwin")).toBe("skipped"); // temp HOME alone
+      } finally {
+        process.env.CM_LOCAL_SIGN = saved;
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect(spawned).toEqual([]);
+  });
 });
