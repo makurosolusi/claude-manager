@@ -1,5 +1,6 @@
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { listProcesses } from "./crash.recovery.ts";
+import { endFinishedWorkers } from "./workers.ended.ts";
 import type { ProcRow } from "./shells.liveness.ts";
 import type { WorkerRegistry } from "./workers.registry.ts";
 
@@ -29,7 +30,11 @@ export function reconcileProcesses(entries: readonly ProcessEntry[], now: number
       if (gone) {
         n += workers.shells.endAll(now);
         for (const w of workers.list()) if (w.status === "running" || w.status === "stopping") n += workers.markControlled(w.taskId, "stopped", "host") ? 1 : 0;
-      } else n += workers.shells.reconcile(now, scan, cliPid);
+      } else {
+        n += workers.shells.reconcile(now, scan, cliPid);
+        // Workers carry no pid: their own transcript tells whether they ended. Async, so this tick does not wait for the reads.
+        void endFinishedWorkers(workers, log).catch((err: unknown) => log(`reconcile: manager ${id}: worker end check failed: ${err instanceof Error ? err.message : String(err)}`));
+      }
       if (n > 0) { changed.push(id); log(`reconcile: manager ${id}: ${n} background item(s) marked finished, their process is gone`); }
     } catch (err) {
       log(`reconcile: manager ${id}: process check failed: ${err instanceof Error ? err.message : String(err)}`);
