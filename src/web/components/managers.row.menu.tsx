@@ -1,4 +1,6 @@
+import { Fragment } from "react";
 import { Ellipsis } from "lucide-react";
+import { useHandoffMenu } from "@/components/handoff.menu.tsx";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { ManagerModelPicker } from "@/components/manager.model.picker.tsx";
@@ -10,7 +12,6 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { ACTION_LABEL, actionsFor, stopNeedsConfirm, type ActionId } from "@/lib/managers.actions.ts";
 import type { RowCtl } from "@/lib/managers.row.use.ts";
 import type { RowStatus } from "@/lib/managers.status.ts";
-import { switchLabel } from "@/lib/managers.term.ts";
 
 const ITEM = "flex min-h-11 w-full items-center px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60 sm:min-h-9";
 const DANGER = "text-tone-danger-fg";
@@ -30,6 +31,7 @@ interface Props {
 export function RowMenu({ m, status, workers, ctl, ask, className }: Props) {
   const a = actionsFor(m, status);
   const busy = ctl.busyId === m.id;
+  const handoff = useHandoffMenu(m, busy, () => ctl.mode(m));
   const run: Record<ActionId, () => void> = {
     open: () => { location.hash = hashHref(`/managers/${encodeURIComponent(m.id)}`); },
     resume: () => ctl.resume(m),
@@ -40,20 +42,22 @@ export function RowMenu({ m, status, workers, ctl, ask, className }: Props) {
     default: () => ctl.pin(m, true),
     undefault: () => ctl.pin(m, false),
     model: () => {},
-    mode: () => ask("mode", m),
+    mode: () => ctl.mode(m),
     forget: () => ask("forget", m),
   };
   const item = (id: ActionId) => {
     if (id === "model") return <ManagerModelPicker key={id} manager={m} busy={busy} itemClass={ITEM} onPick={(model, e) => closeMenu(e, () => ctl.model(m, model))} />;
+    if (id === "mode") return <Fragment key={id}>{handoff.entry(ITEM, closeMenu)}</Fragment>;
     return (
       <button key={id} type="button" role="menuitem" className={cn(ITEM, id === "forget" && DANGER)} disabled={busy} onClick={(e) => closeMenu(e, run[id])}>
-        {id === "mode" ? switchLabel(m.mode) : ACTION_LABEL[id]}
+        {ACTION_LABEL[id]}
       </button>
     );
   };
   const main = a.primary === "forget" ? [] : [a.primary];
   const danger = a.primary === "forget" ? ["forget" as const] : a.danger;
   return (
+    <>
     <Popover
       label="Manager actions"
       align="end"
@@ -68,5 +72,8 @@ export function RowMenu({ m, status, workers, ctl, ask, className }: Props) {
         {danger.length > 0 && <div role="group" className="mt-1 flex flex-col border-t pt-1">{danger.map(item)}</div>}
       </div>
     </Popover>
+    {/* Outside the popover: a modal inside a hidden popover would never show. */}
+    {handoff.dialogs}
+    </>
   );
 }

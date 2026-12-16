@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { CircleAlert, SquareTerminal } from "lucide-react";
+import { CircleAlert } from "lucide-react";
+import { TerminalCard } from "@/components/handoff.card.tsx";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { TranscriptPage } from "../../managers/transcript.read.ts";
@@ -91,7 +92,7 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
         <div className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <ActivityStrip speaker={CLAUDE_SPEAKER} live={workingNow(workers).length > 0} mood={activity.mood} label={activity.label} bots={activity.bots} onOpenWorker={setOpenWorker} />
           {session?.status === "waiting" && <Strip tone="warning" icon={CircleAlert}>It is waiting for you in the terminal (a permission or a question).</Strip>}
-          <Strip tone="info" icon={SquareTerminal}>{TERMINAL_NOTE}</Strip>
+          <TerminalCard sessionId={sessionId} session={session} note={TERMINAL_NOTE} />
         </div>
       </div>
     </div>

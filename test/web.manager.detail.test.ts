@@ -97,7 +97,7 @@ describe("session header", () => {
 
   test("More actions holds Rename, Make default, Switch mode and Forget, which confirms with its copy", () => {
     const html = header();
-    for (const t of ["Rename", "Make default", "Switch to terminal", "Forget", "More actions"]) expect(html).toContain(t);
+    for (const t of ["Rename", "Make default", "Return to terminal", "Forget", "More actions"]) expect(html).toContain(t);
     expect(html).toContain("Forget this manager?");
     expect(html).toContain(FORGET_BODY);
     expect(html).toContain("Forget manager");
