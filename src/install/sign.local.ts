@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { plainFile } from "../secrets/secrets.backend.ts";
@@ -68,6 +69,17 @@ export const defaultSignIo = (): SignIo => ({
 /** `codesign` arguments for an ad hoc signature with the stable identifier (the local identity signs in sign.agent.ts). */
 export function codesignArgs(file: string): string[] {
   return ["codesign", "--force", "--sign", "-", "--identifier", CODE_SIGN_ID, file];
+}
+
+/** Env switch: `off` means never sign for real (set for every test process by test/test.preload.ts). */
+export const LOCAL_SIGN_ENV = "CM_LOCAL_SIGN";
+
+/**
+ * True when real local signing must not run: CM_LOCAL_SIGN=off, or HOME is not the user's real home. A foreign HOME
+ * (a temp dir) would otherwise leave its keychain in the real user keychain search list.
+ */
+export function localSignDisabled(env: Record<string, string | undefined> = process.env, realHome: string = userInfo().homedir): boolean {
+  return env[LOCAL_SIGN_ENV] === "off" || env.HOME !== realHome;
 }
 
 /** True for a Mach-O file (thin or universal); anything else (a script stand-in, a Linux build) is never signed. */
@@ -202,8 +214,11 @@ async function signLocked(file: string, io: SignIo, until: number): Promise<void
  * failure it warns once and signs ad hoc with the same identifier; if that fails too it warns and leaves the file as is.
  * Returns how it ended up signed; "skipped" off macOS or for a non-Mach-O file.
  */
-export async function signLocal(file: string, io: SignIo = defaultSignIo(), platform: string = process.platform): Promise<"local" | "adhoc" | "unsigned" | "skipped"> {
+export async function signLocal(file: string, io?: SignIo, platform: string = process.platform): Promise<"local" | "adhoc" | "unsigned" | "skipped"> {
   if (platform !== "darwin" || !isMachO(file)) return "skipped";
+  // Real signing (security, launchctl) only with the real runner; an injected runner is a test fake and always runs.
+  if (!io && localSignDisabled()) return "skipped";
+  io ??= defaultSignIo();
   try {
     await signLocked(file, io, Date.now() + (io.deadlineMs ?? SIGN_DEADLINE_MS));
     await verifySigned(file, io);

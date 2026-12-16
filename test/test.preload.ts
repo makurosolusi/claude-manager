@@ -53,6 +53,8 @@ const inTmp = (path: string | undefined) => !!path && [tmpdir(), realpathSync(tm
 // Recorded before HOME is swapped (a nested run keeps the outer value), so the guard knows the owner's real dirs.
 // Tests never pop a real OS notification (runNotify's default notifier); notify tests inject their own spawn.
 process.env.CLAUDE_MANAGER_NO_OS_NOTIFY = "1";
+// Tests never sign for real (keychain, launchctl): a spawned child inherits this; a test building a bare env must pass it on.
+process.env.CM_LOCAL_SIGN = "off";
 process.env[TEST_REAL_HOME_ENV] ??= process.env.HOME || homedir();
 if (!inTmp(process.env.CLAUDE_MANAGER_HOME)) {
   const home = mkdtempSync(join(tmpdir(), "cm-test-"));
