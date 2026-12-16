@@ -4,7 +4,9 @@ import { classifyTurn, NO_UUID_REASON, sideEffectTools } from "../host/turn.erro
 import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import type { TelegramFollow } from "./telegram.follow.ts";
 import { withoutRecap } from "./telegram.status.text.ts";
+import { pickLang, t as notes } from "./telegram.lang.ts";
 import { phoneChunk } from "./telegram.phone.ts";
+import { createRunning } from "./telegram.running.ts";
 import { asMarkdown } from "./telegram.text.ts";
 import type { OutItem } from "./telegram.types.ts";
 
@@ -17,13 +19,12 @@ import type { OutItem } from "./telegram.types.ts";
 // goes whole (the outbox splits it): an unread /more rest of an earlier reply is never replaced by a follow-up.
 
 /** A turn still running this long after the message was injected gets a "working on it" ack. */
-export const RELAY_ACK_MS = 20_000;
+export const RELAY_ACK_MS = 5_000;
 /** Telegram text of about three parts; a longer reply is cut with a pointer to the dashboard. */
 export const RELAY_MAX_CHARS = 3 * 3900;
 /** A tracked message whose turn never shows up is dropped after this long (the manager was stopped, forgotten, or never answered). */
 export const RELAY_GIVE_UP_MS = 6 * 60 * 60_000;
 export const RELAY_CUT_NOTE = "\n\n(continued in the dashboard)";
-export const RELAY_ACK_TEXT = "Working on it…";
 /** Events of a tracked turn kept to explain its failure (turn.error.classify.ts). */
 export const RELAY_EVENTS_MAX = 50;
 /** A turn's longest message counts as its result from this length on. */
@@ -52,10 +53,26 @@ export interface RelayDeps {
    * The notifier calls `follow.sent(keys, exchange)` once it went out. Default: the outbox at once, not urgent.
    */
   followUp?: (managerId: string, text: string, sent: { keys: string[]; exchange: string }) => void;
+  /** The configured owner language (`ownerLanguage`); null/unset = detect it from the owner's last message. */
+  language?: () => string | null;
+  now?: () => number;
+  /** Sends a message to the manager again (the one re-ask of an unanswered question); a rejection is logged and ends the track. */
+  resend?: (managerId: string, text: string, uuid: string) => void | Promise<void>;
+  log?: (line: string) => void;
 }
+
+/** A tracked owner message that is still waiting for its answer (for the silence watchdog). */
+export interface PendingMessage { key: string; managerId: string; since: number }
 
 interface Track {
   managerId: string;
+  /** Stable id of the owner's message (its first uuid); `uuid` changes when the question is sent again. */
+  key: string;
+  since: number;
+  /** The owner's words, for the one re-ask. */
+  question: string;
+  /** The question was already sent again once. */
+  asked: boolean;
   uuid: string;
   /** The turn of this message started (its `user` event was seen). */
   active: boolean;
@@ -72,8 +89,14 @@ interface Track {
 }
 
 export interface TelegramRelay {
-  /** Follows the turn of message `uuid`, just sent to `managerId`. */
-  track(managerId: string, uuid: string): void;
+  /** Follows the turn of message `uuid` (the owner's `question`), just sent to `managerId`. */
+  track(managerId: string, uuid: string, question?: string): void;
+  /** Owner messages still waiting for an answer. */
+  pending(): PendingMessage[];
+  /** What the manager's running turn is about (its prompt, shortened); null when idle or unknown. */
+  doing(managerId: string): string | null;
+  /** The owner's language now. */
+  lang(): "id" | "en";
   onEvent(e: HostEvent): void;
   /** Sends the next part of the last long reply; false when nothing is waiting. */
   more(): boolean;
@@ -113,6 +136,27 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   const free = new Map<string, string[]>();
   /** What is left of the last long answer, for the chat it went to. Dropped by a newer answer, a new turn, a failed or interrupted turn, or a changed chat (unpair). */
   let rest: { chat: number | null; text: string } | null = null;
+  const now = d.now ?? Date.now;
+  const running = createRunning(now, (uuid) => tracks.has(uuid));
+  let lastOwner = "";
+  const lang = () => pickLang(d.language?.() ?? null, lastOwner), say = () => notes(lang());
+
+  /** The one re-ask: tell the owner, send the question again quoted, and wait for the answer to that new message. */
+  function askAgain(t: Track, name: string): void {
+    t.asked = true;
+    d.push(reply(say().unanswered()));
+    if (t.active) d.follow?.turn(t.managerId, false);
+    tracks.delete(t.uuid);
+    t.uuid = crypto.randomUUID();
+    t.active = false;
+    t.msgs = [];
+    tracks.set(t.uuid, t);
+    const uuid = t.uuid;
+    Promise.resolve(d.resend!(t.managerId, say().reask(t.question), uuid)).catch((err: unknown) => {
+      d.log?.(`telegram: asking ${t.managerId} again failed: ${err instanceof Error ? err.message : String(err)}`);
+      if (tracks.get(uuid) === t) finish(t, say().noAnswer(name));
+    });
+  }
 
   /** The first phone-sized part of an answer (marked for Markdown), with the pointer to /more when something is left. */
   const phone = (text: string): string => {
@@ -144,19 +188,20 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     const last = t.msgs.at(-1) ?? "";
     const interrupted = interruptedOf(ev);
     if (interrupted || ev.isError) rest = null;
-    if (interrupted) return finish(t, `${name}: the turn was interrupted${last ? `. Last message:\n\n${relayText(last)}` : " before it answered."}`), true;
+    if (interrupted) return finish(t, say().interrupted(name, last ? relayText(last) : "")), true;
     if (ev.isError) {
       const result = { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason };
       const f = classifyTurn({ result, events: t.events, tools: t.tools, exit: null, stderr: "", garbled: ev.garbled ?? 0, retried: t.retried, ...(ev.userMessageUuid ? {} : { noResend: NO_UUID_REASON }) });
       t.events = [];
       t.tools = [];
       // The host sends the turn again once: the owner hears why now, and the retried turn's answer (or failure) later.
-      if (f.retry) return (t.retried = true, d.push(reply(`${name}: ${f.message}.`))), true;
-      return finish(t, `${name}: the turn failed. ${f.message}.`), true;
+      if (f.retry) return (t.retried = true, d.push(reply(say().retrying(name, f.message, f.class)))), true;
+      return finish(t, say().failed(name, f.message, f.class)), true;
     }
     const answer = turnReply(t.msgs);
+    if (!answer && !t.asked && t.question && d.resend) return askAgain(t, name), true;
     if (answer) remember(managerId, answer, t.msgs);
-    finish(t, answer ? phone(relayText(answer)) : `${name} finished without a written answer.`);
+    finish(t, answer ? phone(relayText(answer)) : say().noAnswer(name));
     return true;
   }
 
@@ -177,21 +222,31 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   }
 
   return {
-    track(managerId, uuid) {
+    track(managerId, uuid, question = "") {
       rest = null; // a new turn: the old answer's rest is stale
-      const t: Track = { managerId, uuid, active: false, msgs: [], events: [], tools: [], retried: false, ack: undefined, giveUp: undefined };
-      t.ack = setTimer(() => tracks.has(uuid) && d.push(reply(RELAY_ACK_TEXT)), RELAY_ACK_MS);
+      if (question) lastOwner = question;
+      const t: Track = { managerId, key: uuid, since: now(), question, asked: false, uuid, active: false, msgs: [], events: [], tools: [], retried: false, ack: undefined, giveUp: undefined };
+      // Unanswered after RELAY_ACK_MS: say what the manager is busy with (the turn that was running when the message came in).
+      t.ack = setTimer(() => {
+        if (tracks.get(t.uuid) !== t) return;
+        const run = running.of(managerId);
+        d.push(reply(say().ack({ doing: run?.text ?? null, elapsedMs: run ? now() - run.at : null })));
+      }, RELAY_ACK_MS);
       t.giveUp = setTimer(() => drop(t), RELAY_GIVE_UP_MS);
       tracks.set(uuid, t);
     },
+    pending: () => [...tracks.values()].map((t) => ({ key: t.key, managerId: t.managerId, since: t.since })),
+    doing: (id) => running.of(id)?.text ?? null,
+    lang,
     onEvent(e) {
+      if (e.type === "ev") running.note(e.managerId, e.ev as UiEvent);
       const followed = "managerId" in e && (d.follow?.active(e.managerId) ?? false);
       if (!tracks.size && !followed) return;
       if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) {
         free.delete(e.managerId);
         if (!tracks.size) return;
         rest = null;
-        for (const t of ofManager(e.managerId)) finish(t, `${d.nameOf(e.managerId)} stopped before it answered (${e.status}).`);
+        for (const t of ofManager(e.managerId)) finish(t, say().stopped(d.nameOf(e.managerId), e.status));
         return;
       }
       if (e.type !== "ev") return;
