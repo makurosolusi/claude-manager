@@ -44,7 +44,8 @@ async function run(args: string[]): Promise<number> {
     return withTestRunSlot({ project: root }, () => execPlan(buildPlan(runner, root, [], [], true), root, limit));
   }
 
-  const { tests, sources } = mapTests(root, await changedFiles(root));
+  const { tests, sources, note } = mapTests(root, await changedFiles(root));
+  if (note) console.log(note);
   if (!tests.length) {
     console.log(`test: no tests map to the ${sources.length} changed source file(s); nothing to run (the full suite is not a fallback)`);
     return 0;
