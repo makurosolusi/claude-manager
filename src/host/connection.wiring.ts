@@ -6,9 +6,10 @@ import type { ConnEntry, ConnErrorClass, ConnRef, ConnSwitchEvent } from "../cla
 import { findEntry } from "../claude/connections.use.ts";
 import { testConnection } from "../claude/connection.check.ts";
 import { CliError } from "../cli.error.ts";
-import { announce } from "./connection.announce.ts";
+import { announce, reportTextOnNode } from "./connection.announce.ts";
 import { ConnectionFailover } from "./connection.failover.ts";
-import { ConnectionRecheck } from "./connection.recheck.ts";
+import { ConnectionRecheck, type RecheckDeps } from "./connection.recheck.ts";
+import { fileAlertStore, OutageAlerts, outageAnnouncer, type AlertStore } from "./outage.alert.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
 import { fileConnections, type ConnectionsPort, type Env } from "./connections.port.ts";
@@ -92,15 +93,26 @@ export interface ConnectionWiring {
 }
 
 /** Hooks the owner's connection list into the registry and builds the failover, health and verbs. */
-export function wireConnections(reg: ManagerRegistry, o: { notify: (title: string) => void; log: (line: string) => void; port?: ConnectionsPort; reminded?: RemindedStore; env?: Env }): ConnectionWiring {
+export function wireConnections(reg: ManagerRegistry, o: {
+  notify: (title: string) => void; log: (line: string) => void; port?: ConnectionsPort; reminded?: RemindedStore; env?: Env;
+  /** test-only: the real call through an entry (default testConnection) and the outage alert state (default the host file). */
+  probe?: RecheckDeps["probe"]; alertStore?: AlertStore;
+}): ConnectionWiring {
   const port = o.port ?? fileConnections();
   const reminded = o.reminded ?? fileReminded();
   const env = o.env ?? process.env;
   reg.useConnections(port);
-  const probe = (e: ConnEntry, signal: AbortSignal) => testConnection({ id: e.id }, { signal });
-  const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe });
+  const probe = o.probe ?? ((e: ConnEntry, signal: AbortSignal) => testConnection({ id: e.id }, { signal }));
+  // One all-out alert and one "kembali normal" (6 h dedupe); Telegram is not wired here: no host-level owner send exists for it yet.
+  const until = () => {
+    const at = port.pick(new Date()).waitUntil;
+    return at ? Date.parse(at) : null;
+  };
+  const alerts = new OutageAlerts({ notify: o.notify, report: (title, body) => void reportTextOnNode("alert", title, body), until, store: o.alertStore ?? fileAlertStore(), log: o.log });
+  const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }) });
   failover.boot(); // chats a previous host run stopped for a switch
-  const recheck = new ConnectionRecheck({ port, probe, onOk: () => failover.release(true), log: o.log });
+  // A recheck that goes through releases like a timer (one chat first, announced), so the heal is told once.
+  const recheck = new ConnectionRecheck({ port, probe, onOk: () => failover.release(false), log: o.log });
   const later = (what: string, p: Promise<void>) => void p.catch((err: unknown) => o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`));
   const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
     try {

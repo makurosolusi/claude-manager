@@ -25,12 +25,17 @@ export function announceTitle(ev: ConnSwitchEvent): string {
 
 /** On a node only: files the event as a report for its principal (alert when chats stop, progress otherwise). False off a node. */
 export function reportOnNode(ev: ConnSwitchEvent): boolean {
+  const managers = ev.managers.length ? `managers: ${ev.managers.join(", ")}` : "managers: none";
+  const body = `${ev.at} on ${ev.host}\nfrom: ${ref(ev.from)}\nto: ${ref(ev.to)}\ncause: ${ev.cause}\n${managers}\nworkers: ${workerCount(ev.workers)}`;
+  return reportTextOnNode(ev.kind === "dead" || ev.kind === "all-exhausted" ? "alert" : "progress", announceTitle(ev), body);
+}
+
+/** On a node only: files one report for its principal. False off a node. */
+export function reportTextOnNode(kind: "alert" | "progress", title: string, body: string): boolean {
   if (!readRole()) return false;
   const db = openNodesDb();
   try {
-    const managers = ev.managers.length ? `managers: ${ev.managers.join(", ")}` : "managers: none";
-    const body = `${ev.at} on ${ev.host}\nfrom: ${ref(ev.from)}\nto: ${ref(ev.to)}\ncause: ${ev.cause}\n${managers}\nworkers: ${workerCount(ev.workers)}`;
-    appendReport(db, { kind: ev.kind === "dead" || ev.kind === "all-exhausted" ? "alert" : "progress", title: announceTitle(ev), body });
+    appendReport(db, { kind, title, body });
     return true;
   } finally {
     db.close();

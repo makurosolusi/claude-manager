@@ -160,3 +160,35 @@ describe("connections.checked (the owner's Test, recorded by the host)", () => {
     w.dispose();
   });
 });
+
+describe("outage alerts in the wiring", () => {
+  test("an all-fail park alerts once (a second one is deduped) and the heal is told once", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const recs = [rec("m1", "a", 1), rec("m2", "a", 2)].map((r) => ({ ...r, conn: { ...r.conn!, fp: port.fp(port.entries[0]!) } })); // stamped with A's token
+    const reg = {
+      useConnections: () => undefined, list: () => recs.map((r) => ({ ...r })), lastTurnUuid: () => null, noteTurn: () => undefined, childStderr: () => "",
+      recordExit: () => undefined, resendTurn: async () => true, applyConnections: async () => ({ restarted: 0, pending: 0 }), sendNote: async () => undefined, workerControl: () => ({ workers: { list: () => [] } }),
+      stop: async (id: string) => Object.assign(recs.find((r) => r.id === id)!, { pid: null, exit: { code: 0, signal: null, at: "x", reason: "connection" } }),
+    };
+    let up = false;
+    const probe = async () => ({ ok: up, message: "", fp: null, latencyMs: 1, errorClass: up ? null : ("auth" as const) });
+    const notes: string[] = [];
+    let saved = { sent: {}, open: null } as { sent: Record<string, number>; open: string | null };
+    const alertStore = { load: () => saved, save: (s: typeof saved) => void (saved = s) };
+    const w = wireConnections(reg as never, { notify: (t) => void notes.push(t), log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {}, probe, alertStore: alertStore as never });
+    const r401 = { type: "message", msgId: "x", text: "", toolUses: [], error: "authentication_failed" };
+    for (const id of ["m1", "m2"]) {
+      w.onEvent({ type: "ev", managerId: id, ev: r401 });
+      await Bun.sleep(0);
+    }
+    const alertsSent = () => notes.filter((n) => n.startsWith("Every Claude connection was rejected"));
+    expect(alertsSent()).toHaveLength(1);
+    expect(port.health_.get("a")?.status).toBe("dead");
+    up = true; // the token works again; the owner's save rechecks it
+    await w.handlers["connections.apply"]({} as never);
+    await Bun.sleep(0);
+    expect(notes.filter((n) => n.startsWith("Kembali normal"))).toEqual(["Kembali normal: Claude connection A works again; 1 chat resumed."]);
+    expect(alertsSent()).toHaveLength(1);
+    w.dispose();
+  });
+});
