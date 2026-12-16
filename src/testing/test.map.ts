@@ -1,5 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { alsoRunFor } from "./test.also.ts";
+import { importersOf } from "./test.depth.ts";
 import { importedChanged, readAliases } from "./test.imports.ts";
 
 /** Directories never searched for tests: dependencies, VCS data and build output. */
@@ -25,17 +27,23 @@ export function testStem(file: string): string | null {
   return TEST_JS.exec(name)?.[1] ?? TEST_PY_PREFIX.exec(name)?.[1] ?? TEST_SUFFIX.exec(name)?.[1] ?? null;
 }
 
-/** Every test file under `root` (relative paths), found by name. */
-export function listTests(root: string, dir = ""): string[] {
+/** Every file under `root` (relative paths) that `keep` accepts. */
+function listFiles(root: string, keep: (rel: string) => boolean, dir = ""): string[] {
   const out: string[] = [];
   for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
     const rel = dir ? `${dir}/${e.name}` : e.name;
     if (e.isDirectory()) {
-      if (!SKIP_DIRS.has(e.name)) out.push(...listTests(root, rel));
-    } else if (testStem(rel) !== null) out.push(rel);
+      if (!SKIP_DIRS.has(e.name)) out.push(...listFiles(root, keep, rel));
+    } else if (keep(rel)) out.push(rel);
   }
   return out;
 }
+
+/** Every test file under `root` (relative paths), found by name. */
+export const listTests = (root: string): string[] => listFiles(root, (rel) => testStem(rel) !== null);
+
+/** Every JS/TS/Python module under `root` that is not a test (the modules a change can reach a test through). */
+const listModules = (root: string): string[] => listFiles(root, (rel) => testStem(rel) === null && /\.(?:[cm]?[jt]sx?|py)$/.test(rel));
 
 const stemOf = (file: string) => basename(file).replace(/\.[^.]+$/, "");
 
@@ -48,16 +56,22 @@ function packageDir(root: string, file: string): string {
 }
 
 export interface TestMapping {
-  /** Test files to run (relative to the root), sorted. */
+  /**
+   * Test files to run (relative to the root): the sorted direct ones first, then those found through a module that
+   * imports a changed file, then the "also run" ones. Never more than MAX_TEST_FILES unless the direct ones alone are.
+   */
   tests: string[];
   /** Changed files that exist and are not tests: the ones the tests were looked up for. */
   sources: string[];
+  /** One line naming the tests the cap left out and why; null when nothing was left out. */
+  note: string | null;
 }
 
 /**
  * Maps changed files to tests: the changed tests themselves, tests named after a changed file, and tests that directly
  * import one (the specifier must resolve to the changed file). A test in a sub-package is picked only when a changed
- * file lives in that sub-package.
+ * file lives in that sub-package. Room left under the cap is filled with tests two imports away, then with the
+ * checked-in "also run" tests (test.also.ts); what does not fit is named in `note`.
  */
 export function mapTests(root: string, changed: string[]): TestMapping {
   const existing = changed.filter((f) => existsSync(join(root, f)));
@@ -71,12 +85,27 @@ export function mapTests(root: string, changed: string[]): TestMapping {
     const ts = testStem(t)!;
     if (stems.some((s) => ts === s || ts.startsWith(`${s}.`)) || (t.endsWith("_test.go") && sourceDirs.has(dirname(t)))) tests.add(t);
   }
+  const via: string[] = [];
   if (sources.length) {
     const abs = new Set(sources.map((s) => join(root, s)));
     const aliases = readAliases(root);
     for (const t of all) {
       if (!tests.has(t) && importedChanged(join(root, t), root, abs, aliases).length) tests.add(t);
     }
+    const mids = new Set(importersOf(root, abs, listModules(root), aliases).map((m) => join(root, m)));
+    if (mids.size) via.push(...importersOf(root, mids, all.filter((t) => !tests.has(t)), aliases));
   }
-  return { tests: [...tests].sort(), sources };
+  const direct = [...tests].sort();
+  const also = alsoRunFor(existing).filter((a) => existsSync(join(root, a.test)));
+  const viaSet = new Set(via);
+  const extra = [...via.sort(), ...also.map((a) => a.test).filter((t) => !tests.has(t) && !viaSet.has(t))];
+  const room = Math.max(0, MAX_TEST_FILES - direct.length);
+  const dropped = extra.slice(room);
+  const why = new Map(also.map((a) => [a.test, a.why]));
+  const note = dropped.length && direct.length <= MAX_TEST_FILES
+    ? `test: the cap of ${MAX_TEST_FILES} test files left out ${dropped.length}, run them by hand if the change needs them: ` +
+      dropped.map((t) => (why.has(t) ? `${t} (also run: ${why.get(t)})` : `${t} (imports a module that imports a changed file)`)).join(", ")
+    : null;
+  if (note) console.log(note);
+  return { tests: [...direct, ...extra.slice(0, room)], sources, note };
 }
