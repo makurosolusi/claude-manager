@@ -1,1 +1,0 @@
-**Anyone can send feedback; you choose who reads it.** Every computer sends without a token, and an optional reader token in Settings › Feedback shows an inbox per project with Take, Release and Resolve. Until the feedback server is updated, reports wait in the queue and send by themselves later. [Open Feedback settings](#/settings/feedback)

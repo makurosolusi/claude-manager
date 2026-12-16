@@ -1,1 +1,0 @@
-**Managers know your other machines.** Every manager session now starts with the nodes and remotes it can reach and the commands to reach them, hears when you add or remove one, and `nodes list` shows each node's manager ids for `nodes send`.

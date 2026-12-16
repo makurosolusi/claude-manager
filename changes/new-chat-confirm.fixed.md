@@ -1,1 +1,0 @@
-**New chat no longer starts a second manager by surprise.** When the project already has a manager running, waiting or suspended, New chat (and Start manager) now asks first: **Open** the one you have (your message waits there, unsent), or **Start another manager anyway**. `claude-manager managers start` refuses the same way unless you add `--new`. [Open Workspace](#/workspace)

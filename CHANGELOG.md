@@ -6,6 +6,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.23.0] - 2026-12-16
+
+### Added
+- **The browser tells you when it needs you.** When an agent's browser hits a CAPTCHA or a login wall, you get a notice and a Telegram message, and the tile shows "Needs you" with a Take over button. [Open Browser](#/browser)
+- **Address bar in the big browser view.** Back, forward, reload and an address bar, and right click reaches the page. [Open Browser](#/browser)
+- **Tabs and popups in the big browser view.** It shows the page's questions, copies the page's selected text, takes typing from input methods, scrolls sideways and fits your window. [Open Browser](#/browser)
+- **Start and share browsers yourself.** **New browser** opens one on any profile (or a new one) that you drive in a sharper, faster live view with typing, pasting and scrolling; **Log in to a profile** works the same way, with a Done button; your browsers and the agents' share one grid that says who started each, and an agent can join yours to help. [Open Browser](#/browser) <!-- highlight -->
+- **Browser for agents.** Agents browse with logged-in profiles while you watch live tiles, take over and hand back. [Open Browser](#/browser) <!-- highlight -->
+- **Managers have a permanent name across machines.** Each manager is named "<machine> · <project folder>" (with a number when two share a project), and a message or report from another machine now shows that name with a "from another machine" badge instead of "Manager unknown". The name also appears in `managers list`, `nodes digest` and node reports. Renaming a chat does not change it.
+- **Managers on different machines talk both ways.** `nodes reply` answers a node's report and `nodes ask` on a node asks the laptop, with at most 6 automatic turns per thread.
+- **Milestones reach your Telegram from every machine.** Done, ask, blocker and alert reports (and progress sent with `--milestone`) arrive as one short message, batched per minute, at most one every 2 minutes and never the same text twice in 6 hours.
+
+### Changed
+- **Passwords stay hidden in the browser.** Agents type them with `browser fill <ref> --secret-env NAME`: the value never appears on a command line, in the audit or in any output, and plain `fill` text is hidden as `***` too.
+- **Anyone can send feedback; you choose who reads it.** Every computer sends without a token, and an optional reader token in Settings › Feedback shows an inbox per project with Take, Release and Resolve. Until the feedback server is updated, reports wait in the queue and send by themselves later. [Open Feedback settings](#/settings/feedback)
+
+### Fixed
+- **Browser downloads stay out of your Downloads folder.** Files a page downloads go to that browser's own folder and are listed on the Browser page. [Open Browser](#/browser)
+- **The browser now starts even when the claude-manager folder path is long.** It no longer fails with a vague "could not open" error when your home or claude-manager folder sits deep in the disk.
+- **A connection problem no longer stops your managers.** When a Claude connection fails (rejected token, rate limit, Claude's servers or the network), the chat retries briefly and then moves to another account first; a connection marked bad is checked again after 1, 2, 5, then every 10 minutes and clears when it works, and waiting chats resume by themselves. Only when nothing works do you get one alert (notification and Telegram) with the cause and the one thing to do, and one "kembali normal" when it recovers, never repeated within 6 hours; workers an outage stopped are relaunched or reported, and two entries with the same token say "Same account: not a backup". [Open Connections](#/settings/claude)
+- **Background service freeze** — the background service no longer freezes and restarts in a loop while a chat waits for a connection.
+- **Managers know your other machines.** Every manager session now starts with the nodes and remotes it can reach and the commands to reach them, hears when you add or remove one, and `nodes list` shows each node's manager ids for `nodes send`.
+- **New chat no longer starts a second manager by surprise.** When the project already has a manager running, waiting or suspended, New chat (and Start manager) now asks first: **Open** the one you have (your message waits there, unsent), or **Start another manager anyway**. `claude-manager managers start` refuses the same way unless you add `--new`. [Open Workspace](#/workspace)
+- **A rate-limited chat waits instead of failing.** When every Claude connection is rate-limited, a chat resumes by itself at the earliest reset; one that stays suspended with open tasks alerts you (notification, Telegram, node report), and an interrupted turn says whether a person, a host rule or an automatic policy deny stopped it.
+- **Telegram answers** now come within 5 seconds as an acknowledgement in your language, only answer the message you asked, and ask again once if it went unanswered.
+- **Telegram stops repeating itself.** The same "Done / Debt / Next" closing card no longer arrives after every manager turn; unasked, Telegram now only gets what a manager promised you there or the finished result of work you asked for, at most one such message per manager every 10 minutes and never the same text twice within 6 hours. Replies to your own messages and /status are unchanged.
+- **Telegram conversations keep going.** A result the manager promised in Telegram now reaches the chat when it is written, even after a worker finishes later; reminders and tasks promised there are sent when due or done, and the manager knows it is talking to you on Telegram.
+- **Telegram replies are formatted.** Bold, italic, code, links, lists, quotes and tables show as Telegram formatting instead of literal `**` and backticks, and a long reply arrives as a short first part with `/more` for the rest.
+- **The "Updated to" notice no longer covers the chat Send button.** Notices now appear top-right under the header, and the update notice closes with Esc or by itself after 12 seconds. [Open What's new](#/whatsnew)
+
 ## [3.22.1] - 2026-12-15
 
 ### Added

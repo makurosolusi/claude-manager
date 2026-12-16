@@ -1,1 +1,0 @@
-**The "Updated to" notice no longer covers the chat Send button.** Notices now appear top-right under the header, and the update notice closes with Esc or by itself after 12 seconds. [Open What's new](#/whatsnew)

@@ -1,1 +1,0 @@
-**Milestones reach your Telegram from every machine.** Done, ask, blocker and alert reports (and progress sent with `--milestone`) arrive as one short message, batched per minute, at most one every 2 minutes and never the same text twice in 6 hours.
