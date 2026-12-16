@@ -6,7 +6,7 @@ import { immediate, openNodesDb } from "../nodes/nodes.db.ts";
 import { readRole } from "../nodes/nodes.role.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { sha256 } from "../storage/json.file.ts";
-import { senderPrefix, senderProject } from "./telegram.sender.ts";
+import { senderHeader, senderProjectOf, type SenderInfo } from "./telegram.sender.ts";
 import { asMarkdown } from "./telegram.text.ts";
 
 // Milestone reports to the owner's Telegram (owner order 2026-12-16), sent by the machine where the report is written.
@@ -37,6 +37,8 @@ const ITEMS_MAX = 5;
 const MESSAGE_MAX = 3500;
 const HASH_LEN = 16;
 const NAME_MAX = 64;
+/** Longest identity line (line 2 of a message): name, id, machine, version and branch. */
+const IDENTITY_MAX = 160;
 /** The "project" of a host-level alert (all Claude connections out): it is about the connections, not one project. */
 const HOST_ALERT_PROJECT = "connections";
 const GATE_KEY = "tgMilestoneGate";
@@ -52,7 +54,7 @@ const NOISE_RE = /^(\|.*|```.*|[-=*_]{3,}|:?-{3,}:?(\s*\|.*)?)$/;
 const LINK_RE = /\[([^\]\n]*)\]\(([^)\s]*)\)/g;
 
 interface Gate { last: number | null; recent: Record<string, number> }
-interface Pending { rowid: number; id: string; text: string; createdAt: number; tgSentAt: number | null; project: string | null }
+interface Pending { rowid: number; id: string; text: string; createdAt: number; tgSentAt: number | null; project: string | null; managerId: string | null }
 /** A message that may go now: its text, its Telegram dedupe key and the queue rows it carries. */
 export interface MilestoneBatch { rowids: number[]; hashes: string[]; text: string; dedupe: string }
 /** What the outbox did with a message: took it, already has or had it (same dedupe), or refused it (retry later). */
@@ -129,12 +131,12 @@ function readGate(db: Database, now: number): Gate {
   return { last: typeof j.last === "number" ? j.last : null, recent };
 }
 
-/** The message text: the sender prefix ("machine · project", see `senderPrefix`) in bold, then one report as written, or a bullet per report; `more` reports follow later. */
-export function milestoneText(prefix: string, texts: string[], more = 0): string {
-  const name = `**${cleanLine(prefix, NAME_MAX).replace(/\*/g, "")}**`;
+/** The message text: the sender header (see `senderHeader`: "machine · project" in bold, the identity line in code), then one report as written, or a bullet per report; `more` reports follow later. */
+export function milestoneText(header: { prefix: string; identity: string }, texts: string[], more = 0): string {
+  const name = `**${cleanLine(header.prefix, NAME_MAX).replace(/\*/g, "")}**${header.identity ? `\n\`${cleanLine(header.identity, IDENTITY_MAX).replace(/`/g, "")}\`` : ""}`;
   const tail = more ? `\n+${more} update lagi menyusul` : "";
-  if (texts.length === 1) return asMarkdown(`${name} · ${texts[0]}${tail}`);
-  return asMarkdown(`${name} · ${texts.length} update:\n${texts.map((t) => `• ${t.replace(/\n/g, "\n  ")}`).join("\n")}${tail}`);
+  if (texts.length === 1) return asMarkdown(`${name}\n${texts[0]}${tail}`);
+  return asMarkdown(`${name}\n${texts.length} update:\n${texts.map((t) => `• ${t.replace(/\n/g, "\n  ")}`).join("\n")}${tail}`);
 }
 
 /**
@@ -146,7 +148,7 @@ export function dueMilestones(db: Database, node: string, now: number, log?: (li
     prune(db, now);
     const gate = readGate(db, now);
     const fresh: (Pending & { hash: string })[] = [];
-    const rows = db.query<Pending, []>("SELECT m.rowid AS rowid, m.id AS id, m.text AS text, m.createdAt AS createdAt, o.tgSentAt AS tgSentAt, o.project AS project FROM tgMilestones m LEFT JOIN outbox o ON o.rowid = m.rowid WHERE m.state = 'pending' ORDER BY m.rowid").all();
+    const rows = db.query<Pending, []>("SELECT m.rowid AS rowid, m.id AS id, m.text AS text, m.createdAt AS createdAt, o.tgSentAt AS tgSentAt, o.project AS project, o.managerId AS managerId FROM tgMilestones m LEFT JOIN outbox o ON o.rowid = m.rowid WHERE m.state = 'pending' ORDER BY m.rowid").all();
     for (const r of rows) {
       const hash = hashOf(r.text);
       if (r.tgSentAt !== null) db.run("UPDATE tgMilestones SET state = 'sent', doneAt = ? WHERE rowid = ?", [now, r.rowid]);
@@ -156,15 +158,16 @@ export function dueMilestones(db: Database, node: string, now: number, log?: (li
     if (!fresh.length || now < fresh[0]!.createdAt + MILESTONE_BATCH_MS) return null;
     if (gate.last !== null && now < gate.last + MILESTONE_GAP_MS) return null;
     // One message names one project (its prefix), so a batch holds the reports of the first one's project only; the rest follow.
-    const project = senderProject({ project: fresh[0]!.project });
+    const sender = (r: Pending): SenderInfo => ({ machine: node, project: r.project, managerId: r.managerId });
+    const project = senderProjectOf(sender(fresh[0]!), log);
     const take = [fresh[0]!];
-    for (const r of fresh.slice(1).filter((f) => senderProject({ project: f.project }) === project).slice(0, ITEMS_MAX - 1)) {
+    for (const r of fresh.slice(1).filter((f) => senderProjectOf(sender(f), log) === project).slice(0, ITEMS_MAX - 1)) {
       if ([...take, r].reduce((n, t) => n + t.text.length + 4, 0) > MESSAGE_MAX) break;
       take.push(r);
     }
     return {
       rowids: take.map((r) => r.rowid), hashes: take.map((r) => r.hash),
-      text: milestoneText(senderPrefix({ machine: node, project: fresh[0]!.project }, log), take.map((r) => r.text), fresh.length - take.length),
+      text: milestoneText(senderHeader(sender(fresh[0]!), log), take.map((r) => r.text), fresh.length - take.length),
       dedupe: `milestone:${sha256(take.map((r) => r.id).join(",")).slice(0, HASH_LEN)}`,
     };
   });
@@ -236,6 +239,6 @@ export function ownerAlert(d: Pick<MilestoneDeps, "sendable" | "push" | "now"> &
   const text = ownerText(title, body);
   if (!text || !d.sendable()) return "off";
   // A host alert is about no one project: it names the connections it is about.
-  const prefix = senderPrefix({ machine: (d.nodeName ?? machineName)(), project: HOST_ALERT_PROJECT }, d.log);
-  return d.push(milestoneText(prefix, [text]),`conn:${hashOf(text)}:${Math.floor(d.now() / MILESTONE_DEDUPE_MS)}`);
+  const header = senderHeader({ machine: (d.nodeName ?? machineName)(), project: HOST_ALERT_PROJECT, host: true }, d.log);
+  return d.push(milestoneText(header, [text]),`conn:${hashOf(text)}:${Math.floor(d.now() / MILESTONE_DEDUPE_MS)}`);
 }

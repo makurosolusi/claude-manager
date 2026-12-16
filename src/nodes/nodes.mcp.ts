@@ -4,12 +4,27 @@ import { KINDS, REF_MAX, REFS_MAX, TITLE_MAX, BODY_MAX } from "./nodes.types.ts"
 import { openNodesDb } from "./nodes.db.ts";
 import { appendReport } from "./nodes.outbox.ts";
 import { readRole } from "./nodes.role.ts";
+import { loadState } from "../host/host.state.ts";
 import { callerIdentity } from "../host/manager.label.self.ts";
 import { doneGate } from "../verify/verify.gate.ts";
 
 const optStr = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
 /** Longest owner Telegram text accepted; it is cut to 4 lines anyway (telegram.milestone.ts). */
 const TELEGRAM_MAX = 1000;
+
+/**
+ * The folder a report is about: the sender manager's cwd in the host registry (never model text), else the server's own
+ * project, else its cwd. The MCP server is started without a project (mcp.command.ts), so `d.project` alone left it empty.
+ */
+function senderCwd(d: ToolDeps): string {
+  try {
+    const rec = loadState().managers.find((m) => !!m && m.id === d.managerId);
+    if (rec && typeof rec.cwd === "string" && rec.cwd) return rec.cwd;
+  } catch (err) {
+    process.stderr.write(`node_report: host state unreadable, so the project is the server's folder (${(err as Error).message})\n`);
+  }
+  return d.project ?? process.cwd();
+}
 
 /** The `node_report` tool, offered only on a node (role record present): writes to this node's outbox for its principal. */
 export function nodeTools(d: ToolDeps): McpTool[] {
@@ -45,7 +60,8 @@ export function nodeTools(d: ToolDeps): McpTool[] {
       try {
         const db = openNodesDb();
         try {
-          return toolOk(`Reported (${appendReport(db, { kind, title, body: optStr(args.body), refs, telegram: optStr(args.telegram), milestone: args.milestone === true, managerId: d.managerId, project: d.project, label: callerIdentity(d.managerId, d.project ?? process.cwd(), "node_report").label }).id}).`);
+          const project = senderCwd(d);
+          return toolOk(`Reported (${appendReport(db, { kind, title, body: optStr(args.body), refs, telegram: optStr(args.telegram), milestone: args.milestone === true, managerId: d.managerId, project, label: callerIdentity(d.managerId, project, "node_report").label }).id}).`);
         } finally {
           db.close();
         }

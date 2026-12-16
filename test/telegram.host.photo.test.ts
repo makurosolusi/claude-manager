@@ -141,6 +141,6 @@ describe("node reports", () => {
     host.onNodeReports("box", [item("d1", { kind: "done" })]);
     await until(() => texts().some((t) => t.includes("stuck d1")), "a later report");
     const nodeTexts = texts().filter((t) => t.startsWith("[box"));
-    expect(nodeTexts).toEqual(["[box · shop, unverified] blocker: stuck r1\nneeds a key", "[box · shop, unverified] done: stuck d1\nneeds a key"]);
+    expect(nodeTexts).toEqual(["[box · shop, unverified] node box\nblocker: stuck r1\nneeds a key", "[box · shop, unverified] node box\ndone: stuck d1\nneeds a key"]);
   });
 });

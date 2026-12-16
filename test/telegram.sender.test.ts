@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import pkg from "../package.json" with { type: "json" };
 import { reportTextOnNode } from "../src/host/connection.announce.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { appendReport } from "../src/nodes/nodes.outbox.ts";
@@ -48,7 +49,7 @@ test("path: a milestone is sent under its sender's project, one project per mess
     appendReport(db, { kind: "done", title: "b", telegram: "docs done", project: "/work/shop" }, T0 + 1);
     const { lines, log } = logsOf();
     const first = dueMilestones(db, "office", T0 + MILESTONE_BATCH_MS, log);
-    expect(first!.text).toBe(asMarkdown("**office · panel-termux** · release done\n+1 update lagi menyusul")); // the shop report follows in its own message
+    expect(first!.text).toBe(asMarkdown(`**office · panel-termux**\n\`office · v${pkg.version}\`\nrelease done\n+1 update lagi menyusul`)); // the shop report follows in its own message
     expect(first!.text).not.toContain("docs done");
     expect(lines).toEqual([]);
   } finally {
@@ -63,7 +64,7 @@ test("path: a milestone whose report has no project is sent as unknown and logs 
     markChannelReady(db, T0);
     appendReport(db, { kind: "alert", title: "a", telegram: "all out" }, T0);
     const { lines, log } = logsOf();
-    expect(dueMilestones(db, "office", T0 + MILESTONE_BATCH_MS, log)!.text).toBe(asMarkdown(`**office · ${PROJECT_UNKNOWN}** · all out`));
+    expect(dueMilestones(db, "office", T0 + MILESTONE_BATCH_MS, log)!.text).toBe(asMarkdown(`**office · ${PROJECT_UNKNOWN}**\n\`office · v${pkg.version}\`\nall out`));
     expect(lines).toHaveLength(1);
   } finally {
     db.close();
@@ -78,7 +79,7 @@ test("path: a node's outage report is labelled as a host report, not an unknown 
     expect(reportTextOnNode("alert", "Every Claude connection is exhausted", "chats wait")).toBe(true);
     const { lines, log } = logsOf();
     const at = Date.now() + MILESTONE_BATCH_MS;
-    expect(dueMilestones(db, "office", at, log)!.text).toStartWith(asMarkdown("**office · connections** · "));
+    expect(dueMilestones(db, "office", at, log)!.text).toStartWith(asMarkdown("**office · connections**\n`office · v"));
     expect(lines).toEqual([]);
   } finally {
     db.close();
@@ -89,7 +90,7 @@ test("path: a host alert (connections out) carries the machine too", () => {
   const pushed: string[] = [];
   const d = { sendable: () => true, push: (t: string) => (pushed.push(t), "queued" as const), now: () => T0, isNode: () => false, nodeName: () => "office" };
   expect(ownerAlert(d, "All Claude connections are out.", "Chats wait.")).toBe("queued");
-  expect(pushed[0]).toStartWith(asMarkdown("**office · connections** · All Claude connections are out."));
+  expect(pushed[0]).toStartWith(asMarkdown(`**office · connections**\n\`host · v${pkg.version}\`\nAll Claude connections are out.`));
 });
 
 test("path: a node's report relayed by the laptop (ask, blocker, alert, done) names the node and the project", () => {

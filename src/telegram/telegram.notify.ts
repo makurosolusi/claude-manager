@@ -4,7 +4,7 @@ import type { NeedsYouNote } from "../browser/browser.attention.ts";
 import type { Kind, OutboxItem } from "../nodes/nodes.types.ts";
 import type { CallbackAction } from "./telegram.contracts.ts";
 import { createFollowUps, type FollowUpDeps, type FollowUpItem } from "./telegram.followup.gate.ts";
-import { senderPrefix } from "./telegram.sender.ts";
+import { senderHeader, senderPrefix } from "./telegram.sender.ts";
 import { MD_MARK } from "./telegram.text.ts";
 import type { OutItem, TelegramSettings, TgButton, TgKind } from "./telegram.types.ts";
 
@@ -169,7 +169,9 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         rate.at.push(now);
         const body = it.body.length > NODE_BODY_MAX ? `${it.body.slice(0, NODE_BODY_MAX - 1)}…` : it.body;
         // What a node's agents wrote: labelled unverified and sent without buttons (it is answered on that node).
-        send(kind, null, { text: `[${senderPrefix({ machine: node, project: it.project }, d.log)}, unverified] ${it.kind}: ${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), dedupe: `node:${node}:${it.id}` });
+        // The relay names the node it came from (line 2): its registry is not this host's, so only the id the report carries is shown.
+        const h = senderHeader({ machine: node, project: it.project, managerId: it.managerId, remote: true }, d.log);
+        send(kind, null, { text: `[${h.prefix}, unverified]${h.identity ? ` ${h.identity}` : ""}\n${it.kind}: ${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), dedupe: `node:${node}:${it.id}` });
       }
       if (more && now - rate.moreAt >= HOUR_MS) {
         rate.moreAt = now;
