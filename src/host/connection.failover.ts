@@ -1,14 +1,13 @@
-import type { ConnEntry, ConnRef, ConnSwitchCause, ConnSwitchEvent } from "../claude/connections.types.ts";
+import type { ConnEntry, ConnRef } from "../claude/connections.types.ts";
 import type { UiEvent } from "./chat.events.ts";
-import { hostLabel } from "../claude/connections.history.ts";
-import { announce } from "./connection.announce.ts";
 import { failureOf, retryingSameConnection, type SeenFailure } from "./connection.failure.ts";
+import { SwitchNotices } from "./connection.notices.ts";
 import { ChatParking, ResumeQueue, type ParkJob } from "./connection.park.ts";
+import { ProbeGate } from "./connection.probe.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
 import type { HostEvent } from "./host.types.ts";
 import { TurnResults } from "./connection.turns.ts";
 import type { FailoverDeps } from "./connection.types.ts";
-import { runningWorkers } from "./connection.views.ts";
 import type { WorkerView } from "./workers.types.ts";
 
 // Session failover (design "Session failover"): a chat child whose connection fails for real (401/403/billing, 429) is
@@ -42,21 +41,21 @@ export class ConnectionFailover {
   private readonly queue: ResumeQueue;
   /** Chats parked while no entry was usable (or past the switch cap), resumed when the earliest one frees up. */
   private readonly parking: ChatParking;
-  private allOutAnnounced = false;
   private readonly turns: TurnResults;
   private readonly timers: ResumeTimers;
   private readonly now: () => number;
   private disposed = false;
-  /** The running check per entry before a 401/403 marks it: true when the call went through. */
-  private readonly probing = new Map<string, Promise<boolean>>();
-  /** Aborted by `dispose`: kills a running check. */
-  private readonly stop = new AbortController();
+  /** The one real call through an entry before a 401/403 marks it. */
+  private readonly probes: ProbeGate;
+  private readonly notices: SwitchNotices;
 
   constructor(private readonly d: FailoverDeps) {
     this.timers = d.timers ?? REAL_TIMERS;
     this.now = d.now ?? Date.now;
+    this.probes = new ProbeGate({ probe: d.probe, log: d.log });
+    this.notices = new SwitchNotices({ ...d, now: this.now });
     this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report });
-    this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, usable: (p) => this.usable(p), resume: (jobs, entry, owner) => this.resumeParked(jobs, entry, owner) });
+    this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, usable: (p) => this.notices.usable(p), resume: (jobs, entry, owner) => this.resumeParked(jobs, entry, owner) });
     this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => this.resume(job) });
   }
 
@@ -106,7 +105,7 @@ export class ConnectionFailover {
   private resumeParked(jobs: Job[], entry: ConnEntry, owner: boolean): void {
     if (!owner) {
       this.guard("-", "saving the current connection", () => this.d.port.setCurrent(entry.id));
-      this.emit({ kind: this.toTop(entry, null) ? "back-to-primary" : "switch", cause: "429", from: null, to: this.ref(entry), managers: jobs.map((j) => j.id), workers: [] });
+      this.notices.emit({ kind: this.notices.toTop(entry, null) ? "back-to-primary" : "switch", cause: "429", from: null, to: this.notices.ref(entry), managers: jobs.map((j) => j.id), workers: [] });
     }
     for (const job of jobs) {
       this.handling.add(job.id);
@@ -126,7 +125,7 @@ export class ConnectionFailover {
   /** Clears the timers; later events and fires are ignored (host shutdown). */
   dispose(): void {
     this.disposed = true;
-    this.stop.abort();
+    this.probes.dispose();
     this.parking.dispose();
     this.turns.dispose();
   }
@@ -150,25 +149,25 @@ export class ConnectionFailover {
     const why = cls === "rate_limit" ? "rate-limited" : "rejected";
     const auth = cls !== "rate_limit";
     const from: ConnRef = { id: conn.id ?? "env", name: conn.name ?? "the environment token", fp: conn.fp };
-    const saved = auth ? this.usable(port.pick(at)).entry : null;
+    const saved = auth ? this.notices.usable(port.pick(at)).entry : null;
     const replaced = saved !== null && (saved.id !== conn.id || port.fp(saved) !== conn.fp);
     let to: ConnEntry | null = saved;
     let waitUntil: string | null = null;
     if (replaced && conn.id) this.resets.delete(conn.id); // its reading belonged to the old token
-    if (replaced) this.emit({ kind: "switch", cause: seen.cause, from, to: this.ref(saved!), ...this.moved(conn.id) });
+    if (replaced) this.notices.emit({ kind: "switch", cause: seen.cause, from, to: this.notices.ref(saved!), ...this.notices.moved(conn.id) });
     else {
       const entry = conn.id ? port.list().entries.find((e) => e.id === conn.id) : undefined;
       if (!entry) return this.turns.seen(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
-      if (seen.failure.kind === "rejected" && this.d.probe && working === undefined) return this.confirm(id, entry, seen);
+      if (seen.failure.kind === "rejected" && this.probes.enabled && working === undefined) return this.confirm(id, entry, seen);
       if (working) to = entry;
       else {
         this.turns.result(entry, { ok: false, errorClass: cls });
         const marked = port.mark(entry, seen.failure, at);
         this.resets.delete(entry.id); // used: a later 429 on this entry needs a fresh reading
-        const pick = this.usable(port.pick(at, { fromTop: true, skipFp: port.fp(entry) })); // a duplicate of the token fails alike
+        const pick = this.notices.usable(port.pick(at, { fromTop: true, skipFp: port.fp(entry) })); // a duplicate of the token fails alike
         [to, waitUntil] = [pick.entry, pick.waitUntil];
-        if (marked) this.emit({ kind: auth ? "dead" : this.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: seen.cause, from, to: to ? this.ref(to) : null, ...this.moved(entry.id) });
-        if (!to) this.announceAllOut(from, seen.cause, entry.id);
+        if (marked) this.notices.emit({ kind: auth ? "dead" : this.notices.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: seen.cause, from, to: to ? this.notices.ref(to) : null, ...this.notices.moved(entry.id) });
+        if (!to) this.notices.allOut(from, seen.cause, entry.id);
       }
     }
     this.turns.seen(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
@@ -198,13 +197,7 @@ export class ConnectionFailover {
   /** A 401/403 on `entry`: one real call through it (shared by chats failing on it together), then `onFailure` decides. */
   private confirm(id: string, entry: ConnEntry, seen: SeenFailure): void {
     this.handling.add(id); // the same child's later retries wait for this answer
-    let check = this.probing.get(entry.id);
-    if (!check) {
-      const failed = (err: unknown) => (this.d.log(`connection ${entry.id}: check before marking it rejected could not run: ${msg(err)}`), false);
-      check = this.d.probe!(entry, this.stop.signal).then((r) => r.ok, failed).finally(() => this.probing.delete(entry.id));
-      this.probing.set(entry.id, check);
-    }
-    void check.then((ok) => {
+    void this.probes.check(entry).then((ok) => {
       this.handling.delete(id);
       if (this.disposed) return;
       if (ok) this.turns.result(entry, { ok: true });
@@ -237,42 +230,8 @@ export class ConnectionFailover {
     }
   }
 
-  /** True when `to` is the top of the try order (manual: the preferred entry) and `fromId` is not. */
-  private toTop(to: ConnEntry | null, fromId: string | null): boolean {
-    const list = this.d.port.list();
-    const top = (list.mode === "manual" && list.entries.find((e) => e.id === list.preferred)) || list.entries[0];
-    return !!to && to.id === top?.id && fromId !== top.id;
-  }
-
-  /** A pick that found a usable entry ends an all-out spell: the next one is announced again. */
-  private usable<P extends { entry: ConnEntry | null }>(pick: P): P {
-    if (pick.entry) this.allOutAnnounced = false;
-    return pick;
-  }
-
-  private announceAllOut(from: ConnRef, cause: ConnSwitchCause, entryId: string): void {
-    if (this.allOutAnnounced) return;
-    this.allOutAnnounced = true;
-    this.emit({ kind: "all-exhausted", cause, from, to: null, ...this.moved(entryId) });
-  }
-
-  private emit(e: Omit<ConnSwitchEvent, "at" | "host">): void {
-    const ev: ConnSwitchEvent = { at: new Date(this.now()).toISOString(), host: hostLabel(), ...e };
-    (this.d.announce ?? ((x) => announce(x, { notify: this.d.notify, log: this.d.log })))(ev);
-  }
-
-  private ref(e: ConnEntry): ConnRef {
-    return { id: e.id, name: e.name, fp: this.d.port.fp(e) };
-  }
-
-  /** Running managers on entry `id` (null: on no entry) and their running workers' ids. */
-  private moved(id: string | null): { managers: string[]; workers: string[] } {
-    const managers = this.d.registry.list().filter((m) => m.pid !== null && (m.conn?.id ?? null) === id).map((m) => m.id);
-    return { managers, workers: managers.flatMap((m) => this.runningWorkers(m).map((w) => w.taskId)) };
-  }
-
   runningWorkers(managerId: string): WorkerView[] {
-    return runningWorkers(this.d.registry, managerId, this.d.log);
+    return this.notices.runningWorkers(managerId);
   }
 
   private guard(id: string, what: string, fn: () => unknown): void {
