@@ -8,7 +8,7 @@ import { holderText, TerminalBar } from "../src/web/components/manager.terminal.
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { HANDOFF_WAIT_BODY, REASON_APPROVALS, REASON_WORKING } from "../src/web/lib/handoff.ts";
 import {
-  emptyTerm, hasKeyboard, heldByOtherTab, holderBy, INPUT_CHUNK_BYTES, inputChunks, MODE_SWITCH_BODY, otherTabText, reduceTerm, setMode, shouldResubscribe, type TermInput, type TermState,
+  emptyTerm, hasKeyboard, heldByOtherTab, holderBy, INPUT_CHUNK_BYTES, inputChunks, otherTabText, reduceTerm, setMode, shouldResubscribe, type TermInput, type TermState,
 } from "../src/web/lib/managers.term.ts";
 
 const run = (...frames: TermInput[]): TermState => frames.reduce(reduceTerm, emptyTerm());

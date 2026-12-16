@@ -5,10 +5,6 @@ import { call } from "./managers.client.ts";
 
 export type Mode = ManagerRecord["mode"];
 
-/** Shown in the mode-switch confirm dialog. */
-export const MODE_SWITCH_BODY = "Pending approvals are denied and the manager restarts in the other mode. If it is working, the switch asks first and stops that turn.";
-/** Menu label for switching away from `mode`. */
-export const switchLabel = (mode: Mode): string => (mode === "terminal" ? "Switch to chat" : "Switch to terminal");
 export const otherMode = (mode: Mode): Mode => (mode === "terminal" ? "chat" : "terminal");
 
 /** POST /api/managers/:id/mode: restarts the manager in `mode` on the same session. A 409 "manager is working" is retried with `force` (Switch anyway). */
