@@ -60,9 +60,12 @@ export function fail(db: Database, it: QueuedItem, error: string, now = Date.now
   db.run("UPDATE outbox SET attempts = attempts + 1, nextAt = ?, lastError = ? WHERE id = ?", [now + wait, error.slice(0, 200), it.id]);
 }
 
-/** Earliest createdAt and nextAt over the queue (null when empty). */
+/**
+ * Earliest createdAt and retry time over the queue (null when empty). A report never tried has nextAt 0 ("due now");
+ * it counts from when it was queued, so the next retry is never shown as 1970.
+ */
 export const queueTimes = (db: Database): { oldestAt: number | null; nextAt: number | null } =>
-  db.query<{ oldestAt: number | null; nextAt: number | null }, []>("SELECT MIN(createdAt) AS oldestAt, MIN(nextAt) AS nextAt FROM outbox").get()!;
+  db.query<{ oldestAt: number | null; nextAt: number | null }, []>("SELECT MIN(createdAt) AS oldestAt, MIN(MAX(nextAt, createdAt)) AS nextAt FROM outbox").get()!;
 
 /** A JSON value from `meta`, or null when unset or unreadable (a broken row is treated as unset and overwritten next time). */
 export function getMeta<T>(db: Database, key: string): T | null {
