@@ -16,4 +16,6 @@ Sizes: XS ≈ 10 min · S ≈ 1 h · M ≈ half a day.
 - **Persisted Telegram outbox** (S): a reply still in flight is lost when a frozen host is killed (the 12:56 incident); keep pending replies on disk and send them after the restart.
 - **Bug event template** (XS): the silence watchdog's 10-min alert goes to the host log as `bug:`; add a `bug` kind to the event log so it shows in the dashboard.
 - **Finished in-process workers** (S): a worker shown "stalled" while its manager process is alive is not reconciled (workers carry no pid); detect the end from the subagent transcript. Also show the ended state on the board's shell rows (`board.host.ts:133`).
+- **`test --changed` misses behaviour-level dependents** (S): 3.23.1 CI failed on tests that depend on changed behaviour (the identity line before the first turn, the handoff menu) without importing the changed file. Add a small map of shared behaviours to test files, or a transitive-import depth of 2 under the cap.
+- **Dead mode-switch dialog** (XS): `MODE_SWITCH_BODY` and the `kind === "mode"` dialog (`managers.dialogs.tsx:47`) are unused since the handoff menu.
 - **Bun realpath parity drift** (XS): Bun 1.4.5 changed `realpathSync` details; consider a CI job on the pinned Bun version so a local older Bun cannot hide it.

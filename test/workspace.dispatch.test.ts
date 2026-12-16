@@ -7,6 +7,7 @@ import { uploadsDir } from "../src/host/chat.attachments.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
 import { hostCall, hostSubscribe } from "../src/host/host.client.ts";
+import { identityLine } from "../src/host/manager.label.ts";
 import { startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { hookEnv, runHookProc } from "./hook.fixture.ts";
@@ -26,7 +27,8 @@ const CHILD = `
     const m = await next();
     if (m.type !== "user") continue;
     out({ type: "system", subtype: "init", cwd: "/p", session_id: "11111111-2222-4333-8444-555555555555", model: "m", tools: [], permissionMode: "default" });
-    if (m.message.content === "ask") {
+    // the host puts the manager's identity line before the first turn's text, so match the end
+    if (typeof m.message.content === "string" && m.message.content.endsWith("ask")) {
       out({ type: "control_request", request_id: "p1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" }, tool_use_id: "t1", permission_suggestions: [{ type: "setMode", mode: "acceptEdits", destination: "session" }] } });
       let r = await next();
       while (r.type !== "control_response") r = await next();
@@ -79,7 +81,7 @@ describe("workspace verbs through the host socket", () => {
     await hostCall({ verb: "send", args: { managerId: m.id, text: "what is this?", uuid: crypto.randomUUID(), imageIds: [id] } });
     expect(JSON.parse(await reply(0))).toEqual([
       { type: "image", source: { type: "base64", media_type: "image/png", data: PNG.toString("base64") } },
-      { type: "text", text: "what is this?" },
+      { type: "text", text: `${identityLine(m)}\n\nwhat is this?` }, // the first turn starts with the manager's identity line
     ]);
   }, 20_000);
 
