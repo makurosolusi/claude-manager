@@ -86,15 +86,14 @@ describe("all connections out: one alert", () => {
     expect(tg).toHaveLength(2);
   });
 
-  test("through the production Telegram adapter: off and refused are not sent, so not deduped; node and queued are", () => {
-    const tg = { paired: false, push: "refused" as PushResult, node: false, pushed: 0 };
-    const telegram = (t: string, b: string) => ownerAlert({ sendable: () => tg.paired, push: () => (tg.pushed++, tg.push), now: () => T0, isNode: () => tg.node }, t, b);
+  test("through the production Telegram adapter: refused is not sent, so not deduped; node and queued are", () => {
+    const tg = { push: "refused" as PushResult, node: false, pushed: 0 };
+    const telegram = (t: string, b: string) => ownerAlert({ sendable: () => true, push: () => (tg.pushed++, tg.push), now: () => T0, isNode: () => tg.node }, t, b);
     const log: string[] = [];
     const alerts = new OutageAlerts({ notify: () => undefined, telegram, report: () => undefined, store: memoryStore(), now: () => T0, log: (l) => void log.push(l) });
-    expect(alerts.onEvent(out())).toBe("alerted"); // off: no paired channel
-    tg.paired = true;
     expect(alerts.onEvent(out())).toBe("alerted"); // refused by the outbox
-    expect([tg.pushed, log.filter((l) => l.includes("sending to Telegram failed")).length]).toEqual([1, 2]);
+    expect(alerts.onEvent(out())).toBe("alerted");
+    expect([tg.pushed, log.filter((l) => l.includes("sending to Telegram failed")).length]).toEqual([2, 2]);
     tg.node = true; // a node: its report is the alert
     expect(alerts.onEvent(out())).toBe("alerted");
     expect(alerts.onEvent(out())).toBe("deduped");
@@ -103,6 +102,23 @@ describe("all connections out: one alert", () => {
     tg.push = "queued";
     expect(alerts.onEvent(out("timeout"))).toBe("alerted");
     expect(alerts.onEvent(out("timeout"))).toBe("deduped");
+  });
+
+  test("a host without Telegram (off) alerts once per 6 hours across several spells and a restart", () => {
+    const clock = { t: T0 };
+    const store = memoryStore();
+    const notified: string[] = [];
+    const make = () => new OutageAlerts({ notify: (t) => void notified.push(t), telegram: (t, b) => ownerAlert({ sendable: () => false, push: () => "queued", now: () => clock.t, isNode: () => false }, t, b), report: () => undefined, store, now: () => clock.t, log: () => undefined });
+    let alerts = make();
+    for (let i = 0; i < 4; i++) { // four outage spells, an hour apart, a host restart in the middle
+      if (i === 2) alerts = make();
+      alerts.onEvent(out());
+      alerts.onEvent(heal(1));
+      clock.t += 3_600_000;
+    }
+    expect(notified.filter((t) => !t.includes("Kembali normal"))).toHaveLength(1);
+    clock.t = T0 + OUTAGE_DEDUPE_MS;
+    expect(alerts.onEvent(out())).toBe("alerted");
   });
 });
 

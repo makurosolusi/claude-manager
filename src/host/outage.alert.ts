@@ -55,7 +55,7 @@ export function fileAlertStore(path: string = join(hostDir(), "connection.alerts
 export interface OutageAlertDeps {
   /** The owner notification (kind "connection"). */
   notify: (title: string) => void;
-  /** Telegram text; where it goes is the wiring's choice. Its push result: "refused" or "off" count as not sent. */
+  /** Telegram text; where it goes is the wiring's choice. Its push result: only "refused" counts as not sent. */
   telegram?: (title: string, body: string) => unknown;
   /** The node report for the principal (filed as an alert; false/no-op off a node). */
   report: (title: string, body: string) => void;
@@ -155,8 +155,8 @@ export class OutageAlerts {
     };
     step("notifying", () => this.d.notify(body));
     step("sending to Telegram", () => {
-      const r = this.d.telegram?.(owner?.[0] ?? title, owner?.[1] ?? body); // "node": its report is the alert, so sent
-      if (r === "refused" || r === "off") throw new Error(r === "off" ? "no paired Telegram channel to take it" : "the Telegram outbox refused it");
+      // Only a refused push failed; "off" (no Telegram here) and "node" (its report is the alert) have nothing to send.
+      if (this.d.telegram?.(owner?.[0] ?? title, owner?.[1] ?? body) === "refused") throw new Error("the Telegram outbox refused it");
     });
     step("reporting to the principal", () => this.d.report(title, body));
     this.d.log(`${title}: ${body}`);

@@ -157,7 +157,8 @@ export class ChatParking {
    */
   private async timed(): Promise<void> {
     this.idleLooks++; // the next look waits longer, unless this one resumes chats (`release` resets it)
-    const entry = this.d.check && this.waiting.size ? this.d.port.pick(new Date(this.d.now()), { fromTop: true }).entry : null;
+    const at = new Date(this.d.now()); // the check goes to an entry a parked chat may use, never one it is blocked on
+    const entry = this.d.check ? [...this.waiting.keys()].map((id) => this.d.port.pick(at, { fromTop: true, avoid: this.d.avoid?.(id) }).entry).find((e) => e) ?? null : null;
     if (entry && !(await this.d.check!(entry))) {
       if (!this.disposed && this.timer === null && this.waiting.size) this.arm(this.nextRecheck());
       return;

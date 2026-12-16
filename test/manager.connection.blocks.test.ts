@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ConnTestResult } from "../src/claude/connections.types.ts";
 import { ModelBlocks } from "../src/host/connection.blocks.ts";
 import { memPort, tokenEntry } from "./connection.port.fixture.ts";
-import { r401, scene, TOKENS } from "./connection.scene.fixture.ts";
+import { r401, scene, T0, TOKENS } from "./connection.scene.fixture.ts";
 
 // A chat refused on an entry whose check goes through has no access to its model there: a block of that chat on that
 // entry and model, never a mark a recheck ping would clear (the loop it caused: resume, two 403s, marked, cleared, again).
@@ -45,7 +45,7 @@ describe("a model-access refusal blocks the chat, never marks the entry", () => 
     expect(s.calls.filter((c) => c.includes(" m0"))).toEqual(["stop m0 connection", "resend m0", "stop m0 connection"]);
     expect(s.announced).toHaveLength(1);
     expect(s.recs[0]!.pid).toBeNull();
-    expect(probes).toBeLessThanOrEqual(10); // the park's checks back off (1, 2, 5, then 10 min)
+    expect(probes).toBe(1); // the confirm only: the park never pings the entry the chat is blocked on
   });
 
   test("with another entry: the chat moves there once; the entry stays usable for the others", async () => {
@@ -61,6 +61,18 @@ describe("a model-access refusal blocks the chat, never marks the entry", () => 
     expect(s.calls.filter((c) => c.includes(" m0"))).toEqual(["stop m0 connection", "resend m0", "stop m0 connection", "note m0"]);
     expect(s.calls.filter((c) => c.includes(" m1"))).toEqual([]);
     expect(s.announced).toHaveLength(1);
+  });
+
+  test("parked while the other entry is exhausted: the park checks that entry, never the blocked one, and resumes there", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    port.health_.set("b", { fp: "fp-BB", status: "exhausted", until: new Date(T0 + 5 * MIN).toISOString() });
+    const probed: string[] = [];
+    const s = scene(port, 1, { probe: async (e) => (probed.push(e.id), answer(true)) });
+    await refusedTwice(s);
+    expect(s.recs[0]!.pid).toBeNull();
+    for (let i = 0; i < 10; i++) (await s.advance(MIN), await s.finishAll());
+    expect(probed).toEqual(["a", "b"]); // the confirm on A, then the park's check on B once its reset passed
+    expect(s.recs[0]!.conn?.id).toBe("b");
   });
 
   test("the owner's Test that goes through clears it: the parked chat resumes on the entry", async () => {
