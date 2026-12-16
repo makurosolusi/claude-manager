@@ -3,7 +3,7 @@ import { appendFileSync, chmodSync, closeSync, constants, fstatSync, mkdirSync, 
 import { join } from "node:path";
 import { ownGroup } from "../machine/process.group.ts";
 import { createLineSplitter, signalGroup, spawnFailure, within } from "./chat.lines.ts";
-import { DRAIN_AFTER_EXIT_MS } from "./chat.timeouts.ts";
+import { DRAIN_AFTER_EXIT_MS, type ChatTimeouts } from "./chat.timeouts.ts";
 import type { ChildMeta, ChildPaths } from "./host.handoff.types.ts";
 import { hostDir } from "./host.paths.ts";
 
@@ -19,6 +19,15 @@ export const EXIT_POLL_MS = 500;
 export const OUT_FILE_CAP_BYTES = 256 * 1024 * 1024;
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** How a chat child is spawned, and so which port its stdio runs on. */
+export interface ChatSpawnOptions {
+  cwd: string;
+  /** Manager id: on Unix the child then runs on files under `host/chat/<id>/` and can outlive a host restart. Unset (or Windows): pipes. */
+  id?: string;
+  env: Record<string, string | undefined>;
+  timeouts?: Partial<ChatTimeouts>;
+}
 
 export interface PortExit {
   code: number | null;

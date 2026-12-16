@@ -4,6 +4,14 @@
 type Json = Record<string, any>;
 type Race = <T>(p: Promise<T>, ms: number) => Promise<T | "exited" | "timeout">;
 
+/** The ack of a control request, or throws `fail(cause)` when the child exited, no ack came within `ms`, or the ack is an error. */
+export function successAck(got: Json | "exited" | "timeout", ms: number, fail: (cause: string) => Error): Json {
+  if (got === "exited") throw fail("the child exited");
+  if (got === "timeout") throw fail(`no ack within ${ms} ms`);
+  if (got.subtype === "error") throw fail(String(got.error ?? "error ack"));
+  return got;
+}
+
 export class ControlChannel {
   private readonly acks = new Map<string, (response: Json) => void>();
   private seq = 0;
