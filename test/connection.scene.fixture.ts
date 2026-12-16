@@ -9,7 +9,8 @@ import type { MemPort } from "./connection.port.fixture.ts";
 export const T0 = Date.parse("2026-12-12T10:00:00Z"); // test-only
 export const TOKENS = { a: "sk-unit-token-AA", b: "sk-unit-token-BB" }; // test-only
 export const r401 = { type: "message", msgId: "x", text: "Invalid API key", toolUses: [], error: "authentication_failed" }; // test-only
-export const r429 = { type: "retry", attempt: 1, max: 10, delayMs: 30_000, error: "rate_limit", status: 429 }; // test-only
+/** A 429 after the short retry on the same connection (RATE_RETRIES_BEFORE_MARK): one the failover acts on. */
+export const r429 = { type: "retry", attempt: 2, max: 10, delayMs: 30_000, error: "rate_limit", status: 429 }; // test-only
 
 export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal"; source?: "list" | "env" | "settings:project"; probe?: FailoverDeps["probe"] } = {}) {
   const clock = { t: T0 };

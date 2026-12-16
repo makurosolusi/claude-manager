@@ -13,6 +13,9 @@ const REJECTED_CODES = new Set(["authentication_failed", "authentication_error",
 const BILLING_CODES = new Set(["billing_error"]);
 const RATE_CODES = new Set(["rate_limit", "rate_limit_error"]);
 
+/** Claude Code's own retries of a 429 on the same connection (with its backoff) that never mark it: transient first. */
+export const RATE_RETRIES_BEFORE_MARK = 1;
+
 /** A failure with the cause word a history line and a notification carry. */
 export interface SeenFailure { failure: ConnFailure; cause: ConnSwitchCause }
 
@@ -30,3 +33,7 @@ export function failureOf(ev: UiEvent, resetsAt?: string): SeenFailure | null {
   }
   return null;
 }
+
+/** True while a 429 is still within Claude Code's first short retries on the same connection: not a failure to act on yet. */
+export const retryingSameConnection = (ev: UiEvent, seen: SeenFailure): boolean =>
+  seen.failure.kind === "rate_limit" && ev.type === "retry" && ev.attempt <= RATE_RETRIES_BEFORE_MARK;

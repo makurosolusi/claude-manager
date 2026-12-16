@@ -2,7 +2,7 @@ import type { ConnEntry, ConnRef, ConnSwitchCause, ConnSwitchEvent } from "../cl
 import type { UiEvent } from "./chat.events.ts";
 import { hostLabel } from "../claude/connections.history.ts";
 import { announce } from "./connection.announce.ts";
-import { failureOf, type SeenFailure } from "./connection.failure.ts";
+import { failureOf, retryingSameConnection, type SeenFailure } from "./connection.failure.ts";
 import { ChatParking, ResumeQueue, type ParkJob } from "./connection.park.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
 import type { HostEvent } from "./host.types.ts";
@@ -75,7 +75,7 @@ export class ConnectionFailover {
     if (ev.type !== "retry" && !(ev.type === "message" && ev.error)) return;
     const connId = this.connIdOf(id);
     const seen = failureOf(ev, connId ? this.resets.get(connId) : undefined);
-    if (seen) this.guard(id, "failing over", () => this.onFailure(id, seen));
+    if (seen && !retryingSameConnection(ev, seen)) this.guard(id, "failing over", () => this.onFailure(id, seen));
   }
 
   private connIdOf(id: string): string | null {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ConnTestResult } from "../src/claude/connections.types.ts";
 import { ConnectionRecheck } from "../src/host/connection.recheck.ts";
 import { memPort, tokenEntry } from "./connection.port.fixture.ts";
-import { r401, scene, T0, TOKENS } from "./connection.scene.fixture.ts";
+import { r401, r429, scene, T0, TOKENS } from "./connection.scene.fixture.ts";
 
 const MIN = 60_000;
 
@@ -52,6 +52,31 @@ describe("a rejected mark recovers by itself", () => {
     await s.flush();
     expect(port.marks).toEqual([{ id: "a", failure: { kind: "rejected" } }]);
     expect(port.current).toBe("b");
+  });
+
+  test("a 429 gets a short retry on the same connection before any mark; a 5xx never marks", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const s = scene(port, 1);
+    s.ev("m0", { ...r429, attempt: 1 }); // Claude Code retries it on A with its backoff
+    s.ev("m0", { type: "retry", attempt: 1, max: 10, delayMs: 1000, error: "overloaded_error", status: 529 });
+    await s.flush();
+    expect([port.marks, s.calls, s.announced]).toEqual([[], [], []]);
+    s.ev("m0", r429); // the retry hit the limit again
+    await s.flush();
+    expect(port.marks.map((m) => [m.id, m.failure.kind])).toEqual([["a", "rate_limit"]]);
+    expect(port.current).toBe("b");
+  });
+
+  test("rejected with a healthy second connection: the turn runs again there, never parked", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const s = scene(port, 1, { probe: async () => answer(false) });
+    s.ev("m0", r401);
+    await s.flush();
+    await s.advance(3000);
+    await s.finishAll();
+    expect(s.calls).toEqual(["stop m0 connection", "resend m0"]);
+    expect(s.recs[0]!.conn?.id).toBe("b");
+    expect(s.timers.filter((t) => t.live)).toEqual([]); // nothing parked
   });
 
   test("a chat parked with every entry rejected resumes by itself once a recheck goes through", async () => {
