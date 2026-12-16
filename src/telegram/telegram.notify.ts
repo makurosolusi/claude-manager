@@ -49,7 +49,7 @@ export interface TelegramNotifier {
   onEvent(e: HostEvent): void;
   /** Flushes the quiet-hours digest once they end, and sends the periodic summary while AFK. */
   tick(summary: () => string | null): void;
-  /** New reports a remote node sent the laptop; ones the node already sent to Telegram itself (`tgSentAt`) are skipped. */
+  /** New reports a remote node sent the laptop; ones the node sent or sends to Telegram itself (`tgSentAt`, `tg`) are skipped. */
   onNodeReports(node: string, items: readonly OutboxItem[]): void;
   /**
    * An autonomous follow-up (a promise notice or a finished result; "done" kind), never held back by an open dashboard tab.
@@ -163,7 +163,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       let more = 0;
       for (const it of items) {
         const kind = NODE_KIND[it.kind];
-        if (!kind || it.tgSentAt !== undefined || !wanted(kind, null)) continue;
+        if (!kind || it.tgSentAt !== undefined || it.tg === "node" || !wanted(kind, null)) continue;
         if (rate.at.length >= NODE_REPORTS_PER_HOUR) { more++; continue; }
         rate.at.push(now);
         const body = it.body.length > NODE_BODY_MAX ? `${it.body.slice(0, NODE_BODY_MAX - 1)}…` : it.body;

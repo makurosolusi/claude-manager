@@ -36,6 +36,8 @@ test("a node gets the start-of-session line", () => {
   const block = nodesBlock();
   expect(block).toContain("You run on node noc-1. Your principal is bip-laptop");
   expect(block).toContain("never wait for it");
+  expect(block).toContain("Milestones also go to the owner's Telegram");
+  expect(block).toContain('--telegram "<2-4 short lines in Indonesian');
 });
 
 test("a broken role file never throws", () => {
