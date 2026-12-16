@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { AtSign, ChevronRight, Download, FileQuestion, LoaderCircle, Save, TriangleAlert } from "lucide-react";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
@@ -44,7 +45,9 @@ const MARKDOWN = /\.(md|mdx|markdown)$/i;
 /** Prose wraps; code keeps one screen line per source line so line numbers stay put. */
 const WRAPS = /\.(md|mdx|markdown|txt|rst)$/i;
 const SAVE_HINT = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform) ? "⌘S" : "Ctrl+S";
-const SEG = "inline-flex h-6 items-center rounded px-2 text-xs font-medium outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-9";
+/** Under the editor: Tab indents (Monaco keeps it), so the way out is Esc (workspace.monaco.ts). */
+export const EDITOR_HINT = "Tab indents · Esc to leave";
+const SEG ="inline-flex h-6 items-center rounded px-2 text-xs font-medium outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-9";
 
 /** The file's folders as a quiet trail and its name with its icon; the full path is the tooltip. */
 function Crumbs({ path }: { path: string }) {
@@ -144,6 +147,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
         </div>
       )}
       <div ref={host} hidden={state !== "ready" || preview !== null} className="min-h-0 flex-1" />
+      {state === "ready" && preview === null && <p className="flex-none border-t px-3 py-1 text-xs text-muted-foreground max-sm:hidden">{EDITOR_HINT}</p>}
       {preview !== null && <article aria-label={`Preview of ${baseName(path)}`} className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm leading-relaxed break-words [&>*+*]:mt-3 [&_h1]:text-xl [&_h2]:border-b [&_h2]:pb-1 [&_pre]:p-3"><Markdown text={preview} /></article>}
     </div>
   );
@@ -181,7 +185,9 @@ export function EditorPane({ root, path, active, reveal, onDirty, onMention }: {
 }
 
 /** The Editor tab with nothing open. */
-export const NoFileOpen = () => <Empty title="No file open" body="Pick a file in the Files tab to read or edit it here." />;
+export const NoFileOpen = ({ onFiles }: { onFiles: () => void }) => (
+  <EmptyState size="compact" icon={FileQuestion} title="No file open" line="Pick a file in the Files tab to read or edit it here." action={{ label: "Open a file", onClick: onFiles }} />
+);
 
 function Empty({ title, body, icon = "unknown", extra }: { title: string; body: string; icon?: "unknown" | "warn"; extra?: ReactNode }) {
   const Icon = icon === "warn" ? TriangleAlert : FileQuestion;

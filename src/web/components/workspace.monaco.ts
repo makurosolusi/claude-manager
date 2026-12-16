@@ -89,6 +89,13 @@ export interface EditorHandle {
   dispose(): void;
 }
 
+/** Focuses the tab of the file panel that holds `el` (the tabpanel's aria-labelledby names it); false when there is none. */
+export function leaveEditor(el: Element): boolean {
+  const tab = document.getElementById(el.closest('[role="tabpanel"]')?.getAttribute("aria-labelledby") ?? "");
+  tab?.focus();
+  return tab !== null;
+}
+
 /** Mounts a text editor for `path` in `el` (the language comes from the file name); Cmd/Ctrl+S calls the `onSave` callback.
  *  Lines do not wrap unless `wordWrap` (prose such as Markdown), so line numbers stay one per source line in code. */
 export function mountEditor(el: HTMLElement, opts: { value: string; path: string; readOnly?: boolean; ariaLabel?: string; wordWrap?: boolean }): EditorHandle {
@@ -101,6 +108,13 @@ export function mountEditor(el: HTMLElement, opts: { value: string; path: string
   // An action, not addCommand: addCommand keybindings are global in standalone Monaco, so with several editors open (tabs)
   // Cmd+S would save whichever editor was created last. An action's keybinding only fires in its own focused editor.
   editor.addAction({ id: "workspace.save", label: "Save", keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS], run: () => save() });
+  // Tab indents, so the keyboard would be trapped here: Esc moves focus to this file's tab, unless a widget of Monaco's own
+  // (suggest, find, rename, parameter hints, snippet) is open and needs the Esc to close itself.
+  editor.addAction({
+    id: "workspace.leave", label: "Leave the editor", keybindings: [monaco.KeyCode.Escape],
+    precondition: "!suggestWidgetVisible && !findWidgetVisible && !renameInputVisible && !parameterHintsVisible && !inSnippetMode && !editorHasSelection",
+    run: () => { leaveEditor(el); },
+  });
   return {
     getValue: () => editor.getValue(),
     setValue: (v) => editor.setValue(v),

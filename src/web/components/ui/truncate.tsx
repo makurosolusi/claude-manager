@@ -8,7 +8,8 @@ export const isCut = (el: Pick<HTMLElement, "scrollWidth" | "clientWidth">) => e
 /** The one-line text and, when `cut`, a tooltip with the full text. Split from Truncate so both states render without a DOM. */
 export function TruncateView({ text, cut, className, refCb }: { text: string; cut: boolean; className?: string; refCb?: (el: HTMLElement | null) => void }) {
   const line = <span ref={refCb} className={cn("block truncate", className)}>{text}</span>;
-  return cut ? <Tooltip content={text} className="max-w-full">{line}</Tooltip> : line;
+  // The wrapper takes the same layout classes (flex-1, min-w-0) so the text keeps its width and stays cut once the tooltip wraps it.
+  return cut ? <Tooltip content={text} className={cn("min-w-0 max-w-full", className)}>{line}</Tooltip> : line;
 }
 
 /**
