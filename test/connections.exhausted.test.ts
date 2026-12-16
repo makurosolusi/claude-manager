@@ -120,7 +120,8 @@ describe("duplicate connections", () => {
     answer = "ok";
     expect(await (await call("POST", "/api/claude/connections/test", { id: dua!.id }, v0.etag)).json()).toMatchObject({ ok: true });
     const v = await get();
-    expect(v.entries.map((e) => [e.name, e.health.status, e.connected])).toEqual([["Default", "exhausted", null], ["dua", "ok", true]]);
+    // the same token went through on dua, so Default's mark is gone too; only dua has a call on record
+    expect(v.entries.map((e) => [e.name, e.health.status, e.connected])).toEqual([["Default", "ok", null], ["dua", "ok", true]]);
     const m = dedupeInputs(v, dua!.id, "merge");
     expect([m.kept, m.gone]).toEqual([dua!.id, def!.id]);
     const merged = await put(m.entries, v.etag);

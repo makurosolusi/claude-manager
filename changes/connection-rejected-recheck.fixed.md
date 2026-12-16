@@ -1,0 +1,1 @@
+**A rejected Claude connection recovers by itself.** One 401 no longer strands your chats: the connection is checked again every 5 minutes, the mark clears when it works, and waiting chats resume on their own. [Open Connections](#/settings/claude)

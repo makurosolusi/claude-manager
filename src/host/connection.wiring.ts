@@ -97,9 +97,10 @@ export function wireConnections(reg: ManagerRegistry, o: { notify: (title: strin
   const reminded = o.reminded ?? fileReminded();
   const env = o.env ?? process.env;
   reg.useConnections(port);
-  const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify });
+  const probe = (e: ConnEntry, signal: AbortSignal) => testConnection({ id: e.id }, { signal });
+  const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe });
   failover.boot(); // chats a previous host run stopped for a switch
-  const recheck = new ConnectionRecheck({ port, probe: (e, signal) => testConnection({ id: e.id }, { signal }), onOk: () => failover.release(true), log: o.log });
+  const recheck = new ConnectionRecheck({ port, probe, onOk: () => failover.release(true), log: o.log });
   const later = (what: string, p: Promise<void>) => void p.catch((err: unknown) => o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`));
   const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
     try {

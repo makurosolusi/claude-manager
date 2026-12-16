@@ -30,7 +30,7 @@ export function memPort(entries: ConnEntry[]): MemPort {
       return { status: h.status, until: h.until ?? null, reason: h.status === "dead" ? "rejected" : "rate_limit" };
     },
     pick: (now, o): ConnPick => {
-      const usable = (e: ConnEntry) => p.health(e, now).status === "ok";
+      const usable = (e: ConnEntry) => fp(e) !== o?.skipFp && p.health(e, now).status === "ok";
       const cur = o?.fromTop ? undefined : p.entries.find((e) => e.id === p.current);
       const exhausted = (e: ConnEntry) => p.health(e, now).status === "exhausted";
       const entry = (cur && usable(cur) ? cur : p.entries.find(usable)) ?? (o?.tryExhausted ? p.entries.find(exhausted) : undefined) ?? null;
@@ -47,7 +47,8 @@ export function memPort(entries: ConnEntry[]): MemPort {
     },
     result: (e, outcome) => {
       p.results.push({ id: e.id, ok: outcome.ok });
-      if (outcome.ok) p.health_.delete(e.id); // as recordResult: a call that went through clears the mark
+      // as recordResult: a call that went through clears the mark, and that of every entry with the same token
+      if (outcome.ok) for (const [id, h] of p.health_) if (id === e.id || h.fp === fp(e)) p.health_.delete(id);
     },
     setCurrent: (id) => void (p.current = id),
     env: (base: Env, e: ConnEntry) => ({ ...p.bare(base), ...(e.kind === "token" ? { ANTHROPIC_BASE_URL: e.baseUrl, ANTHROPIC_AUTH_TOKEN: e.token } : {}) }),

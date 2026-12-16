@@ -1,4 +1,5 @@
-import type { ConnEntry, ConnList, ConnPick, ConnStateFile, ExpiryWarning } from "./connections.types.ts";
+import type { ConnEntry, ConnList, ConnPick, ConnStateFile, ExpiryWarning, Fingerprint } from "./connections.types.ts";
+import { entryFp } from "./connection.fingerprint.ts";
 import { healthNow } from "./connections.state.ts";
 
 // Which connection the next spawn uses. Pure: the host is the only decider and passes the list and state it read.
@@ -13,8 +14,11 @@ export function tryOrder(list: ConnList): ConnEntry[] {
   return pref ? [pref, ...list.entries.filter((e) => e !== pref)] : list.entries;
 }
 
-/** `fromTop`: skip the sticky current entry; `tryExhausted`: fall back to an exhausted entry rather than none. */
-export interface PickOptions { fromTop?: boolean; tryExhausted?: boolean }
+/**
+ * `fromTop`: skip the sticky current entry; `tryExhausted`: fall back to an exhausted entry rather than none; `skipFp`:
+ * never pick an entry with this token fingerprint (a failover away from a failed token, which a duplicate entry shares).
+ */
+export interface PickOptions { fromTop?: boolean; tryExhausted?: boolean; skipFp?: Fingerprint | null }
 
 /**
  * The sticky `state.current` while it is in the list and usable, else the first usable entry in try order (dead ones
@@ -24,13 +28,14 @@ export interface PickOptions { fromTop?: boolean; tryExhausted?: boolean }
  * its mark is only a prediction and the turn itself is the real call that proves or refutes it.
  */
 export function pickConnection(list: ConnList, state: ConnStateFile, now = new Date(), o: PickOptions = {}): ConnPick {
-  const order = tryOrder(list);
+  const all = tryOrder(list);
+  const order = o.skipFp ? all.filter((e) => entryFp(e) !== o.skipFp) : all;
   const usable = (e: ConnEntry) => healthNow(e, state, now).status === "ok";
   const exhausted = (e: ConnEntry) => healthNow(e, state, now).status === "exhausted";
   const current = o.fromTop ? undefined : order.find((e) => e.id === state.current);
   const entry = (current && usable(current) ? current : order.find(usable))
     ?? (o.tryExhausted ? (current && exhausted(current) ? current : order.find(exhausted)) : undefined) ?? null;
-  if (entry) return { entry, failedOver: entry !== order[0], waitUntil: null, allUnusable: false };
+  if (entry) return { entry, failedOver: entry !== all[0], waitUntil: null, allUnusable: false };
   const untils = order.map((e) => healthNow(e, state, now)).filter((h) => h.status === "exhausted" && h.until).map((h) => h.until!).sort();
   return { entry: null, failedOver: order.length > 0, waitUntil: untils[0] ?? null, allUnusable: order.length > 0 };
 }

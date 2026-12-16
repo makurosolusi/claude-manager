@@ -1,5 +1,6 @@
 import type { ConnEntry, ConnPick } from "../claude/connections.types.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
+import { REJECTED_RECHECK_MS } from "./connection.recheck.ts";
 import type { FailoverRegistry } from "./connection.types.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
 
@@ -87,10 +88,13 @@ export class ChatParking {
     this.waiting.set(job.id, job);
   }
 
-  /** Parks a chat until `until` (none = all rejected: the owner's fix releases it). */
+  /**
+   * Parks a chat until `until`. None (all rejected): until the next recheck of the rejected entries; one that goes
+   * through releases it (the recheck's `onOk`), as does the owner's fix; else the timer looks again and re-arms.
+   */
   park(job: ParkJob, until: string | null): void {
     this.waiting.set(job.id, job);
-    if (until) this.arm(until);
+    this.arm(until ?? this.nextRecheck());
   }
 
   /**
@@ -103,7 +107,7 @@ export class ChatParking {
     if (this.disposed || !this.waiting.size) return 0;
     const pick = this.d.usable(this.d.port.pick(new Date(this.d.now()), { fromTop: !owner }));
     if (!pick.entry) {
-      if (pick.waitUntil) this.arm(pick.waitUntil);
+      this.arm(pick.waitUntil ?? this.nextRecheck());
       return 0;
     }
     // A timed release sends one chat first: the rest follow its good turn (the failover's `onTurnEnd`) or, at the
@@ -115,7 +119,12 @@ export class ChatParking {
     return jobs.length;
   }
 
-  /** The earliest time an exhausted entry frees up, or null when none has one (rejected entries wait for the owner). */
+  /** When the rejected entries are checked again (connection.recheck.ts): a parked chat with no reset time waits for that. */
+  private nextRecheck(): string {
+    return new Date(this.d.now() + REJECTED_RECHECK_MS).toISOString();
+  }
+
+  /** The earliest time an exhausted entry frees up, or null when none has one (rejected entries wait for a recheck). */
   earliestReset(at: Date): string | null {
     return this.d.port.list().entries.map((e) => this.d.port.health(e, at)).filter((h) => h.status === "exhausted" && h.until).map((h) => h.until!).sort()[0] ?? null;
   }

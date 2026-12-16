@@ -92,12 +92,18 @@ export function markFailure(e: ConnEntry, failure: ConnFailure, now = new Date()
   return next;
 }
 
-/** Host only: a turn went through on `e`, so its record (and strike count) is cleared. No write when there is none. */
+/** Drops the marks of `e` and of every entry marked under the same token (fingerprint); true when one was dropped. */
+function clearMarks(state: ConnStateFile, e: ConnEntry): boolean {
+  const fp = entryFp(e);
+  const ids = Object.keys(state.entries).filter((id) => id === e.id || (fp !== null && state.entries[id]!.fp === fp));
+  for (const id of ids) delete state.entries[id];
+  return ids.length > 0;
+}
+
+/** Host only: a turn went through on `e`, so its record (and strike count) is cleared, with those of the same token. No write when there is none. */
 export function markOk(e: ConnEntry): void {
   const state = readState();
-  if (!state.entries[e.id]) return;
-  delete state.entries[e.id];
-  writeState(state);
+  if (clearMarks(state, e)) writeState(state);
 }
 
 /** The result record of `e` for its current token, or null (none yet, or recorded for an older token). */
@@ -108,7 +114,8 @@ export function resultNow(e: ConnEntry, state: ConnStateFile): ConnResult | null
 
 /**
  * Host only: records a real call's outcome on `e` (ok, or the error class). Keeps the first 401/403 time per token. An ok
- * call also drops `e`'s health mark: the mark is a prediction, and a call that went through proves `e` usable now.
+ * call also drops `e`'s health mark, and that of every entry with the same token: the mark is a prediction, and a call
+ * that went through proves that token usable now.
  */
 export function recordResult(e: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now = new Date()): void {
   const fp = entryFp(e);
@@ -120,6 +127,6 @@ export function recordResult(e: ConnEntry, outcome: { ok: true } | { ok: false; 
     ? { ...prev, lastOk: at }
     : { ...prev, lastError: { class: outcome.errorClass, at }, ...(outcome.errorClass === "auth" && !prev.first401At ? { first401At: at } : {}) };
   state.results = { ...state.results, [e.id]: next };
-  if (outcome.ok) delete state.entries[e.id];
+  if (outcome.ok) clearMarks(state, e);
   writeState(state);
 }

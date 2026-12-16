@@ -58,6 +58,20 @@ describe("connection health", () => {
     expect(readState().results?.a?.lastOk).toBe(min(3).toISOString());
   });
 
+  test("a call that went through clears the rejected mark of every entry with the same token, not another token's", () => {
+    const dup: ConnEntry = { ...entry(), id: "dup", name: "Default" };
+    const other: ConnEntry = { ...entry("sk-test-other-token-wxyz"), id: "b", name: "B" };
+    for (const e of [entry(), dup, other]) markFailure(e, { kind: "rejected" }, NOW);
+    recordResult(entry(), { ok: false, errorClass: "auth" }, min(1));
+    expect(Object.keys(readState().entries).sort()).toEqual(["a", "b", "dup"]); // a failed call keeps every mark
+    recordResult(dup, { ok: true }, min(5));
+    expect(Object.keys(readState().entries)).toEqual(["b"]);
+    expect(healthNow(entry(), readState(), min(6)).status).toBe("ok");
+    markFailure(entry(), { kind: "rejected" }, min(7));
+    markOk(dup); // a good turn on the duplicate does the same
+    expect(Object.keys(readState().entries)).toEqual(["b"]);
+  });
+
   test("setCurrent keeps a sticky id beside the health records", () => {
     expect(getCurrent()).toBeNull();
     setCurrent("a");
