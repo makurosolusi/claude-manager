@@ -1,11 +1,11 @@
 import type { ConnEntry, ConnErrorClass } from "../claude/connections.types.ts";
 import type { UiEvent } from "./chat.events.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
-import type { FailoverRegistry, TurnError } from "./connection.types.ts";
+import type { FailoverRegistry, TurnError, TurnErrorClass } from "./connection.types.ts";
 import { reportUnknownTurn } from "./crash.cut.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
 import type { ManagerRecord } from "./host.types.ts";
-import { NO_UUID_REASON, RETRY_PENDING_REASON, sideEffectTools, turnErrorOf } from "./turn.error.classify.ts";
+import { NO_UUID_REASON, RETRY_PENDING_REASON, sideEffectTools, TRANSIENT, turnErrorOf } from "./turn.error.classify.ts";
 
 // How each chat turn ended, for the honest status: `lastTurnOk` / `lastError` on the manager record, and the latest real
 // call result of the connection it ran on (the Connections card's "connected"). Used by connection.failover.ts.
@@ -37,6 +37,8 @@ export interface TurnResultsDeps {
   /** For an unknown failure (`reportUnknownTurn`): nobody at the machine, and the node report. */
   unattended?: (rec: ManagerRecord) => boolean;
   report?: (title: string, body: string, managerId: string) => boolean;
+  /** The one resend of a transient failure (5xx, network) failed too on the same connection: the failover moves the chat. */
+  onTransient?: (id: string, cls: TurnErrorClass) => void;
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -106,6 +108,7 @@ export class TurnResults {
     this.error(id, error);
     this.d.log(`manager ${id}: turn failed (${error.class}); next: ${retry ? "one automatic retry" : error.next}`);
     if (retry && ev.userMessageUuid) this.schedule(id, ev.userMessageUuid, error, cause);
+    else if (mine && TRANSIENT.has(error.class)) this.d.onTransient?.(id, error.class); // retried here once already: another connection next
     return false;
   }
 

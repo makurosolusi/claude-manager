@@ -16,6 +16,11 @@ const RATE_CODES = new Set(["rate_limit", "rate_limit_error"]);
 /** Claude Code's own retries of a 429 on the same connection (with its backoff) that never mark it: transient first. */
 export const RATE_RETRIES_BEFORE_MARK = 1;
 
+/** Transient spells (a 5xx or overloaded turn whose one resend on the same connection failed too) before the entry is marked. */
+export const SERVER_FAILS_BEFORE_MARK = 2;
+/** Transient turn classes that say nothing about the connection's server or token: they move a chat but never mark. */
+export const NETWORK_CLASSES: ReadonlySet<string> = new Set(["network", "timeout"]);
+
 /** A failure with the cause word a history line and a notification carry. */
 export interface SeenFailure { failure: ConnFailure; cause: ConnSwitchCause }
 

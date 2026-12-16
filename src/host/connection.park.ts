@@ -16,7 +16,7 @@ export const FAILOVER_JITTER_MS = 3_000;
 export const FAILOVER_PROBE_GAP_MS = 60_000;
 
 /** One chat stopped for a connection: who it was on and why that one failed (the resume note names them). */
-export interface ParkJob { id: string; from: string; why: "rate-limited" | "rejected" }
+export interface ParkJob { id: string; from: string; why: "rate-limited" | "rejected" | "failing" }
 
 /** What parking needs from the failover: the registry, the list, its clock and timers, and the resume of released chats. */
 export interface ParkingDeps {
@@ -25,6 +25,8 @@ export interface ParkingDeps {
   timers: ResumeTimers;
   now: () => number;
   log: (line: string) => void;
+  /** One real call through the pick before a timed release resumes on it (true: it went through); none = resume at once. */
+  check?: (entry: ConnEntry) => Promise<boolean>;
   /** The failover's pick hook (a usable pick ends an all-out spell). */
   usable: (pick: ConnPick) => ConnPick;
   /** Resumes `jobs` on `entry`; `owner` = released by the owner's fix or pick, not by the timer. */
@@ -139,10 +141,23 @@ export class ChatParking {
     this.timer = null;
   }
 
+  /**
+   * The timer fired: with a `check`, one real call through the pick goes first, and the chats resume only when it went
+   * through (an unmarked entry can still be unreachable); else the timer looks again on the recheck backoff.
+   */
+  private async timed(): Promise<void> {
+    const entry = this.d.check && this.waiting.size ? this.d.port.pick(new Date(this.d.now()), { fromTop: true }).entry : null;
+    if (entry && !(await this.d.check!(entry))) {
+      if (!this.disposed && this.timer === null && this.waiting.size) this.arm(this.nextRecheck());
+      return;
+    }
+    this.release(false);
+  }
+
   /** Arms the release timer and writes its time as every parked chat's `resumeAt`. */
   private arm(until: string): void {
     if (this.timer !== null) this.d.timers.clear(this.timer);
-    this.timer = this.d.timers.set(() => (this.timer = null, this.release(false)), Math.max(0, Date.parse(until) - this.d.now()));
+    this.timer = this.d.timers.set(() => (this.timer = null, void this.timed()), Math.max(0, Date.parse(until) - this.d.now()));
     for (const id of this.waiting.keys()) {
       const rec = this.d.registry.list().find((m) => m.id === id);
       if (!rec?.exit || rec.pid !== null) continue;

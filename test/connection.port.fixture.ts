@@ -41,9 +41,10 @@ export function memPort(entries: ConnEntry[]): MemPort {
     mark: (e, failure, now) => {
       if (p.health(e, now).status !== "ok") return null;
       p.marks.push({ id: e.id, failure });
-      const until = failure.kind === "rate_limit" ? failure.resetsAt ?? new Date(now.getTime() + (failure.retryDelayMs ?? 300_000)).toISOString() : undefined;
-      p.health_.set(e.id, { fp: fp(e), status: failure.kind === "rate_limit" ? "exhausted" : "dead", ...(until ? { until } : {}) });
-      return { fp: fp(e), status: failure.kind === "rate_limit" ? "exhausted" : "dead", strikes: 1, at: now.toISOString(), ...(until ? { until } : {}) };
+      const limit: { resetsAt?: string; retryDelayMs?: number } | null = failure.kind === "rate_limit" ? failure : failure.kind === "server" ? {} : null;
+      const until = limit ? limit.resetsAt ?? new Date(now.getTime() + (limit.retryDelayMs ?? 300_000)).toISOString() : undefined;
+      p.health_.set(e.id, { fp: fp(e), status: limit ? "exhausted" : "dead", ...(until ? { until } : {}) });
+      return { fp: fp(e), status: limit ? "exhausted" : "dead", strikes: 1, at: now.toISOString(), ...(until ? { until } : {}) };
     },
     result: (e, outcome) => {
       p.results.push({ id: e.id, ok: outcome.ok });

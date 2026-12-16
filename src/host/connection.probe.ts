@@ -1,13 +1,19 @@
 import type { ConnEntry, ConnTestResult } from "../claude/connections.types.ts";
 
-// One cheap real call through an entry before the session failover (connection.failover.ts) marks it, shared by every
-// chat failing on that entry at the same time. Aborted on host stop.
+// One cheap real call through an entry, shared by every chat waiting on that entry at the same time: before the session
+// failover (connection.failover.ts) marks it after a 401/403, and before a parked chat resumes on it. Aborted on host stop.
+
+/** ok: the call went through; failed: the token was refused (auth, billing); unknown: no answer about the token (network, 5xx, a probe that could not run). */
+export type ProbeVerdict = "ok" | "failed" | "unknown";
+
+/** Probe failures that say something about the token itself. */
+const TOKEN_CLASSES: ReadonlySet<string> = new Set(["auth", "billing"]);
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export class ProbeGate {
-  /** The running check per entry: true when the call went through. */
-  private readonly running = new Map<string, Promise<boolean>>();
+  /** The running check per entry. */
+  private readonly running = new Map<string, Promise<ProbeVerdict>>();
   /** Aborted by `dispose`: kills a running check. */
   private readonly stop = new AbortController();
 
@@ -18,12 +24,12 @@ export class ProbeGate {
     return !!this.d.probe;
   }
 
-  /** The answer of one real call through `entry`, joined when one is already running. */
-  check(entry: ConnEntry): Promise<boolean> {
+  /** The verdict of one real call through `entry`, joined when one is already running. */
+  check(entry: ConnEntry): Promise<ProbeVerdict> {
     let check = this.running.get(entry.id);
     if (!check) {
-      const failed = (err: unknown) => (this.d.log(`connection ${entry.id}: check before marking it rejected could not run: ${msg(err)}`), false);
-      check = this.d.probe!(entry, this.stop.signal).then((r) => r.ok, failed).finally(() => this.running.delete(entry.id));
+      const verdict = (r: ConnTestResult): ProbeVerdict => (r.ok ? "ok" : TOKEN_CLASSES.has(r.errorClass ?? "") ? "failed" : this.unknown(entry, r.errorClass ?? "unknown"));
+      check = this.d.probe!(entry, this.stop.signal).then(verdict, (err: unknown) => this.unknown(entry, `could not run: ${msg(err)}`)).finally(() => this.running.delete(entry.id));
       this.running.set(entry.id, check);
     }
     return check;
@@ -31,5 +37,10 @@ export class ProbeGate {
 
   dispose(): void {
     this.stop.abort();
+  }
+
+  private unknown(entry: ConnEntry, why: string): ProbeVerdict {
+    this.d.log(`connection ${entry.id}: check inconclusive (${why}); no mark from it`);
+    return "unknown";
   }
 }

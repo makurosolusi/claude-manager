@@ -25,6 +25,8 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
   let inFlight = 0;
   let maxInFlight = 0;
   const pending: (() => void)[] = [];
+  /** The uuid the turn results' automatic resend wrote, per manager (its own result carries it). */
+  const resent = new Map<string, string>();
   const work = (what: string, id: string) => {
     calls.push(`${what} ${id}`);
     inFlight++;
@@ -45,7 +47,7 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
     },
     recordExit: (id, p) => Object.assign(recs.find((m) => m.id === id)!, { note: p.note }),
     sendNote: (id) => work("note", id),
-    resendTurn: (id) => work("resend", id).then(() => true),
+    resendTurn: (id, uuid) => (uuid && resent.set(id, uuid), work("resend", id).then(() => true)),
     lastTurnUuid: (id) => `turn-${id}`,
     childStderr: () => "",
     noteTurn: (id, r) => void turns.set(id, r.ok ? { ok: true } : { ok: false, error: r.error }),
@@ -68,5 +70,5 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
   const finishAll = async () => {
     while (pending.length) (pending.shift()!(), await flush());
   };
-  return { f, recs, calls, turns, announced, notes, ev, advance, flush, finishAll, maxInFlight: () => maxInFlight, timers, clock };
+  return { f, recs, calls, turns, announced, notes, ev, advance, flush, finishAll, maxInFlight: () => maxInFlight, timers, clock, resent };
 }

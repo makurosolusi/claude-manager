@@ -1,13 +1,13 @@
-import type { ConnEntry, ConnRef } from "../claude/connections.types.ts";
+import type { ConnEntry, ConnFailure, ConnRef, ConnStamp, ConnSwitchCause } from "../claude/connections.types.ts";
 import type { UiEvent } from "./chat.events.ts";
-import { failureOf, retryingSameConnection, type SeenFailure } from "./connection.failure.ts";
+import { failureOf, NETWORK_CLASSES, retryingSameConnection, SERVER_FAILS_BEFORE_MARK, type SeenFailure } from "./connection.failure.ts";
 import { SwitchNotices } from "./connection.notices.ts";
 import { ChatParking, ResumeQueue, type ParkJob } from "./connection.park.ts";
-import { ProbeGate } from "./connection.probe.ts";
+import { ProbeGate, type ProbeVerdict } from "./connection.probe.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
-import type { HostEvent } from "./host.types.ts";
+import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import { TurnResults } from "./connection.turns.ts";
-import type { FailoverDeps } from "./connection.types.ts";
+import type { FailoverDeps, TurnErrorClass } from "./connection.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 
 // Session failover (design "Session failover"): a chat child whose connection fails for real (401/403/billing, 429) is
@@ -19,10 +19,15 @@ import type { WorkerView } from "./workers.types.ts";
 export { FAILOVER_CONCURRENCY, FAILOVER_JITTER_MS } from "./connection.park.ts";
 
 /** The turn a resumed chat gets when its last turn already reached Claude Code. */
-export const failoverNote = (from: string, why: "rate-limited" | "rejected", to: string) =>
+export const failoverNote = (from: string, why: ParkJob["why"], to: string) =>
   `[claude-manager] Connection ${from} was ${why}; switched to ${to}. Check your last step, then continue.`;
 
 type Job = ParkJob;
+/** How a turn error says what the connection did. */
+const VERB: Record<ParkJob["why"], string> = { "rate-limited": "rate-limited", rejected: "rejected", failing: "failed" };
+/** One failure the chat moves away from: who, its class, the note's word and the history line's cause. */
+interface Failed { from: ConnRef; cls: TurnErrorClass; why: ParkJob["why"]; cause: ConnSwitchCause }
+const fromRef = (conn: ConnStamp): ConnRef => ({ id: conn.id ?? "env", name: conn.name ?? "the environment token", fp: conn.fp });
 
 const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -36,6 +41,8 @@ export class ConnectionFailover {
   private readonly resent = new Map<string, string>();
   /** Switches since the manager's last good turn (capped at the entry count). */
   private readonly switches = new Map<string, number>();
+  /** Transient 5xx spells per entry id since its last good turn: SERVER_FAILS_BEFORE_MARK of them mark it. */
+  private readonly serverFails = new Map<string, number>();
   /** Managers stopped for a switch and not resumed yet. */
   private readonly handling = new Set<string>();
   private readonly queue: ResumeQueue;
@@ -54,8 +61,9 @@ export class ConnectionFailover {
     this.now = d.now ?? Date.now;
     this.probes = new ProbeGate({ probe: d.probe, log: d.log });
     this.notices = new SwitchNotices({ ...d, now: this.now });
-    this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report });
-    this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, usable: (p) => this.notices.usable(p), resume: (jobs, entry, owner) => this.resumeParked(jobs, entry, owner) });
+    this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls)) });
+    const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
+    this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), resume: (jobs, entry, owner) => this.resumeParked(jobs, entry, owner) });
     this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => this.resume(job) });
   }
 
@@ -88,7 +96,8 @@ export class ConnectionFailover {
   boot(): void {
     for (const m of this.d.registry.list()) {
       if (m.pid !== null || m.exit?.reason !== "connection") continue;
-      this.parking.add({ id: m.id, from: m.conn?.name ?? "the previous connection", why: m.lastError?.class === "rate_limit" ? "rate-limited" : "rejected" });
+      const cls = m.lastError?.class;
+      this.parking.add({ id: m.id, from: m.conn?.name ?? "the previous connection", why: cls === "rate_limit" ? "rate-limited" : cls === "auth" || cls === "billing" ? "rejected" : "failing" });
     }
     if (this.parking.size) this.release(false);
   }
@@ -119,6 +128,7 @@ export class ConnectionFailover {
     const entry = connId ? this.d.port.list().entries.find((e) => e.id === connId) : undefined;
     if (!this.turns.end(id, ev, entry, this.handling.has(id) || this.parking.has(id))) return;
     this.switches.delete(id);
+    if (entry) this.serverFails.delete(entry.id);
     if (entry && this.parking.size) this.release(true); // a turn went through, so its mark is gone: parked chats go now
   }
 
@@ -133,59 +143,88 @@ export class ConnectionFailover {
   /**
    * A real failure on `id`'s child. 401/403 first re-reads the saved list: when the next spawn would use another token
    * than the failing one (the owner replaced it, or the child ran on an env token), nothing is marked and the chat just
-   * restarts on the saved one. Otherwise a 401/403 gets one real call through the entry (`confirm`): when it goes
-   * through (`working`), nothing is marked and the turn is sent again on it. Else the entry is marked and the chat moves
-   * to the next usable entry from the top with another token; with none left, it is parked.
+   * restarts on the saved one. Otherwise a 401/403 gets one real call through the entry (`confirm`): ok, nothing is
+   * marked and the turn runs again on it; unknown (network), nothing is marked and the chat moves on as for a transient
+   * failure; failed, the entry is marked and the chat moves to the next usable entry with another token, else is parked.
    */
-  private onFailure(id: string, seen: SeenFailure, working?: boolean): void {
+  private onFailure(id: string, seen: SeenFailure, verdict?: ProbeVerdict): void {
     const cls = seen.failure.kind === "rate_limit" ? "rate_limit" : seen.failure.kind === "billing" ? "billing" : "auth";
     if (this.handling.has(id)) return; // the same child's later retries
-    const rec = this.d.registry.list().find((m) => m.id === id);
-    const conn = rec?.conn;
-    // settings:* or env (Bedrock/Vertex): the provider's error says nothing about a list token, and a switch can't help.
-    if (!rec || rec.pid === null || !conn || conn.source === "env" || conn.source.startsWith("settings:")) return;
+    const rec = this.running(id);
+    if (!rec) return;
     const port = this.d.port;
     const at = new Date(this.now());
-    const why = cls === "rate_limit" ? "rate-limited" : "rejected";
-    const auth = cls !== "rate_limit";
-    const from: ConnRef = { id: conn.id ?? "env", name: conn.name ?? "the environment token", fp: conn.fp };
-    const saved = auth ? this.notices.usable(port.pick(at)).entry : null;
-    const replaced = saved !== null && (saved.id !== conn.id || port.fp(saved) !== conn.fp);
-    let to: ConnEntry | null = saved;
-    let waitUntil: string | null = null;
-    if (replaced && conn.id) this.resets.delete(conn.id); // its reading belonged to the old token
-    if (replaced) this.notices.emit({ kind: "switch", cause: seen.cause, from, to: this.notices.ref(saved!), ...this.notices.moved(conn.id) });
-    else {
-      const entry = conn.id ? port.list().entries.find((e) => e.id === conn.id) : undefined;
-      if (!entry) return this.turns.seen(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
-      if (seen.failure.kind === "rejected" && this.probes.enabled && working === undefined) return this.confirm(id, entry, seen);
-      if (working) to = entry;
-      else {
-        this.turns.result(entry, { ok: false, errorClass: cls });
-        const marked = port.mark(entry, seen.failure, at);
-        this.resets.delete(entry.id); // used: a later 429 on this entry needs a fresh reading
-        const pick = this.notices.usable(port.pick(at, { fromTop: true, skipFp: port.fp(entry) })); // a duplicate of the token fails alike
-        [to, waitUntil] = [pick.entry, pick.waitUntil];
-        if (marked) this.notices.emit({ kind: auth ? "dead" : this.notices.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: seen.cause, from, to: to ? this.notices.ref(to) : null, ...this.notices.moved(entry.id) });
-        if (!to) this.notices.allOut(from, seen.cause, entry.id);
-      }
+    const why = cls === "rate_limit" ? "rate-limited" : verdict === "unknown" ? "failing" : "rejected";
+    const conn = rec.conn!;
+    const from = fromRef(conn);
+    const f: Failed = { from, cls, why, cause: seen.cause };
+    this.turns.seen(id, { class: cls, message: `Claude connection ${from.name} ${VERB[why]} the request (${seen.cause})` });
+    const saved = cls !== "rate_limit" ? this.notices.usable(port.pick(at)).entry : null;
+    if (saved !== null && (saved.id !== conn.id || port.fp(saved) !== conn.fp)) { // replaced meanwhile: nothing to mark
+      if (conn.id) this.resets.delete(conn.id); // its reading belonged to the old token
+      this.notices.emit({ kind: "switch", cause: seen.cause, from, to: this.notices.ref(saved), ...this.notices.moved(conn.id) });
+      return this.move(id, rec, { ...f, to: saved, waitUntil: null, replaced: true });
     }
-    this.turns.seen(id, { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause})` });
+    const entry = conn.id ? port.list().entries.find((e) => e.id === conn.id) : undefined;
+    if (!entry) return;
+    if (seen.failure.kind === "rejected" && this.probes.enabled && verdict === undefined) return this.confirm(id, entry, seen);
+    if (verdict === "ok") return this.move(id, rec, { ...f, to: entry, waitUntil: null, working: true });
+    this.turns.result(entry, { ok: false, errorClass: cls });
+    this.resets.delete(entry.id); // used: a later 429 on this entry needs a fresh reading
+    this.away(id, rec, entry, f, verdict === "unknown" ? null : seen.failure);
+  }
+
+  /**
+   * A transient failure (5xx, overloaded, network, timeout) whose one resend on the same connection failed too
+   * (connection.turns.ts): the chat moves to another token. A 5xx marks the entry only from its SERVER_FAILS_BEFORE_MARK-th
+   * such spell (exhausted, with backoff); a network error never marks: it says nothing about the token.
+   */
+  private onTransient(id: string, cls: TurnErrorClass): void {
+    if (this.handling.has(id) || this.parking.has(id)) return;
+    const rec = this.running(id);
+    const entry = rec?.conn?.id ? this.d.port.list().entries.find((e) => e.id === rec.conn!.id) : undefined;
+    if (!rec || !entry) return;
+    const server = !NETWORK_CLASSES.has(cls);
+    const strikes = server ? (this.serverFails.get(entry.id) ?? 0) + 1 : 0;
+    if (server) this.serverFails.set(entry.id, strikes);
+    const failure: ConnFailure | null = strikes >= SERVER_FAILS_BEFORE_MARK ? { kind: "server" } : null;
+    this.away(id, rec, entry, { from: fromRef(rec.conn!), cls: server ? "server" : "network", why: "failing", cause: server ? "5xx" : "timeout" }, failure);
+  }
+
+  /** Marks `entry` (none for a null `failure`) and moves the chat to the next usable entry with another token, else parks it. */
+  private away(id: string, rec: ManagerRecord, entry: ConnEntry, f: Failed, failure: ConnFailure | null): void {
+    const port = this.d.port;
+    const at = new Date(this.now());
+    const first = port.pick(at).entry?.id === entry.id; // no chat moved off `entry` yet: an unmarked move is announced once
+    const marked = failure ? port.mark(entry, failure, at) : null;
+    const pick = this.notices.usable(port.pick(at, { fromTop: true, skipFp: port.fp(entry) })); // a duplicate of the token fails alike
+    const to = pick.entry;
+    if (marked || (!failure && first && to)) this.notices.emit({ kind: marked && f.why === "rejected" ? "dead" : this.notices.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: f.cause, from: f.from, to: to ? this.notices.ref(to) : null, ...this.notices.moved(entry.id) });
+    if (!to) this.notices.allOut(f.from, f.cause, entry.id);
+    this.move(id, rec, { ...f, to, waitUntil: pick.waitUntil });
+  }
+
+  /** Stops the chat and resumes it on `to` through the queue; with none, or past the switch cap, it is parked. */
+  private move(id: string, rec: ManagerRecord, m: Failed & { to: ConnEntry | null; waitUntil: string | null; replaced?: boolean; working?: boolean }): void {
     if (rec.mode === "terminal") return; // the owner restarts it (health: "Restart with <next>")
+    const port = this.d.port;
+    let { to, waitUntil } = m;
     // The cap stops ping-pong between entries within one turn. Capped, or with none usable, the chat is parked for the
-    // earliest reset, never left with a dead turn nothing resumes (it was then reaped idle and stayed suspended silently).
+    // earliest reset or the next recheck, never left with a dead turn nothing resumes.
     const n = (this.switches.get(id) ?? 0) + (to ? 1 : 0);
     const capped = !!to && n > Math.max(1, port.list().entries.length);
-    if (capped) [to, waitUntil] = [null, this.parking.earliestReset(at)];
+    if (capped) [to, waitUntil] = [null, this.parking.earliestReset(new Date(this.now()))];
     else this.switches.set(id, n);
     this.handling.add(id);
-    if (to && !replaced) this.guard(id, "saving the current connection", () => port.setCurrent(to!.id));
-    const job: Job = { id, from: from.name, why };
-    const parked = capped ? `Claude connections failed ${n - 1} times this turn` : "Every Claude connection is exhausted";
+    if (to && !m.replaced) this.guard(id, "saving the current connection", () => port.setCurrent(to!.id));
+    const job: Job = { id, from: m.from.name, why: m.why };
+    const failed = `Claude connection ${m.from.name} ${VERB[m.why]} the request (${m.cause})`;
+    const parked = capped ? `Claude connections failed ${n - 1} times this turn` : m.why === "failing" ? "No other Claude connection answers" : "Every Claude connection is exhausted";
+    const later = m.why === "failing" ? "this chat resumes by itself when one answers" : "replace a token in Settings › Claude › Connections";
     this.turns.error(id, to
-      ? { class: cls, message: `Claude connection ${from.name} ${why} the request (${seen.cause}); ${working ? "it answers a check, so the turn runs again" : `switching to ${to.name}`}`, retrying: true }
-      : { class: cls, message: waitUntil ? `${parked}; this chat resumes at ${waitUntil}` : `${capped ? parked : "Every Claude connection was rejected"}; replace a token in Settings › Claude › Connections` });
-    this.d.log(`manager ${id}: connection ${job.from} ${why}; stopping to switch`);
+      ? { class: m.cls, message: `${failed}; ${m.working ? "it answers a check, so the turn runs again" : `switching to ${to.name}`}`, retrying: true }
+      : { class: m.cls, message: waitUntil ? `${parked}; this chat resumes at ${waitUntil}` : `${capped || m.why === "failing" ? parked : "Every Claude connection was rejected"}; ${later}` });
+    this.d.log(`manager ${id}: connection ${job.from} ${m.why}; stopping to switch`);
     void this.d.registry.stop(id, "connection")
       .then(() => (to ? this.queue.push(job) : (this.handling.delete(id), this.parking.park(job, waitUntil))))
       .catch((err: unknown) => {
@@ -194,14 +233,21 @@ export class ConnectionFailover {
       });
   }
 
+  /** `id`'s record while its child runs on a list entry; settings:* or env (Bedrock/Vertex) can't switch: null. */
+  private running(id: string): ManagerRecord | null {
+    const rec = this.d.registry.list().find((m) => m.id === id);
+    const conn = rec?.conn;
+    return rec && rec.pid !== null && conn && conn.source !== "env" && !conn.source.startsWith("settings:") ? rec : null;
+  }
+
   /** A 401/403 on `entry`: one real call through it (shared by chats failing on it together), then `onFailure` decides. */
   private confirm(id: string, entry: ConnEntry, seen: SeenFailure): void {
     this.handling.add(id); // the same child's later retries wait for this answer
-    void this.probes.check(entry).then((ok) => {
+    void this.probes.check(entry).then((verdict) => {
       this.handling.delete(id);
       if (this.disposed) return;
-      if (ok) this.turns.result(entry, { ok: true });
-      this.guard(id, "failing over", () => this.onFailure(id, seen, ok));
+      if (verdict === "ok") this.turns.result(entry, { ok: true });
+      this.guard(id, "failing over", () => this.onFailure(id, seen, verdict));
     });
   }
 

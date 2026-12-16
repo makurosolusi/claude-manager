@@ -70,16 +70,17 @@ export function nextHealth(e: ConnEntry, prev: ConnHealth | undefined, failure: 
   if (fp === null) return null;
   const same = prev?.fp === fp ? prev : undefined;
   const at = now.toISOString();
-  if (failure.kind !== "rate_limit") {
+  if (failure.kind === "rejected" || failure.kind === "billing") {
     if (same?.status === "dead") return null;
-    return { fp, status: "dead", reason: failure.kind === "billing" ? "billing" : "rejected", strikes: same?.strikes ?? 0, at };
+    return { fp, status: "dead", reason: failure.kind, strikes: same?.strikes ?? 0, at };
   }
   if (same?.status === "dead") return null;
   if (same?.status === "exhausted" && same.until && Date.parse(same.until) > now.getTime()) return null;
   const strikes = (same?.strikes ?? 0) + 1;
-  const reset = failure.resetsAt ? Date.parse(failure.resetsAt) : NaN;
-  const untilMs = reset > now.getTime() ? reset : now.getTime() + Math.max(failure.retryDelayMs ?? 0, BACKOFF_MS[Math.min(strikes, BACKOFF_MS.length) - 1]!);
-  return { fp, status: "exhausted", until: new Date(untilMs).toISOString(), reason: "rate_limit", strikes, at };
+  const limit: { resetsAt?: string; retryDelayMs?: number } = failure.kind === "rate_limit" ? failure : {};
+  const reset = limit.resetsAt ? Date.parse(limit.resetsAt) : NaN;
+  const untilMs = reset > now.getTime() ? reset : now.getTime() + Math.max(limit.retryDelayMs ?? 0, BACKOFF_MS[Math.min(strikes, BACKOFF_MS.length) - 1]!);
+  return { fp, status: "exhausted", until: new Date(untilMs).toISOString(), reason: failure.kind, strikes, at };
 }
 
 /** Host only: marks `e` after a real failure. Returns the new record, or null when it was already marked. */
