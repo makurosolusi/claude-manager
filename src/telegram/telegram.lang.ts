@@ -52,6 +52,8 @@ export function t(l: OwnerLang) {
         ? `Saya sedang mengerjakan ${doing ?? "giliran sebelumnya"}${how}; saya jawab setelah giliran ini.`
         : `I am working on ${doing ?? "an earlier turn"}${how}; I will answer after this turn.`;
     },
+    /** First line of an answer found after a host restart. */
+    delayed: () => (id ? "(Jawaban ini tertunda karena host dimulai ulang.)" : "(This answer was delayed because the host restarted.)"),
     unanswered: () => (id ? "Belum menjawab pertanyaan Anda, saya ulangi." : "Your question was not answered yet, asking again."),
     /** The question quoted to the manager when it is asked a second time (read by the manager, not the owner). */
     reask: (question: string) => `${id ? "Pertanyaan pemilik di bawah belum dijawab. Jawab sekarang, dalam bahasa pemilik:" : "The owner's question below was not answered. Answer it now, in the owner's language:"}\n> ${question.replace(/\n/g, "\n> ")}`,

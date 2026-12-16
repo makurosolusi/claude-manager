@@ -32,6 +32,7 @@ import { ownerAlert, startMilestones } from "./telegram.milestone.ts";
 import { createPromises } from "./telegram.promises.ts";
 import { createRedactor } from "./telegram.redact.ts";
 import { configuredLanguage } from "./telegram.lang.ts";
+import { createPending, recoverPending } from "./telegram.pending.ts";
 import { createRelay } from "./telegram.relay.ts";
 import { createStore } from "./telegram.store.ts";
 import { createTokenService } from "./telegram.token.ts";
@@ -198,9 +199,10 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   const afk = () => svc.store.get("afk") === "1";
   const chatRef = () => { const o = owner(); return o ? chatRefOf(o.chatId) : null; };
   const follow = createFollow({ now, redact, chatRef, log: d.log });
+  const pending = createPending(svc.store, d.log);
   const relay = createRelay({
     push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null, follow, followUp: (id, text, s) => notifier.followUp({ managerId: id, text, ...s, window: true }),
-    language: () => configuredLanguage(d.log), now, log: d.log, resend: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }),
+    language: () => configuredLanguage(d.log), now, log: d.log, persist: pending, resend: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }),
   });
   const watchdog = createWatchdog({ pending: () => relay.pending(), push: (i) => void push(i), nameOf, lang: () => relay.lang(), doing: (id) => relay.doing(id), managers: () => d.reg.list(), now, log: d.log });
   const promises = createPromises({ call, push: (i) => void push(i), followUp: (id, text, dedupe, keys) => notifier.followUp({ managerId: id, text, dedupe, keys }), follow, chatRef, now });
@@ -242,6 +244,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     looping = true;
   }
   const ready = useToken().catch((err: unknown) => d.log(`telegram: start failed: ${msg(err)}`));
+  void ready.then(() => recoverPending({ pending, relay, managers: () => d.reg.list(), now, log: d.log })).catch((err: unknown) => d.log(`telegram: pending replies not recovered: ${msg(err)}`));
 
   const summary = (): string => {
     const ms = d.reg.list().filter((m) => m.mode === "chat" && !m.unattended);
