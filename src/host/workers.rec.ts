@@ -2,6 +2,7 @@ import { maskText } from "../claude/secret.mask.ts";
 import type { ToolUse } from "./chat.events.ts";
 import type { ShellsSaved } from "./workers.shells.ts";
 import type { WorkerStatus, WorkerView } from "./workers.types.ts";
+import type { Sized } from "./workers.size.ts";
 
 // The host's record of one worker (WorkerRegistry), its report text, and the JSON a host handoff carries to the next host.
 
@@ -28,6 +29,8 @@ export interface Rec {
   endedAt: string | null; result: string | null; // both of the latest run
   parent: string | null; // the Agent call of the worker that started it (a nested worker); null for the manager's own calls
   name: string; // the worker's own name from the call input ("wkr-coder-01"), or ""
+  sized?: Sized | null; // size label, minutes and Own globs read from its brief (absent in records saved before this field)
+  outside?: string[]; // files it edited that no Own glob covers
 }
 
 export const idOf = (r: Rec) => r.taskId ?? r.agentId ?? r.toolUseId;

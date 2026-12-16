@@ -1,0 +1,174 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir, totalmem } from "node:os";
+import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { holdReason, governorResult, RUNNING_STALE_MS, WORKERS_MAX, workerCap } from "../src/policy/worker.governor.ts";
+import { availableMemory, parseMeminfo, parseVmStat, resetMemoryCache } from "../src/storage/machine.memory.ts";
+import { WorkerRegistry } from "../src/host/workers.registry.ts";
+import { duration, matchesOwn, noteEdit, sizeOf, sizeWarnings } from "../src/host/workers.size.ts";
+import { readMachine } from "../src/testing/test.governor.ts";
+import { WatchBadges } from "../src/web/components/worker.watch.badge.tsx";
+import { MID, T0, agentCall, reg } from "./workers.registry.fixture.ts";
+
+const GB = 1024 ** 3;
+// test-only fixtures
+const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               10000.
+Pages active:                            500000.
+Pages inactive:                           20000.
+Pages speculative:                         3000.
+Pages throttled:                              0.
+Pages purgeable:                           1000.
+`;
+const MEMINFO = "MemTotal:       16000000 kB\nMemFree:          100000 kB\nMemAvailable:    8000000 kB\n";
+
+describe("brief parse", () => {
+  const brief = "Task: x. size S (≈45 min)\nOwn: new files, src/host/workers.registry.ts (minimal), src/web/*.tsx, test/\nDon't touch: test/test.preload.ts";
+  test("size, an explicit ≈N min and the Own globs", () => {
+    expect(sizeOf(brief)).toEqual({ size: "S", minutes: 45, own: ["src/host/workers.registry.ts", "src/web/*.tsx", "test/"] });
+  });
+  test("a size alone uses its named minutes; XS and M too", () => {
+    expect(sizeOf("size XS")?.minutes).toBe(15);
+    expect(sizeOf("size S")?.minutes).toBe(60);
+    expect(sizeOf("size M (no more)")?.minutes).toBe(240);
+  });
+  test("a missing size gives none, and a brief without Own has no globs", () => {
+    expect(sizeOf("Run git status. Own: a.ts")).toBeNull();
+    expect(sizeOf("size S")?.own).toEqual([]);
+  });
+});
+
+describe("warnings", () => {
+  const sized = { size: "S" as const, minutes: 60, own: ["src/a/*.ts", "b.ts"] };
+  const min = (n: number) => n * 60_000;
+  test("over size only past twice the minutes, with the plain text", () => {
+    expect(sizeWarnings(sized, [], 0, min(120), true)).toEqual([]);
+    expect(sizeWarnings(sized, [], 0, min(125), true)).toEqual(["Over its size: S (≈60 min), running 2 h 5 min"]);
+    expect(sizeWarnings(sized, [], 0, min(125), false)).toEqual([]);
+    expect(duration(45)).toBe("45 min");
+    expect(duration(120)).toBe("2 h");
+  });
+  test("glob matching: file, folder, star and double star", () => {
+    expect(matchesOwn("b.ts", "/repo/b.ts")).toBe(true);
+    expect(matchesOwn("b.ts", "/repo/ab.ts")).toBe(false);
+    expect(matchesOwn("src/a/*.ts", "/repo/src/a/x.ts")).toBe(true);
+    expect(matchesOwn("src/a/*.ts", "/repo/src/a/deep/x.ts")).toBe(false);
+    expect(matchesOwn("test/", "/repo/test/x.test.ts")).toBe(true);
+    expect(matchesOwn("src/**/*.ts", "/repo/src/a/b/x.ts")).toBe(true);
+  });
+  test("outside-brief paths are collected and named with (+N)", () => {
+    let out: string[] = [];
+    for (const p of ["/repo/b.ts", "/repo/c.ts", "/repo/d.ts", "/repo/e.ts", "/repo/c.ts"]) out = noteEdit(sized, out, p);
+    expect(out).toEqual(["/repo/c.ts", "/repo/d.ts", "/repo/e.ts"]);
+    expect(sizeWarnings(sized, out, 0, 0, true)).toEqual(["Edited files outside its brief: /repo/c.ts, /repo/d.ts (+1)"]);
+    expect(noteEdit({ ...sized, own: [] }, [], "/repo/z.ts")).toEqual([]);
+  });
+  test("the registry reads the brief and flags an Edit outside Own", () => {
+    const { r } = reg();
+    r.onEvent(agentCall("t1", { description: "d", prompt: "size S\nOwn: src/a.ts", run_in_background: true }));
+    r.onEvent({ type: "worker", parentToolUseId: "t1", kind: "assistant", toolUses: [{ id: "e1", name: "Edit", input: { file_path: "/repo/src/a.ts" } }, { id: "e2", name: "Write", input: { file_path: "/repo/other.ts" } }] });
+    expect(r.list()[0]!.warnings).toEqual(["Edited files outside its brief: /repo/other.ts"]);
+  });
+  test("a warning shows on the worker row badges", () => {
+    const w = { taskId: "t", agentId: null, type: "x", description: "d", status: "running" as const, by: null, startedAt: "", lastTool: null, unsafe: false, transcriptPath: null, warnings: ["Over its size: S (≈60 min), running 2 h 5 min"] };
+    expect(renderToStaticMarkup(createElement(WatchBadges, { w, live: true }))).toContain("Over its size: S (≈60 min), running 2 h 5 min");
+  });
+});
+
+describe("governor", () => {
+  test("cap is the least of 4, memory per 1.5 GB and load headroom, never below 1", () => {
+    expect(workerCap({ availableBytes: 40 * GB, load1: 0, cores: 8 })).toBe(WORKERS_MAX);
+    expect(workerCap({ availableBytes: 4.6 * GB, load1: 0, cores: 8 })).toBe(3);
+    expect(workerCap({ availableBytes: 40 * GB, load1: 9.2, cores: 8 })).toBe(2);
+    expect(workerCap({ availableBytes: 0.5 * GB, load1: 30, cores: 8 })).toBe(1);
+  });
+  test("the hold reason is plain", () => {
+    expect(holdReason(2, { availableBytes: 3.3 * GB, load1: 9.2, cores: 8 })).toBe("Holding this worker: 2 running, the machine has 3.3 GB available and load 9.2 (cap 2). Wait for one to finish.");
+  });
+
+  describe("the hook", () => {
+    let home: string;
+    let prev: string | undefined;
+    beforeEach(() => {
+      home = mkdtempSync(join(tmpdir(), "cm-wg-"));
+      prev = process.env.CLAUDE_MANAGER_HOME;
+      process.env.CLAUDE_MANAGER_HOME = home;
+    });
+    afterEach(() => {
+      if (prev === undefined) delete process.env.CLAUDE_MANAGER_HOME;
+      else process.env.CLAUDE_MANAGER_HOME = prev;
+      rmSync(home, { recursive: true, force: true });
+    });
+    const input = { tool_name: "Agent", session_id: MID };
+    const tight = () => ({ availableBytes: 1.1 * GB, load1: 9.2, cores: 8 });
+    const roomy = () => ({ availableBytes: 40 * GB, load1: 0, cores: 8 });
+    const file = (running: number[]) => {
+      const dir = join(home, "host", "workers");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, `${MID}.running.json`), JSON.stringify({ running }));
+    };
+    test("holds a launch at the cap, lets it through below it, and ignores stale and worker calls", () => {
+      file([T0 - 1000]);
+      expect(governorResult(input, {}, T0, tight)?.reason).toBe("Holding this worker: 1 running, the machine has 1.1 GB available and load 9.2 (cap 1). Wait for one to finish.");
+      expect(governorResult(input, {}, T0, roomy)).toBeNull();
+      expect(governorResult({ ...input, agent_id: "a1" }, {}, T0, tight)).toBeNull();
+      expect(governorResult({ ...input, tool_name: "Bash" }, {}, T0, tight)).toBeNull();
+      expect(governorResult(input, {}, T0 + RUNNING_STALE_MS + 5000, tight)).toBeNull();
+    });
+    test("nothing running means no machine read at all", () => {
+      let reads = 0;
+      expect(governorResult(input, {}, T0, () => (reads++, tight()))).toBeNull();
+      expect(reads).toBe(0);
+    });
+  });
+
+  test("the registry writes the launch times of running workers, and removes the file when none run", () => {
+    const writes: unknown[] = [];
+    const r = new WorkerRegistry({ managerId: MID, now: () => T0, writeUnsafe: () => {}, writeRunning: (_p, data) => void writes.push(data) });
+    r.onEvent(agentCall("t1", { description: "d", prompt: "p", run_in_background: true }));
+    expect(writes).toEqual([{ running: [T0] }]);
+    expect(r.markAllStopped("test")).toBe(1);
+    expect(writes.at(-1)).toBeNull();
+  });
+});
+
+describe("machine memory", () => {
+  beforeEach(resetMemoryCache);
+  test("vm_stat: free + inactive + speculative + purgeable pages", () => {
+    expect(parseVmStat(VM_STAT)).toBe((10000 + 20000 + 3000 + 1000) * 16384);
+    expect(parseVmStat("garbage")).toBeNull();
+  });
+  test("meminfo: MemAvailable in kB", () => {
+    expect(parseMeminfo(MEMINFO)).toBe(8_000_000 * 1024);
+    expect(parseMeminfo("MemFree: 1 kB")).toBeNull();
+  });
+  test("availableMemory picks the platform reader and caches for 30 s", () => {
+    let calls = 0;
+    const deps = { platform: "darwin", vmStat: () => (calls++, VM_STAT), meminfo: () => "", cachePath: "" };
+    expect(availableMemory({ ...deps, now: () => 1000 })).toBe(34000 * 16384);
+    expect(availableMemory({ ...deps, now: () => 20_000 })).toBe(34000 * 16384);
+    expect(calls).toBe(1);
+    expect(availableMemory({ ...deps, now: () => 40_000 })).toBe(34000 * 16384);
+    expect(calls).toBe(2);
+    resetMemoryCache();
+    expect(availableMemory({ ...deps, platform: "linux", meminfo: () => MEMINFO, now: () => 1000 })).toBe(8_000_000 * 1024);
+  });
+  test("a second process reads the disk cache instead of running vm_stat", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cm-mem-"));
+    try {
+      const cachePath = join(dir, "m.json");
+      const base = { platform: "darwin", meminfo: () => "", cachePath, now: () => 5000 };
+      availableMemory({ ...base, vmStat: () => VM_STAT });
+      resetMemoryCache();
+      expect(availableMemory({ ...base, vmStat: () => { throw new Error("must not run"); } })).toBe(34000 * 16384);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  test("the test-run lock reads free memory through availableMemory", () => {
+    availableMemory({ platform: "darwin", vmStat: () => VM_STAT, cachePath: "", now: () => Date.now() });
+    expect(readMachine().freeMemory).toBeCloseTo((34000 * 16384) / totalmem(), 10);
+  });
+});

@@ -5,11 +5,13 @@ import { isUnsafeCall } from "./crash.recovery.ts";
 import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, capBytes } from "./workers.carry.ts";
 import { STOP_NOT_CONFIRMED, StopTimeouts, canResume } from "./workers.control.ts";
 import { subagentTranscripts, transcriptTokens } from "./workers.ledger.ts";
+import { RunningFileSync } from "./workers.running.ts";
 import { ShellTracker } from "./workers.shells.ts";
+import { editedPath, noteEdit, sizeOf, sizeWarnings } from "./workers.size.ts";
 import { fresh, idOf, workerResult, type Rec, type WorkersSaved } from "./workers.rec.ts";
 export { WORKER_RESULT_MAX, workerResult } from "./workers.rec.ts";
 import type { CarriedWorker, WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
-import { WorkersFileSync, writeUnsafeFile, type WorkersFile } from "./workers.unsafe.ts";
+import { WorkersFileSync, writeUnsafeFile, writeWorkersJson, type WorkersFile } from "./workers.unsafe.ts";
 // The workers (subagents) of one manager, built from its chat events (tool_use/tool_result alone also work), plus the
 // workers file the hooks read (`workers.unsafe.ts`): unsafe workers for the stop guard, `stopping` ones to drain.
 export { workersUnsafePath, writeUnsafeFile } from "./workers.unsafe.ts"; // for manager.lifecycle.ts
@@ -41,6 +43,8 @@ export interface WorkerRegistryOptions {
   /** Test seams for `writeUnsafeFile` and for `findTranscript` (the manager's transcript). */
   writeUnsafe?: (managerId: string, file: WorkersFile | null) => void;
   transcriptOf?: (sessionId: string) => string | null;
+  /** Test seam for the running-workers file (`path`, `data` or null to remove); silent when `writeUnsafe` is given alone. */
+  writeRunning?: (path: string, data: unknown) => void;
   /** Asks the manager's child to stop a task again (`ChatProcess.stopTask`). Default: no retry. */
   retryStop?: (taskId: string) => Promise<unknown>;
   /** The `stopping` timeout's timers (tests; default `setTimeout`/`clearTimeout`) and its log (default silent). */
@@ -58,15 +62,18 @@ export class WorkerRegistry {
   private readonly o: Required<WorkerRegistryOptions>;
   private readonly transcriptOf: (agentId: string) => string | null;
   private readonly file: WorkersFileSync;
+  private readonly running: RunningFileSync;
 
   constructor(o: WorkerRegistryOptions) {
     if (!SAFE_ID.test(o.managerId)) throw new Error(`workers: invalid manager id ${JSON.stringify(o.managerId)}`);
     this.o = {
-      writeUnsafe: writeUnsafeFile, transcriptOf: findTranscript, retryStop: async () => { throw new Error("no child to retry the stop on"); },
+      writeUnsafe: writeUnsafeFile, writeRunning: o.writeUnsafe ? () => {} : writeWorkersJson, transcriptOf: findTranscript, retryStop: async () => { throw new Error("no child to retry the stop on"); },
       log: () => {}, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>), ...o,
     };
     this.timeouts = new StopTimeouts(this.o);
     this.file = new WorkersFileSync(o.managerId, this.o.writeUnsafe);
+    // A registry given its own `writeUnsafe` (tests) must not write the real host dir either, unless `writeRunning` is given.
+    this.running = new RunningFileSync(o.managerId, this.o.writeRunning);
     this.transcriptOf = subagentTranscripts(this.o.transcriptOf, o.managerId);
   }
 
@@ -126,6 +133,8 @@ export class WorkerRegistry {
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
       for (const t of ev.toolUses ?? []) {
         r.lastTool = t.name;
+        const edited = editedPath(t.name, t.input);
+        if (edited) r.outside = noteEdit(r.sized ?? null, r.outside ?? [], edited);
         if (t.name === "Bash") r.openBash = { id: t.id, name: t.name, input: t.input ?? null };
       }
       if (r.openBash && ev.toolResults?.includes(r.openBash.id)) r.openBash = null;
@@ -230,7 +239,7 @@ export class WorkerRegistry {
       this.recs.set(v.taskId, {
         ...fresh(this.o.now()), toolUseId: v.taskId, taskId: v.taskId, agentId: v.agentId && SAFE_ID.test(v.agentId) ? v.agentId : null,
         type: b.type || v.type, description: v.description, prompt: capBytes(b.prompt, WORKER_PROMPT_MAX_BYTES), background: true,
-        status: v.status, by: v.by, startedAt: v.startedAt, lastTool: v.lastTool,
+        status: v.status, by: v.by, startedAt: v.startedAt, lastTool: v.lastTool, sized: sizeOf(b.prompt),
         callId: v.toolUseId ?? null, endedAt: v.endedAt ?? null, result: v.result ?? null,
       });
     }
@@ -243,6 +252,7 @@ export class WorkerRegistry {
   dispose(): void {
     this.timeouts.clear();
     this.file.remove();
+    this.running.remove();
   }
 
   private add(t: ToolUse, parent: string | null = null): void {
@@ -251,7 +261,7 @@ export class WorkerRegistry {
     this.recs.set(t.id, {
       ...fresh(this.o.now()), toolUseId: t.id, callId: t.id, taskId: null, agentId: null, type: s(input.subagent_type, "general-purpose"),
       description: s(input.description, ""), prompt: s(input.prompt, ""), background: input.run_in_background === true,
-      status: "running", by: null, startedAt: this.nowIso(), lastTool: null, parent, name: s(input.name, ""),
+      status: "running", by: null, startedAt: this.nowIso(), lastTool: null, parent, name: s(input.name, ""), sized: sizeOf(s(input.prompt, "")),
     });
     const finished = [...this.recs.values()].filter((r) => FINAL.has(r.status));
     for (const r of finished.slice(0, Math.max(0, finished.length - WORKERS_KEEP_FINISHED))) this.recs.delete(r.toolUseId);
@@ -275,12 +285,14 @@ export class WorkerRegistry {
   private view(r: Rec): WorkerView {
     const transcriptPath = r.agentId ? this.transcriptOf(r.agentId) : null;
     const tokens = transcriptTokens(transcriptPath, this.o.log);
+    const warnings = sizeWarnings(r.sized, r.outside, Date.parse(r.startedAt), this.o.now(), LIVE.has(r.status));
     return {
       taskId: idOf(r), agentId: r.agentId, type: r.type, description: r.description, status: r.status, by: r.by, startedAt: r.startedAt,
       lastTool: r.lastTool, unsafe: r.openBash !== null && isUnsafeCall(r.openBash), transcriptPath, ...(tokens !== null ? { tokens } : {}),
       ...(r.lastNote ? { lastNote: r.lastNote } : {}), ...(r.callId ? { toolUseId: r.callId } : {}),
       ...(r.endedAt ? { endedAt: r.endedAt } : {}), ...(r.result ? { result: r.result } : {}),
       ...(r.parent ? { parentToolUseId: r.parent } : {}), ...(r.name ? { name: r.name } : {}),
+      ...(warnings.length ? { warnings } : {}),
     };
   }
 
@@ -289,6 +301,8 @@ export class WorkerRegistry {
     const stopping = [...this.recs.values()].filter((r) => r.status === "stopping" && (r.agentId ?? r.taskId));
     try {
       this.file.sync(this.unsafeIds(), stopping.map((r) => ({ id: (r.agentId ?? r.taskId)!, stopTo: r.stopTo })));
+      // Launch times of the manager's own running workers: the hook's governor counts them.
+      this.running.sync([...this.recs.values()].filter((r) => LIVE.has(r.status) && !r.parent).map((r) => Date.parse(r.startedAt)));
     } catch (err) {
       throw new Error(`workers of manager ${this.o.managerId}: after ${op}: ${msg(err)}`, { cause: err });
     }

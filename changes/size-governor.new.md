@@ -1,0 +1,1 @@
+**Workers now have a size and a limit.** A manager can't start more workers than your machine's free memory and load allow, and the worker list warns when one runs past twice its size or edits files outside its brief. [Open Workers](#/workers)
