@@ -29,8 +29,15 @@ export type FakeAb = {
 
 const STOP_WAIT_MS = 3000;
 const POLL_MS = 10;
-const isAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
-const signal = (pid: number, sig: NodeJS.Signals) => { try { process.kill(pid, sig); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e; } };
+/** True while pid's command line is one of our fake daemons of this state dir (a recorded pid can be reused by anything else). */
+const isOurDaemon = (pid: number, stateDir: string) => {
+  const cmd = Bun.spawnSync(["ps", "-p", String(pid), "-o", "command="], { stdout: "pipe", stderr: "ignore" }).stdout.toString();
+  return cmd.includes("agent-browser") && cmd.includes("--daemon") && cmd.includes(stateDir);
+};
+const signal = (pid: number, sig: NodeJS.Signals, stateDir: string) => {
+  if (!isOurDaemon(pid, stateDir)) return;
+  try { process.kill(pid, sig); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e; }
+};
 const lines = (p: string) => (existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean) : []);
 
 /** Writes the fake CLI wrapper into root (or a fresh temp dir) and returns helpers bound to its state dir. */
@@ -79,11 +86,11 @@ export function writeFakeAb(root = mkdtempSync(join(tmpdir(), "fake-ab-"))): Fak
       // Every daemon this state dir ever started (a closed one is already unlisted but may still be exiting), then wait
       // until each is gone: a leak check right after the test must not see one that is merely slow to die.
       const pids = new Set(lines(join(dir, PIDS_FILE)).map(Number));
-      for (const pid of pids) signal(pid, "SIGTERM");
+      for (const pid of pids) signal(pid, "SIGTERM", dir);
       const deadline = Date.now() + STOP_WAIT_MS;
       for (const pid of pids) {
-        while (isAlive(pid) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, POLL_MS);
-        if (isAlive(pid)) signal(pid, "SIGKILL");
+        while (isOurDaemon(pid, dir) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, POLL_MS);
+        signal(pid, "SIGKILL", dir); // still ours after the wait; signal re-checks
       }
     },
   };
