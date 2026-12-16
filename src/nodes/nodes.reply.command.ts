@@ -7,10 +7,10 @@ import { identityHeader } from "../control/peer.identity.ts";
 import type { Ctx } from "./nodes.laptop.ts";
 import { reportFrom, takeSend, type InboxRow } from "./nodes.inbox.ts";
 import { getNode, ACTION_TIMEOUT_MS, sshFail, type NodeRow } from "./nodes.service.ts";
-import { countTurn, recordReply, resetTurns } from "./nodes.threads.ts";
+import { countTurn, recordReply } from "./nodes.threads.ts";
 import { dropPending } from "./nodes.wake.gate.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
-import { BODY_MAX, THREAD_ID_RE, TITLE_MAX, WAKE_KINDS, type OutboxItem } from "./nodes.types.ts";
+import { BODY_MAX, THREAD_ID_RE, THREAD_TURNS, TITLE_MAX, WAKE_KINDS, type OutboxItem } from "./nodes.types.ts";
 
 /** Exit code when `--wait` ran out of time; the message itself was delivered. */
 export const EXIT_WAIT_TIMEOUT = 3;
@@ -78,7 +78,7 @@ const showAnswer = (r: InboxRow) => ({ id: r.id, node: r.node, from: cleanLine(r
 
 /**
  * `nodes reply <report-id> --text <t>`: answers the node manager that wrote a report, quoting its title and thread.
- * A reply counts as an automatic turn (refused at the cap, exit 1) unless the owner sends it from a real terminal, which resets the thread.
+ * A reply always counts as an automatic turn (refused at the cap, exit 1); it never resets the loop guard.
  */
 export async function runReply(c: Ctx, args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: true });
@@ -90,14 +90,9 @@ export async function runReply(c: Ctx, args: string[]): Promise<number> {
   const thread = row.thread && THREAD_ID_RE.test(row.thread) ? row.thread : row.id;
   const caller = callerOf(c.env);
   const now = c.now();
-  // The env alone can be cleared by an agent (`env -u CLAUDECODE ...`); the owner is who sits at a real terminal.
-  const owner = !caller.agent && c.tty;
-  if (!owner) {
-    const turn = countTurn(c.db, n.name, { thread, title: row.title, nodeManagerId: row.managerId ?? undefined, nodeLabel: row.label ?? undefined, laptopManagerId: caller.id ?? undefined }, now);
-    if (!turn.allowed) throw new CliError(`nodes reply: thread ${thread} reached its limit of automatic turns; the owner has to answer it (nodes reply from a terminal)`, 1, "conflict");
-  } else {
-    resetTurns(c.db, { node: n.name, thread });
-  }
+  // Every reply is a turn, whoever runs it: the command line cannot tell the owner from an agent, so only an owner message resets the guard.
+  const turn = countTurn(c.db, n.name, { thread, title: row.title, nodeManagerId: row.managerId ?? undefined, nodeLabel: row.label ?? undefined, laptopManagerId: caller.id ?? undefined }, now);
+  if (!turn.allowed) throw new CliError(`nodes reply: Limit of ${THREAD_TURNS} automatic turns reached on this thread; write to the manager yourself to continue.`, 1, "conflict");
   if (!takeSend(c.db, n.name, c.cap, now)) throw new CliError(`nodes reply: ${n.name} already got ${c.cap} messages in the last hour (limit per hour)`, 1, "conflict");
   const from = c.identity(caller.id);
   const title = cleanLine(row.title, TITLE_MAX);
@@ -105,7 +100,7 @@ export async function runReply(c: Ctx, args: string[]): Promise<number> {
   const text = `${identityHeader(from)} Re: "${title}" [thread ${thread}]\n${masked}`;
   const replyId = Bun.randomUUIDv7();
   await deliver(c, n, row, { thread, replyId, title, text });
-  recordReply(c.db, { id: replyId, node: n.name, thread, nodeManagerId: row.managerId ?? undefined, fromLabel: from.label, machine: from.machine, text: masked, byOwner: owner, at: now });
+  recordReply(c.db, { id: replyId, node: n.name, thread, nodeManagerId: row.managerId ?? undefined, fromLabel: from.label, machine: from.machine, text: masked, byOwner: false, at: now });
   const sent = { sent: true, node: n.name, thread, replyId };
   if (!values.wait) {
     c.out(values.json ? JSON.stringify(sent) : `Replied to ${n.name} on thread ${thread} (re: "${title}"). Their answer arrives in nodes digest.`);

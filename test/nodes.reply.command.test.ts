@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { type LaptopDeps, runLaptop } from "../src/nodes/nodes.laptop.ts";
 import type { RunSsh, SshResult } from "../src/nodes/nodes.ssh.ts";
-import { getThread } from "../src/nodes/nodes.threads.ts";
+import { getThread, resetTurns } from "../src/nodes/nodes.threads.ts";
 import { offer } from "../src/nodes/nodes.wake.gate.ts";
 
 let home: string, db: Database, clock: number;
@@ -19,7 +19,7 @@ const ssh: RunSsh = async (alias, remote) => {
   return { code: 0, stdout: "", stderr: "", timedOut: false, authFailed: false, ...answer(remote) };
 };
 const deps = (over: LaptopDeps = {}): LaptopDeps => ({
-  db, runSsh: ssh, env: {}, tty: true, now: () => clock, sleep: async (ms) => { clock += ms; }, hostname: () => "laptop", out: (l) => out.push(l), err: (l) => err.push(l), platform: "linux",
+  db, runSsh: ssh, env: {}, now: () => clock, sleep: async (ms) => { clock += ms; }, hostname: () => "laptop", out: (l) => out.push(l), err: (l) => err.push(l), platform: "linux",
   identity: () => ({ label: "air-malik · claude-manager", machine: "air-malik", project: "claude-manager", managerId: "lm1" }), ...over,
 });
 const run = (args: string[], over?: LaptopDeps) => runLaptop("reply", args, deps(over));
@@ -56,7 +56,7 @@ test("reply sends nodes inbound with the thread, the quoted title, the sender he
   expect(text).toContain('Re: "Which port?" [thread r1]');
   expect(text).toContain("use 8080");
   expect(text).not.toContain("sk-ant-abcdefghij");
-  expect(db.query("SELECT 1 FROM replies WHERE thread='r1' AND byOwner=1").get()).not.toBeNull();
+  expect(db.query("SELECT 1 FROM replies WHERE thread='r1' AND byOwner=0").get()).not.toBeNull();
 });
 
 test("the thread of a report that continues one is that thread's id", async () => {
@@ -65,14 +65,14 @@ test("the thread of a report that continues one is that thread's id", async () =
   expect(arg(calls[0]!.remote, "--thread")).toBe("r1");
 });
 
-test("an agent is refused at the sixth automatic turn; the owner's reply resets it", async () => {
+test("an agent is refused at the sixth automatic turn; only the owner's message to the manager resets it", async () => {
   addReport("r1");
   for (let i = 0; i < 6; i++) expect(await run(["r1", "--text", `t${i}`], { env: AGENT })).toBe(0);
   expect(getThread(db, "noc", "r1")!.autoTurns).toBe(6);
   await expect(run(["r1", "--text", "t7"], { env: AGENT })).rejects.toThrow(/automatic turns/);
   expect(calls.length).toBe(6);
   expect(db.query("SELECT 1 FROM inbox WHERE id LIKE 'needs-owner:r1:%'").all().length).toBe(1);
-  expect(await run(["r1", "--text", "owner here"])).toBe(0);
+  resetTurns(db, { laptopManagerId: "lm1" }); // what the wake runner does when the owner writes to that manager
   expect(getThread(db, "noc", "r1")!.autoTurns).toBe(0);
   expect(await run(["r1", "--text", "again"], { env: AGENT })).toBe(0);
 });
@@ -134,14 +134,13 @@ test("--wait exits 3 when nothing arrives, and says the message was delivered", 
   expect(calls.length).toBe(1);
 });
 
-test("a caller with no agent env but no terminal is counted, not treated as the owner", async () => {
+test("a caller with no agent env (a terminal, or an agent that cleared it) is counted and refused at 7; nothing resets it", async () => {
   addReport("r1");
-  for (let i = 0; i < 6; i++) expect(await run(["r1", "--text", `t${i}`], { tty: false })).toBe(0);
+  for (let i = 0; i < 6; i++) expect(await run(["r1", "--text", `t${i}`])).toBe(0);
   expect(getThread(db, "noc", "r1")!.autoTurns).toBe(6);
-  await expect(run(["r1", "--text", "t7"], { tty: false })).rejects.toThrow(/automatic turns/);
+  await expect(run(["r1", "--text", "t7"])).rejects.toThrow("Limit of 6 automatic turns reached on this thread; write to the manager yourself to continue.");
   expect(db.query("SELECT 1 FROM replies WHERE byOwner=1").get()).toBeNull();
-  expect(await run(["r1", "--text", "owner"])).toBe(0);
-  expect(getThread(db, "noc", "r1")!.autoTurns).toBe(0);
+  expect(getThread(db, "noc", "r1")!.autoTurns).toBe(6);
 });
 
 test("a title or text that starts with a dash travels as --flag=value", async () => {

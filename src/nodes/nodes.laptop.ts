@@ -44,11 +44,11 @@ export const LAPTOP_USAGE = `  nodes add <name> --ssh <addr>         Register a 
 /** Everything a verb needs from outside; tests inject fakes. */
 export interface LaptopDeps {
   db?: Database; runSsh?: RunSsh; env?: NodeJS.ProcessEnv; now?: () => number; hostname?: () => string;
-  sleep?: (ms: number) => Promise<void>; tty?: boolean; out?: (line: string) => void; err?: (line: string) => void; platform?: string; messagesPerHour?: number;
+  sleep?: (ms: number) => Promise<void>; out?: (line: string) => void; err?: (line: string) => void; platform?: string; messagesPerHour?: number;
   /** Who the calling manager is (`send`'s sender header); defaults to its host record's label, read from the state file. */
   identity?: (managerId: string | null) => PeerIdentity;
 }
-export interface Ctx { tty: boolean; sleep: (ms: number) => Promise<void>; db: Database; ssh: RunSsh; env: NodeJS.ProcessEnv; now: () => number; out: (l: string) => void; err: (l: string) => void; host: string; cap: number; identity: (managerId: string | null) => PeerIdentity }
+export interface Ctx { sleep: (ms: number) => Promise<void>; db: Database; ssh: RunSsh; env: NodeJS.ProcessEnv; now: () => number; out: (l: string) => void; err: (l: string) => void; host: string; cap: number; identity: (managerId: string | null) => PeerIdentity }
 
 const usage = (verb: string, problem: string) => usageError(`nodes ${verb}`, problem, LAPTOP_USAGE);
 const ownerOnly = (c: Ctx, verb: string) => { if (callerOf(c.env).agent) throw new CliError(`nodes ${verb} is owner-only: run it yourself in a terminal`, 1, "conflict"); };
@@ -196,7 +196,7 @@ export async function runLaptop(verb: string, args: string[], deps: LaptopDeps =
   if ((deps.platform ?? process.platform) === "win32") throw new CliError("nodes: not supported on Windows yet");
   const c: Ctx = {
     db: deps.db ?? openNodesDb(), ssh: deps.runSsh ?? ((a, r, o) => realRunSsh(a, r, o)), env: deps.env ?? process.env, now: deps.now ?? Date.now,
-    tty: deps.tty ?? Boolean(process.stdin.isTTY && process.stdout.isTTY), sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))), out: deps.out ?? ((l) => console.log(l)), err: deps.err ?? ((l) => console.error(l)), host: (deps.hostname ?? osHostname)(), cap: deps.messagesPerHour ?? NODE_SENDS_PER_HOUR,
+    sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))), out: deps.out ?? ((l) => console.log(l)), err: deps.err ?? ((l) => console.error(l)), host: (deps.hostname ?? osHostname)(), cap: deps.messagesPerHour ?? NODE_SENDS_PER_HOUR,
     identity: deps.identity ?? ((id) => callerIdentity(id, process.cwd(), "nodes send", machineName(undefined, c.host))),
   };
   try {
