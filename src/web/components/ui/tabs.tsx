@@ -1,0 +1,71 @@
+import type { KeyboardEvent, ReactNode } from "react";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
+import { cn } from "@/lib/cn.ts";
+
+/** One tab. `marker` is a small mark after the label (an unread dot); `count` a muted number. */
+export interface TabItem<T extends string = string> { id: T; label: string; count?: number; marker?: ReactNode }
+
+/** Props of Tabs. */
+export interface TabsProps<T extends string> {
+  items: readonly TabItem<T>[];
+  value: T;
+  onChange: (id: T) => void;
+  /** Name of the tab row ("Managers views"). */
+  label: string;
+  /** Id prefix: tab `${idBase}-tab-${id}`, panel `${idBase}-panel-${id}` (put that id on the panel). */
+  idBase: string;
+  /** `line` is an underline row (page tabs); `segment` is a pill group on a muted track (filters). */
+  variant?: "line" | "segment";
+  /** Content after the tabs, kept in view while the tabs scroll (a count, a button). */
+  end?: ReactNode;
+}
+
+/** Index a tab key moves to (wrapping), or -1 for other keys or no tabs. */
+export function tabStep(key: string, at: number, count: number): number {
+  if (count < 1) return -1;
+  if (key === "ArrowRight") return (at + 1) % count;
+  if (key === "ArrowLeft") return (at - 1 + count) % count;
+  return key === "Home" ? 0 : key === "End" ? count - 1 : -1;
+}
+
+const TAB = "inline-flex h-touch shrink-0 items-center whitespace-nowrap text-sm font-medium focus-ring-inset sm:h-hit";
+const LINE = "rounded-none border-b-2 px-3";
+const SEGMENT = "rounded-md px-3";
+
+/**
+ * Tab row: arrow keys / Home / End move and select, a row wider than its box scrolls sideways with an edge fade and the active tab
+ * scrolls into view. The page must render the selected panel with `id="${idBase}-panel-${id}"`, `role="tabpanel"` and
+ * `aria-labelledby="${idBase}-tab-${id}"`. Renders nothing with no tabs. Has no hooks of its own, so it can be called directly.
+ */
+export function Tabs<T extends string>({ items, value, onChange, label, idBase, variant = "line", end }: TabsProps<T>) {
+  if (!items.length) return null;
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const to = tabStep(e.key, items.findIndex((t) => t.id === value), items.length);
+    if (to < 0) return;
+    e.preventDefault();
+    onChange(items[to]!.id);
+    document.getElementById(`${idBase}-tab-${items[to]!.id}`)?.focus();
+  };
+  const line = variant === "line";
+  return (
+    <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className={cn("flex min-w-0 items-center gap-1", line ? "border-b" : "w-fit max-w-full rounded-lg bg-muted p-0.5")}>
+      <ScrollFade keep='[aria-selected="true"]' keepKey={value} className="flex gap-1">
+        {items.map((t) => {
+          const on = t.id === value;
+          return (
+            <button key={t.id} id={`${idBase}-tab-${t.id}`} type="button" role="tab" aria-selected={on} aria-controls={`${idBase}-panel-${t.id}`}
+              tabIndex={on ? 0 : -1} onClick={() => onChange(t.id)}
+              className={cn(TAB, line ? LINE : SEGMENT, on
+                ? cn("text-foreground", line ? "border-foreground" : "bg-background shadow-sm")
+                : cn("text-muted-foreground hover:text-foreground", line && "border-transparent"))}>
+              {t.label}
+              {t.count !== undefined && <span className="ml-1.5 tabular-nums text-fg-subtle">{t.count}</span>}
+              {t.marker !== undefined && <span className="ml-1.5 inline-flex">{t.marker}</span>}
+            </button>
+          );
+        })}
+      </ScrollFade>
+      {end !== undefined && <div className="ml-auto flex shrink-0 items-center pl-2">{end}</div>}
+    </div>
+  );
+}
