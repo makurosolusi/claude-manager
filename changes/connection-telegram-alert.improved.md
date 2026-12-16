@@ -1,1 +1,0 @@
-**One Telegram message when every Claude connection fails, one when it recovers.** It says what happened and the one thing to do; a connection that fails on Claude's servers now shows "Claude servers failing; retrying by itself". [Open Settings](#/settings/claude)
