@@ -16,6 +16,11 @@ const RATE_CODES = new Set(["rate_limit", "rate_limit_error"]);
 /** Claude Code's own retries of a 429 on the same connection (with its backoff) that never mark it: transient first. */
 export const RATE_RETRIES_BEFORE_MARK = 1;
 
+/**
+ * 401/403s on one entry whose check still went through (the ping's default model works, the chat's model is refused)
+ * before the entry is marked rejected anyway, so a chat never loops on it unseen.
+ */
+export const AUTH_OK_BEFORE_MARK = 2;
 /** Transient spells (a 5xx or overloaded turn whose one resend on the same connection failed too) before the entry is marked. */
 export const SERVER_FAILS_BEFORE_MARK = 2;
 /** Transient turn classes that say nothing about the connection's server or token: they move a chat but never mark. */

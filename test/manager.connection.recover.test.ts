@@ -45,6 +45,24 @@ describe("a rejected mark recovers by itself", () => {
     expect(port.current).toBe("a");
   });
 
+  test("a 403 that repeats while its check goes through (model access) is marked and the all-out is announced, not looped", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    let probes = 0;
+    const s = scene(port, 1, { probe: async () => (probes++, answer(true)) });
+    const r403 = { type: "retry", attempt: 1, max: 1, delayMs: 0, error: "permission_error", status: 403 };
+    s.ev("m0", r403);
+    await s.flush();
+    expect(port.marks).toEqual([]); // the first one: sent again on the same entry
+    await s.advance(3000);
+    await s.finishAll();
+    s.ev("m0", r403); // the resent turn is refused again
+    await s.flush();
+    expect(port.marks).toEqual([{ id: "a", failure: { kind: "rejected" } }]);
+    expect(s.announced.map((e) => e.kind)).toEqual(["dead", "all-exhausted"]);
+    expect(s.turns.get("m0")?.error?.message).toContain("likely no access to this chat's model");
+    expect(probes).toBe(1); // the second answer reused within PROBE_REUSE_MS
+  });
+
   test("a 401 whose check fails too: marked and moved to the next token", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
     const s = scene(port, 1, { probe: async () => answer(false) });
