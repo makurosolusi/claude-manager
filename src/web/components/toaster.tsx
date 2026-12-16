@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Z } from "@/lib/layers.ts";
@@ -11,33 +11,6 @@ export const TOASTER_ID = "cm-toaster";
 // It sits top-right under the 3rem app header (top-14), never at the bottom: the chat composer's Send button, page footers and
 // bottom bars are there, and a toast covered them.
 export const TOASTER_REGION = `pointer-events-none fixed inset-x-4 top-14 bottom-auto m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
-
-/** Room kept between a bottom bar's top edge and the lowest toast, in px. */
-const LIFT_GAP_PX = 8;
-/** Bottom bars on screen now, by key → how far above the viewport bottom their top edge is (px). */
-const lifts = new Map<object, number>();
-
-/** The highest registered bottom bar plus a gap; 0 with none. The stack is at the top now, so nothing moves it by this (kept for the bars that register). */
-export const toastLift = (): number => (lifts.size ? Math.max(...lifts.values()) + LIFT_GAP_PX : 0);
-
-/** Registers (px) or removes (null) a fixed bottom bar. Prefer `useToastLift`. */
-export function setToastLift(key: object, px: number | null): void {
-  if (px === null) lifts.delete(key);
-  else lifts.set(key, px);
-}
-
-/** A fixed bottom bar calls this while it shows, so toasts float above it instead of covering it; it measures the bar itself. */
-export function useToastLift(ref: RefObject<HTMLElement | null>, active: boolean): void {
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!active || !el) return;
-    const key = {};
-    const measure = () => setToastLift(key, Math.max(0, window.innerHeight - el.getBoundingClientRect().top));
-    measure();
-    addEventListener("resize", measure);
-    return () => { removeEventListener("resize", measure); setToastLift(key, null); };
-  }, [ref, active]);
-}
 
 /** The shared region at the end of `<body>`, created on first use (no provider to mount). */
 function region(): HTMLElement {
