@@ -1,9 +1,10 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { cpus, freemem, loadavg, totalmem } from "node:os";
+import { cpus, loadavg, totalmem } from "node:os";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { withFileLock } from "../storage/file.lock.ts";
+import { availableMemory } from "../storage/machine.memory.ts";
 
 /** Refuse to start a test run when less than this share of memory is free. */
 export const MIN_FREE_MEMORY = 0.05;
@@ -18,7 +19,8 @@ export const runLockPath = () => join(appDir(), "test-run.lock");
 const infoPath = (lock: string) => `${lock}.info`;
 
 export interface Machine { freeMemory: number; load: number; cpus: number }
-export const readMachine = (): Machine => ({ freeMemory: freemem() / totalmem(), load: loadavg()[0] ?? 0, cpus: cpus().length || 1 });
+/** Free memory is what is available (macOS: not os.freemem(), which counts reclaimable cache as used). */
+export const readMachine = (): Machine => ({ freeMemory: availableMemory() / totalmem(), load: loadavg()[0] ?? 0, cpus: cpus().length || 1 });
 
 /** Why a run must wait on this machine, or null when it has room. */
 export function busyReason(m: Machine): string | null {

@@ -10,6 +10,7 @@ import { drainResult } from "../policy/policy.drain.ts";
 import { decideInProcess } from "../policy/policy.eval.process.ts";
 import { type AuditDetail, auditDetail, readLogDetail } from "../policy/audit.detail.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
+import { governorResult } from "../policy/worker.governor.ts";
 import { escalationResult } from "./hook.escalate.ts";
 import { appendAudit, auditLine, safe } from "./hook.audit.ts";
 import { loadSnapshot } from "./hook.snapshot.blocks.ts";
@@ -87,7 +88,7 @@ export async function runPreToolUse(): Promise<number> {
   if (!input || typeof input !== "object" || Array.isArray(input)) return 0;
   attempt("heartbeat", () => beat(input));
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
-  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
+  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
   // The brief a manager hands a worker is saved for its SubagentStart (spawn.brief.ts); the call itself is never changed.
   if (result?.decision !== "deny" && (input.tool_name === "Agent" || input.tool_name === "Task")) {

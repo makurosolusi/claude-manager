@@ -38,6 +38,8 @@ export interface WorkerView {
   lastActiveAt?: number;
   idleMin?: number;
   stalled?: boolean;
+  /** Plain warnings: running past twice its size label, or editing files outside its brief (`workers.size.ts`). */
+  warnings?: string[];
   /** Supervision (watchdog): expected and elapsed whole minutes, the open alert line, who it waits on, and its verified report (rid and one-line label). */
   expectedMin?: number;
   elapsedMin?: number;
