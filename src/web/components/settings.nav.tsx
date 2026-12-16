@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Bot, MessageSquareWarning, Search, Server, Shield, SlidersHorizontal, Smartphone, Sparkles, Store, Wallet, X, type LucideIcon } from "lucide-react";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
@@ -8,7 +9,7 @@ import { SECTIONS, searchSettings, sectionOf, type SectionId, type SettingEntry 
 const ICON: Record<SectionId, LucideIcon> = {
   general: SlidersHorizontal, "claude-code": Sparkles, protection: Shield, budget: Wallet, managers: Bot, feedback: MessageSquareWarning, market: Store, access: Smartphone, service: Server,
 };
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 const entryLink = (e: SettingEntry) => settingsHref(e.section, { focus: e.id });
 
@@ -49,7 +50,8 @@ export function SettingsNav({ active, rows }: Props) {
         )}
       </div>
       {q ? <Results q={q} results={results} onPick={go} /> : (
-        <nav aria-label="Settings sections" className="-mx-4 flex gap-1 overflow-x-auto border-b px-4 md:mx-0 md:flex-col md:gap-0.5 md:overflow-visible md:border-0 md:px-0">
+        <ScrollFade keep='[aria-current="page"]' keepKey={active} className="-mx-4 border-b px-4 md:mx-0 md:overflow-visible md:border-0 md:px-0">
+        <nav aria-label="Settings sections" className="flex gap-1 md:flex-col md:gap-0.5">
           {SECTIONS.map((s) => {
             const Icon = ICON[s.id];
             const on = s.id === active;
@@ -66,6 +68,7 @@ export function SettingsNav({ active, rows }: Props) {
             );
           })}
         </nav>
+        </ScrollFade>
       )}
     </div>
   );

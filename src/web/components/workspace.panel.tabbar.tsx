@@ -6,7 +6,7 @@ import type { PanelTab } from "@/lib/workspace.panel.ts";
 
 /** Above this the Changes badge reads "99+". */
 const BADGE_MAX = 99;
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 /** The panel's tabs, in order. `hint` is the tab's keyboard shortcut for its tooltip; none of them has one yet. */
 export const PANEL_TABS: { id: PanelTab; label: string; Icon: LucideIcon; hint?: string }[] = [
@@ -63,7 +63,7 @@ export function PanelTabBar({ panelId, tab, onSelect, onClose, listRef, count, o
           return (
             <Tooltip key={id} side="bottom" content={hint ? <>{label} <kbd className="ml-1 text-muted-foreground">{hint}</kbd></> : label}>
               <button id={panelTabId(panelId, id)} type="button" role="tab" aria-label={label} aria-keyshortcuts={hint} aria-selected={on} aria-controls={`${panelId}-pane-${id}`} tabIndex={on ? 0 : -1} onClick={() => onSelect(id)}
-                className={`relative inline-flex size-8 flex-none items-center justify-center rounded-md transition-colors motion-reduce:transition-none max-sm:size-11 ${FOCUS} ${on ? "bg-background text-foreground shadow-xs after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary" : "text-muted-foreground hover:text-foreground"}`}>
+                className={`relative inline-flex size-hit flex-none items-center justify-center rounded-md transition-colors motion-reduce:transition-none max-sm:size-touch ${FOCUS} ${on ? "bg-background text-foreground shadow-xs after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary" : "text-muted-foreground hover:text-foreground"}`}>
                 <Icon aria-hidden className="size-4" />
                 {id === "editor" && openFiles > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary/15 px-1 text-center text-[10px] leading-4 font-medium text-foreground tabular-nums">{openFiles}</span>}
                 {id === "editor" && unsaved && <><span aria-hidden className={`${dot} bottom-1 bg-tone-warning-fg`} /><span className="sr-only">(unsaved changes)</span></>}

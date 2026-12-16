@@ -8,6 +8,7 @@ import { RemoteTasks, TasksList } from "@/components/tasks.list.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { useTasks } from "@/lib/tasks.client.ts";
@@ -18,7 +19,6 @@ import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { parseTaskRef, taskRef, TASK_STATUSES, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
 
 const SEARCH_DEBOUNCE_MS = 300;
-const CTL = "h-9 rounded-md border bg-background px-2 text-sm max-sm:min-h-11";
 const seg = (on: boolean) => cn("inline-flex h-9 items-center gap-1.5 px-3 text-sm max-sm:min-h-11", on ? "bg-accent font-medium" : "text-muted-foreground hover:bg-accent");
 
 interface Props { params: URLSearchParams; root: WorkspaceRoot | undefined; recents: Recents; readOnly: boolean }
@@ -69,15 +69,15 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
           <Search aria-hidden className="size-3.5 text-muted-foreground" />
           <input type="search" aria-label="Search tasks" placeholder="Search tasks" value={q} onChange={(e) => setQ(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-hidden" />
         </label>
-        <select aria-label="Project" value={f.thisProject ? "this" : "all"} onChange={(e) => go({ ...f, thisProject: e.target.value === "this" })} className={CTL}>
+        <Select label="Project" value={f.thisProject ? "this" : "all"} onChange={(e) => go({ ...f, thisProject: e.target.value === "this" })}>
           <option value="this">{root ? root.name : "This project"}</option><option value="all">All projects</option>
-        </select>
-        <select aria-label="Manager" value={f.manager} onChange={(e) => go({ ...f, manager: e.target.value })} className={CTL}>
+        </Select>
+        <Select label="Manager" value={f.manager} onChange={(e) => go({ ...f, manager: e.target.value })}>
           <option value="">All managers</option>{managerIds.map((id) => <option key={id} value={id}>{labelOf(id)}</option>)}
-        </select>
-        <select aria-label="Agent" value={f.agent} onChange={(e) => go({ ...f, agent: e.target.value })} className={CTL}>
+        </Select>
+        <Select label="Agent" value={f.agent} onChange={(e) => go({ ...f, agent: e.target.value })}>
           <option value="">All agents</option>{agents.map((a) => <option key={a} value={a}>{a}</option>)}
-        </select>
+        </Select>
       </div>
       <div role="group" aria-label="Status" className="flex flex-wrap gap-1.5">
         {TASK_STATUSES.map((s) => (

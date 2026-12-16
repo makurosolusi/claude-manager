@@ -102,8 +102,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewCha
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
-  const listId = useId();
-  const over = useDropFiles((files) => void attach.add(files));
+  const listId = useId();  const over = useDropFiles((files) => void attach.add(files));
   const mentions = useMentions();
   const drag = useMentionDrop(mentions.add);
 
@@ -207,7 +206,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewCha
           rows={1}
           value={text}
           role="combobox"
-          aria-label="Message Claude"
+          aria-label={placeholder}
           aria-autocomplete="list"
           aria-expanded={menu}
           aria-controls={menu ? listId : undefined}

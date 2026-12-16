@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ProfileInfo } from "../../browser/browser.profiles.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { openRequest, type OpenRequest } from "@/lib/browser.view.ts";
 
 /** The select value for "type a new profile name". */
@@ -18,8 +19,6 @@ export interface NewBrowserProps {
   onStart: (req: OpenRequest) => void;
   onCancel: () => void;
 }
-
-const SELECT = "h-9 max-sm:min-h-11 w-full rounded-md border border-input bg-transparent px-3 text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";
 
 /** The New browser form: an existing profile or a new name, and an optional start page. Also the "Log in to a profile" form. */
 export function NewBrowserDialog({ open, profiles, loginTo, busy, error, onStart, onCancel }: NewBrowserProps) {
@@ -40,10 +39,10 @@ export function NewBrowserDialog({ open, profiles, loginTo, busy, error, onStart
         ? (
           <label className="flex flex-col gap-1">
             <span>Profile</span>
-            <select value={picked} onChange={(e) => setPicked(e.target.value)} className={SELECT}>
+            <Select label="Profile" value={picked} onChange={(e) => setPicked(e.target.value)} className="w-full">
               {profiles.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
               <option value={NEW_PROFILE}>New profile…</option>
-            </select>
+            </Select>
           </label>
         )
         : <p>The page opens here. Log in, then press Done. Agents reuse the login of profile {loginTo}.</p>}

@@ -3,6 +3,8 @@ import { History, LoaderCircle, Terminal, TriangleAlert, Undo2 } from "lucide-re
 import type { ChangeEntry, ChangedFile } from "../../host/shadow.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { Truncate } from "@/components/ui/truncate.tsx";
 import { DiffView } from "@/components/workspace.changes.diff.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
@@ -12,6 +14,8 @@ import { baseName, FilesError, parentOf, whyFailed } from "@/lib/workspace.files
 
 const MINUS = "−";
 const STATUS_LABEL: Record<ChangedFile["status"], string> = { added: "New", modified: "Edited", deleted: "Deleted" };
+/** What the one-letter mark means, for its tooltip. */
+const STATUS_WORD: Record<ChangedFile["status"], string> = { added: "Added", modified: "Modified", deleted: "Deleted" };
 /** One-letter status, coloured like a code review tool. */
 const STATUS_MARK: Record<ChangedFile["status"], { letter: string; cls: string }> = {
   added: { letter: "A", cls: "text-tone-success-fg" }, modified: { letter: "M", cls: "text-tone-warning-fg" }, deleted: { letter: "D", cls: "text-tone-danger-fg" },
@@ -83,13 +87,13 @@ function FileRow({ f, disabled, busy, onView, onUndo }: { f: ChangedFile; disabl
   return (
     <li className="group/file flex items-center gap-1 border-t pr-1.5 first:border-t-0 hover:bg-accent/50">
       <button type="button" onClick={onView} aria-label={`View changes in ${f.path}`} title={f.path}
-        className="flex h-8 min-w-0 flex-1 items-center gap-2 pl-3 text-left text-[13px] outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11">
+        className="flex h-8 min-w-0 flex-1 items-center gap-2 pl-3 text-left text-[13px] focus-ring-inset max-sm:h-11">
         <FileIcon name={baseName(f.path)} />
-        <span className={`min-w-0 truncate ${f.status === "deleted" ? "line-through decoration-muted-foreground/60" : ""}`}>{baseName(f.path)}</span>
-        {dir && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{dir}</span>}
+        <Truncate className={`min-w-0 ${f.status === "deleted" ? "line-through decoration-muted-foreground/60" : ""}`}>{baseName(f.path)}</Truncate>
+        {dir && <Truncate className="min-w-0 flex-1 text-xs text-muted-foreground">{dir}</Truncate>}
         <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
           {!f.binary && <><span className="text-tone-success-fg">+{f.added}</span><span className="text-tone-danger-fg">{MINUS}{f.removed}</span></>}
-          <span title={STATUS_LABEL[f.status]} className={`w-3 text-center font-mono font-semibold ${mark.cls}`}>{mark.letter}<span className="sr-only"> {STATUS_LABEL[f.status]}</span></span>
+          <Tooltip side="top" content={STATUS_WORD[f.status]}><span className={`w-3 text-center font-mono font-semibold ${mark.cls}`}>{mark.letter}<span className="sr-only"> {STATUS_LABEL[f.status]}</span></span></Tooltip>
         </span>
       </button>
       <IconButton label={`Undo ${f.path}`} side="top" disabled={disabled || busy} onClick={onUndo} className="[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/file:opacity-100 focus-visible:opacity-100">

@@ -7,11 +7,12 @@ import { useBadges, useClaudeFeed } from "@/lib/workspace.badges.ts";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { UploadList, useTreeOps, useUploads } from "@/components/workspace.tree.ops.tsx";
 import { SelectionBar, useTreeSelection } from "@/components/workspace.tree.select.tsx";
+import { Truncate } from "@/components/ui/truncate.tsx";
 import { downloadFile, parentOf, readText, whyFailed, type TreeItem } from "@/lib/workspace.files.ts";
 import type { Mention } from "@/lib/workspace.mention.ts";
 import { DEFAULT_IGNORED, filterRows, flatten, parseIgnore, useTreeState, type Row } from "@/lib/workspace.tree.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:-outline-offset-2";
+const FOCUS = "focus-ring-inset";
 const keyOf = (r: Row) => (r.type === "item" ? r.item.path : r.key);
 const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
 const indent = (depth: number) => ({ paddingLeft: `${8 + depth * 12}px` });
@@ -199,7 +200,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
               >
                 {item.kind === "dir" ? <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${r.expanded ? "rotate-90" : ""}`} /> : <span aria-hidden className="size-3.5 shrink-0" />}
                 <FileIcon name={item.name} kind={item.kind} open={r.expanded} muted={r.ignored} />
-                <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                <Truncate className="min-w-0 flex-1">{item.name}</Truncate>
                 {item.kind === "file" && <BadgeChip badge={badgeOf(item.path)} />}
                 {usable && (
                   <button type="button" tabIndex={-1} aria-label={`Actions for ${item.name}`} aria-haspopup="menu"

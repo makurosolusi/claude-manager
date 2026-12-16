@@ -1,4 +1,4 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Ellipsis, ExternalLink, PanelRight, Pencil, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -26,15 +26,8 @@ export function HeaderSlot({ children, target = HEADER_ACTIONS_SLOT_ID }: { chil
 /** Longest chat name the host accepts. */
 export const TITLE_MAX = 60;
 
-/** An icon button with its name in a tooltip (hover and keyboard focus); `kbd` is the shortcut shown next to it. */
-export function IconButton({ label, kbd, side = "bottom", children, className, ...rest }: { label: string; kbd?: string; side?: "top" | "bottom" | "right"; children: ReactNode; className?: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <Tooltip side={side} content={kbd ? <span className="flex items-center gap-2">{label}<kbd className="font-sans text-muted-foreground">{kbd}</kbd></span> : label}>
-      <button type="button" aria-label={label} aria-keyshortcuts={kbd ? kbdAria(kbd) : undefined} className={cn(ICON_BTN, className)} {...rest}>{children}</button>
-    </Tooltip>
-  );
-}
-const kbdAria = (kbd: string) => kbd.replace("⌘", "Meta+").replace("⇧", "Shift+");
+/** The shared icon button (ui/icon.button.tsx), kept here for the callers that import it from the header. */
+export { IconButton } from "@/components/ui/icon.button.tsx";
 
 /** Closes the popover a menu item sits in, then runs `then`. */
 export const closeMenu = (e: { currentTarget: Element }, then: () => void) => {

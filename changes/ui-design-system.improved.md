@@ -1,0 +1,1 @@
+**Tabs, icon buttons, selects and toasts look and behave the same everywhere.** Long tab rows, Settings sections, the sidebar and filter chips scroll with a fade at the edge, Esc leaves the code editor, and empty panels offer one action.

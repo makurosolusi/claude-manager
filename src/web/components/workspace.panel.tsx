@@ -159,7 +159,7 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
           {t.id === "editor" && (
             <>
               <EditorTabs idBase={PANEL_ID} files={files} active={file} dirty={dirtyMap} onSelect={setFile} onClose={askClose} />
-              {files.length === 0 && <NoFileOpen />}
+              {files.length === 0 && <NoFileOpen onFiles={() => setTab("files")} />}
               {files.map((p, i) => (
                 <div key={p} id={`${fileTabId(PANEL_ID, i)}-pane`} role="tabpanel" aria-labelledby={fileTabId(PANEL_ID, i)} hidden={p !== file} className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
                   <EditorPane root={rootId} path={p} active={open && tab === "editor" && p === file} reveal={reveal?.path === p ? reveal : undefined} onDirty={(d) => setDirtyFor(p, d)} onMention={mention} onToast={onToast} />

@@ -42,13 +42,21 @@ function RaiseOnMount() {
   return null;
 }
 
+/** How long a toast with an action (Undo) stays when `autoDismissMs` is not set: long enough to read it and reach the button. */
+export const ACTION_TOAST_MS = 8000;
+
+/** A button in a toast (Undo). Runs `onClick`, then closes the toast. */
+export interface ToastAction { label: string; onClick: () => void }
+
 /** Props of one toast. */
 export interface ToastProps {
   tone: "success" | "danger" | "warning" | "info";
   /** The X and the auto-dismiss timer call this; keep it stable (useCallback) or the timer restarts each render. */
   onClose: () => void;
-  /** Override the tone default (success 8 s, others stay); 0 = stays until closed. */
+  /** Override the default (success 8 s, a toast with an `action` ACTION_TOAST_MS, others stay); 0 = stays until closed. */
   autoDismissMs?: number;
+  /** A button after the text, such as Undo. */
+  action?: ToastAction;
   /** Title line first, then at most a line and a link. */
   children: ReactNode;
   /** 28rem instead of 24rem from `sm` (longer text, e.g. with an Undo). */
@@ -56,11 +64,16 @@ export interface ToastProps {
 }
 
 /** A floating notice in the shared top-right stack (under the app header) (full width on phones); success and info are polite, danger is an alert. Render it while it should show. */
-export function Toast({ tone, onClose, autoDismissMs, children, wide }: ToastProps) {
+export function Toast({ tone, onClose, autoDismissMs, action, children, wide }: ToastProps) {
   const item = (
     <div className={`pointer-events-auto w-full rounded-md shadow-lg ${wide ? "sm:w-[28rem]" : "sm:w-96"} [&>div]:bg-card motion-safe:transition motion-safe:duration-200 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0`}>
       <RaiseOnMount />
-      <NoticeBar tone={tone} onClose={onClose} autoDismissMs={autoDismissMs}>{children}</NoticeBar>
+      <NoticeBar tone={tone} onClose={onClose} autoDismissMs={autoDismissMs ?? (action ? ACTION_TOAST_MS : undefined)}>
+        {children}
+        {action && (
+          <button type="button" onClick={() => { action.onClick(); onClose(); }} className="mt-1 block min-h-6 rounded-sm font-medium underline underline-offset-2 focus-ring max-sm:min-h-11">{action.label}</button>
+        )}
+      </NoticeBar>
     </div>
   );
   // No DOM when rendered to a string (tests): show it in place.
