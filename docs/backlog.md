@@ -1,0 +1,15 @@
+# Backlog (frozen until an owner order)
+
+Owner order 2026-12-16: the release is what is merged; everything below waits for an explicit order.
+Sizes: XS ≈ 10 min · S ≈ 1 h · M ≈ half a day.
+
+- **Task size label + resource governor** (S): cap concurrent workers by free RAM/load, warn when a task passes 2× its size or edits files outside its brief. First item after the release (owner order).
+- **UI polish phases B–C** (M): fixes from the Phase A audit (branch `feature/ui-polish`, `docs/ui-audit/2026-12-16-ui-polish.md`). Polish, not needed for the release.
+- **Feedback console waves 2–3** (M): owner console views beyond the W1 inbox already merged. Not needed for the release.
+- **TCC layer B: per-machine stable signing** (M): branch `fix/tcc-permanent` (3781f7a1, unreviewed; Developer ID/notarization removal unfinished). Keeps privacy grants across updates; today grants reset on update.
+- **fs.safe T1–T7** (M): helper process so no host file call can block the event loop (plan in the decision record `docs/decisions/2026-12-16-host-fs-never-blocks.md`). The merged lstat/readlink `realPath` and protected-folder guard cover the known freezes.
+- **Nodes two-way dashboard view** (S): show manager threads in the web UI; the CLI/tool path already works.
+- **Task mirror bug** (S): tasks on the Tasks page do not always mirror worker status. Annoying, not blocking.
+- **Forced restart keeps children** (S): a forced restart of a frozen host kills all managers and workers because the handoff needs the old host to write it. Rare now that the freeze is fixed.
+- **Tests clean their temp dirs** (S): old test runs left ~13k `cm-*` dirs (≈4.4 GB) in /tmp; tests should remove what they create.
+- **Bun realpath parity drift** (XS): Bun 1.4.5 changed `realpathSync` details; consider a CI job on the pinned Bun version so a local older Bun cannot hide it.
