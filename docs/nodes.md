@@ -31,6 +31,13 @@ Each manager session on a node gets a start-of-session line naming the node and 
 2. The laptop pulls them over ssh (`nodes pull`) and stores them in `~/.claude-manager/nodes/nodes.db`.
 3. `nodes digest` lists unread reports; `nodes ack <id...>|--all` marks them read. A laptop manager session starts with counts and at most 3 blocker, approval or alert titles, never bodies.
 
+**Milestones to your Telegram.** A `done`, `ask`, `blocker` or `alert` report, and a `progress` report with `--milestone` (MCP `milestone: true`), also goes to your Telegram from the machine that wrote it, when that machine's host has the Telegram owner channel set up (token, on, paired); otherwise nothing is sent and the manager sees no error. The message is the report's `--telegram "<2-4 lines>"` text (MCP `telegram`), else its title and first body lines (tables and code fences dropped, 4 lines at most), with the machine name in bold. Reports within 60 s go as one message, at most one message every 2 minutes, each report once, and the same text never twice within 6 hours; the state lives in `nodes.db`, so a restart keeps it. A report is queued for the node's own Telegram only while its host's paired channel polls (every 15 s); a queued one carries `tg: "node"` in the stream, so the laptop never relays it a second time. A node with no paired owner queues and flags nothing, and the laptop relays its reports as before. Sent, repeated and stale queued reports are marked `tgSentAt`; one the offline fallback already sent is not sent again. A batch is at most 5 reports and 3500 characters; the rest follow after the gap ("+N update lagi menyusul"). Managers on a node are told this rule at session start: milestones only, in Indonesian, short.
+
+- Laptop managers are not nodes (`nodes report` needs a role), so they get this rule once the laptop's own Telegram is set up for it.
+- Milestones go out in quiet hours too, silently.
+- They do not depend on the Telegram "done" kind switch; turning the channel off (`telegram.enabled`) stops them.
+- Only a machine's own paired owner channel sends them; the node's send-only link (laptop offline fallback) does not.
+
 While the host runs, an `ask`, `done`, `blocker` or `alert` report wakes a laptop manager (progress and approvals stay quiet): see "Two-way messages". Escalation: `nodes.escalateAfterMin` (default 30) sends you a notification when a blocker, approval or alert stays unread that long; `config set nodes.escalateAfterMin none` turns it off. It uses `notifyCommand`, or the OS notifier (macOS, Linux with `notify-send`) when that is unset.
 
 ## Live stream and host notices

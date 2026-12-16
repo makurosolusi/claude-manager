@@ -26,7 +26,7 @@ function clean(it: Partial<OutboxItem> | null): (OutboxItem & { rowid: number })
   const body = typeof it.body === "string" ? it.body.replace(/\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "").slice(0, BODY_MAX) : "";
   return {
     id: it.id, v: 1, kind: cleanKind(it.kind) as Kind, title: text(it.title, TITLE_MAX), body, refs, createdAt: Number.isFinite(it.createdAt) ? it.createdAt! : 0, rowid: it.rowid,
-    ...(Number.isFinite(it.tgSentAt) ? { tgSentAt: it.tgSentAt } : {}), ...sender(it),
+    ...(Number.isFinite(it.tgSentAt) ? { tgSentAt: it.tgSentAt } : {}), ...(it.tg === "node" ? { tg: "node" as const } : {}), ...sender(it),
     ...(typeof it.thread === "string" && THREAD_ID_RE.test(it.thread) ? { thread: it.thread } : {}),
   };
 }

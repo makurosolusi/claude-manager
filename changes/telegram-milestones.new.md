@@ -1,0 +1,1 @@
+Milestones a manager reports on a machine (done, ask, blocker, alert, or progress with `--milestone`) now reach your Telegram from that machine as one short message, batched per minute, at most one every 2 minutes and never the same text twice in 6 hours.
