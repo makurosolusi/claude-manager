@@ -1,21 +1,21 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { FeedbackGuide } from "@/components/feedback.guide.tsx";
+import { FeedbackInbox } from "@/components/feedback.inbox.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { SettingGroup } from "@/components/settings.generic.tsx";
 import { saveTokenField } from "@/components/telegram.steps.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import {
-  failureText, nextRetryText, putFeedbackToken, REASON_FIX, REASON_TEXT, removeFeedbackToken, runFeedbackTest, sendQueuedNow, testText,
-  TOKEN_CLI, useFeedback, type FeedbackView, type TestWhich, type TokenWhich,
+  failureText, nextRetryText, putReaderToken, READER_CLI, REASON_FIX, REASON_TEXT, removeReaderToken, runFeedbackTest, sendQueuedNow, testText,
+  useFeedback, type FeedbackView, type TestWhich,
 } from "@/lib/feedback.client.ts";
 import { plural } from "@/lib/format.ts";
 import { ENTRIES, type SettingEntry } from "@/lib/settings.registry.ts";
 
-// Settings › Feedback: the server address with a live Test, this computer's device token, the admin token (only where the
-// claude-manager project is developed), the waiting queue with Send now, and the token guide. Tokens typed here are sent once
-// with PUT and cleared from the field; the page only ever learns "set" or "not set".
+// Settings › Feedback: the server address with a live Test, the one optional reader token, the inbox it unlocks, and the
+// waiting queue with Send now. Reports are sent without any token. The token typed here is sent once with PUT and cleared
+// from the field; the page only ever learns "set" or "not set".
 
 type Note = { tone: "success" | "danger" | "warning" | "info"; text: string } | null;
 const entry = (id: string): SettingEntry => ENTRIES.find((e) => e.id === id)!;
@@ -60,7 +60,7 @@ export function TestButton({ which, disabled, label = "Test" }: { which: TestWhi
 }
 
 /** A masked token field: saved with PUT, then emptied, so the token never stays in the page (nor in a `value` attribute). */
-export function TokenField({ which, set, disabled, onChanged }: { which: TokenWhich; set: boolean; disabled: boolean; onChanged: () => void }) {
+export function TokenField({ set, disabled, onChanged }: { set: boolean; disabled: boolean; onChanged: () => void }) {
   // Uncontrolled: React would mirror a controlled value into the `value` attribute, putting the token in the DOM.
   const input = useRef<HTMLInputElement>(null);
   const [filled, setFilled] = useState(false);
@@ -75,9 +75,9 @@ export function TokenField({ which, set, disabled, onChanged }: { which: TokenWh
     setBusy(true);
     setNote(null);
     try {
-      await saveTokenField(input.current, token, (t) => putFeedbackToken(which, t));
+      await saveTokenField(input.current, token, putReaderToken);
       setFilled(false);
-      setNote({ tone: "success", text: "Saved. Press Test to check that the server knows it." });
+      setNote({ tone: "success", text: "Saved. The inbox below loads with it." });
       onChanged();
     } catch (err) {
       setNote({ tone: "danger", text: failureText(err) });
@@ -89,7 +89,7 @@ export function TokenField({ which, set, disabled, onChanged }: { which: TokenWh
     setConfirm(false);
     setBusy(true);
     try {
-      await removeFeedbackToken(which);
+      await removeReaderToken();
       setNote({ tone: "info", text: "Removed from this computer." });
       onChanged();
     } catch (err) {
@@ -101,8 +101,8 @@ export function TokenField({ which, set, disabled, onChanged }: { which: TokenWh
   return (
     <>
       <form className="flex flex-col gap-2" onSubmit={submit}>
-        <p className="text-xs" role="status">{set ? <span className="text-tone-success-fg">Saved on this computer (hidden).</span> : <span className="text-tone-warning-fg">Not set.</span>}</p>
-        <label htmlFor={field} className="sr-only">{which === "device" ? "Device token" : "Admin token"}</label>
+        <p className="text-xs" role="status">{set ? <span className="text-tone-success-fg">Saved on this computer (hidden).</span> : <span className="text-muted-foreground">Not set. Reports are still sent.</span>}</p>
+        <label htmlFor={field} className="sr-only">Reader token</label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input ref={input} id={field} type="password" autoComplete="off" spellCheck={false} disabled={disabled || busy}
             placeholder={set ? "Paste a new token to replace it" : "Paste the token"} onChange={(e) => setFilled(e.target.value.trim() !== "")} />
@@ -112,11 +112,11 @@ export function TokenField({ which, set, disabled, onChanged }: { which: TokenWh
           </div>
         </div>
         {note && <NoticeBar tone={note.tone} onClose={() => setNote(null)}>{note.text}</NoticeBar>}
-        <TestButton which={which} disabled={disabled || !set} label={`Test ${which} token`} />
-        <p className="text-xs text-muted-foreground">Or, in a terminal on this computer: <Code>{TOKEN_CLI[which]}</Code></p>
+        <TestButton which="reader" disabled={disabled || !set} label="Test the reader token" />
+        <p className="text-xs text-muted-foreground">Or, in a terminal on this computer: <Code>{READER_CLI}</Code></p>
       </form>
-      <ConfirmDialog open={confirm} title={`Remove the ${which} token?`} confirmLabel="Remove" destructive onConfirm={remove} onCancel={() => setConfirm(false)}
-        body={which === "device" ? "New reports wait in the queue until a device token is saved again." : "The inbox and triage stop working on this computer until an admin token is saved again."} />
+      <ConfirmDialog open={confirm} title="Remove the reader token?" confirmLabel="Remove" destructive onConfirm={remove} onCancel={() => setConfirm(false)}
+        body="The inbox is hidden on this computer until a reader token is saved again. Sending reports is not affected." />
     </>
   );
 }
@@ -153,7 +153,7 @@ export function QueueCard({ view, disabled, onChanged, now = Date.now() }: { vie
       )}
       {q.waiting > 0 && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {q.lastError && q.reason && q.reason !== "no-token" && <><dt>Last error</dt><dd className="break-words">{q.lastError}</dd></>}
+          {q.lastError && q.reason && <><dt>Last error</dt><dd className="break-words">{q.lastError}</dd></>}
           {retry && <><dt>Next try</dt><dd>{retry}</dd></>}
         </dl>
       )}
@@ -182,15 +182,12 @@ export function FeedbackSettings({ write, urlRow }: { write: boolean; urlRow: Re
         : <p role="status" className="text-sm text-muted-foreground">Loading…</p>)}
       {v && (
         <>
-          <SettingGroup title="Tokens">
-            <Block id="feedback-device"><TokenField which="device" set={v.device.set} disabled={locked} onChanged={reload} /></Block>
-            {v.admin.relevant && <Block id="feedback-admin"><TokenField which="admin" set={v.admin.set} disabled={locked} onChanged={reload} /></Block>}
+          <SettingGroup title="Inbox">
+            <Block id="feedback-reader"><TokenField set={v.reader.set} disabled={locked} onChanged={reload} /></Block>
+            <Block id="feedback-inbox"><FeedbackInbox readerSet={v.reader.set} disabled={locked} /></Block>
           </SettingGroup>
           <SettingGroup title="Waiting reports">
             <Block id="feedback-queue"><QueueCard view={v} disabled={locked} onChanged={reload} /></Block>
-          </SettingGroup>
-          <SettingGroup title="Guide">
-            <Block id="feedback-guide"><FeedbackGuide view={v} disabled={locked} onChanged={reload} /></Block>
           </SettingGroup>
         </>
       )}

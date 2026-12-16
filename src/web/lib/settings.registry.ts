@@ -17,7 +17,7 @@ export const SECTIONS = [
   { id: "protection", label: "Protection", description: "What Claude does by itself and what it asks you first." },
   { id: "budget", label: "Budget", description: "Spend limits, routing and the models behind each tier." },
   { id: "managers", label: "Managers", description: "How managers run, recover and notify you." },
-  { id: "feedback", label: "Feedback", description: "Where bug reports and ideas go, the tokens they need and the reports still waiting." },
+  { id: "feedback", label: "Feedback", description: "Where bug reports and ideas go, the reports still waiting and an optional inbox." },
   { id: "market", label: "Market", description: "The markets you trust for agents." },
   { id: "access", label: "Access", description: "Who may reach the dashboard." },
   { id: "service", label: "Service", description: "Keep the dashboard and managers running in the background." },
@@ -77,12 +77,11 @@ export const ENTRIES: readonly SettingEntry[] = [
   { id: "telegram", section: "managers", label: "Telegram", help: "Get notifications and talk to your manager from Telegram.", keywords: ["telegram", "bot", "chat", "notification", "afk", "quiet hours", "screenshot", "remote link"], store: "config", scope: "machine", gate: "local", covers: ["telegram.enabled", "telegram.kinds", "telegram.quietHours", "telegram.summaryEveryMin", "telegram.managerId", "telegram.screenshots", "telegram.screenshotDirs"], group: "Telegram" },
 
   // Feedback: keywords are plain words only; no entry ever holds a token value.
-  cfg("feedback", "feedbackUrl", "Feedback server", "Where `claude-manager feedback` sends bug reports and ideas. The device token goes there, so use a server you trust.", ["feedback", "bug", "idea", "report", "url", "address"]),
+  cfg("feedback", "feedbackUrl", "Feedback server", "Where `claude-manager feedback` sends bug reports and ideas. Reports go there, so use a server you trust.", ["feedback", "bug", "idea", "report", "url", "address"]),
   { id: "feedback-test", section: "feedback", label: "Check the server", help: "Asks the server whether it is up, without sending anything.", keywords: ["feedback", "test", "health", "unreachable"], store: "dashboard", scope: "machine", gate: "local" },
-  { id: "feedback-device", section: "feedback", label: "Device token", help: "This computer's key for sending reports. Saved in the secret vault and never shown again.", keywords: ["feedback", "token", "device", "secret", "401"], store: "vault", scope: "machine", gate: "local" },
-  { id: "feedback-admin", section: "feedback", label: "Admin token", help: "Reads the inbox and triages reports. Only needed on the computer that develops claude-manager.", keywords: ["feedback", "token", "admin", "inbox", "triage"], store: "vault", scope: "machine", gate: "local" },
+  { id: "feedback-reader", section: "feedback", label: "Reader token (optional)", help: "Shows the inbox for the projects of this computer. Reports are sent without it. Saved in the secret vault and never shown again.", keywords: ["feedback", "token", "reader", "inbox", "secret"], store: "vault", scope: "machine", gate: "local" },
+  { id: "feedback-inbox", section: "feedback", label: "Inbox", help: "Reports for the projects of this computer: take one, release it or resolve it.", keywords: ["feedback", "inbox", "take", "release", "resolve", "reports"], store: "dashboard", scope: "machine", gate: "local" },
   { id: "feedback-queue", section: "feedback", label: "Waiting reports", help: "Reports that are not delivered yet, why, and when they are tried again.", keywords: ["feedback", "queue", "waiting", "retry", "send now"], store: "dashboard", scope: "machine", gate: "local" },
-  { id: "feedback-guide", section: "feedback", label: "Set up tokens", help: "Make the tokens here, copy the lines for the server, and give every remote its own.", keywords: ["feedback", "generate", "token", "remote", "apply", "server env"], store: "vault", scope: "machine", gate: "local" },
 
   cfg("market", "marketAgentPublish", "Let the manager publish with my token", "The manager can publish and update your bots and divisions under your account, and every publish is logged. On by default.", ["publish", "manager", "market", "token"]),
   { id: "markets", section: "market", label: "Markets", help: "Trusted markets and the key pinned for each.", keywords: ["agents", "signature", "key"], store: "markets", scope: "machine", gate: "write" },

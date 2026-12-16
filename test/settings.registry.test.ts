@@ -61,7 +61,8 @@ describe("settings registry", () => {
   test("Feedback has its own section: the server address moved there, and search finds it without exposing a token", () => {
     expect(ENTRIES.find((e) => e.configKey === "feedbackUrl")?.section).toBe("feedback");
     expect(ENTRIES.filter((e) => e.section === "managers").map((e) => e.id)).not.toContain("feedbackUrl");
-    expect(searchSettings("feedback token").map((e) => e.id)).toEqual(expect.arrayContaining(["feedback-device", "feedback-admin", "feedback-guide"]));
+    expect(searchSettings("feedback token").map((e) => e.id)).toEqual(expect.arrayContaining(["feedback-reader"]));
+    expect(searchSettings("take release resolve").map((e) => e.id)).toEqual(["feedback-inbox"]);
     expect(searchSettings("send now").map((e) => e.id)).toEqual(["feedback-queue"]);
     // Keywords are plain words: nothing token-shaped (long runs of letters and digits) or an env line with a value.
     for (const e of ENTRIES.filter((x) => x.section === "feedback")) {
