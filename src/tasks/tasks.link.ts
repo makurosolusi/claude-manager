@@ -20,13 +20,15 @@ export interface LinkLookup {
   byId(id: number): Task | null;
   byExt(scope: string, extId: string): Task | null;
   open: readonly Task[];
+  /** Whether a run of the task has not ended yet. */
+  hasLiveRun(taskId: number): boolean;
 }
 
 export type LinkResult = { taskId: number; link: RunLink } | { create: { title: string; status: "in_progress" }; link: "auto" };
 
 const T_REF = /\btask:\s*T-(\d+)\b/i;
 const HASH_REF = /\btask:\s*#(\w+)\b/i;
-/** Statuses fuzzy and owner-name matches may attach to (in_progress is taken by a live run). */
+/** Statuses fuzzy and owner-name matches may attach to; in_progress joins them only while no run is live on it (see `linkLaunch`). */
 const FUZZY_STATUSES: ReadonlySet<TaskStatus> = new Set(["todo", "backlog", "blocked", "review"]);
 const wordSet = (t: string) => new Set(normalizeText(t).split(" ").filter(Boolean));
 
@@ -67,7 +69,9 @@ export function autoTitle(l: Pick<LaunchInfo, "description" | "brief">): string 
 /**
  * Links a launch, first match wins: `task: T-n` (any status but cancelled; a done task reopens), `task: #n` in this manager's
  * scope, an open task whose assignee is the worker's name, the newest open task updated within FUZZY_WINDOW_MS whose title is
- * contained in the launch text at FUZZY_MIN, else auto-create.
+ * contained in the launch text at FUZZY_MIN, else auto-create. The last two skip a task a live run holds, but not an in_progress
+ * one nobody runs: a manager that marked its TaskCreate'd task in_progress before delegating (without a `Task: #n` line) would
+ * otherwise get a second auto row while its own task stayed in_progress forever.
  */
 export function linkLaunch(l: LaunchInfo, look: LinkLookup): LinkResult {
   const text = launchText(l);
@@ -76,7 +80,7 @@ export function linkLaunch(l: LaunchInfo, look: LinkLookup): LinkResult {
     const t = "id" in ref ? look.byId(ref.id) : look.byExt(l.scope, ref.ext);
     if (t && t.status !== "cancelled") return { taskId: t.id, link: "explicit" };
   }
-  const mine = look.open.filter((t) => FUZZY_STATUSES.has(t.status));
+  const mine = look.open.filter((t) => FUZZY_STATUSES.has(t.status) || (t.status === "in_progress" && !look.hasLiveRun(t.id)));
   if (l.name) {
     const owned = mine.filter((t) => t.managerId === l.managerId && t.assigneeName === l.name).sort(newestFirst)[0];
     if (owned) return { taskId: owned.id, link: "owner" };

@@ -5,7 +5,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { markToast, toastDue, toastKey, toastText, useWhatsnew, WHATSNEW_PATH } from "@/lib/whatsnew.client.ts";
 
 /** How long the update toast stays before it closes itself. */
-export const UPDATE_TOAST_MS = 12_000;
+export const UPDATE_TOAST_MS = 10_000;
 
 /** Closes the toast on Esc and after UPDATE_TOAST_MS; returns the cleanup. `target` is the document in the app. */
 export function armUpdateToast(onClose: () => void, target: Pick<Document, "addEventListener" | "removeEventListener">): () => void {

@@ -14,6 +14,8 @@ interface Props {
   readOnly: boolean;
   act: ReturnType<typeof useSessionActions>;
   paused: string | null;
+  /** The pause is one a Resume button can end (not a terminal holding the chat, nor a send already waking it). */
+  canResume?: boolean;
   modeNote: string | null;
   usage: string | null;
   modeError: string | null;
@@ -21,13 +23,13 @@ interface Props {
 }
 
 /** The state strips above an active chat's composer: health, crashed or stopped, paused, mode, usage and the last action error. */
-export function ActiveStrips({ health, startupFailed, crashed, stopped, readOnly, act, paused, modeNote, usage, modeError, onDismissModeError }: Props) {
+export function ActiveStrips({ health, startupFailed, crashed, stopped, readOnly, act, paused, canResume, modeNote, usage, modeError, onDismissModeError }: Props) {
   return (
     <>
       <HealthStrip health={startupFailed ? health.filter((h) => h.code !== "startup-failed") : health} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} />
       {crashed && !startupFailed && <CrashedStrip onResume={() => act.actions.recover("resume")} busy={act.busy === "recover"} readOnly={readOnly} />}
       {stopped && !crashed && !readOnly && <Strip tone="info" icon={CircleAlert} action={<Button size="sm" variant="outline" disabled={act.busy === "recover"} onClick={() => act.actions.recover("resume")}>Resume chat</Button>}>This chat is stopped.</Strip>}
-      {paused && <Strip tone="info" icon={Pause}>{paused}</Strip>}
+      {paused && <Strip tone="info" icon={Pause} action={canResume && !readOnly ? <Button size="sm" variant="outline" disabled={act.busy === "recover"} onClick={() => act.actions.recover("resume")}>Resume</Button> : undefined}>{paused}</Strip>}
       {modeNote && <Strip tone="info" icon={CircleAlert}>{modeNote}</Strip>}
       {usage && <UsageStrip text={usage} />}
       {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); onDismissModeError(); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}

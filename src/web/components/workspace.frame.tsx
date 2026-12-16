@@ -89,7 +89,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
         </div>
       )}
       <div id={CHAT_COLUMN_ID} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Two zones that never overlap: the left one shrinks (the title truncates), the right one keeps its size (Activity, Files, More); below `md` Files folds into More. */}
+        {/* Two zones that never overlap: the left one shrinks (the title truncates), the right one keeps its size (Activity, Files, More); the Files button stays at every width. */}
         <header className="grid h-12 flex-none grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
           <div className="flex min-w-0 items-center gap-1">
             {wide
@@ -105,11 +105,11 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
             <div className="flex flex-none items-center gap-1">
               <div id={HEADER_ACTIONS_SLOT_ID} className="flex items-center gap-1 empty:hidden" />
               {panel && (
-                <IconButton id={PANEL_TOGGLE_ID} className="max-md:hidden" label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
+                <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
                   <PanelRight aria-hidden className="size-4" />
                 </IconButton>
               )}
-              {(panel || details || onRename || onDelete) && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} files={panel && { open: panel.open, toggle: panel.toggle }} />}
+              {(details || onRename || onDelete) && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />}
             </div>
           </div>
         </header>

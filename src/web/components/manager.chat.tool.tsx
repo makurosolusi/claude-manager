@@ -11,7 +11,7 @@ import { fmtSpan } from "@/lib/workspace.turn.ts";
 
 /** How long the row's Copy button shows "Copied", in ms. */
 const COPIED_MS = 1500;
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 const HOVER_ACTION = `inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-100 hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/tool:opacity-100 [@media(hover:hover)]:group-hover/tool:opacity-100 ${FOCUS}`;
 
 const Running = ({ since }: { since: number | undefined }) => {

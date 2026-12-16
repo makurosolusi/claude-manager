@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Bot, MessageSquareWarning, Search, Server, Shield, SlidersHorizontal, Smartphone, Sparkles, Store, Wallet, X, type LucideIcon } from "lucide-react";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
@@ -8,7 +9,7 @@ import { SECTIONS, searchSettings, sectionOf, type SectionId, type SettingEntry 
 const ICON: Record<SectionId, LucideIcon> = {
   general: SlidersHorizontal, "claude-code": Sparkles, protection: Shield, budget: Wallet, managers: Bot, feedback: MessageSquareWarning, market: Store, access: Smartphone, service: Server,
 };
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 const entryLink = (e: SettingEntry) => settingsHref(e.section, { focus: e.id });
 
@@ -43,20 +44,21 @@ export function SettingsNav({ active, rows }: Props) {
         />
         {q && (
           <button type="button" aria-label="Clear search" onClick={() => setQ("")}
-            className={cn("absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground md:size-8", FOCUS)}>
+            className={cn("absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground md:size-hit", FOCUS)}>
             <X aria-hidden className="size-4" />
           </button>
         )}
       </div>
       {q ? <Results q={q} results={results} onPick={go} /> : (
-        <nav aria-label="Settings sections" className="-mx-4 flex gap-1 overflow-x-auto border-b px-4 md:mx-0 md:flex-col md:gap-0.5 md:overflow-visible md:border-0 md:px-0">
+        <ScrollFade keep='[aria-current="page"]' keepKey={active} className="-mx-4 border-b px-4 md:mx-0 md:overflow-visible md:border-0 md:px-0">
+        <nav aria-label="Settings sections" className="flex gap-1 md:flex-col md:gap-0.5">
           {SECTIONS.map((s) => {
             const Icon = ICON[s.id];
             const on = s.id === active;
             return (
               <a key={s.id} href={settingsHref(s.id)} aria-current={on ? "page" : undefined}
                 className={cn(
-                  "flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm whitespace-nowrap md:min-h-8 md:rounded-md md:px-2.5",
+                  "flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm whitespace-nowrap md:min-h-hit md:rounded-md md:px-2.5",
                   "max-md:-mb-px max-md:border-b-2",
                   on ? "font-medium text-foreground max-md:border-foreground md:bg-surface-hover" : "text-muted-foreground hover:text-foreground max-md:border-transparent md:hover:bg-surface-hover/60",
                   FOCUS,
@@ -66,6 +68,7 @@ export function SettingsNav({ active, rows }: Props) {
             );
           })}
         </nav>
+        </ScrollFade>
       )}
     </div>
   );
@@ -78,7 +81,7 @@ function Results({ q, results, onPick }: { q: string; results: SettingEntry[]; o
       {results.map((e) => (
         <li key={e.id}>
           <a href={entryLink(e)} onClick={(ev) => { ev.preventDefault(); onPick(e); }}
-            className={cn("flex min-h-11 flex-col justify-center rounded-md px-2.5 py-1.5 hover:bg-surface-hover md:min-h-8", FOCUS)}>
+            className={cn("flex min-h-11 flex-col justify-center rounded-md px-2.5 py-1.5 hover:bg-surface-hover md:min-h-hit", FOCUS)}>
             <span className="text-sm text-foreground">{e.label}</span>
             <span className="text-xs text-muted-foreground">{sectionOf(e.section).label}</span>
           </a>

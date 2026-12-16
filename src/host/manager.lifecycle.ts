@@ -1,7 +1,6 @@
 import type { ImageBlock } from "./chat.attachments.ts";
 import { followSession, keepEventImages, noteSentImages } from "./chat.images.ts";
 import { CliError } from "../cli.error.ts";
-import type { ManagersSettings } from "../config/config.managers.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { UNATTENDED_ENV } from "../policy/policy.unattended.ts";
@@ -12,6 +11,8 @@ import { bridgePermission } from "./manager.permission.ts";
 import type { Approvals } from "./approvals.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import type { BootReport, HandoffFile, HandoffSummary } from "./host.handoff.types.ts";
+import { scheduleCheckpoint } from "./manager.checkpoint.ts";
+import { workerBusyMaxMs } from "./manager.worker.busy.ts";
 import { handoffChildren, loadHandoffs, reattachChildren, requeueTurns, type HandoffOptions } from "./manager.reattach.ts";
 import { signalGroup, within } from "./chat.lines.ts";
 import { OUT_FILE_CAP_BYTES } from "./chat.stdio.ts";
@@ -28,15 +29,7 @@ import { RegistryBase } from "./manager.base.ts";
 export const STOPPED_MESSAGE = "manager stopped";
 export const SHUTTING_DOWN_MESSAGE = "host is shutting down";
 
-/**
- * How many idle windows (`hostIdleSuspendMin`) a running worker may stay silent and still keep its manager
- * awake. A silent worker is usually in one long Bash call (a build, a test suite) that can outlast one idle window; 3x
- * covers that with room, while a worker silent that long is most likely wedged and shouldn't pin a child forever.
- */
-export const WORKER_BUSY_IDLE_WINDOWS = 3;
-const MINUTE_MS = 60_000;
-/** `WORKER_BUSY_MAX_MS`: after this long without a task or worker event, a running worker no longer counts as busy. */
-export const workerBusyMaxMs = (s: ManagersSettings) => WORKER_BUSY_IDLE_WINDOWS * s.hostIdleSuspendMin * MINUTE_MS;
+export { WORKER_BUSY_IDLE_WINDOWS, workerBusyMaxMs } from "./manager.worker.busy.ts";
 
 /**
  * The registry's child lifecycle (PLAN/10 §4, §5): boot, the cap, spawning a child, its events and exit, status and
@@ -93,8 +86,7 @@ export abstract class RegistryCore extends RegistryBase {
    */
   async handoffAll(o: HandoffOptions = {}): Promise<HandoffSummary> {
     this.closing = true;
-    const sum = await handoffChildren({ live: this.live, terms: () => [...this.terms.keys()], stopWhenQuiet: (id) => this.stopWhenQuiet(id, "host-restart"),
-      approvalIds: (id) => Object.fromEntries(this.pendingFor(id).map((a) => [a.requestId, a.id])), log: this.log }, o);
+    const sum = await handoffChildren({ live: this.live, terms: () => [...this.terms.keys()], stopWhenQuiet: (id) => this.stopWhenQuiet(id, "host-restart"), approvalIds: this.approvalIds, log: this.log }, o);
     for (const m of this.state.managers) this.saveWorkers(m.id);
     for (const id of sum.handedOff) this.live.delete(id); // the next host's now: a forced stop (killAll) must never reach them
     return sum;
@@ -230,8 +222,17 @@ export abstract class RegistryCore extends RegistryBase {
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
     this.persistNow(rec.id);
+    this.checkpoint(rec.id, live);
     return live;
   }
+
+  /** Keeps the child's checkpoint current (spawn, adoption, turn changes), so a host killed without a handoff loses no child. */
+  private checkpoint(id: string, live: Live): void {
+    scheduleCheckpoint(id, live, { current: () => this.live.get(id) === live && !this.closing, log: this.log, approvalIds: () => this.approvalIds(id) });
+  }
+
+  /** The manager's pending approvals: request id -> approval id (carried by a handoff or checkpoint). */
+  private approvalIds = (id: string) => Object.fromEntries(this.pendingFor(id).map((a) => [a.requestId, a.id]));
 
   /** Writes one user turn (`app` = not the owner's own words alone); the first one to a new child goes through `firstTurn` (brain injection). */
   protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[]): void {
@@ -242,6 +243,7 @@ export abstract class RegistryCore extends RegistryBase {
     live.child.send(body, uuid, images);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);
+    this.checkpoint(rec.id, live);
   }
 
   /** Call under the writer lock. Stops the chat or terminal child, if any. */
@@ -271,6 +273,7 @@ export abstract class RegistryCore extends RegistryBase {
       this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "mode", permissionMode: "default" } });
     }
     this.refresh(rec, live);
+    if (e.type === "turn_end" || (e.type === "lifecycle" && e.state === "started")) this.checkpoint(rec.id, live);
     // A child's out file holds its whole conversation: past the cap it is suspended when quiet, the next turn resumes it.
     if (!live.turnOpen && live.child.outBytes() > OUT_FILE_CAP_BYTES) void this.stopWhenQuiet(rec.id, "reaped");
   }

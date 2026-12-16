@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, SquareTerminal, X } from "lucide-react";
+import { EmptyState } from "@/components/empty.state.tsx";
 import type { Terminal } from "@xterm/xterm";
 import { themeFromTokens, TERM_FONT, RESIZE_DEBOUNCE_MS } from "@/components/manager.session.terminal.ts";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
@@ -9,7 +10,7 @@ import { fitGrid, measureCell } from "@/lib/terminal.fit.ts";
 import { shellStatus, type ShellInfo, type useShells } from "@/lib/workspace.shells.ts";
 import { XTERM_URL } from "../../server/xterm.asset.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 /** One shell's xterm. It stays mounted while another tab is shown, so scrollback survives; `shsub` again gives a fresh snapshot. */
 function ShellView({ socket, shell, shown }: { socket: ManagersSocket; shell: ShellInfo; shown: boolean }) {
@@ -99,7 +100,7 @@ export function ShellTab({ socket, shells }: { socket: ManagersSocket; shells: R
         <button type="button" onClick={() => void create()} className={`inline-flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><Plus aria-hidden className="size-3.5" />New</button>
       </div>
       {error && <p role="alert" className="px-3 py-2 text-sm text-destructive">{error}</p>}
-      {state.items.length === 0 && !error && <p className="p-4 text-sm text-muted-foreground">No terminal yet. Press New to open a shell in this project.</p>}
+      {state.items.length === 0 && !error && <EmptyState size="compact" icon={SquareTerminal} title="No terminal yet" line="Open a shell in this project." action={{ label: "New shell", onClick: () => void create() }} />}
       {state.items.map((s) => <ShellView key={s.id} socket={socket} shell={s} shown={s.id === state.active} />)}
     </>
   );

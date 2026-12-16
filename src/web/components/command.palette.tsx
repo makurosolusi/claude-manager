@@ -3,9 +3,10 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { cn } from "@/lib/cn.ts";
 import { colorOf } from "@/lib/divisions.view.ts";
 import { NAV_ICON, UI_ICON } from "@/lib/icon.map.ts";
+import { paletteActions } from "@/lib/palette.actions.ts";
 import { groupItems, mergeItems, usePaletteData, type PaletteAction, type PaletteItem, type PaletteState } from "@/lib/palette.sources.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 
 /** True on Apple platforms, where the shortcut is written ⌘K. */
 export const isMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -37,12 +38,13 @@ const Kbd = ({ children }: { children: string }) => <kbd className="rounded-sm b
 function Body({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<PaletteAction> }) {
   const id = useId();
   const { managers, sessions, team, failed } = usePaletteData(state.query);
-  const items = useMemo(() => mergeItems(state.query, managers, sessions, team), [state.query, managers, sessions, team]);
+  const actions = useMemo(paletteActions, []);
+  const items = useMemo(() => mergeItems(state.query, managers, sessions, team, actions), [state.query, managers, sessions, team, actions]);
   const active = Math.min(state.active, items.length - 1);
   const listRef = useRef<HTMLDivElement>(null);
   const optId = (i: number) => `${id}-opt-${i}`;
   useEffect(() => { listRef.current?.querySelector(`[id="${optId(active)}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [active]);
-  const go = (i: number) => { const it = items[i]; if (!it) return; dispatch({ type: "close" }); location.hash = it.href; };
+  const go = (i: number) => { const it = items[i]; if (!it) return; dispatch({ type: "close" }); if (it.run) it.run(); else location.hash = it.href; };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); dispatch({ type: "move", dir: e.key === "ArrowDown" ? 1 : -1, count: items.length }); }
     else if (e.key === "Enter") { e.preventDefault(); go(active); }

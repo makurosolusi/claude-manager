@@ -5,7 +5,7 @@ import { BADGE_LABEL, useBadges, type Badge } from "@/lib/workspace.badges.ts";
 import { baseName } from "@/lib/workspace.files.ts";
 import { canDragMentions, setMentionDrag } from "@/lib/workspace.mention.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:-outline-offset-2";
+const FOCUS = "focus-ring-inset";
 /** DOM id of a file tab and of its pane. */
 export const fileTabId = (base: string, i: number) => `${base}-file-${i}`;
 

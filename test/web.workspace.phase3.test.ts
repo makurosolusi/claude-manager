@@ -72,7 +72,7 @@ describe("sign-in sheet", () => {
 describe("rail: sign-in status, paused chats", () => {
   test("the bottom status follows the real sign-in state", () => {
     expect(authStatus({ view: null, err: null }).text).toBe("Checking sign-in…");
-    expect(authStatus({ view: null, err: new Error("x") }).text).toBe("Sign-in status unknown");
+    expect(authStatus({ view: null, err: new Error("x") }).text).toBe("Unknown · Check now"); // D14: clicking opens the sheet, which reads the status again
     expect(authStatus({ view: view("signed-in"), err: null })).toMatchObject({ text: "Signed in to Claude", sheet: false });
     expect(authStatus({ view: view("connection"), err: null }).sheet).toBe(false);
     expect(authStatus({ view: view("signed-out"), err: null })).toMatchObject({ text: "Not signed in · Sign in", sheet: true });

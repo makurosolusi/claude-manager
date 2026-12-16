@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn.ts";
 import { agentHref, modelChip, type Member } from "@/lib/divisions.team.ts";
 import { teamChip } from "@/lib/divisions.view.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 /** Label around a select checkbox: a 44 px tap target on phones, the bare box on desktop. */
 const TapBox = ({ className, children }: { className?: string; children: ReactNode }) => <label className={cn("flex cursor-pointer items-center justify-center max-sm:size-11", className)}>{children}</label>;
 const CHECK = "size-4 shrink-0 cursor-pointer accent-foreground max-sm:size-5";

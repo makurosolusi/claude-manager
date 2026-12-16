@@ -41,7 +41,7 @@ import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { useChatMeta } from "@/lib/workspace.meta.ts";
 import { TurnErrorLine } from "@/components/turn.error.line.tsx";
-import { agentKeyOf, classifyProblem, pausedNote, rememberAgent, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
+import { agentKeyOf, classifyProblem, pausedNote, pausedResumable, rememberAgent, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
 import { useWorkspaceSend } from "@/lib/workspace.send.ts";
 import { mentionCandidates } from "@/lib/workspace.mention.ts";
 import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
@@ -197,7 +197,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       </ScrollPane>
       <div className="pb-[env(safe-area-inset-bottom)]">
         <div className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
-          <ActiveStrips health={s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
+          <ActiveStrips health={s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
           {team && <ActivityStrip speaker={speaker} live={live} mood={runMood} label={runLabel} summary={summary} outcome={outcome} onOpen={dock.focusRunning} />}
           {readOnly && <ApprovalReadOnlyHint />}

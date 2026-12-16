@@ -13,7 +13,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 const FILL: Record<string, string> = { blue: "bg-blue-500", green: "bg-green-500", amber: "bg-amber-500", red: "bg-red-500", purple: "bg-purple-500", slate: "bg-slate-400" };
 const AUTO_FILL = ["bg-sky-500", "bg-violet-500", "bg-emerald-500", "bg-orange-500", "bg-pink-500"];
 const OUTSIDE_FILL = "bg-foreground/30";
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 /** Fill class per team, in list order: its own colour, else the next automatic one; outside teams is neutral. */
 export function teamFills(items: readonly Pick<TeamSpend, "id" | "color">[]): string[] {

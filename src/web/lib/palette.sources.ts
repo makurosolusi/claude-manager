@@ -10,7 +10,7 @@ import { fuzzyScore } from "./palette.match.ts";
 import { NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "./shell.routes.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "./table.query.ts";
 
-export const PALETTE_GROUPS = ["Pages", "Managers", "Agents", "Divisions", "Sessions"] as const;
+export const PALETTE_GROUPS = ["Actions", "Pages", "Managers", "Agents", "Divisions", "Sessions"] as const;
 export type PaletteGroup = (typeof PALETTE_GROUPS)[number];
 export interface PaletteItem {
   id: string;
@@ -18,6 +18,8 @@ export interface PaletteItem {
   label: string;
   hint?: string;
   href: string;
+  /** An action row: Enter runs this instead of going to `href`. */
+  run?: () => void;
   /** Extra words the query also matches (role id, project, manager nickname); never shown. */
   keywords?: string;
   /** A bot face for the row: agent or role name, and whether it runs as a manager. */
@@ -31,7 +33,7 @@ export interface PaletteItem {
 export type PaletteTeam = Pick<DivisionsResponse, "items" | "pool">;
 
 /** Rows shown per group; sessions are capped by the request's pageSize. */
-const GROUP_MAX: Record<PaletteGroup, number> = { Pages: 6, Managers: 5, Agents: 6, Divisions: 4, Sessions: 8 };
+const GROUP_MAX: Record<PaletteGroup, number> = { Actions: 4, Pages: 6, Managers: 5, Agents: 6, Divisions: 4, Sessions: 8 };
 /** Wait after the last keystroke before asking the server for sessions. */
 export const SESSION_DEBOUNCE_MS = 200;
 
@@ -87,8 +89,9 @@ const rank = (q: string, items: PaletteItem[]) => q.replace(/\s+/g, "") === "" ?
   .map((x) => x.it);
 
 /** Merges the sources into one flat list in PALETTE_GROUPS order. Pages, managers, agents and divisions are fuzzy-filtered here (name or keywords); sessions arrive already filtered by the server. */
-export function mergeItems(q: string, managers: ManagerRow[], sessions: SessionRow[], team?: PaletteTeam): PaletteItem[] {
+export function mergeItems(q: string, managers: ManagerRow[], sessions: SessionRow[], team?: PaletteTeam, actions: PaletteItem[] = []): PaletteItem[] {
   return [
+    ...rank(q, actions).slice(0, GROUP_MAX.Actions),
     ...rank(q, pageItems()).slice(0, GROUP_MAX.Pages),
     ...rank(q, managerItems(managers)).slice(0, GROUP_MAX.Managers),
     ...rank(q, agentItems(team)).slice(0, GROUP_MAX.Agents),

@@ -118,10 +118,7 @@ jobs:
   # adding both zips' sha256 to SHA256SUMS. The two builds run one after the other in this job, so SHA256SUMS is edited and
   # uploaded once. The CLI inside each app is the release's own claude-manager-darwin-<arm64|x64> (downloaded and checked
   # against SHA256SUMS), and the app's version comes from package.json like the CLI's, so app, CLI and tag always agree.
-  # Signed and notarized when the secret CM_SIGN_CERT_P12 (base64 of a Developer ID Application .p12) exists; then the
-  # job fails (never falls back to ad hoc) if CM_SIGN_CERT_PASSWORD, CM_SIGN_IDENTITY or a notary method is missing
-  # (CM_APPLE_ID + CM_TEAM_ID + CM_APP_PASSWORD, or CM_NOTARY_KEY_BASE64 + CM_NOTARY_KEY_ID [+ CM_NOTARY_ISSUER]).
-  # Without the P12 it is signed ad hoc, and the job summary says so. Both builds run on the Apple silicon runner (Swift cross-compiles
+  # The app is signed ad hoc. Both builds run on the Apple silicon runner (Swift cross-compiles
   # for Intel); the Intel CLI is only run when Rosetta is installed, otherwise it is checked by checksum and architecture.
   # See docs/native.md.
   native-app:
@@ -165,29 +162,14 @@ jobs:
           else
             echo "Intel CLI: Rosetta is not installed on the runner, so only the checksum and x86_64 architecture were verified (not run)." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Build the app (signed and notarized when the signing secrets exist)
-        env:
-          CM_SIGN_CERT_P12: ${{ secrets.CM_SIGN_CERT_P12 }}
-          CM_SIGN_CERT_PASSWORD: ${{ secrets.CM_SIGN_CERT_PASSWORD }}
-          CM_SIGN_IDENTITY: ${{ secrets.CM_SIGN_IDENTITY }}
-          CM_APPLE_ID: ${{ secrets.CM_APPLE_ID }}
-          CM_TEAM_ID: ${{ secrets.CM_TEAM_ID }}
-          CM_APP_PASSWORD: ${{ secrets.CM_APP_PASSWORD }}
-          CM_NOTARY_KEY_BASE64: ${{ secrets.CM_NOTARY_KEY_BASE64 }}
-          CM_NOTARY_KEY_ID: ${{ secrets.CM_NOTARY_KEY_ID }}
-          CM_NOTARY_ISSUER: ${{ secrets.CM_NOTARY_ISSUER }}
+      - name: Build the app (ad hoc)
         run: |
           set -euo pipefail
-          # Builds one arch's app from the release's CLI for it, then checks app, CLI and tag agree. $signed is set below.
+          # Builds one arch's app from the release's CLI for it, then checks app, CLI and tag agree.
           build_arch() {
             local arch="$1" cli="$RUNNER_TEMP/rel/claude-manager-darwin-$2"
             local app=dist/native/claude-manager.app
             bun run build:native --arch "$arch" --cli "$cli"
-            if [ "$signed" = 1 ]; then
-              # Gatekeeper must accept it as notarized Developer ID software, and the ticket must be stapled.
-              spctl -a -vv "$app"
-              xcrun stapler validate "$app"
-            fi
             [ "$(lipo -archs "$app/Contents/MacOS/ClaudeManagerApp")" = "$arch" ] || { echo "::error::the $arch app's program is not $arch"; exit 1; }
             [ "$(lipo -archs "$app/Contents/MacOS/claude-manager")" = "$arch" ] || { echo "::error::the $arch app's CLI is not $arch"; exit 1; }
             if [ "$arch" = x86_64 ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
@@ -197,54 +179,10 @@ jobs:
             fi
             [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "${TAG#v}" ] || { echo "::error::the $arch app's version is not ${TAG#v}"; exit 1; }
           }
-          signed=0
-          if [ -z "$CM_SIGN_CERT_P12" ]; then
-            # Ad hoc: the build must not see identity or notary values without a certificate to sign with.
-            unset CM_SIGN_IDENTITY CM_APPLE_ID CM_TEAM_ID CM_APP_PASSWORD CM_NOTARY_KEY_BASE64 CM_NOTARY_KEY_ID CM_NOTARY_ISSUER
-            {
-              echo "### macOS app: signed ad hoc, not notarized"
-              echo 'No `CM_SIGN_CERT_P12` secret is set, so this app is not signed with a Developer ID. On another Mac, right-click it and choose Open the first time. See docs/native.md.'
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            for v in CM_SIGN_CERT_PASSWORD CM_SIGN_IDENTITY; do
-              [ -n "${!v}" ] || { echo "::error::secret $v is required once CM_SIGN_CERT_P12 is set"; exit 1; }
-            done
-            if [ -z "$CM_APPLE_ID$CM_TEAM_ID$CM_APP_PASSWORD" ] && [ -z "$CM_NOTARY_KEY_BASE64$CM_NOTARY_KEY_ID" ]; then
-              echo "::error::a notary method is required once CM_SIGN_CERT_P12 is set: CM_APPLE_ID + CM_TEAM_ID + CM_APP_PASSWORD, or CM_NOTARY_KEY_BASE64 + CM_NOTARY_KEY_ID"
-              exit 1
-            fi
-            kc="$RUNNER_TEMP/build.keychain-db"
-            kcpw="$(uuidgen)"
-            security create-keychain -p "$kcpw" "$kc"
-            security set-keychain-settings -lut 3600 "$kc"
-            security unlock-keychain -p "$kcpw" "$kc"
-            echo "$CM_SIGN_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-            security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$CM_SIGN_CERT_PASSWORD" -T /usr/bin/codesign
-            security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
-            # Remember the owner's search list; the always() step below restores it and deletes $kc.
-            security list-keychains -d user | tr -d '"' | sed 's/^ *//' > "$RUNNER_TEMP/keychains.orig"
-            security list-keychains -d user -s "$kc" $(cat "$RUNNER_TEMP/keychains.orig")
-            rm -f "$RUNNER_TEMP/cert.p12"
-            if [ -n "$CM_NOTARY_KEY_BASE64" ]; then
-              echo "$CM_NOTARY_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
-              export CM_NOTARY_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
-            fi
-            signed=1
-            echo "### macOS app: signed with Developer ID and notarized" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          # Blank secrets are blank variables; the build treats blank as unset.
+          echo "### macOS app: signed ad hoc. On another Mac, right-click it and choose Open the first time. See docs/native.md." >> "$GITHUB_STEP_SUMMARY"
           # The two builds share dist/native/claude-manager.app, but each zip and dmg is named for its arch.
           build_arch arm64 arm64
           build_arch x86_64 x64
-          rm -f "$RUNNER_TEMP/AuthKey.p8"
-      - name: Restore the keychain search list and delete the temporary keychain
-        if: always()
-        run: |
-          if [ -s "$RUNNER_TEMP/keychains.orig" ]; then
-            security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains.orig")
-          fi
-          security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true # absent on the ad hoc path
-          rm -f "$RUNNER_TEMP/keychains.orig" "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/AuthKey.p8"
       - name: Attach the app and add its checksum to SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}

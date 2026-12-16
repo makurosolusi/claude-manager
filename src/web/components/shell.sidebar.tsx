@@ -8,6 +8,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { BotFace } from "@/bots/index.ts";
 import { cn } from "@/lib/cn.ts";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
@@ -15,7 +16,7 @@ import { workspaceNavHref } from "@/lib/workspace.restore.ts";
 import { activeNav, NAV_GROUPS, SETTINGS_NAV, type NavItem } from "@/lib/shell.routes.ts";
 import { Z } from "@/lib/layers.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0 }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number }) {
   const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";
@@ -49,7 +50,8 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
   const id = useId();
   const active = activeNav(path);
   return (
-    <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">
+    <ScrollFade axis="y" className="min-h-0 flex-1 overscroll-contain">
+    <nav aria-label="Main" className="py-2">
       {NAV_GROUPS.map((g, i) => (
         <div key={g.id} className={cn(i > 0 && (rail ? "mt-2 border-t pt-2" : "mt-3"))}>
           <h2 id={`${id}-${g.id}`} className={rail ? "sr-only" : "px-3 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase"}>{g.label}</h2>
@@ -61,6 +63,7 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
         </div>
       ))}
     </nav>
+    </ScrollFade>
   );
 }
 

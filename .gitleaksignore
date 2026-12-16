@@ -30,3 +30,4 @@ fa7e7aeb58be38caafe05bae72fd9c9e6e62c4d9:test/shells.expect.test.ts:curl-auth-he
 efce2f2223f3d37d47d1205339bcac6d2896531e:test/verify.gate.test.ts:generic-api-key:88
 9d934aa194dd377ad97aa93ac6ad952021953a88:test/managers.ws.test.ts:generic-api-key:217
 8accc423678edb63c7be591acf3c15c88946e1bd:test/web.chat.images.test.tsx:generic-api-key:44
+98d2ee1a97064b36c5fbf374722fc6c7a23c33cb:test/sign.agent.test.ts:generic-api-key:9

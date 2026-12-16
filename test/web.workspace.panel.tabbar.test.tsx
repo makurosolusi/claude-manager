@@ -14,7 +14,7 @@ describe("PanelTabBar", () => {
     const html = bar();
     for (const t of PANEL_TABS) {
       expect(html).toContain(`aria-label="${t.label}"`);
-      expect(html).toMatch(new RegExp(`role="tooltip"[^>]*>${t.label}</span>`));
+      expect(html).toMatch(new RegExp(`role="tooltip"[^>]*>${t.label}(<!-- --> <kbd[^>]*>${t.hint?.replace("+", "\\+")}</kbd>)?</span>`));
     }
     expect(html.match(/<svg/g)?.length).toBe(PANEL_TABS.length + 1);
     // no visible text label inside a tab button
@@ -32,7 +32,7 @@ describe("PanelTabBar", () => {
     const prevented: string[] = [];
     globalThis.requestAnimationFrame = (() => 0) as never; // test-only: no DOM to focus in
     const el = PanelTabBar({ panelId: "p", tab: "files", onSelect: (t) => picked.push(t), onClose() {}, count: 0, openFiles: 0, unsaved: false, previewError: false, previewUp: false, unseenShell: false }) as ReactElement<{ children: ReactElement<{ onKeyDown: (e: unknown) => void }>[] }>;
-    const onKeyDown = el.props.children[0]!.props.onKeyDown;
+    const onKeyDown = el.props.children[1]!.props.onKeyDown;
     onKeyDown({ key: "ArrowRight", preventDefault: () => prevented.push("right") });
     onKeyDown({ key: "ArrowLeft", preventDefault: () => prevented.push("left") });
     onKeyDown({ key: "x", preventDefault: () => prevented.push("x") });

@@ -15,7 +15,8 @@ import { stopWhy, type SuggestAct } from "@/lib/workspace.suggest.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { baseName } from "@/lib/workspace.files.ts";
-import { isUnder, renamedPath, withoutTabs, withTab, type PanelController } from "@/lib/workspace.panel.ts";
+import { isUnder, panelSummary, renamedPath, withoutTabs, withTab, type PanelController } from "@/lib/workspace.panel.ts";
+import { usePanelShortcuts } from "@/lib/workspace.panel.use.ts";
 import { pathProblem, type Mention } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
@@ -56,6 +57,7 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
   const previewUp = pv.items.some((p) => p.state === "up");
   const setDirtyFor = useCallback((p: string, d: boolean) => setDirtyMap((m) => (!!m[p] === d ? m : { ...m, [p]: d })), []);
 
+  usePanelShortcuts(ctl, () => void shells.create());
   useEffect(() => { if (open) setBuilt(true); }, [open]);
   // Notices: a task that crashed, and an open file that changed on disk (or met unsaved edits).
   const seenRunning = useRef(new Set<string>());
@@ -151,15 +153,16 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
   return (
     <aside id={PANEL_ID} aria-label="Files and changes" hidden={!open} className={`flex min-h-0 flex-col bg-background pt-[env(safe-area-inset-top)] ${shell}`}>
       <div className="flex h-11 flex-none items-center gap-2 border-b px-2 max-sm:h-14">
-        <PanelTabBar panelId={PANEL_ID} tab={tab} onSelect={setTab} onClose={close} listRef={tabs} count={count} openFiles={files.length} unsaved={dirty} previewError={previewError} previewUp={previewUp} unseenShell={unseenShell} />
+        <PanelTabBar panelId={PANEL_ID} tab={tab} onSelect={setTab} onClose={close} back={!wide} listRef={tabs} count={count} openFiles={files.length} unsaved={dirty} previewError={previewError} previewUp={previewUp} unseenShell={unseenShell} />
       </div>
+      <p data-panel-summary className="flex-none truncate border-b px-3 py-1 text-meta text-muted-foreground">{panelSummary({ changes: count, openFiles: files.length, previewUp, shells: shells.state.items.length })}</p>
       {built && PANEL_TABS.map((t) => (
         <div key={t.id} id={`${PANEL_ID}-pane-${t.id}`} role="tabpanel" aria-labelledby={`${PANEL_ID}-tab-${t.id}`} hidden={tab !== t.id} className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
           {t.id === "files" && <FileTree root={rootId} current={file} onOpenFile={openFile} onMention={mention} onMentionItems={mentionItems} onRenamed={onRenamed} onDeleted={dropTabs} onToast={onToast} />}
           {t.id === "editor" && (
             <>
               <EditorTabs idBase={PANEL_ID} files={files} active={file} dirty={dirtyMap} onSelect={setFile} onClose={askClose} />
-              {files.length === 0 && <NoFileOpen />}
+              {files.length === 0 && <NoFileOpen onFiles={() => setTab("files")} />}
               {files.map((p, i) => (
                 <div key={p} id={`${fileTabId(PANEL_ID, i)}-pane`} role="tabpanel" aria-labelledby={fileTabId(PANEL_ID, i)} hidden={p !== file} className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
                   <EditorPane root={rootId} path={p} active={open && tab === "editor" && p === file} reveal={reveal?.path === p ? reveal : undefined} onDirty={(d) => setDirtyFor(p, d)} onMention={mention} onToast={onToast} />

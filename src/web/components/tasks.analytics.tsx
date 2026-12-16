@@ -4,7 +4,7 @@ import { SidePanel } from "@/components/side.panel.tsx";
 import { CostlyTable, RolesTable } from "@/components/tasks.analytics.table.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fetchAnalytics, whyFailed } from "@/lib/tasks.client.ts";
-import { groupRoles, humanMin, summaryOf } from "@/lib/tasks.analytics.ts";
+import { groupRoles, humanMin, passedText, summaryOf } from "@/lib/tasks.analytics.ts";
 import { tokensText } from "@/lib/tasks.view.ts";
 import type { TaskAnalytics } from "../../tasks/tasks.types.ts";
 
@@ -44,7 +44,7 @@ export function AnalyticsSummaryLine({ a, onDetails }: { a: TaskAnalytics; onDet
   const parts = [
     `${s.tasks} task${s.tasks === 1 ? "" : "s"}`,
     `${s.bounces} sent back`,
-    ...(s.successPct == null ? [] : [`${s.successPct}% success over ${s.runs} run${s.runs === 1 ? "" : "s"}`]),
+    ...(s.successPct == null ? [] : [passedText(s.successPct, s.runs)]),
     ...(s.workMin == null ? [] : [`${humanMin(s.workMin)} work`]),
     ...(s.tokens == null ? [] : [`${tokensText(s.tokens)} tokens`]),
   ];

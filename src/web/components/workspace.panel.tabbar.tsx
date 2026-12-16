@@ -1,20 +1,20 @@
 import type { KeyboardEvent, Ref } from "react";
-import { Eye, FileCode, Folder, GitCompareArrows, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Eye, FileCode, Folder, GitCompareArrows, SquareTerminal, X, type LucideIcon } from "lucide-react";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { PanelTab } from "@/lib/workspace.panel.ts";
 
 /** Above this the Changes badge reads "99+". */
 const BADGE_MAX = 99;
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
-/** The panel's tabs, in order. `hint` is the tab's keyboard shortcut for its tooltip; none of them has one yet. */
+/** The panel's tabs, in order. `hint` is the tab's keyboard shortcut for its tooltip (Alt+1 to Alt+5, see `tabForAltKey`). */
 export const PANEL_TABS: { id: PanelTab; label: string; Icon: LucideIcon; hint?: string }[] = [
-  { id: "files", label: "Files", Icon: Folder },
-  { id: "editor", label: "Editor", Icon: FileCode },
-  { id: "changes", label: "Changes", Icon: GitCompareArrows },
-  { id: "terminal", label: "Terminal", Icon: SquareTerminal },
-  { id: "preview", label: "Preview", Icon: Eye },
+  { id: "files", label: "Files", Icon: Folder, hint: "Alt+1" },
+  { id: "editor", label: "Editor", Icon: FileCode, hint: "Alt+2" },
+  { id: "changes", label: "Changes", Icon: GitCompareArrows, hint: "Alt+3" },
+  { id: "terminal", label: "Terminal", Icon: SquareTerminal, hint: "Alt+4" },
+  { id: "preview", label: "Preview", Icon: Eye, hint: "Alt+5" },
 ];
 
 /** The tab an arrow / Home / End key moves to from `current`, wrapping at the ends; null for any other key. */
@@ -34,6 +34,8 @@ interface Props {
   tab: PanelTab;
   onSelect: (t: PanelTab) => void;
   onClose: () => void;
+  /** Below 1024 px the panel covers the chat: a "Back to chat" button leads the bar, and the close X goes. */
+  back?: boolean;
   listRef?: Ref<HTMLDivElement>;
   /** Entries in the Changes list; the badge is hidden at 0. */
   count: number;
@@ -46,7 +48,7 @@ interface Props {
 }
 
 /** Icon-only tabs (roving tabindex, arrows move between them) with a tooltip each, then a divider and the close button. */
-export function PanelTabBar({ panelId, tab, onSelect, onClose, listRef, count, openFiles, unsaved, previewError, previewUp, unseenShell, tabs = PANEL_TABS }: Props) {
+export function PanelTabBar({ panelId, tab, onSelect, onClose, back, listRef, count, openFiles, unsaved, previewError, previewUp, unseenShell, tabs = PANEL_TABS }: Props) {
   const onKey = (e: KeyboardEvent) => {
     const to = nextTab(e.key, tab);
     if (!to) return;
@@ -56,6 +58,7 @@ export function PanelTabBar({ panelId, tab, onSelect, onClose, listRef, count, o
   };
   return (
     <>
+      {back && <IconButton label="Back to chat" onClick={onClose}><ArrowLeft aria-hidden /></IconButton>}
       <div ref={listRef} role="tablist" aria-label="Panel" onKeyDown={onKey} className="flex min-w-0 gap-0.5 rounded-lg bg-muted p-0.5">
         {tabs.map(({ id, label, Icon, hint }) => {
           const on = tab === id;
@@ -63,7 +66,7 @@ export function PanelTabBar({ panelId, tab, onSelect, onClose, listRef, count, o
           return (
             <Tooltip key={id} side="bottom" content={hint ? <>{label} <kbd className="ml-1 text-muted-foreground">{hint}</kbd></> : label}>
               <button id={panelTabId(panelId, id)} type="button" role="tab" aria-label={label} aria-keyshortcuts={hint} aria-selected={on} aria-controls={`${panelId}-pane-${id}`} tabIndex={on ? 0 : -1} onClick={() => onSelect(id)}
-                className={`relative inline-flex size-8 flex-none items-center justify-center rounded-md transition-colors motion-reduce:transition-none max-sm:size-11 ${FOCUS} ${on ? "bg-background text-foreground shadow-xs after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary" : "text-muted-foreground hover:text-foreground"}`}>
+                className={`relative inline-flex size-hit flex-none items-center justify-center rounded-md transition-colors motion-reduce:transition-none max-sm:size-touch ${FOCUS} ${on ? "bg-background text-foreground shadow-xs after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary" : "text-muted-foreground hover:text-foreground"}`}>
                 <Icon aria-hidden className="size-4" />
                 {id === "editor" && openFiles > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary/15 px-1 text-center text-[10px] leading-4 font-medium text-foreground tabular-nums">{openFiles}</span>}
                 {id === "editor" && unsaved && <><span aria-hidden className={`${dot} bottom-1 bg-tone-warning-fg`} /><span className="sr-only">(unsaved changes)</span></>}
@@ -75,8 +78,7 @@ export function PanelTabBar({ panelId, tab, onSelect, onClose, listRef, count, o
           );
         })}
       </div>
-      <span aria-hidden data-divider className="ml-auto h-5 w-px flex-none bg-border" />
-      <IconButton label="Close panel" onClick={onClose}><X aria-hidden /></IconButton>
+      {!back && <><span aria-hidden data-divider className="ml-auto h-5 w-px flex-none bg-border" /><IconButton label="Close panel" onClick={onClose}><X aria-hidden /></IconButton></>}
     </>
   );
 }

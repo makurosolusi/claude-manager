@@ -7,7 +7,7 @@ import { canDragMentions, setMentionDrag, type Mention } from "@/lib/workspace.m
 import { clickSelect, EMPTY_SELECTION, extendTo, pruneUnder, selectAll, toggleKey, visibleSelected, type Selection } from "@/lib/workspace.selection.ts";
 import type { Row } from "@/lib/workspace.tree.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 const ACTION = `inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] hover:bg-accent max-sm:h-11 ${FOCUS}`;
 /** How long a touch press is held before it starts selection mode, in ms. */
 const LONG_PRESS_MS = 450;

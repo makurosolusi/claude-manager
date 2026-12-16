@@ -36,7 +36,7 @@ test("the strip is one collapsed line with Details, no table; the role table hid
   const strip = renderToStaticMarkup(createElement(AnalyticsSummaryLine, { a, onDetails: () => {} }));
   expect(strip).toContain("Last 7 days");
   expect(strip).toContain("1 task<");
-  expect(strip).toContain("50% success over 2 runs");
+  expect(strip).toContain("1 of 2 runs passed"); // D36: counts, not "50% success over 2 runs"
   expect(strip).toContain("2h 5m work");
   expect(strip).toContain(">Details</button>");
   expect(strip).not.toContain("<table");

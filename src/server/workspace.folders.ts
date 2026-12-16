@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, rmdirSync, statSync, type Dirent } from "node:fs";
-import { realPath, realPathOr } from "../storage/path.real.ts";
+import { mkdirSync, rmdirSync } from "node:fs";
+import { safeExists, safeReaddir, safeRealpath, safeStat, type FsEntry, type FsReason } from "../host/fs.safe.ts";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { addOpenedFolder, openedFolders } from "../claude/projects.opened.ts";
@@ -7,19 +7,26 @@ import { unremoveProject } from "./workspace.sidebar.store.ts";
 import { bunRunner, findGit, type GitProbe, type Runner } from "../host/shadow.git.ts";
 import { FileError } from "./workspace.files.ts";
 import { nameProblem } from "./workspace.name.ts";
-import { inSensitiveDir, inside, rootProblem, systemRoots } from "./workspace.path.ts";
+import { inSensitiveDir, inside, rootProblemSafe, systemRoots } from "./workspace.path.ts";
 
 // The folder picker behind Open folder… and New project… in a plain browser: list sub-folders, open one as a project,
-// create one. Only paths the owner typed or clicked are touched; nothing is created outside the picked parent.
+// create one. Only paths the owner typed or clicked are touched; nothing is created outside the picked parent. Every
+// look at those paths goes through fs.safe, so a folder that never answers is a 503, not a frozen host.
 
 /** Most sub-folders one listing returns. */
 export const MAX_FOLDER_ENTRIES = 2000;
 /** Recently opened folders shown among the quick places. */
 const RECENT_PLACES = 8;
 const PLACES = ["Desktop", "Documents", "Developer", "Projects", "code"];
-const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, conflict: 409 } as const;
+const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, conflict: 409, unavailable: 503 } as const;
+/** Sub-folder entries looked at in parallel; the cap stops the listing after the batch that reaches it. */
+const ENTRY_BATCH = 200;
+/** Longest one listing looks at its entries; those not looked at by then come back with `unavailable: true`. */
+export const LISTING_DEADLINE_MS = 5_000;
+const UNAVAILABLE_TEXT = "folder did not answer (a disconnected drive, or on macOS a privacy prompt waiting in System Settings › Privacy & Security); try again in a minute";
 
-export interface FolderEntry { name: string; path: string; hidden: boolean; git: boolean }
+/** `unavailable`: not looked at before LISTING_DEADLINE_MS, so `path` is unresolved and `git` unknown. */
+export interface FolderEntry { name: string; path: string; hidden: boolean; git: boolean; unavailable?: boolean }
 export interface Place { name: string; path: string }
 export interface FolderListing { path: string; parent: string | null; home: string; entries: FolderEntry[]; truncated: boolean; places: Place[]; recent: Place[] }
 export type GitOutcome = "initialized" | "skipped" | "missing" | "failed";
@@ -29,7 +36,6 @@ export interface Created { path: string; openedAt: string; git: GitOutcome; note
 const TEMP_AREAS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
 
 const homeDir = () => process.env.HOME || homedir();
-const realOr = realPathOr; // a missing root still compares by its own name
 const errno = (err: unknown) => (err as NodeJS.ErrnoException).code;
 
 /** Remembers an opened folder; a project the owner removed from the Workspace comes back. */
@@ -44,73 +50,96 @@ export function expandPath(input: string): string {
   return out;
 }
 
-/** Real path of an existing folder; 404 missing, 403 unreadable, 400 a file. */
-function realFolder(p: string): string {
-  let real: string;
-  try {
-    real = realPath(p);
-  } catch (err) {
-    if (errno(err) === "ENOENT" || errno(err) === "ENOTDIR") throw new FileError(`${p}: folder not found`, HTTP.notFound, "not-found");
-    if (errno(err) === "EACCES" || errno(err) === "EPERM") throw new FileError(`${p}: permission denied`, HTTP.forbidden, "denied");
-    if (errno(err) === "ENAMETOOLONG") throw new FileError("path: too long", HTTP.badRequest, "bad-path");
-    throw new Error(`resolve ${p}: ${(err as Error).message}`, { cause: err });
-  }
-  if (!statSync(real).isDirectory()) throw new FileError(`${p}: not a folder`, HTTP.badRequest, "not-a-folder");
-  return real;
+/** The error for a folder fs.safe could not look at: 404 missing, 403 refused, 400 too long, 503 not answering. */
+function folderError(p: string, r: { reason: FsReason; code?: string }, denied = `${p}: permission denied`): FileError {
+  if (r.reason === "missing") return new FileError(`${p}: folder not found`, HTTP.notFound, "not-found");
+  if (r.reason === "denied") return new FileError(denied, HTTP.forbidden, "denied");
+  if (r.code === "ENAMETOOLONG") return new FileError("path: too long", HTTP.badRequest, "bad-path");
+  return new FileError(`${p}: ${UNAVAILABLE_TEXT}`, HTTP.unavailable, "unavailable");
+}
+
+/** Real path of an existing folder; 404 missing, 403 unreadable, 400 a file, 503 a folder that does not answer. */
+async function realFolder(p: string): Promise<string> {
+  const real = await safeRealpath(p);
+  if (!real.ok) throw folderError(p, real);
+  const st = await safeStat(real.value);
+  if (!st.ok) throw folderError(p, st);
+  if (st.value.kind !== "dir") throw new FileError(`${p}: not a folder`, HTTP.badRequest, "not-a-folder");
+  return real.value;
 }
 
 /** The real folder of a sub-folder entry (symlinks resolved), or null for files, dangling links and unreadable ones. */
-function folderOf(path: string): string | null {
-  try {
-    const real = realPath(path);
-    return statSync(real).isDirectory() ? real : null;
-  } catch {
-    return null; // a dangling or unreadable link is simply not offered as a folder
-  }
+async function folderOf(path: string): Promise<string | null> {
+  const real = await safeRealpath(path);
+  if (!real.ok) return null; // a dangling, unreadable or unanswering link is simply not offered as a folder
+  const st = await safeStat(real.value);
+  return st.ok && st.value.kind === "dir" ? real.value : null;
 }
 
+const hasGit = async (dir: string): Promise<boolean> => { const r = await safeExists(join(dir, ".git")); return r.ok && r.value; };
+
 /** Why the contents of a real folder are off limits (inside a system root but not a temp area, or a credential dot-dir of home), or null. */
-function offLimits(real: string, home: string): string | null {
-  if (systemRoots().some((r) => inside(r, real) || inside(realOr(r), real)) && !TEMP_AREAS.some((t) => inside(t, real))) return "system folders can't be opened or browsed";
+async function offLimits(real: string, home: string): Promise<string | null> {
+  const roots = systemRoots();
+  const reals = await Promise.all(roots.map(async (r) => { const x = await safeRealpath(r); return x.ok ? x.value : r; })); // a missing root still compares by its own name
+  if (roots.some((r, i) => inside(r, real) || inside(reals[i]!, real)) && !TEMP_AREAS.some((t) => inside(t, real))) return "system folders can't be opened or browsed";
   if (inSensitiveDir(home, real)) return "folders that hold credentials or settings can't be opened or browsed";
   return null;
 }
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 
-/** Sub-folders of `input` (default HOME), sorted and capped; `hidden` includes dot-folders. Files are never listed. */
-export function listFolders(input: string | null, hidden: boolean): FolderListing {
-  const home = realFolder(homeDir());
-  const path = realFolder(input ? expandPath(input) : home);
-  const blocked = offLimits(path, home);
-  if (blocked) throw new FileError(`${path}: ${blocked}`, HTTP.forbidden, "blocked");
-  let names: Dirent[];
+/** A listed sub-folder, or null when a link does not lead to a folder. */
+async function entryOf(path: string, d: FsEntry): Promise<FolderEntry | null> {
+  const real = d.kind === "link" ? await folderOf(join(path, d.name)) : join(path, d.name);
+  return real ? { name: d.name, path: real, hidden: d.name.startsWith("."), git: await hasGit(real) } : null;
+}
+
+/** `p`'s value, or `late` when it takes longer than `ms` (it keeps running; its answer is dropped). */
+async function within<T>(p: Promise<T>, ms: number, late: T): Promise<T> {
+  if (ms <= 0) return late;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    names = readdirSync(path, { withFileTypes: true });
-  } catch (err) {
-    if (errno(err) === "EACCES" || errno(err) === "EPERM") throw new FileError(`${path}: permission denied (on macOS, allow access in System Settings › Privacy & Security)`, HTTP.forbidden, "denied");
-    throw new Error(`list ${path}: ${(err as Error).message}`, { cause: err });
+    return await Promise.race([p, new Promise<T>((done) => { timer = setTimeout(() => done(late), ms); })]);
+  } finally {
+    clearTimeout(timer);
   }
-  const dirs = names
-    .filter((d) => (d.isDirectory() || d.isSymbolicLink()) && (hidden || !d.name.startsWith(".")))
+}
+
+/** Sub-folders of `input` (default HOME), sorted and capped; `hidden` includes dot-folders. Files are never listed. */
+export async function listFolders(input: string | null, hidden: boolean): Promise<FolderListing> {
+  const deadline = Date.now() + LISTING_DEADLINE_MS;
+  const home = await realFolder(homeDir());
+  const path = await realFolder(input ? expandPath(input) : home);
+  const blocked = await offLimits(path, home);
+  if (blocked) throw new FileError(`${path}: ${blocked}`, HTTP.forbidden, "blocked");
+  const names = await safeReaddir(path);
+  if (!names.ok) throw folderError(path, names, `${path}: permission denied (on macOS, allow access in System Settings › Privacy & Security)`);
+  const dirs = names.value
+    .filter((d) => (d.kind === "dir" || d.kind === "link") && (hidden || !d.name.startsWith(".")))
     .sort(byName);
   const entries: FolderEntry[] = [];
   let truncated = false;
-  for (const d of dirs) {
-    const real = d.isSymbolicLink() ? folderOf(join(path, d.name)) : join(path, d.name);
-    if (!real) continue; // dangling links and links to files are not folders, so they never count as capped
-    if (entries.length === MAX_FOLDER_ENTRIES) { truncated = true; break; }
-    entries.push({ name: d.name, path: real, hidden: d.name.startsWith("."), git: existsSync(join(real, ".git")) });
+  for (let i = 0; i < dirs.length && !truncated; i += ENTRY_BATCH) {
+    const batch = dirs.slice(i, i + ENTRY_BATCH);
+    const late = (d: FsEntry): FolderEntry => ({ name: d.name, path: join(path, d.name), hidden: d.name.startsWith("."), git: false, unavailable: true });
+    for (const e of await Promise.all(batch.map((d) => within(entryOf(path, d), deadline - Date.now(), late(d))))) {
+      if (!e) continue; // dangling links and links to files are not folders, so they never count as capped
+      if (entries.length === MAX_FOLDER_ENTRIES) { truncated = true; break; }
+      entries.push(e);
+    }
   }
-  const places = [{ name: "Home", path: home }, ...PLACES.map((n) => ({ name: n, path: join(home, n) })).filter((p) => folderOf(p.path) !== null)];
-  const recent = openedFolders().filter((f) => existsSync(f.path)).slice(0, RECENT_PLACES).map((f) => ({ name: basename(f.path), path: f.path }));
+  const quick = await Promise.all(PLACES.map(async (n) => ({ name: n, path: join(home, n), ok: (await folderOf(join(home, n))) !== null })));
+  const places = [{ name: "Home", path: home }, ...quick.filter((p) => p.ok).map(({ name, path: at }) => ({ name, path: at }))];
+  const opened = await Promise.all(openedFolders().map(async (f) => { const r = await safeExists(f.path); return r.ok && r.value ? f.path : null; }));
+  const recent = opened.filter((p): p is string => p !== null).slice(0, RECENT_PLACES).map((p) => ({ name: basename(p), path: p }));
   return { path, parent: dirname(path) === path ? null : dirname(path), home, entries, truncated, places, recent }; // "/" or "C:\\"
 }
 
 /** Saves a folder the owner picked as a project; refuses what `rootProblem` refuses. */
-export function openFolder(input: string): { path: string; openedAt: string } {
-  const path = realFolder(expandPath(input));
-  const problem = rootProblem(path);
+export async function openFolder(input: string): Promise<{ path: string; openedAt: string }> {
+  const path = await realFolder(expandPath(input));
+  const problem = await rootProblemSafe(path);
   if (problem) throw new FileError(`${path}: ${problem}`, HTTP.badRequest, "refused");
   return { path, openedAt: rememberFolder(path) };
 }
@@ -135,13 +164,13 @@ async function gitInit(dir: string, deps: GitDeps): Promise<{ git: GitOutcome; n
 export async function createProject(parentInput: string, name: string, git: boolean, deps: GitDeps = {}): Promise<Created> {
   const why = nameProblem(name);
   if (why) throw new FileError(`name: ${why}`, HTTP.badRequest, "bad-name");
-  const home = realFolder(homeDir());
+  const home = await realFolder(homeDir());
   const asked = expandPath(parentInput);
   // Refuse first so the answer does not depend on which system roots exist on this OS (/Library is macOS only).
-  const early = offLimits(asked, home);
+  const early = await offLimits(asked, home);
   if (early) throw new FileError(`${asked}: ${early}`, HTTP.badRequest, "refused");
-  const parent = realFolder(asked);
-  const problem = offLimits(parent, home) ?? (inside(join(home, "Library"), parent) ? "the Library folder is not a place for projects" : null) ?? (parent === home ? null : rootProblem(parent));
+  const parent = await realFolder(asked);
+  const problem = (await offLimits(parent, home)) ?? (inside(join(home, "Library"), parent) ? "the Library folder is not a place for projects" : null) ?? (parent === home ? null : await rootProblemSafe(parent));
   if (problem) throw new FileError(`${parent}: ${problem}`, HTTP.badRequest, "refused");
   const path = join(parent, name);
   try {
@@ -152,7 +181,7 @@ export async function createProject(parentInput: string, name: string, git: bool
     if (errno(err) === "EACCES" || errno(err) === "EPERM" || errno(err) === "EROFS") throw new FileError(`create ${path}: permission denied`, HTTP.forbidden, "denied");
     throw new Error(`create ${path}: ${(err as Error).message}`, { cause: err });
   }
-  const refused = rootProblem(path);
+  const refused = await rootProblemSafe(path);
   if (refused) {
     rmdirSync(path);
     throw new FileError(`${path}: ${refused}`, HTTP.badRequest, "refused");

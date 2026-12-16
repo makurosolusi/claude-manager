@@ -43,6 +43,13 @@ export function showingNote(shown: number, counts: TaskCounts | undefined, statu
   const total = (statuses.length ? statuses : TASK_STATUSES).reduce((n, s) => n + counts[s], 0);
   return total > shown ? `Showing ${shown} of ${total} tasks. Narrow the filters or use the list to see the rest.` : null;
 }
+/** The Tasks summary line: "3 tasks · 1 blocked · review T-1" (cancelled tasks do not count; the review part names the first task waiting for a look). */
+export function tasksSummary(items: readonly Pick<Task, "id" | "status">[], counts: TaskCounts | undefined): string {
+  const of = (s: TaskStatus) => counts?.[s] ?? items.filter((i) => i.status === s).length;
+  const total = TASK_STATUSES.filter((s) => s !== "cancelled").reduce((n, s) => n + of(s), 0);
+  const review = items.find((i) => i.status === "review");
+  return [`${total} ${total === 1 ? "task" : "tasks"}`, of("blocked") > 0 && `${of("blocked")} blocked`, review && `review ${taskRef(review.id)}`].filter(Boolean).join(" · ");
+}
 export const PRIORITY_TONE: Readonly<Record<TaskPriority, ToneKey>> = { 0: "danger", 1: "warning", 2: "neutral", 3: "neutral" };
 
 export const DEFAULT_FILTERS: TaskFilters = { mode: "board", thisProject: true, allMachines: false, manager: "", agent: "", statuses: [], q: "" };

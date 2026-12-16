@@ -8,7 +8,9 @@ import { WorkersList } from "@/components/manager.session.workers.tsx";
 import { managerFace, projectOf, useTeams } from "@/components/managers.persona.ts";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { botName, presenceOf } from "@/lib/bot.persona.ts";
+import { Truncate } from "@/components/ui/truncate.tsx";
 import { cn } from "@/lib/cn.ts";
+import { Z } from "@/lib/layers.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { managerStatus, runningOf } from "@/lib/managers.status.ts";
 import { useNow } from "@/lib/now.ts";
@@ -52,8 +54,8 @@ function Roster({ roster, busy, lead }: { roster: readonly string[]; busy: Recor
                 {n > 0 && <span aria-hidden className="absolute -inset-1 rounded-full ring-2 ring-tone-info/50 motion-safe:animate-pulse motion-reduce:hidden" />}
               </span>
               <span className="flex min-w-0 flex-col leading-tight">
-                <span className="truncate text-sm font-medium">{botName(r)}</span>
-                <span className="truncate text-xs text-muted-foreground">{n ? `Working${n > 1 ? ` ×${n}` : ""}` : botName(r) === r ? "Idle" : `${r} · idle`}</span>
+                <Truncate className="text-sm font-medium">{botName(r)}</Truncate>
+                <Truncate className="text-xs text-muted-foreground">{n ? `Working${n > 1 ? ` ×${n}` : ""}` : botName(r) === r ? "Idle" : `${r} · idle`}</Truncate>
               </span>
             </li>
           );
@@ -70,7 +72,7 @@ export function TeamPanel({ manager: m, workers, workerViews, onWorkers, tools, 
   const f = managerFace(m.agent, m.name ?? projectOf(m.cwd), teams);
   return (
     <div aria-label="Team" role="group" className="flex flex-col">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-4">
+      <div className={cn("sticky top-0 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b bg-background px-4 py-4", Z.sticky)}>
         <BotIdentity name={f.role} manager size="lg" line={f.line} presence={presenceOf(status.key)} />
         <StatusPill status={status} />
       </div>

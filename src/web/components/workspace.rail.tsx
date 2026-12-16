@@ -29,6 +29,7 @@ import { clearTitle, duplicateStamps, usePastNames, type ChatPick } from "@/lib/
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
 import { TasksToggle } from "@/components/tasks.toggle.tsx";
+import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import type { ManagerRow } from "../../server/managers.types.ts";
 
 /** Hash of the Workspace for a project and (optionally) a chat. */
@@ -57,21 +58,22 @@ type Item = { kind: "live"; m: ManagerRow; title: string; at: string | null } | 
 /** The rail's bottom line for a sign-in state: text, dot tone, and whether a click opens the sign-in sheet (else the Claude page). */
 export const CONNECTION_TEXT = "Claude connected · via custom endpoint";
 const CONNECTION_TIP = "Claude Code talks to an API endpoint you set instead of your Claude sign-in. Change it in Settings › Claude Code.";
-export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; dot: string; sheet: boolean; tip?: string } {
+export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; dot: string; sheet: boolean; tip?: string; checking?: true } {
   const v = auth.view;
-  if (!v) return auth.err ? { text: "Sign-in status unknown", dot: "bg-tone-warning", sheet: false } : { text: "Checking sign-in…", dot: "bg-muted", sheet: false };
+  // Unknown opens the sign-in sheet, which reads the status again on open ("Check now").
+  if (!v) return auth.err ? { text: "Unknown · Check now", dot: "bg-tone-warning", sheet: true } : { text: "Checking sign-in…", dot: "bg-muted", sheet: false, checking: true };
   if (v.login.state === "waiting") return { text: "Signing in…", dot: "bg-primary motion-safe:animate-pulse", sheet: true };
   if (v.state === "signed-in") return { text: "Signed in to Claude", dot: "bg-tone-success", sheet: false };
   if (v.state === "connection") return { text: CONNECTION_TEXT, dot: "bg-tone-success", sheet: false, tip: CONNECTION_TIP };
   if (v.state === "signed-out") return { text: "Not signed in · Sign in", dot: "bg-tone-warning", sheet: true };
   if (v.state === "missing") return { text: "Claude Code is not installed", dot: "bg-tone-danger", sheet: true };
-  return { text: "Sign-in status unknown", dot: "bg-tone-warning", sheet: false };
+  return { text: "Unknown · Check now", dot: "bg-tone-warning", sheet: true };
 }
 
 /** Whether Claude can answer: a click signs in when it cannot, else opens the Claude connection settings. */
 function AuthStatus({ auth, onSignIn }: { auth: Pick<Auth, "view" | "err">; onSignIn?: () => void }) {
   const s = authStatus(auth);
-  const body = <><span aria-hidden className={cn("size-1.5 flex-none rounded-full", s.dot)} /><span className="min-w-0 flex-1 truncate">{s.text}</span></>;
+  const body = <><span aria-hidden className={cn("size-1.5 flex-none rounded-full", s.dot)} />{s.checking ? <><SkeletonBar className="h-3 w-28" /><span className="sr-only" role="status">{s.text}</span></> : <span className="min-w-0 flex-1 truncate">{s.text}</span>}</>;
   return s.sheet && onSignIn
     ? <button type="button" onClick={onSignIn} className={cn(ROW, "text-xs text-foreground")}>{body}</button>
     : s.tip

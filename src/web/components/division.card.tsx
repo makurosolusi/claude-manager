@@ -15,7 +15,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 
 /** Faces on a card before "+N". */
 const FACES = 6;
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 /** Link to a division's page. */
 export const divisionHref = (id: string): string => `#/divisions/${encodeURIComponent(id)}`;

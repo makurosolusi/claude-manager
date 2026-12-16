@@ -13,7 +13,9 @@ export type TgStateKey =
   /** JSON `{ [node]: { at: number; fp: "<botId>:<chatId>" } }`: the remotes given the send-only link. */
   | "nodeLinks"
   /** JSON `{ sent: { "<chatRef>:<hash>": at }, last: { [managerId]: at } }`: the follow-up gate (telegram.followup.gate.ts). */
-  | "followUps";
+  | "followUps"
+  /** JSON `{ [key]: PendingRecord }`: owner messages still waiting for their answer (telegram.pending.ts). */
+  | "pendingReplies";
 
 /** telegram.db access (Group B, telegram.store.ts). All times epoch ms. */
 export interface TelegramStore {

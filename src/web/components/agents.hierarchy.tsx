@@ -4,6 +4,7 @@ import type { AgentRow } from "../../server/agents.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { TierCard } from "@/components/tier.card.tsx";
+import { Truncate } from "@/components/ui/truncate.tsx";
 import { buildHierarchy, TIER_LIST } from "@/lib/agents.hierarchy.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { FAMILY_CLASSES, TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -30,7 +31,7 @@ function BotLink({ a }: { a: AgentRow }) {
   return (
     <a href={`#/agents/${encodeURIComponent(a.name)}`} className="inline-flex min-h-11 items-center gap-2 rounded-sm text-sm outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
       <AgentAvatar role={a.name} size={40} decorative />
-      <span className="min-w-0 truncate font-medium">{nick}</span>
+      <Truncate className="min-w-0 font-medium">{nick}</Truncate>
       {nick !== a.name && <code className="font-mono text-xs text-muted-foreground">{a.name}</code>}
     </a>
   );
@@ -46,7 +47,7 @@ function MainNode({ a, multiple }: { a: AgentRow; multiple: boolean }) {
       <UI_ICON.crown aria-hidden className="size-4 shrink-0" />
       <BotLink a={a} />
       <Icon aria-hidden className={cn("size-4 shrink-0", family.text)} />
-      <span className={cn("truncate font-mono text-xs", family.text)}>{[a.alias, a.model_id].filter((v, i, r) => v && r.indexOf(v) === i).join(" → ") || "inherit"}</span>
+      <Truncate className={cn("font-mono text-xs", family.text)}>{[a.alias, a.model_id].filter((v, i, r) => v && r.indexOf(v) === i).join(" → ") || "inherit"}</Truncate>
     </div>
   );
 }

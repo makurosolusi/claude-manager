@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { focusInitial } from "@/lib/dialog.focus.ts";
 
-export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+export const FOCUS = "focus-ring";
 
 /** Modal on native `<dialog>`; children mount only while open so each opening starts from a clean form. Esc and the X close it. */
 export function Modal({ open, title, onClose, children, wide }: { open: boolean; title: string; onClose: () => void; children: ReactNode; /** 44rem instead of 32rem, for pickers. */ wide?: boolean }) {

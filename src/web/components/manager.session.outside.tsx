@@ -9,7 +9,7 @@ import { ScrollPane } from "@/components/scroll.pane.tsx";
 import { FailurePanel } from "@/components/managers.failure.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useContinue } from "@/lib/continue.session.ts";
-import { fmtProject } from "@/lib/format.ts";
+import { sessionTitle } from "@/lib/session.title.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
 import { fetchTranscript, listOutside } from "@/lib/managers.client.ts";
@@ -67,7 +67,7 @@ export function OutsideSessionView({ id, readOnly }: { id: string; readOnly: boo
           <ChevronLeft aria-hidden className="size-4" />
         </a>
         <div className="flex min-w-0 flex-col">
-          <h1 className="truncate text-sm font-semibold">{info?.title ?? fmtProject(info?.cwd)}</h1>
+          <h1 className="truncate text-sm font-semibold">{sessionTitle(info?.title, id)}</h1>
           <p className="flex items-center gap-1 text-xs text-muted-foreground"><Eye aria-hidden className="size-3.5" /> Read-only · running outside the host</p>
         </div>
       </header>

@@ -1,10 +1,9 @@
 import { SessionStatusBadge } from "@/components/status.badge.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { fmtProject } from "@/lib/format.ts";
+import { SHORT_ID_LEN } from "@/lib/session.title.ts";
 import { sessionStatus } from "@/lib/status.level.ts";
 
-/** Visible length of the id shown for untitled sessions. */
-const SHORT_ID_LEN = 8;
 
 interface SessionCellProps {
   id: string;

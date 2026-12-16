@@ -62,6 +62,8 @@ export interface InboundDeps {
   statusNote?: (managerId: string) => Promise<string | null>;
   /** Sends the next part of the last long reply (the relay's `more`); false when nothing is waiting. */
   more?: () => boolean;
+  /** The host's own answer to a plain status question (telegram.fastlane.ts); null for anything else. */
+  fastLane?: (text: string) => Promise<string | null>;
   setAfk: (on: boolean) => void;
   /** Someone sent the pairing code: the dashboard asks the owner to confirm (H3). */
   onCandidate: (c: PairCandidate) => void;
@@ -115,6 +117,9 @@ export function createInbound(d: InboundDeps): TelegramInbound {
   async function onText(text: string, forwarded: boolean, by: string): Promise<void> {
     const target = d.target();
     if (!target) return say("No manager chat is open on this machine. Start one in the dashboard.");
+    // A plain status question is answered here at once and never reaches the manager, so it is never tracked (no watchdog ping).
+    const quick = forwarded ? null : await d.fastLane?.(text);
+    if (quick) return say(quick);
     if (!forwarded) {
       // A revoke wins over anything else in the message (M10): "jangan push dulu, tapi ubah policy" revokes push at once.
       const revoke = detectRevoke(text);

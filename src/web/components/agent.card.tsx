@@ -14,6 +14,7 @@ import { chainSegments, TIER_PINNED } from "@/lib/agents.table.ts";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { Truncate } from "@/components/ui/truncate.tsx";
 import { liveLine, type LiveBot } from "@/lib/agents.live.ts";
 import { personaFor } from "@/lib/bot.persona.ts";
 
@@ -96,8 +97,8 @@ const ICON_BTN = "relative z-10 inline-flex size-8 items-center justify-center r
 function StateLine({ row, live }: { row: AgentRow; live?: LiveBot }) {
   const s = statusText(row);
   const line = liveLine(row.name, live);
-  if (line && live) return <p className="flex min-w-0 items-center gap-2 text-[13px]"><StatusPill status={live.presence} /><span className="truncate text-muted-foreground" title={live.task}>{line}</span></p>;
-  if (s.word !== "Active") return <p className="flex min-w-0 items-center gap-2 text-[13px]"><AgentStatus row={row} /><span className="truncate text-muted-foreground">{s.why}</span></p>;
+  if (line && live) return <p className="flex min-w-0 items-center gap-2 text-[13px]"><StatusPill status={live.presence} /><Truncate className="min-w-0 text-muted-foreground">{line}</Truncate></p>;
+  if (s.word !== "Active") return <p className="flex min-w-0 items-center gap-2 text-[13px]"><AgentStatus row={row} /><Truncate className="min-w-0 text-muted-foreground">{s.why ?? ""}</Truncate></p>;
   return <p className="text-[13px] text-muted-foreground">{row.usage.last_ts ? <>Last worked <RelativeTime iso={row.usage.last_ts} /></> : "Ready, not used in 30 days"}</p>;
 }
 

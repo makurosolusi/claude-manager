@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, type LucideIcon } from "lucide-react";
 import { Spark } from "@/components/project.spark.tsx";
+import { Truncate } from "@/components/ui/truncate.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtDeltaPct } from "@/lib/format.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
@@ -100,9 +101,9 @@ export function StatStrip({ items, label }: StatStripProps) {
         const body = (
           <>
             <span className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.icon && <s.icon aria-hidden className="size-3.5 shrink-0" />}<span className="truncate">{s.label}</span></span>
-              <span className={cn("truncate text-xl leading-none font-semibold tracking-[-0.02em] tabular-nums", s.tone ? TONE_CLASSES[s.tone].text : "text-card-foreground")}>{s.value}</span>
-              {s.hint && <span className="truncate text-xs text-fg-subtle">{s.hint}</span>}
+              <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.icon && <s.icon aria-hidden className="size-3.5 shrink-0" />}<Truncate>{s.label}</Truncate></span>
+              <span className={cn("truncate text-xl leading-none font-semibold tracking-[-0.02em] tabular-nums", s.tone ? TONE_CLASSES[s.tone].text : "text-card-foreground")}>{typeof s.value === "string" ? <Truncate>{s.value}</Truncate> : s.value}</span>
+              {s.hint && (typeof s.hint === "string" ? <Truncate className="text-xs text-fg-subtle">{s.hint}</Truncate> : <span className="truncate text-xs text-fg-subtle">{s.hint}</span>)}
             </span>
             {s.spark && <Spark values={s.spark} label={`${s.label} per day`} width={56} height={24} className="shrink-0 max-[389px]:hidden" />}
           </>

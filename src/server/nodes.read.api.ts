@@ -5,6 +5,7 @@ import { openNodesDb, nodesDir } from "../nodes/nodes.db.ts";
 import { DIGEST_HEADER, getNode, liveStatus, nodeRows, reportsOf, type ReportQuery } from "../nodes/nodes.service.ts";
 import { assertNodeName, runSsh } from "../nodes/nodes.ssh.ts";
 import { KINDS } from "../nodes/nodes.types.ts";
+import { PRINCIPAL_PATH_WORD, principalThreadOf, threadOf } from "./nodes.thread.api.ts";
 import { isPrivacy, privateBoard } from "./privacy.state.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { fail, errorResponse, trim } from "./policy.api.ts";
@@ -15,7 +16,7 @@ import { checkRead } from "./write.guard.ts";
 /** Base path of the Nodes API. */
 export const NODES_PATH = "/api/nodes";
 /** Matches /api/nodes, /api/nodes/<name> and /api/nodes/<name>/(status|reports|attended|ack). */
-export const NODES_ROUTE = /^\/api\/nodes(?:\/([^/]+)(?:\/(status|reports|attended|ack))?)?$/;
+export const NODES_ROUTE = /^\/api\/nodes(?:\/([^/]+)(?:\/(status|reports|thread|attended|ack))?)?$/;
 /** Reports per page when the caller names no limit. */
 export const REPORTS_DEFAULT_LIMIT = 5;
 /** Most reports one page may hold. */
@@ -84,19 +85,24 @@ function readNode(db: Database | null, name: string, sub: string | undefined, ur
     db.close(); // the ssh call can take 15 s; nothing else is read from the db
     return liveStatus({ ssh: nodesApiDeps.runSsh }, row).then((live) => Response.json(isPrivacy() && live.managers ? { ...live, managers: live.managers.map((m) => (m.board ? { ...m, board: privateBoard(m.board) } : m)) } : live));
   }
+  if (sub === "thread") return threadOf(db, name, url);
   if (sub !== "reports") return fail(NOT_FOUND, "not found");
   const q = reportQuery(url);
   if (q instanceof Response) return q;
   return Response.json({ untrusted: true, notice: NOTICE, ...reportsOf(db, name, q) });
 }
 
-/** GET /api/nodes, /api/nodes/<name>/status and /api/nodes/<name>/reports; undefined for any other path. */
+/** GET /api/nodes, /api/nodes/<name>/status, /reports and /thread of a node; undefined for any other path. */
 export function readNodes(url: URL, req?: Request, session?: Parameters<typeof checkRead>[1], port?: number): Response | Promise<Response> | undefined {
   const m = NODES_ROUTE.exec(trim(url.pathname));
   if (!m) return undefined;
   const denied = checkRead(req, session);
   if (denied) return denied;
   if (!isLocal(req, url, port)) return Response.json({ error: "Manage nodes on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
+  if (m[1] === PRINCIPAL_PATH_WORD) {
+    if (m[2] !== "thread") return fail(NOT_FOUND, "not found");
+    return withDb(false, `GET ${NODES_PATH}/${PRINCIPAL_PATH_WORD}/thread`, (db) => (db ? principalThreadOf(db, url) : Response.json({ principal: null, untrusted: true, notice: "", messages: [], next: null })));
+  }
   const name = decode(m[1]);
   if (name instanceof Response) return name;
   if (name === undefined) return withDb(false, `GET ${NODES_PATH}`, (db) => Response.json({ nodes: db ? nodeRows(db, Date.now()) : [] }));

@@ -35,9 +35,25 @@ All JSON. Errors are `{ error, code? }` (400, 401, 403, 404, 409, 413, 429, 503)
 - `GET /v1/admin/owners`, `PUT /v1/admin/owners/:project` `{ tokens: [names] }`.
 - `GET|PUT /v1/admin/intake` `{ state: open|paused|stopped, projects?, message? }`: pause refuses submits (all, or the listed projects); stop also refuses reader routes; open clears both.
 - `GET|POST|DELETE /v1/admin/blocks` `{ kind: sender|ip|project, value | raw, note? }`: `value` is the stored hash (or the project key); `raw` is hashed by the server.
+- Items (console, all admin token only; items are `{ id, kind, title, status, project, machine, cmVersion, os, count, labels, note, claimedBy, claimedAt, trashedAt, createdAt, updatedAt, groupId, category, priority, assignedTo }`):
+  - `GET /v1/admin/items?q=&status=&kind=&project=&machine=&label=&category=&priority=&assignedTo=&groupId=&sort=createdAt|updatedAt|count&order=asc|desc&limit=&cursor=` returns `{ items, nextCursor }`. `q` searches title and body; limit 1-200 (default 50); pass `nextCursor` back as `cursor` with the same sort and order. Trashed items are left out unless `status=trash`. The list has no body.
+  - `GET /v1/admin/items/:id` returns the full item (with `body`, `device`, `fingerprint`, `clientId`); 404 when unknown.
+  - `PATCH /v1/admin/items/:id` `{ title?, body?, status?, labels?, kind?, note?, category?, priority?, assignedTo? }` (at least one; `null` clears a triage field; status `new` on a spam item undoes the spam guess, audited as `spam-undo`) returns the full item with `body`, `device`, `fingerprint`, `clientId`.
+  - `POST /v1/admin/items/bulk` `{ ids (1-500), action: status|label|trash|restore|delete-forever, status? | label?, remove? }` returns `{ action, affected }`; one statement per call. `delete-forever` only takes items already in the trash. `POST /v1/admin/items/restore` `{ ids }` returns `{ restored }`.
+  - Items trashed through the legacy `PATCH /v1/feedback/:id` restore to `new` (no previous status is kept). `olderThanDays` is 1 or more.
+  - Trash is a soft delete: `status` becomes `trashed`, `trashedAt` is set and the old status is kept for restore. Items trashed for more than 30 days (`TRASH_KEEP_DAYS`) are purged by a sweep at start and every hour.
+  - `POST /v1/admin/clean` `{ filter, dryRun }`: the filter is `q, status, kind, project, machine, label, category, priority, assignedTo, groupId, olderThanDays` (at least one; not the trash). `dryRun: true` (the default when omitted) returns `{ dryRun, count, samples (max 20) }`; `dryRun: false` moves the matches to the trash (`{ dryRun, trashed }`), it never deletes.
+  - `GET /v1/admin/export?<same filters>`: streamed NDJSON (`application/x-ndjson`), one full item per line, read in batches; includes trashed items unless a status is given. No sender or address hashes.
+  - `POST /v1/admin/import`: a JSON array or NDJSON (the export format), at most 1000 items (413 `too-many` otherwise), body up to 8 MiB. Returns `{ added, skipped, invalid }`. An item is skipped when its `clientId` is already stored, or, with no `clientId`, when its export `id`, title and `createdAt` match a stored item. New items always get new ids.
+  - `POST /v1/admin/items/merge` `{ into, ids (1-500) }` folds the items of `ids` into `into` (same project, none trashed; else 404 or 409): counts add up, their reports and occurrences become occurrences of `into`, the newest title and body win (the replaced text of `into` is kept as an occurrence), the sources go to the trash in the same group, marked `merged_into`. Returns `{ merged, count, item }`; audited as `merge`. Restoring a merged source (restore, bulk or PATCH) answers 409 `merged`.
+  - Triage on submit (inside the submit transaction, never slows it past a bounded check): the new item is compared with at most 500 open items of the same project (Jaccard on lowercase word sets of title and the first 1000 body characters, at most 80 words each); a score of 0.6 (`SIMILAR_THRESHOLD`) or more puts it in the best match's group (`groupId` is the id of the group's first item). Category (`bug, crash, ui, perf, docs, idea`) and priority (`p1`-`p3`) come from keyword and stack-trace tables in `src/triage.classify.ts`; a stack trace or the word "crash" gives `crash` and `p1`. More than 3 distinct non-local link hosts (`SPAM_MAX_LINKS`; never for a text with a stack trace), or 8 earlier near-identical reports (Jaccard 0.9, `SPAM_BURST_SIMILARITY`) from one address in 10 minutes (`SPAM_BURST_MAX`, `SPAM_BURST_MINUTES`), sets status `spam` (audited, never deleted by the server; it still gets its group and assignee). If triage itself fails, its writes roll back and the item stays a plain `new` one (a warning without report text is logged). The first owner of the project becomes `assignedTo`. Then the enabled rules run in creation order, each use audited as `rule:<id>`.
+  - `GET /v1/admin/rules?limit=&after=` returns `{ rules, nextAfter }` oldest first (the order they run in). `POST /v1/admin/rules` `{ match: { project?, kind?, textContains?, category? }, action: { category?, priority?, assign?, status: "spam"?, label? } }` (each needs at least one key; at most 200 rules, else 409) returns the rule. `PATCH /v1/admin/rules/:id` `{ enabled }`, `DELETE /v1/admin/rules/:id`. All audited.
+  - `GET /v1/admin/stats` returns `{ windows: [7, 30], total, byStatus, byCategory, byPriority, byProject }`, each row `{ key, d7, d30 }` (items created in the last 7 and 30 days; one grouped query per breakdown; projects capped at 50).
+  - `GET /v1/admin/audit?itemId=&limit=&before=` returns `{ entries: [{ id, at, actor: admin|system|rule:<id>, itemId, action, detail }], nextBefore }`, newest first.
+  - `GET /v1/admin/suggestions` returns `{ suggestions: [{ id, label, count, filter }] }` (spam older than 14 days, done older than 90, new untouched for 180; only those with items). `filter` goes straight into `POST /v1/admin/clean`.
 - Legacy: `GET /v1/feedback?status=&since=&before=&limit=`, `GET /v1/feedback/:id` (with sender and address hashes, for blocking) and `PATCH /v1/feedback/:id` `{ status: new|claimed|done|spam|trashed (or the old accepted|duplicate|rejected), note? }`.
 
-**Open**: `GET /health` `{ ok, version }`; `GET /` read-only HTML list (latest 200), all output escaped.
+**Open**: `GET /health` `{ ok, version }`; `GET /` the owner console (a React app: list with search, filters, sort and bulk actions; detail with editing and copy as Markdown or JSON; trash with Undo; clean-up with a preview and suggested clean-ups; group, category, priority and assignee in the list and detail with filters; merge from the selection; rules (also "make a rule like this" from an item); stats; an audit tab in the detail; intake pause/stop and blocks; import and export; reader tokens), with `GET /app.js` and `GET /app.css`. The files hold no data. The console asks for the admin token, keeps it in `sessionStorage` (this tab only), sends it as `Authorization`, and signs out on a 401. No cookies and no CORS headers. Every console response carries `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`; report text is rendered as React text only. With `FEEDBACK_PAGE_TOKEN` set, `GET /` needs `?t=`.
 
 Statuses: `new`, `claimed`, `done`, `spam`, `trashed`.
 
@@ -52,27 +68,29 @@ FEEDBACK_ADMIN_TOKEN=... bun start      # data in ./data/feedback.db
 
 ## Build
 
+The console source is in `console/` (React and Tailwind, the look copied from claude-manager 3.22.1 into `console/theme.css`, nothing imported from the root project). `bun run build:console` bundles it into `console/dist/` (not committed); `src/console.route.ts` imports the three files as text, so they end up inside the compiled binary. Every `build:*` script and `bun start` run it first, and `bun test` builds it when it is missing (rerun `bun run build:console` after you change `console/`).
+
 ```sh
-bun run build:android      # dist/app, aarch64 ELF, interpreter /system/bin/linker64 (panel-termux on the phone)
+bun run build:android      # dist/app, aarch64 ELF, interpreter /system/bin/linker64 (the hosting panel on the phone)
 bun run build:linux-arm64  # dist/app-linux-arm64 (glibc)
 bun run build:local        # dist/app-local, for this machine
 ```
 
 Check the Android build: `file dist/app` must say `ELF 64-bit LSB ... ARM aarch64 ... interpreter /system/bin/linker64`.
 
-## Deploy on panel-termux (cm-feedback.malikkurosaki.com)
+## Deploy on the phone's hosting panel (cm-feedback.malikkurosaki.com)
 
 1. In the panel, create a site (name e.g. `cm-feedback`), domain `cm-feedback.malikkurosaki.com`, no database. The panel assigns `PORT`.
 2. Env for the site (site page, then "Save and restart"): `FEEDBACK_ADMIN_TOKEN`, optionally `FEEDBACK_PAGE_TOKEN` (and the legacy `FEEDBACK_DEVICE_TOKENS` until every machine is updated). Do not set `PORT`.
 3. Health check path: `/health` (expect 2xx/3xx).
 4. Upload `dist/app` in the site's Deploy card. The panel stores it as `app` and runs it with no arguments. State lives in the site's `data/` (the database); back it up with the panel's backup.
-5. Upgrading from 0.1.0 (migration v4 runs on first start and keeps every item; `accepted` becomes `claimed` by `owner`, `duplicate`/`rejected` become `done` with that label): back up in the panel first, keep the old binary as `app-0.1.0`, upload, check `GET /health` says `version: 0.2.0`, then send a test report with no auth (`curl -X POST <url>/v1/feedback -H 'content-type: application/json' -d '{"kind":"question","title":"deploy check","project":"deploy-check"}'`, expect 200) and mark it `spam` with `PATCH`.
+5. Upgrading from 0.1.0 (migration v4 runs on first start and keeps every item; `accepted` becomes `claimed` by `owner`, `duplicate`/`rejected` become `done` with that label): back up in the panel first, keep the old binary as `app-0.1.0`, upload, check `GET /health` says the version you built (0.3.0 adds migration v5, which only adds `trashed_from` and indexes and fills in missing trash dates; 0.5.0 adds migration v6, which only adds the triage columns `group_id`, `category`, `priority`, `assigned_to`, `merged_into` and the `rule` and `audit` tables; rolling back to any earlier binary is safe), then send a test report with no auth (`curl -X POST <url>/v1/feedback -H 'content-type: application/json' -d '{"kind":"question","title":"deploy check","project":"deploy-check"}'`, expect 200) and mark it `spam` with `PATCH`.
 6. Rollback: upload the old binary again. Migration v4 only adds columns and tables, so the old code runs on the new database (old clients without a token get 401 again and keep their reports queued). Restore the backup only to undo the status mapping.
 7. Readers: create a token with `POST /v1/admin/tokens` (read the admin token from a file, not the command line) and store it on the machine as `cm-feedback-reader`. The admin token goes in as `cm-feedback-admin`. Deploy the server before the client release.
 
 ## Protect the page with Cloudflare Access
 
-Only `GET /` is meant for a browser. The API paths use bearer tokens and must stay reachable without a login.
+Only `GET /`, `/app.js` and `/app.css` are meant for a browser (the console). The API paths use bearer tokens and must stay reachable without a login.
 
 1. Cloudflare Zero Trust, Access, Applications, Add, Self-hosted.
 2. Application domain `cm-feedback.malikkurosaki.com`, no path (whole host).

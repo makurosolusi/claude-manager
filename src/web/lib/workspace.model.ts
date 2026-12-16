@@ -178,6 +178,9 @@ export const agentKeyOf = (m: { agent: string; division?: string }, divisions: r
 /** What a chat stopped by an engine restart (`host-restart`) says, here and on its status row. */
 export const ENGINE_RESTART_NOTE = "Stopped by an engine restart · send a message to continue";
 
+/** True when the paused strip can offer Resume: the chat is paused by the reaper or a restart, not held by a terminal and not already waking for a send. */
+export const pausedResumable = (m: Parameters<typeof pausedNote>[0], sending: boolean): boolean => pausedNote(m, sending) !== null && !m.outside && !sending;
+
 /** The strip of a chat paused by the idle reaper or an engine restart, or held by a terminal; null for any other chat. A send wakes it. */
 export function pausedNote(m: { status: string; exit: { reason: string } | null; outside?: unknown }, sending: boolean): string | null {
   // Another process holds the session (the owner resumed it in a terminal): it is running, not paused.

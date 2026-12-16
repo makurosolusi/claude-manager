@@ -53,9 +53,9 @@ interface Props {
 function LiveNote({ host }: { host: HostState }) {
   const live = host === "running";
   return (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <span aria-hidden className={cn("size-1.5 rounded-full", live ? cn(TONE_CLASSES.success.dot, "motion-safe:animate-pulse") : TONE_CLASSES.neutral.dot)} />
-      {live ? `Live · refreshes every ${LIST_POLL_MS / 1000} s` : "Live updates paused"}
+    <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+      <span aria-hidden className={cn("size-1.5 flex-none rounded-full", live ? cn(TONE_CLASSES.success.dot, "motion-safe:animate-pulse") : TONE_CLASSES.neutral.dot)} />
+      {live ? `Live · every ${LIST_POLL_MS / 1000} s` : "Live updates paused"}
     </span>
   );
 }

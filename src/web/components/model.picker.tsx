@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { fmtPrice, groupByFamily, isNewer, validateModelId } from "@/lib/tier.models.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring";
 const MIN = "−";
 
 interface Props {

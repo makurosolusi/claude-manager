@@ -17,13 +17,13 @@ const HIDDEN_NOTE = "Hidden on this device: it holds a path on the computer runn
 export function SettingBlock({ entry, note, stack, children }: { entry: SettingEntry; note?: ReactNode; stack?: boolean; children: ReactNode }) {
   return (
     <div id={`setting-${entry.id}`}
-      className={cn("flex scroll-mt-20 flex-col gap-3 px-4 py-3 transition-colors duration-700 data-[flash]:bg-tone-info-bg", !stack && "sm:flex-row sm:items-center sm:justify-between sm:gap-6")}>
-      <div className="flex min-w-0 flex-col gap-0.5">
+      className={cn("flex scroll-mt-20 flex-col gap-3 px-4 py-3 transition-colors duration-700 data-[flash]:bg-tone-info-bg", !stack && "flex-row items-center justify-between gap-3 sm:gap-6")}>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-sm font-medium text-foreground">{entry.label}</span>
         <p className="text-xs text-muted-foreground">{entry.help}</p>
         {note}
       </div>
-      <div className={cn("min-w-0", !stack && "shrink-0")}>{children}</div>
+      <div className={cn("min-w-0", !stack && "max-w-[60%] shrink-0")}>{children}</div>
     </div>
   );
 }

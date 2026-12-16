@@ -113,7 +113,7 @@ describe("slash menu", () => {
   test("the composer is a labelled combobox that points at no list while closed", () => {
     const html = composer();
     expect(html).toContain('role="combobox"');
-    expect(html).toContain('aria-label="Message Claude"');
+    expect(html).toContain('aria-label="Reply to Claude"');
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("aria-controls");
   });

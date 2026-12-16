@@ -1,8 +1,9 @@
-import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { answeredRequests, checkpointPath, dropCheckpoint, handoffFileOf, writeJsonAtomic } from "./manager.checkpoint.ts";
 import { withImages } from "./chat.images.ts";
 import { ChatProcess, type ChatTimeouts } from "./chat.process.ts";
 import { chatRoot, childIdentity, childPaths } from "./chat.stdio.ts";
-import { HANDOFF_VERSION, type BootReport, type ChildMeta, type HandoffFile, type HandoffSummary } from "./host.handoff.types.ts";
+import { HANDOFF_VERSION, type BootReport, type HandoffFile, type HandoffSummary } from "./host.handoff.types.ts";
 import { PTY_DRAIN_MAX_MS } from "./host.busy.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import type { WriterLocks } from "./host.writer.ts";
@@ -65,7 +66,8 @@ export function loadHandoffs(records: Pick<ManagerRecord, "id">[], log: (line: s
   for (const id of names) {
     const p = childPaths(id);
     try {
-      const f = ids.has(id) ? (JSON.parse(readFileSync(p.handoff, "utf8")) as HandoffFile) : null;
+      // No handoff.json (the old host was killed, or crashed): the checkpoint it kept current stands in for it.
+      const f = ids.has(id) ? (JSON.parse(readFileSync(existsSync(p.handoff) ? p.handoff : checkpointPath(id), "utf8")) as HandoffFile) : null;
       if (f?.v === HANDOFF_VERSION && f.id === id) {
         out.set(id, f);
         continue;
@@ -110,16 +112,10 @@ export async function handoffChildren(h: HandoffHost, o: HandoffOptions = {}): P
   const cut: string[] = [];
   await Promise.all([...h.live].map(async ([id, l]) => {
     try {
-      const meta = JSON.parse(readFileSync(childPaths(id).meta, "utf8")) as ChildMeta;
+      if (!existsSync(childPaths(id).meta)) throw new Error("it has no meta.json"); // checked before its reading stops
       const snap = await l.child.handoff(o.writerDrainMs ?? HANDOFF_WRITER_DRAIN_MS);
       if (!snap) throw new Error("its stdin writes did not drain in time, or it runs on pipes");
-      const file: HandoffFile = {
-        ...snap, v: HANDOFF_VERSION, id, pid: meta.pid, startMs: meta.startMs, notified: snap.pending.map((r) => r.requestId), approvalIds: h.approvalIds?.(id) ?? {},
-        workers: l.workers.save(), turnOpen: l.turnOpen, activeAt: l.activeAt, savedAt: Date.now(),
-      };
-      const p = childPaths(id);
-      writeFileSync(`${p.handoff}.tmp`, JSON.stringify(file), { mode: 0o600 });
-      renameSync(`${p.handoff}.tmp`, p.handoff);
+      writeJsonAtomic(childPaths(id).handoff, handoffFileOf(id, l, snap, h.approvalIds?.(id) ?? {}));
       handedOff.push(id);
     } catch (err) {
       h.log(`handoff: manager ${id} is cut and resumed by the next host: ${msg(err)}`);
@@ -168,6 +164,7 @@ export async function reattachChildren(h: ReattachHost): Promise<BootReport> {
   for (const [id, f] of h.handoffs) {
     await h.locks.withWriter(id, async () => {
       rmSync(childPaths(id).handoff, { force: true });
+      dropCheckpoint(id);
       const rec = h.find(id);
       try {
         if (!rec) throw new Error("its record is gone");
@@ -175,7 +172,7 @@ export async function reattachChildren(h: ReattachHost): Promise<BootReport> {
         // Ours but not the snapshot's process: never adopted on a guess, and never left running unsupervised either.
         if (who === "marked") throw new Error(`pid ${f.pid} carries this manager's --mcp-config but started at another time`);
         const alive = who === "same";
-        h.adopt(rec, (h.reattach ?? ((x, a) => ChatProcess.reattach(id, x.pid, x, a, h.timeouts)))(f, alive), f);
+        h.adopt(rec, (h.reattach ?? ((x, a) => ChatProcess.reattach(id, x.pid, x, a, h.timeouts, answeredRequests(id))))(f, alive), f);
         if (alive) r.reattached++;
         else r.resumed++;
       } catch (err) {

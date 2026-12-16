@@ -10,13 +10,12 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { parseHash } from "@/lib/hash.route.ts";
-import { profilesOf, sessionsOf, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
+import { browserSummary, profilesOf, sessionsOf, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { forgetDecoders } from "@/lib/use.browser.canvas.ts";
 import { useBrowserFeed } from "@/lib/use.browser.feed.ts";
 
-const SUBTITLE = "Browsers you and your agents have open. Click one to watch it, take over and hand it back.";
 const SESSIONS = "/api/browser/sessions";
 const PROFILES = "/api/browser/profiles";
 /** Hash param naming the session whose stage opens (browser.attention.ts `browserLink`). */
@@ -107,7 +106,7 @@ export function BrowserPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Browser" icon={Globe} description={SUBTITLE} actions={<Button size="sm" onClick={() => openNew(null)}><Plus aria-hidden />New browser</Button>} />
+      <PageHeader title="Browser" icon={Globe} description={browserSummary(sessions, profileList.length)} actions={<Button size="sm" onClick={() => openNew(null)}><Plus aria-hidden />New browser</Button>} />
       {notice && <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</NoticeBar>}
       {error && !staged && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
       {fetched.error && pushed === null && <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load browser sessions. {fetched.error.message}</p>}

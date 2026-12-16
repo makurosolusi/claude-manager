@@ -97,18 +97,31 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
         <button ref={close} type="button" aria-label="Close" onClick={onClose} className={`inline-flex size-8 items-center justify-center rounded-md hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-4" /></button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-        {error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the board: {error}</p>}
-        {!board && !error && loading && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
-        {board && (
-          <>
-            <Section title="Now" count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => { const sh = r.kind === "shell" && onOpenShell ? shellOfRow(shells, r.last, r.taskId) : undefined; return <NowItem key={i} row={r} onOpen={sh && (() => onOpenShell!(sh.taskId))} />; })}</ul> : <p className="text-sm text-muted-foreground">Nothing is running.</p>}</Section>
-            <Section title="Tasks" count={board.steps.length}>{board.steps.length ? <ul className="flex flex-col">{board.steps.map((s) => <StepItem key={s.id} step={s} />)}</ul> : <p className="text-sm text-muted-foreground">No tasks yet.</p>}</Section>
-            <Section title="Debt" count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-3">{board.debt.map((d, i) => <DebtLine key={i} debt={d} at={board.at} />)}</ul> : <p className="text-sm text-muted-foreground">No debt.</p>}</Section>
-            <Section title="Last card">{board.card ? <WorkCard card={board.card} /> : <p className="text-sm text-muted-foreground">No closing card yet.</p>}</Section>
-          </>
-        )}
+        <BoardBody board={board} loading={loading} error={error} shells={shells} onOpenShell={onOpenShell} />
       </div>
     </aside>
     </Portal>
+  );
+}
+
+/** The board's sections: Now, Tasks, Debt and the last card. `roomy` (the expanded panel) lays them out in two columns where there is room. */
+export function BoardBody({ board, loading, error, shells = [], onOpenShell, roomy = false }: Pick<Props, "board" | "loading" | "error" | "shells" | "onOpenShell"> & { roomy?: boolean }) {
+  return (
+    <>
+      {error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the board: {error}</p>}
+      {!board && !error && loading && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+      {board && (
+        <div className={roomy ? "grid gap-6 lg:grid-cols-2" : "contents"}>
+          <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
+            <Section title="Now" count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => { const sh = r.kind === "shell" && onOpenShell ? shellOfRow(shells, r.last, r.taskId) : undefined; return <NowItem key={i} row={r} onOpen={sh && (() => onOpenShell!(sh.taskId))} />; })}</ul> : <p className="text-sm text-muted-foreground">Nothing is running.</p>}</Section>
+            <Section title="Tasks" count={board.steps.length}>{board.steps.length ? <ul className="flex flex-col">{board.steps.map((s) => <StepItem key={s.id} step={s} />)}</ul> : <p className="text-sm text-muted-foreground">No tasks yet.</p>}</Section>
+          </div>
+          <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
+            <Section title="Debt" count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-3">{board.debt.map((d, i) => <DebtLine key={i} debt={d} at={board.at} />)}</ul> : <p className="text-sm text-muted-foreground">No debt.</p>}</Section>
+            <Section title="Last card">{board.card ? <WorkCard card={board.card} /> : <p className="text-sm text-muted-foreground">No closing card yet.</p>}</Section>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

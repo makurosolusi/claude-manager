@@ -7,7 +7,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { actionOf, chatHref, detailFields, detailsText, NOT_RECORDED, type NoticeGroup, outcomeOf, ruleOf, whoOf } from "@/lib/notice.detail.ts";
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 const LINK = `inline-flex items-center rounded-sm text-sm underline underline-offset-4 max-sm:min-h-11 ${FOCUS}`;
 
 /** One "What happened" row (or a run of identical ones, "×3"): who, the action, the outcome with its rule, and when; expands to every recorded field. */

@@ -201,7 +201,7 @@ export function useUploads(root: string, onDone: (dir: string, name: string) => 
   return { items, add, dismiss: (key: string) => setItems((l) => l.filter((x) => x.key !== key)) };
 }
 
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS = "focus-ring-inset";
 
 /** One progress row per upload; a failed one shows its error and Dismiss. */
 export function UploadList({ items, onDismiss }: { items: readonly UploadItem[]; onDismiss: (key: string) => void }) {

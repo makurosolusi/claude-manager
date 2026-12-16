@@ -3,7 +3,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { PROMPT_MAX, PROMPT_WARN_RATIO } from "@/lib/agent.form.ts";
 import { cn } from "@/lib/cn.ts";
 
-export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+export const FOCUS = "focus-ring";
 /** Text control look shared by textarea (Input covers `<input>`). */
 export const CONTROL = "w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-hidden placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive disabled:opacity-50 dark:bg-input/30";
 /** `aria-describedby` value for a field built with `Hint`/`ErrorText`. */

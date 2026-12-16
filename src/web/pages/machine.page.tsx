@@ -13,6 +13,7 @@ import { deletedTotals, EMPTY_DELETED, emptyTrashText, StoragePanel } from "@/co
 import type { StorageSummary } from "../../attachments/storage.types.ts";
 import { cleanResultText, runClean, STORAGE_API } from "@/lib/storage.client.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
+import { PrincipalThread } from "@/components/nodes.thread.principal.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
@@ -78,6 +79,7 @@ export function MachinePage() {
       </Async>
       <StorageCleanDialog open={cleanImages} busy={busy} onCancel={() => setCleanImages(false)} onConfirm={(days) => { setCleanImages(false); void act(async () => cleanResultText(await runClean(days, "all"))); }} />
       <CleanupDialog item={clean.item} older={clean.older} preview={clean.preview} loading={clean.item !== null && clean.preview === null} busy={busy} now={now} onOlder={clean.setOlder} onConfirm={clean.confirm} onCancel={clean.close} />
+      <PrincipalThread now={now} />
       <ConfirmDialog open={ask !== null} title={ask?.title ?? ""} body={ask?.body ?? ""} confirmLabel={ask?.label ?? "OK"} destructive busy={busy} onCancel={() => setAsk(null)} onConfirm={confirmAsk} />
     </div>
   );

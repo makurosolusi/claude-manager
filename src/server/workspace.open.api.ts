@@ -23,13 +23,13 @@ const localOnly = () => fail(HTTP.forbidden, LOCAL_ONLY, { code: "local-only" })
 /** Privacy mode hides machine details; every answer here would carry real paths (home, account name, recent folders). */
 const privacy = () => fail(HTTP.forbidden, PRIVACY_ON, { code: "privacy" });
 
-function browse(url: URL, req: Request | undefined, session: WriteSession | undefined, port: number | undefined): Response {
+async function browse(url: URL, req: Request | undefined, session: WriteSession | undefined, port: number | undefined): Promise<Response> {
   const denied = checkRead(req, session);
   if (denied) return denied;
   if (!isLocal(req, url, port)) return localOnly();
   if (isPrivacy()) return privacy();
   try {
-    return Response.json(listFolders(url.searchParams.get("path"), url.searchParams.get("hidden") === "1"));
+    return Response.json(await listFolders(url.searchParams.get("path"), url.searchParams.get("hidden") === "1"));
   } catch (err) {
     return errorResponse(err, `GET ${BROWSE}`);
   }
@@ -46,7 +46,7 @@ async function write(req: Request, pathname: string, session: WriteSession, port
   try {
     if (path === OPEN) {
       if (typeof body.path !== "string") return fail(HTTP.badRequest, "path: expected a string");
-      return Response.json(openFolder(body.path));
+      return Response.json(await openFolder(body.path));
     }
     if (typeof body.parent !== "string" || typeof body.name !== "string") return fail(HTTP.badRequest, "parent and name: expected strings");
     if (body.git !== undefined && typeof body.git !== "boolean") return fail(HTTP.badRequest, "git: expected a boolean");

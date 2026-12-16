@@ -4,6 +4,7 @@ import { FunnelX, Search } from "lucide-react";
 import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { ColumnMenu, type ColumnMenuProps } from "@/components/column.menu.tsx";
 import { FacetFilter, type FacetDef } from "@/components/facet.filter.tsx";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 
 const SEARCH_DEBOUNCE_MS = 250;
 const FIELD = "h-11 rounded-md border border-input bg-transparent text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-8 dark:bg-input/30";
@@ -70,9 +71,9 @@ export function TableToolbar({ search, facets, group, view, onReset, summary, ac
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {search && <SearchField {...search} />}
         {facets && facets.length > 0 && (
-          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-            {facets.map((f) => <FacetFilter key={f.id} facet={f} />)}
-          </div>
+          <ScrollFade className="-mx-4 px-4 sm:mx-0 sm:overflow-visible sm:px-0">
+            <div className="flex gap-2 sm:flex-wrap">{facets.map((f) => <FacetFilter key={f.id} facet={f} />)}</div>
+          </ScrollFade>
         )}
         {onReset && active && (
           <button type="button" onClick={onReset} className="inline-flex h-11 items-center gap-1.5 self-start rounded-md px-2.5 text-sm hover:bg-accent sm:h-8">
