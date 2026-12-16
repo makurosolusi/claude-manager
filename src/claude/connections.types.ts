@@ -41,8 +41,11 @@ export interface ConnListV1 { mode: "account" | "custom"; baseUrl?: string; toke
 export type Fingerprint = string;
 
 export type ConnStatus = "ok" | "exhausted" | "dead";
-/** rejected = 401/403 or authentication/permission error; billing = billing_error; rate_limit = 429 / usage limit. */
-export type ConnReason = "rejected" | "billing" | "rate_limit";
+/**
+ * rejected = 401/403 or authentication/permission error; billing = billing_error; rate_limit = 429 / usage limit;
+ * server = 5xx/overloaded that persisted through retries on the same connection more than once (exhausted, with backoff).
+ */
+export type ConnReason = "rejected" | "billing" | "rate_limit" | "server";
 
 /** Health of one entry, as last marked by the host from a real error. Applies only while `fp` equals the current token's. */
 export interface ConnHealth {
@@ -79,7 +82,7 @@ export interface ConnHealthNow { status: ConnStatus; until: string | null; reaso
 
 /** A real failure the host saw on a child using an entry. */
 export type ConnFailure =
-  | { kind: "rejected" | "billing" }
+  | { kind: "rejected" | "billing" | "server" }
   | { kind: "rate_limit"; resetsAt?: string; retryDelayMs?: number };
 
 /** Where a running child's connection came from; settings:<scope> = a settings.json env override (failover cannot work). */

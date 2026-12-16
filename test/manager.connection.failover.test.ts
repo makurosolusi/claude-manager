@@ -1,79 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { ConnSwitchEvent } from "../src/claude/connections.types.ts";
-import { ConnectionFailover, FAILOVER_CONCURRENCY } from "../src/host/connection.failover.ts";
-import type { FailoverRegistry } from "../src/host/connection.types.ts";
+import { FAILOVER_CONCURRENCY } from "../src/host/connection.failover.ts";
+import { RECHECK_BACKOFF_MS } from "../src/host/connection.recheck.ts";
 import { failureOf } from "../src/host/connection.failure.ts";
 import { connectionFacts } from "../src/host/connection.views.ts";
 import { connectionHealth } from "../src/host/health.ts";
-import type { ManagerRecord, TurnError } from "../src/host/host.types.ts";
-import { memPort, tokenEntry, type MemPort } from "./connection.port.fixture.ts";
+import { memPort, tokenEntry } from "./connection.port.fixture.ts";
+import { r401, r429, scene, T0, TOKENS } from "./connection.scene.fixture.ts";
 
-// The failover controller against a scripted registry and hand-driven timers (no processes).
-
-const T0 = Date.parse("2026-12-12T10:00:00Z"); // test-only
-const TOKENS = { a: "sk-unit-token-AA", b: "sk-unit-token-BB" }; // test-only
-
-function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal"; source?: "list" | "env" | "settings:project" } = {}) {
-  const clock = { t: T0 };
-  const timers: { fn: () => void; at: number; live: boolean }[] = [];
-  const recs: ManagerRecord[] = Array.from({ length: n }, (_, i) => ({
-    id: `m${i}`, cwd: "/p", projectKey: "k", brainKey: "k", agent: "manager", mode: o.mode ?? "chat", pinned: true, status: "working", transcriptPath: "/t",
-    createdAt: "x", lastEventAt: null, pid: 100 + i, exit: null, restarts: [],
-    conn: { id: "a", name: "A", fp: port.fp(port.entries[0]!), source: o.source ?? "list", at: "x" },
-  }));
-  const calls: string[] = [];
-  const turns = new Map<string, { ok: boolean; error?: TurnError }>();
-  let inFlight = 0;
-  let maxInFlight = 0;
-  const pending: (() => void)[] = [];
-  const work = (what: string, id: string) => {
-    calls.push(`${what} ${id}`);
-    inFlight++;
-    maxInFlight = Math.max(maxInFlight, inFlight);
-    return new Promise<void>((res) => pending.push(() => {
-      inFlight--;
-      const r = recs.find((m) => m.id === id)!;
-      Object.assign(r, { pid: 1, exit: null, conn: { ...r.conn!, id: port.pick(new Date(clock.t)).entry?.id ?? null } });
-      res();
-    }));
-  };
-  const registry: FailoverRegistry = {
-    list: () => recs.map((r) => ({ ...r })),
-    stop: async (id, reason) => {
-      calls.push(`stop ${id} ${reason}`);
-      Object.assign(recs.find((m) => m.id === id)!, { pid: null, exit: { code: 0, signal: null, at: "x", reason } });
-      return recs.find((m) => m.id === id)!;
-    },
-    recordExit: (id, p) => Object.assign(recs.find((m) => m.id === id)!, { note: p.note }),
-    sendNote: (id) => work("note", id),
-    resendTurn: (id) => work("resend", id).then(() => true),
-    lastTurnUuid: (id) => `turn-${id}`,
-    childStderr: () => "",
-    noteTurn: (id, r) => void turns.set(id, r.ok ? { ok: true } : { ok: false, error: r.error }),
-    workerControl: () => ({ workers: { list: () => [] } }) as never,
-  };
-  const announced: ConnSwitchEvent[] = [];
-  const notes: string[] = [];
-  const f = new ConnectionFailover({
-    registry, port, log: (l) => void notes.push(l), notify: (t) => void notes.push(t), announce: (e) => void announced.push(e), now: () => clock.t, random: () => 0.5,
-    timers: { set: (fn, ms) => (timers.push({ fn, at: clock.t + ms, live: true }), timers.length - 1), clear: (h) => void (timers[h as number]!.live = false) },
-  });
-  const ev = (id: string, e: object) => f.onEvent({ type: "ev", managerId: id, ev: e });
-  const flush = () => new Promise((r) => setTimeout(r, 0));
-  /** Moves the clock to `t` and runs every timer due by then. */
-  const advance = async (ms: number) => {
-    clock.t += ms;
-    for (const t of timers) if (t.live && t.at <= clock.t) (t.live = false, t.fn());
-    await flush();
-  };
-  const finishAll = async () => {
-    while (pending.length) (pending.shift()!(), await flush());
-  };
-  return { f, recs, calls, turns, announced, notes, ev, advance, flush, finishAll, maxInFlight: () => maxInFlight, timers, clock };
-}
-
-const r401 = { type: "message", msgId: "x", text: "Invalid API key", toolUses: [], error: "authentication_failed" };
-const r429 = { type: "retry", attempt: 1, max: 10, delayMs: 30_000, error: "rate_limit", status: 429 };
+// The failover controller against a scripted registry and hand-driven timers (connection.scene.fixture.ts, no processes).
 
 describe("failureOf: real errors only", () => {
   test("401/403/billing are rejected, 429 carries the reset, 5xx and overloaded are nothing", () => {
@@ -261,7 +195,7 @@ describe("session failover", () => {
     const s = scene(port, 1);
     s.ev("m0", r401);
     await s.flush();
-    expect(s.timers.filter((t) => t.live)).toEqual([]); // nothing to wait for by time
+    expect(s.timers.filter((t) => t.live).map((t) => t.at)).toEqual([T0 + RECHECK_BACKOFF_MS[0]]); // looks again at the next recheck
     expect(connectionHealth(s.recs[0]!, connectionFacts(port, s.recs[0]!, new Date(T0))).map((w) => w.code)).toEqual(["connection-none-usable"]);
     expect(s.f.release(true)).toBe(0); // still none usable
     port.replaceToken("a", "sk-unit-token-CC"); // the owner replaces the token

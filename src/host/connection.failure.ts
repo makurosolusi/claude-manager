@@ -13,6 +13,19 @@ const REJECTED_CODES = new Set(["authentication_failed", "authentication_error",
 const BILLING_CODES = new Set(["billing_error"]);
 const RATE_CODES = new Set(["rate_limit", "rate_limit_error"]);
 
+/** Claude Code's own retries of a 429 on the same connection (with its backoff) that never mark it: transient first. */
+export const RATE_RETRIES_BEFORE_MARK = 1;
+
+/**
+ * 401/403s on one entry whose check still went through (the ping's default model works, the chat's model is refused)
+ * before the entry is marked rejected anyway, so a chat never loops on it unseen.
+ */
+export const AUTH_OK_BEFORE_MARK = 2;
+/** Transient spells (a 5xx or overloaded turn whose one resend on the same connection failed too) before the entry is marked. */
+export const SERVER_FAILS_BEFORE_MARK = 2;
+/** Transient turn classes that say nothing about the connection's server or token: they move a chat but never mark. */
+export const NETWORK_CLASSES: ReadonlySet<string> = new Set(["network", "timeout"]);
+
 /** A failure with the cause word a history line and a notification carry. */
 export interface SeenFailure { failure: ConnFailure; cause: ConnSwitchCause }
 
@@ -30,3 +43,7 @@ export function failureOf(ev: UiEvent, resetsAt?: string): SeenFailure | null {
   }
   return null;
 }
+
+/** True while a 429 is still within Claude Code's first short retries on the same connection: not a failure to act on yet. */
+export const retryingSameConnection = (ev: UiEvent, seen: SeenFailure): boolean =>
+  seen.failure.kind === "rate_limit" && ev.type === "retry" && ev.attempt <= RATE_RETRIES_BEFORE_MARK;

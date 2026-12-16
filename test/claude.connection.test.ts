@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { backupsDir, CONNECTION_BACKUPS } from "../src/claude/connection.backup.ts";
-import { explain, resetTestGate, testConnection, TEST_COOLDOWN_MS } from "../src/claude/connection.check.ts";
+import { explain, probeConnection, resetTestGate, testConnection, TEST_COOLDOWN_MS } from "../src/claude/connection.check.ts";
 import { entryEnv } from "../src/claude/connection.env.ts";
 import { fingerprint } from "../src/claude/connection.fingerprint.ts";
 import { connectionPath, loadList, readConnection, readList, StaleConnectionError, writeList } from "../src/claude/connection.store.ts";
@@ -173,5 +173,16 @@ describe("test connection", () => {
     await testConnection({ id: "a" }, { run: async () => ({ code: 0, stdout: ok, stderr: "" }) });
     await expect(testConnection({ id: "a" }, { run: async () => ({ code: 0, stdout: ok, stderr: "" }) })).rejects.toThrow(/just ran/);
     expect(TEST_COOLDOWN_MS).toBeGreaterThan(0);
+  });
+
+  test("the host's probe checks a login entry too, and never touches the owner's Test cooldown", async () => {
+    const login = { id: "l", name: "L", kind: "login" as const, tokenSetAt: "" };
+    let seen: Record<string, string> = {};
+    expect((await probeConnection(login, { run: async (_argv, o) => ((seen = o.env), { code: 0, stdout: ok, stderr: "" }) })).ok).toBe(true);
+    expect(seen.ANTHROPIC_AUTH_TOKEN).toBeUndefined(); // the login's own credentials, no list token
+    const denied = await probeConnection(login, { run: async () => ({ code: 1, stdout: JSON.stringify({ is_error: true, result: "401 unauthorized" }), stderr: "" }) });
+    expect(denied).toMatchObject({ ok: false, errorClass: "auth" });
+    await probeConnection(tok("a", SECRET), { run: async () => ({ code: 0, stdout: ok, stderr: "" }) });
+    expect((await testConnection({ id: "a" }, { run: async () => ({ code: 0, stdout: ok, stderr: "" }) })).ok).toBe(true); // not refused
   });
 });

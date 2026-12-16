@@ -3,7 +3,8 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import type { ConnSwitchEvent } from "../../claude/connections.types.ts";
-import { loadHistory, movedText, switchText } from "@/lib/claude.connection.ts";
+import { loadHistory } from "@/lib/claude.connection.ts";
+import { movedText, switchText } from "@/lib/claude.connection.history.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 
 const TONE = { switch: "info", dead: "danger", "all-exhausted": "danger", "back-to-primary": "success", "owner-pick": "neutral" } as const;

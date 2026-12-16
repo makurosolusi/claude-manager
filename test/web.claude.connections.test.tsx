@@ -5,7 +5,8 @@ import type { ConnEntryView, ConnectionsView, ConnSwitchEvent } from "../src/cla
 import { ConnectionBanners } from "../src/web/components/claude.connection.tsx";
 import { ConnectionRow, type RowDrag } from "../src/web/components/claude.connections.row.tsx";
 import { ConnectionFormDialog } from "../src/web/components/claude.connections.form.tsx";
-import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, movedText, nudge, reorder, stateChip, switchText, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
+import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, nudge, reorder, stateChip, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
+import { movedText, switchText } from "../src/web/lib/claude.connection.history.ts";
 
 // test-only fixtures; the token below must never appear in any output
 const SECRET = "sk-test-SECRET-token-value-1234567890";
@@ -60,6 +61,10 @@ describe("connection row", () => {
   test("Used by is unknown, not empty, while the host is stopped", () => {
     expect(row(entry(), { known: false })).toContain("Used by: unknown (host stopped)");
     expect(row(entry())).toContain("Used by: Not used right now");
+  });
+
+  test("a server-failure exhausted mark says the servers fail and it retries by itself", () => {
+    expect(stateChip(entry({ health: { status: "exhausted", until: "2026-12-12T18:30:00Z", reason: "server" } }), false)).toEqual({ tone: "warning", text: "Claude servers failing; retrying by itself" });
   });
 
   test("states: exhausted until HH:MM, expired-rejected with the fix hint, OK", () => {

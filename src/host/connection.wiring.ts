@@ -4,11 +4,12 @@ import { writeSecretFile } from "../claude/connection.file.ts";
 import { appendHistory, hostLabel } from "../claude/connections.history.ts";
 import type { ConnEntry, ConnErrorClass, ConnRef, ConnSwitchEvent } from "../claude/connections.types.ts";
 import { findEntry } from "../claude/connections.use.ts";
-import { testConnection } from "../claude/connection.check.ts";
+import { probeConnection } from "../claude/connection.check.ts";
 import { CliError } from "../cli.error.ts";
-import { announce } from "./connection.announce.ts";
+import { announce, reportTextOnNode } from "./connection.announce.ts";
 import { ConnectionFailover } from "./connection.failover.ts";
-import { ConnectionRecheck } from "./connection.recheck.ts";
+import { ConnectionRecheck, type RecheckDeps } from "./connection.recheck.ts";
+import { fileAlertStore, OutageAlerts, outageAnnouncer, type AlertStore } from "./outage.alert.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
 import { fileConnections, type ConnectionsPort, type Env } from "./connections.port.ts";
@@ -92,14 +93,28 @@ export interface ConnectionWiring {
 }
 
 /** Hooks the owner's connection list into the registry and builds the failover, health and verbs. */
-export function wireConnections(reg: ManagerRegistry, o: { notify: (title: string) => void; log: (line: string) => void; port?: ConnectionsPort; reminded?: RemindedStore; env?: Env }): ConnectionWiring {
+export function wireConnections(reg: ManagerRegistry, o: {
+  notify: (title: string) => void; log: (line: string) => void; port?: ConnectionsPort; reminded?: RemindedStore; env?: Env;
+  /** test-only: the real call through an entry (default probeConnection) and the outage alert state (default the host file). */
+  probe?: RecheckDeps["probe"]; alertStore?: AlertStore;
+  /** The owner's Telegram for the all-out alert and the heal (host.wiring.ts: the milestone sender; nothing on a node). */
+  telegram?: (title: string, body: string) => unknown;
+}): ConnectionWiring {
   const port = o.port ?? fileConnections();
   const reminded = o.reminded ?? fileReminded();
   const env = o.env ?? process.env;
   reg.useConnections(port);
-  const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify });
+  const probe = o.probe ?? ((e: ConnEntry, signal: AbortSignal) => probeConnection(e, { signal })); // token or login, outside the Test cooldown
+  // One all-out alert and one "kembali normal" (6 h dedupe); Telegram goes through `o.telegram`.
+  const until = () => {
+    const at = port.pick(new Date()).waitUntil;
+    return at ? Date.parse(at) : null;
+  };
+  const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, store: o.alertStore ?? fileAlertStore(), log: o.log });
+  const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }) });
   failover.boot(); // chats a previous host run stopped for a switch
-  const recheck = new ConnectionRecheck({ port, probe: (e, signal) => testConnection({ id: e.id }, { signal }), onOk: () => failover.release(true), log: o.log });
+  // A recheck that goes through releases like a timer (one chat first, announced), so the heal is told once.
+  const recheck = new ConnectionRecheck({ port, probe, onOk: () => failover.release(false), log: o.log });
   const later = (what: string, p: Promise<void>) => void p.catch((err: unknown) => o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`));
   const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
     try {
@@ -132,7 +147,7 @@ export function wireConnections(reg: ManagerRegistry, o: { notify: (title: strin
         if (errorClass !== null && errorClass !== undefined && !ERROR_CLASSES.has(errorClass)) throw new CliError(`errorClass: expected one of ${[...ERROR_CLASSES].join(", ")} or null`);
         const entry = findEntry(port.list(), id);
         port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date());
-        if (ok) failover.release(true); // its exhausted mark is gone: parked chats go now
+        if (ok) failover.tested(entry.id); // its marks and model blocks are gone: parked chats go now
         return { recorded: true as const };
       },
       "connections.usedBy": () => ({ usedBy: connectionsUsedBy(port, reg.list(), (id) => failover.runningWorkers(id), new Date()) }),

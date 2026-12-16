@@ -1,5 +1,5 @@
 import type {
-  ConnBackupView, ConnHistoryView, ConnRef, ConnSwitchEvent, ConnSwitchKind, ConnectionsInput, ConnectionsView, ConnEntryInput, ConnEntryView, ConnMode, ConnTestResult,
+  ConnBackupView, ConnHistoryView, ConnectionsInput, ConnectionsView, ConnEntryInput, ConnEntryView, ConnMode, ConnTestResult,
 } from "../../claude/connections.types.ts";
 import { parseBaseUrl } from "../../claude/connection.parse.ts";
 import { ApiRequestError, withQuery } from "./api.client.ts";
@@ -104,11 +104,23 @@ export function testText(r: ConnTestResult): string {
   const bits = [r.fp, `${r.latencyMs} ms`].filter(Boolean).join(", ");
   return r.ok ? `${r.message}${bits ? ` (${bits})` : ""}` : `${r.errorClass ? `${r.errorClass}: ` : ""}${r.message}${bits ? ` (${bits})` : ""}`;
 }
+/**
+ * The note for the first entry of a group that shares one fingerprint (one account is never the other's backup), naming the
+ * rest; null for any other entry. Mirrors `sameAccount` (src/claude/connections.pick.ts), which needs tokens and node:fs,
+ * so the browser groups the views by their masked fingerprint instead.
+ */
+export function sameAccountNote(entries: readonly ConnEntryView[], id: string): string | null {
+  const me = entries.find((e) => e.id === id);
+  if (!me?.fingerprint) return null;
+  const group = entries.filter((e) => e.fingerprint === me.fingerprint);
+  return group.length > 1 && group[0]!.id === id ? `Same account as ${group.slice(1).map((e) => e.name).join(", ")}: not a backup.` : null;
+}
 /** The one state chip of an entry: Rejected (dead), Exhausted until HH:MM, Active (next spawn uses it) or OK. */
 export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone; text: string } {
   const h = e.health;
     if (h.status === "dead" && e.expiredAt) return { tone: "danger", text: `Expired at ${clock(e.expiredAt)}` };
   if (h.status === "dead") return { tone: "danger", text: h.reason === "billing" ? "Rejected (billing)" : "Expired or rejected" };
+  if (h.status === "exhausted" && h.reason === "server") return { tone: "warning", text: "Claude servers failing; retrying by itself" };
   if (h.status === "exhausted") return { tone: "warning", text: h.until ? `Exhausted until ${clock(h.until)}` : "Exhausted" };
   if (active && e.connected === false) return { tone: "danger", text: `Failing: ${e.lastError?.class ?? "error"}` };
   if (active && e.connected === true) return { tone: "success", text: "Connected" };
@@ -167,20 +179,6 @@ export function usedByText(e: ConnEntryView, known = true): string {
 
 export const HISTORY_LIMIT = 50;
 export const loadHistory = (limit = HISTORY_LIMIT) => read<ConnHistoryView>(`${CONN_PATH}/history`, { limit: String(limit) }).then((r) => r.events);
-
-const KIND_TEXT: Record<ConnSwitchKind, string> = {
-  switch: "Switched", dead: "Token rejected", "all-exhausted": "All exhausted", "back-to-primary": "Back to primary", "owner-pick": "You picked",
-};
-const side = (s: ConnRef | null): string => (s ? `${s.name}${s.fp ? ` ${s.fp}` : ""}` : "none");
-
-/** "Switched: A …abcd·1a2b3c4d → B …wxyz·5e6f7a8b" for one history line. */
-export const switchText = (ev: ConnSwitchEvent): string => `${KIND_TEXT[ev.kind]}: ${side(ev.from)} → ${side(ev.to)}`;
-/** "2 managers, 3 workers moved", or "" when none moved. */
-export function movedText(ev: ConnSwitchEvent): string {
-  const w = Array.isArray(ev.workers) ? ev.workers.length : ev.workers;
-  const parts = [ev.managers.length ? `${ev.managers.length} ${ev.managers.length === 1 ? "manager" : "managers"}` : "", w ? `${w} ${w === 1 ? "worker" : "workers"}` : ""].filter(Boolean);
-  return parts.length ? `${parts.join(", ")} moved` : "";
-}
 
 /** Why a base URL is not usable, or null (also null while empty: the form checks required separately). */
 export function urlProblem(url: string): string | null {
