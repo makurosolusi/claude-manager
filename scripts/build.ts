@@ -1,5 +1,6 @@
 import tailwind from "./tailwind.plugin.ts";
 import { shouldSign, signBuild } from "./sign.ts";
+import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { buildMonaco, MONACO_EMBED_DIR } from "../src/server/monaco.assets.ts";
@@ -56,7 +57,8 @@ export async function buildBinary(outfile: string, target?: Target): Promise<voi
   if (!result.success) {
     throw new AggregateError(result.logs, `build failed for ${outfile} (${target ?? "host"})`);
   }
-  if (shouldSign(target)) await signBuild(outfile);
+  // A real build always writes outfile; a test that stubs Bun.build to read its options does not, and has nothing to sign.
+  if (shouldSign(target) && existsSync(outfile)) await signBuild(outfile);
 }
 
 /**

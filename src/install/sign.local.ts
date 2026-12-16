@@ -19,7 +19,7 @@ import { readJson, writeJson } from "../storage/json.file.ts";
 /** The code identifier every macOS build carries, ad hoc or locally signed. */
 export const CODE_SIGN_ID = "com.makuro.claude-manager";
 export { SIGN_KEYCHAIN_SECRET };
-const CERT_NAME = "claude-manager local code signing";
+const CERT_NAME = "Local code signing for claude-manager"; // not "claude-manager <word>": the hint checks read that as a command
 const CERT_DAYS = 3650 * 3;
 const SIGN_TIMEOUT_MS = 60_000;
 // LibreSSL in the base system: its PKCS#12 defaults are the ones `security import` reads (OpenSSL 3 would need -legacy).

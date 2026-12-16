@@ -14,9 +14,6 @@ const NAMED = /["'`/](Desktop|Documents|Downloads)["'`/]|Library\\?\/\(?(Contain
 const ALLOWED: Record<string, [number, string]> = {
   "src/storage/path.real.ts": [1, "the deny-list itself: paths under it are never looked up"],
   "src/server/workspace.folders.ts": [2, "quick places of the owner's folder picker: only the folder itself is resolved (TCC guards its contents), and only when the owner opens the picker"],
-  // Known layer A gap, reported to the owner: the dashboard lists ~/Documents at start to record a TCC state. Remove the
-  // probe (src/service/service.manager.ts recordTccProbe, src/commands/dashboard.command.ts) and drop this entry.
-  "src/service/service.manager.ts": [1, "KNOWN GAP: recordTccProbe lists ~/Documents when the supervised dashboard starts"],
 };
 
 /** Names of protected folders in `code`, comment lines skipped. */
