@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.23.1] - 2026-12-16
+
+### Added
+- **Hand a session between terminal and web.** A terminal session has Continue in web, and a chat's ⋯ menu has Return to terminal with the exact `claude --resume` command to copy; it waits for a running turn and stays off while an approval is pending. [Open Managers](#/managers)
+- **Run only the tests for what you changed.** `claude-manager test --changed` finds the tests for your changes, runs just those one at a time per machine, and refuses the full suite unless CI or the owner allows it.
+
+### Changed
+- **Agents now run only the tests for what they changed.** The full suite runs in CI or when you ask for it.
+- **Workspace panel tabs are icons** - Files, Editor, Changes, Terminal and Preview no longer crowd the panel; hover or focus a tab for its name, use the arrow keys to move between them.
+
+### Fixed
+- **Project header opens your last chat** — clicking a project in the sidebar selects the chat you had open there (else its top chat) instead of starting a new one; the row shows the branch on a second line.
+- **Finished background commands no longer show as running.** When a background command or worker ends without the manager hearing of it, the Running panel now says "ended <time>" with a Dismiss button, and the manager stops saying it waits on it. [Open Chat](#/chat)
+- **Telegram messages name the sender.** Reports and alerts from a manager now start with "machine · project" (for example "office · my-app", never "project unknown" for a known manager) and a second line with its name, id, machine, version and branch, and a new manager is told its own name, machine and project.
+
 ## [3.23.0] - 2026-12-16
 
 ### Added

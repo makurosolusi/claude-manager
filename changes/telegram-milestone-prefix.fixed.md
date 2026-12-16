@@ -1,1 +1,0 @@
-**Telegram messages name the sender.** Reports and alerts from a manager now start with "machine · project" (for example "office · my-app", never "project unknown" for a known manager) and a second line with its name, id, machine, version and branch, and a new manager is told its own name, machine and project.
