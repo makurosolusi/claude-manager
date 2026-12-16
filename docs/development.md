@@ -11,6 +11,8 @@ bun run build:all    # all release targets
 bun run dev dashboard   # run the dashboard from source
 ```
 
+`bun test` stops at once when the running Bun is not the version `packageManager` pins in `package.json`; set `CM_ALLOW_BUN_MISMATCH=1` to run anyway with a warning.
+
 In development, `bunfig.toml` runs Tailwind for the dashboard's HTML import. Compiled builds pass the Tailwind plugin through `scripts/build.ts` instead. The binary ignores `.env` and `bunfig.toml` in the user's working directory.
 
 ## Browser QA

@@ -4,7 +4,17 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { appDir, assertNotRealHome, claudeDir, TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import pkg from "../package.json" with { type: "json" };
+import { ALLOW_BUN_MISMATCH_ENV, checkBunPin, pinnedBunVersion } from "./test.bun.version.ts";
 import { removeTempDir } from "./test.home.ts";
+
+// Tests run only on the Bun package.json pins: a different local Bun once hid a failure. Checked first, before any test code loads.
+const bunPin = checkBunPin({ pinned: pinnedBunVersion(pkg.packageManager), running: Bun.version, allow: process.env[ALLOW_BUN_MISMATCH_ENV] === "1" });
+if (!bunPin.ok) {
+  console.error(bunPin.message);
+  process.exit(1);
+}
+if (bunPin.warning) console.warn(bunPin.warning);
 
 /**
  * `bun test` preload (bunfig.toml). Two guards against a test process that outlives its run:
