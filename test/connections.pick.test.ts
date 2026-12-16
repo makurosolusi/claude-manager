@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fingerprint } from "../src/claude/connection.fingerprint.ts";
-import { expiryWarnings, pickConnection } from "../src/claude/connections.pick.ts";
+import { expiryWarnings, pickConnection, sameAccount } from "../src/claude/connections.pick.ts";
 import type { ConnEntry, ConnHealth, ConnList, ConnStateFile } from "../src/claude/connections.types.ts";
 
 const NOW = new Date("2026-12-12T10:00:00.000Z");
@@ -51,6 +51,23 @@ describe("pick", () => {
     expect(pickConnection(list(), all, NOW)).toEqual({ entry: null, failedOver: true, waitUntil: later(10), allUnusable: true });
     expect(pickConnection(list(), state({ a: h(A, "dead"), b: h(B, "dead"), c: h(C, "dead") }), NOW).waitUntil).toBeNull();
     expect(pickConnection(list({ entries: [] }), state(), NOW)).toEqual({ entry: null, failedOver: false, waitUntil: null, allUnusable: false });
+  });
+});
+
+describe("one account behind two entries", () => {
+  const D = tok("d", { token: A.token }); // test-only: the same token as A under another name
+  test("sameAccount groups entries with the same fingerprint; a lone token is in no group", () => {
+    const login1: ConnEntry = { id: "l1", name: "L1", kind: "login", tokenSetAt: "" };
+    const login2: ConnEntry = { ...login1, id: "l2", name: "L2" };
+    expect(sameAccount([A, B, D, C])).toEqual([[A, D]]);
+    expect(sameAccount([A, login1, D, login2]).map((g) => g.map((e) => e.id))).toEqual([["a", "d"], ["l1", "l2"]]);
+    expect(sameAccount([A, B])).toEqual([]);
+  });
+
+  test("skipFp never picks a duplicate of the failed token as its backup", () => {
+    const l = list({ entries: [A, D, B] });
+    expect(pickConnection(l, state({ a: h(A, "dead") }), NOW, { fromTop: true, skipFp: fingerprint(A.token!) }).entry).toBe(B);
+    expect(pickConnection(list({ entries: [A, D] }), state({ a: h(A, "dead") }), NOW, { skipFp: fingerprint(A.token!) }).entry).toBeNull();
   });
 });
 

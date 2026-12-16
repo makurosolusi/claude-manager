@@ -40,6 +40,19 @@ export function pickConnection(list: ConnList, state: ConnStateFile, now = new D
   return { entry: null, failedOver: order.length > 0, waitUntil: untils[0] ?? null, allUnusable: order.length > 0 };
 }
 
+/**
+ * Entries that are one account: groups of two or more with the same fingerprint (the token's, or the login), in list
+ * order. One is never the other's backup: a failover skips the failed fingerprint, and an ok clears the whole group.
+ */
+export function sameAccount(entries: readonly ConnEntry[]): ConnEntry[][] {
+  const groups = new Map<Fingerprint, ConnEntry[]>();
+  for (const e of entries) {
+    const fp = entryFp(e);
+    if (fp !== null) groups.set(fp, [...(groups.get(fp) ?? []), e]);
+  }
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+
 /** Whole days from `now` (UTC date) to the "YYYY-MM-DD" date; negative once past; null for a malformed date. */
 export function daysUntil(date: string, now = new Date()): number | null {
   const t = Date.parse(`${date}T00:00:00Z`);
