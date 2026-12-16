@@ -64,6 +64,7 @@ export async function promoteBinary(src: string): Promise<LiveInfo> {
     if (!inPlace) {
       copyFileSync(src, tmp);
       chmodSync(tmp, EXEC_MODE);
+      await (await import("./sign.local.ts")).signLocal(tmp); // lazy: hooks import this file. macOS: a stable signature, so privacy grants survive updates (never fails the promotion)
     }
     const version = await probeVersion(bin);
     const sha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(bin).arrayBuffer()).digest("hex");

@@ -1,0 +1,126 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CODE_SIGN_ID, codesignArgs, ensureIdentity, signKeychainPath, signLocal, SIGN_KEYCHAIN_SECRET, type SignIo } from "../src/install/sign.local.ts";
+import { liveBinPath, promoteBinary } from "../src/install/live.binary.ts";
+import { shouldSign, signBuild } from "../scripts/sign.ts";
+import { useTempHome } from "./test.home.ts";
+import { scriptBin } from "./test.platform.ts";
+
+const ctx = useTempHome();
+const SHA1 = "52212BE9AB426D30718A81148A83CCAC97FDFC36"; // test-only
+
+/** A fake process runner: records every call; `fail` decides which ones exit 1. codesign -dv reports CODE_SIGN_ID. */
+function fakeIo(fail: (cmd: string[]) => boolean = () => false) {
+  const calls: string[][] = [];
+  const warnings: string[] = [];
+  const secrets = new Map<string, string>();
+  const io: SignIo = {
+    async run(cmd, stdin = "") {
+      calls.push(cmd);
+      if (fail(cmd)) return { code: 1, out: "", err: "error: The specified item could not be found in the keychain." };
+      if (cmd[0] === "security" && stdin.includes("create-keychain")) writeFileSync(signKeychainPath(), "kc");
+      if (cmd.includes("-fingerprint")) return { code: 0, out: `SHA1 Fingerprint=${SHA1.match(/../g)!.join(":")}\n`, err: "" };
+      if (cmd[0] === "security" && cmd[1] === "list-keychains" && !cmd.includes("-s")) return { code: 0, out: '    "/k/login.keychain-db"\n', err: "" };
+      if (cmd[1] === "-dv") return { code: 0, out: "", err: `Executable=${cmd[2]}\nIdentifier=${CODE_SIGN_ID}\n` };
+      return { code: 0, out: "", err: "" };
+    },
+    readSecret: async (name) => secrets.get(name) ?? null,
+    storeSecret: async (name, value) => void secrets.set(name, value),
+    warn: (msg) => void warnings.push(msg),
+  };
+  return { io, calls, warnings, secrets };
+}
+
+/** A file that starts like a 64-bit Mach-O, so signLocal treats it as a binary to sign. */
+function machO(name: string): string {
+  const path = join(ctx.home, name);
+  writeFileSync(path, Buffer.concat([Buffer.from([0xcf, 0xfa, 0xed, 0xfe]), Buffer.alloc(60)]));
+  return path;
+}
+
+describe("sign arguments", () => {
+  test("ad hoc without an identity, the local identity with one; the stable identifier either way", () => {
+    expect(codesignArgs("/b")).toEqual(["codesign", "--force", "--sign", "-", "--identifier", "com.makuro.claude-manager", "/b"]);
+    expect(codesignArgs("/b", { sha1: SHA1, keychain: "/k.keychain-db" })).toEqual(["codesign", "--force", "--keychain", "/k.keychain-db", "--sign", SHA1, "--identifier", "com.makuro.claude-manager", "/b"]);
+  });
+
+  test("the build signs only darwin binaries, only on macOS, and checks the result", async () => {
+    expect(shouldSign(undefined, "darwin")).toBe(true);
+    expect(shouldSign("bun-darwin-x64", "darwin")).toBe(true);
+    expect(shouldSign("bun-linux-x64", "darwin")).toBe(false);
+    expect(shouldSign(undefined, "linux")).toBe(false);
+    const { io, calls } = fakeIo();
+    await signBuild("/out", io.run as never);
+    expect(calls).toEqual([codesignArgs("/out"), ["codesign", "-dv", "/out"], ["codesign", "--verify", "--strict", "/out"]]);
+    await expect(signBuild("/out", fakeIo((c) => c[1] === "--force").io.run as never)).rejects.toThrow("codesign /out as com.makuro.claude-manager failed");
+  });
+});
+
+describe("signLocal", () => {
+  test("signs with the local identity, with its keychain on the search list only for the codesign call", async () => {
+    const { io, calls, warnings } = fakeIo();
+    expect(await signLocal(machO("cm"), io, "darwin")).toBe("local");
+    expect(warnings).toEqual([]);
+    const sign = calls.findIndex((c) => c[0] === "codesign" && c.includes(SHA1));
+    const sets = calls.map((c, i) => [c, i] as const).filter(([c]) => c[1] === "list-keychains" && c.includes("-s"));
+    expect(sets.map(([c]) => c.slice(5))).toEqual([["/k/login.keychain-db", signKeychainPath()], ["/k/login.keychain-db"]]);
+    expect(sets[0]![1]).toBeLessThan(sign);
+    expect(sets[1]![1]).toBeGreaterThan(sign);
+  });
+
+  test("a failing local signature falls back to ad hoc with the stable identifier and one warning line", async () => {
+    const { io, calls, warnings } = fakeIo((c) => c[0] === "codesign" && c.includes("--keychain"));
+    const file = machO("cm");
+    expect(await signLocal(file, io, "darwin")).toBe("adhoc");
+    expect(calls).toContainEqual(codesignArgs(file));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("signed ad hoc as com.makuro.claude-manager");
+  });
+
+  test("never throws: when ad hoc fails too it warns and leaves the file", async () => {
+    const { io, warnings } = fakeIo((c) => c[0] === "codesign");
+    expect(await signLocal(machO("cm"), io, "darwin")).toBe("unsigned");
+    expect(warnings).toHaveLength(1);
+  });
+
+  test("skips scripts and other platforms without running anything", async () => {
+    const { io, calls } = fakeIo();
+    const script = join(ctx.home, "s.sh");
+    writeFileSync(script, "#!/bin/sh\necho 1.0.0\n");
+    expect(await signLocal(script, io, "darwin")).toBe("skipped");
+    expect(await signLocal(machO("cm"), io, "linux")).toBe("skipped");
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("ensureIdentity", () => {
+  test("creates the certificate, keychain and password once, then reuses them", async () => {
+    const { io, calls, secrets } = fakeIo();
+    const first = await ensureIdentity(io);
+    expect(first).toMatchObject({ sha1: SHA1, keychain: signKeychainPath() });
+    const password = secrets.get(SIGN_KEYCHAIN_SECRET)!;
+    expect(password).toMatch(/^[0-9a-f]{48}$/);
+    expect(calls.some((c) => c.includes(password))).toBe(false); // the password travels on stdin only
+    const made = calls.length;
+    expect(await ensureIdentity(io)).toEqual(first);
+    expect(calls.length).toBe(made);
+    expect(secrets.get(SIGN_KEYCHAIN_SECRET)).toBe(password);
+  });
+
+  test("a lost password makes a new identity", async () => {
+    const { io, calls, secrets } = fakeIo();
+    await ensureIdentity(io);
+    secrets.clear();
+    await ensureIdentity(io);
+    expect(calls.filter((c) => c[1] === "req")).toHaveLength(2);
+  });
+});
+
+test("the install copy keeps the source's bytes (nothing to sign in a script stand-in)", async () => {
+  mkdirSync(join(ctx.home, "build"), { recursive: true });
+  const src = await scriptBin(join(ctx.home, "build", "claude-manager"), 'console.log("1.2.3");\n');
+  const info = await promoteBinary(src);
+  expect(readFileSync(liveBinPath()).equals(readFileSync(src))).toBe(true);
+  expect(info.sha256).toBe(new Bun.CryptoHasher("sha256").update(readFileSync(src)).digest("hex"));
+});

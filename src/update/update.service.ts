@@ -132,6 +132,7 @@ export async function installRelease(tag: string, target: string, asset: string,
     await downloadVerified(tag, asset, tmp, src, ui);
     ui?.step("Installing…");
     chmodSync(tmp, EXEC_MODE);
+    await (await import("../install/sign.local.ts")).signLocal(tmp); // after the checksum: macOS gets a stable signature so privacy grants survive (never fails the update)
     // Run it before it replaces anything: a release that can't start (wrong arch, broken build) must leave the old binary.
     const version = await probeVersion(tmp);
     if (compareVersions(version, tag) !== 0) throw new Error(`${asset} reports version ${version}, not ${tag}`);

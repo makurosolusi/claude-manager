@@ -1,0 +1,1 @@
+**macOS keeps your privacy grants across updates.** `install` and `update` now sign claude-manager on your Mac with its own local signature, so a permission such as Full Disk Access, given once, stays after the next update instead of being asked again.

@@ -1,4 +1,5 @@
 import tailwind from "./tailwind.plugin.ts";
+import { shouldSign, signBuild } from "./sign.ts";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { buildMonaco, MONACO_EMBED_DIR } from "../src/server/monaco.assets.ts";
@@ -55,6 +56,7 @@ export async function buildBinary(outfile: string, target?: Target): Promise<voi
   if (!result.success) {
     throw new AggregateError(result.logs, `build failed for ${outfile} (${target ?? "host"})`);
   }
+  if (shouldSign(target)) await signBuild(outfile);
 }
 
 /**
