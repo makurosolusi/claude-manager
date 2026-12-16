@@ -1,1 +1,1 @@
-Browser: the big view has tabs and popups, shows the page's questions, copies the page's selected text, takes typing from input methods, scrolls sideways and fits your window. [Open Browser](#/browser)
+**Tabs and popups in the big browser view.** It shows the page's questions, copies the page's selected text, takes typing from input methods, scrolls sideways and fits your window. [Open Browser](#/browser)

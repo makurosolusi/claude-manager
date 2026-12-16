@@ -1,1 +1,1 @@
-Browser: the big view has an address bar, back, forward and reload, and right click reaches the page. [Open Browser](#/browser)
+**Address bar in the big browser view.** Back, forward, reload and an address bar, and right click reaches the page. [Open Browser](#/browser)

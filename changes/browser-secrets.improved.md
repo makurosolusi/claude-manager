@@ -1,1 +1,1 @@
-Agents can type passwords into a browser with `browser fill <ref> --secret-env NAME`: the value never appears on a command line, in the audit or in any output, and plain `fill` text is hidden as `***` too.
+**Passwords stay hidden in the browser.** Agents type them with `browser fill <ref> --secret-env NAME`: the value never appears on a command line, in the audit or in any output, and plain `fill` text is hidden as `***` too.

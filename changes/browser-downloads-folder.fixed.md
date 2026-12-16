@@ -1,1 +1,1 @@
-Browser: files a page downloads no longer land in your Downloads folder; each browser keeps its own and lists them on the Browser page. [Open Browser](#/browser)
+**Browser downloads stay out of your Downloads folder.** Files a page downloads go to that browser's own folder and are listed on the Browser page. [Open Browser](#/browser)
