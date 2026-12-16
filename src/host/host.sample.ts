@@ -1,6 +1,6 @@
-import { readdirSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { hostDir } from "./host.paths.ts";
+import { hostDir, hostRealpathPath } from "./host.paths.ts";
 import { hostLog } from "./host.state.ts";
 
 // A stack sample of a wedged host, taken before autopilot stops it: the frozen main thread's stack is the evidence a restart destroys.
@@ -24,6 +24,8 @@ export interface SampleDeps {
   run: (argv: string[], timeoutMs: number) => Promise<number | "timeout">;
   list: (dir: string) => string[];
   remove: (path: string) => void;
+  /** The host's last-realpath breadcrumb ("<iso> <path>"), or null when there is none. */
+  crumb: () => string | null;
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -49,7 +51,17 @@ const REAL: SampleDeps = {
   run: runWithTimeout,
   list: (dir) => readdirSync(dir),
   remove: (path) => rmSync(path, { force: true }),
+  crumb: readCrumb,
 };
+
+function readCrumb(): string | null {
+  try {
+    return readFileSync(hostRealpathPath(), "utf8").trim() || null;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null; // the host never resolved a path, or tracking was off
+    throw err;
+  }
+}
 
 /** Deletes all but the WEDGE_SAMPLES_KEPT newest host-wedge files in `dir` (the iso name sorts by time). */
 function prune(d: SampleDeps): void {
@@ -67,6 +79,8 @@ export async function captureWedgeSample(pid: number, over: Partial<SampleDeps> 
   if (d.platform !== "darwin") return null;
   const file = join(d.dir, `${PREFIX}${d.now().toISOString().replace(/:/g, "-")}.txt`);
   try {
+    const crumb = d.crumb();
+    if (crumb) d.log(`wedged host ${pid}: last path it resolved (it may be stuck opening it): ${crumb}`);
     const code = await d.run([SAMPLE_BIN, String(pid), String(SAMPLE_SECONDS), "-file", file], WEDGE_SAMPLE_TIMEOUT_MS);
     if (code !== 0) {
       d.log(`wedged host ${pid}: stack sample ${code === "timeout" ? `timed out after ${WEDGE_SAMPLE_TIMEOUT_MS / 1000} s` : `failed (exit ${code})`}; stopping it anyway`);

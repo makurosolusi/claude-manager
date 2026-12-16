@@ -1,5 +1,6 @@
-import { closeSync, fsyncSync, linkSync, openSync, realpathSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, linkSync, openSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { realPath } from "../storage/path.real.ts";
 
 /**
  * Writes `bytes` to a temp file next to `target`, then renames it into place, so a crash mid-save leaves the old file whole.
@@ -11,7 +12,7 @@ export function atomicWrite(target: string, bytes: Uint8Array, opts: { exclusive
   let mode = opts.mode ?? 0o644;
   if (!opts.exclusive) {
     try {
-      dest = realpathSync(target);
+      dest = realPath(target);
       mode = statSync(dest).mode & 0o7777;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;

@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { realPath } from "./storage/path.real.ts";
 import { join, sep } from "node:path";
 
 export const home = () => process.env.HOME || homedir();
@@ -42,7 +42,7 @@ export const dbPath = () => join(appDir(), "data.db");
  */
 export function assertTestWriteSafe(path: string): void {
   if (process.env.NODE_ENV !== "test") return;
-  const roots = [tmpdir(), realpathSync(tmpdir())];
+  const roots = [tmpdir(), realPath(tmpdir())];
   if (!roots.some((r) => path === r || path.startsWith(r + sep))) {
     throw new Error(`refusing to write ${path} under test: it is outside ${tmpdir()} (a test is leaking into the real home)`);
   }

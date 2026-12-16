@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
+import { realPath } from "../storage/path.real.ts";
 import { basename, join, parse } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { appDir } from "../app.paths.ts";
@@ -16,8 +16,8 @@ export interface Begun { meta: EntryMeta; before: string; at: string }
 /** The real path of a project folder; 400 for a bad cwd, home or `/`. */
 export function rootOf(cwd: string): string {
   checkCwd(cwd);
-  const real = realpathSync(cwd);
-  const home = realpathSync(process.env.HOME || homedir());
+  const real = realPath(cwd);
+  const home = realPath(process.env.HOME || homedir());
   // parse().root: "/" on Unix, a drive root (D:\) on Windows.
   if (parse(real).root === real || real === home) throw new CliError("changes: the home folder and / are not projects");
   return real;

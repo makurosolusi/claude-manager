@@ -1,5 +1,6 @@
-import { lstatSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { realPath } from "../storage/path.real.ts";
 import nodePath, { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { CliError } from "../cli.error.ts";
 
@@ -29,7 +30,7 @@ const bad = (message: string) => new CliError(message, 1, "invalid");
 const homeDir = () => process.env.HOME || homedir();
 const realOrNull = (p: string): string | null => {
   try {
-    return realpathSync(p);
+    return realPath(p);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT" || (err as NodeJS.ErrnoException).code === "ENOTDIR") return null;
     throw new CliError(`cannot resolve ${p}: ${(err as Error).message}`);

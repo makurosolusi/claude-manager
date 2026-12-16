@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { realPath } from "../storage/path.real.ts";
 import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { withConfigLock } from "../config/config.apply.ts";
@@ -83,7 +83,7 @@ export interface InstallClaudeOptions {
 /** The whole `install` flow (agents, settings, policy snapshot, then go live), shared by the install command and `setup apply`. */
 export async function installClaudeSetup(opts: InstallClaudeOptions = {}) {
   const target = resolveTarget(opts.scope ?? "user");
-  const binary = opts.binary ?? (isCompiledBinary() ? realpathSync(process.execPath) : undefined);
+  const binary = opts.binary ?? (isCompiledBinary() ? realPath(process.execPath) : undefined);
   if (binary) wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
   // Like update: it rewrites hooks and settings and restarts the host, which would suspend the managers left working.
   if (!opts.dryRun) assertAwake(await loadConfig());

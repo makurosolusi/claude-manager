@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { join, sep } from "node:path";
 import { browserDir } from "./browser.paths.ts";
 import { isSessionId } from "./browser.registry.ts";
@@ -75,8 +76,8 @@ export function downloadPath(id: string, name: string): string | null {
   if (!isDownloadName(name)) return null;
   const dir = downloadsDir(id);
   try {
-    const root = realpathSync(dir);
-    const real = realpathSync(join(dir, name));
+    const root = realPath(dir);
+    const real = realPath(join(dir, name));
     if (!real.startsWith(root + sep)) return null;
     return statSync(real).isFile() ? real : null;
   } catch (err) {

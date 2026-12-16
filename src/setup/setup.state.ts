@@ -1,4 +1,5 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { CliError } from "../cli.error.ts";
 import { delimiter, join } from "node:path";
 import { appDir } from "../app.paths.ts";
@@ -47,7 +48,7 @@ export async function findClaude(shell: string | undefined = process.env.SHELL, 
 
 const real = (p: string): string | undefined => {
   try {
-    return realpathSync(p);
+    return realPath(p);
   } catch {
     return undefined; // dangling or missing
   }

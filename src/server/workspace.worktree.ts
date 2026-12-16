@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { gitRoot } from "../claude/claude.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { hidden } from "../machine/process.group.ts";
@@ -30,7 +30,7 @@ async function git(cwd: string, args: string[]): Promise<Ran> {
   }
 }
 
-const same = (a: string, b: string): boolean => { try { return realpathSync(a) === realpathSync(b); } catch { return a === b; } }; // a missing path is never the same folder
+const same = (a: string, b: string): boolean => { try { return realPath(a) === realPath(b); } catch { return a === b; } }; // a missing path is never the same folder
 
 /** Whether the worktree at `path` may be removed, with the reason in words when it may not. */
 export async function checkRemovable(path: string): Promise<Removable> {

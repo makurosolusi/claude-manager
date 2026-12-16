@@ -1,4 +1,5 @@
-import { appendFileSync, chmodSync, existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { home } from "../app.paths.ts";
 
@@ -55,7 +56,7 @@ export function addRcLine(file: string, dir: string): boolean {
  */
 export function removeRcLine(file: string | undefined): boolean {
   if (!file || !hasRcLine(file)) return false;
-  const real = realpathSync(file);
+  const real = realPath(file);
   const kept = readFileSync(real, "utf8").split(/(?<=\n)/).filter((l) => !l.includes(RC_MARK));
   const tmp = join(dirname(real), `.${basename(real)}.${process.pid}.tmp`);
   writeFileSync(tmp, kept.join(""));
