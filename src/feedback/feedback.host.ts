@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { markTick } from "../host/host.lag.ts";
 import { countPending, openOutbox, outboxPath } from "./feedback.db.ts";
 import { refreshNewCache } from "./feedback.inbox.ts";
 import { reportStuckQueue } from "./feedback.remotes.ts";
@@ -45,6 +46,7 @@ export function startFeedback(d: FeedbackHostDeps): { dispose(): void } {
   const tick = () => {
     if (running) return;
     running = true;
+    markTick("feedback");
     void feedbackTick(d.log).finally(() => { running = false; });
   };
   const first = setTimeout(tick, d.firstMs ?? 30_000);

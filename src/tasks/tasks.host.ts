@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { markTick } from "../host/host.lag.ts";
 import { CliError } from "../cli.error.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { readTrace, workTokens, type TraceEvent } from "../supervise/worker.trace.ts";
@@ -160,7 +161,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
   };
   const s: SyncCtx = { db, host: d.reg, git: gitCheck(log), log, now, record: readRecord, brainDone: brainItemDone, since: now() - TASKS_TICK_MS, reviewChecked: new Map(), ...(d.originOf ? { originOf: d.originOf } : {}) };
   let running: Promise<void> | null = null;
-  const tick = () => (running ??= tasksTick(s).finally(() => { running = null; }));
+  const tick = () => (running ??= (markTick("tasks"), tasksTick(s)).finally(() => { running = null; }));
   const timer = setInterval(() => void tick(), d.everyMs ?? TASKS_TICK_MS);
   timer.unref();
   const taskOf = (id: unknown) => {
