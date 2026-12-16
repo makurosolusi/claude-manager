@@ -64,6 +64,17 @@ describe("claim", () => {
     expect(await (await s.call("GET", "/v1/me", { token: r1 })).json()).toMatchObject({ owns: ["proj-a"] });
     expect((await act(ADMIN, i2, "claim")).status).toBe(200);
   });
+  test("a '*' reader does not become owner; a reader with the project in its own scope does", async () => {
+    s = makeServer();
+    const [i1, i2, i3] = [await post("proj-a", "one"), await post("proj-a", "two"), await post("proj-a", "three")];
+    const star = await s.reader("star", ["*"]);
+    const scoped = await s.reader("scoped", ["proj-a"]);
+    expect((await act(star, i1, "claim")).status).toBe(200);
+    expect(s.db.query("SELECT COUNT(*) AS n FROM project_owner").get()).toEqual({ n: 0 });
+    expect((await act(scoped, i2, "claim")).status).toBe(200);
+    expect(s.db.query("SELECT token_name FROM project_owner").all()).toEqual([{ token_name: "scoped" }]);
+    expect((await act(star, i3, "claim")).status).toBe(403);
+  });
   test("release: only the holder or admin; then the item is claimable again", async () => {
     s = makeServer();
     const id = await post("proj-a", "x");

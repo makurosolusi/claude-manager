@@ -26,6 +26,7 @@ describe("reader tokens", () => {
       const r = await s.call("GET", "/v1/admin/tokens", { token });
       expect(r.status).toBe(token === undefined ? 401 : 403);
     }
+    for (const name of ["admin", "Owner", "ADMIN"]) expect((await s.call("POST", "/v1/admin/tokens", { token: ADMIN, body: { name, projects: [] } })).status).toBe(400);
     for (const body of [{ name: "bad name!" }, { name: "x", projects: ["a b"] }, { name: "x", projects: "*" }, []]) {
       expect((await s.call("POST", "/v1/admin/tokens", { token: ADMIN, body })).status).toBe(400);
     }

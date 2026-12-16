@@ -3,6 +3,8 @@ import { isObj, MAX_NOTE, PROJECT_RE, type Result } from "./validate.ts";
 
 /** Token names: the same alphabet as legacy device names. */
 export const TOKEN_NAME_RE = /^[A-Za-z0-9._-]{1,40}$/;
+/** Names the server itself uses as claimers ("admin" reads, "owner" marks migrated claims); readers must not take them. */
+const RESERVED_NAMES = new Set(["admin", "owner"]);
 export const MAX_COMMENT = 2000;
 export const MAX_MESSAGE = 200;
 export const MAX_BLOCK_NOTE = 200;
@@ -20,6 +22,7 @@ const projectList = (v: unknown, allowStar: boolean): string[] | null =>
 export function parseTokenCreate(input: unknown): Result<{ name: string; projects: string[] }> {
   if (!isObj(input)) return { ok: false, error: "body must be a JSON object" };
   if (typeof input.name !== "string" || !TOKEN_NAME_RE.test(input.name)) return { ok: false, error: "name must be 1-40 characters of A-Z a-z 0-9 . _ -" };
+  if (RESERVED_NAMES.has(input.name.toLowerCase())) return { ok: false, error: `name "${input.name}" is reserved` };
   const projects = projectList(input.projects ?? [], true);
   if (!projects) return { ok: false, error: `projects must be a list of at most ${MAX_SCOPE_PROJECTS} project keys or "*"` };
   return { ok: true, value: { name: input.name, projects } };

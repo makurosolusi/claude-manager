@@ -75,7 +75,11 @@ describe("intake controls", () => {
     expect((await s.call("POST", "/v1/admin/blocks", { token: ADMIN, body: { kind: "sender", raw: valid.sender } })).status).toBe(200);
     const r = await s.call("POST", "/v1/feedback", { body: { ...valid, title: "spam" } });
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ id: null, accepted: false });
+    // Indistinguishable from an accept: same keys, a plausible id that leads nowhere.
+    const dropped = (await r.json()) as { id: number; duplicate: boolean };
+    expect(Object.keys(dropped).sort()).toEqual(Object.keys(first).sort());
+    expect(dropped).toEqual({ id: first.id + 1, duplicate: false });
+    expect(s.db.query("SELECT 1 FROM feedback WHERE id = ?").get(dropped.id)).toBeNull();
     expect((s.db.query("SELECT COUNT(*) AS n FROM feedback").get() as { n: number }).n).toBe(first.id);
     const blocks = (await (await s.call("GET", "/v1/admin/blocks", { token: ADMIN })).json()) as { blocks: { hits: number }[] };
     expect(blocks.blocks[0]!.hits).toBe(1);
@@ -86,8 +90,8 @@ describe("intake controls", () => {
     fresh();
     await s.call("POST", "/v1/admin/blocks", { token: ADMIN, body: { kind: "ip", raw: "6.6.6.6" } });
     await s.call("POST", "/v1/admin/blocks", { token: ADMIN, body: { kind: "project", value: "bad-project" } });
-    expect(await (await s.call("POST", "/v1/feedback", { ip: "6.6.6.6", body: valid })).json()).toEqual({ id: null, accepted: false });
-    expect(await (await s.call("POST", "/v1/feedback", { body: { ...valid, project: "bad-project" } })).json()).toEqual({ id: null, accepted: false });
+    expect(await (await s.call("POST", "/v1/feedback", { ip: "6.6.6.6", body: valid })).json()).toEqual({ id: 1, duplicate: false });
+    expect(await (await s.call("POST", "/v1/feedback", { body: { ...valid, project: "bad-project" } })).json()).toEqual({ id: 1, duplicate: false });
     expect((s.db.query("SELECT COUNT(*) AS n FROM feedback").get() as { n: number }).n).toBe(0);
   });
   test("the daily cap answers 503 full with Retry-After", async () => {

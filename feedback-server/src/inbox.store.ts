@@ -69,9 +69,9 @@ function ownerGate(db: Database, v: Viewer, project: string): Fail | null {
   return owners.length && !owners.includes(v.name) ? fail(403, "not-owner", `project is owned by ${owners.join(", ")}`, { owners }) : null;
 }
 
-/** The first reader to take an item of an unowned project becomes its owner (the admin never does). */
+/** The first reader to take an item of an unowned project becomes its owner, but only when the project is named in its own scope: a "*" scope must not lock out scoped readers. The admin never owns. */
 function adopt(db: Database, v: Viewer, project: string, now: number): void {
-  if (v.admin || !project) return;
+  if (v.admin || !project || !v.projects.includes(project)) return;
   db.query("INSERT INTO project_owner (project, token_name, created_at) SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM project_owner WHERE project = ?1)").run(project, v.name, now);
 }
 
