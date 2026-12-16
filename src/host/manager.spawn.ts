@@ -193,9 +193,15 @@ export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { for
   };
 }
 
+/** 400 for a cwd that cannot be a folder by its shape alone (relative, a NUL byte); no filesystem look, so it never waits. */
+export function checkCwdShape(cwd: string): void {
+  if (!isAbsolute(cwd) || cwd.includes("\0")) throw new CliError(`manager cwd must be an absolute path to an existing directory: ${cwd}`);
+}
+
 /** 400 unless `cwd` is an absolute path to an existing directory; looked at through fs.safe, so a folder that never answers is refused. */
 export async function checkCwd(cwd: string): Promise<void> {
-  const st = isAbsolute(cwd) ? await safeStat(cwd) : null;
+  checkCwdShape(cwd);
+  const st = await safeStat(cwd);
   if (st && !st.ok && st.reason === "unavailable") throw new CliError(`manager cwd did not answer (a disconnected drive, or a macOS privacy prompt waiting): ${cwd}`);
   if (!st?.ok || st.value.kind !== "dir") throw new CliError(`manager cwd must be an absolute path to an existing directory: ${cwd}`);
 }

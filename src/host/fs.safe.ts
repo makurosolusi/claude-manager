@@ -1,6 +1,6 @@
 import type { Subprocess } from "bun";
 import { parse, resolve, sep } from "node:path";
-import { isProtectedPath } from "../storage/path.real.ts";
+import { neverLookUp } from "../storage/path.real.ts";
 import { helperMain, type FsEntry, type FsInfo, type FsOp, type HelperReply } from "./fs.safe.helper.ts";
 
 // The only way host and server code touch a path they do not control (docs/decisions/2026-12-16-host-fs-never-blocks.md).
@@ -9,7 +9,8 @@ import { helperMain, type FsEntry, type FsInfo, type FsOp, type HelperReply } fr
 // thread forever and can hold up the host's own exit. A helper process is killed (SIGKILL), unref'd and replaced; even
 // one the kernel cannot kill yet never touches the host's main thread. The helper answers in order, so the oldest open
 // request is the one it is working on; when that one passes FS_SAFE_TIMEOUT_MS its path counts as unavailable for
-// UNAVAILABLE_TTL_MS, the helper is replaced, and the requests queued behind it go to the new one.
+// UNAVAILABLE_TTL_MS, the helper is replaced, and the requests queued behind it go to the new one. Calls lost to a helper
+// crash are retried once; a helper that dies right after its start is restarted only after a growing wait.
 
 export type { FsEntry, FsInfo, FsKind } from "./fs.safe.helper.ts";
 
@@ -23,7 +24,12 @@ export type FsReason = "unavailable" | "missing" | "denied";
 /** A call's answer; `code` is the errno code when the helper had one. */
 export type FsResult<T> = { ok: true; value: T } | { ok: false; reason: FsReason; code?: string };
 
-interface Pending { id: number; op: FsOp; path: string; done: (r: FsResult<unknown>) => void }
+/** A helper that dies sooner than this after its start counts as crashing at start, and the next start waits. */
+const HELPER_MIN_LIFE_MS = 1_000;
+const RESPAWN_FIRST_MS = 1_000;
+const RESPAWN_MAX_MS = 30_000;
+
+interface Pending { id: number; op: FsOp; path: string; done: (r: FsResult<unknown>) => void; retried?: boolean }
 
 const HELPER_SOURCE = `(${String(helperMain)})()`;
 let source = HELPER_SOURCE;
@@ -35,8 +41,13 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let nextId = 1;
 /** Path to the time its unavailable answer ends. */
 const stuck = new Map<string, number>();
+let startedAt = 0;
+/** Current wait before a helper start (0: none) and the time a start is allowed again. */
+let respawnDelay = 0;
+let respawnAt = 0;
 
 const UNAVAILABLE = { ok: false, reason: "unavailable" } as const;
+const HELPER_DOWN = { ok: false, reason: "unavailable", code: "EHELPER" } as const;
 
 function reasonOf(code: string): FsReason {
   if (code === "ENOENT" || code === "ENOTDIR") return "missing";
@@ -88,13 +99,25 @@ function onTimeout(): void {
   for (const r of rest) dispatch(r);
 }
 
+/** A helper that could not start, or died within HELPER_MIN_LIFE_MS: wait longer before the next start (1 s doubling to 30 s). */
+function backOff(): void {
+  respawnDelay = Math.min(respawnDelay ? respawnDelay * 2 : RESPAWN_FIRST_MS, RESPAWN_MAX_MS);
+  respawnAt = Date.now() + respawnDelay;
+}
+
 function onExit(h: Subprocess): void {
   if (h !== helper) return; // killed by us
   const lost = queue;
   queue = [];
   dropHelper();
-  console.warn(`fs.safe: helper exited (code ${h.exitCode}, signal ${h.signalCode}); ${lost.length} call(s) answered unavailable`);
-  for (const r of lost) r.done({ ok: false, reason: "unavailable", code: "EHELPER" });
+  if (Date.now() - startedAt < HELPER_MIN_LIFE_MS) backOff();
+  else respawnDelay = 0;
+  console.warn(`fs.safe: helper exited (code ${h.exitCode}, signal ${h.signalCode}); ${lost.length} call(s) retried once`);
+  // The call it was working on (the head) goes last: if that call crashed it, the others are answered first.
+  for (const r of [...lost.slice(1), ...lost.slice(0, 1)]) {
+    if (r.retried) r.done(HELPER_DOWN);
+    else dispatch({ ...r, retried: true }); // it may only have queued behind the call that crashed it
+  }
 }
 
 function startHelper(): Subprocess {
@@ -108,26 +131,29 @@ function startHelper(): Subprocess {
     onExit: (p) => onExit(p as Subprocess),
   });
   h.unref();
+  startedAt = Date.now();
   return h;
 }
 
 function dispatch(r: Pending): void {
   if (isStuck(r.path)) return r.done(UNAVAILABLE);
+  if (!helper && Date.now() < respawnAt) return r.done(HELPER_DOWN);
   try {
     helper ??= startHelper();
     queue.push(r);
     helper.send({ id: r.id, op: r.op, path: r.path });
   } catch (err) {
     queue = queue.filter((q) => q !== r);
+    if (!helper) backOff();
     console.error(`fs.safe: ${r.op} ${r.path}: helper unavailable: ${err instanceof Error ? err.message : String(err)}`);
-    return r.done({ ok: false, reason: "unavailable", code: "EHELPER" });
+    return r.done(HELPER_DOWN);
   }
   if (queue.length === 1) armTimer();
 }
 
 function call<T>(op: FsOp, path: string): Promise<FsResult<T>> {
   const p = resolve(path);
-  if (isProtectedPath(p)) return Promise.resolve(UNAVAILABLE); // a macOS privacy prompt nobody can answer
+  if (neverLookUp(p)) return Promise.resolve(UNAVAILABLE); // a privacy prompt nobody can answer, or an autofs mount
   return new Promise((done) => dispatch({ id: nextId++, op, path: p, done: done as (r: FsResult<unknown>) => void }));
 }
 
@@ -155,6 +181,8 @@ export function resetFsSafe(o: { timeoutMs?: number; source?: string } = {}): vo
   dropHelper();
   for (const r of lost) r.done(UNAVAILABLE);
   stuck.clear();
+  respawnDelay = 0;
+  respawnAt = 0;
   timeoutMs = o.timeoutMs ?? FS_SAFE_TIMEOUT_MS;
   source = o.source ?? HELPER_SOURCE;
 }

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FS_SAFE_TIMEOUT_MS, resetFsSafe, safeExists, safeLstat, safeReaddir, safeRealpath, safeStat } from "../src/host/fs.safe.ts";
+import { helperMain } from "../src/host/fs.safe.helper.ts";
 
 // The host must never block on a path it does not control (docs/decisions/2026-12-16-host-fs-never-blocks.md).
 
@@ -99,8 +100,33 @@ test("real answers: folders, symlinks, missing paths and readdir kinds", async (
   expect(list).toEqual({ ok: true, value: [{ name: "f.txt", kind: "file" }] });
 });
 
-test("a macOS privacy-protected folder is never looked up", async () => {
-  const { value, ms } = await withLag(() => safeReaddir(join(dir, "Library", "Containers", "com.example", "Data")));
-  expect(value).toEqual({ ok: false, reason: "unavailable" });
+test("macOS privacy-protected folders and autofs points are never looked up", async () => {
+  const { value, ms } = await withLag(() => Promise.all([join(dir, "Library", "Containers", "com.example", "Data"), "/home", "/net/server"].map(safeReaddir)));
+  expect(value).toEqual(Array(3).fill({ ok: false, reason: "unavailable" }));
   expect(ms).toBeLessThan(TICK_MS * 5);
+});
+
+/** The real helper, except that it exits on any path containing "crash". */
+const CRASHING_HELPER = `
+const on = process.on.bind(process);
+process.on = (ev, fn) => on(ev, ev !== "message" ? fn : (m) => { if (m.path.includes("crash")) process.exit(3); fn(m); });
+(${String(helperMain)})();`;
+const HELPER_DOWN = { ok: false, reason: "unavailable", code: "EHELPER" } as const;
+const MIN_LIFE_MS = 1_100;
+
+test("calls lost to a helper crash are retried once; the crashing call answers unavailable", async () => {
+  resetFsSafe({ source: CRASHING_HELPER });
+  expect(await safeStat(dir)).toMatchObject({ ok: true }); // a helper that has lived a while
+  await Bun.sleep(MIN_LIFE_MS);
+  const [crashed, queued] = await Promise.all([safeStat(join(dir, "crash")), safeStat(dir)]);
+  expect(queued).toMatchObject({ ok: true, value: { kind: "dir" } });
+  expect(crashed).toEqual(HELPER_DOWN);
+});
+
+test("a helper that dies at start is restarted only after a wait; calls meanwhile answer unavailable at once", async () => {
+  resetFsSafe({ source: "process.exit(3)" });
+  expect(await safeStat(dir)).toEqual(HELPER_DOWN);
+  const { value, ms } = await withLag(() => safeStat(dir));
+  expect(value).toEqual(HELPER_DOWN);
+  expect(ms).toBeLessThan(TICK_MS * 5); // no new helper inside the back-off window
 });

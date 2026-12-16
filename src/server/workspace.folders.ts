@@ -21,9 +21,12 @@ const PLACES = ["Desktop", "Documents", "Developer", "Projects", "code"];
 const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, conflict: 409, unavailable: 503 } as const;
 /** Sub-folder entries looked at in parallel; the cap stops the listing after the batch that reaches it. */
 const ENTRY_BATCH = 200;
+/** Longest one listing looks at its entries; those not looked at by then come back with `unavailable: true`. */
+export const LISTING_DEADLINE_MS = 5_000;
 const UNAVAILABLE_TEXT = "folder did not answer (a disconnected drive, or on macOS a privacy prompt waiting in System Settings › Privacy & Security); try again in a minute";
 
-export interface FolderEntry { name: string; path: string; hidden: boolean; git: boolean }
+/** `unavailable`: not looked at before LISTING_DEADLINE_MS, so `path` is unresolved and `git` unknown. */
+export interface FolderEntry { name: string; path: string; hidden: boolean; git: boolean; unavailable?: boolean }
 export interface Place { name: string; path: string }
 export interface FolderListing { path: string; parent: string | null; home: string; entries: FolderEntry[]; truncated: boolean; places: Place[]; recent: Place[] }
 export type GitOutcome = "initialized" | "skipped" | "missing" | "failed";
@@ -92,8 +95,20 @@ async function entryOf(path: string, d: FsEntry): Promise<FolderEntry | null> {
   return real ? { name: d.name, path: real, hidden: d.name.startsWith("."), git: await hasGit(real) } : null;
 }
 
+/** `p`'s value, or `late` when it takes longer than `ms` (it keeps running; its answer is dropped). */
+async function within<T>(p: Promise<T>, ms: number, late: T): Promise<T> {
+  if (ms <= 0) return late;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([p, new Promise<T>((done) => { timer = setTimeout(() => done(late), ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Sub-folders of `input` (default HOME), sorted and capped; `hidden` includes dot-folders. Files are never listed. */
 export async function listFolders(input: string | null, hidden: boolean): Promise<FolderListing> {
+  const deadline = Date.now() + LISTING_DEADLINE_MS;
   const home = await realFolder(homeDir());
   const path = await realFolder(input ? expandPath(input) : home);
   const blocked = await offLimits(path, home);
@@ -106,7 +121,9 @@ export async function listFolders(input: string | null, hidden: boolean): Promis
   const entries: FolderEntry[] = [];
   let truncated = false;
   for (let i = 0; i < dirs.length && !truncated; i += ENTRY_BATCH) {
-    for (const e of await Promise.all(dirs.slice(i, i + ENTRY_BATCH).map((d) => entryOf(path, d)))) {
+    const batch = dirs.slice(i, i + ENTRY_BATCH);
+    const late = (d: FsEntry): FolderEntry => ({ name: d.name, path: join(path, d.name), hidden: d.name.startsWith("."), git: false, unavailable: true });
+    for (const e of await Promise.all(batch.map((d) => within(entryOf(path, d), deadline - Date.now(), late(d))))) {
       if (!e) continue; // dangling links and links to files are not folders, so they never count as capped
       if (entries.length === MAX_FOLDER_ENTRIES) { truncated = true; break; }
       entries.push(e);

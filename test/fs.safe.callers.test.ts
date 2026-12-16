@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { FS_SAFE_TIMEOUT_MS, resetFsSafe } from "../src/host/fs.safe.ts";
 import { helperMain } from "../src/host/fs.safe.helper.ts";
 import { checkCwd } from "../src/host/manager.spawn.ts";
-import { listFolders, openFolder } from "../src/server/workspace.folders.ts";
+import { LISTING_DEADLINE_MS, listFolders, openFolder } from "../src/server/workspace.folders.ts";
 import { FileError } from "../src/server/workspace.files.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -47,6 +47,18 @@ test("browsing a folder that never answers is a 503 'unavailable' within the tim
   expect(again.err).toMatchObject({ status: 503, code: "unavailable" });
   expect(again.ms).toBeLessThan(FS_SAFE_TIMEOUT_MS / 2);
 });
+
+test("a listing stops looking at its entries after LISTING_DEADLINE_MS and marks the rest unavailable", async () => {
+  resetFsSafe({ source: HANGING_HELPER });
+  const parent = join(ctx.home, "list");
+  for (const n of ["hang1", "hang2", "hang3", "ok"]) mkdirSync(join(parent, n), { recursive: true });
+  const t0 = performance.now();
+  const listing = await listFolders(parent, false); // each hang* .git look times out in turn: the third ends past the deadline
+  expect(performance.now() - t0).toBeLessThan(LISTING_DEADLINE_MS + SLACK_MS);
+  // hang1 and hang2 answered (their .git look timed out: no badge); hang3 and "ok", queued behind it, did not in time.
+  expect(listing.entries.map((e) => [e.name, e.unavailable === true])).toEqual([["hang1", false], ["hang2", false], ["hang3", true], ["ok", true]]);
+  expect(listing.entries[2]).toEqual({ name: "hang3", path: join(listing.path, "hang3"), hidden: false, git: false, unavailable: true });
+}, 15_000);
 
 test("the picker still lists real folders through fs.safe", async () => {
   mkdirSync(join(ctx.home, "Projects", "app", ".git"), { recursive: true });
