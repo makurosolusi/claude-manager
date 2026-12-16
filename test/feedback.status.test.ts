@@ -2,15 +2,15 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { getMeta, openOutbox } from "../src/feedback/feedback.db.ts";
 import { feedbackTick } from "../src/feedback/feedback.host.ts";
 import { sendFeedback } from "../src/feedback/feedback.send.ts";
-import { localView, markDeliveredSeen, readDelivered, readQueueStatus, sendNow, testFeedback } from "../src/feedback/feedback.status.ts";
-import { joinRole } from "../src/nodes/nodes.role.ts";
-import { FAKE_ADMIN, setupFeedbackEnv, startFakeServer, type Fake } from "./feedback.fixture.ts";
+import { localView, queueStatus, readDelivered, sendNow, testFeedback } from "../src/feedback/feedback.status.ts";
+import { FAKE_ADMIN, FAKE_READER, setupFeedbackEnv, startFakeServer, type Fake } from "./feedback.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
 let fake: Fake;
 let restore = () => {};
 const DEVICE = "device-token-value-0123456789"; // test-only
+const readQueueStatus = async () => queueStatus();
 const env = (secrets: Record<string, string>) => (restore = setupFeedbackEnv(fake.url, secrets).restore);
 
 beforeEach(() => { fake = startFakeServer(); });
@@ -55,10 +55,28 @@ test("an unusable server URL gives reason bad-url, not unreachable, and no reque
   expect(fake.hits).toBe(0);
 });
 
-test("without a device token the reason is no-token", async () => {
+test("a 503 with Retry-After is paused: kept queued and not retried before the wait ends", async () => {
   env({});
+  fake.status = 503;
+  fake.retryAfter = "3600";
+  const before = Date.now();
   await sendFeedback({ kind: "idea", title: "x" });
-  expect(await readQueueStatus()).toMatchObject({ waiting: 1, reason: "no-token" });
+  const q = await readQueueStatus();
+  expect(q).toMatchObject({ waiting: 1, reason: "paused" });
+  expect(q.lastError).toContain("retry after 3600 s");
+  expect(q.nextAt!).toBeGreaterThanOrEqual(before + 3_600_000);
+  await feedbackTick(() => {});
+  expect(fake.posts).toHaveLength(1); // the host tick respects the wait
+});
+
+test("a queue reason an older build stored (no-token) reads as none", async () => {
+  env({});
+  fake.status = 503;
+  await sendFeedback({ kind: "idea", title: "x" });
+  const db = openOutbox();
+  db.run("INSERT INTO meta (key, value) VALUES ('reason', '\"no-token\"') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
+  db.close();
+  expect((await readQueueStatus()).reason).toBeNull();
 });
 
 test("send now drains the queue, clears the reason and counts the waiting reports as delivered once", async () => {
@@ -71,8 +89,6 @@ test("send now drains the queue, clears the reason and counts the waiting report
   const r = await sendNow();
   expect(r).toMatchObject({ sent: 2, delivered: 2, queue: { waiting: 0, reason: null, nextAt: null } });
   expect(readDelivered()).toMatchObject({ count: 2 });
-  markDeliveredSeen();
-  expect(readDelivered()).toBeNull();
 });
 
 test("the delivered count leaves out the report just written", async () => {
@@ -107,38 +123,34 @@ test("the host tick logs the first-success message", async () => {
   expect(lines).toContain("feedback: 1 waiting report delivered");
 });
 
-test("Test: url hits /health, device POSTs {} (400 good, 401 unknown, 403 admin), admin GETs one item", async () => {
-  env({ "cm-feedback-token": DEVICE, "cm-feedback-admin": FAKE_ADMIN });
-  fake.devices = [DEVICE];
+test("Test: url hits /health, reader GETs /v1/me (stored reader token, else the admin one, or a pasted value)", async () => {
+  env({ "cm-feedback-reader": FAKE_READER });
   expect(await testFeedback("url")).toMatchObject({ ok: true, code: "ok", status: 200 });
-  expect(await testFeedback("device")).toMatchObject({ ok: true, code: "ok", status: 400 });
-  expect(await testFeedback("device", { token: "unknown-token-0123456789" })).toMatchObject({ ok: false, code: "unauthorized", status: 401 });
-  expect(await testFeedback("device", { token: FAKE_ADMIN })).toMatchObject({ ok: false, code: "wrong-role", status: 403 });
-  expect(await testFeedback("admin")).toMatchObject({ ok: true, code: "ok" });
+  expect(await testFeedback("reader")).toMatchObject({ ok: true, code: "ok", status: 200 });
+  expect(await testFeedback("reader", { token: "unknown-token-0123456789" })).toMatchObject({ ok: false, code: "unauthorized", status: 401 });
+  expect(await testFeedback("reader", { token: FAKE_ADMIN })).toMatchObject({ ok: true });
   expect(fake.posts).toEqual([]); // the probe stores nothing
 });
 
 test("Test: no token, unreachable and a bad URL get their own codes and never echo the token", async () => {
   env({});
-  expect(await testFeedback("device")).toMatchObject({ ok: false, code: "no-token" });
+  expect(await testFeedback("reader")).toMatchObject({ ok: false, code: "no-token" });
   expect(await testFeedback("url", { url: "ftp://example.com" })).toMatchObject({ code: "bad-url" });
   fake.stop();
-  const r = await testFeedback("device", { token: DEVICE });
+  const r = await testFeedback("reader", { token: DEVICE });
   expect(r).toMatchObject({ ok: false, code: "unreachable" });
   expect(JSON.stringify(r)).not.toContain(DEVICE);
 });
 
-test("the local view says set or not set, never the token", async () => {
-  env({ "cm-feedback-token": DEVICE });
+test("the local view says which token the inbox uses and lists this machine's projects, never a token", async () => {
+  env({ "cm-feedback-reader": FAKE_READER });
   const v = await localView();
-  expect(v).toEqual({ url: fake.url, device: { set: true }, admin: { set: false }, isNode: false, queue: expect.objectContaining({ waiting: 0 }), delivered: null });
-  expect(JSON.stringify(v)).not.toContain(DEVICE);
-});
-
-test("the local view: an admin token here makes this computer an Admin; joining another dashboard makes it a node", async () => {
+  expect(v).toMatchObject({ url: fake.url, reader: { set: true, via: "reader" }, isNode: false, projects: [], queue: { waiting: 0 }, delivered: null });
+  expect(JSON.stringify(v)).not.toContain(FAKE_READER);
+  restore();
   env({ "cm-feedback-admin": FAKE_ADMIN });
-  joinRole("noc", { id: "laptop1", name: "laptop" });
-  const v = await localView();
-  expect(v).toMatchObject({ device: { set: false }, admin: { set: true }, isNode: true });
-  expect(JSON.stringify(v)).not.toContain(FAKE_ADMIN);
+  expect((await localView()).reader).toEqual({ set: false, via: "admin" });
+  restore();
+  env({});
+  expect((await localView()).reader).toEqual({ set: false, via: null });
 });

@@ -28,24 +28,58 @@ const env = (secrets: Record<string, string>) => (restore = setupFeedbackEnv(fak
 beforeEach(() => { fake = startFakeServer(); });
 afterEach(() => { fake.stop(); restore(); });
 
-test("a send goes out at once with the device token, redacted, with a fingerprint", async () => {
-  env({ "cm-feedback-token": DEVICE, "other-secret": "vault-value-123456" });
+test("a send needs no token: it goes out at once, redacted, with a fingerprint, project key, machine and sender, and no Authorization", async () => {
+  env({ "other-secret": "vault-value-123456" });
   const r = await sendFeedback({ kind: "bug", title: "doctor fails in /Users/zed/proj/a", body: "token vault-value-123456 leaked" });
-  expect(r).toMatchObject({ sent: 1, pending: 0, noToken: false });
+  expect(r).toMatchObject({ sent: 1, pending: 0 });
   const post = fake.posts[0]!;
-  expect(post.auth).toBe(`Bearer ${DEVICE}`);
+  expect(post.auth).toBeNull();
   expect(post.body).toMatchObject({ kind: "bug", title: "doctor fails in <path>", body: "token *** leaked" });
   expect(post.body.fingerprint).toMatch(/^[0-9a-f]{32}$/);
+  expect(post.body.project).toMatch(/^[A-Za-z0-9._~-]+-[0-9a-f]{6}$/);
+  expect(post.body.sender).toMatch(/^[0-9a-f]{32}$/);
+  expect(String(post.body.machine).length).toBeGreaterThan(0);
   expect(queued()).toEqual([]);
 });
 
-test("without a device token the item stays queued and the hint names the vault command", async () => {
+test("the sender id is made once and kept, so every report of this install carries the same one", async () => {
   env({});
-  const r = await sendFeedback({ kind: "idea", title: "add dark mode" });
-  expect(r).toMatchObject({ sent: 0, pending: 1, noToken: true });
-  expect(r.hint).toContain("claude-manager secret set cm-feedback-token");
-  expect(fake.posts).toEqual([]);
+  await sendFeedback({ kind: "bug", title: "one" });
+  await sendFeedback({ kind: "bug", title: "two" });
+  expect(fake.posts[0]!.body.sender).toBe(fake.posts[1]!.body.sender);
+});
+
+test("a stored legacy device token still goes along as Bearer, so an older server keeps taking reports", async () => {
+  env({ "cm-feedback-token": DEVICE });
+  expect(await sendFeedback({ kind: "bug", title: "old server" })).toMatchObject({ sent: 1, pending: 0 });
+  expect(fake.posts[0]!.auth).toBe(`Bearer ${DEVICE}`);
+});
+
+test("a 503 with Retry-After keeps the item queued and waits that long before the next try", async () => {
+  env({});
+  fake.status = 503;
+  fake.retryAfter = "7200";
+  const before = Date.now();
+  expect(await sendFeedback({ kind: "idea", title: "add dark mode" })).toMatchObject({ sent: 0, pending: 1 });
+  const db = openOutbox();
+  const next = db.query<{ nextAt: number }, []>("SELECT nextAt FROM outbox").get()!.nextAt;
+  db.close();
+  expect(next).toBeGreaterThanOrEqual(before + 7_200_000);
   expect(queued().map((q) => q.title)).toEqual(["add dark mode"]);
+});
+
+test("a queue written by an older build (no project column) is migrated and still sent", async () => {
+  env({});
+  mkdirSync(join(appDir(), "feedback"), { recursive: true });
+  const old = new Database(join(appDir(), "feedback", "outbox.db"), { create: true });
+  old.run("CREATE TABLE outbox (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', fingerprint TEXT NOT NULL, createdAt INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, nextAt INTEGER NOT NULL DEFAULT 0, lastError TEXT)");
+  old.run("INSERT INTO outbox (id, kind, title, fingerprint, createdAt) VALUES ('old1', 'bug', 'from before', 'f', 1)");
+  old.close();
+  const db = openOutbox();
+  expect(await flush(db, { force: true })).toMatchObject({ sent: 1, pending: 0 });
+  db.close();
+  expect(fake.posts[0]!.body).toMatchObject({ title: "from before", clientId: "old1" });
+  expect(fake.posts[0]!.body.project).toBeUndefined();
 });
 
 test("an offline server keeps the item; the next call flushes it, and the host tick respects backoff", async () => {
@@ -72,7 +106,7 @@ test("the host tick retries a due item", async () => {
   db.run("UPDATE outbox SET nextAt = 0");
   const lines: string[] = [];
   await feedbackTick((l) => lines.push(l));
-  expect(await flush(db, { force: true, token: null })).toMatchObject({ pending: 0 });
+  expect(await flush(db, { force: true, legacyToken: null })).toMatchObject({ pending: 0 });
   db.close();
   expect(lines.join("\n")).toContain("sent 1");
   expect(lines.join("\n")).not.toContain(DEVICE);
@@ -93,6 +127,8 @@ test("an unknown kind or an empty title is refused before anything is stored", a
 
 test("the feedback_send MCP tool queues and reports; a bad kind is a tool error", async () => {
   env({});
+  fake.status = 503;
+  fake.retryAfter = "3600";
   const [tool] = feedbackTools({ managerId: "m1", call: async () => ({}), loadConfig: async () => ({}) as never, project: "/w/app" });
   expect(tool!.name).toBe("feedback_send");
   const bad = await tool!.handler({ kind: "nope", title: "x" });
@@ -139,6 +175,8 @@ test("each item carries a stable clientId, the same on every retry", async () =>
 
 test("names of known projects (host managers, recorded sessions) are masked as whole words", async () => {
   env({});
+  fake.status = 503; // keep the item queued so the stored text can be read
+  fake.retryAfter = "3600";
   mkdirSync(hostDir(), { recursive: true });
   writeFileSync(hostStatePath(), JSON.stringify({ version: 1, managers: [{ cwd: "/w/Zebra-Shop" }], pins: {} }));
   const db = new Database(dbPath(), { create: true });
@@ -150,7 +188,7 @@ test("names of known projects (host managers, recorded sessions) are masked as w
 });
 
 test("a 401 or 429 keeps the item queued (retry later), unlike a refused body", async () => {
-  env({ "cm-feedback-token": DEVICE });
+  env({});
   fake.status = 401;
   expect(await sendFeedback({ kind: "bug", title: "denied" })).toMatchObject({ sent: 0, dropped: 0, pending: 1 });
   fake.status = 429;

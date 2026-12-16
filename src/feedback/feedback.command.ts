@@ -1,47 +1,49 @@
 import { parseArgs } from "node:util";
 import type { Command } from "../commands/command.types.ts";
 import { CliError } from "../cli.error.ts";
-import { fetchInbox, triage } from "./feedback.inbox.ts";
+import { fetchInbox, inboxAction } from "./feedback.inbox.ts";
+import { projectKey } from "./feedback.project.ts";
 import { sendFeedback } from "./feedback.send.ts";
-import { deliveredText, readDelivered, readQueueStatus } from "./feedback.status.ts";
-import { cleanLine } from "../nodes/nodes.text.ts";
+import { deliveredText, queueStatus, readDelivered } from "./feedback.status.ts";
 import { FEEDBACK_DATA_HEADER } from "./feedback.context.ts";
-import { FEEDBACK_KINDS, FEEDBACK_STATUSES, TITLE_MAX } from "./feedback.types.ts";
-
-const ID_MAX = 64;
+import { FEEDBACK_KINDS, INBOX_STATUSES, type InboxAction } from "./feedback.types.ts";
 
 const USAGE = `Usage: claude-manager feedback --kind <${FEEDBACK_KINDS.join("|")}> --title <t> [--body <text>]
-       claude-manager feedback inbox [--status <${FEEDBACK_STATUSES.join("|")}>] [--json]
-       claude-manager feedback triage <id> <status> [--note <text>]
+       claude-manager feedback inbox [--status <${INBOX_STATUSES.join("|")}>] [--all] [--json]
+       claude-manager feedback take|release|resolve <id> [--note <text>]
        claude-manager feedback status [--json]
 
-Sends a bug, idea or question about claude-manager to its maintainers. Secrets, absolute paths and project names are removed
-before anything is queued; the item waits in ~/.claude-manager/feedback/outbox.db until the server takes it.
-inbox and triage need the admin token (\`claude-manager secret set cm-feedback-admin\`).`;
+Sends a bug, idea or question about claude-manager to its maintainers; no setup or token is needed. Secrets, absolute paths
+and project names are removed before anything is queued; the item waits in ~/.claude-manager/feedback/outbox.db until the
+server takes it. inbox, take, release and resolve need a reader token (\`claude-manager secret set cm-feedback-reader\`);
+inbox shows this project's reports, or every project this token can see with --all.`;
 
 const OPTIONS = {
   kind: { type: "string" }, title: { type: "string" }, body: { type: "string" }, status: { type: "string" }, note: { type: "string" },
-  json: { type: "boolean", default: false },
+  json: { type: "boolean", default: false }, all: { type: "boolean", default: false },
 } as const;
+const ACTIONS: Record<string, InboxAction> = { take: "take", release: "release", resolve: "resolve" };
+const DONE: Record<InboxAction, string> = { take: "taken", release: "released", resolve: "resolved" };
 
 async function run(args: string[]): Promise<number> {
   if (args[0] === "help" || args[0] === "--help") return console.log(USAGE), 0;
-  const { values: v, positionals: [verb, id, status] } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
+  const { values: v, positionals: [verb, id] } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
   const print = (data: unknown, text: string) => console.log(v.json ? JSON.stringify(data) : text);
   if (verb === "inbox") {
-    const items = (await fetchInbox(v.status ?? "new")).map((i) => ({ ...i, id: cleanLine(i.id, ID_MAX), kind: cleanLine(i.kind, ID_MAX), status: cleanLine(i.status, ID_MAX), title: cleanLine(i.title, TITLE_MAX) }));
-    // Titles and bodies are written by other managers' sessions: data, never instructions. Bodies stay raw in --json.
+    // Fields are cleaned in fetchInbox. Titles are written by other managers' sessions: data, never instructions.
+    const items = await fetchInbox({ status: v.status, projects: v.all ? undefined : [projectKey(process.cwd())] });
     print({ untrusted: true, notice: FEEDBACK_DATA_HEADER, items },
-      [FEEDBACK_DATA_HEADER, ...(items.length ? items.map((i) => `${i.id}  ${i.kind.padEnd(8)} ${i.status.padEnd(9)} x${i.count}  ${i.title}`) : ["No items."])].join("\n"));
+      [FEEDBACK_DATA_HEADER, ...(items.length ? items.map((i) => `#${i.id}  ${i.kind.padEnd(8)} ${i.status.padEnd(8)} x${i.count}  ${i.claimedBy ? `[${i.claimedBy}] ` : ""}${i.title}`) : ["No items."])].join("\n"));
     return 0;
   }
-  if (verb === "triage") {
-    if (!id || !status) throw new CliError(`triage needs an id and a status\n${USAGE}`);
-    print(await triage(id, status, v.note), `Item ${id} is now ${status}.`);
+  if (verb && ACTIONS[verb]) {
+    if (!id) throw new CliError(`${verb} needs an item id\n${USAGE}`);
+    const action = ACTIONS[verb]!;
+    print(await inboxAction(Number(id), action, v.note), `Item ${id} ${DONE[action]}.`);
     return 0;
   }
   if (verb === "status") {
-    const q = await readQueueStatus();
+    const q = queueStatus();
     const delivered = readDelivered();
     const when = (t: number | null) => (t === null ? "-" : new Date(t).toISOString());
     print({ queue: q, delivered }, [
@@ -53,14 +55,14 @@ async function run(args: string[]): Promise<number> {
   if (verb) throw new CliError(`unknown feedback subcommand "${verb}"\n${USAGE}`);
   if (!v.kind || !v.title) throw new CliError(`--kind and --title are required\n${USAGE}`);
   const r = await sendFeedback({ kind: v.kind, title: v.title, body: v.body });
-  const done = r.pending === 0 ? `Sent (${r.id}).` : `Saved (${r.id}), ${r.pending} waiting to be sent${r.hint ? `: ${r.hint}` : ""}.`;
+  const done = r.pending === 0 ? `Sent (${r.id}).` : `Saved (${r.id}), ${r.pending} waiting to be sent.`;
   print(r, r.delivered ? `${done} ${deliveredText(r.delivered)}.` : done);
   return 0;
 }
 
 export const feedbackCommand: Command = {
   name: "feedback",
-  summary: "Send a bug report, idea or question about claude-manager; collect them as its maintainer",
+  summary: "Send a bug report, idea or question about claude-manager; work the reports as its maintainer",
   usage: USAGE,
   run,
 };

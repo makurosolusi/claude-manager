@@ -1,5 +1,7 @@
 # Feedback channel (owner order 2026-12-11)
 
+> Superseded by the feedback inbox (2026-12-16): device tokens, device roles, Generate and Apply to all remotes are gone. Sending needs no token; one optional reader token shows an inbox per project (Take, Release, Resolve) in Settings › Feedback. See docs/feedback.md.
+
 Any manager, in any project and on any device, can send feature ideas, bug reports and questions about claude-manager. The manager of the claude-manager project collects them, sorts them and acts on them. The owner sees summaries only.
 
 ## Where

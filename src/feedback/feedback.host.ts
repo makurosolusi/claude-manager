@@ -3,7 +3,7 @@ import { countPending, openOutbox, outboxPath } from "./feedback.db.ts";
 import { refreshNewCache } from "./feedback.inbox.ts";
 import { reportStuckQueue } from "./feedback.remotes.ts";
 import { flush } from "./feedback.send.ts";
-import { deliveredText, readQueueStatus } from "./feedback.status.ts";
+import { deliveredText, queueStatus } from "./feedback.status.ts";
 import { RETRY_EVERY_MS } from "./feedback.types.ts";
 
 export interface FeedbackHostDeps { log: (line: string) => void; everyMs?: number; firstMs?: number }
@@ -27,15 +27,15 @@ export async function feedbackTick(log: (line: string) => void): Promise<void> {
     log(`feedback: retry failed: ${(err as Error).message}`);
   }
   try {
-    reportStuckQueue(await readQueueStatus());
+    reportStuckQueue(queueStatus());
   } catch (err) {
     log(`feedback: reporting the queue state to the principal failed: ${(err as Error).message}`);
   }
   try {
     await refreshNewCache();
   } catch (err) {
-    // No admin token is the normal case on most machines; any other failure (server down) is retried on the next tick.
-    if (!/no admin token/.test((err as Error).message)) log(`feedback: ${(err as Error).message}`);
+    // No reader token is the normal case (refreshNewCache then does nothing); a failure here (server down) is retried on the next tick.
+    log(`feedback: ${(err as Error).message}`);
   }
 }
 

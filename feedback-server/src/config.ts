@@ -2,10 +2,28 @@ import { join } from "node:path";
 
 export const MIN_TOKEN_LENGTH = 16;
 export const MIN_PAGE_TOKEN_LENGTH = 24;
-export const RATE_LIMIT_PER_HOUR = 30;
 export const MAX_BODY_BYTES = 64 * 1024;
 
+/** Submit limit per source address and hour (the address is the trusted proxy header, see intake.ts). */
+export const SUBMIT_PER_IP_PER_HOUR = 30;
+/** All accepted reports and repeats together per UTC day; protects the phone's disk against floods. */
+export const DAILY_GLOBAL_CAP = 1000;
+/** Retry-After seconds while submits are paused or the inbox is stopped. */
+export const PAUSE_RETRY_AFTER_S = 3600;
+export const STOP_RETRY_AFTER_S = 600;
+/** Bearer tokens a reader scope may list, and comments one item may collect. */
+export const MAX_SCOPE_PROJECTS = 100;
+export const MAX_COMMENTS_PER_ITEM = 200;
+/** Reader tokens are stamped as used at most this often, so reads do not write on every request. */
+export const LAST_USED_GRANULARITY_MS = 60_000;
+
+export interface Limits {
+  perIpPerHour: number;
+  dailyCap: number;
+}
+
 export interface Config {
+  limits: Limits;
   port: number;
   host: string;
   dataDir: string;
@@ -37,6 +55,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const pageToken = env.FEEDBACK_PAGE_TOKEN?.trim() || null;
   if (pageToken && pageToken.length < MIN_PAGE_TOKEN_LENGTH) throw new Error(`FEEDBACK_PAGE_TOKEN must be at least ${MIN_PAGE_TOKEN_LENGTH} chars when set`);
   return {
+    limits: { perIpPerHour: SUBMIT_PER_IP_PER_HOUR, dailyCap: DAILY_GLOBAL_CAP },
     port,
     host: "127.0.0.1",
     dataDir: env.FEEDBACK_DATA_DIR ?? join(process.cwd(), "data"),

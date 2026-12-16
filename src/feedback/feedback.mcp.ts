@@ -23,7 +23,7 @@ export function feedbackTools(d: ToolDeps): McpTool[] {
       if (!kind || !title) return toolError(`kind must be one of ${FEEDBACK_KINDS.join(", ")} and title is required.`);
       try {
         const r = await sendFeedback({ kind, title, body: typeof args.body === "string" ? args.body : undefined, project: d.project });
-        return toolOk(r.pending === 0 ? `Sent (${r.id}).` : `Saved (${r.id}); ${r.pending} waiting to be sent${r.hint ? ` (${r.hint})` : ""}.`);
+        return toolOk(r.pending === 0 ? `Sent (${r.id}).` : `Saved (${r.id}); ${r.pending} waiting to be sent.`);
       } catch (err) {
         return toolError(`feedback_send failed: ${err instanceof Error ? err.message : String(err)}. Nothing was stored.`);
       }

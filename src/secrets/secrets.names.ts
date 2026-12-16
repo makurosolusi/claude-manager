@@ -1,5 +1,5 @@
 import { CliError } from "../cli.error.ts";
-import { ADMIN_TOKEN_NAME, DEVICE_MAP_NAME, DEVICE_TOKEN_NAME } from "../feedback/feedback.types.ts";
+import { ADMIN_TOKEN_NAME, DEVICE_MAP_NAME, DEVICE_TOKEN_NAME, READER_TOKEN_NAME } from "../feedback/feedback.types.ts";
 import { TELEGRAM_NODE_SECRET, TELEGRAM_TOKEN_SECRET } from "../telegram/telegram.types.ts";
 
 /** The service name every Keychain / libsecret item is stored under. */
@@ -9,7 +9,7 @@ const NAME_RE = /^[a-z0-9][a-z0-9\-_.]{0,63}$/;
 export const DOCTOR_PROBE_SECRET = "claude-manager-doctor-probe";
 
 /** Secrets only the host reads, in-process: `secret exec` and `get` refuse them for everyone, agents and owner (H2). */
-export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELEGRAM_NODE_SECRET, DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, DEVICE_MAP_NAME];
+export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELEGRAM_NODE_SECRET, DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, DEVICE_MAP_NAME, READER_TOKEN_NAME];
 
 /**
  * Modules and helpers that read or write vault values in-process. Runtime code an agent runs (`bun -e`, a heredoc, a script
@@ -18,7 +18,7 @@ export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELE
  */
 export const SECRET_CODE_NAMES: readonly string[] = [
   "secrets.backend", "secrets.keychain", "secrets.store", "feedback.vault", "feedback.tokens", "telegram.token", "nodes.telegram",
-  "pickBackend", "macStore", "readVaultValue", "readableVaultValues", "readDeviceMap", "storeSecret", "readSecret", "getSecret",
+  "pickBackend", "macStore", "readVaultValue", "readableVaultValues", "readInboxToken", "readDeviceMap", "storeSecret", "readSecret", "getSecret",
 ];
 
 /** A secret's handle: lower-case letters, digits, `-`, `_`, `.`; 1 to 64 characters, starting with a letter or digit. */
