@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { homedir, userInfo } from "node:os";
+import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
@@ -129,14 +129,15 @@ function writeTcc(state: TccState, dir: string): void {
 }
 
 /**
- * Lists ~/Documents off the main thread and records ok / blocked / pending in service.tcc.json. Never rejects and never
+ * Lists `dir` off the main thread and records ok / blocked / pending in service.tcc.json. Never rejects and never
  * blocks the caller past `timeoutMs`: a prompt nobody answered is recorded as "pending", and the file is rewritten if
- * the probe settles later. Call it after the server is listening: a synchronous probe froze startup behind the prompt.
+ * the probe settles later. Only an explicit owner request may probe a protected folder: nothing calls this at startup
+ * (docs/signing.md, layer A), as listing one can raise a privacy prompt.
  */
 export async function recordTccProbe(
-  opts: { dir?: string; timeoutMs?: number; probe?: (dir: string) => Promise<unknown> } = {},
+  opts: { dir: string; timeoutMs?: number; probe?: (dir: string) => Promise<unknown> },
 ): Promise<TccState> {
-  const { dir = join(process.env.HOME || homedir(), "Documents"), timeoutMs = TCC_PROBE_TIMEOUT_MS, probe = readdir } = opts;
+  const { dir, timeoutMs = TCC_PROBE_TIMEOUT_MS, probe = readdir } = opts;
   const settled = probe(dir).then(
     (): TccState => "ok",
     (err): TccState => {

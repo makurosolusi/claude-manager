@@ -32,7 +32,7 @@ import { startOrphansLoop } from "./dashboard.orphans.tick.ts";
 import { startTrashPurgeLoop } from "./dashboard.trash.tick.ts";
 import { recordSync, startSyncLoop } from "./dashboard.sync.tick.ts";
 import { formatSync } from "./sync.command.ts";
-import { recordTccProbe, rotateServiceLog } from "../service/service.manager.ts";
+import { rotateServiceLog } from "../service/service.manager.ts";
 import { isSupervised } from "../service/service.units.ts";
 
 export { finalizeSleepTick, recordSync, syncTick } from "./dashboard.sync.tick.ts";
@@ -61,9 +61,6 @@ function serve(db: Database, port: number, meta: MetaProvider, session: WriteSes
   };
   return serveDashboard({ hostname: session.access.bind, port, routes: { "/": index }, fetch: gatedFetch(inner, session.access), websocket: hub.websocket });
 }
-
-/** Seams for tests. */
-export const dashboardHooks = { tccProbe: () => recordTccProbe() };
 
 export const dashboardCommand: Command = {
   name: "dashboard",
@@ -110,8 +107,6 @@ Options:
         db.close();
         throw err;
       });
-    // Under launchd, macOS privacy (TCC) may hide ~/Documents or wait on a prompt; probe only once we are listening.
-    if (isSupervised() && process.platform === "darwin") void dashboardHooks.tccProbe();
     const timer = startSyncLoop(db, state, readOnly);
     const reaper = startOrphansLoop(state, readOnly);
     const purger = startTrashPurgeLoop(readOnly);

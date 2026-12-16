@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
-import { appAssetName, assertSelfContained, checkAppUpdate, stageAppUpdate, stagingDir, teamId, verifyArgs } from "../src/update/update.app.ts";
+import { appAssetName, assertSelfContained, checkAppUpdate, stageAppUpdate, stagingDir, verifyArgs } from "../src/update/update.app.ts";
 import type { ReleaseSource } from "../src/update/update.service.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -95,10 +95,8 @@ describe("checkAppUpdate", () => {
     expect((await checkAppUpdate(src, "3.9.0", "arm64")).newer).toBe(true);
   });
 
-  test("signature check: a Team-signed app requires that team's Developer ID; an ad hoc one a valid signature", () => {
-    expect(verifyArgs("/a.app", "ABCDE12345")).toEqual(["codesign", "--verify", "--deep", "--strict", '-R=anchor apple generic and certificate leaf[subject.OU] = "ABCDE12345"', "/a.app"]);
-    expect(verifyArgs("/a.app", null)).toEqual(["codesign", "--verify", "--deep", "--strict", "/a.app"]);
-    expect(() => verifyArgs("/a.app", 'X" or anchor apple')).toThrow("unexpected Team ID");
+  test("signature check: the staged app needs a valid signature", () => {
+    expect(verifyArgs("/a.app")).toEqual(["codesign", "--verify", "--deep", "--strict", "/a.app"]);
   });
 
   test("a loopback http source is refused without the test flag", async () => {
@@ -114,7 +112,6 @@ describe("checkAppUpdate", () => {
 describe.skipIf(process.platform !== "darwin")("stageAppUpdate (macOS: ditto, plutil, codesign)", () => {
   test("stages a verified newer app under the data folder", async () => {
     const current = appIn("cur", CURRENT);
-    expect(teamId(current)).toBeNull(); // ad hoc
     publish(`v${NEW}`, appIn("new", NEW));
     const r = await stage(current);
     expect(r.version).toBe(NEW);
