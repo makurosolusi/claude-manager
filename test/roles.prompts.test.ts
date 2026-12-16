@@ -117,13 +117,14 @@ describe("prompt size", () => {
       const n = words(renderRole(r, PRESET_ROLES).split("---\n").slice(2).join("---\n"));
       expect([r.name, n >= 300 && n <= 900]).toEqual([r.name, true]);
     }
-    expect(words(role("manager").prompt)).toBeLessThanOrEqual(1791); // was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
-    expect(words(WORKER_RULES)).toBeLessThan(520); // was 500; the worktree rule adds 17 words
+    expect(words(role("manager").prompt)).toBeLessThanOrEqual(1820); // was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
+    expect(words(WORKER_RULES)).toBeLessThan(550); // was 520 before the targeted-tests rule; was 500 before the worktree rule (+17 words)
   });
 
   test("each worker renders no longer than on main 46251f35; the manager is pinned at its size before R2-A (already over main)", () => {
     // manager was 14399 before the check.changes merge step (+113), 14512 before the machines pointer (+75)
-    const caps: Record<string, number> = { manager: 14587, architect: 5513, researcher: 4497, coder: 5564, reviewer: 5632, writer: 4529, steward: 4622, releaser: 4872, tester: 5634, debugger: 5482 };
+    // every cap grew by the targeted-tests rule (the shared worker line, +~140 chars; manager, coder, reviewer, releaser and tester each carry their own wording)
+    const caps: Record<string, number> = { manager: 14759, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 
@@ -133,7 +134,7 @@ describe("prompt size", () => {
       expect([r.name, text.match(/PLAN: <step 1>; <step 2>; <step 3>/g)]).toEqual([r.name, expect.arrayContaining([expect.any(String)])]);
       expect(text.match(/EXPECT: <N> min, <N>k tokens/g)).toHaveLength(1);
       expect(text).toContain("Never poll or sleep-loop");
-      expect(text).toContain("never repeatedly");
+      expect(text).toContain("Run only targeted tests");
       expect(text).toContain("No big downloads");
       for (const needle of ["Done when:", "Good:", "Bad:"]) expect([r.name, needle, text.includes(needle)]).toEqual([r.name, needle, true]);
     }
@@ -224,5 +225,21 @@ describe("{{WORKER_RULES}} placeholder and default_changed", () => {
     expect(kept.roleOverrides?.coder?.basedOn).not.toBe("0".repeat(64));
     expect(kept.roleOverrides?.coder?.prompt).toBe("My coder prompt");
     expect(() => updateRole(kept, "coder", { based_on: false as never })).toThrow("based_on must be true");
+  });
+});
+
+describe("targeted tests by default", () => {
+  test.each(["manager", "coder", "tester", "reviewer"])("%s text says targeted tests, never the full suite as routine", (name) => {
+    const text = renderRole(role(name), PRESET_ROLES);
+    expect(text).toMatch(/targeted tests/i);
+    expect(text).toContain("full suite");
+    expect(text).toContain("targeted run");
+    expect(text).not.toMatch(/once at the end|full suite once|suite once/i);
+    expect(text).not.toMatch(/rerun after every edit/);
+  });
+
+  test("the shared rule names the command and the three cases that allow the full suite", () => {
+    expect(WORKER_RULES).toContain("claude-manager test --changed");
+    expect(WORKER_RULES).toMatch(/owner's explicit order, in CI, or when the owner approves your one-line ask/);
   });
 });
