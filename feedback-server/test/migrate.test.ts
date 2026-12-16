@@ -36,7 +36,7 @@ describe("migration to v4", () => {
     test(`from v${v}: keeps every row, maps old statuses, and a second open changes nothing`, () => {
       const dir = legacy(v);
       const db = openDb(dir);
-      expect(version(db)).toBe(5);
+      expect(version(db)).toBe(6);
       const first = rows(db);
       expect(first).toEqual([
         { id: 1, status: "new", machine: "phone", labels: "[]", claimed_by: null, project: "" },
@@ -48,7 +48,7 @@ describe("migration to v4", () => {
       expect(db.query("SELECT name FROM device").all()).toEqual(v === 3 ? [{ name: "old" }] : []);
       db.close();
       const again = openDb(dir);
-      expect(version(again)).toBe(5);
+      expect(version(again)).toBe(6);
       expect(rows(again)).toEqual(first);
       again.close();
     });
@@ -61,7 +61,7 @@ describe("migration to v4", () => {
     raw.run("PRAGMA user_version = 3");
     raw.close();
     const db = openDb(dir);
-    expect(version(db)).toBe(5);
+    expect(version(db)).toBe(6);
     expect(rows(db)).toHaveLength(5);
     db.close();
   });

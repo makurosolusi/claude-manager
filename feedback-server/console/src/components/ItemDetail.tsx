@@ -6,6 +6,8 @@ import { KINDS, STATUSES, type Item } from "../lib/types.ts";
 import { Badge } from "../ui/badge.tsx";
 import { Button } from "../ui/button.tsx";
 import { Input } from "../ui/input.tsx";
+import { ItemAudit } from "./ItemAudit.tsx";
+import { ItemTriage } from "./ItemTriage.tsx";
 import { useNotify } from "./Toasts.tsx";
 
 const SELECT = "h-9 rounded-md border border-input bg-transparent px-2 text-sm";
@@ -35,6 +37,7 @@ export function ItemDetail({ id, onBack }: { id: number; onBack: () => void }) {
   const [item, setItem] = useState<Item | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"details" | "audit">("details");
 
   useEffect(() => {
     api.call<Item>("GET", `/v1/admin/items/${id}`).then((i) => { setItem(i); setForm(formOf(i)); }).catch((e: unknown) => setError(errorText(e)));
@@ -62,26 +65,38 @@ export function ItemDetail({ id, onBack }: { id: number; onBack: () => void }) {
         <Button size="sm" variant="ghost" onClick={onBack}>← Back</Button>
         <h2 className="text-lg font-semibold">#{item.id}</h2>
         <Badge variant="secondary">{item.status}</Badge>
+        {item.groupId && <Badge variant="outline">group #{item.groupId}</Badge>}
+        {item.category && <Badge variant="outline">{item.category}</Badge>}
+        {item.priority && <Badge variant={item.priority === "p1" ? "destructive" : "outline"}>{item.priority}</Badge>}
+        {item.assignedTo && <Badge variant="outline">→ {item.assignedTo}</Badge>}
         <span className="text-muted-foreground">{item.project} · {item.machine} · v{item.cmVersion} · {item.os} · seen {item.count}× · {fmtDate(item.createdAt)}</span>
       </div>
-      <Input aria-label="Title" value={form.title} onChange={(e) => set("title")(e.target.value)} />
-      <textarea className={AREA} aria-label="Body" value={form.body} onChange={(e) => set("body")(e.target.value)} />
-      <div className="flex flex-wrap gap-2">
-        <select className={SELECT} aria-label="Status" value={form.status} onChange={(e) => set("status")(e.target.value)}>
-          {[...STATUSES, ...(STATUSES.includes(item.status as never) ? [] : [item.status])].map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <select className={SELECT} aria-label="Kind" value={form.kind} onChange={(e) => set("kind")(e.target.value)}>
-          {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-        </select>
-        <Input className="max-w-64" aria-label="Labels" placeholder="labels, comma separated" value={form.labels} onChange={(e) => set("labels")(e.target.value)} />
+      <div role="tablist" className="flex gap-1">
+        {(["details", "audit"] as const).map((t) => <Button key={t} role="tab" aria-selected={tab === t} size="sm" variant={tab === t ? "secondary" : "ghost"} onClick={() => setTab(t)}>{t === "audit" ? "Audit" : "Details"}</Button>)}
       </div>
-      <Input aria-label="Note" placeholder="Note" value={form.note} onChange={(e) => set("note")(e.target.value)} />
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={Object.keys(patch).length === 0} onClick={() => void save()}>Save</Button>
-        <Button variant="outline" onClick={() => void copy(toMarkdown(item), "Markdown")}>Copy as Markdown</Button>
-        <Button variant="outline" onClick={() => void copy(toJson(item), "JSON")}>Copy as JSON</Button>
-        {item.status !== "trashed" && <Button variant="destructive" onClick={() => void trashWithUndo(api, [id], notify, onBack)}>Move to trash</Button>}
-      </div>
+      {tab === "audit" ? <ItemAudit id={id} /> : (
+        <>
+          <Input aria-label="Title" value={form.title} onChange={(e) => set("title")(e.target.value)} />
+          <textarea className={AREA} aria-label="Body" value={form.body} onChange={(e) => set("body")(e.target.value)} />
+          <div className="flex flex-wrap gap-2">
+            <select className={SELECT} aria-label="Status" value={form.status} onChange={(e) => set("status")(e.target.value)}>
+              {[...STATUSES, ...(STATUSES.includes(item.status as never) ? [] : [item.status])].map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <select className={SELECT} aria-label="Kind" value={form.kind} onChange={(e) => set("kind")(e.target.value)}>
+              {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+            </select>
+            <Input className="max-w-64" aria-label="Labels" placeholder="labels, comma separated" value={form.labels} onChange={(e) => set("labels")(e.target.value)} />
+          </div>
+          <Input aria-label="Note" placeholder="Note" value={form.note} onChange={(e) => set("note")(e.target.value)} />
+          <ItemTriage item={item} onChange={setItem} />
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={Object.keys(patch).length === 0} onClick={() => void save()}>Save</Button>
+            <Button variant="outline" onClick={() => void copy(toMarkdown(item), "Markdown")}>Copy as Markdown</Button>
+            <Button variant="outline" onClick={() => void copy(toJson(item), "JSON")}>Copy as JSON</Button>
+            {item.status !== "trashed" && <Button variant="destructive" onClick={() => void trashWithUndo(api, [id], notify, onBack)}>Move to trash</Button>}
+          </div>
+        </>
+      )}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { bulk, trashWithUndo } from "../lib/actions.ts";
+import { bulk, mergeSelected, trashWithUndo } from "../lib/actions.ts";
 import { useApi } from "../lib/api.ts";
 import { toggle, toggleAll } from "../lib/query.ts";
 import { EMPTY_FILTER, type Filter, type SortKey } from "../lib/types.ts";
@@ -26,6 +26,7 @@ export function ItemsPanel({ mode, onOpen }: { mode: "list" | "trash"; onOpen: (
   const run = async (r: BulkRequest) => {
     const ids = [...selected];
     if (r.action === "trash") await trashWithUndo(api, ids, notify, refresh);
+    else if (r.action === "merge") await mergeSelected(api, ids, notify, refresh);
     else if (r.action === "delete-forever" && !window.confirm(`Delete ${ids.length} item(s) forever? This cannot be undone.`)) return;
     else await bulk(api, { ids, ...r }, notify, refresh);
   };

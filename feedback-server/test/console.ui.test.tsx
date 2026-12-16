@@ -20,7 +20,8 @@ import { EMPTY_FILTER, type Item } from "../console/src/lib/types.ts";
 // test-only fixtures
 const item = (over: Partial<Item> = {}): Item => ({
   id: 7, kind: "bug", title: "doctor stops", status: "new", project: "demo", machine: "laptop", cmVersion: "3.22.1", os: "darwin", count: 2, labels: ["ui"],
-  note: null, claimedBy: null, claimedAt: null, trashedAt: null, createdAt: Date.UTC(2026, 11, 1, 10, 30), updatedAt: Date.UTC(2026, 11, 2), ...over,
+  note: null, claimedBy: null, claimedAt: null, trashedAt: null, createdAt: Date.UTC(2026, 11, 1, 10, 30), updatedAt: Date.UTC(2026, 11, 2),
+  groupId: null, category: null, priority: null, assignedTo: null, ...over,
 });
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 const noop = () => {};

@@ -7,6 +7,7 @@ import { consoleAsset } from "./console.route.ts";
 import { IMPORT_MAX_BYTES, type Config } from "./config.ts";
 import { fail, intParam, json, readJson } from "./http.ts";
 import { inbox, inboxAction, inboxItem, me } from "./inbox.route.ts";
+import { MergedSourceError } from "./items.merge.ts";
 import { getFeedback, listFeedback, updateFeedback } from "./items.store.ts";
 import { createRateLimiter } from "./rate.limit.ts";
 import { submit } from "./submit.route.ts";
@@ -79,7 +80,12 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
       if (!input.ok) return input.tooLarge ? fail(413, "body too large", "too-large") : fail(400, "body must be valid JSON");
       const parsed = parsePatch(input.value);
       if (!parsed.ok) return fail(400, parsed.error);
-      if (!/^\d+$/.test(params.id) || !updateFeedback(db, Number(params.id), parsed.value)) return fail(404, "not found");
+      try {
+        if (!/^\d+$/.test(params.id) || !updateFeedback(db, Number(params.id), parsed.value)) return fail(404, "not found");
+      } catch (e) {
+        if (e instanceof MergedSourceError) return fail(409, e.message, "merged", { ids: e.ids });
+        throw e;
+      }
       return json(200, getFeedback(db, Number(params.id)));
     }, { parse: "none" });
 }

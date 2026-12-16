@@ -5,12 +5,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Sort keys to columns; the only text ever put into ORDER BY. */
 const SORT_COL: Record<SortKey, string> = { createdAt: "created_at", updatedAt: "updated_at", count: "count" };
 
-const SUMMARY_COLS = "id, kind, title, status, project, machine, cm_version, os, count, labels, note, claimed_by, claimed_at, trashed_at, created_at, updated_at";
+const SUMMARY_COLS = "id, kind, title, status, project, machine, cm_version, os, count, labels, note, claimed_by, claimed_at, trashed_at, group_id, category, priority, assigned_to, created_at, updated_at";
 const FULL_COLS = `${SUMMARY_COLS}, body, device, fingerprint, client_id`;
 
 interface Raw {
   id: number; kind: string; title: string; status: string; project: string; machine: string; cm_version: string; os: string; count: number; labels: string;
   note: string | null; claimed_by: string | null; claimed_at: number | null; trashed_at: number | null; created_at: number; updated_at: number;
+  group_id: number | null; category: string | null; priority: string | null; assigned_to: string | null;
   body?: string; device?: string; fingerprint?: string; client_id?: string | null;
 }
 
@@ -18,12 +19,14 @@ interface Raw {
 export interface AdminItem {
   id: number; kind: string; title: string; status: string; project: string; machine: string; cmVersion: string; os: string; count: number; labels: string[];
   note: string | null; claimedBy: string | null; claimedAt: number | null; trashedAt: number | null; createdAt: number; updatedAt: number;
+  groupId: number | null; category: string | null; priority: string | null; assignedTo: string | null;
   body?: string; device?: string; fingerprint?: string; clientId?: string | null;
 }
 
 const toItem = (r: Raw): AdminItem => ({
   id: r.id, kind: r.kind, title: r.title, status: r.status, project: r.project, machine: r.machine, cmVersion: r.cm_version, os: r.os, count: r.count,
   labels: JSON.parse(r.labels) as string[], note: r.note, claimedBy: r.claimed_by, claimedAt: r.claimed_at, trashedAt: r.trashed_at, createdAt: r.created_at, updatedAt: r.updated_at,
+  groupId: r.group_id, category: r.category, priority: r.priority, assignedTo: r.assigned_to,
   ...(r.body === undefined ? {} : { body: r.body, device: r.device, fingerprint: r.fingerprint, clientId: r.client_id ?? null }),
 });
 
@@ -42,6 +45,10 @@ export function whereOf(f: ItemFilter, now: number, everything = false): { sql: 
   if (f.kind) { where.push("kind = ?"); args.push(f.kind); }
   if (f.project) { where.push("project = ?"); args.push(f.project); }
   if (f.machine) { where.push("machine = ?"); args.push(f.machine); }
+  if (f.category) { where.push("category = ?"); args.push(f.category); }
+  if (f.priority) { where.push("priority = ?"); args.push(f.priority); }
+  if (f.assignedTo) { where.push("assigned_to = ?"); args.push(f.assignedTo); }
+  if (f.groupId) { where.push("group_id = ?"); args.push(f.groupId); }
   if (f.label) { where.push("EXISTS (SELECT 1 FROM json_each(feedback.labels) WHERE value = ?)"); args.push(f.label); }
   if (f.q) { where.push("(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"); args.push(likeOf(f.q), likeOf(f.q)); }
   if (f.olderThanDays !== undefined) { where.push("updated_at < ?"); args.push(now - f.olderThanDays * DAY_MS); }

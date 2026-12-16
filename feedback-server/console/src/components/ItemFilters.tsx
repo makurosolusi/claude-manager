@@ -1,5 +1,5 @@
 import type { Filter, SortKey } from "../lib/types.ts";
-import { KINDS, STATUSES } from "../lib/types.ts";
+import { CATEGORIES, KINDS, PRIORITIES, STATUSES } from "../lib/types.ts";
 import { Input } from "../ui/input.tsx";
 
 const SELECT = "h-9 rounded-md border border-input bg-transparent px-2 text-sm";
@@ -34,6 +34,16 @@ export function ItemFilters({ filter, sort, order, onFilter, onSort, hideStatus 
       <Input className="max-w-36" placeholder="Project" aria-label="Project" value={filter.project} onChange={(e) => set("project")(e.target.value)} />
       <Input className="max-w-32" placeholder="Machine" aria-label="Machine" value={filter.machine} onChange={(e) => set("machine")(e.target.value)} />
       <Input className="max-w-28" placeholder="Label" aria-label="Label" value={filter.label} onChange={(e) => set("label")(e.target.value)} />
+      <select className={SELECT} aria-label="Category" value={filter.category} onChange={(e) => set("category")(e.target.value)}>
+        <option value="">Any category</option>
+        {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+      </select>
+      <select className={SELECT} aria-label="Priority" value={filter.priority} onChange={(e) => set("priority")(e.target.value)}>
+        <option value="">Any priority</option>
+        {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+      </select>
+      <Input className="max-w-28" placeholder="Assignee" aria-label="Assignee" value={filter.assignedTo} onChange={(e) => set("assignedTo")(e.target.value)} />
+      <Input className="max-w-24" placeholder="Group #" aria-label="Group" inputMode="numeric" value={filter.groupId} onChange={(e) => set("groupId")(e.target.value.replace(/\D/g, ""))} />
       {sort && order && onSort && (
         <>
           <select className={SELECT} aria-label="Sort" value={sort} onChange={(e) => onSort(e.target.value as SortKey, order)}>

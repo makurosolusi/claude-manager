@@ -5,6 +5,7 @@ import { filterBody, hasFilter } from "../lib/query.ts";
 import { EMPTY_FILTER, type CleanPreview, type Filter } from "../lib/types.ts";
 import { Button } from "../ui/button.tsx";
 import { Input } from "../ui/input.tsx";
+import { CleanSuggestions } from "./CleanSuggestions.tsx";
 import { ItemFilters } from "./ItemFilters.tsx";
 import { useNotify } from "./Toasts.tsx";
 
@@ -29,9 +30,9 @@ export function CleanView({ onTrashed }: { onTrashed?: () => void }) {
   const [filter, setFilter] = useState<Filter>(EMPTY_FILTER);
   const [preview, setPreview] = useState<CleanPreview | null>(null);
   const change = (f: Filter) => { setFilter(f); setPreview(null); };
-  const run = async (dryRun: boolean) => {
+  const run = async (dryRun: boolean, f: Filter = filter) => {
     try {
-      const r = await api.call<CleanPreview | { dryRun: false; trashed: number }>("POST", "/v1/admin/clean", { filter: filterBody(filter), dryRun });
+      const r = await api.call<CleanPreview | { dryRun: false; trashed: number }>("POST", "/v1/admin/clean", { filter: filterBody(f), dryRun });
       if (r.dryRun) setPreview(r);
       else { notify({ text: `Moved ${r.trashed} to the trash` }); setPreview(null); onTrashed?.(); }
     } catch (e) {
@@ -41,6 +42,7 @@ export function CleanView({ onTrashed }: { onTrashed?: () => void }) {
   return (
     <section className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">Pick a filter, preview the matches, then move them to the trash (30 days to restore them).</p>
+      <CleanSuggestions onPick={(f) => { setFilter(f); void run(true, f); }} />
       <ItemFilters filter={filter} onFilter={change} />
       <label className="flex items-center gap-2 text-sm">Older than
         <Input className="w-20" type="number" min={1} aria-label="Older than days" value={filter.olderThanDays} onChange={(e) => change({ ...filter, olderThanDays: e.target.value })} /> days

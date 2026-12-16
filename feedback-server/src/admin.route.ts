@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { ITEM_AREAS, adminItems } from "./admin.items.route.ts";
+import { TRIAGE_AREAS, adminTriage } from "./admin.triage.route.ts";
 import { identify } from "./auth.ts";
 import type { Config } from "./config.ts";
 import { fail, json, readJson } from "./http.ts";
@@ -30,6 +31,7 @@ export async function admin(req: Request, sub: string[], cfg: Config, db: Databa
   const [area, arg] = sub;
   const m = req.method;
   if (area && ITEM_AREAS.has(area)) return adminItems(req, sub, db);
+  if (area && TRIAGE_AREAS.has(area)) return adminTriage(req, sub, db);
   if (area === "tokens" && m === "POST" && !arg) {
     const b = await body(req, parseTokenCreate);
     if (b instanceof Response) return b;

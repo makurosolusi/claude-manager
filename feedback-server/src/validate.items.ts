@@ -1,4 +1,5 @@
 import { ADMIN_PAGE_DEFAULT, ADMIN_PAGE_MAX, BULK_MAX } from "./config.ts";
+import { parseTriageFilter, parseTriagePatch, type TriageFilter, type TriagePatch } from "./validate.triage.ts";
 import { isObj, KINDS, MAX_BODY, MAX_NOTE, MAX_PROJECT, MAX_TITLE, parseNewFeedback, PROJECT_RE, STATUSES, type Kind, type NewFeedback, type Result, type Status } from "./validate.ts";
 
 export const MAX_LABELS = 20;
@@ -13,7 +14,7 @@ export const SORTS = ["createdAt", "updatedAt", "count"] as const;
 export type SortKey = (typeof SORTS)[number];
 
 /** What the console filters by; the same shape drives list, export and clean. */
-export interface ItemFilter { q?: string; status?: Status; kind?: Kind; project?: string; machine?: string; label?: string; olderThanDays?: number }
+export interface ItemFilter extends TriageFilter { q?: string; status?: Status; kind?: Kind; project?: string; machine?: string; label?: string; olderThanDays?: number }
 export interface ListQuery { filter: ItemFilter; sort: SortKey; order: "asc" | "desc"; limit: number; cursor: string | null }
 
 const bad = (error: string): { ok: false; error: string } => ({ ok: false, error });
@@ -22,7 +23,9 @@ const statusOf = (s: string): Status | null => ((STATUSES as readonly string[]).
 
 /** Reads the filter fields of a query string or a JSON object; empty strings count as absent. */
 export function parseFilter(src: Record<string, unknown>): Result<ItemFilter> {
-  const f: ItemFilter = {};
+  const triage = parseTriageFilter(src);
+  if (!triage.ok) return triage;
+  const f: ItemFilter = { ...triage.value };
   const str = (k: string, max: number): string | undefined | null => {
     const v = src[k];
     if (v === undefined || v === "") return undefined;
@@ -74,12 +77,14 @@ const labelList = (v: unknown): string[] | null => {
   return [...new Set((v as string[]).map((l) => l.trim()))];
 };
 
-export interface ItemPatch { title?: string; body?: string; status?: Status; labels?: string[]; kind?: Kind; note?: string }
+export interface ItemPatch extends TriagePatch { title?: string; body?: string; status?: Status; labels?: string[]; kind?: Kind; note?: string }
 
-/** The PATCH body: any of title, body, status, labels, kind and note; at least one. */
+/** The PATCH body: any of title, body, status, labels, kind, note, category, priority and assignedTo; at least one. */
 export function parseItemPatch(input: unknown): Result<ItemPatch> {
   if (!isObj(input)) return bad("body must be a JSON object");
-  const p: ItemPatch = {};
+  const triage = parseTriagePatch(input);
+  if (!triage.ok) return triage;
+  const p: ItemPatch = { ...triage.value };
   const { title, body, status, labels, kind, note } = input;
   if (title !== undefined) {
     if (typeof title !== "string" || !title.trim() || title.length > MAX_TITLE) return bad(`title must be 1-${MAX_TITLE} characters`);
@@ -107,7 +112,7 @@ export function parseItemPatch(input: unknown): Result<ItemPatch> {
     if (typeof note !== "string" || note.length > MAX_NOTE) return bad(`note must be a string of at most ${MAX_NOTE} characters`);
     p.note = note;
   }
-  return Object.keys(p).length ? { ok: true, value: p } : bad("nothing to change: send title, body, status, labels, kind or note");
+  return Object.keys(p).length ? { ok: true, value: p } : bad("nothing to change: send title, body, status, labels, kind, note, category, priority or assignedTo");
 }
 
 /** `ids`: 1 to BULK_MAX positive integers, de-duplicated. */
@@ -148,7 +153,7 @@ export function parseClean(input: unknown): Result<{ filter: ItemFilter; dryRun:
   const filter = parseFilter(input.filter);
   if (!filter.ok) return filter;
   if (filter.value.status === "trashed") return bad("clean does not work on the trash");
-  if (!Object.keys(filter.value).length) return bad("filter needs at least one of q, status, kind, project, machine, label, olderThanDays");
+  if (!Object.keys(filter.value).length) return bad("filter needs at least one of q, status, kind, project, machine, label, category, priority, assignedTo, groupId, olderThanDays");
   return { ok: true, value: { filter: filter.value, dryRun: input.dryRun !== false } };
 }
 
