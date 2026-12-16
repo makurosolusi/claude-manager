@@ -31,7 +31,8 @@ const AUTOFS = /^(\/home|\/net|\/Network|\/System\/Volumes\/Data\/home)(\/|$)/;
 /** True when resolving `p` would touch a privacy-protected folder; such a path is used as given, never looked up. */
 export const isProtectedPath = (p: string): boolean => PROTECTED.test(`${p}/`);
 
-const neverLookUp = (p: string): boolean => isProtectedPath(p) || AUTOFS.test(p);
+/** True for a path that is never looked up: privacy-protected folders and autofs trigger points. */
+export const neverLookUp = (p: string): boolean => isProtectedPath(p) || AUTOFS.test(p);
 
 /** A path's parts after its root; Windows takes either slash. */
 const partsOf = (p: string): string[] => p.slice(parse(p).root.length).split(sep === "/" ? "/" : /[\\/]/).filter(Boolean);

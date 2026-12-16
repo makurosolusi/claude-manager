@@ -3,6 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { realPath } from "../storage/path.real.ts";
 import nodePath, { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { CliError } from "../cli.error.ts";
+import { safeRealpath, safeStat } from "../host/fs.safe.ts";
 
 // Path confinement for the workspace file APIs (PLAN/workspace decision 7): every path is a relative path under the real
 // path of a known project folder. Pure functions over the filesystem; the caller supplies the known project folders.
@@ -79,6 +80,17 @@ export function rootProblem(path: string): string | null {
   if (real === null) return "the project folder no longer exists";
   if (!statSync(real).isDirectory()) return "the project is not a folder";
   return namedRootProblem(real, realOrNull(homeDir()));
+}
+
+/** `rootProblem` for a path the owner just picked, looked at through fs.safe: a folder that does not answer is refused, never waited on. */
+export async function rootProblemSafe(path: string): Promise<string | null> {
+  const real = await safeRealpath(path);
+  if (!real.ok) return real.reason === "missing" ? "the project folder no longer exists" : `the project folder can't be read (${real.reason})`;
+  const st = await safeStat(real.value);
+  if (!st.ok) return `the project folder can't be read (${st.reason})`;
+  if (st.value.kind !== "dir") return "the project is not a folder";
+  const home = await safeRealpath(homeDir());
+  return namedRootProblem(real.value, home.ok ? home.value : null);
 }
 
 /** The real path of `cwd` when it is one of `known` project folders; refuses home, "/", files and anything unknown. */
