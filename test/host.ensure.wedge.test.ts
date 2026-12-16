@@ -35,6 +35,14 @@ describe("captureWedgeSample", () => {
     expect(logs).toEqual([`wedged host 4242: stack sample saved to ${file}`]);
   });
 
+  test("logs the host's last resolved path ahead of the sample line", async () => {
+    const { d, logs } = fakes({ crumb: () => "2026-12-16T01:08:59.000Z /Users/x/stuck.fifo" });
+    await captureWedgeSample(4242, d);
+    expect(logs).toHaveLength(2);
+    expect(logs[0]).toBe("wedged host 4242: last path it resolved (it may be stuck opening it): 2026-12-16T01:08:59.000Z /Users/x/stuck.fifo");
+    expect(logs[1]).toContain("stack sample saved");
+  });
+
   test("other platforms run nothing", async () => {
     const { d, logs, argvs } = fakes({ platform: "linux" });
     expect(await captureWedgeSample(4242, d)).toBeNull();

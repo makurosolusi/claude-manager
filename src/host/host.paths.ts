@@ -22,6 +22,8 @@ export function removeHostSock(path: string = hostSockPath()): void {
 export const hostPidPath = () => join(hostDir(), "host.pid");
 export const hostStatePath = () => join(hostDir(), "state.json");
 export const hostLogPath = () => join(hostDir(), "host.log");
+/** The host overwrites this before every path resolution (storage/path.real.ts): after a freeze it names the path it stuck on. */
+export const hostRealpathPath = () => join(hostDir(), "last-realpath.txt");
 /** ISO times of recent host spawns, for the restart cap. */
 export const hostStartsPath = () => join(hostDir(), "starts.json");
 /** Held while checking for a live host and binding the socket. */
