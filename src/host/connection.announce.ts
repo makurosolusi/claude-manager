@@ -25,12 +25,21 @@ export function announceTitle(ev: ConnSwitchEvent): string {
 
 /** On a node only: files the event as a report for its principal (alert when chats stop, progress otherwise). False off a node. */
 export function reportOnNode(ev: ConnSwitchEvent): boolean {
+  const managers = ev.managers.length ? `managers: ${ev.managers.join(", ")}` : "managers: none";
+  const body = `${ev.at} on ${ev.host}\nfrom: ${ref(ev.from)}\nto: ${ref(ev.to)}\ncause: ${ev.cause}\n${managers}\nworkers: ${workerCount(ev.workers)}`;
+  return reportTextOnNode(ev.kind === "dead" || ev.kind === "all-exhausted" ? "alert" : "progress", announceTitle(ev), body);
+}
+
+/** The project label of host-level reports (connection outages), the same one `ownerAlert` uses on the laptop. */
+export const HOST_REPORT_PROJECT = "connections";
+
+/** On a node only: files one report for its principal. False off a node. */
+export function reportTextOnNode(kind: "alert" | "progress", title: string, body: string): boolean {
   if (!readRole()) return false;
   const db = openNodesDb();
   try {
-    const managers = ev.managers.length ? `managers: ${ev.managers.join(", ")}` : "managers: none";
-    const body = `${ev.at} on ${ev.host}\nfrom: ${ref(ev.from)}\nto: ${ref(ev.to)}\ncause: ${ev.cause}\n${managers}\nworkers: ${workerCount(ev.workers)}`;
-    appendReport(db, { kind: ev.kind === "dead" || ev.kind === "all-exhausted" ? "alert" : "progress", title: announceTitle(ev), body });
+    // A host-level report belongs to no manager's project: the explicit label keeps its Telegram prefix "<machine> · connections".
+    appendReport(db, { kind, title, body, project: HOST_REPORT_PROJECT });
     return true;
   } finally {
     db.close();

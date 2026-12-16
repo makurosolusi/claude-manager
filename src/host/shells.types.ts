@@ -27,5 +27,7 @@ export interface ShellInfo {
   expectSource?: ShellExpectSource;
   progress?: ShellProgress;
   state: ShellState;
+  /** Epoch ms the host found its process gone without an end event; set = finished (shown "ended", not as running). */
+  endedAt?: number;
   outputFile?: string;
 }

@@ -11,6 +11,8 @@ export { principalId };
 import { addNode, ACTION_TIMEOUT_MS, allNodes, DIGEST_HEADER, getNode, parseRemoteJson, remoteStatus, removeNode, sshFail, STATUS_TIMEOUT_MS, type NodeRow } from "./nodes.service.ts";
 import { runSsh as realRunSsh, type RunSsh } from "./nodes.ssh.ts";
 import { countPulled, runReply } from "./nodes.reply.command.ts";
+import { recordReply } from "./nodes.threads.ts";
+import { maskText } from "../claude/secret.mask.ts";
 import { NODE_SENDS_PER_HOUR } from "./nodes.config.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
 import { cleanIdentity, cleanLabel, identityHeader, type PeerIdentity } from "../control/peer.identity.ts";
@@ -183,10 +185,14 @@ async function send(c: Ctx, args: string[]): Promise<number> {
   const timeoutMs = values.timeout === undefined ? undefined : parseTimeout(values.timeout, "send");
   const n = getNode(c.db, name);
   if (!takeSend(c.db, n.name, c.cap, c.now())) throw new CliError(`nodes send: ${n.name} already got ${c.cap} messages in the last hour (limit per hour)`, 1, "conflict");
-  const text = `${identityHeader(c.identity(callerOf(c.env).id))} ${values.text}`;
+  const from = c.identity(callerOf(c.env).id);
+  const text = `${identityHeader(from)} ${values.text}`;
+  const sendId = Bun.randomUUIDv7();
   const remote = ["managers", "message", id, "--text", text, ...(values.wait ? ["--wait", ...(values.timeout ? ["--timeout", values.timeout] : [])] : []), "--json"];
   const r = await c.ssh(n.alias, remote, { timeoutMs: values.wait ? (timeoutMs ?? 30 * 60_000) + SEND_WAIT_SLACK_MS : ACTION_TIMEOUT_MS });
   if (r.code !== 0) throw sshFail(`nodes send to ${n.name}`, { ...r, stderr: r.stderr || r.stdout });
+  // Recorded only now, after the node took it, so the dashboard's conversation shows what was delivered (a failed send throws above).
+  recordReply(c.db, { id: sendId, node: n.name, thread: `send-${id}`, nodeManagerId: id, fromLabel: from.label, machine: from.machine, text: maskText(values.text.trim(), { prose: true }).text.slice(0, BODY_MAX), byOwner: false, at: c.now() });
   c.out(withReplyFrom(r.stdout.trimEnd(), n.name, id));
   return 0;
 }

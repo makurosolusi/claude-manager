@@ -9,7 +9,7 @@ import { CliError } from "../cli.error.ts";
 import { resolveClaudeBin } from "./claude.bin.ts";
 import { readList } from "./connection.store.ts";
 import { entryFp } from "./connection.fingerprint.ts";
-import type { ConnErrorClass, ConnTestResult } from "./connections.types.ts";
+import type { ConnEntry, ConnErrorClass, ConnTestResult } from "./connections.types.ts";
 
 export const TEST_TIMEOUT_MS = 45_000;
 /** Spend cap for the one "ping" turn. */
@@ -78,12 +78,33 @@ export function explain(detail: string): string {
  * settings, no session saved) with its URL and token. Never returns or logs the token. Health is not marked here (the
  * caller records the result). `signal` kills the turn (the host is stopping).
  */
-export async function testConnection(input: TestInput, o: { claudeBin?: string; run?: OneshotRun; signal?: AbortSignal } = {}): Promise<TestResult> {
+export async function testConnection(input: TestInput, o: PingOptions = {}): Promise<TestResult> {
   if (typeof input.id !== "string" || !input.id) throw new CliError("id: expected a connection id from the list");
   const entry = readList().entries.find((e) => e.id === input.id);
   if (!entry) throw new CliError(`connection ${input.id} not found; reload the list`, 1, "not_found");
   if (entry.kind !== "token") throw new CliError("only token connections can be tested here; the Claude login is checked on the Claude page");
   if (running || Date.now() - lastTestAt() < TEST_COOLDOWN_MS) throw new TestThrottledError();
+  stamp(); // another process starting a test now sees this one
+  running = true;
+  try {
+    return await ping(entry, o);
+  } finally {
+    running = false;
+    stamp();
+  }
+}
+
+/**
+ * The host's own cheap check of `entry` (token or login): the same one-turn ping as the owner's Test, outside its
+ * cooldown, so an automatic check never refuses the owner's Test button nor is refused by it. The caller paces it
+ * (connection.probe.ts).
+ */
+export const probeConnection = (entry: ConnEntry, o: PingOptions = {}): Promise<TestResult> => ping(entry, o);
+
+export interface PingOptions { claudeBin?: string; run?: OneshotRun; signal?: AbortSignal }
+
+/** One isolated `claude -p` turn through `entry`; never returns or logs the token. */
+async function ping(entry: ConnEntry, o: PingOptions): Promise<TestResult> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(entryEnv(process.env, entry))) if (v !== undefined) env[k] = v;
   env[ONESHOT_ENV] = "1";
@@ -96,8 +117,6 @@ export async function testConnection(input: TestInput, o: { claudeBin?: string; 
     ok, message: ok ? "Connected. Claude Code answered through this endpoint." : explain(detail), fp,
     latencyMs: Math.round(performance.now() - started), errorClass: ok ? null : classify(detail),
   });
-  stamp(); // another process starting a test now sees this one
-  running = true;
   try {
     const res = await (o.run ?? defaultRun)(argv, { cwd, env, stdin: "ping", timeoutMs: TEST_TIMEOUT_MS, ...(o.signal ? { signal: o.signal } : {}) });
     let envelope: { is_error?: boolean; result?: unknown } | undefined;
@@ -111,8 +130,6 @@ export async function testConnection(input: TestInput, o: { claudeBin?: string; 
   } catch (err) {
     return done(false, err instanceof OneshotError ? err.cause : (err as Error).message);
   } finally {
-    running = false;
-    stamp();
     rmSync(cwd, { recursive: true, force: true });
   }
 }

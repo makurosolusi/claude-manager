@@ -1,8 +1,8 @@
 {
   "compilerOptions": {
-    "lib": ["ESNext"], "target": "ESNext", "module": "Preserve", "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true, "verbatimModuleSyntax": true, "resolveJsonModule": true, "noEmit": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable"], "target": "ESNext", "module": "Preserve", "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true, "verbatimModuleSyntax": true, "resolveJsonModule": true, "noEmit": true, "jsx": "react-jsx",
     "strict": true, "skipLibCheck": true, "noUncheckedIndexedAccess": true, "types": ["bun"]
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "scripts", "console/src"]
 }

@@ -24,10 +24,12 @@ interface Props {
   onMove: (by: -1 | 1) => void; onPrefer: () => void; onEdit: () => void; onRemove: () => void; onTest: () => void; onSwitch: () => void;
   /** Merge (keep the original) or Replace (keep this row) for a duplicate; unset = not offered. */
   onDedupe?: (how: "merge" | "replace") => void;
+  /** "Same account as ...: not a backup." on the first entry of a group sharing a fingerprint. */
+  sameNote?: string | null;
 }
 
 /** One connection of the list: name, host, fingerprint, state chip, expiry, who uses it, and its actions. */
-export function ConnectionRow({ e, usedByKnown, index, count, active, manual, preferred, canWrite, busy, drag, testNote, onMove, onPrefer, onEdit, onRemove, onTest, onSwitch, onDedupe }: Props) {
+export function ConnectionRow({ e, usedByKnown, index, count, active, manual, preferred, canWrite, busy, drag, testNote, onMove, onPrefer, onEdit, onRemove, onTest, onSwitch, onDedupe, sameNote }: Props) {
   const chip = stateChip(e, active);
   const expiry = expiryText(e);
   const edge = drag.over?.id === e.id && drag.dragging !== e.id ? drag.over.edge : null;
@@ -62,6 +64,7 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
         <span>Quota: {e.quota}</span>
       </div>
       <p className="text-xs text-muted-foreground">Used by: {usedByText(e, usedByKnown)} · {lastCallText(e)}</p>
+      {sameNote && <p role="note" className="text-xs text-tone-warning-fg">{sameNote}</p>}
       {e.duplicateOf && (
         <p role="note" className="flex flex-wrap items-center gap-2 text-xs text-tone-warning-fg">
           <span>Duplicate of {e.duplicateOf.name}: the same {e.kind === "login" ? "Claude login" : "token"}. Keep one.</span>

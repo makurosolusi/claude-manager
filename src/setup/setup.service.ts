@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, lstatSync, realpathSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { installClaudeSetup, goLive } from "../commands/install.command.ts";
@@ -28,7 +29,7 @@ export interface SetupStatus {
 /** Test seams; the defaults are the real shell, PATH and the running binary. */
 export interface SetupDeps { /** Rewrites a stale service unit (test seam). */ refreshService?: () => Promise<boolean>; binary?: string; pathEnv?: string; shell?: string; findClaude?: () => Promise<string | undefined>; /** Throws while sleep mode is on. */ assertAwake?: () => Promise<void> }
 
-const binaryOf = (deps: SetupDeps): string | undefined => deps.binary ?? (isCompiledBinary() ? realpathSync(process.execPath) : undefined);
+const binaryOf = (deps: SetupDeps): string | undefined => deps.binary ?? (isCompiledBinary() ? realPath(process.execPath) : undefined);
 
 /** What each of the three things the app sets up looks like right now. Read-only. */
 export async function setupStatus(deps: SetupDeps = {}): Promise<SetupStatus> {

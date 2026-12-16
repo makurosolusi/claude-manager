@@ -1,4 +1,4 @@
-import type { ConnErrorClass, ConnSwitchEvent, ConnUsedBy, Fingerprint } from "../claude/connections.types.ts";
+import type { ConnEntry, ConnErrorClass, ConnSwitchEvent, ConnTestResult, ConnUsedBy, Fingerprint } from "../claude/connections.types.ts";
 import type { HostEnvFound } from "./connection.hostenv.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
@@ -67,4 +67,6 @@ export interface FailoverDeps {
   /** For an unknown turn failure: nobody at the machine, and the node report (defaults: crash.cut.ts). */
   unattended?: (rec: ManagerRecord) => boolean;
   report?: (title: string, body: string, managerId: string) => boolean;
+  /** One cheap real call through `entry` (connection.check.ts testConnection) before a 401/403 marks it; none = mark at once. */
+  probe?: (entry: ConnEntry, signal: AbortSignal) => Promise<ConnTestResult>;
 }

@@ -1,0 +1,7 @@
+# Don't auto-install peer deps: bun-plugin-tailwind peers on `bun`, which would put the npm `bun` executable in node_modules/.bin.
+[install]
+peer = false
+
+[test]
+# Builds console/dist when it is missing: src/console.route.ts imports it as text.
+preload = ["./test/preload.ts"]

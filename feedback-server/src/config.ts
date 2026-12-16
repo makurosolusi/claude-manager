@@ -17,6 +17,38 @@ export const MAX_COMMENTS_PER_ITEM = 200;
 /** Reader tokens are stamped as used at most this often, so reads do not write on every request. */
 export const LAST_USED_GRANULARITY_MS = 60_000;
 
+/** Trashed items are purged for good after this many days (hourly sweep, and once at start). */
+export const TRASH_KEEP_DAYS = 30;
+export const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+/** Admin item API: ids per bulk call, items per import, import body size, samples in a clean preview, page sizes, export batch. */
+export const BULK_MAX = 500;
+export const IMPORT_MAX = 1000;
+export const IMPORT_MAX_BYTES = 8 * 1024 * 1024;
+export const CLEAN_SAMPLES = 20;
+export const ADMIN_PAGE_DEFAULT = 50;
+export const ADMIN_PAGE_MAX = 200;
+export const EXPORT_BATCH = 200;
+
+/** Near-duplicates: Jaccard on word sets at or above this joins a group; at most this many open items of the project are compared; each text is cut to this many words. */
+export const SIMILAR_THRESHOLD = 0.6;
+export const SIMILAR_CANDIDATES = 500;
+export const SIMILAR_WORD_CAP = 80;
+/** Spam: more distinct hosts linked than this, or SPAM_BURST_MAX near-identical (Jaccard at least SPAM_BURST_SIMILARITY) reports from one address within SPAM_BURST_MINUTES, sets status spam. At most SPAM_BURST_SCAN recent reports of that address are compared. */
+export const SPAM_MAX_LINKS = 3;
+export const SPAM_BURST_MAX = 8;
+export const SPAM_BURST_MINUTES = 10;
+export const SPAM_BURST_SIMILARITY = 0.9;
+export const SPAM_BURST_SCAN = 100;
+/** Triage admin API: rules the server keeps, rules and audit entries per page. */
+export const RULES_MAX = 200;
+/** Clean-up suggestions: spam and done items older than these many days, and untouched new items. */
+export const SUGGEST_SPAM_DAYS = 14;
+export const SUGGEST_DONE_DAYS = 90;
+export const SUGGEST_NEW_DAYS = 180;
+/** Stats windows in days. */
+export const STATS_WINDOWS = [7, 30] as const;
+export const STATS_PROJECTS_MAX = 50;
+
 export interface Limits {
   perIpPerHour: number;
   dailyCap: number;

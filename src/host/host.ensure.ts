@@ -8,10 +8,11 @@ import { winProcess, type WinProcRun } from "../machine/process.list.win.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { HostDownError, pingHost } from "./host.client.ts";
+import { captureWedgeSample } from "./host.sample.ts";
 import { sockPathProblem } from "./host.socket.ts";
 import type { PingResult } from "./host.types.ts";
 import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath, hostStoppedPath, removeHostSock } from "./host.paths.ts";
-import { hostLog, loadState, logTail, readPid, readStarts, writeStarts } from "./host.state.ts";
+import { hostLog, logTail, readPid, readStarts, writeStarts } from "./host.state.ts";
 
 /** Restart cap (PLAN/10 §1.5): at most this many spawns per window, then ensureHost throws with the last cause. */
 export const HOST_START_CAP = 3;
@@ -89,45 +90,21 @@ export function wedgedLongEnough(pid: number, now = Date.now()): boolean {
 
 /** What `stopWedgedHost` needs of the system; tests pass fakes. */
 export interface WedgeDeps {
-  /** Parent pid and command line of `pid`, or null when it is gone. */
-  ps: (pid: number) => { ppid: number; command: string } | null;
   kill: (pid: number, signal: NodeJS.Signals) => void;
   alive: (pid: number) => boolean;
+  /** Takes a stack sample of the host before it is stopped; never throws. Absent: none is taken. */
+  sample?: (pid: number) => Promise<unknown>;
 }
 
-function psInfo(pid: number): { ppid: number; command: string } | null {
-  if (process.platform === "win32") {
-    try {
-      return winProcess(pid);
-    } catch (err) {
-      hostLog(`wedged host: pid ${pid} not verified, left alone: ${err instanceof Error ? err.message : String(err)}`);
-      return null; // unverified: never signalled
-    }
-  }
-  const out = Bun.spawnSync(["ps", "-o", "ppid=,command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
-  const m = /^\s*(\d+)\s+(.*)$/.exec(new TextDecoder().decode(out.stdout).trim());
-  return m ? { ppid: Number(m[1]), command: m[2]! } : null;
-}
-
-const REAL_WEDGE: WedgeDeps = { ps: psInfo, kill: (pid, sig) => process.kill(pid, sig), alive: pidAlive };
+const REAL_WEDGE: WedgeDeps = { kill: (pid, sig) => process.kill(pid, sig), alive: pidAlive, sample: (pid) => captureWedgeSample(pid) };
 
 /**
- * Stops a wedged host (Unix): first the manager children state.json lists, each only after `ps` shows it is the host's
- * own child running that session (a recycled pid is never signalled), then the host (SIGTERM, SIGKILL after a grace).
- * Runs under the ensure lock, so a second ensure caller can't spawn a host while this one stops it. Returns the children signalled.
+ * Stops a wedged host: the host process only (SIGTERM, SIGKILL after a grace), never its manager children. They run in
+ * their own process groups on files, not pipes, so they outlive it; the next host adopts each from its checkpoint
+ * (manager.checkpoint.ts) or, without one, reaps it at boot after checking its command line (`reapOrphans`).
+ * Runs under the ensure lock, so a second ensure caller can't spawn a host while this one stops it.
  */
-export async function stopWedgedHost(hostPid: number, d: WedgeDeps = REAL_WEDGE): Promise<number[]> {
-  let managers: { id: string; pid: number | null }[] = [];
-  try {
-    managers = loadState().managers;
-  } catch (err) {
-    hostLog(`wedged host ${hostPid}: state.json unreadable, stopping the host only: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  const ours = managers.filter((m) => {
-    if (typeof m.pid !== "number" || m.pid <= 1) return false;
-    const info = d.ps(m.pid);
-    return info !== null && info.ppid === hostPid && info.command.includes(m.id);
-  }).map((m) => m.pid!);
+export async function stopWedgedHost(hostPid: number, d: WedgeDeps = REAL_WEDGE): Promise<void> {
   const signal = (pid: number, sig: NodeJS.Signals) => {
     try {
       d.kill(pid, sig);
@@ -135,14 +112,13 @@ export async function stopWedgedHost(hostPid: number, d: WedgeDeps = REAL_WEDGE)
       hostLog(`wedged host ${hostPid}: ${sig} to pid ${pid} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
-  for (const pid of ours) signal(pid, "SIGTERM");
+  if (d.sample) await d.sample(hostPid); // before any signal: a restart destroys the frozen stack
   signal(hostPid, "SIGTERM");
   for (const deadline = Date.now() + HOST_STOP_GRACE_MS; d.alive(hostPid) && Date.now() < deadline;) await Bun.sleep(POLL_MS);
   if (d.alive(hostPid)) signal(hostPid, "SIGKILL");
-  const detail = `stopped host pid ${hostPid}, unanswered for ${HOST_WEDGED_MS / 1000} s, and ${ours.length} manager child${ours.length === 1 ? "" : "ren"}; restarting it`;
+  const detail = `stopped host pid ${hostPid}, unanswered for ${HOST_WEDGED_MS / 1000} s; its managers keep running and the new host takes them over; restarting it`;
   hostLog(`autopilot: ${detail}`);
   await recordAutopilot("recovered", null, detail);
-  return ours;
 }
 
 /**

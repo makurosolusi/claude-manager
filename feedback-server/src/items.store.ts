@@ -1,4 +1,6 @@
 import type { Database } from "bun:sqlite";
+import { assertNotMerged } from "./items.merge.ts";
+import { triageNew } from "./triage.apply.ts";
 import type { NewFeedback, Status } from "./validate.ts";
 
 /** Items in these states still collect duplicates (within the same project). */
@@ -52,7 +54,14 @@ export function addFeedback(db: Database, f: NewFeedback, who: Sender, now = Dat
     }
     const r = db.query("INSERT INTO feedback (kind, title, body, cm_version, os, device, fingerprint, client_id, project, machine, sender_hash, ip_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(f.kind, f.title, f.body, f.cmVersion, f.os, who.scope, f.fingerprint, f.clientId, f.project, who.machine, who.senderHash, who.ipHash, now, now);
-    return { id: Number(r.lastInsertRowid), duplicate: false };
+    const id = Number(r.lastInsertRowid);
+    // Triage is a nicety: if it fails, its writes roll back with its own savepoint (a nested transaction) and the report stays a plain new item.
+    try {
+      db.transaction(() => triageNew(db, id, f, who.ipHash, now))();
+    } catch (e) {
+      console.warn(`triage failed for item ${id}, kept as new: ${e instanceof Error ? `${e.name}: ${e.message}` : "unknown error"}`);
+    }
+    return { id, duplicate: false };
   })();
 }
 
@@ -83,6 +92,7 @@ export function updateFeedback(db: Database, id: number, p: { status: Status; la
   return db.transaction(() => {
     const row = db.query("SELECT labels FROM feedback WHERE id = ?").get(id) as { labels: string } | null;
     if (!row) return false;
+    if (p.status !== "trashed") assertNotMerged(db, [id]);
     const labels = JSON.parse(row.labels) as string[];
     if (p.label && !labels.includes(p.label)) labels.push(p.label);
     const claimed = p.status === "claimed";

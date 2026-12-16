@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { realpathSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { resolve } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
@@ -52,7 +52,7 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
     all: { type: "boolean", default: false }, yes: { type: "boolean", default: false }, ...DEV_HOOK_OPTION,
   });
   // Show the real path the manager will work in (git root, else the folder itself, else home).
-  const projectDir = realpathSync(sleepRoot(v.project ? resolve(v.project as string) : undefined));
+  const projectDir = realPath(sleepRoot(v.project ? resolve(v.project as string) : undefined));
   const scope = v.all ? ("all" as const) : ("managers" as const);
   const input = { until: v.until as string | undefined, for: v.for as string | undefined, maxContinues: parseContinues(v["max-continues"] as string | undefined), projectDir, scope };
   const devHook = v["dev-hook"] as boolean;

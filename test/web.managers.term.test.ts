@@ -10,7 +10,7 @@ import { holderText, TerminalBar } from "../src/web/components/manager.terminal.
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { applyEvent, emptyChat, needsYou, type WireEvent } from "../src/web/lib/managers.model.ts";
 import { ManagersSocket, type SocketLike } from "../src/web/lib/managers.socket.ts";
-import { b64ToBytes, bytesToB64, emptyTerm, hasKeyboard, MODE_SWITCH_BODY, reduceTerm, setMode, TAKING, type TermInput, type TermState } from "../src/web/lib/managers.term.ts";
+import { b64ToBytes, bytesToB64, emptyTerm, hasKeyboard, reduceTerm, setMode, TAKING, type TermInput, type TermState } from "../src/web/lib/managers.term.ts";
 import { isSyntheticTurnEnd } from "../src/web/lib/managers.turn.ts";
 import { fitGrid, FIT_MAX, FIT_MIN } from "../src/web/lib/terminal.fit.ts";
 
@@ -144,15 +144,13 @@ describe("mode switch", () => {
     manager: rec({ mode }), costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onResume: noop, onRename: noop, onForget: noop, onMode: noop, ...over,
   }));
 
-  test("the menu offers the other mode, enabled, with a confirm that explains the restart", () => {
+  test("the menu offers the handoff to the other mode, enabled when idle", () => {
     const chat = header("chat");
-    expect(chat).toMatch(/<button type="button"(?![^>]*disabled="")[^>]*>Switch to terminal<\/button>/);
-    expect(chat).toContain(MODE_SWITCH_BODY);
-    expect(chat).toContain("Pending approvals are denied and the manager restarts in the other mode.");
-    expect(header("terminal")).toMatch(/>Switch to chat<\/button>/);
+    expect(chat).toMatch(/<button type="button"(?![^>]*disabled="")[^>]*>Return to terminal<\/button>/);
+    expect(header("terminal")).toMatch(/<button type="button"(?![^>]*disabled="")[^>]*>Continue in web<\/button>/);
     expect(chat).not.toContain("coming in v0.6.1");
-    expect(header("chat", { busy: "mode" })).toMatch(/<button type="button"[^>]*disabled=""[^>]*>Switch to terminal<\/button>/);
-    expect(header("chat", { readOnly: true })).not.toContain("Switch to");
+    expect(header("chat", { busy: "mode" })).toMatch(/<button type="button"[^>]*disabled=""[^>]*>Switching…<\/button>/);
+    expect(header("chat", { readOnly: true })).not.toContain("Return to terminal");
   });
 
   test("the cost never shrinks behind the buttons: the status row wraps and the cost keeps its width", () => {

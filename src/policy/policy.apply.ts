@@ -1,6 +1,7 @@
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
+import { realPath } from "../storage/path.real.ts";
 import { CliError } from "../cli.error.ts";
 import { checkPolicy } from "../commands/doctor.policy.ts";
 import { type ConfigBuild, StaleConfigError, withConfigLock } from "../config/config.apply.ts";
@@ -272,7 +273,7 @@ async function assertEnforced(config: Config, manifest: Manifest, managed: strin
 /** 400 unless `dir` is an absolute, existing directory (a git repo is not required); returns its realpath. */
 function projectRootOf(dir: string): string {
   if (!isAbsolute(dir) || !existsSync(dir) || !statSync(dir).isDirectory()) throw new CliError(`${dir} is not an existing absolute directory: sleep mode needs a project folder`);
-  return realpathSync(dir);
+  return realPath(dir);
 }
 
 export interface SleepOnInput { until?: string; for?: string; maxContinues?: number; projectDir: string; scope?: SleepScope }

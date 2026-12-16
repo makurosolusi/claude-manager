@@ -1,5 +1,6 @@
-import { closeSync, lstatSync, realpathSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
+import { realPath } from "../storage/path.real.ts";
 import { CliError } from "../cli.error.ts";
 import { sniffImage, type ImageType } from "../workspace.image.ts";
 import { atomicWrite } from "./workspace.atomic.ts";
@@ -46,7 +47,7 @@ function stat(p: string) {
 
 const realpathOrNull = (p: string) => {
   try {
-    return realpathSync(p);
+    return realPath(p);
   } catch {
     return null; // absent or dangling: the stat that follows reports it
   }

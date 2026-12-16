@@ -1,0 +1,14 @@
+@import "tailwindcss";
+@import "./theme.css";
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  body {
+    @apply bg-background font-sans text-[13px] text-foreground antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2;
+  }
+}

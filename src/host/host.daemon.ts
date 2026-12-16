@@ -8,7 +8,8 @@ import { PTY_DRAIN_MAX_MS } from "./host.busy.ts";
 import { HANDOFF_HOOK_TIMEOUT_MS } from "./host.restart.files.ts";
 import { pingHost } from "./host.client.ts";
 import { guardHandlers } from "./host.dispatch.ts";
-import { ensureHostDir, hostPidPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
+import { trackRealPaths } from "../storage/path.real.ts";
+import { ensureHostDir, hostPidPath, hostRealpathPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
 import { serveHost, sockPathProblem, type HostHandlers } from "./host.socket.ts";
 import { emptyState, flushState, hostLog, loadState, readPid, removePidIf, writePid } from "./host.state.ts";
 import { isHostProcess } from "./host.ensure.ts";
@@ -76,6 +77,7 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
   const unbindable = sockPathProblem(hostSockPath());
   if (unbindable) throw new CliError(unbindable);
   ensureHostDir();
+  trackRealPaths(hostRealpathPath()); // only the host does: a CLI or hook process must stay fast
   const startedAt = new Date();
   let boot = emptyState();
   try {
@@ -101,6 +103,7 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
 
   let resolveClosed!: () => void;
   const closed = new Promise<void>((r) => (resolveClosed = r));
+  void closed.then(() => trackRealPaths(null));
   let stopping: Promise<void> | null = null;
   let server: ReturnType<typeof serveHost> | undefined;
 

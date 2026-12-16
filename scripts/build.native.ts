@@ -4,8 +4,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import pkg from "../package.json" with { type: "json" };
 import { BotFace } from "../src/web/bots/index.ts";
+import { codesignArgs } from "../src/install/sign.local.ts";
 import { buildBinary } from "./build.ts";
-import { describeSigning, notarizeCommand, signingMode, signPlan } from "./native.signing.ts";
 
 // `bun run build:native [--arch arm64|x86_64] [--out <dir>]`: builds dist/native/claude-manager.app (macOS only), a
 // window around the dashboard (native/macos/*.swift) with the CLI bundled inside. See docs/native.md.
@@ -153,23 +153,13 @@ export async function buildNativeApp(out = "dist/native", arch: Arch = nativeArc
   await Bun.write(p.plist, infoPlist(pkg.version));
   run(["plutil", "-lint", p.plist]);
 
-  // Ad hoc unless CM_SIGN_IDENTITY is set (scripts/native.signing.ts); then Developer ID + hardened runtime, and notarized when credentials are set.
-  const signing = signingMode();
-  console.log(describeSigning(signing));
-  const entitlements = join(import.meta.dir, "..", "native", "macos", "entitlements.plist");
-  for (const cmd of signPlan(signing, { cli: join(p.macos, APP_NAME), exe: join(p.macos, APP_EXECUTABLE), app: p.app, entitlements })) run(cmd);
+  // Ad hoc only: the CLI inside first (with the CLI's stable identifier, as scripts/sign.ts), the bundle last so its seal covers it.
+  run(codesignArgs(join(p.macos, APP_NAME)));
+  run(["codesign", "--force", "--sign", "-", p.app]);
   run(["codesign", "--verify", "--strict", "--deep", p.app]);
-  if (signing.mode === "developer-id" && signing.notary) {
-    // The ticket is stapled to the app, so zip and dmg are made after it: they carry the notarized app and work offline.
-    run(["ditto", "-c", "-k", "--keepParent", p.app, p.zip]);
-    run(notarizeCommand(signing.notary, p.zip));
-    run(["xcrun", "stapler", "staple", p.app]);
-    rmSync(p.zip, { force: true });
-  }
   run(["ditto", "-c", "-k", "--keepParent", p.app, p.zip]);
   // -verbose: hdiutil is silent on failure otherwise (that is how the ENOSPC above was found); run() prints it on error only.
   run(["hdiutil", "create", "-verbose", "-volname", APP_NAME, "-srcfolder", p.app, "-size", `${dmgSizeMb(p.app)}m`, "-ov", "-format", "UDZO", p.dmg]);
-  if (signing.mode === "developer-id") run(["codesign", "--force", "--timestamp", "--sign", signing.identity, p.dmg]);
   rmSync(p.work, { recursive: true, force: true });
   return p;
 }

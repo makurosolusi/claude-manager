@@ -32,6 +32,7 @@ export const EVENT_TEMPLATES = {
   "market.revoked": "Market revoked: {detail}",
   "machine.added": "Machine added: {detail}. Reach it with claude-manager nodes list, then nodes send; never via git remotes or ~/.ssh/config",
   "machine.removed": "Machine removed: {detail}",
+  bug: "Host bug: {detail}",
 } as const;
 export type EventKind = keyof typeof EVENT_TEMPLATES;
 

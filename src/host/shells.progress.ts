@@ -1,4 +1,5 @@
-import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, readSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { redactSecrets } from "../policy/secret.redact.ts";
@@ -54,7 +55,7 @@ const TASKS_FILE_RE = /\/claude-[^/]+\/[^/]+\/[^/]+\/tasks\/[\w-]+\.output$/;
 /** The real folders temp files live under (`/tmp` is a link to `/private/tmp` on macOS). */
 const tempRoots = (): string[] => [...new Set(["/tmp", tmpdir()].flatMap((d) => {
   try {
-    return [realpathSync(d)];
+    return [realPath(d)];
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return []; // this system has no such folder
     throw new Error(`resolve temp folder ${d}: ${(err as Error).message}`, { cause: err });
@@ -72,7 +73,7 @@ export function safeOutputPath(path: string, id: string): string | null {
   if (!looksLikeOutput(path, id)) return null;
   let real: string;
   try {
-    real = join(realpathSync(dirname(path)), basename(path));
+    real = join(realPath(dirname(path)), basename(path));
     if (lstatSync(real).isSymbolicLink()) return null;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`check shell output ${path}: ${(err as Error).message}`, { cause: err });

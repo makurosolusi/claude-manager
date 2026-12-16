@@ -3,18 +3,18 @@ import type { Database } from "bun:sqlite";
 import pkg from "../package.json" with { type: "json" };
 import { admin } from "./admin.route.ts";
 import { identify, safeEqual } from "./auth.ts";
-import { MAX_BODY_BYTES, type Config } from "./config.ts";
+import { consoleAsset } from "./console.route.ts";
+import { IMPORT_MAX_BYTES, type Config } from "./config.ts";
 import { fail, intParam, json, readJson } from "./http.ts";
 import { inbox, inboxAction, inboxItem, me } from "./inbox.route.ts";
+import { MergedSourceError } from "./items.merge.ts";
 import { getFeedback, listFeedback, updateFeedback } from "./items.store.ts";
-import { renderPage } from "./page.ts";
 import { createRateLimiter } from "./rate.limit.ts";
 import { submit } from "./submit.route.ts";
 import { parsePatch, normalizeStatus, STATUSES, LEGACY_STATUSES, type Status } from "./validate.ts";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
-const PAGE_ITEMS = 200;
 const ACTIONS = new Set(["claim", "release", "resolve", "comments"]);
 
 /** Builds the HTTP app. Logs one line per request (method, path, status) and never the query or headers. */
@@ -28,7 +28,9 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
     return who.role === "admin" ? null : fail(403, "this endpoint needs the admin token", "forbidden");
   };
 
-  return new Elysia({ serve: { maxRequestBodySize: MAX_BODY_BYTES } })
+  // Bun's cap is server-wide, so it must fit an import. Every route reads its body through readCapped/readJson with its own cap
+  // (MAX_BODY_BYTES, or IMPORT_MAX_BYTES for the import), which stops reading at the cap, chunked or not.
+  return new Elysia({ serve: { maxRequestBodySize: IMPORT_MAX_BYTES } })
     .onAfterResponse(({ request, path, response, set }) => log(`${request.method} ${path} ${response instanceof Response ? response.status : (set.status ?? 200)}`))
     .onError(({ error, request, path, code }) => {
       if (code === "NOT_FOUND") return fail(404, "not found");
@@ -38,12 +40,13 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
       return fail(500, "internal error");
     })
     .get("/health", () => ({ ok: true, version: pkg.version }))
+    // The console: static files, no data. Its API calls carry the admin token in Authorization; the files hold no secret.
     .get("/", ({ query }) => {
       if (cfg.pageToken && !safeEqual(String(query.t ?? ""), cfg.pageToken)) return new Response("unauthorized", { status: 401 });
-      return new Response(renderPage(listFeedback(db, { limit: PAGE_ITEMS })), {
-        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" },
-      });
+      return consoleAsset("html");
     })
+    .get("/app.js", () => consoleAsset("js"))
+    .get("/app.css", () => consoleAsset("css"))
     .post("/v1/feedback", ({ request, server }) => submit(request, cfg, db, limiter, server), { parse: "none" })
     .get("/v1/me", ({ request }) => me(request, cfg, db))
     .get("/v1/inbox", ({ request, query }) => inbox(request, query as Record<string, string | undefined>, cfg, db))
@@ -74,10 +77,15 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
       const no = needAdmin(request);
       if (no) return no;
       const input = await readJson(request);
-      if (!input.ok) return fail(400, "body must be valid JSON");
+      if (!input.ok) return input.tooLarge ? fail(413, "body too large", "too-large") : fail(400, "body must be valid JSON");
       const parsed = parsePatch(input.value);
       if (!parsed.ok) return fail(400, parsed.error);
-      if (!/^\d+$/.test(params.id) || !updateFeedback(db, Number(params.id), parsed.value)) return fail(404, "not found");
+      try {
+        if (!/^\d+$/.test(params.id) || !updateFeedback(db, Number(params.id), parsed.value)) return fail(404, "not found");
+      } catch (e) {
+        if (e instanceof MergedSourceError) return fail(409, e.message, "merged", { ids: e.ids });
+        throw e;
+      }
       return json(200, getFeedback(db, Number(params.id)));
     }, { parse: "none" });
 }

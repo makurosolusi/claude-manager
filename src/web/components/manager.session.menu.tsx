@@ -5,7 +5,8 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ManagerModelPicker } from "@/components/manager.model.picker.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { MODE_SWITCH_BODY, otherMode, switchLabel, type Mode } from "@/lib/managers.term.ts";
+import { useHandoffMenu } from "@/components/handoff.menu.tsx";
+import type { Mode } from "@/lib/managers.term.ts";
 
 const MENU_ITEM =
   "flex min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60 sm:min-h-9";
@@ -26,7 +27,7 @@ interface Props {
   /** Makes this the project's default manager (pins it). */
   onDefault: () => void;
   onForget: () => void;
-  /** Restarts the manager in the other mode (after the confirm dialog). */
+  /** Restarts the manager in the other mode (Continue in web / Return to terminal, once the handoff checks pass). */
   onMode: (mode: Mode) => void;
   /** Sets the manager's model (`null` = role default); without it the menu has no model picker. */
   onModel?: (model: string | null) => void;
@@ -35,7 +36,8 @@ interface Props {
 
 /** "More actions": Rename, Make default, Model, Switch mode, and Forget apart in a destructive section; mode switch and Forget confirm first. */
 export function SessionMenu({ manager: m, busy, onRename, onDefault, onForget, onMode, onModel, modelBusy = false }: Props) {
-  const [confirm, setConfirm] = useState<"mode" | "forget" | null>(null);
+  const [confirm, setConfirm] = useState<"forget" | null>(null);
+  const handoff = useHandoffMenu(m, busy === "mode", onMode);
   return (
     <>
       <Popover
@@ -56,24 +58,14 @@ export function SessionMenu({ manager: m, busy, onRename, onDefault, onForget, o
             </button>
           )}
           {onModel && <ManagerModelPicker manager={m} busy={modelBusy} itemClass={MENU_ITEM} onPick={(model, e) => closeMenu(e, () => onModel(model))} />}
-          <button type="button" role="menuitem" className={`${MENU_ITEM} border-t`} disabled={busy === "mode"} onClick={(e) => closeMenu(e, () => setConfirm("mode"))}>
-            {switchLabel(m.mode)}
-          </button>
+          {handoff.entry(MENU_ITEM, closeMenu)}
           <div role="group" aria-label="Destructive" className="mt-1 border-t">
             <button type="button" role="menuitem" className={`${MENU_ITEM} text-tone-danger-fg`} disabled={busy === "forget"} onClick={(e) => closeMenu(e, () => setConfirm("forget"))}>Forget</button>
           </div>
         </div>
       </Popover>
       {/* Outside the popover: a modal inside a hidden popover would never show. */}
-      <ConfirmDialog
-        open={confirm === "mode"}
-        title={`${switchLabel(m.mode)}?`}
-        body={MODE_SWITCH_BODY}
-        confirmLabel={switchLabel(m.mode)}
-        busy={busy === "mode"}
-        onConfirm={() => { setConfirm(null); onMode(otherMode(m.mode)); }}
-        onCancel={() => setConfirm(null)}
-      />
+      {handoff.dialogs}
       <ConfirmDialog
         open={confirm === "forget"}
         destructive

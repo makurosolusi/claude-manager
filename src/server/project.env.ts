@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { realPath } from "../storage/path.real.ts";
 import type { Page, ProjectRow } from "./dashboard.types.ts";
 import { privatePath } from "./privacy.state.ts";
 import { refineProject } from "../projects/projects.classify.ts";
@@ -11,7 +11,7 @@ const MACOS_TMP_DIRS = ["/private/var/folders", "/var/folders"];
 
 function realOrSame(p: string): string {
   try {
-    return realpathSync(p);
+    return realPath(p);
   } catch {
     return p; // tmpdir missing: classify by the unresolved name
   }

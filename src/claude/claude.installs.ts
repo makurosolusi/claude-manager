@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { dirname, join, posix, win32 } from "node:path";
 import { home } from "../app.paths.ts";
 import { claudeKnownDirs, claudeNames, isExecutable } from "./claude.bin.ts";
@@ -18,7 +18,7 @@ const BREW_NAME = "claude-code";
 /** Where `p` really is (links followed); a dangling or missing path compares by its own text. */
 export const realOf = (p: string): string => {
   try {
-    return realpathSync(p);
+    return realPath(p);
   } catch {
     return p; // a dangling link compares by its own path
   }

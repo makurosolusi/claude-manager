@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { writeSecretFile } from "./connection.file.ts";
 import { entryFp } from "./connection.fingerprint.ts";
+import { readList } from "./connection.store.ts";
 import type { ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnResult, ConnStateFile } from "./connections.types.ts";
 
 // Health of each connection, `<appDir>/claude-connection.state.json`, marked only from real errors and written only by
@@ -70,16 +71,17 @@ export function nextHealth(e: ConnEntry, prev: ConnHealth | undefined, failure: 
   if (fp === null) return null;
   const same = prev?.fp === fp ? prev : undefined;
   const at = now.toISOString();
-  if (failure.kind !== "rate_limit") {
+  if (failure.kind === "rejected" || failure.kind === "billing") {
     if (same?.status === "dead") return null;
-    return { fp, status: "dead", reason: failure.kind === "billing" ? "billing" : "rejected", strikes: same?.strikes ?? 0, at };
+    return { fp, status: "dead", reason: failure.kind, strikes: same?.strikes ?? 0, at };
   }
   if (same?.status === "dead") return null;
   if (same?.status === "exhausted" && same.until && Date.parse(same.until) > now.getTime()) return null;
   const strikes = (same?.strikes ?? 0) + 1;
-  const reset = failure.resetsAt ? Date.parse(failure.resetsAt) : NaN;
-  const untilMs = reset > now.getTime() ? reset : now.getTime() + Math.max(failure.retryDelayMs ?? 0, BACKOFF_MS[Math.min(strikes, BACKOFF_MS.length) - 1]!);
-  return { fp, status: "exhausted", until: new Date(untilMs).toISOString(), reason: "rate_limit", strikes, at };
+  const limit: { resetsAt?: string; retryDelayMs?: number } = failure.kind === "rate_limit" ? failure : {};
+  const reset = limit.resetsAt ? Date.parse(limit.resetsAt) : NaN;
+  const untilMs = reset > now.getTime() ? reset : now.getTime() + Math.max(limit.retryDelayMs ?? 0, BACKOFF_MS[Math.min(strikes, BACKOFF_MS.length) - 1]!);
+  return { fp, status: "exhausted", until: new Date(untilMs).toISOString(), reason: failure.kind, strikes, at };
 }
 
 /** Host only: marks `e` after a real failure. Returns the new record, or null when it was already marked. */
@@ -92,12 +94,23 @@ export function markFailure(e: ConnEntry, failure: ConnFailure, now = new Date()
   return next;
 }
 
-/** Host only: a turn went through on `e`, so its record (and strike count) is cleared. No write when there is none. */
+/**
+ * Drops the marks of `e` and of every listed entry with the same token (fingerprint) through the same base URL: one
+ * account on one route. Another base URL with that token is another route (a proxy's 5xx is not the direct API's), so
+ * its mark stays. True when one was dropped.
+ */
+function clearMarks(state: ConnStateFile, e: ConnEntry): boolean {
+  const fp = entryFp(e);
+  const same = new Set(readList().entries.filter((p) => fp !== null && entryFp(p) === fp && (p.baseUrl ?? null) === (e.baseUrl ?? null)).map((p) => p.id));
+  const ids = Object.keys(state.entries).filter((id) => id === e.id || (same.has(id) && state.entries[id]!.fp === fp));
+  for (const id of ids) delete state.entries[id];
+  return ids.length > 0;
+}
+
+/** Host only: a turn went through on `e`, so its record (and strike count) is cleared, with those of the same token. No write when there is none. */
 export function markOk(e: ConnEntry): void {
   const state = readState();
-  if (!state.entries[e.id]) return;
-  delete state.entries[e.id];
-  writeState(state);
+  if (clearMarks(state, e)) writeState(state);
 }
 
 /** The result record of `e` for its current token, or null (none yet, or recorded for an older token). */
@@ -108,7 +121,8 @@ export function resultNow(e: ConnEntry, state: ConnStateFile): ConnResult | null
 
 /**
  * Host only: records a real call's outcome on `e` (ok, or the error class). Keeps the first 401/403 time per token. An ok
- * call also drops `e`'s health mark: the mark is a prediction, and a call that went through proves `e` usable now.
+ * call also drops `e`'s health mark, and that of every entry with the same token: the mark is a prediction, and a call
+ * that went through proves that token usable now.
  */
 export function recordResult(e: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now = new Date()): void {
   const fp = entryFp(e);
@@ -120,6 +134,6 @@ export function recordResult(e: ConnEntry, outcome: { ok: true } | { ok: false; 
     ? { ...prev, lastOk: at }
     : { ...prev, lastError: { class: outcome.errorClass, at }, ...(outcome.errorClass === "auth" && !prev.first401At ? { first401At: at } : {}) };
   state.results = { ...state.results, [e.id]: next };
-  if (outcome.ok) delete state.entries[e.id];
+  if (outcome.ok) clearMarks(state, e);
   writeState(state);
 }

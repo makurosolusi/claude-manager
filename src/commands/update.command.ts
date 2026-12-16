@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { realPath } from "../storage/path.real.ts";
 import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
@@ -42,7 +42,7 @@ Options:
   async run(args) {
     const { values } = parseArgs({ args, options: { check: { type: "boolean", default: false }, "no-link": { type: "boolean", default: false }, yes: { type: "boolean", default: false }, [FINISH_FLAG]: { type: "boolean", default: false } } });
     if (values[FINISH_FLAG]) {
-      const live = await goLive(realpathSync(process.execPath), { link: !values["no-link"] });
+      const live = await goLive(realPath(process.execPath), { link: !values["no-link"] });
       console.log(`live binary ${live.version}${live.hostPid === null ? "" : `; host restarted (pid ${live.hostPid})`}`);
       if (live.hostLine) console.log(live.hostLine);
       if (live.dashboardLine) console.log(live.dashboardLine);
@@ -95,7 +95,7 @@ Options:
     assertAwake(await loadConfig());
     wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
     // realpath so a symlinked install (e.g. ~/.local/bin -> elsewhere) replaces the real file, not the link.
-    const target = realpathSync(process.execPath);
+    const target = realPath(process.execPath);
     await installRelease(tag, target, assetName(), undefined, ui);
     // This process still runs the old code: the new binary promotes itself, recompiles the snapshot and restarts the host.
     ui.step("Restarting host…");

@@ -150,6 +150,8 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
   "shells.list": { args: ById; result: ShellInfo[] };
   /** The masked end (at most 16 KB) of one shell's output. 404 unknown manager or shell. */
   "shells.tail": { args: ById & { taskId: string }; result: { text: string; size: number } };
+  /** Removes that one shell's row (a finished or stale one) from the list; the process is not touched. 404 unknown manager or shell. */
+  "shells.dismiss": { args: ById & { taskId: string; by?: string }; result: { taskId: string; dismissed: true } };
   /** Stops that one background shell (the CLI's stop_task for its id; the session keeps running). 404 unknown, 409 not a chat manager. */
   "shells.stop": { args: ById & { taskId: string; by?: string }; result: { taskId: string; stopped: true } };
   /** The Stop hook asks for the closing card: built, saved as card.json and returned. `backgroundTasks` = the hook's `background_tasks` (a terminal manager's shells). 404 unknown manager. */
@@ -221,7 +223,7 @@ export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
-  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.recheck", "claude.status", "claude.auth", "workers.list", "workers.control", "board", "board.close", "shells.list", "shells.tail", "shells.stop", "shutdown",
+  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.recheck", "claude.status", "claude.auth", "workers.list", "workers.control", "board", "board.close", "shells.list", "shells.tail", "shells.stop", "shells.dismiss", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "title", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv", "connections.checked",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state", "tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",

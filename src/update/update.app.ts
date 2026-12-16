@@ -1,4 +1,5 @@
-import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { basename, join, resolve, sep } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { appDir } from "../app.paths.ts";
@@ -24,7 +25,7 @@ export const stagingDir = () => join(appDir(), "app-update");
 
 /** The .app folder the running program is in, or undefined when it is not inside one. */
 export function runningApp(execPath: string = process.execPath): string | undefined {
-  const self = realpathSync(execPath);
+  const self = realPath(execPath);
   const at = self.indexOf(BUNDLE_SEGMENT);
   return at === -1 ? undefined : self.slice(0, at + ".app".length);
 }
@@ -60,23 +61,9 @@ export function plistValue(app: string, key: string): string {
   return r.out;
 }
 
-/** The Team ID an app is signed with; null when ad hoc or unsigned. */
-export function teamId(app: string): string | null {
-  const r = run(["codesign", "-dv", "--verbose=2", app]); // codesign prints the details on stderr
-  const m = /^TeamIdentifier=(.+)$/m.exec(r.err);
-  return m && m[1] !== "not set" ? m[1]! : null;
-}
-
-const TEAM_ID_RE = /^[A-Z0-9]{10}$/;
-
-/**
- * The codesign check for a staged app. A Team-signed running app takes only an app signed by the same team (Developer ID
- * requirement); an ad hoc one takes any valid signature, trusting the release's sha256 over https, as `update` does.
- */
-export function verifyArgs(staged: string, team: string | null): string[] {
-  if (team !== null && !TEAM_ID_RE.test(team)) throw new CliError(`unexpected Team ID "${team}" on the running app; nothing was changed`);
-  const requirement = team ? [`-R=anchor apple generic and certificate leaf[subject.OU] = "${team}"`] : [];
-  return ["codesign", "--verify", "--deep", "--strict", ...requirement, staged];
+/** The codesign check for a staged app: the app is ad hoc, so any valid signature, trusting the release's sha256 over https, as `update` does. */
+export function verifyArgs(staged: string): string[] {
+  return ["codesign", "--verify", "--deep", "--strict", staged];
 }
 
 /** Refuses a staged app that is not a real folder, or that holds a symlink pointing outside itself. */
@@ -106,9 +93,8 @@ export async function verifyStagedApp(staged: string, current: string, version: 
   if (newId !== id) throw new CliError(`the downloaded app is ${newId}, not ${id}; nothing was changed`);
   const newVersion = plistValue(staged, "CFBundleShortVersionString");
   if (newVersion !== version) throw new CliError(`the downloaded app reports version ${newVersion}, not ${version}; nothing was changed`);
-  const team = teamId(current);
-  const sig = run(verifyArgs(staged, team));
-  if (sig.code !== 0) throw new CliError(`the downloaded app's signature is not valid${team ? ` for team ${team}` : ""}: ${sig.err}; nothing was changed`);
+  const sig = run(verifyArgs(staged));
+  if (sig.code !== 0) throw new CliError(`the downloaded app's signature is not valid: ${sig.err}; nothing was changed`);
   let cli: string;
   try {
     cli = await probeVersion(join(staged, CLI_IN_BUNDLE));

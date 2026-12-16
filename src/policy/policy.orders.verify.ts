@@ -4,9 +4,10 @@
 // `prompt_id` (the record's `promptId`, RND/02) carries the prompt's text and is a human typed turn. Runs until the
 // caller caches a verdict. Bounded, sync, never throws.
 import { createHash } from "node:crypto";
-import { closeSync, fstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { claudeDir } from "../app.paths.ts";
+import { realPath } from "../storage/path.real.ts";
 
 /** Only the transcript's tail is read: the prompt was just submitted, so its record is near the end. */
 export const TRANSCRIPT_TAIL_BYTES = 256 * 1024;
@@ -58,7 +59,7 @@ function readTail(path: string): string {
 /** realpath, or null when the path is missing; other errors throw. */
 function realOrNull(p: string): string | null {
   try {
-    return realpathSync(p);
+    return realPath(p);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw err;

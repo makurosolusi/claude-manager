@@ -1,8 +1,9 @@
 // Test-side helpers: write the fake agent-browser into a temp dir and inspect what it recorded.
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { homeDir, type Knobs, type SessionState, writeJsonAtomic } from "./fake.ab";
+import { PIDS_FILE } from "./fake.ab.daemon";
 
 const FAKE_SCRIPT = join(import.meta.dir, "fake.ab.ts");
 
@@ -26,6 +27,17 @@ export type FakeAb = {
   stopAll(): void; // SIGTERM only the daemon pids recorded in the state dir
 };
 
+const STOP_WAIT_MS = 3000;
+const POLL_MS = 10;
+/** True while pid's command line is one of our fake daemons of this state dir (a recorded pid can be reused by anything else). */
+const isOurDaemon = (pid: number, stateDir: string) => {
+  const cmd = Bun.spawnSync(["ps", "-p", String(pid), "-o", "command="], { stdout: "pipe", stderr: "ignore" }).stdout.toString();
+  return cmd.includes("agent-browser") && cmd.includes("--daemon") && cmd.includes(stateDir);
+};
+const signal = (pid: number, sig: NodeJS.Signals, stateDir: string) => {
+  if (!isOurDaemon(pid, stateDir)) return;
+  try { process.kill(pid, sig); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e; }
+};
 const lines = (p: string) => (existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean) : []);
 
 /** Writes the fake CLI wrapper into root (or a fresh temp dir) and returns helpers bound to its state dir. */
@@ -71,10 +83,14 @@ export function writeFakeAb(root = mkdtempSync(join(tmpdir(), "fake-ab-"))): Fak
       return st.data.port as number;
     },
     stopAll() {
-      for (const f of readdirSync(join(dir, "sessions")).filter((n) => /^[^.]+\.json$/.test(n))) {
-        const s = session(f.slice(0, -5));
-        if (!s) continue;
-        try { process.kill(s.pid, "SIGTERM"); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e; }
+      // Every daemon this state dir ever started (a closed one is already unlisted but may still be exiting), then wait
+      // until each is gone: a leak check right after the test must not see one that is merely slow to die.
+      const pids = new Set(lines(join(dir, PIDS_FILE)).map(Number));
+      for (const pid of pids) signal(pid, "SIGTERM", dir);
+      const deadline = Date.now() + STOP_WAIT_MS;
+      for (const pid of pids) {
+        while (isOurDaemon(pid, dir) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, POLL_MS);
+        signal(pid, "SIGKILL", dir); // still ours after the wait; signal re-checks
       }
     },
   };

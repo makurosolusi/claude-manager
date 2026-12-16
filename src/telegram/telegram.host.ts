@@ -24,15 +24,20 @@ import { createOutbox } from "./telegram.outbox.ts";
 import { createPairing, type PairingNotify } from "./telegram.pairing.ts";
 import { createPhotos } from "./telegram.photo.ts";
 import { createPoller } from "./telegram.poller.ts";
+import { createFastLane } from "./telegram.fastlane.ts";
 import { chatRefOf, createFollow } from "./telegram.follow.ts";
 export { originOrNull, turnOriginFor } from "./telegram.follow.ts"; // for host.wiring (task origins), keeping it within its size limit
 import type { FollowUpItem } from "./telegram.followup.gate.ts";
-import { startMilestones } from "./telegram.milestone.ts";
+import { ownerAlert, startMilestones } from "./telegram.milestone.ts";
 import { createPromises } from "./telegram.promises.ts";
 import { createRedactor } from "./telegram.redact.ts";
+import { configuredLanguage } from "./telegram.lang.ts";
+import { createPending, recoverPending } from "./telegram.pending.ts";
 import { createRelay } from "./telegram.relay.ts";
 import { createStore } from "./telegram.store.ts";
 import { createTokenService } from "./telegram.token.ts";
+import { createWatchdog } from "./telegram.watchdog.ts";
+import { withBugEvents } from "./telegram.bugevent.ts";
 import type { Clock, OutItem, TelegramSettings, TgApi } from "./telegram.types.ts";
 import { TELEGRAM_VERBS } from "./telegram.verbs.types.ts";
 
@@ -103,6 +108,7 @@ export interface TelegramHost {
   onNodeReports(node: string, items: readonly OutboxItem[]): void;
   /** An agent's browser needs the owner (host verb `browser.needsYou`). */
   onBrowserNeedsYou(note: NeedsYouNote): void;
+  ownerAlert(title: string, body: string): ReturnType<typeof ownerAlert>; // host alert to the owner; "node": its report is the alert
   /** Settles once the stored token was read and the loops started. */
   ready: Promise<void>;
   /** Stops the timer and the loops: the long poll is aborted, a send in flight finishes; resolves once both loops returned. */
@@ -128,11 +134,12 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, ownerAlert: () => "off", ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
-export function startTelegram(d: TelegramHostDeps): TelegramHost {
+export function startTelegram(deps: TelegramHostDeps): TelegramHost {
+  const d: TelegramHostDeps = { ...deps, log: withBugEvents(deps.log) };
   const now = d.now ?? Date.now;
   const settings = d.settings ?? (() => telegramSettings(loadConfigSync()));
   const apiFor = d.apiFor ?? ((token: string) => createTgApi(token));
@@ -194,13 +201,19 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   const afk = () => svc.store.get("afk") === "1";
   const chatRef = () => { const o = owner(); return o ? chatRefOf(o.chatId) : null; };
   const follow = createFollow({ now, redact, chatRef, log: d.log });
-  const relay = createRelay({ push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null, follow, followUp: (id, text, s) => notifier.followUp({ managerId: id, text, ...s, window: true }) });
+  const pending = createPending(svc.store, d.log);
+  const relay = createRelay({
+    push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null, follow, followUp: (id, text, s) => notifier.followUp({ managerId: id, text, ...s, window: true }),
+    language: () => configuredLanguage(d.log), now, log: d.log, persist: pending, resend: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }),
+  });
+  const watchdog = createWatchdog({ pending: () => relay.pending(), push: (i) => void push(i), nameOf, lang: () => relay.lang(), doing: (id) => relay.doing(id), managers: () => d.reg.list(), now, log: d.log });
   const promises = createPromises({ call, push: (i) => void push(i), followUp: (id, text, dedupe, keys) => notifier.followUp({ managerId: id, text, dedupe, keys }), follow, chatRef, now });
   const followState = { chatRef, load: () => svc.store.get("followUps"), save: (j: string) => svc.store.set("followUps", j), active: (id: string) => follow.active(id), onSent: (i: FollowUpItem) => void (i.keys?.length && follow.sent(i.managerId, i.keys, i.exchange)) };
   const notifier = createNotifier({
     push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
     inQuiet: (t) => inQuietHours(settings(), new Date(t)), followState, log: d.log,
   });
+  const fastLane = createFastLane({ target, call, nameOf, doing: (id) => relay.doing(id), queued: () => relay.pending().length, now, log: d.log });
   const photos = createPhotos({
     settings, owner, api: () => api, redact, push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), managers: () => d.reg.list(), nameOf, quiet: wiring.quiet, now, log: d.log,
   });
@@ -211,7 +224,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     // The paired owner's words: an "app" turn for policy, but a spawn may try an exhausted connection (ownerTry).
     deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,
     recordOrder: (session, text, by) => recordHostOrder(session, text, by, d.log),
-    track: (id, uuid, text) => (relay.track(id, uuid), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
+    track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
     photoAnswer: (g, by) => photos.answer(g, by), afkNote,
   });
@@ -233,6 +246,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     looping = true;
   }
   const ready = useToken().catch((err: unknown) => d.log(`telegram: start failed: ${msg(err)}`));
+  void ready.then(() => recoverPending({ pending, relay, managers: () => d.reg.list(), now, log: d.log })).catch((err: unknown) => d.log(`telegram: pending replies not recovered: ${msg(err)}`));
 
   const summary = (): string => {
     const ms = d.reg.list().filter((m) => m.mode === "chat" && !m.unattended);
@@ -243,17 +257,18 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     const on = settings().enabled;
     if (on !== looping && api) void (on ? useToken() : stopLoops()).catch((err: unknown) => d.log(`telegram: switching ${on ? "on" : "off"} failed: ${msg(err)}`));
     notifier.tick(summary);
+    watchdog.tick();
     void promises.tick().catch((err: unknown) => d.log(`telegram: promised reminders and tasks not checked: ${msg(err)}`));
     svc.store.prune(now());
   }, TELEGRAM_TICK_MS);
   timer.unref?.(); // never what keeps the host (or a test) alive
-  const milestones = startMilestones({ sendable: () => looping && !!owner(), push: (text, dedupe) => (push({ kind: "done", text, urgent: true, dedupe }) ? "queued" : svc.store.sent(dedupe) ? "duplicate" : "refused"), now, log: d.log, pollMs: d.milestonePollMs });
-
+  const channel = { sendable: () => looping && !!owner(), push: (text: string, dedupe: string) => (push({ kind: "done", text, urgent: true, dedupe }) ? "queued" as const : svc.store.sent(dedupe) ? "duplicate" as const : "refused" as const), now };
+  const milestones = startMilestones({ ...channel, log: d.log, pollMs: d.milestonePollMs });
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
-
   return {
     handlers: { ...verbs, ...photos.handlers, ...links.handlers },
+    ownerAlert: (title, body) => ownerAlert({ ...channel, log: d.log }, title, body),
     onEvent(e) {
       try {
         relay.onEvent(e);
@@ -267,6 +282,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     onCard() {},
     onNodeReports(node, items) {
       try {
+        fastLane.noteReports(node, items);
         notifier.onNodeReports(node, items);
       } catch (err) {
         d.log(`telegram: reports from node ${node} were not relayed: ${msg(err)}`);

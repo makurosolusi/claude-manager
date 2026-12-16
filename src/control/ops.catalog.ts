@@ -80,6 +80,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/tasks/:id/priority", reason: "dashboard only: the owner's own priority change on the Tasks page, sent to the manager as a note; the manager sets priority through TaskCreate/TaskUpdate" },
   { method: "POST", path: "/api/tasks/:id/status", reason: "dashboard only: the owner's own board move (drag or Alt+arrow), recorded as the owner and sent to the manager as a note; the manager moves its tasks through TaskUpdate and its workers' runs" },
   { method: "POST", path: "/api/managers/:id/shells/:taskId/stop", reason: "dashboard only: the owner's Stop on a background shell drawer ends that one command (the session keeps running); a manager stops its own shell with TaskStop" },
+  { method: "POST", path: "/api/managers/:id/shells/:taskId/dismiss", reason: "dashboard only: the owner's Dismiss on a finished background shell row removes that row; nothing runs or stops" },
   { method: "POST", path: "/api/tasks/:id/comments", reason: "dashboard only: the owner's own comment on a task, sent to the manager as a note; a manager's notes live in the task's history through its worker reports" },
   { method: "POST", path: "/api/policy/requests/:id", reason: CONSENT },
   { method: "POST", path: "/api/agents/:name/upstream", reason: "dashboard only in v1: keep mine / take upstream is a review of a diff the owner reads on the agent page" },

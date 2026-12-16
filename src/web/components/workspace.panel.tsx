@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ChangesTab } from "@/components/workspace.changes.tsx";
 import { EditorPane, NoFileOpen } from "@/components/workspace.editor.tsx";
-import { IconButton, PanelToast, type ToastSpec } from "@/components/workspace.panel.ui.tsx";
+import { PanelToast, type ToastSpec } from "@/components/workspace.panel.ui.tsx";
+import { PANEL_TABS, PanelTabBar } from "@/components/workspace.panel.tabbar.tsx";
 import { EditorTabs, fileTabId } from "@/components/workspace.tabs.tsx";
 import { FileTree } from "@/components/workspace.tree.tsx";
 import { ShellTab } from "@/components/workspace.shell.tsx";
@@ -15,7 +15,7 @@ import { stopWhy, type SuggestAct } from "@/lib/workspace.suggest.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { baseName } from "@/lib/workspace.files.ts";
-import { isUnder, renamedPath, withoutTabs, withTab, type PanelController, type PanelTab } from "@/lib/workspace.panel.ts";
+import { isUnder, renamedPath, withoutTabs, withTab, type PanelController } from "@/lib/workspace.panel.ts";
 import { pathProblem, type Mention } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
@@ -25,13 +25,9 @@ import { Z } from "@/lib/layers.ts";
 /** DOM ids shared with the header toggle in the frame. */
 export const PANEL_ID = "workspace-panel";
 export const PANEL_TOGGLE_ID = "workspace-panel-toggle";
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
-const TABS: { id: PanelTab; label: string }[] = [{ id: "files", label: "Files" }, { id: "editor", label: "Editor" }, { id: "changes", label: "Changes" }, { id: "terminal", label: "Terminal" }, { id: "preview", label: "Preview" }];
 /** How long "Start and preview" waits for the dev server's first port, and how often it looks. */
 const START_WAIT_MS = 60_000;
 const START_POLL_MS = 400;
-/** Above this the Changes badge reads "99+". */
-const BADGE_MAX = 99;
 
 interface Props { ctl: PanelController; rootId: string; changes: ChangesState; onMention: (path: string) => void; /** A selection's "Mention in chat": chips in the composer. */ onMentionItems: (items: Mention[]) => void; /** "Ask Claude to fix": puts the text in the chat box; the owner presses send. */ onAsk: (text: string) => void }
 
@@ -149,38 +145,15 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
     if (file && isUnder(file, from)) setFile(renamedPath(file, from, to));
   };
 
-  const onTabKey = (e: KeyboardEvent) => {
-    const i = TABS.findIndex((t) => t.id === tab);
-    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : null;
-    if (next === null) return;
-    e.preventDefault();
-    const t = TABS[(next + TABS.length) % TABS.length]!;
-    setTab(t.id);
-    requestAnimationFrame(() => document.getElementById(`${PANEL_ID}-tab-${t.id}`)?.focus());
-  };
-
   const count = changes.entries.length;
   // From 1024 px the panel fills the box PanelSplit sizes (width, border, drag handle); below, it is its own full-screen sheet.
   const shell = wide ? "relative min-w-0 flex-1" : `fixed inset-0 ${Z.overlay} bg-background`;
   return (
     <aside id={PANEL_ID} aria-label="Files and changes" hidden={!open} className={`flex min-h-0 flex-col bg-background pt-[env(safe-area-inset-top)] ${shell}`}>
       <div className="flex h-11 flex-none items-center gap-2 border-b px-2 max-sm:h-14">
-        <div ref={tabs} role="tablist" aria-label="Panel" onKeyDown={onTabKey} className="flex min-w-0 flex-1 gap-0.5 rounded-lg bg-muted p-0.5">
-          {TABS.map((t) => (
-            <button key={t.id} id={`${PANEL_ID}-tab-${t.id}`} type="button" role="tab" aria-selected={tab === t.id} aria-controls={`${PANEL_ID}-pane-${t.id}`} tabIndex={tab === t.id ? 0 : -1} onClick={() => setTab(t.id)}
-              className={`inline-flex h-7 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-[13px] transition-colors motion-reduce:transition-none max-sm:min-h-11 ${FOCUS} ${tab === t.id ? "bg-background font-medium text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}>
-              {t.label}
-              {t.id === "editor" && files.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{files.length}</span>}
-              {t.id === "editor" && dirty && <><span aria-hidden className="size-1.5 rounded-full bg-tone-warning-fg" /><span className="sr-only">(unsaved changes)</span></>}
-              {t.id === "preview" && (previewError || (previewUp && tab !== "preview")) && <><span aria-hidden data-marker={previewError ? "error" : "up"} className={`size-1.5 rounded-full ${previewError ? "bg-tone-danger-fg" : "bg-tone-success-fg"}`} /><span className="sr-only">{previewError ? "(preview error)" : "(preview running)"}</span></>}
-              {t.id === "terminal" && unseenShell && <><span aria-hidden data-marker="activity" className="size-1.5 rounded-full bg-primary" /><span className="sr-only">(new output)</span></>}
-              {t.id === "changes" && count > 0 && <span className="rounded-full bg-primary/15 px-1.5 text-[11px] leading-4 font-medium text-foreground tabular-nums">{count > BADGE_MAX ? `${BADGE_MAX}+` : count}<span className="sr-only"> entries</span></span>}
-            </button>
-          ))}
-        </div>
-        <IconButton label="Close panel" onClick={close}><X aria-hidden /></IconButton>
+        <PanelTabBar panelId={PANEL_ID} tab={tab} onSelect={setTab} onClose={close} listRef={tabs} count={count} openFiles={files.length} unsaved={dirty} previewError={previewError} previewUp={previewUp} unseenShell={unseenShell} />
       </div>
-      {built && TABS.map((t) => (
+      {built && PANEL_TABS.map((t) => (
         <div key={t.id} id={`${PANEL_ID}-pane-${t.id}`} role="tabpanel" aria-labelledby={`${PANEL_ID}-tab-${t.id}`} hidden={tab !== t.id} className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
           {t.id === "files" && <FileTree root={rootId} current={file} onOpenFile={openFile} onMention={mention} onMentionItems={mentionItems} onRenamed={onRenamed} onDeleted={dropTabs} onToast={onToast} />}
           {t.id === "editor" && (

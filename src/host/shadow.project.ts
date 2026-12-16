@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
+import { safeRealpath } from "./fs.safe.ts";
 import { basename, join, parse } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { appDir } from "../app.paths.ts";
@@ -13,14 +13,14 @@ export interface EntryMeta { id: string; kind: ChangeKind; managerId: string | n
 /** A before-snapshot waiting for its after-snapshot. */
 export interface Begun { meta: EntryMeta; before: string; at: string }
 
-/** The real path of a project folder; 400 for a bad cwd, home or `/`. */
-export function rootOf(cwd: string): string {
-  checkCwd(cwd);
-  const real = realpathSync(cwd);
-  const home = realpathSync(process.env.HOME || homedir());
+/** The real path of a project folder, looked at through fs.safe; 400 for a bad or unanswering cwd, home or `/`. */
+export async function rootOf(cwd: string): Promise<string> {
+  await checkCwd(cwd);
+  const [real, home] = await Promise.all([safeRealpath(cwd), safeRealpath(process.env.HOME || homedir())]);
+  if (!real.ok) throw new CliError(`changes: cannot resolve ${cwd} (${real.reason})`);
   // parse().root: "/" on Unix, a drive root (D:\) on Windows.
-  if (parse(real).root === real || real === home) throw new CliError("changes: the home folder and / are not projects");
-  return real;
+  if (parse(real.value).root === real.value || (home.ok && real.value === home.value)) throw new CliError("changes: the home folder and / are not projects");
+  return real.value;
 }
 
 /** One project's shadow repo and ledger, plus the entry lifecycle every writer (turns, workers, marks, undo) shares. */
@@ -83,7 +83,7 @@ export class Projects {
   constructor(private readonly d: ProjectsDeps = {}) {}
 
   async get(cwd: string): Promise<Project | null> {
-    const root = rootOf(cwd);
+    const root = await rootOf(cwd);
     const have = this.by.get(root);
     if (have) return have;
     const run = this.d.run ?? bunRunner;

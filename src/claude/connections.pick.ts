@@ -1,4 +1,5 @@
-import type { ConnEntry, ConnList, ConnPick, ConnStateFile, ExpiryWarning } from "./connections.types.ts";
+import type { ConnEntry, ConnList, ConnPick, ConnStateFile, ExpiryWarning, Fingerprint } from "./connections.types.ts";
+import { entryFp } from "./connection.fingerprint.ts";
 import { healthNow } from "./connections.state.ts";
 
 // Which connection the next spawn uses. Pure: the host is the only decider and passes the list and state it read.
@@ -13,8 +14,18 @@ export function tryOrder(list: ConnList): ConnEntry[] {
   return pref ? [pref, ...list.entries.filter((e) => e !== pref)] : list.entries;
 }
 
-/** `fromTop`: skip the sticky current entry; `tryExhausted`: fall back to an exhausted entry rather than none. */
-export interface PickOptions { fromTop?: boolean; tryExhausted?: boolean }
+/**
+ * `fromTop`: skip the sticky current entry; `tryExhausted`: fall back to an exhausted entry rather than none; `skipSame`:
+ * never pick an entry with this entry's token fingerprint and base URL (a failover away from a failed token, which a
+ * duplicate entry shares; the rule that clears marks); `avoid`: never pick these entry ids (a chat blocked on them).
+ */
+export interface PickOptions { fromTop?: boolean; tryExhausted?: boolean; skipSame?: ConnEntry; avoid?: readonly string[] }
+
+/** True when `a` and `b` are one route: the same token (or login) fingerprint and the same base URL. */
+export const sameRoute = (a: ConnEntry, b: ConnEntry): boolean => {
+  const fp = entryFp(a);
+  return fp !== null && entryFp(b) === fp && (a.baseUrl ?? null) === (b.baseUrl ?? null);
+};
 
 /**
  * The sticky `state.current` while it is in the list and usable, else the first usable entry in try order (dead ones
@@ -24,15 +35,29 @@ export interface PickOptions { fromTop?: boolean; tryExhausted?: boolean }
  * its mark is only a prediction and the turn itself is the real call that proves or refutes it.
  */
 export function pickConnection(list: ConnList, state: ConnStateFile, now = new Date(), o: PickOptions = {}): ConnPick {
-  const order = tryOrder(list);
+  const all = tryOrder(list);
+  const order = all.filter((e) => !(o.skipSame && sameRoute(e, o.skipSame)) && !o.avoid?.includes(e.id));
   const usable = (e: ConnEntry) => healthNow(e, state, now).status === "ok";
   const exhausted = (e: ConnEntry) => healthNow(e, state, now).status === "exhausted";
   const current = o.fromTop ? undefined : order.find((e) => e.id === state.current);
   const entry = (current && usable(current) ? current : order.find(usable))
     ?? (o.tryExhausted ? (current && exhausted(current) ? current : order.find(exhausted)) : undefined) ?? null;
-  if (entry) return { entry, failedOver: entry !== order[0], waitUntil: null, allUnusable: false };
+  if (entry) return { entry, failedOver: entry !== all[0], waitUntil: null, allUnusable: false };
   const untils = order.map((e) => healthNow(e, state, now)).filter((h) => h.status === "exhausted" && h.until).map((h) => h.until!).sort();
   return { entry: null, failedOver: order.length > 0, waitUntil: untils[0] ?? null, allUnusable: order.length > 0 };
+}
+
+/**
+ * Entries that are one account: groups of two or more with the same fingerprint (the token's, or the login), in list
+ * order. One is never the other's backup: a failover skips the failed fingerprint, and an ok clears the whole group.
+ */
+export function sameAccount(entries: readonly ConnEntry[]): ConnEntry[][] {
+  const groups = new Map<Fingerprint, ConnEntry[]>();
+  for (const e of entries) {
+    const fp = entryFp(e);
+    if (fp !== null) groups.set(fp, [...(groups.get(fp) ?? []), e]);
+  }
+  return [...groups.values()].filter((g) => g.length > 1);
 }
 
 /** Whole days from `now` (UTC date) to the "YYYY-MM-DD" date; negative once past; null for a malformed date. */

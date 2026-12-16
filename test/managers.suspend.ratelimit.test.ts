@@ -64,7 +64,7 @@ function scene(port: MemPort) {
   return { rec, calls, turns, logs, ev, flush, advanceTo, finishAll, clock };
 }
 
-const r429 = { type: "retry", attempt: 1, max: 10, delayMs: 30_000, error: "rate_limit", status: 429 };
+const r429 = { type: "retry", attempt: 2, max: 10, delayMs: 30_000, error: "rate_limit", status: 429 }; // past the short retry on the same connection
 const limit = (resetsAt: string) => ({ type: "rate_limit", window: "five_hour", resetsAt });
 
 describe("every connection rate-limited after earlier failovers", () => {

@@ -214,16 +214,7 @@ The app is all a person needs. On first launch a setup sheet offers, with everyt
 
 Each release has two apps: `claude-manager-macos-arm64` (`.app.zip` or `.dmg`) for Apple silicon, and `claude-manager-macos-x86_64` for Intel Macs. To tell which Mac you have, open the Apple menu, then About This Mac: "Chip" (Apple M1 or later) means arm64, "Processor" (Intel) means x86_64. The app updates itself with the build for its own Mac. Build one with `bun run build:native --arch x86_64` (default: this Mac's).
 
-By default the build is signed ad hoc, so on another Mac right-click the app and choose Open the first time. To sign with a Developer ID and notarize, set these before `bun run build:native` (values are never printed):
-
-| Variable | Meaning |
-|---|---|
-| `CM_SIGN_IDENTITY` | Developer ID Application identity; turns on hardened-runtime signing |
-| `CM_NOTARY_KEYCHAIN_PROFILE` (+ `CM_NOTARY_KEYCHAIN`) | notarytool keychain profile |
-| `CM_APPLE_ID`, `CM_TEAM_ID`, `CM_APP_PASSWORD` | or an Apple ID with an app-specific password |
-| `CM_NOTARY_KEY_PATH`, `CM_NOTARY_KEY_ID` (+ `CM_NOTARY_ISSUER`) | or an App Store Connect API key |
-
-With an identity only, the app is signed but not notarized. See [docs/native.md](docs/native.md).
+The build is signed ad hoc, so on another Mac right-click the app and choose Open the first time. See [docs/native.md](docs/native.md). The `claude-manager` command itself keeps its macOS privacy grants across updates through a per-machine local signature: see [docs/signing.md](docs/signing.md).
 
 ### Telegram
 

@@ -1,4 +1,5 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { realPath } from "../storage/path.real.ts";
 import { compareVersions } from "./update.service.ts";
 
 /** What reading the live binary's version found. */
@@ -17,7 +18,7 @@ export async function readLive(livePath: string, readVersion: (bin: string) => P
 /** True when `a` and `b` are the same file once symlinks are resolved. */
 export function sameFile(a: string, b: string): boolean {
   try {
-    return realpathSync(a) === realpathSync(b);
+    return realPath(a) === realPath(b);
   } catch {
     return false;
   }
