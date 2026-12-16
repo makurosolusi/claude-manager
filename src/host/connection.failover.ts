@@ -4,6 +4,7 @@ import { AUTH_OK_BEFORE_MARK, failureOf, NETWORK_CLASSES, retryingSameConnection
 import { fromRef, SwitchNotices, VERB } from "./connection.notices.ts";
 import { ChatParking, ResumeQueue, type ParkJob } from "./connection.park.ts";
 import { ProbeGate, type ProbeVerdict } from "./connection.probe.ts";
+import { resumeJob } from "./connection.resume.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import { TurnResults } from "./connection.turns.ts";
@@ -17,10 +18,7 @@ import type { WorkerView } from "./workers.types.ts";
 // don't hit the next connection at once. Terminal children never switch by themselves (health offers a restart).
 
 export { FAILOVER_CONCURRENCY, FAILOVER_JITTER_MS } from "./connection.park.ts";
-
-/** The turn a resumed chat gets when its last turn already reached Claude Code. */
-export const failoverNote = (from: string, why: ParkJob["why"], to: string) =>
-  `[claude-manager] Connection ${from} was ${why}; switched to ${to}. Check your last step, then continue.`;
+export { failoverNote } from "./connection.resume.ts";
 
 type Job = ParkJob;
 /** One failure the chat moves away from: who, its class, the note's word and the history line's cause. */
@@ -62,7 +60,8 @@ export class ConnectionFailover {
     this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls, resendable) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls, resendable)) });
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
     this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
-    this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => this.resume(job) });
+    const resume = { ...d, now: this.now, disposed: () => this.disposed, accepted: this.accepted, resent: this.resent };
+    this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => resumeJob(resume, job).finally(() => this.handling.delete(job.id)) });
   }
 
   /** Every host event goes through here (host.wiring.ts `onEvent`); only chat events of a manager matter. */
@@ -255,31 +254,6 @@ export class ConnectionFailover {
       if (verdict === "ok") this.turns.result(entry, { ok: true });
       this.guard(id, "failing over", () => this.onFailure(id, seen, verdict));
     });
-  }
-
-  /** Resumes on the same session (the spawn picks the current entry): the last turn once more, or the note. */
-  private async resume(job: Job): Promise<void> {
-    const { id } = job;
-    try {
-      const reg = this.d.registry;
-      const rec = reg.list().find((m) => m.id === id);
-      if (this.disposed || !rec || rec.pid !== null || rec.exit?.reason !== "connection") return; // resumed or stopped by someone else meanwhile
-      const turn = reg.lastTurnUuid(id);
-      if (turn && this.accepted.get(id) !== turn && this.resent.get(id) !== turn) {
-        if (await reg.resendTurn(id)) {
-          this.resent.set(id, reg.lastTurnUuid(id) ?? "");
-          return this.d.log(`manager ${id}: resent its last turn on the next connection`);
-        }
-      }
-      const to = this.d.port.pick(new Date(this.now())).entry?.name ?? "the next connection";
-      reg.recordExit(id, { exit: rec.exit, note: failoverNote(job.from, job.why, to) });
-      await reg.sendNote(id, crypto.randomUUID());
-      this.d.log(`manager ${id}: resumed on connection ${to}`);
-    } catch (err) {
-      this.d.log(`manager ${id}: resume after a connection switch failed: ${msg(err)}`);
-    } finally {
-      this.handling.delete(id);
-    }
   }
 
   runningWorkers(managerId: string): WorkerView[] {
