@@ -124,7 +124,8 @@ async function launch(s: SyncCtx, m: Pick<ManagerRecord, "id" | "cwd" | "project
   const now = s.now();
   const brief = s.host.workerControl(m.id).workers.brief(w.taskId)?.prompt ?? "";
   const res = linkLaunch({ managerId: m.id, project: m.projectKey, scope, description: w.description, brief, name: w.name ?? null, now },
-    { byId: (id) => getTask(s.db, id), byExt: (sc, ext) => mirrored(s.db, sc, ext), open: candidates(s.db, m) });
+    { byId: (id) => getTask(s.db, id), byExt: (sc, ext) => mirrored(s.db, sc, ext), open: candidates(s.db, m),
+      hasLiveRun: (id) => runsOf(s.db, id).some((r) => r.endedAt === null) });
   const assignee = { assigneeName: w.name ?? null, assigneeRole: w.type, estMin: Math.round(expectedMs(w.type, brief) / MIN_MS) };
   const taskId = "create" in res
     ? upsertTask(s.db, { project: m.projectKey, cwd: m.cwd, managerId: m.id, scope, title: res.create.title, source: "auto", status: "in_progress", ...assignee }, "host", now).task.id

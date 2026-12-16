@@ -10,7 +10,8 @@ const task = (o: Partial<Task> = {}): Task => ({
   unverified: false, createdAt: NOW, updatedAt: NOW, startedAt: null, doneAt: null, ...o,
 });
 const launch = (o: Partial<LaunchInfo> = {}): LaunchInfo => ({ managerId: "m", project: "p", scope: "m:0", description: "", brief: "", name: null, now: NOW, ...o });
-const lookup = (tasks: Task[]): LinkLookup => ({
+const lookup = (tasks: Task[], live: readonly number[] = tasks.map((t) => t.id)): LinkLookup => ({
+  hasLiveRun: (id) => live.includes(id),
   byId: (id) => tasks.find((t) => t.id === id) ?? null,
   byExt: (scope, ext) => tasks.find((t) => t.scope === scope && t.extId === ext) ?? null,
   open: tasks.filter((t) => t.status !== "done" && t.status !== "cancelled"),
@@ -62,6 +63,10 @@ describe("fuzzy containment (§18.3)", () => {
     expect(linkLaunch(l, lookup([old, newer]))).toEqual({ taskId: newer.id, link: "fuzzy" });
     expect(linkLaunch(l, lookup([task({ title: "build the parser", status: "done" })]))).toMatchObject({ link: "auto" });
     expect(linkLaunch(l, lookup([task({ title: "build the parser", status: "in_progress" })]))).toMatchObject({ link: "auto" });
+    const idle = task({ title: "build the parser", status: "in_progress" }); // marked in_progress by the manager, no run on it
+    expect(linkLaunch(l, lookup([idle], []))).toEqual({ taskId: idle.id, link: "fuzzy" });
+    const owned = task({ title: "other", status: "in_progress", assigneeName: "ana" });
+    expect(linkLaunch(launch({ name: "ana", description: "x" }), lookup([owned], []))).toEqual({ taskId: owned.id, link: "owner" });
     expect(linkLaunch(l, lookup([task({ title: "build the parser", updatedAt: NOW - FUZZY_WINDOW_MS - 1 })]))).toMatchObject({ link: "auto" });
   });
   test("only the brief's first 300 characters count", () => {
