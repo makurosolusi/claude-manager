@@ -17,7 +17,6 @@ import { runContinue } from "@/lib/continue.session.ts";
 import { rename, whyOf } from "@/lib/managers.client.ts";
 import { plural } from "@/lib/format.ts";
 import { rangeIds, toggleIds } from "@/lib/sessions.archive.ts";
-import { settingsHref } from "@/lib/settings.routes.ts";
 import { groupRecents } from "@/lib/workspace.model.ts";
 import { CHATS_PANEL_ID, useChatsPanel } from "@/lib/workspace.chats.panel.ts";
 import { useTeams } from "@/components/managers.persona.ts";
@@ -29,7 +28,8 @@ import { clearTitle, duplicateStamps, usePastNames, type ChatPick } from "@/lib/
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
 import { TasksToggle } from "@/components/tasks.toggle.tsx";
-import { SkeletonBar } from "@/components/ui/skeleton.tsx";
+import { AuthStatus } from "@/components/workspace.rail.auth.tsx";
+import { CompactChats, CompactToggle } from "@/components/workspace.rail.compact.tsx";
 import type { ManagerRow } from "../../server/managers.types.ts";
 
 /** Hash of the Workspace for a project and (optionally) a chat. */
@@ -55,31 +55,7 @@ interface Props {
 
 type Item = { kind: "live"; m: ManagerRow; title: string; at: string | null } | { kind: "past"; o: PastChat; title: string; at: string | null };
 
-/** The rail's bottom line for a sign-in state: text, dot tone, and whether a click opens the sign-in sheet (else the Claude page). */
-export const CONNECTION_TEXT = "Claude connected · via custom endpoint";
-const CONNECTION_TIP = "Claude Code talks to an API endpoint you set instead of your Claude sign-in. Change it in Settings › Claude Code.";
-export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; dot: string; sheet: boolean; tip?: string; checking?: true } {
-  const v = auth.view;
-  // Unknown opens the sign-in sheet, which reads the status again on open ("Check now").
-  if (!v) return auth.err ? { text: "Unknown · Check now", dot: "bg-tone-warning", sheet: true } : { text: "Checking sign-in…", dot: "bg-muted", sheet: false, checking: true };
-  if (v.login.state === "waiting") return { text: "Signing in…", dot: "bg-primary motion-safe:animate-pulse", sheet: true };
-  if (v.state === "signed-in") return { text: "Signed in to Claude", dot: "bg-tone-success", sheet: false };
-  if (v.state === "connection") return { text: CONNECTION_TEXT, dot: "bg-tone-success", sheet: false, tip: CONNECTION_TIP };
-  if (v.state === "signed-out") return { text: "Not signed in · Sign in", dot: "bg-tone-warning", sheet: true };
-  if (v.state === "missing") return { text: "Claude Code is not installed", dot: "bg-tone-danger", sheet: true };
-  return { text: "Unknown · Check now", dot: "bg-tone-warning", sheet: true };
-}
-
-/** Whether Claude can answer: a click signs in when it cannot, else opens the Claude connection settings. */
-function AuthStatus({ auth, onSignIn }: { auth: Pick<Auth, "view" | "err">; onSignIn?: () => void }) {
-  const s = authStatus(auth);
-  const body = <><span aria-hidden className={cn("size-1.5 flex-none rounded-full", s.dot)} />{s.checking ? <><SkeletonBar className="h-3 w-28" /><span className="sr-only" role="status">{s.text}</span></> : <span className="min-w-0 flex-1 truncate">{s.text}</span>}</>;
-  return s.sheet && onSignIn
-    ? <button type="button" onClick={onSignIn} className={cn(ROW, "text-xs text-foreground")}>{body}</button>
-    : s.tip
-      ? <Tooltip side="top" content={s.tip} className="w-full"><a href={settingsHref("claude-code")} aria-label={`${s.text}. ${s.tip}`} className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a></Tooltip>
-      : <a href={settingsHref("claude-code")} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
-}
+export { authStatus, CONNECTION_TEXT } from "@/components/workspace.rail.auth.tsx";
 
 /** Runs a rail action, then reads Recents again. Also after a failure: chats stopped before the error did change. */
 export const settle = (run: () => Promise<unknown>, o: { onChanged?: () => void; then?: () => void; onFail: (e: unknown) => void }): Promise<void> =>
@@ -151,6 +127,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   const blocked = chosen.filter((i) => blockOf(i) !== null);
   return (
     <ProjectsPane chats={panel} roots={roots} root={root} chatId={chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={chatTitle} onNavigate={onNavigate} onFolder={onFolder} onRootsChanged={onRootsChanged}
+      compactChats={<CompactChats project={root && { name: root.name, path: root.path_display }} newChatHref={workspaceHref(root?.id)} archived={archived} onNavigate={onNavigate} auth={auth} onSignIn={onSignIn} onArchived={() => setArchived(true)} />}
       onArchiveChat={(c) => clean.archive([chatPick(c)])} onDeleteChat={(c) => setAsk({ op: "delete", title: "Delete this chat?", label: "Delete chat", picks: [chatPick(c)], body: DELETE_BODY })}>
     <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
       <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1">
@@ -167,6 +144,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
             <BrushCleaning aria-hidden className="size-4" />
           </button>
         </Tooltip>
+        <CompactToggle />
       </div>
       {panel.open && <div className="px-2">
         <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">

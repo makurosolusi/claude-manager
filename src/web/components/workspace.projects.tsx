@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Search } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
-import { FOCUS } from "@/components/workspace.header.tsx";
+import { FIND_ID, ProjectsFind } from "@/components/workspace.projects.find.tsx";
+import { ProjectsNotice } from "@/components/workspace.projects.notice.tsx";
 import { RemoveProjectDialog, RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
 import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
 import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
 import { RAIL_COLLAPSED_ATTR } from "@/components/workspace.rail.resize.tsx";
+import { ChatsRailContext, RAIL_COMPACT_ATTR, RAIL_READY_ATTR, useChatsRail } from "@/lib/workspace.chats.rail.ts";
 import { ProjectsStrip } from "@/components/workspace.projects.strip.tsx";
 import { groupTreeId, ProjectsTree } from "@/components/workspace.projects.tree.tsx";
 import { ChatsDivider } from "@/components/workspace.chats.divider.tsx";
@@ -38,7 +39,6 @@ import type { OutsideSession } from "../../managers/outside.sessions.ts";
 // and filters in this browser. Markers come from the live chats list and the managers socket, never a per-project poll.
 
 const UNDO_MS = 8000;
-export const FIND_ID = "workspace-find-project";
 
 interface Props {
   roots: WorkspaceRoot[]; root: WorkspaceRoot | undefined; chatId: string | undefined;
@@ -52,6 +52,8 @@ interface Props {
   onArchiveChat?: (chat: ChatLine) => void; onDeleteChat?: (chat: ChatLine) => void;
   /** The chats of the selected project, shown below the tree, or beside the strip when collapsed. */
   children: ReactNode;
+  /** Shown instead of `children` beside the collapsed strip while the chats column is the compact rail. */
+  compactChats?: ReactNode;
 }
 
 /** Status frames of the shared socket (chats someone has open), merged over the polled list. Mounted after the first paint only: a static render must not open a socket. */
@@ -61,7 +63,7 @@ function LiveStatus({ onStatus }: { onStatus: (m: ManagerRecord) => void }) {
   return null;
 }
 
-export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, chats, onNavigate, onFolder, onRootsChanged, onArchiveChat, onDeleteChat, children }: Props) {
+export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, chats, onNavigate, onFolder, onRootsChanged, onArchiveChat, onDeleteChat, children, compactChats }: Props) {
   const editable = onFolder !== undefined; // absent in a read-only dashboard
   const { doc, loaded, error, apply, reload: reloadDoc, clearError } = useSidebarDoc(onRootsChanged);
   // The project list changed (Open Folder, a reload after a removal): the server may have dropped a project from the removed list, so read the document again or it keeps hiding it.
@@ -100,7 +102,10 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   // A project header selects the chat last open there, else its top chat; only a project without chats opens a new one.
   const openProject = (r: string, chat?: string) => open(r, chat ?? chatToOpen(nodeById(model, r)?.chats ?? [], prefs.lastChat[r]));
   useEffect(() => { if (root && chatId) setPrefs((p) => { const lastChat = rememberChat(p.lastChat, root.id, chatId); return lastChat === p.lastChat ? p : { ...p, lastChat }; }); }, [root?.id, chatId]);
-  const collapse = (on: boolean) => setPrefs((p) => ({ ...p, collapsed: on }));
+  const rail = useChatsRail();
+  const [opened, setOpened] = useState(false); // the owner opened the pane on a narrow viewport, where it is collapsed on its own and unsaved
+  useEffect(() => { if (!rail.narrow) setOpened(false); }, [rail.narrow]);
+  const collapse = (on: boolean) => { setOpened(!on); setPrefs((p) => ({ ...p, collapsed: on })); };
 
   // The open chat counts as seen: on opening, and whenever a turn ends while it is shown.
   const current = chatId ? live.find((m) => m.id === chatId) : undefined;
@@ -113,18 +118,20 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   }, [loaded, editable, chatId, seenAt, busy]); // doc is read, not watched: a save must not re-trigger it
 
   const tree = useRef<HTMLElement>(null);
-  const latest = useRef({ model, collapsed: prefs.collapsed, chatId, chats });
-  latest.current = { model, collapsed: prefs.collapsed, chatId, chats };
-  const collapsed = prefs.collapsed && wide;
+  const wanted = prefs.collapsed || (rail.narrow && !opened);
+  const latest = useRef({ model, collapsed: wanted, chatId, chats, rail });
+  latest.current = { model, collapsed: wanted, chatId, chats, rail };
+  const collapsed = wanted && wide;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = sidebarKey(e, placeOf(e.target as HTMLElement | null, document.body));
       if (!k || document.querySelector("dialog[open]")) return;
-      const { model: m, collapsed, chatId: cur, chats: panel } = latest.current;
+      const { model: m, collapsed, chatId: cur, chats: panel, rail: r } = latest.current;
       e.preventDefault();
       if (k.kind === "find") { collapse(false); requestAnimationFrame(() => document.getElementById(FIND_ID)?.focus()); }
       else if (k.kind === "chats") panel?.toggle();
       else if (k.kind === "collapse") collapse(!collapsed);
+      else if (k.kind === "rail") { if (collapsed) r.toggle(); } // the compact rail exists only beside the collapsed strip
       else if (k.kind === "jump") { const p = m.flat[k.n - 1]; if (p) open(p.root.id); }
       else { const a = nextNeedsYou(m.attention, cur); if (a) open(a.root, a.chat); }
     };
@@ -185,12 +192,14 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
 
   if (collapsed) {
     return (
-      <div {...{ [SIDEBAR_ATTR]: "", [RAIL_COLLAPSED_ATTR]: "" }} className="flex h-full min-h-0 w-full">
-        {mounted && <LiveStatus onStatus={onStatus} />}
-        <ProjectsStrip model={model} selected={root?.id} onOpen={(r) => openProject(r)} onExpand={() => collapse(false)}
-          onInbox={() => { const a = model.attention[0]; if (a) open(a.root, a.chat); else collapse(false); }} />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-      </div>
+      <ChatsRailContext.Provider value={{ collapsed: true, compact: rail.compact, toggle: rail.toggle }}>
+        <div {...{ [SIDEBAR_ATTR]: "", [RAIL_COLLAPSED_ATTR]: "", ...(rail.compact && { [RAIL_COMPACT_ATTR]: "" }), ...(rail.ready && { [RAIL_READY_ATTR]: "" }) }} className="flex h-full min-h-0 w-full overflow-hidden">
+          {mounted && <LiveStatus onStatus={onStatus} />}
+          <ProjectsStrip model={model} selected={root?.id} onOpen={(r) => openProject(r)} onExpand={() => collapse(false)}
+            onInbox={() => { const a = model.attention[0]; if (a) open(a.root, a.chat); else collapse(false); }} />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{rail.compact && compactChats ? compactChats : children}</div>
+        </div>
+      </ChatsRailContext.Provider>
     );
   }
   return (
@@ -202,15 +211,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
           onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
           onSortRecent={() => { apply(sortByRecent(model)); setPrefs((p) => ({ ...p, sort: "manual" })); }} />
-        <div className="px-2 pb-1.5">
-          <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
-            <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
-            <input id={FIND_ID} type="search" aria-label="Find a project" aria-keyshortcuts="Meta+P" placeholder="Find a project" value={q} onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); document.querySelector<HTMLElement>('[role=tree][aria-label="Projects"] [role=treeitem]')?.focus(); } }}
-              className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
-            <kbd className="hidden flex-none font-sans text-[11px] text-muted-foreground sm:inline">⌘P</kbd>
-          </label>
-        </div>
+        <ProjectsFind value={q} onChange={setQ} />
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}
           onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
           {(model.groups.length > 0 || model.temp.length > 0) && (
@@ -225,13 +226,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           {model.groups.length === 0 && model.temp.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : q.trim() ? `No project matches “${q.trim()}”.` : "No project matches the filters."}</p>
           )}
-          {(error || undo) && (
-            <div role={error ? "alert" : "status"} className="mx-1 mt-2 flex items-center gap-2 rounded-md border bg-card px-2 py-1.5 text-xs">
-              <span className={error ? "flex-1 text-tone-danger-fg" : "flex-1"}>{error ?? undo?.text}</span>
-              {undo?.edit && !error && <button type="button" onClick={() => { if (undo.edit) apply(undo.edit); undo.then?.(); setUndo(null); }} className={`rounded px-1.5 py-0.5 font-medium text-primary hover:bg-accent ${FOCUS}`}>Undo</button>}
-              <button type="button" aria-label="Dismiss" onClick={() => { clearError(); setUndo(null); }} className={`rounded px-1.5 py-0.5 text-muted-foreground hover:bg-accent ${FOCUS}`}>✕</button>
-            </div>
-          )}
+          {(error || undo) && <ProjectsNotice error={error} text={undo?.text} onUndo={undo?.edit ? () => { if (undo.edit) apply(undo.edit); undo.then?.(); setUndo(null); } : undefined} onDismiss={() => { clearError(); setUndo(null); }} />}
         </div>
       </section>
       {chats?.open && wide && <ChatsDivider tree={tree} panel={chats} />}
