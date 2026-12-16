@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageSquareShare, Trash2 } from "lucide-react";
 import { ATTACHMENTS_API, type AttachmentItem } from "../../attachments/attachments.types.ts";
 import { DeleteFlowView, UndoDeleteBar, useImageDelete } from "@/components/chat.attachments.delete.tsx";
@@ -13,6 +13,7 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { useImagesVersion } from "@/lib/attachments.deleted.ts";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
 import { gridColumns, useElementWidth, useFilesPrefs, type FilesPrefsApi } from "@/lib/files.view.ts";
+import { restoreFocus } from "@/lib/lightbox.keys.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 
 export { senderOf } from "@/components/files.cells.tsx";
@@ -58,17 +59,26 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
   const layer = useExpandedLayer();
   const sel = useImageSelection();
   const flow = useImageDelete(sel.stop);
-  const [open, setOpen] = useState<number | null>(null);
+  // The image the viewer was opened on, by its key (the viewer then follows the image it shows, whatever the list does).
+  const [open, setOpen] = useState<string | null>(null);
+  const opener = useRef<string | null>(null);
   const [measure, width] = useElementWidth();
-  const ask = (items: AttachmentItem[]) => flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })));
+  const ask = (items: AttachmentItem[]) => items[0] && flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })), imageLabel(items[0], items[0].idx));
   const viewable = a.items.filter(isViewable);
-  const shown: LightboxImage[] = viewable.map((it) => ({ key: it.key, mime: it.mime, label: imageLabel(it, it.idx), size: it.size }));
+  const shown: LightboxImage[] = viewable.map((it) => ({ id: itemKey(it), key: it.key, mime: it.mime, label: imageLabel(it, it.idx), size: it.size }));
+  // The viewer closed inside the layer: focus goes back to the thumbnail that opened it (or the layer), so Esc and Tab keep working there.
+  useEffect(() => {
+    if (open !== null || opener.current === null) return;
+    const key = opener.current;
+    opener.current = null;
+    restoreFocus(key, document);
+  }, [open]);
   const show = (it: AttachmentItem) => onLocate && (() => { setOpen(null); layer?.close(); onLocate({ kind: it.kind, uuid: it.uuid }); });
   const rowProps = (it: AttachmentItem) => ({
     it, canWrite, selecting: sel.on, busy: flow.busy, picked: sel.picked.has(itemKey(it)),
     // The grid's hover checkbox starts select mode by itself.
     onToggle: () => { if (!sel.on) sel.start(); sel.toggle(itemKey(it)); },
-    onOpen: () => setOpen(viewable.indexOf(it)), onDelete: () => ask([it]), onLocate: show(it),
+    onOpen: () => { opener.current = itemKey(it); setOpen(itemKey(it)); }, onDelete: () => ask([it]), onLocate: show(it),
   });
   const lightboxActions = (_: LightboxImage, i: number) => {
     const it = viewable[i];
@@ -81,7 +91,7 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
       </>
     );
   };
-  const viewer = open !== null && open >= 0 && open < shown.length ? <Lightbox images={shown} start={open} onClose={() => setOpen(null)} actions={lightboxActions} embedded={layer !== null} /> : null;
+  const viewer = open !== null && shown.length > 0 ? <Lightbox images={shown} start={Math.max(0, shown.findIndex((s) => s.id === open))} onClose={() => setOpen(null)} actions={lightboxActions} embedded={layer !== null} /> : null;
   const body = a.loading ? <p className="text-xs text-muted-foreground">Loading…</p>
     : a.error ? <p role="alert" className="text-xs text-tone-danger-fg">Could not list the images: {a.error}</p>
     : !a.items.length ? <p className="text-xs text-muted-foreground">No images in this chat yet.</p>
@@ -97,7 +107,9 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
         {a.next !== null && <button type="button" onClick={() => void a.more()} className="h-8 rounded-md border text-xs hover:bg-accent max-sm:h-11">Show older</button>}
       </>
     );
-  // Expanded: the viewer takes the place of the list inside the one modal layer (it never opens a second dialog).
+  // Expanded: the confirm takes the place of the list (nothing else can be picked or deleted while it asks), and the viewer too:
+  // the one modal layer never holds a second dialog.
+  if (layer && canWrite && flow.ask) return <div className="flex flex-col gap-3"><DeleteFlowView flow={flow} inline /></div>;
   if (layer && viewer) return <>{viewer}</>;
   return (
     <div ref={measure} className="flex flex-col gap-3">

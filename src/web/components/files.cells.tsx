@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ImageOff, MessageSquareShare, Trash2 } from "lucide-react";
 import type { AttachmentItem } from "../../attachments/attachments.types.ts";
-import { PickBox } from "@/components/chat.attachments.select.tsx";
+import { itemKey, PickBox } from "@/components/chat.attachments.select.tsx";
 import { fmtBytes, imageLabel, thumbUrl } from "@/components/chat.images.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -38,7 +38,7 @@ function Thumb({ it }: { it: AttachmentItem }) {
 
 /** The thumbnail button that opens the viewer. */
 const OpenThumb = ({ it, onOpen, className }: Pick<CellProps, "it" | "onOpen"> & { className: string }) => (
-  <button type="button" onClick={onOpen} disabled={!isViewable(it)} aria-label={`Open ${imageLabel(it, it.idx)}`} className={cn("relative block shrink-0 overflow-hidden rounded-md border bg-muted", FOCUS, className)}><Thumb it={it} /></button>
+  <button type="button" data-file-key={itemKey(it)} onClick={onOpen} disabled={!isViewable(it)} aria-label={`Open ${imageLabel(it, it.idx)}`} className={cn("relative block shrink-0 overflow-hidden rounded-md border bg-muted", FOCUS, className)}><Thumb it={it} /></button>
 );
 
 /** One square cell of the grid: the thumbnail, a checkbox on hover (always in select mode) and the name below. */
