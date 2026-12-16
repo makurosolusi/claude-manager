@@ -11,3 +11,8 @@ export function stopAddedSigint(before: Function[]): void {
     (l as (signal: string) => void)("SIGINT");
   }
 }
+
+/** Calls, without removing them, only the `signal` handlers added since `before` (same reason as above). */
+export function callAddedSignal(signal: NodeJS.Signals, before: Function[]): void {
+  for (const l of process.listeners(signal).filter((l) => !before.includes(l))) (l as (signal: string) => void)(signal);
+}
