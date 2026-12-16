@@ -7,7 +7,8 @@ Sizes: XS ≈ 10 min · S ≈ 1 h · M ≈ half a day.
 - **UI polish phases B–C** (M): fixes from the Phase A audit (branch `feature/ui-polish`, `docs/ui-audit/2026-12-16-ui-polish.md`). Polish, not needed for the release.
 - **Feedback console waves 2–3** (M): owner console views beyond the W1 inbox already merged. Not needed for the release.
 - **TCC layer B: per-machine stable signing** (M): branch `fix/tcc-permanent` (3781f7a1, unreviewed; Developer ID/notarization removal unfinished). Keeps privacy grants across updates; today grants reset on update.
-- **fs.safe T1–T7** (M): helper process so no host file call can block the event loop (plan in the decision record `docs/decisions/2026-12-16-host-fs-never-blocks.md`). The merged lstat/readlink `realPath` and protected-folder guard cover the known freezes.
+- **fs.safe T4–T7** (M): phase 1 (helper process, folder picker, cwd checks, guard test) merged 11741784. Left: the deduplicated timeout alert, the doctor TCC-prompt check plus Telegram mention, the "later" guard entries (`resolveRoot`/`rootById`, transcript readers, `host.sleep`, `shells.progress`), git/board probes; a missing absolute cwd at the cap is checked only after the slot.
+- **Browser API test leak** (S): `test/browser.api.test.ts` "409 busy profile" and "DELETE … 409 while a session holds it" fail when run in one `bun test` with the other browser tests (fails on clean main dbf0b92c too; passes alone). Some browser test leaves a session/profile-busy state behind.
 - **Nodes two-way dashboard view** (S): show manager threads in the web UI; the CLI/tool path already works.
 - **Task mirror bug** (S): tasks on the Tasks page do not always mirror worker status. Annoying, not blocking.
 - **Forced restart keeps children** (S): a forced restart of a frozen host kills all managers and workers because the handoff needs the old host to write it. Rare now that the freeze is fixed.
