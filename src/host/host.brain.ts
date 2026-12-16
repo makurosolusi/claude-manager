@@ -16,6 +16,7 @@ import { brainHandlers } from "./host.brain.verbs.ts";
 import type { HostHandlers } from "./host.socket.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import type { BrainStatus } from "./manager.types.ts";
+import { outageNoteFor } from "./workers.outage.ts";
 
 // The project brain inside the host (PLAN/10 §7.4, fallbacks of PLAN/12 §6): checkpoints, injection, takeover, verbs.
 
@@ -231,6 +232,13 @@ export class HostBrain {
    * otherwise (and as the fallback while F9 is unverified) the summary is prepended. `meta.injected` is written here only.
    */
   firstTurn(rec: ManagerRecord, text: string): string {
+    const turn = this.summaryTurn(rec, text);
+    // Workers the outage stopped (host restart, suspension) ride on the first turn, summary or hooks alike.
+    const outage = outageNoteFor(rec.id, this.d.log);
+    return outage ? `${outage}\n\n${turn}` : turn;
+  }
+
+  private summaryTurn(rec: ManagerRecord, text: string): string {
     if (this.preInjected.delete(rec.id)) return text;
     if (hooksCover(this.d.installs?.() ?? [], rec.cwd)) {
       this.awaitInit.add(rec.id);

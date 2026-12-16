@@ -14,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.t
 import type { ApiState } from "@/lib/api.client.ts";
 import { claudeError } from "@/lib/claude.api.ts";
 import {
-  APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, reorder, restoreBackup, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
+  APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, reorder, restoreBackup, sameAccountNote, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
 } from "@/lib/claude.connection.ts";
 
 type Notice = { tone: "success" | "danger"; text: string; reload?: boolean };
@@ -194,7 +194,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
                   {v.entries.map((e, i) => (
                     <ConnectionRow
                       key={e.id} e={e} usedByKnown={v.usedByKnown} index={i} count={v.entries.length} active={v.active === e.id} manual={v.mode === "manual"} preferred={v.preferred === e.id} canWrite={canWrite} busy={busy}
-                      drag={drag(v)} testNote={tests[e.id] ?? null}
+                      drag={drag(v)} testNote={tests[e.id] ?? null} sameNote={sameAccountNote(v.entries, e.id)}
                       onMove={(by) => order(v, e.id, by)}
                       onPrefer={() => void put(v, `${e.name} is preferred. ${APPLIES_NEW}`, { preferred: e.id })}
                       onEdit={() => setEdit({ entry: e })} onRemove={() => setRemove(e)} onTest={() => test(v, e)} onDedupe={(how) => dedupe(v, e, how)} onSwitch={() => void run(`Switched to ${e.name}.`, () => switchNow(e.id, v.etag))}

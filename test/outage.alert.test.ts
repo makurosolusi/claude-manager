@@ -1,0 +1,137 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { ConnSwitchCause, ConnSwitchEvent } from "../src/claude/connections.types.ts";
+import { OUTAGE_DEDUPE_MS, OutageAlerts, fileAlertStore, outageAnnouncer, type AlertState, type AlertStore } from "../src/host/outage.alert.ts";
+
+// test-only fixtures: a fake clock and an in-memory store that outlives one OutageAlerts (a host restart)
+const T0 = Date.parse("2026-12-16T08:00:00Z");
+const ref = (name: string) => ({ id: name, name, fp: null });
+const ev = (kind: ConnSwitchEvent["kind"], cause: ConnSwitchCause, o: Partial<ConnSwitchEvent> = {}): ConnSwitchEvent =>
+  ({ at: new Date(T0).toISOString(), host: "h", from: ref("A"), to: null, cause, managers: ["m1"], workers: 0, kind, ...o });
+const out = (cause: ConnSwitchCause = "401") => ev("all-exhausted", cause);
+const heal = (n = 2) => ev("switch", "429", { from: null, to: ref("B"), managers: Array.from({ length: n }, (_, i) => `m${i}`) });
+
+function rig(store: AlertStore = memoryStore(), clock = { t: T0 }, until: number | null = null) {
+  const sent = { notify: [] as string[], telegram: [] as string[][], report: [] as string[][], log: [] as string[] };
+  const alerts = new OutageAlerts({
+    notify: (t) => sent.notify.push(t), telegram: (t, b) => sent.telegram.push([t, b]), report: (t, b) => sent.report.push([t, b]), until: () => until,
+    store, now: () => clock.t, log: (l) => sent.log.push(l),
+  });
+  return { alerts, sent, clock, store };
+}
+function memoryStore(): AlertStore & { state: AlertState } {
+  const s = { state: { sent: {}, open: null } as AlertState, load: () => structuredClone(s.state), save: (n: AlertState) => void (s.state = structuredClone(n)) };
+  return s;
+}
+
+describe("all connections out: one alert", () => {
+  test("sends once on notification, Telegram and the node report, with the plain cause and the one fix", () => {
+    const { alerts, sent } = rig();
+    expect(alerts.onEvent(out("401"))).toBe("alerted");
+    expect(sent.notify).toHaveLength(1);
+    expect(sent.telegram).toHaveLength(1);
+    expect(sent.report).toHaveLength(1);
+    expect(sent.notify[0]).toContain("rejected");
+    expect(sent.notify[0]).toContain("Settings > Claude > Connections");
+  });
+
+  test("a rate limit names the time it ends; a network failure says to check the internet", () => {
+    const until = new Date(2026, 11, 16, 14, 5).getTime();
+    const limited = rig(undefined, undefined, until);
+    limited.alerts.onEvent(out("429"));
+    expect(limited.sent.notify[0]).toContain("until 14:05");
+    const net = rig();
+    net.alerts.onEvent(out("timeout"));
+    expect(net.sent.notify[0]).toContain("internet connection");
+  });
+
+  test("does not repeat the same cause within 6 h, repeats after, and a different cause alerts at once", () => {
+    const { alerts, sent, clock } = rig();
+    alerts.onEvent(out("401"));
+    clock.t += OUTAGE_DEDUPE_MS - 1;
+    expect(alerts.onEvent(out("403"))).toBe("deduped"); // 403 is the same cause (rejected) as 401
+    expect(sent.notify).toHaveLength(1);
+    expect(alerts.onEvent(out("429"))).toBe("alerted");
+    clock.t += 2;
+    expect(alerts.onEvent(out("401"))).toBe("alerted");
+    expect(sent.notify).toHaveLength(3);
+  });
+
+  test("the dedupe survives a host restart (a new instance over the same state)", () => {
+    const a = rig();
+    a.alerts.onEvent(out("401"));
+    const b = rig(a.store, { t: T0 + 3_600_000 });
+    expect(b.alerts.onEvent(out("401"))).toBe("deduped");
+    expect(b.sent.notify).toHaveLength(0);
+  });
+
+  test("a failing channel is logged and the others still go", () => {
+    const sent: string[] = [], log: string[] = [];
+    const alerts = new OutageAlerts({ notify: () => { throw new Error("no notifier"); }, report: (t) => sent.push(t), store: memoryStore(), now: () => T0, log: (l) => log.push(l) });
+    alerts.onEvent(out());
+    expect(sent).toHaveLength(1);
+    expect(log.some((l) => l.includes("notifying failed: no notifier"))).toBe(true);
+  });
+});
+
+describe("a connection works again: one kembali normal", () => {
+  test("exactly one note on the same channels, then none", () => {
+    const { alerts, sent } = rig();
+    alerts.onEvent(out());
+    expect(alerts.onEvent(heal(2))).toBe("healed");
+    expect(sent.notify).toHaveLength(2);
+    expect(sent.notify[1]).toContain("Kembali normal");
+    expect(sent.notify[1]).toContain("2 chats resumed");
+    expect(sent.telegram).toHaveLength(2);
+    expect(sent.report).toHaveLength(2);
+    expect(alerts.onEvent(heal(1))).toBeNull();
+    expect(sent.notify).toHaveLength(2);
+  });
+
+  test("no note without an alert before it, and none for an alert that was deduped away", () => {
+    const { alerts, sent, clock } = rig();
+    expect(alerts.onEvent(heal())).toBeNull();
+    alerts.onEvent(out());
+    alerts.onEvent(heal());
+    clock.t += 1000;
+    expect(alerts.onEvent(out())).toBe("deduped");
+    expect(alerts.onEvent(heal())).toBeNull();
+    expect(sent.notify).toHaveLength(2);
+  });
+
+  test("a restart between the alert and the heal still sends the one note", () => {
+    const a = rig();
+    a.alerts.onEvent(out());
+    const b = rig(a.store);
+    expect(b.alerts.onEvent(heal())).toBe("healed");
+    expect(b.sent.notify).toHaveLength(1);
+  });
+});
+
+describe("announcer and file store", () => {
+  const dirs: string[] = [];
+  afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+  test("owned events keep their history line but leave notification and report to the alert; other events pass through", () => {
+    const { alerts, sent } = rig();
+    const base = { notify: (t: string) => sent.notify.push(`base:${t}`), log: () => undefined, history: (e: ConnSwitchEvent) => sent.log.push(`history:${e.kind}`), report: () => true };
+    const announce = outageAnnouncer(alerts, base);
+    announce(out());
+    announce(ev("dead", "401", { to: ref("B") }));
+    expect(sent.log.filter((l) => l.startsWith("history:"))).toEqual(["history:all-exhausted", "history:dead"]);
+    expect(sent.notify.filter((n) => n.startsWith("base:"))).toHaveLength(1); // only the dead event's own notice
+    expect(sent.notify.filter((n) => !n.startsWith("base:"))).toHaveLength(1); // the one alert
+  });
+
+  test("the file store round-trips, treats a missing file as empty and names the path of a bad one", () => {
+    const dir = mkdtempSync(join(process.env.TMPDIR ?? "/private/tmp/claude", "outage-"));
+    dirs.push(dir);
+    const store = fileAlertStore(join(dir, "alerts.json"));
+    expect(store.load()).toEqual({ sent: {}, open: null });
+    store.save({ sent: { rejected: T0 }, open: "rejected" });
+    expect(store.load()).toEqual({ sent: { rejected: T0 }, open: "rejected" });
+    void Bun.write(join(dir, "bad.json"), "{nope");
+    expect(() => fileAlertStore(join(dir, "bad.json")).load()).toThrow(/bad\.json/);
+  });
+});
