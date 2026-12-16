@@ -2,7 +2,7 @@ import { describe, expect, jest, test } from "bun:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Panel } from "../src/web/components/panel.tsx";
-import { ACTION_TOAST_MS, liftFor, setToastLift, Toast, TOAST_LIFT_VAR } from "../src/web/components/toaster.tsx";
+import { ACTION_TOAST_MS, Toast } from "../src/web/components/toaster.tsx";
 import { armUpdateToast, UPDATE_TOAST_MS } from "../src/web/components/whatsnew.toast.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
@@ -36,21 +36,8 @@ describe("Toast action", () => {
   });
 });
 
-describe("toast lift", () => {
-  test("lift is the room from the composer's top edge to the viewport bottom, never negative", () => {
-    expect(liftFor(700, 800)).toBe(100);
-    expect(liftFor(612.4, 800)).toBe(188);
-    expect(liftFor(900, 800)).toBe(0);
-  });
-  test("it is set on the region and cleared again", () => {
-    const set = new Map<string, string>();
-    const el = { style: { setProperty: (k: string, v: string) => set.set(k, v), removeProperty: (k: string) => set.delete(k) } };
-    setToastLift(el as never, 188);
-    expect(set.get(TOAST_LIFT_VAR)).toBe("188px");
-    setToastLift(el as never, null);
-    expect(set.size).toBe(0);
-  });
-  test("the composer renders with the hook (no DOM: effects do not run) and its label is its placeholder (D15)", () => {
+describe("composer label", () => {
+  test("its aria-label is its placeholder (D15)", () => {
     const out = html(<WorkspaceComposer onSend={noop} working={false} onStop={noop} onNewChat={noop} meta={EMPTY_META} attach={{ items: [], add: async () => {}, remove: noop } as never} placeholder="Reply to Claude" />);
     expect(out).toContain('aria-label="Reply to Claude"');
     expect(out).toContain('placeholder="Reply to Claude"');

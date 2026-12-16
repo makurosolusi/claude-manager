@@ -3,7 +3,6 @@ import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { useToastLift } from "@/components/toaster.tsx";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
@@ -102,11 +101,8 @@ export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewCha
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
-  const box = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
-  const listId = useId();
-  useToastLift(box);
-  const over = useDropFiles((files) => void attach.add(files));
+  const listId = useId();  const over = useDropFiles((files) => void attach.add(files));
   const mentions = useMentions();
   const drag = useMentionDrop(mentions.add);
 
@@ -201,7 +197,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewCha
       )}
       <MentionDropZone {...drag} />
       {menu && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
-      <div ref={box} className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
+      <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={attach.remove} />
         <textarea

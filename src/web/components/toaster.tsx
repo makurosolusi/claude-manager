@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Z } from "@/lib/layers.ts";
@@ -44,36 +44,6 @@ function RaiseOnMount() {
 
 /** How long a toast with an action (Undo) stays when `autoDismissMs` is not set: long enough to read it and reach the button. */
 export const ACTION_TOAST_MS = 8000;
-
-/** CSS variable on the region: px between the composer's top edge and the bottom of the viewport (see useToastLift). */
-export const TOAST_LIFT_VAR = "--toast-lift";
-
-/** Space under the composer's top edge that a bottom-anchored toast must clear; never negative. */
-export const liftFor = (composerTop: number, viewportHeight: number) => Math.max(0, Math.round(viewportHeight - composerTop));
-
-/** Sets (px) or clears (null) the lift on a region. */
-export function setToastLift(el: Pick<HTMLElement, "style">, px: number | null): void {
-  if (px === null) el.style.removeProperty(TOAST_LIFT_VAR);
-  else el.style.setProperty(TOAST_LIFT_VAR, `${px}px`);
-}
-
-/**
- * For a composer: keeps `--toast-lift` on the toast region equal to the composer's height (it grows with the text and the keyboard),
- * so any toast placed at the bottom can clear it. The region sits top-right today, so nothing moves; the variable is the contract.
- */
-export function useToastLift(target: RefObject<HTMLElement | null>): void {
-  useEffect(() => {
-    const el = target.current;
-    if (!el) return;
-    const at = region();
-    const apply = () => setToastLift(at, liftFor(el.getBoundingClientRect().top, window.innerHeight));
-    apply();
-    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
-    watch?.observe(el);
-    window.addEventListener("resize", apply);
-    return () => { watch?.disconnect(); window.removeEventListener("resize", apply); setToastLift(at, null); };
-  }, [target]);
-}
 
 /** A button in a toast (Undo). Runs `onClick`, then closes the toast. */
 export interface ToastAction { label: string; onClick: () => void }
