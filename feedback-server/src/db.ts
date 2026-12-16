@@ -37,12 +37,6 @@ const MIGRATIONS = [
    ALTER TABLE occurrence ADD COLUMN client_id TEXT;
    CREATE UNIQUE INDEX IF NOT EXISTS feedback_client ON feedback(device, client_id) WHERE client_id IS NOT NULL;
    CREATE UNIQUE INDEX IF NOT EXISTS occurrence_client ON occurrence(device, client_id) WHERE client_id IS NOT NULL;`,
-  // An admin enrolls devices from the dashboard instead of editing the env; only a hash of each token is kept.
-  `CREATE TABLE IF NOT EXISTS device (
-     name TEXT PRIMARY KEY,
-     token_hash TEXT NOT NULL UNIQUE,
-     created_at INTEGER NOT NULL
-   );`,
 ];
 
 /** Items in these states still collect duplicates; accepted work is open until done. */

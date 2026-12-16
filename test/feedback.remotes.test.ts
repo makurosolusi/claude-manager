@@ -1,14 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { applyToRemotes, remoteTokens, reportStuckQueue } from "../src/feedback/feedback.remotes.ts";
-import { setRole } from "../src/feedback/feedback.roles.ts";
 import { readDeviceMap } from "../src/feedback/feedback.tokens.ts";
-import { ADMIN_TOKEN_NAME, DEVICE_TOKEN_NAME } from "../src/feedback/feedback.types.ts";
+import { DEVICE_TOKEN_NAME } from "../src/feedback/feedback.types.ts";
 import type { QueueStatus } from "../src/feedback/feedback.view.types.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
-import { runFeedbackToken, type FeedbackTokenDeps } from "../src/nodes/nodes.feedback.command.ts";
+import { runFeedbackToken } from "../src/nodes/nodes.feedback.command.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
 import type { RunSsh, SshOpts, SshResult } from "../src/nodes/nodes.ssh.ts";
-import { FAKE_ADMIN, setupFeedbackEnv, startFakeServer, type Fake } from "./feedback.fixture.ts";
+import { setupFeedbackEnv } from "./feedback.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -47,7 +46,7 @@ describe("Apply to all remotes", () => {
     const again = await applyToRemotes({ db, ssh }, "laptop");
     expect(again.line).toBeNull();
     expect(calls.at(-1)!.opts.stdin).toBe(map.noc);
-    expect(await remoteTokens(db)).toEqual([{ name: "lab box", hasToken: true, role: null }, { name: "noc", hasToken: true, role: null }]);
+    expect(await remoteTokens(db)).toEqual([{ name: "lab box", hasToken: true }, { name: "noc", hasToken: true }]);
     db.close();
   });
 
@@ -92,118 +91,19 @@ describe("Apply to all remotes", () => {
   });
 });
 
-describe("roles and enrollment in Apply", () => {
-  let fake: Fake;
-  beforeEach(() => { fake = startFakeServer(); });
-  afterEach(() => fake.stop());
-
-  test("an Admin computer enrolls new remotes with the server (no env line); a role goes as {device, admin} on stdin, none as the raw token", async () => {
-    restore = setupFeedbackEnv(fake.url, { [ADMIN_TOKEN_NAME]: FAKE_ADMIN }).restore;
-    const db = seed("boss", "helper", "plain");
-    setRole(db, "boss", "admin");
-    setRole(db, "helper", "reporter");
-    const { ssh, calls } = fakeSsh(() => ok('{"stored":true,"sent":2,"waiting":0}'));
-    const r = await applyToRemotes({ db, ssh }, "laptop");
-    expect(r.line).toBeNull();
-    expect(fake.enrolled.sort()).toEqual(["boss", "helper", "plain"]);
-    const map = await readDeviceMap();
-    const stdin = Object.fromEntries(calls.map((c) => [c.alias, c.opts.stdin!]));
-    expect(JSON.parse(stdin["boss-ssh"]!)).toEqual({ device: map.boss, admin: FAKE_ADMIN });
-    expect(JSON.parse(stdin["helper-ssh"]!)).toEqual({ device: map.helper, admin: null });
-    expect(stdin["plain-ssh"]).toBe(map.plain!);
-    for (const c of calls) expect(c.remote).toEqual(["nodes", "feedback-token"]);
-    expect(r.results).toEqual(["boss", "helper", "plain"].map((node) => ({ node, ok: true, sent: 2, waiting: 0 })));
-    for (const t of [FAKE_ADMIN, ...Object.values(map)]) expect(JSON.stringify(r)).not.toContain(t);
-    expect(await remoteTokens(db)).toEqual([{ name: "boss", hasToken: true, role: "admin" }, { name: "helper", hasToken: true, role: "reporter" }, { name: "plain", hasToken: true, role: null }]);
-    db.close();
-  });
-
-  test("a server without enrollment (404) falls back to tokens made here and the env line", async () => {
-    restore = setupFeedbackEnv(fake.url, { [ADMIN_TOKEN_NAME]: FAKE_ADMIN }).restore;
-    fake.enrollStatus = 404;
-    const db = seed("noc");
-    const { ssh } = fakeSsh(() => ok('{"stored":true}'));
-    const r = await applyToRemotes({ db, ssh }, "laptop");
-    expect(r.results).toEqual([{ node: "noc", ok: true }]);
-    expect(r.line).toContain(`noc:${(await readDeviceMap()).noc}`);
-    db.close();
-  });
-
-  test("Admin needs this computer's admin token; a remote too old for roles is named; Enroll replaces a remote's token", async () => {
-    restore = setupFeedbackEnv(fake.url, {}).restore;
-    const db = seed("boss", "old");
-    setRole(db, "boss", "admin");
-    setRole(db, "old", "reporter");
-    const { ssh } = fakeSsh((alias) => (alias === "old-ssh" ? { ...ok(""), code: 1, stderr: "error: nodes feedback-token: stdin is not a device token (16 to 512 characters)" } : ok('{"stored":true}')));
-    const r = await applyToRemotes({ db, ssh }, "laptop");
-    expect(r.results[0]).toEqual({ node: "boss", ok: false, reason: "this computer holds no admin token, so it cannot make boss an Admin" });
-    expect(r.results[1]!.reason).toContain("too old for feedback roles; update it there");
-    expect(() => setRole(db, "ghost", "admin")).toThrow(/unknown node "ghost"/);
-    restore();
-    restore = setupFeedbackEnv(fake.url, { [ADMIN_TOKEN_NAME]: FAKE_ADMIN }).restore;
-    const before = (await readDeviceMap()).old;
-    const again = await applyToRemotes({ db, ssh: fakeSsh(() => ok('{"stored":true}')).ssh }, "laptop", { only: "old", reenroll: true });
-    expect(again.results).toEqual([{ node: "old", ok: true }]);
-    expect(fake.enrolled).toEqual(["old"]);
-    expect((await readDeviceMap()).old).not.toBe(before);
-    db.close();
-  });
-
-  test("re-enroll whose push fails says the remote has no working token until the next Apply; a plain Apply failure does not", async () => {
-    restore = setupFeedbackEnv(fake.url, { [ADMIN_TOKEN_NAME]: FAKE_ADMIN }).restore;
-    const db = seed("noc");
-    const down = fakeSsh(() => ({ ...ok(""), code: 255, stderr: "ssh: connect to host noc port 22: Connection refused" })).ssh;
-    const first = await applyToRemotes({ db, ssh: down }, "laptop");
-    expect(first.results[0]!.reason).not.toContain("no working token");
-    const again = await applyToRemotes({ db, ssh: down }, "laptop", { only: "noc", reenroll: true });
-    expect(again.line).toBeNull();
-    expect(again.results).toEqual([{ node: "noc", ok: false, reason: expect.stringContaining("the server already replaced noc's old token, so it has no working token until the next Apply succeeds") }]);
-    for (const t of Object.values(await readDeviceMap())) expect(JSON.stringify(again)).not.toContain(t);
-    db.close();
-  });
-});
-
 describe("nodes feedback-token (on the remote)", () => {
   const TOKEN = "Abc_def-0123456789abcdefXYZ"; // test-only
-  const ADMIN = "Admin_token-0123456789abcdefXYZ"; // test-only
   const deps = (input: string) => {
     const stored: [string, string][] = [];
-    const removed: string[] = [];
     const printed: string[] = [];
-    const d: FeedbackTokenDeps = {
-      read: async () => input, store: async (n, v) => void stored.push([n, v]), remove: async (n) => void removed.push(n),
-      send: async () => ({ sent: 3, queue: { waiting: 1 } }), print: (l) => void printed.push(l),
-    };
-    return { stored, removed, printed, d };
+    return { stored, printed, d: { read: async () => input, store: async (n: string, v: string) => void stored.push([n, v]), print: (l: string) => void printed.push(l) } };
   };
 
-  test("stores the stdin token as the device token, sends the queue at once and prints only the counts", async () => {
+  test("stores the stdin token as the device token and prints only {stored:true}", async () => {
     const t = deps(`${TOKEN}\n`);
     expect(await runFeedbackToken([], t.d)).toBe(0);
     expect(t.stored).toEqual([[DEVICE_TOKEN_NAME, TOKEN]]);
-    expect(t.removed).toEqual([]); // a raw token (older dashboard) leaves the admin token alone
-    expect(t.printed).toEqual(['{"stored":true,"sent":3,"waiting":1}']);
-  });
-
-  test("a role message makes this node an Admin (stores the admin token) or a Reporter (removes it), never echoing either", async () => {
-    const admin = deps(JSON.stringify({ device: TOKEN, admin: ADMIN }));
-    await runFeedbackToken([], admin.d);
-    expect(admin.stored).toEqual([[DEVICE_TOKEN_NAME, TOKEN], [ADMIN_TOKEN_NAME, ADMIN]]);
-    const reporter = deps(JSON.stringify({ device: TOKEN, admin: null }));
-    await runFeedbackToken([], reporter.d);
-    expect(reporter.stored).toEqual([[DEVICE_TOKEN_NAME, TOKEN]]);
-    expect(reporter.removed).toEqual([ADMIN_TOKEN_NAME]);
-    for (const p of [...admin.printed, ...reporter.printed]) expect(p).not.toMatch(new RegExp(`${TOKEN}|${ADMIN}`));
-    const bad = deps(JSON.stringify({ device: TOKEN, admin: "short" }));
-    await expect(runFeedbackToken([], bad.d)).rejects.toThrow(/admin must be an admin token or null/);
-    expect(bad.stored).toEqual([]);
-  });
-
-  test("a failing queue send still reports the token stored, without the token", async () => {
-    const t = deps(TOKEN);
-    t.d.send = async () => { throw new Error(`outbox locked near ${TOKEN}`); };
-    expect(await runFeedbackToken([], t.d)).toBe(0);
-    expect(JSON.parse(t.printed[0]!)).toEqual({ stored: true, sendError: "sending the queue failed: outbox locked near [token]" });
+    expect(t.printed).toEqual(['{"stored":true}']);
   });
 
   test("refuses an agent, argv input and a malformed token, storing nothing and never echoing it", async () => {

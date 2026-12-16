@@ -3,7 +3,6 @@ import type { Database } from "bun:sqlite";
 import pkg from "../package.json" with { type: "json" };
 import { identify, safeEqual, type Identity } from "./auth.ts";
 import { MAX_BODY_BYTES, type Config } from "./config.ts";
-import { DEVICE_NAME_RE, enrollDevice, enrolledDevice } from "./devices.ts";
 import { addFeedback, findByClientId, getFeedback, listFeedback, updateFeedback } from "./db.ts";
 import { renderPage } from "./page.ts";
 import { createRateLimiter } from "./rate.limit.ts";
@@ -27,7 +26,7 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
   const limiter = createRateLimiter();
 
   const need = <R extends Identity["role"]>(req: Request, role: R): Extract<Identity, { role: R }> | Response => {
-    const who = identify(req.headers.get("authorization"), cfg, (token) => enrolledDevice(db, token));
+    const who = identify(req.headers.get("authorization"), cfg);
     if (!who) return fail(401, "missing or invalid token");
     return who.role === role ? (who as Extract<Identity, { role: R }>) : fail(403, `this endpoint needs a ${role} token`);
   };
@@ -89,17 +88,5 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
       if (!parsed.ok) return fail(400, parsed.error);
       if (!/^\d+$/.test(params.id) || !updateFeedback(db, Number(params.id), parsed.value.status, parsed.value.note)) return fail(404, "not found");
       return json(200, getFeedback(db, Number(params.id)));
-    }, { parse: "none" })
-    // Enrolls a device (admin only): its token is answered once, never stored or logged; a name enrolled again gets a new token.
-    .post("/v1/devices", async ({ request }) => {
-      const who = need(request, "admin");
-      if (who instanceof Response) return who;
-      let input: unknown;
-      try { input = await request.json(); } catch { return fail(400, "body must be valid JSON"); }
-      const name = (input as { name?: unknown } | null)?.name;
-      if (typeof name !== "string" || !DEVICE_NAME_RE.test(name)) return fail(400, "name must be 1-40 characters of A-Z a-z 0-9 . _ -");
-      // Enrolling cannot revoke an env token, so the name's old env token would keep working beside the new one.
-      if ([...cfg.devices.values()].includes(name)) return fail(409, `${name} is set in the server env; remove it there first, or enroll under another name`);
-      return json(200, { name, token: enrollDevice(db, name) }, { "cache-control": "no-store" });
     }, { parse: "none" });
 }

@@ -1,4 +1,4 @@
-import type { DeviceRole, FeedbackView, GeneratedTokens, QueueReason, QueueStatus, SendNowResult, TestCode, TestResult, TestWhich } from "../../feedback/feedback.view.types.ts";
+import type { FeedbackView, GeneratedTokens, QueueReason, SendNowResult, TestCode, TestResult, TestWhich } from "../../feedback/feedback.view.types.ts";
 import type { ApplyAnswer, UrlResult } from "../../feedback/feedback.remotes.ts";
 import { useEffect, useState } from "react";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
@@ -8,16 +8,13 @@ import { fmtDuration, plural } from "@/lib/format.ts";
 // No function here keeps a token: a typed token goes straight into one PUT or Test body; Generate's lines live only in the
 // component that shows them once.
 
-export type { ApplyAnswer, UrlResult, DeviceRole, FeedbackView, GeneratedTokens, SendNowResult, TestResult, TestWhich };
-/** What Enroll answers: how many reports went out and what still waits. */
-export interface EnrollAnswer { enrolled: boolean; sent: number; queue: QueueStatus }
+export type { ApplyAnswer, UrlResult, FeedbackView, GeneratedTokens, SendNowResult, TestResult, TestWhich };
 export type TokenWhich = "device" | "admin";
 export const FEEDBACK_API = "/api/feedback";
 const ANY = "*";
 const FORBIDDEN = 403;
 const CONFLICT = 409;
 const BAD_REQUEST = 400;
-const NOT_FOUND = 404;
 /** How often the dashboard banner re-reads the queue while the tab is visible. */
 export const FEEDBACK_POLL_MS = 60_000;
 export const TOKEN_CLI: Record<TokenWhich, string> = { device: "claude-manager secret set cm-feedback-token", admin: "claude-manager secret set cm-feedback-admin" };
@@ -66,12 +63,6 @@ export const generateFeedbackTokens = (replace: boolean) => sendJson<GeneratedTo
 export const applyToAllRemotes = () => sendJson<ApplyAnswer>("POST", `${FEEDBACK_API}/remotes/apply`, {}, ANY);
 /** Gives every remote this computer's saved feedback server (or the default when none is saved). */
 export const urlToAllRemotes = () => sendJson<{ results: UrlResult[] }>("POST", `${FEEDBACK_API}/remotes/url`, {}, ANY);
-/** Enrolls this computer with the server; the answer never holds a token. */
-export const enrollDevice = () => sendJson<EnrollAnswer>("POST", `${FEEDBACK_API}/enroll`, {}, ANY);
-/** Enrolls one remote and pushes its token over ssh: `results` says how it went, `line` is a server env line to show once (old server). */
-export const enrollRemote = (node: string) => sendJson<ApplyAnswer>("POST", `${FEEDBACK_API}/enroll`, { node }, ANY);
-/** Sets the wanted role of one remote and pushes it over ssh: `results` says whether the push worked. */
-export const setRemoteRole = (node: string, role: DeviceRole) => sendJson<ApplyAnswer & { node: string; role: DeviceRole }>("PUT", `${FEEDBACK_API}/role`, { node, role }, ANY);
 export const markNoticeSeen = () => sendJson<{ ok: boolean }>("POST", `${FEEDBACK_API}/notice/seen`, {}, ANY);
 
 /** True when Generate refused because tokens already exist: the page then asks before replacing them. */
@@ -118,34 +109,12 @@ export const REASON_FIX: Record<QueueReason, string> = {
 export const nextRetryText = (nextAt: number | null, now: number): string | null =>
   nextAt === null ? null : nextAt <= now ? "now" : `in ${fmtDuration(nextAt - now)}`;
 
-/** What the banner's one button does: enroll this computer, or open Settings (at the address, or at the setup). */
-export type BannerAction = { kind: "enroll"; label: "Enroll this computer" } | { kind: "setup"; label: "Set up feedback" } | { kind: "address"; label: "Fix the address" };
-
-const BANNER_WHY: Partial<Record<QueueReason, string>> = {
-  "no-token": "This computer has no key to send them.",
-  unauthorized: "The server doesn't know this computer.",
-  "bad-url": "The server address can't be used.",
-};
-
-/**
- * The dashboard banner: only where reports wait for a reason this computer can fix itself, with ONE action.
- * A reporter node without a token shows nothing (its admin computer adopts the queue); slow or unreachable servers fix themselves.
- */
-export function bannerOf(view: Pick<FeedbackView, "queue" | "admin" | "isNode"> | undefined): { text: string; action: BannerAction } | null {
+/** The dashboard banner while reports wait and something blocks them; null when nothing waits or nothing is wrong yet. */
+export function bannerOf(view: Pick<FeedbackView, "queue"> | undefined): { text: string; fix: string } | null {
   const q = view?.queue;
-  if (!view || !q || q.waiting === 0 || q.reason === null || !(q.reason in BANNER_WHY)) return null;
-  const text = `${plural(q.waiting, "feedback report")} waiting. ${BANNER_WHY[q.reason]}`;
-  if (q.reason === "bad-url") return { text, action: { kind: "address", label: "Fix the address" } };
-  if (view.admin.set) return { text, action: { kind: "enroll", label: "Enroll this computer" } };
-  if (view.isNode) return null;
-  return { text, action: { kind: "setup", label: "Set up feedback" } };
+  if (!q || q.waiting === 0 || q.reason === null) return null;
+  return { text: `${plural(q.waiting, "feedback report")} waiting. ${REASON_TEXT[q.reason]}`, fix: REASON_FIX[q.reason] };
 }
-
-/** One line for when the server can't enroll computers yet (an old server answers 404): the manual way is Generate. */
-export const ENROLL_FALLBACK = "This server can't enroll computers yet. Press Generate tokens in Settings › Feedback instead.";
-
-/** True when enrolling failed because the server (or this dashboard) has no enroll endpoint. */
-export const enrollMissing = (err: unknown): boolean => err instanceof ApiWriteError && (err.code === "enroll-unsupported" || err.status === NOT_FOUND);
 
 /** The one-time notice after waiting reports went out. */
 export const deliveredText = (count: number): string => `${plural(count, "waiting report")} delivered to the feedback server.`;

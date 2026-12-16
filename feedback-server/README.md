@@ -22,8 +22,6 @@ All JSON, `Authorization: Bearer <token>`.
 - `GET /v1/feedback?status=&since=&before=&limit=` (admin): newest first. `since` is epoch ms on the last update, `before` an id cursor, `limit` 1-200 (default 50). Returns `{ items, nextBefore }`; pass `nextBefore` as `before` for the next page.
 - `GET /v1/feedback/:id` (admin): the item with its occurrences.
 - `PATCH /v1/feedback/:id` (admin): `{ status: new|accepted|duplicate|done|rejected, note? }`.
-- `POST /v1/devices` (admin): `{ name }` (1-40 of A-Z a-z 0-9 . _ -) returns `{ name, token }` once, `Cache-Control: no-store`. The server keeps only a sha256 hash of the token (table `device`); enrolling a name again replaces its token at once (the old one gets 401 from then on). A name already listed in `FEEDBACK_DEVICE_TOKENS` is refused with 409, since enrolling could not revoke its env token: remove it from the env first, or enroll under another name. This is how the dashboard's Enroll adds a device without editing `FEEDBACK_DEVICE_TOKENS`, which keeps working alongside it.
-- Only `POST /v1/feedback` is rate-limited; the admin routes (`GET`/`PATCH /v1/feedback…`, `POST /v1/devices`) are not.
 - `GET /health`: `{ ok, version }`, no auth.
 - `GET /`: read-only HTML list (latest 200), all output escaped.
 

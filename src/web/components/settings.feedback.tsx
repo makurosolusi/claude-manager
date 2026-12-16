@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { FeedbackDevices } from "@/components/feedback.role.tsx";
 import { FeedbackGuide } from "@/components/feedback.guide.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { SettingGroup } from "@/components/settings.generic.tsx";
@@ -14,8 +13,8 @@ import {
 import { plural } from "@/lib/format.ts";
 import { ENTRIES, type SettingEntry } from "@/lib/settings.registry.ts";
 
-// Settings › Feedback: the server address with a live Test, this computer's device token, the admin token, each device's
-// role (Admin or Reporter), the waiting queue with Send now, and the token guide. Tokens typed here are sent once
+// Settings › Feedback: the server address with a live Test, this computer's device token, the admin token (only where the
+// claude-manager project is developed), the waiting queue with Send now, and the token guide. Tokens typed here are sent once
 // with PUT and cleared from the field; the page only ever learns "set" or "not set".
 
 type Note = { tone: "success" | "danger" | "warning" | "info"; text: string } | null;
@@ -185,10 +184,7 @@ export function FeedbackSettings({ write, urlRow }: { write: boolean; urlRow: Re
         <>
           <SettingGroup title="Tokens">
             <Block id="feedback-device"><TokenField which="device" set={v.device.set} disabled={locked} onChanged={reload} /></Block>
-            <Block id="feedback-admin"><TokenField which="admin" set={v.admin.set} disabled={locked} onChanged={reload} /></Block>
-          </SettingGroup>
-          <SettingGroup title="Devices">
-            <Block id="feedback-devices"><FeedbackDevices view={v} disabled={locked} onChanged={reload} /></Block>
+            {v.admin.relevant && <Block id="feedback-admin"><TokenField which="admin" set={v.admin.set} disabled={locked} onChanged={reload} /></Block>}
           </SettingGroup>
           <SettingGroup title="Waiting reports">
             <Block id="feedback-queue"><QueueCard view={v} disabled={locked} onChanged={reload} /></Block>

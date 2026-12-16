@@ -3,13 +3,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FeedbackView, QueueStatus, TestCode } from "../src/feedback/feedback.view.types.ts";
 import { FeedbackBannerBar } from "../src/web/components/feedback.banner.tsx";
-import { answerNote, confirmText, FeedbackDevices, RemoteRowView, RoleSwitch, type RowState } from "../src/web/components/feedback.role.tsx";
 import { ApplyResults, FeedbackGuide, ShownOnce } from "../src/web/components/feedback.guide.tsx";
 import { FeedbackSettings, QueueCard, TokenField } from "../src/web/components/settings.feedback.tsx";
 import { saveTokenField } from "../src/web/components/telegram.steps.tsx";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
 import {
-  bannerOf, deliveredText, enrollDevice, enrollMissing, failureText, FEEDBACK_API, getFeedback, nextRetryText, putFeedbackToken, setRemoteRole, testText, tokensExist,
+  bannerOf, deliveredText, failureText, FEEDBACK_API, getFeedback, nextRetryText, putFeedbackToken, REASON_TEXT, testText, tokensExist,
 } from "../src/web/lib/feedback.client.ts";
 
 // test-only fixtures
@@ -17,7 +16,7 @@ const TOKEN = "fb_test_token_0123456789abcdefghijklmnop";
 const NOW = Date.parse("2026-12-14T10:00:00Z");
 const QUEUE: QueueStatus = { waiting: 0, oldestAt: null, reason: null, lastError: null, nextAt: null };
 const view = (over: Partial<FeedbackView> = {}): FeedbackView => ({
-  url: "https://feedback.example.test", device: { set: false }, admin: { set: false }, isNode: false, queue: QUEUE, delivered: null, remotes: [], ...over,
+  url: "https://feedback.example.test", device: { set: false }, admin: { set: false, relevant: false }, queue: QUEUE, delivered: null, remotes: [], ...over,
 });
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 const noop = () => {};
@@ -82,59 +81,21 @@ describe("feedback client", () => {
   });
 });
 
-const waiting = (reason: QueueStatus["reason"], n = 3): QueueStatus => ({ ...QUEUE, waiting: n, reason });
-const barHtml = (v: FeedbackView) => html(createElement(FeedbackBannerBar, { view: v, delivered: null, onCloseDelivered: noop }));
-const actions = (out: string) => (out.match(/<button|<a /g) ?? []).length;
-
 describe("banner", () => {
-  test("hides when nothing waits, nothing failed yet, or the reason fixes itself", () => {
+  test("shows while reports wait and something blocks them, hides otherwise", () => {
     expect(bannerOf(undefined)).toBeNull();
     expect(bannerOf(view())).toBeNull();
-    expect(bannerOf(view({ queue: waiting(null, 2) }))).toBeNull();
-    for (const reason of ["rate-limited", "unreachable", "server-error"] as const) expect(bannerOf(view({ queue: waiting(reason) }))).toBeNull();
+    expect(bannerOf(view({ queue: { ...QUEUE, waiting: 2, reason: null } }))).toBeNull(); // waiting, not failed yet
+    expect(bannerOf(view({ queue: { ...QUEUE, waiting: 2, reason: "no-token" } }))?.text).toBe(`2 feedback reports waiting. ${REASON_TEXT["no-token"]}`);
+    expect(bannerOf(view({ queue: { ...QUEUE, waiting: 1, reason: "unreachable" } }))?.fix).toContain("internet connection");
   });
 
-  test("a reporter node with no token and a queue shows no banner; a reporter with no token and no queue neither", () => {
-    expect(bannerOf(view({ isNode: true, queue: waiting("no-token") }))).toBeNull();
-    expect(barHtml(view({ isNode: true, queue: waiting("no-token") }))).toBe("");
-    expect(barHtml(view({ isNode: true }))).toBe("");
-  });
-
-  test("a queued report with a fixable reason shows exactly one button, with the right words", () => {
-    const admin = barHtml(view({ admin: { set: true }, queue: waiting("no-token") }));
-    expect(admin).toContain("3 feedback reports waiting");
-    expect(admin).toContain("Enroll this computer");
-    expect(actions(admin)).toBe(1);
-    const solo = barHtml(view({ queue: waiting("unauthorized", 1) }));
-    expect(solo).toContain("Set up feedback");
-    expect(solo).toContain('href="#/settings/feedback"');
-    expect(actions(solo)).toBe(1);
-    const addr = barHtml(view({ isNode: true, queue: waiting("bad-url") }));
-    expect(addr).toContain("Fix the address");
-    expect(addr).toContain("focus=feedbackUrl");
-    expect(actions(addr)).toBe(1);
-    expect(bannerOf(view({ admin: { set: true }, queue: waiting("bad-url") }))?.action.kind).toBe("address");
-  });
-
-  test("the banner text has no command line and no token", () => {
-    const out = barHtml(view({ admin: { set: true }, queue: waiting("no-token") }));
-    expect(out).not.toContain("claude-manager secret");
-    expect(out).not.toContain(TOKEN);
-  });
-
-  test("Enroll posts to the enroll endpoint with an empty body; an old server's 404 is the fallback", async () => {
-    const calls: { url: string; init?: RequestInit }[] = [];
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      calls.push({ url, init });
-      return url === "/api/session" ? Response.json({ token: "page-tok" }) : Response.json({ enrolled: true, sent: 2, queue: QUEUE });
-    }) as typeof fetch;
-    expect((await enrollDevice()).sent).toBe(2);
-    const post = calls.find((c) => c.url === `${FEEDBACK_API}/enroll`)!;
-    expect(post.init?.method).toBe("POST");
-    expect(JSON.parse(post.init?.body as string)).toEqual({});
-    expect(enrollMissing(new ApiWriteError("POST", `${FEEDBACK_API}/enroll`, 404, "x"))).toBe(true);
-    expect(enrollMissing(new ApiWriteError("POST", `${FEEDBACK_API}/enroll`, 409, "x", "enroll-unsupported"))).toBe(true);
-    expect(enrollMissing(new ApiWriteError("POST", `${FEEDBACK_API}/enroll`, 500, "x"))).toBe(false);
+  test("renders the fix and a button to Settings › Feedback; nothing when reports flow", () => {
+    const out = html(createElement(FeedbackBannerBar, { view: view({ queue: { ...QUEUE, waiting: 3, reason: "no-token" } }), delivered: null, onCloseDelivered: noop }));
+    expect(out).toContain("3 feedback reports waiting");
+    expect(out).toContain('href="#/settings/feedback"');
+    expect(out).toContain("Open Feedback settings");
+    expect(html(createElement(FeedbackBannerBar, { view: view(), delivered: null, onCloseDelivered: noop }))).toBe("");
   });
 
   test("the one-time delivered notice", () => {
@@ -142,97 +103,6 @@ describe("banner", () => {
     expect(out).toContain(deliveredText(4));
     expect(out).toContain("4 waiting reports delivered");
     expect(out).not.toContain("Open Feedback settings");
-  });
-});
-
-describe("device roles", () => {
-  const remotes = [{ name: "office", hasToken: false, role: null }, { name: "vps", hasToken: true, role: "admin" as const }];
-  test("the switch shows the current role as pressed", () => {
-    const out = html(createElement(RoleSwitch, { name: "vps", role: "admin", disabled: false, onPick: noop }));
-    expect(out).toMatch(/aria-pressed="true"[^>]*>Admin</);
-    expect(out).toMatch(/aria-pressed="false"[^>]*>Reporter</);
-    expect(html(createElement(RoleSwitch, { name: "o", role: null, disabled: false, onPick: noop }))).not.toContain('aria-pressed="true"');
-  });
-
-  test("picking a role calls PUT /role with the node and role", async () => {
-    const calls: { url: string; init?: RequestInit }[] = [];
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      calls.push({ url, init });
-      return url === "/api/session" ? Response.json({ token: "page-tok" }) : Response.json({ node: "office", role: "reporter", results: [{ node: "office", ok: true }], line: null });
-    }) as typeof fetch;
-    expect((await setRemoteRole("office", "reporter")).role).toBe("reporter");
-    const put = calls.find((c) => c.url === `${FEEDBACK_API}/role`)!;
-    expect(put.init?.method).toBe("PUT");
-    expect(JSON.parse(put.init?.body as string)).toEqual({ node: "office", role: "reporter" });
-  });
-
-  test("an admin device lists remotes with a switch and Enroll only for a remote without a token", () => {
-    const out = html(createElement(FeedbackDevices, { view: view({ admin: { set: true }, remotes }), disabled: false, onChanged: noop }));
-    expect(out).toContain("an Admin");
-    expect(out).toContain("office");
-    expect(out).toContain("vps");
-    expect((out.match(/Enroll \(sends/g) ?? []).length).toBe(1);
-    expect(out).not.toMatch(/claude-manager secret/);
-  });
-
-  test("a reporter device offers no Enroll, and no token value is ever rendered", () => {
-    const out = html(createElement(FeedbackDevices, { view: view({ remotes }), disabled: false, onChanged: noop }));
-    expect(out).toContain("a Reporter");
-    expect(out).not.toContain("Enroll");
-    const page = html(createElement(FeedbackSettings, { write: true, urlRow: null }));
-    expect(page + out).not.toContain(TOKEN);
-  });
-});
-
-describe("remote row: confirm, push result, old server", () => {
-  const remote = { name: "office", hasToken: false, role: null };
-  const idle: RowState = { ask: null, busy: false, note: null, line: null };
-  const on = { pick: noop, yes: noop, no: noop, enroll: noop, closeNote: noop, hideLine: noop };
-  const row = (state: Partial<RowState>, canEnroll = true) =>
-    html(createElement("ul", null, createElement(RemoteRowView, { remote, role: "reporter", canEnroll, disabled: false, state: { ...idle, ...state }, on })));
-
-  test("both directions ask first, with their own words", () => {
-    expect(confirmText("admin", "office")).toBe("Send the admin token to office?");
-    expect(confirmText("reporter", "office")).toContain("Remove the admin token from office?");
-    expect(confirmText("reporter", "office")).toContain("you lose admin until you set it again");
-    expect(row({ ask: "admin" })).toContain("Send the admin token to office?");
-    expect(row({ ask: "admin" })).toContain("Send it");
-    expect(row({ ask: "reporter" })).toContain("Remove it");
-    expect(row({})).not.toContain("Cancel");
-  });
-
-  test("a failed push looks failed, not saved", () => {
-    const note = answerNote({ results: [{ node: "office", ok: false, reason: "ssh timed out" }], line: null }, "office", "role");
-    expect(note?.tone).toBe("danger");
-    expect(note?.text).toContain("Not done on office: ssh timed out");
-    expect(note?.text).toContain("not applied there");
-    expect(row({ note })).toContain("ssh timed out");
-    expect(answerNote({ results: [], line: null }, "office", "role")?.tone).toBe("danger");
-  });
-
-  test("a good enroll shows sent and still-waiting counts", () => {
-    const ok = answerNote({ results: [{ node: "office", ok: true, sent: 3, waiting: 0 }], line: null }, "office", "enroll");
-    expect(ok).toEqual({ tone: "success", text: "Enrolled on office. 3 waiting reports sent." });
-    const some = answerNote({ results: [{ node: "office", ok: true, sent: 1, waiting: 4 }], line: null }, "office", "enroll");
-    expect(some?.tone).toBe("warning");
-    expect(some?.text).toContain("4 reports still waiting");
-  });
-
-  test("an old server: one fallback line, and the env line is shown once", () => {
-    const failed = answerNote({ results: [{ node: "office", ok: false, reason: "enroll-unsupported" }], line: null }, "office", "enroll");
-    expect(failed).toEqual({ tone: "warning", text: expect.stringContaining("can't enroll computers yet") });
-    const line = `FEEDBACK_DEVICE_TOKENS=office:${TOKEN}`;
-    const note = answerNote({ results: [{ node: "office", ok: true }], line }, "office", "enroll");
-    expect(note?.text).toContain("can't enroll computers yet");
-    const out = row({ note, line });
-    expect(out).toContain("Shown once");
-    expect(out).toContain(line);
-    expect(row({ note }).includes(TOKEN)).toBe(false);
-  });
-
-  test("Enroll shows only on an admin device for a remote without a token", () => {
-    expect(row({})).toContain("Enroll (sends");
-    expect(row({}, false)).not.toContain("Enroll");
   });
 });
 
@@ -277,7 +147,7 @@ describe("settings render", () => {
   });
 
   test("guide: Generate, remotes without a token, lines shown once with copy and restart, per-remote results", () => {
-    const g = html(createElement(FeedbackGuide, { view: view({ remotes: [{ name: "office", hasToken: false, role: null }, { name: "vps", hasToken: true, role: null }] }), disabled: false, onChanged: noop }));
+    const g = html(createElement(FeedbackGuide, { view: view({ remotes: [{ name: "office", hasToken: false }, { name: "vps", hasToken: true }] }), disabled: false, onChanged: noop }));
     expect(g).toContain("Generate tokens");
     expect(g).toContain("1 remote without a token");
     expect(g).toContain("Apply to all remotes");

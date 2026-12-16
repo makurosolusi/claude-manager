@@ -1,1 +1,0 @@
-**Feedback stops nagging every computer.** Each computer now has a feedback role: Admin reads and manages reports, Reporter only sends. You can switch a remote's role any time and enroll a computer or remote from an Admin dashboard, with no hand-editing of the server env. Its waiting reports go out right away. [Open Settings › Feedback](#/settings/feedback)

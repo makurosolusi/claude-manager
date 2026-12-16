@@ -11,7 +11,7 @@ const SETTINGS = "Settings › Feedback in the dashboard";
 /** The fix for each reason reports wait; "server-error" clears by itself, so it gets no warning. */
 const FIX: Record<Exclude<QueueReason, "server-error">, string> = {
   "no-token": `${fixRun("claude-manager secret set cm-feedback-token")}, or set the device token in ${SETTINGS}`,
-  unauthorized: `Fix: the server does not know this device token (401); on an Admin computer press Enroll in ${SETTINGS} (or, with an older server, Generate and put the lines in the server env)`,
+  unauthorized: `Fix: the server does not know this device token (401); in ${SETTINGS} press Generate (or Test), put the lines in the server env and restart it`,
   "rate-limited": "Fix: none needed, the server is rate-limiting this device (429) and the host retries after its wait",
   unreachable: `Fix: check the server URL and this machine's network with Test in ${SETTINGS}`,
   "bad-url": `Fix: the server URL is not usable (https only, http for localhost); correct it in ${SETTINGS}`,

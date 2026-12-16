@@ -3,7 +3,6 @@ import { getMeta, openOutbox } from "../src/feedback/feedback.db.ts";
 import { feedbackTick } from "../src/feedback/feedback.host.ts";
 import { sendFeedback } from "../src/feedback/feedback.send.ts";
 import { localView, markDeliveredSeen, readDelivered, readQueueStatus, sendNow, testFeedback } from "../src/feedback/feedback.status.ts";
-import { joinRole } from "../src/nodes/nodes.role.ts";
 import { FAKE_ADMIN, setupFeedbackEnv, startFakeServer, type Fake } from "./feedback.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -131,14 +130,6 @@ test("Test: no token, unreachable and a bad URL get their own codes and never ec
 test("the local view says set or not set, never the token", async () => {
   env({ "cm-feedback-token": DEVICE });
   const v = await localView();
-  expect(v).toEqual({ url: fake.url, device: { set: true }, admin: { set: false }, isNode: false, queue: expect.objectContaining({ waiting: 0 }), delivered: null });
+  expect(v).toMatchObject({ url: fake.url, device: { set: true }, admin: { set: false, relevant: false }, queue: { waiting: 0 }, delivered: null });
   expect(JSON.stringify(v)).not.toContain(DEVICE);
-});
-
-test("the local view: an admin token here makes this computer an Admin; joining another dashboard makes it a node", async () => {
-  env({ "cm-feedback-admin": FAKE_ADMIN });
-  joinRole("noc", { id: "laptop1", name: "laptop" });
-  const v = await localView();
-  expect(v).toMatchObject({ device: { set: false }, admin: { set: true }, isNode: true });
-  expect(JSON.stringify(v)).not.toContain(FAKE_ADMIN);
 });
