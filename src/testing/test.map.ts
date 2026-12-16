@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { importedChanged, readAliases } from "./test.imports.ts";
 
 /** Directories never searched for tests: dependencies, VCS data and build output. */
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "out", "coverage", ".venv", "venv", "__pycache__", ".next", "target", "vendor"]);
@@ -7,6 +8,16 @@ const TEST_JS = /^(.*)\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const TEST_PY_PREFIX = /^test_(.+)\.py$/;
 const TEST_SUFFIX = /^(.+)_test\.(?:py|go)$/;
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?|py|go)$/;
+/** A folder with one of these is its own package: its tests are picked only when something inside it changed. */
+const PACKAGE_MARKERS = ["package.json", "pyproject.toml", "go.mod"];
+/** A targeted run selects at most this many test files; more means the change touches shared code. */
+export const MAX_TEST_FILES = 80;
+
+/** The refusal for a selection above the cap, or null when it is small enough to run. */
+export function breadthProblem(count: number): string | null {
+  return count <= MAX_TEST_FILES ? null : `This change touches shared code (${count} test files, more than ${MAX_TEST_FILES}). Run a narrower set, ` +
+    'or ask the owner: "May I run the full suite? Reason: <why>". Nothing was run.';
+}
 
 /** What a test file is named after (`foo` for foo.test.ts, foo.api.test.ts, test_foo.py, foo_test.go), or null when it is no test file. */
 export function testStem(file: string): string | null {
@@ -26,22 +37,14 @@ export function listTests(root: string, dir = ""): string[] {
   return out;
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const stemOf = (file: string) => basename(file).replace(/\.[^.]+$/, "");
 
-/** The name other files import `file` by: its basename, or the folder for an `index`/`__init__`/`mod` module. */
-function importName(file: string): string {
-  const stem = stemOf(file);
-  if (stem !== "index" && stem !== "__init__") return stem;
-  return basename(file.replace(/\/[^/]+$/, "")) || stem;
-}
-
-/** A plain text match: a JS import path ending in the module name, or a python import naming it. */
-function importsModule(text: string, name: string): boolean {
-  const n = escape(name);
-  const js = new RegExp(`["'](?:[^"'\\n]*/)?${n}(?:\\.[a-z]+)?["']`);
-  const py = new RegExp(`^\\s*(?:from|import)\\s+[\\w.]*\\b${n}\\b`, "m");
-  return js.test(text) || py.test(text);
+/** The folder (relative, "" for the project itself) of the nearest package that holds `file`. */
+function packageDir(root: string, file: string): string {
+  for (let d = dirname(file); d !== "." && d !== "/"; d = dirname(d)) {
+    if (PACKAGE_MARKERS.some((m) => existsSync(join(root, d, m)))) return d;
+  }
+  return "";
 }
 
 export interface TestMapping {
@@ -51,23 +54,28 @@ export interface TestMapping {
   sources: string[];
 }
 
-/** Maps changed files to tests: the changed tests, same-name tests, and tests that import a changed module. */
+/**
+ * Maps changed files to tests: the changed tests themselves, tests named after a changed file, and tests that directly
+ * import one (the specifier must resolve to the changed file). A test in a sub-package is picked only when a changed
+ * file lives in that sub-package.
+ */
 export function mapTests(root: string, changed: string[]): TestMapping {
   const existing = changed.filter((f) => existsSync(join(root, f)));
   const tests = new Set(existing.filter((f) => testStem(f) !== null));
   const sources = existing.filter((f) => testStem(f) === null && SOURCE_EXT.test(f));
-  const all = listTests(root);
-  const stems = new Map(sources.map((s) => [s, stemOf(s)]));
+  const touched = new Set(existing.map((f) => packageDir(root, f)));
+  const all = listTests(root).filter((t) => !tests.has(t) && touched.has(packageDir(root, t)));
+  const stems = sources.map(stemOf);
+  const sourceDirs = new Set(sources.filter((s) => s.endsWith(".go")).map(dirname));
   for (const t of all) {
     const ts = testStem(t)!;
-    if ([...stems.values()].some((s) => ts === s || ts.startsWith(`${s}.`))) tests.add(t);
+    if (stems.some((s) => ts === s || ts.startsWith(`${s}.`)) || (t.endsWith("_test.go") && sourceDirs.has(dirname(t)))) tests.add(t);
   }
-  const names = sources.map(importName);
-  if (names.length) {
+  if (sources.length) {
+    const abs = new Set(sources.map((s) => join(root, s)));
+    const aliases = readAliases(root);
     for (const t of all) {
-      if (tests.has(t)) continue;
-      const text = readFileSync(join(root, t), "utf8");
-      if (names.some((n) => importsModule(text, n))) tests.add(t);
+      if (!tests.has(t) && importedChanged(join(root, t), root, abs, aliases).length) tests.add(t);
     }
   }
   return { tests: [...tests].sort(), sources };

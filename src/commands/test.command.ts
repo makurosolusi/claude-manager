@@ -4,7 +4,7 @@ import { allowFull } from "../testing/test.full.ts";
 import { execPlan, timeoutMs } from "../testing/test.exec.ts";
 import { changedFiles, gitRoot } from "../testing/test.git.ts";
 import { withTestRunSlot } from "../testing/test.governor.ts";
-import { mapTests } from "../testing/test.map.ts";
+import { breadthProblem, mapTests } from "../testing/test.map.ts";
 import { buildPlan, detectRunner } from "../testing/test.runner.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
@@ -49,6 +49,8 @@ async function run(args: string[]): Promise<number> {
     console.log(`test: no tests map to the ${sources.length} changed source file(s); nothing to run (the full suite is not a fallback)`);
     return 0;
   }
+  const tooBroad = breadthProblem(tests.length);
+  if (tooBroad) throw new CliError(tooBroad);
   console.log(`test: ${tests.length} test file(s) for the changes:\n${tests.map((t) => `  ${t}`).join("\n")}`);
   return withTestRunSlot({ project: root }, () => execPlan(buildPlan(runner, root, tests, sources), root, limit));
 }

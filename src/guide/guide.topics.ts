@@ -66,16 +66,6 @@ export const TOPICS: Record<string, Topic> = {
     commands: ["verify show", "verify list", "decisions add"],
     aliases: ["verified", "unverified", "claims", "verifikasi"],
   },
-  tests: {
-    summary: "Run only the tests for what you changed",
-    text: [
-      "`test --changed` runs the tests of the files changed since the branch point: the changed tests, tests named after a changed file, and tests that import one. If nothing maps it runs nothing and says so; it never falls back to the full suite.",
-      "It runs niced, under a timeout, one run at a time on the machine; a busy or low-memory machine makes it wait, then refuse with the reason.",
-      "`test --full` is refused unless CI=true or the owner agreed: ask \"May I run the full suite? Reason: ...\", then pass the reason with --owner-approved (it is recorded in the decision log).",
-    ],
-    commands: ["test --changed", "test --full --owner-approved"],
-    aliases: ["targeted", "uji", "tes"],
-  },
   supervision: {
     summary: "Hung, polling or overdue workers",
     text: [

@@ -18,15 +18,20 @@ export async function gitRoot(cwd: string): Promise<string> {
   return root;
 }
 
-/** The commit the branch started from: merge-base with origin's default branch, else main/master; HEAD when none exists. */
+/**
+ * The commit the branch started from: the merge-base with the default branch (origin's, local main or master) that is
+ * nearest HEAD, so an unpushed local main is not skipped for a stale origin. HEAD when none exists.
+ */
 async function baseRef(root: string): Promise<string> {
   const head = await git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+  let best = { ref: "HEAD", ahead: Number.POSITIVE_INFINITY };
   for (const c of [head, "main", "master"]) {
     if (!c || (await git(root, ["rev-parse", "--verify", "--quiet", c])) === null) continue;
     const base = await git(root, ["merge-base", "HEAD", c]);
-    if (base) return base;
+    const ahead = base ? Number(await git(root, ["rev-list", "--count", `${base}..HEAD`])) : NaN;
+    if (base && ahead < best.ahead) best = { ref: base, ahead };
   }
-  return "HEAD";
+  return best.ref;
 }
 
 /**

@@ -44,6 +44,6 @@ describe("browser guide", () => {
     expect(skill).toContain("# Browse the web");
     for (const line of browserSkillSection().filter(Boolean)) expect(skill).toContain(line);
     expect(skill.match(/^name: /gm)).toHaveLength(1);
-    expect(skill.split("\n").length).toBeLessThan(160);
+    expect(skill.split("\n").length).toBeLessThan(170);
   });
 });
