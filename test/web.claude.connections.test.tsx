@@ -5,7 +5,8 @@ import type { ConnEntryView, ConnectionsView, ConnSwitchEvent } from "../src/cla
 import { ConnectionBanners } from "../src/web/components/claude.connection.tsx";
 import { ConnectionRow, type RowDrag } from "../src/web/components/claude.connections.row.tsx";
 import { ConnectionFormDialog } from "../src/web/components/claude.connections.form.tsx";
-import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, movedText, nudge, reorder, stateChip, switchText, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
+import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, nudge, reorder, stateChip, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
+import { movedText, switchText } from "../src/web/lib/claude.connection.history.ts";
 
 // test-only fixtures; the token below must never appear in any output
 const SECRET = "sk-test-SECRET-token-value-1234567890";
