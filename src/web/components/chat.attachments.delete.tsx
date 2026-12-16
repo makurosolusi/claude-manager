@@ -98,7 +98,7 @@ export function DeleteFlowView({ flow, inline = false }: { flow: ImageDelete; in
       {flow.error && <p role="alert" className="text-xs text-tone-danger-fg">{flow.error}</p>}
       {inline && flow.ask && (
         // Esc cancels this card first; the layer around it closes on the next Esc.
-        <div role="group" aria-label={title} onKeyDown={(e) => { if (!flow.busy) claimEscape(e, flow.cancel); }} className="flex flex-col gap-2 rounded-md border border-tone-danger-border bg-card p-3 text-sm">
+        <div role="group" aria-label={title} onKeyDown={(e) => { claimEscape(e, () => { if (!flow.busy) flow.cancel(); }); }} className="flex flex-col gap-2 rounded-md border border-tone-danger-border bg-card p-3 text-sm">
           <p className="font-medium">{title}</p>
           <p className="text-muted-foreground">{body}</p>
           <div className="flex justify-end gap-2">

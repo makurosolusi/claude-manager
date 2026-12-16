@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MessageSquareShare, Trash2 } from "lucide-react";
 import { ATTACHMENTS_API, type AttachmentItem } from "../../attachments/attachments.types.ts";
-import { DeleteFlowView, UndoDeleteBar, useImageDelete } from "@/components/chat.attachments.delete.tsx";
+import { DeleteFlowView, UndoDeleteBar, useImageDelete, type ImageDelete } from "@/components/chat.attachments.delete.tsx";
 import { itemKey, pickedItems, SelectBar, useImageSelection } from "@/components/chat.attachments.select.tsx";
 import { imageLabel } from "@/components/chat.images.tsx";
 import { Lightbox, LIGHTBOX_BTN, type LightboxImage } from "@/components/chat.lightbox.tsx";
@@ -39,6 +39,14 @@ export function useChatAttachments(managerId: string, refresh: unknown) {
 /** The Files card's refresh key: the chat's own signal plus the tab's images version. */
 export const filesRefresh = (refresh: unknown, imagesVersion: number): string => `${String(refresh)}:${imagesVersion}`;
 
+/** The viewer's image to keep open: none once there is nothing to show, so it never comes back on its own when images do. */
+export const keepOpen = (open: string | null, shownIds: readonly string[]): string | null => (shownIds.length > 0 ? open : null);
+
+/** In the expanded panel while a delete asks: the confirm alone, with the last delete's Undo still above it (it must not expire unseen). */
+export const ConfirmLayer = ({ flow }: { flow: ImageDelete }) => (
+  <div className="flex flex-col gap-3"><UndoDeleteBar /><DeleteFlowView flow={flow} inline /></div>
+);
+
 interface Props {
   managerId: string; refresh: unknown; onLocate?: (t: LocateTarget) => void;
   /** The view and size (kept by the dock, so the header toggle and every copy of the panel agree). */
@@ -63,7 +71,8 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
   const [open, setOpen] = useState<string | null>(null);
   const opener = useRef<string | null>(null);
   const [measure, width] = useElementWidth();
-  const ask = (items: AttachmentItem[]) => items[0] && flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })), imageLabel(items[0], items[0].idx));
+  const askFrom = useRef<string | null>(null);
+  const ask = (items: AttachmentItem[]) => items[0] && (askFrom.current = itemKey(items[0]), flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })), imageLabel(items[0], items[0].idx)));
   const viewable = a.items.filter(isViewable);
   const shown: LightboxImage[] = viewable.map((it) => ({ id: itemKey(it), key: it.key, mime: it.mime, label: imageLabel(it, it.idx), size: it.size }));
   // The viewer closed inside the layer: focus goes back to the thumbnail that opened it (or the layer), so Esc and Tab keep working there.
@@ -73,6 +82,14 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
     opener.current = null;
     restoreFocus(key, document);
   }, [open]);
+  useEffect(() => { if (keepOpen(open, shown.map((s) => s.id!)) !== open) setOpen(null); });
+  // The inline confirm closed (Cancel or Delete): its buttons are gone, so focus goes back to the thumbnail or the layer.
+  useEffect(() => {
+    if (flow.ask !== null || askFrom.current === null) return;
+    const key = askFrom.current;
+    askFrom.current = null;
+    restoreFocus(key, document);
+  }, [flow.ask]);
   const show = (it: AttachmentItem) => onLocate && (() => { setOpen(null); layer?.close(); onLocate({ kind: it.kind, uuid: it.uuid }); });
   const rowProps = (it: AttachmentItem) => ({
     it, canWrite, selecting: sel.on, busy: flow.busy, picked: sel.picked.has(itemKey(it)),
@@ -109,7 +126,7 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
     );
   // Expanded: the confirm takes the place of the list (nothing else can be picked or deleted while it asks), and the viewer too:
   // the one modal layer never holds a second dialog.
-  if (layer && canWrite && flow.ask) return <div className="flex flex-col gap-3"><DeleteFlowView flow={flow} inline /></div>;
+  if (layer && canWrite && flow.ask) return <ConfirmLayer flow={flow} />;
   if (layer && viewer) return <>{viewer}</>;
   return (
     <div ref={measure} className="flex flex-col gap-3">

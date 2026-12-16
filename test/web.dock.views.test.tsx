@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board } from "../src/board/board.types.ts";
 import { askReducer, DeleteFlowView, deleteTitle, setUndoOffer, type ImageDelete } from "../src/web/components/chat.attachments.delete.tsx";
-import { ChatAttachments } from "../src/web/components/chat.attachments.list.tsx";
+import { ChatAttachments, ConfirmLayer, keepOpen } from "../src/web/components/chat.attachments.list.tsx";
 import { Lightbox } from "../src/web/components/chat.lightbox.tsx";
 import { ExpandButton, OverlayFrame } from "../src/web/components/dock.expand.tsx";
 import { ViewToggle } from "../src/web/components/files.toolbar.tsx";
@@ -148,6 +148,21 @@ describe("delete and the viewer stay on the right image", () => {
     expect(renderToStaticMarkup(<Lightbox images={[]} start={0} onClose={noop} embedded />)).toBe("");
     const html = renderToStaticMarkup(<Lightbox images={[{ ...images[0]!, id: "x" }, { ...images[1]!, id: "y" }]} start={5} onClose={noop} embedded />);
     expect(html).not.toContain("undefined");
+  });
+  test("the last delete's Undo stays above the inline confirm", async () => {
+    globalThis.fetch = (async () => Response.json({ write: true, token: "t" })) as unknown as typeof fetch; // test-only token
+    await loadSession();
+    setUndoOffer({ text: "Deleted 2 images.", batch: "B8" });
+    const flow = { ask: ask("report.png"), busy: false, error: null, cancel: noop, confirm: noop } as unknown as ImageDelete;
+    const html = renderToStaticMarkup(<ConfirmLayer flow={flow} />);
+    expect(html).toContain(">Undo</button>");
+    expect(html).toContain('role="group"');
+    expect(html.indexOf("Undo")).toBeLessThan(html.indexOf('role="group"'));
+  });
+  test("the viewer's open key is dropped once nothing is left to show, so it cannot reopen by itself", () => {
+    expect(keepOpen("u1:0", ["u1:0", "u2:0"])).toBe("u1:0");
+    expect(keepOpen("u1:0", [])).toBeNull();
+    expect(keepOpen(null, ["u1:0"])).toBeNull();
   });
   test("Esc goes to the open confirm first; the layer closes on the next one", () => {
     let cancelled = 0;
