@@ -6,6 +6,7 @@ import { SwitchAnyway } from "../src/web/components/manager.session.switch.tsx";
 import { SessionHeader } from "../src/web/components/manager.session.header.tsx";
 import { holderText, TerminalBar } from "../src/web/components/manager.terminal.view.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { HANDOFF_WAIT_BODY, REASON_APPROVALS, REASON_WORKING } from "../src/web/lib/handoff.ts";
 import {
   emptyTerm, hasKeyboard, heldByOtherTab, holderBy, INPUT_CHUNK_BYTES, inputChunks, MODE_SWITCH_BODY, otherTabText, reduceTerm, setMode, shouldResubscribe, type TermInput, type TermState,
 } from "../src/web/lib/managers.term.ts";
@@ -142,13 +143,20 @@ describe("switch anyway", () => {
     expect(renderToStaticMarkup(createElement(SwitchAnyway, { block: { mode: "chat", text: "x" }, busy: true, onForce: noop }))).toMatch(/<button[^>]*disabled=""[^>]*>Switch anyway/);
   });
 
+  // The ⋯ menu's mode switch is the handoff (handoff.menu.tsx): a working terminal manager asks first, a working chat manager
+  // and any manager with an approval open are blocked with the reason, so the old "pending approvals are denied" confirm is gone.
+  const header = (status: string, mode: ManagerRecord["mode"]) => renderToStaticMarkup(createElement(SessionHeader, {
+    manager: { id: "m1", cwd: "/a/b", mode, status, pinned: false, agent: "manager" } as ManagerRecord,
+    costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onResume: noop, onRename: noop, onForget: noop, onMode: noop,
+  }));
+
   test("the confirm text says a working manager is asked about first", () => {
-    expect(MODE_SWITCH_BODY).toContain("If it is working");
-    const html = renderToStaticMarkup(createElement(SessionHeader, {
-      manager: { id: "m1", cwd: "/a/b", mode: "chat", status: "waiting", pinned: false, agent: "manager" } as ManagerRecord,
-      costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onResume: noop, onRename: noop, onForget: noop, onMode: noop,
-    }));
-    expect(html).toContain(MODE_SWITCH_BODY);
+    expect(header("working", "terminal")).toContain(HANDOFF_WAIT_BODY);
+  });
+
+  test("a working chat manager and a manager waiting on an approval are blocked with the reason, not switched", () => {
+    expect(header("working", "chat")).toContain(REASON_WORKING);
+    expect(header("needs_you", "chat")).toContain(REASON_APPROVALS);
   });
 });
 
