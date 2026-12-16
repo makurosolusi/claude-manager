@@ -131,11 +131,9 @@ describe("column and top bar", () => {
       expect(out.split(t).length).toBeGreaterThan(2);
     }
   });
-  test("More menu holds the Files item for narrow widths (md:hidden) and a spot for the Work board item", () => {
-    const out = renderToStaticMarkup(createElement(ChatMenu, { files: { open: false, toggle: () => {} } }));
-    expect(out).toContain("Show files");
-    expect(out).toContain("md:hidden");
+  test("More menu has a spot for the Work board item and no Files item (the header button stays at every width)", () => {
+    const out = renderToStaticMarkup(createElement(ChatMenu, {}));
     expect(out).toContain('id="workspace-header-menu"');
-    expect(renderToStaticMarkup(createElement(ChatMenu, {}))).not.toContain("Show files");
+    expect(out).not.toContain("Show files");
   });
 });
