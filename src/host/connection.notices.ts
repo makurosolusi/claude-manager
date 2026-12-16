@@ -1,4 +1,5 @@
-import type { ConnEntry, ConnRef, ConnSwitchCause, ConnSwitchEvent } from "../claude/connections.types.ts";
+import type { ConnEntry, ConnRef, ConnStamp, ConnSwitchCause, ConnSwitchEvent } from "../claude/connections.types.ts";
+import type { ParkJob } from "./connection.park.ts";
 import { hostLabel } from "../claude/connections.history.ts";
 import { announce } from "./connection.announce.ts";
 import type { FailoverDeps } from "./connection.types.ts";
@@ -7,6 +8,12 @@ import type { WorkerView } from "./workers.types.ts";
 
 // What the session failover (connection.failover.ts) tells about a switch: the history line, notification and node
 // report (`announce`), naming from and to, the managers and workers that moved, and one "all out" notice per spell.
+
+/** How a turn error says what the connection did. */
+export const VERB: Record<ParkJob["why"], string> = { "rate-limited": "rate-limited", rejected: "rejected", failing: "failed" };
+
+/** The side a running chat leaves: its stamped entry, or the environment token. */
+export const fromRef = (conn: ConnStamp): ConnRef => ({ id: conn.id ?? "env", name: conn.name ?? "the environment token", fp: conn.fp });
 
 /** The failover deps these notices use. */
 export type NoticeDeps = Pick<FailoverDeps, "registry" | "port" | "notify" | "log" | "announce"> & { now: () => number };

@@ -37,8 +37,8 @@ export interface TurnResultsDeps {
   /** For an unknown failure (`reportUnknownTurn`): nobody at the machine, and the node report. */
   unattended?: (rec: ManagerRecord) => boolean;
   report?: (title: string, body: string, managerId: string) => boolean;
-  /** The one resend of a transient failure (5xx, network) failed too on the same connection: the failover moves the chat. */
-  onTransient?: (id: string, cls: TurnErrorClass) => void;
+  /** A transient failure (5xx, network) not retried on the same connection any more: the failover moves the chat. `resendable`: the turn may run once more there. */
+  onTransient?: (id: string, cls: TurnErrorClass, resendable: boolean) => void;
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -108,7 +108,11 @@ export class TurnResults {
     this.error(id, error);
     this.d.log(`manager ${id}: turn failed (${error.class}); next: ${retry ? "one automatic retry" : error.next}`);
     if (retry && ev.userMessageUuid) this.schedule(id, ev.userMessageUuid, error, cause);
-    else if (mine && TRANSIENT.has(error.class)) this.d.onTransient?.(id, error.class); // retried here once already: another connection next
+    // A transient failure not retried here moves the chat to another connection: after this turn's one resend failed
+    // (`mine`: it may run once more there), or when it may not be resent at all (side-effect tools ran in it, or no
+    // uuid to match a resend by): then the failover resumes with its note, never this turn again, so nothing runs twice
+    // and the chat is not left stuck on a failing connection. A retry already pending for another turn decides first.
+    else if (TRANSIENT.has(error.class) && noResend !== RETRY_PENDING_REASON) this.d.onTransient?.(id, error.class, mine);
     return false;
   }
 

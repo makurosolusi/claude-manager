@@ -1,7 +1,7 @@
-import type { ConnEntry, ConnFailure, ConnRef, ConnStamp, ConnSwitchCause } from "../claude/connections.types.ts";
+import type { ConnEntry, ConnFailure, ConnRef, ConnSwitchCause } from "../claude/connections.types.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { AUTH_OK_BEFORE_MARK, failureOf, NETWORK_CLASSES, retryingSameConnection, SERVER_FAILS_BEFORE_MARK, type SeenFailure } from "./connection.failure.ts";
-import { SwitchNotices } from "./connection.notices.ts";
+import { fromRef, SwitchNotices, VERB } from "./connection.notices.ts";
 import { ChatParking, ResumeQueue, type ParkJob } from "./connection.park.ts";
 import { ProbeGate, type ProbeVerdict } from "./connection.probe.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
@@ -23,11 +23,8 @@ export const failoverNote = (from: string, why: ParkJob["why"], to: string) =>
   `[claude-manager] Connection ${from} was ${why}; switched to ${to}. Check your last step, then continue.`;
 
 type Job = ParkJob;
-/** How a turn error says what the connection did. */
-const VERB: Record<ParkJob["why"], string> = { "rate-limited": "rate-limited", rejected: "rejected", failing: "failed" };
 /** One failure the chat moves away from: who, its class, the note's word and the history line's cause. */
 interface Failed { from: ConnRef; cls: TurnErrorClass; why: ParkJob["why"]; cause: ConnSwitchCause; detail?: string }
-const fromRef = (conn: ConnStamp): ConnRef => ({ id: conn.id ?? "env", name: conn.name ?? "the environment token", fp: conn.fp });
 
 const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -62,7 +59,7 @@ export class ConnectionFailover {
     this.now = d.now ?? Date.now;
     this.probes = new ProbeGate({ probe: d.probe, log: d.log, now: this.now });
     this.notices = new SwitchNotices({ ...d, now: this.now });
-    this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls)) });
+    this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls, resendable) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls, resendable)) });
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
     this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
     this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => this.resume(job) });
@@ -187,11 +184,12 @@ export class ConnectionFailover {
    * (connection.turns.ts): the chat moves to another token. A 5xx marks the entry only from its SERVER_FAILS_BEFORE_MARK-th
    * such spell (exhausted, with backoff); a network error never marks: it says nothing about the token.
    */
-  private onTransient(id: string, cls: TurnErrorClass): void {
+  private onTransient(id: string, cls: TurnErrorClass, resendable: boolean): void {
     if (this.handling.has(id) || this.parking.has(id)) return;
     const rec = this.running(id);
     const entry = rec?.conn?.id ? this.d.port.list().entries.find((e) => e.id === rec.conn!.id) : undefined;
     if (!rec || !entry) return;
+    if (!resendable) this.resent.set(id, this.d.registry.lastTurnUuid(id) ?? ""); // the resume sends the note, never this turn again
     const server = !NETWORK_CLASSES.has(cls);
     const strikes = server ? (this.serverFails.get(entry.id) ?? 0) + 1 : 0;
     if (server) this.serverFails.set(entry.id, strikes);

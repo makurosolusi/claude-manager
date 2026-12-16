@@ -71,6 +71,21 @@ describe("transient failures heal by themselves", () => {
     expect(port.marks).toEqual([]);
   });
 
+  test("a 5xx after side-effect tools is never resent, but the chat moves to a healthy connection with a note", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const s = scene(port, 1);
+    s.ev("m0", { type: "user", uuid: "turn-m0", text: "deploy" });
+    s.ev("m0", { type: "message", msgId: "t", text: "", toolUses: [{ id: "u1", name: "Bash", input: { command: "make deploy" } }] });
+    s.ev("m0", overloaded);
+    s.ev("m0", end("turn-m0", false));
+    await s.flush();
+    expect(s.calls).toEqual(["stop m0 connection"]); // no same-connection resend
+    await s.advance(3000);
+    expect(s.calls).toEqual(["stop m0 connection", "note m0"]); // the note on B, not the turn again
+    expect(port.current).toBe("b");
+    expect(s.recs[0]!.note).toBe("[claude-manager] Connection A was failing; switched to B. Check your last step, then continue.");
+  });
+
   test("a good turn on another chat heals the outage: the resume is announced once, a later good turn adds nothing", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a)]);
     const s = scene(port, 2);
