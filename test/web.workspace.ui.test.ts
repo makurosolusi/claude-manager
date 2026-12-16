@@ -49,7 +49,7 @@ describe("recents grouping", () => {
       recents: { live: [live({ status: "working", sessionId: "s1", title: "First question" })], past: [{ sessionId: "s9", title: "Old chat", cwd: null, lastTs: at(40), continueOptions: ["resume"], agent: "claude" }], loaded: true, more: false, loadMore: noop },
     }));
     expect(html).toContain('aria-label="Search chats"');
-    expect(html).toContain('aria-keyshortcuts="Meta+Shift+O"');
+    expect(html).not.toContain('aria-label="New chat"'); // the header pencil is gone; New chat lives in the project menu and the empty state
     expect(html).toContain(">Older<");
     expect(html).toContain("First question");
     expect(html).toContain('aria-label="Working"');

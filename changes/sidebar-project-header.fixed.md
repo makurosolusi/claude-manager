@@ -1,0 +1,1 @@
+**Project header opens your last chat** — clicking a project in the sidebar selects the chat you had open there (else its top chat) instead of starting a new one; the row shows the branch on a second line.
