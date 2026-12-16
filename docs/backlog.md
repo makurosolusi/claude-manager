@@ -12,4 +12,5 @@ Sizes: XS ≈ 10 min · S ≈ 1 h · M ≈ half a day.
 - **Task mirror bug** (S): tasks on the Tasks page do not always mirror worker status. Annoying, not blocking.
 - **Forced restart keeps children** (S): a forced restart of a frozen host kills all managers and workers because the handoff needs the old host to write it. Rare now that the freeze is fixed.
 - **Tests clean their temp dirs** (S): old test runs left ~13k `cm-*` dirs (≈4.4 GB) in /tmp; tests should remove what they create.
+- **Telegram status fast lane** (S): the host answers plain status questions ("berapa persen", "status") in seconds from live data (tasks done/total, running workers, last node reports, queue) without waiting for a manager turn. Laptop manager recommends yes.
 - **Bun realpath parity drift** (XS): Bun 1.4.5 changed `realpathSync` details; consider a CI job on the pinned Bun version so a local older Bun cannot hide it.
