@@ -27,6 +27,11 @@ describe("thread item", () => {
     expect(out).not.toContain("uppercase");
     expect(html(msg({ dir: "out", kind: "reply", title: "", byOwner: true }))).toContain(">You<");
   });
+  test("on a node the right-hand side names the principal, not this laptop", () => {
+    const out = renderToStaticMarkup(<ul><ThreadItem m={msg({ dir: "out", kind: "reply", from: "bip laptop" })} now={NOW} peer="bip laptop" /></ul>);
+    expect(out).toContain("bip laptop (bip laptop)");
+    expect(out).not.toContain("this laptop");
+  });
   test("links in a machine's text are shown as text, never as links", () => {
     expect(html(msg({ body: "see [x](https://evil.example)" }))).not.toContain("<a ");
   });

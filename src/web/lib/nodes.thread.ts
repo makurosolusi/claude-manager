@@ -1,9 +1,11 @@
-import type { NodeThread, ThreadMessage } from "../../nodes/nodes.thread.types.ts";
+import type { NodeThread, PrincipalThread, ThreadMessage } from "../../nodes/nodes.thread.types.ts";
 import { withQuery } from "./api.client.ts";
 import { nodePathOf } from "./nodes.client.ts";
 import { apiJson } from "./workspace.files.ts";
 
-export type { NodeThread, ThreadMessage };
+export type { NodeThread, PrincipalThread, ThreadMessage };
+/** Loads one page of a conversation (the newest, or the one before `before`). */
+export type ThreadPager = (q: { limit: number; before?: string }) => Promise<NodeThread>;
 
 /** Lines of a message shown before "Show more". */
 export const THREAD_CLAMP_LINES = 6;
@@ -13,6 +15,10 @@ const CHARS_PER_LINE = 80;
 /** One page of a node's conversation: the newest, or the one before the `before` cursor. */
 export const fetchNodeThread = (name: string, q: { limit?: number; before?: string } = {}) =>
   apiJson<NodeThread>("GET", withQuery(nodePathOf(name, "/thread"), { ...q }));
+
+/** One page of this node's conversation with its principal (the laptop); `principal` is null on a machine that is not a node. */
+export const fetchPrincipalThread = (q: { limit?: number; before?: string } = {}) =>
+  apiJson<PrincipalThread>("GET", withQuery(nodePathOf("_principal", "/thread"), { ...q }));
 
 /** True when a message body is long enough to be cut at THREAD_CLAMP_LINES. */
 export const isLongBody = (body: string): boolean => body.split("\n").length > THREAD_CLAMP_LINES || body.length > THREAD_CLAMP_LINES * CHARS_PER_LINE;

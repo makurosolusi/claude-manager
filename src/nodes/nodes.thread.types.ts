@@ -17,3 +17,5 @@ export interface ThreadMessage {
 
 /** One page of the conversation, oldest first within the page; `next` is the cursor for the page before it (null when there is none). */
 export interface NodeThread { untrusted: true; notice: string; messages: ThreadMessage[]; next: string | null }
+/** A node's conversation with its principal; `principal` is null on a machine that is not a node. */
+export interface PrincipalThread extends NodeThread { principal: string | null }

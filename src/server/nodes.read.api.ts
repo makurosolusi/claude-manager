@@ -5,7 +5,7 @@ import { openNodesDb, nodesDir } from "../nodes/nodes.db.ts";
 import { DIGEST_HEADER, getNode, liveStatus, nodeRows, reportsOf, type ReportQuery } from "../nodes/nodes.service.ts";
 import { assertNodeName, runSsh } from "../nodes/nodes.ssh.ts";
 import { KINDS } from "../nodes/nodes.types.ts";
-import { threadOf } from "./nodes.thread.api.ts";
+import { PRINCIPAL_PATH_WORD, principalThreadOf, threadOf } from "./nodes.thread.api.ts";
 import { isPrivacy, privateBoard } from "./privacy.state.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { fail, errorResponse, trim } from "./policy.api.ts";
@@ -99,6 +99,10 @@ export function readNodes(url: URL, req?: Request, session?: Parameters<typeof c
   const denied = checkRead(req, session);
   if (denied) return denied;
   if (!isLocal(req, url, port)) return Response.json({ error: "Manage nodes on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
+  if (m[1] === PRINCIPAL_PATH_WORD) {
+    if (m[2] !== "thread") return fail(NOT_FOUND, "not found");
+    return withDb(false, `GET ${NODES_PATH}/${PRINCIPAL_PATH_WORD}/thread`, (db) => (db ? principalThreadOf(db, url) : Response.json({ principal: null, untrusted: true, notice: "", messages: [], next: null })));
+  }
   const name = decode(m[1]);
   if (name instanceof Response) return name;
   if (name === undefined) return withDb(false, `GET ${NODES_PATH}`, (db) => Response.json({ nodes: db ? nodeRows(db, Date.now()) : [] }));

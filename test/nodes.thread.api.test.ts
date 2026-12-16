@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { openDb } from "../src/db/db.schema.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { joinRole } from "../src/nodes/nodes.role.ts";
 import type { NodeThread } from "../src/nodes/nodes.thread.types.ts";
 import { call, h, req, TOKEN } from "./managers.api.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -29,6 +30,44 @@ beforeEach(() => {
   d.close();
 });
 afterEach(() => h.db.close());
+
+describe("GET /api/nodes/_principal/thread (a node's side)", () => {
+  const principalGet = async (q = "") => call(req("GET", `/api/nodes/_principal/thread${q}`, undefined, T));
+  const seedNode = () => {
+    joinRole("office", { id: "p1", name: "bip laptop" }, 1);
+    const d = openNodesDb();
+    const out = (id: string, kind: string, at: number) => d.run("INSERT INTO outbox (id,v,kind,title,body,createdAt,label) VALUES (?,1,?,?,?,?,'office mgr')", [id, kind, `title ${id}`, `body ${id}`, at]);
+    const inn = (id: string, at: number) => d.run("INSERT INTO inbound (id,thread,fromLabel,machine,title,text,receivedAt) VALUES (?,'t1','bip laptop','laptop',?,?,?)", [id, `Re ${id}`, `text ${id}`, at]);
+    out("o1", "ask", 100); inn("i1", 200); out("o2", "done", 300); inn("i2", 400);
+    d.close();
+  };
+  test("a machine that is not a node has no principal and no messages", async () => {
+    expect((await principalGet()).body).toMatchObject({ principal: null, messages: [], next: null });
+  });
+  test("merges the node's reports and the laptop's messages, oldest first, both directions", async () => {
+    seedNode();
+    const b = (await principalGet()).body as unknown as { principal: string } & NodeThread;
+    expect(b.principal).toBe("bip laptop");
+    expect(b.messages.map((m) => m.id)).toEqual(["o1", "i1", "o2", "i2"]);
+    expect(b.messages[0]).toMatchObject({ dir: "in", kind: "ask", title: "title o1", from: "office mgr" });
+    expect(b.messages[1]).toMatchObject({ dir: "out", kind: "reply", title: "Re i1", body: "text i1", from: "bip laptop" });
+  });
+  test("pages with the same cursor and limit rules", async () => {
+    seedNode();
+    const first = (await principalGet("?limit=3")).body as unknown as NodeThread;
+    expect(first.messages.map((m) => m.id)).toEqual(["i1", "o2", "i2"]);
+    expect(first.next).toBe("200:i1");
+    const second = (await principalGet(`?limit=3&before=${encodeURIComponent(first.next!)}`)).body as unknown as NodeThread;
+    expect(second.messages.map((m) => m.id)).toEqual(["o1"]);
+    expect(second.next).toBeNull();
+    expect((await principalGet("?limit=0")).status).toBe(400);
+    expect((await principalGet("?before=zzz")).status).toBe(400);
+  });
+  test("other paths under the word are 404, and the token is still required", async () => {
+    expect((await call(req("GET", "/api/nodes/_principal/reports", undefined, T))).status).toBe(404);
+    expect((await call(req("GET", "/api/nodes/_principal/thread"))).status).not.toBe(200);
+  });
+});
 
 describe("GET /api/nodes/<name>/thread", () => {
   test("merges reports and replies of that node only, oldest first", async () => {
