@@ -1,5 +1,5 @@
 import type { Subprocess } from "bun";
-import { resolve, sep } from "node:path";
+import { parse, resolve, sep } from "node:path";
 import { isProtectedPath } from "../storage/path.real.ts";
 import { helperMain, type FsEntry, type FsInfo, type FsOp, type HelperReply } from "./fs.safe.helper.ts";
 
@@ -98,11 +98,12 @@ function onExit(h: Subprocess): void {
 }
 
 function startHelper(): Subprocess {
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== "BUN_OPTIONS") env[k] = v;
-  env.BUN_BE_BUN = "1"; // a compiled claude-manager binary runs `-e` as the bun CLI would
+  // A bare environment: the helper needs no secrets or settings, and BUN_BE_BUN makes a compiled claude-manager binary run
+  // `-e` as the bun CLI would. Windows needs SystemRoot to start a process at all. It runs from the root folder, so it
+  // never keeps a project folder busy.
+  const env: Record<string, string> = { BUN_BE_BUN: "1", ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) };
   const h: Subprocess = Bun.spawn([process.execPath, "-e", source], {
-    env, stdio: ["ignore", "ignore", "inherit"], serialization: "json",
+    env, cwd: parse(process.cwd()).root, stdio: ["ignore", "ignore", "inherit"], serialization: "json",
     ipc: (msg: HelperReply) => onReply(msg, h),
     onExit: (p) => onExit(p as Subprocess),
   });

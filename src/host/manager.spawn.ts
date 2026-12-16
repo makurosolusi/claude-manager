@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { safeStat } from "./fs.safe.ts";
 import { claudeArgv, withClaudeDir } from "../claude/claude.bin.ts";
 import { isAbsolute, join } from "node:path";
 import { CliError } from "../cli.error.ts";
@@ -192,11 +193,11 @@ export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { for
   };
 }
 
-/** 400 unless `cwd` is an absolute path to an existing directory. */
-export function checkCwd(cwd: string): void {
-  if (!isAbsolute(cwd) || !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new CliError(`manager cwd must be an absolute path to an existing directory: ${cwd}`);
-  }
+/** 400 unless `cwd` is an absolute path to an existing directory; looked at through fs.safe, so a folder that never answers is refused. */
+export async function checkCwd(cwd: string): Promise<void> {
+  const st = isAbsolute(cwd) ? await safeStat(cwd) : null;
+  if (st && !st.ok && st.reason === "unavailable") throw new CliError(`manager cwd did not answer (a disconnected drive, or a macOS privacy prompt waiting): ${cwd}`);
+  if (!st?.ok || st.value.kind !== "dir") throw new CliError(`manager cwd must be an absolute path to an existing directory: ${cwd}`);
 }
 
 const CRASHES: readonly (ExitReason | undefined)[] = ["crash", "crash-unsafe", "crash-loop"];
