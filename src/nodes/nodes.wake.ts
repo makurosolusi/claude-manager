@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { markTick } from "../host/host.lag.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import type { UiEvent } from "../host/chat.events.ts";
 import type { HostEvent } from "../host/host.types.ts";
@@ -154,6 +155,7 @@ export function startWake(d: WakeDeps): WakeRunner {
   async function tick(): Promise<void> {
     if (running || disposed) return;
     running = true;
+    markTick("nodes.wake");
     try {
       for (const b of due(d.db, d.now())) await deliver(b);
     } catch (err) {

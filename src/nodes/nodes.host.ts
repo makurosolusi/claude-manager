@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { markTick } from "../host/host.lag.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { nodesDir, openNodesDb } from "./nodes.db.ts";
 import { nodesSettings } from "./nodes.config.ts";
@@ -86,6 +87,7 @@ export function startNodes(d: NodesHostDeps): NodesHost {
   }
 
   function refresh(): void {
+    markTick("nodes.refresh");
     // The supervisor reports its first states while it is being built; that re-entry must not start a second one.
     if (disposed || attaching) return;
     try {

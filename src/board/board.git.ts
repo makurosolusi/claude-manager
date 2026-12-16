@@ -1,3 +1,4 @@
+import { markTick } from "../host/host.lag.ts";
 import { GIT_CACHE_MS, GIT_CMD_TIMEOUT_MS, type BoardGit } from "./board.types.ts";
 
 // Git debt of a working directory for the Work board: unpushed commits, unreleased commits and added TODO lines.
@@ -96,6 +97,7 @@ async function read(cwd: string, timeoutMs: number, log: (line: string) => void)
 export async function gitDebt(cwd: string, log: (line: string) => void, timeoutMs = GIT_CMD_TIMEOUT_MS): Promise<BoardGit | null> {
   const hit = cache.get(cwd);
   if (hit && fresh(hit)) return hit.value;
+  markTick("board.git");
   let value: BoardGit | null = null;
   try {
     value = await read(cwd, timeoutMs, log);
