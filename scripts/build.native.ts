@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import pkg from "../package.json" with { type: "json" };
 import { BotFace } from "../src/web/bots/index.ts";
+import { codesignArgs } from "../src/install/sign.local.ts";
 import { buildBinary } from "./build.ts";
 
 // `bun run build:native [--arch arm64|x86_64] [--out <dir>]`: builds dist/native/claude-manager.app (macOS only), a
@@ -152,8 +153,9 @@ export async function buildNativeApp(out = "dist/native", arch: Arch = nativeArc
   await Bun.write(p.plist, infoPlist(pkg.version));
   run(["plutil", "-lint", p.plist]);
 
-  // Ad hoc only: the CLI inside first, the bundle last so its seal covers it.
-  for (const file of [join(p.macos, APP_NAME), p.app]) run(["codesign", "--force", "--sign", "-", file]);
+  // Ad hoc only: the CLI inside first (with the CLI's stable identifier, as scripts/sign.ts), the bundle last so its seal covers it.
+  run(codesignArgs(join(p.macos, APP_NAME)));
+  run(["codesign", "--force", "--sign", "-", p.app]);
   run(["codesign", "--verify", "--strict", "--deep", p.app]);
   run(["ditto", "-c", "-k", "--keepParent", p.app, p.zip]);
   // -verbose: hdiutil is silent on failure otherwise (that is how the ENOSPC above was found); run() prints it on error only.

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { CODE_SIGN_ID, codesignArgs, ensureIdentity, signDir, signKeychainPath, signLocal, SIGN_KEYCHAIN_SECRET, type SignIo } from "../src/install/sign.local.ts";
 import { liveBinPath, promoteBinary } from "../src/install/live.binary.ts";
@@ -14,22 +15,31 @@ const SHA1 = "52212BE9AB426D30718A81148A83CCAC97FDFC36"; // test-only
  * A fake process runner: records every call; `fail` decides which ones exit 1. codesign -dv reports CODE_SIGN_ID.
  * `launchctl bootstrap` plays the agent: it writes `agentCode` to the result file (last program argument); null never does.
  */
-function fakeIo(fail: (cmd: string[]) => boolean = () => false, agentCode: string | null = "0") {
+function fakeIo(fail: (cmd: string[]) => boolean = () => false, agentCode: string | null = "0", opts: { agentErr?: (password: string) => string; createAddsToList?: boolean } = {}) {
   const calls: string[][] = [];
   const warnings: string[] = [];
   const secrets = new Map<string, string>();
   const plists: string[] = [];
+  const list = { now: ["/k/login.keychain-db"] }; // the fake `security`'s user search list
   const io: SignIo = {
     async run(cmd, stdin = "") {
       calls.push(cmd);
       if (fail(cmd)) return { code: 1, out: "", err: "error: The specified item could not be found in the keychain." };
-      if (cmd[0] === "security" && stdin.includes("create-keychain")) writeFileSync(signKeychainPath(), "kc");
+      if (cmd[0] === "security" && stdin.includes("create-keychain")) {
+        writeFileSync(signKeychainPath(), "kc");
+        if (opts.createAddsToList) list.now = [...list.now, signKeychainPath()];
+      }
+      if (cmd[0] === "security" && cmd[1] === "list-keychains") {
+        if (cmd[4] === "-s") list.now = cmd.slice(5);
+        return { code: 0, out: list.now.map((k) => `    "${k}"\n`).join(""), err: "" };
+      }
       if (cmd.includes("-fingerprint")) return { code: 0, out: `SHA1 Fingerprint=${SHA1.match(/../g)!.join(":")}\n`, err: "" };
       if (cmd[1] === "-dv") return { code: 0, out: "", err: `Executable=${cmd[2]}\nIdentifier=${CODE_SIGN_ID}\n` };
       if (cmd[0] === "launchctl" && cmd[1] === "bootstrap") {
         const plist = readFileSync(cmd[3]!, "utf8");
         plists.push(plist);
         const args = [...plist.split("<array>")[1]!.split("</array>")[0]!.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]!);
+        if (opts.agentErr) writeFileSync(`${args.at(-1)!}.err`, opts.agentErr(secrets.get(SIGN_KEYCHAIN_SECRET)!));
         if (agentCode !== null) writeFileSync(args.at(-1)!, `${agentCode}\n`);
       }
       return { code: 0, out: "", err: "" };
@@ -39,7 +49,7 @@ function fakeIo(fail: (cmd: string[]) => boolean = () => false, agentCode: strin
     storeSecret: async (name, value) => void secrets.set(name, value),
     warn: (msg) => void warnings.push(msg),
   };
-  return { io, calls, warnings, secrets, plists };
+  return { io, calls, warnings, secrets, plists, list };
 }
 
 /** A file that starts like a 64-bit Mach-O, so signLocal treats it as a binary to sign. */
@@ -138,6 +148,85 @@ describe("ensureIdentity", () => {
     secrets.clear();
     await ensureIdentity(io);
     expect(calls.filter((c) => c[1] === "req")).toHaveLength(2);
+  });
+});
+
+const DEAD_PID = 2_147_483_000; // test-only: no such process
+const dead = (pid: number) => pid !== DEAD_PID;
+
+describe("hardening", () => {
+  test("a killed run's work folder (it can hold an unencrypted key) is removed; a live run's is kept", async () => {
+    const { io } = fakeIo();
+    mkdirSync(join(signDir(), `new-${DEAD_PID}`), { recursive: true });
+    writeFileSync(join(signDir(), `new-${DEAD_PID}`, "key.pem"), "-----BEGIN PRIVATE KEY-----"); // test-only
+    mkdirSync(join(signDir(), "new-1"), { recursive: true });
+    await ensureIdentity({ ...io, alive: dead });
+    expect(existsSync(join(signDir(), `new-${DEAD_PID}`))).toBe(false);
+    expect(existsSync(join(signDir(), "new-1"))).toBe(true);
+  });
+
+  test("a killed run's agent is booted out and its run folder (with the password file) removed before signing", async () => {
+    const { io, calls } = fakeIo();
+    const stale = `dev.claude-manager.sign.${DEAD_PID}-abcd1234`;
+    mkdirSync(join(signDir(), stale), { recursive: true });
+    writeFileSync(join(signDir(), stale, "stdin"), "secret\n"); // test-only
+    expect(await signLocal(machO("cm"), io, "darwin")).toBe("local");
+    expect(calls).toContainEqual(["launchctl", "bootout", `gui/501/${stale}`]);
+    expect(existsSync(join(signDir(), stale))).toBe(false);
+  });
+
+  test("an identity the keychain no longer has is dropped, so the next run makes a new one", async () => {
+    const { io, calls } = fakeIo(() => false, "1", { agentErr: () => "error: The specified item could not be found in the keychain.\n" });
+    expect(await signLocal(machO("cm"), io, "darwin")).toBe("adhoc");
+    expect(existsSync(join(signDir(), "identity.json"))).toBe(false);
+    expect(existsSync(signKeychainPath())).toBe(true); // the keychain itself was fine
+    await ensureIdentity(io);
+    expect(calls.filter((c) => c[1] === "req")).toHaveLength(2);
+  });
+
+  test("a keychain the password no longer opens is dropped too; the password never reaches the warning", async () => {
+    const { io, warnings } = fakeIo(() => false, "70", { agentErr: (pw) => `security: unlock-keychain -p ${pw}: bad\nunlock-keychain: returned -25293\n` });
+    expect(await signLocal(machO("cm"), io, "darwin")).toBe("adhoc");
+    expect(existsSync(signKeychainPath())).toBe(false);
+    expect(warnings[0]).toContain("returned -25293");
+    expect(warnings[0]).toContain("***");
+    expect(warnings[0]).not.toMatch(/[0-9a-f]{48}/);
+  });
+
+  test("a failing security -i step has the password scrubbed from its error", async () => {
+    const { io, warnings, secrets } = fakeIo();
+    io.run = ((orig) => async (cmd: string[], stdin?: string) =>
+      cmd[1] === "-i" ? { code: 0, out: "", err: `${stdin}create-keychain: returned -25292\n` } : orig(cmd, stdin))(io.run);
+    expect(await signLocal(machO("cm"), io, "darwin")).toBe("adhoc");
+    expect(warnings[0]).toContain("create the signing keychain");
+    expect(warnings[0]).not.toContain(secrets.get(SIGN_KEYCHAIN_SECRET)!);
+  });
+
+  test("create-keychain adding itself to the search list is undone; an unchanged list is left alone", async () => {
+    const added = fakeIo(() => false, "0", { createAddsToList: true });
+    await ensureIdentity(added.io);
+    expect(added.list.now).toEqual(["/k/login.keychain-db"]);
+    expect(added.calls).toContainEqual(["security", "list-keychains", "-d", "user", "-s", "/k/login.keychain-db"]);
+    const same = fakeIo();
+    await ensureIdentity(same.io);
+    expect(same.calls.some((c) => c[1] === "list-keychains" && c.includes("-s"))).toBe(false);
+  });
+
+  test("a lock left by a dead process is broken; one held by a live process ends in ad hoc at the deadline", async () => {
+    mkdirSync(signDir(), { recursive: true });
+    const lock = join(signDir(), "sign.lock");
+    writeFileSync(lock, JSON.stringify({ pid: DEAD_PID, hostname: hostname(), startedAt: new Date().toISOString() }));
+    expect(await signLocal(machO("cm"), fakeIo().io, "darwin")).toBe("local");
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, hostname: hostname(), startedAt: new Date().toISOString() }));
+    const { io, warnings } = fakeIo();
+    expect(await signLocal(machO("cm"), { ...io, deadlineMs: 100 }, "darwin")).toBe("adhoc");
+    expect(warnings[0]).toContain("signed ad hoc");
+  });
+
+  test("past the overall deadline the binary is signed ad hoc", async () => {
+    const { io, warnings } = fakeIo();
+    expect(await signLocal(machO("cm"), { ...io, deadlineMs: 0 }, "darwin")).toBe("adhoc");
+    expect(warnings[0]).toContain("signing deadline");
   });
 });
 

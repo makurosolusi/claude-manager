@@ -45,6 +45,11 @@ the same for every version installed on that Mac, so a grant given once applies 
 - **Fallback:** if anything fails, including no one logged in to the Mac's desktop (no gui session), the binary is
   signed ad hoc with the stable identifier, one warning line is printed, and the install or update goes on. Grants then
   do not survive that update; the next update made while someone is logged in signs it again.
+- **Robustness:** signing holds a lock (`signing/sign.lock`, broken when its process is gone) so a concurrent install and
+  update don't race; it takes at most 90 s (`SIGN_DEADLINE_MS`), then signs ad hoc. Work folders and agents left by a
+  killed run are removed or booted out first. If the agent reports the identity missing from the keychain, or the
+  keychain unusable, the record (and a bad keychain) is dropped, so the next install or update makes a new identity.
+  create-keychain never changes the user's search list: it is read before and put back if it changed.
 - **Check:** `claude-manager doctor` shows "macOS signature: stable local identity" or a warning.
 
 Check an installed binary:

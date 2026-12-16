@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Ran } from "../secrets/secrets.run.ts";
+import { type Ran, scrub } from "../secrets/secrets.run.ts";
+import { pidAlive } from "../storage/file.lock.owner.ts";
 
 // codesign finds an identity only in a keychain on the user's search list, and in a launchd "Background" session (ssh)
 // that list is ignored: only System.keychain is searched. A one-shot LaunchAgent in gui/<uid> runs in the Aqua session of
@@ -75,11 +76,40 @@ export interface AgentIo {
 }
 
 const firstLine = (s: string) => s.trim().split("\n")[0] ?? "";
+/** The agent's error lines on one line, with the password scrubbed; enough for the caller to tell what broke. */
+const errText = (s: string, password: string) => scrub(s, password).trim().split("\n").filter(Boolean).slice(0, ERR_LINES).join("; ");
+const ERR_LINES = 4;
+const defaultDomain = () => `gui/${process.getuid?.() ?? 0}`;
+/** launchctl bootout exit codes for "not loaded": it already exited and launchd dropped it. */
+const NOT_LOADED = new Set([0, 3, 113]);
+
+/** `<prefix><pid>-<hex>`: the pid of the process that started the agent, or null for another name. */
+export function agentOwner(name: string): number | null {
+  const m = new RegExp(`^${SIGN_AGENT_PREFIX.replace(/\./g, "\\.")}(\\d+)-[0-9a-f]+$`).exec(name);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Boots out and removes the agents and run folders a killed signing left behind (their owner pid is gone): a run
+ * folder holds the keychain password. Never throws; what it cannot clean is reported on stderr.
+ */
+export async function cleanStaleAgents(workDir: string, io: Pick<AgentIo, "run" | "domain">, alive: (pid: number) => boolean = pidAlive): Promise<string[]> {
+  const domain = io.domain ?? defaultDomain();
+  const names = existsSync(workDir) ? readdirSync(workDir) : [];
+  const stale = names.filter((n) => { const pid = agentOwner(n); return pid !== null && !alive(pid); });
+  for (const label of stale) {
+    const out = await io.run(["launchctl", "bootout", `${domain}/${label}`]);
+    if (!NOT_LOADED.has(out.code)) process.stderr.write(`could not boot out the stale signing agent ${label}: exit ${out.code}: ${firstLine(out.err)}\n`);
+    rmSync(join(workDir, label), { recursive: true, force: true });
+  }
+  return stale;
+}
 
 /** Signs `file` with the identity `sha1` in `keychain` through a one-shot gui-domain agent; throws when it cannot. */
 export async function signViaAgent(file: string, id: { sha1: string; keychain: string; identifier: string }, password: string, workDir: string, io: AgentIo): Promise<void> {
-  const domain = io.domain ?? `gui/${process.getuid?.() ?? 0}`;
-  const label = `${SIGN_AGENT_PREFIX}${randomBytes(4).toString("hex")}`;
+  const domain = io.domain ?? defaultDomain();
+  await cleanStaleAgents(workDir, io);
+  const label = `${SIGN_AGENT_PREFIX}${process.pid}-${randomBytes(4).toString("hex")}`;
   const dir = join(workDir, label);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const [script, stdin, plist, result, log] = ["sign.sh", "stdin", `${label}.plist`, "result", "agent.log"].map((f) => join(dir, f)) as [string, string, string, string, string];
@@ -97,14 +127,13 @@ export async function signViaAgent(file: string, id: { sha1: string; keychain: s
     if (!existsSync(result)) throw new Error(`the signing agent ${label} did not finish within ${io.timeoutMs ?? SIGN_AGENT_TIMEOUT_MS} ms`);
     const code = readFileSync(result, "utf8").trim();
     if (code !== "0") {
-      const err = existsSync(`${result}.err`) ? firstLine(readFileSync(`${result}.err`, "utf8")) : "";
+      const err = existsSync(`${result}.err`) ? errText(readFileSync(`${result}.err`, "utf8"), password) : "";
       throw new Error(`codesign in the signing agent: exit ${code}${err ? `: ${err}` : ""}`);
     }
   } finally {
     if (loaded) {
       const out = await io.run(["launchctl", "bootout", `${domain}/${label}`]);
-      // exit 3 / 113: it already exited and launchd dropped it; nothing left to stop
-      if (out.code !== 0 && out.code !== 3 && out.code !== 113) process.stderr.write(`could not boot out the signing agent ${label}: exit ${out.code}: ${firstLine(out.err)}\n`);
+      if (!NOT_LOADED.has(out.code)) process.stderr.write(`could not boot out the signing agent ${label}: exit ${out.code}: ${firstLine(out.err)}\n`);
     }
     rmSync(dir, { recursive: true, force: true }); // the password file goes with it
   }
