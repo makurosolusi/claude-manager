@@ -30,9 +30,11 @@ import type { FollowUpItem } from "./telegram.followup.gate.ts";
 import { ownerAlert, startMilestones } from "./telegram.milestone.ts";
 import { createPromises } from "./telegram.promises.ts";
 import { createRedactor } from "./telegram.redact.ts";
+import { configuredLanguage } from "./telegram.lang.ts";
 import { createRelay } from "./telegram.relay.ts";
 import { createStore } from "./telegram.store.ts";
 import { createTokenService } from "./telegram.token.ts";
+import { createWatchdog } from "./telegram.watchdog.ts";
 import type { Clock, OutItem, TelegramSettings, TgApi } from "./telegram.types.ts";
 import { TELEGRAM_VERBS } from "./telegram.verbs.types.ts";
 
@@ -195,7 +197,11 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
   const afk = () => svc.store.get("afk") === "1";
   const chatRef = () => { const o = owner(); return o ? chatRefOf(o.chatId) : null; };
   const follow = createFollow({ now, redact, chatRef, log: d.log });
-  const relay = createRelay({ push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null, follow, followUp: (id, text, s) => notifier.followUp({ managerId: id, text, ...s, window: true }) });
+  const relay = createRelay({
+    push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null, follow, followUp: (id, text, s) => notifier.followUp({ managerId: id, text, ...s, window: true }),
+    language: () => configuredLanguage(d.log), now, log: d.log, resend: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }),
+  });
+  const watchdog = createWatchdog({ pending: () => relay.pending(), push: (i) => void push(i), nameOf, lang: () => relay.lang(), doing: (id) => relay.doing(id), managers: () => d.reg.list(), now, log: d.log });
   const promises = createPromises({ call, push: (i) => void push(i), followUp: (id, text, dedupe, keys) => notifier.followUp({ managerId: id, text, dedupe, keys }), follow, chatRef, now });
   const followState = { chatRef, load: () => svc.store.get("followUps"), save: (j: string) => svc.store.set("followUps", j), active: (id: string) => follow.active(id), onSent: (i: FollowUpItem) => void (i.keys?.length && follow.sent(i.managerId, i.keys, i.exchange)) };
   const notifier = createNotifier({
@@ -212,7 +218,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     // The paired owner's words: an "app" turn for policy, but a spawn may try an exhausted connection (ownerTry).
     deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,
     recordOrder: (session, text, by) => recordHostOrder(session, text, by, d.log),
-    track: (id, uuid, text) => (relay.track(id, uuid), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
+    track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
     photoAnswer: (g, by) => photos.answer(g, by), afkNote,
   });
@@ -244,6 +250,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     const on = settings().enabled;
     if (on !== looping && api) void (on ? useToken() : stopLoops()).catch((err: unknown) => d.log(`telegram: switching ${on ? "on" : "off"} failed: ${msg(err)}`));
     notifier.tick(summary);
+    watchdog.tick();
     void promises.tick().catch((err: unknown) => d.log(`telegram: promised reminders and tasks not checked: ${msg(err)}`));
     svc.store.prune(now());
   }, TELEGRAM_TICK_MS);
