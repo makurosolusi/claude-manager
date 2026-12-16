@@ -47,7 +47,7 @@ describe("tray items read the live state", () => {
       NOW, "this computer",
     );
     expect(items.map((i) => i.status)).toEqual(["working", "needs", "idle", "working"]);
-    expect(items[0]!.where).toBe("this computer · acme/web");
+    expect(items[0]!.where).toBe("this computer · web"); // the folder name, not its path
     expect(items[0]!.title).toBe("Chat a");
     expect(items[0]!.line).toMatch(/^Working · 10m ago$/);
     expect(items[1]!.line).toStartWith("Needs you · ");
@@ -190,7 +190,7 @@ describe("the minimize shortcut", () => {
     for (const code of ["KeyL", "KeyH", "KeyN", "Digit1"]) expect(trayKey(e({ code }), false)).toBe(false);
   });
   test("the header button names it for the tooltip and for assistive tech (Alt+M)", () => {
-    const out = renderToStaticMarkup(createElement(IconButton, { label: "Minimize chat", kbd: "⌥M" }, "x"));
+    const out = renderToStaticMarkup(createElement(IconButton, { label: "Minimize chat", kbd: "⌥M", children: "x" }));
     expect(out).toContain('aria-label="Minimize chat"');
     expect(out).toContain("⌥M");
     expect(out).toContain('aria-keyshortcuts="Alt+M"');

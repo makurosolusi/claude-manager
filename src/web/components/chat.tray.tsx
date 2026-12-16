@@ -81,9 +81,10 @@ export function ChatTray({ items, narrow, focusId, onFocused, onRestore, onClose
   useEffect(() => {
     if (!focusId) return;
     const target = narrow ? handle.current : row.current?.querySelector<HTMLElement>(`[data-tray-restore="${CSS.escape(focusId)}"]`);
-    target?.focus();
+    if (!target) return; // the item shows once the chat on screen has left (the next render)
+    target.focus();
     onFocused?.();
-  }, [focusId, narrow, onFocused]);
+  }, [focusId, narrow, items, onFocused]);
   if (items.length === 0) return null;
   if (narrow) return <SheetHandle items={items} onRestore={onRestore} onClose={onClose} handle={handle} />;
   const { shown, more } = splitTray(items);

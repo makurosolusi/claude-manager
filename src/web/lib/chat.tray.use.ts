@@ -71,11 +71,12 @@ export function useChatTray({ managers, chat, root, hrefFor, composerId }: Input
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [canMinimize, minimize]);
+  const focused = useCallback(() => setFocusId(null), []);
   const items: TrayItem[] = trayItems(entries, managers, Date.now(), machineLabel(), chat);
   return {
     items, focusId, canMinimize, minimize,
     restore: (item: Pick<TrayItem, "id" | "root">) => { restored.current = item.id; update((l) => removeEntry(l, item.id)); location.hash = hrefFor(item.root, item.id); },
     close: (id: string) => update((l) => removeEntry(l, id)),
-    focused: () => setFocusId(null),
+    focused,
   };
 }

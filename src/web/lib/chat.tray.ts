@@ -62,6 +62,9 @@ export function machineLabel(host: string = typeof location === "undefined" ? ""
   return !name || ["localhost", "127.0.0.1", "[::1]"].includes(name) ? "this computer" : name;
 }
 
+/** The project's folder name ("/Users/me/acme/web" → "web"). */
+const projectName = (cwd: string | null | undefined): string => fmtProject(cwd).split("/").at(-1) ?? "—";
+
 /** Tray items for the entries whose chat is still live, in entry order. `except` (the chat on screen) never shows. */
 export function trayItems(entries: readonly TrayEntry[], managers: readonly ManagerRow[], now: number, machine: string, except?: string): TrayItem[] {
   const byId = new Map(managers.map((m) => [m.id, m]));
@@ -71,7 +74,7 @@ export function trayItems(entries: readonly TrayEntry[], managers: readonly Mana
     const status = trayStatus(m, now);
     const st = managerStatus(m, now, m.workers ?? 0);
     const line = status === "needs" ? `Needs you · ${st.reason ?? "waiting for an answer"}` : `${st.label} · ${fmtRelative(m.lastEventAt ?? m.createdAt, now)}`;
-    return [{ id: e.id, root: e.root, title: chatTitle(m), where: `${machine} · ${fmtProject(m.cwd)}`, status, unread: status === "idle" && !!m.lastEventAt && m.lastEventAt > e.at, line }];
+    return [{ id: e.id, root: e.root, title: chatTitle(m), where: `${machine} · ${projectName(m.cwd)}`, status, unread: status === "idle" && !!m.lastEventAt && m.lastEventAt > e.at, line }];
   });
 }
 
