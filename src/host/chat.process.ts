@@ -97,6 +97,12 @@ export class ChatProcess {
     return snapshotOf(f.offsets(), this.state());
   }
 
+  /** The state at the last handled line, reading on; null on pipes or after exit. Call between reads (not from an event callback): the offset then matches the state. */
+  checkpoint(): ChildSnapshot | null {
+    const f = this.port.files;
+    return f && !this.result ? snapshotOf(f.offsets(), this.state()) : null;
+  }
+
   /** Tool calls of the current turn without a result (survives ring eviction). */
   openToolCalls(): ToolUse[] {
     return this.calls.list();

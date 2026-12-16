@@ -11,7 +11,7 @@ import { readDecisions } from "../src/policy/decisions.log.ts";
 import { useTempHome } from "./test.home.ts";
 import { isWin } from "./test.platform.ts";
 
-// Autopilot's wedged-host recovery: a host alive but silent for 2 min is stopped with its verified children (Unix).
+// Autopilot's wedged-host recovery: a host alive but silent for 2 min is stopped; its manager children are left running (Unix).
 
 const home = useTempHome();
 const procs: Bun.Subprocess[] = [];
@@ -79,28 +79,20 @@ describe("wedged host", () => {
     expect(() => wedgedLongEnough(HOST)).toThrow(`read wedged-host marker ${markerPath()}`);
   });
 
-  test("only children ps shows as the host's own claude for that session are signalled, then the host; recorded", async () => {
+  test("only the host is signalled, never its manager children (the next host adopts them); recorded", async () => {
     ensureHostDir();
-    const managers = [mgr("sess-a", 101), mgr("sess-b", 102), mgr("sess-c", 103), mgr("sess-d", null), mgr("sess-e", 105)];
-    writeFileSync(hostStatePath(), JSON.stringify({ version: 1, managers, pins: {} }));
-    const ps: Record<number, { ppid: number; command: string }> = {
-      101: { ppid: HOST, command: "claude --resume sess-a" }, // ours
-      102: { ppid: 1, command: "claude --resume sess-b" }, // reparented: not the host's child any more
-      103: { ppid: HOST, command: "vim notes" }, // recycled pid under the host
-      // 105: gone
-    };
+    writeFileSync(hostStatePath(), JSON.stringify({ version: 1, managers: [mgr("sess-a", 101), mgr("sess-b", 102)], pins: {} }));
     const killed: [number, string][] = [];
     let hostUp = true;
     const d: WedgeDeps = {
-      ps: (pid) => ps[pid] ?? null,
       kill: (pid, sig) => {
         killed.push([pid, sig]);
         if (pid === HOST) hostUp = false;
       },
       alive: (pid) => pid === HOST && hostUp,
     };
-    expect(await stopWedgedHost(HOST, d)).toEqual([101]);
-    expect(killed).toEqual([[101, "SIGTERM"], [HOST, "SIGTERM"]]);
+    await stopWedgedHost(HOST, d);
+    expect(killed).toEqual([[HOST, "SIGTERM"]]);
     const [dec] = readDecisions().items;
     expect(dec).toMatchObject({ worker: "autopilot", decision: "did-it-myself", summary: "autopilot recovered" });
     expect(dec!.reason).toContain(`stopped host pid ${HOST}`);
