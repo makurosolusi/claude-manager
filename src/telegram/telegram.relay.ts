@@ -3,7 +3,7 @@ import type { HostEvent } from "../host/host.types.ts";
 import { classifyTurn, NO_UUID_REASON, sideEffectTools } from "../host/turn.error.classify.ts";
 import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import type { TelegramFollow } from "./telegram.follow.ts";
-import type { PendingRecord, PendingStore } from "./telegram.pending.ts";
+import type { PendingStore, RelayRecovery } from "./telegram.pending.ts";
 import { withoutRecap } from "./telegram.status.text.ts";
 import { pickLang, t as notes } from "./telegram.lang.ts";
 import { phoneChunk } from "./telegram.phone.ts";
@@ -60,7 +60,6 @@ export interface RelayDeps {
   /** Sends a message to the manager again (the one re-ask of an unanswered question); a rejection is logged and ends the track. */
   resend?: (managerId: string, text: string, uuid: string) => void | Promise<void>;
   log?: (line: string) => void;
-  /** Keeps each tracked message across a host restart (telegram.pending.ts); removed when its answer is sent or it is dropped. */
   persist?: Pick<PendingStore, "save" | "remove">;
 }
 
@@ -91,21 +90,15 @@ interface Track {
   giveUp: unknown;
 }
 
-export interface TelegramRelay {
-  /** Follows the turn of message `uuid` (the owner's `question`), just sent to `managerId`. */
-  track(managerId: string, uuid: string, question?: string): void;
+export interface TelegramRelay extends RelayRecovery {
+  /** Follows the turn of message `uuid` (the owner's `question`), just sent to `managerId`; `prior` = it was stored before a host restart (no ack). */
+  track(managerId: string, uuid: string, question?: string, prior?: { key: string; since: number; asked: boolean }): void;
   /** Owner messages still waiting for an answer. */
   pending(): PendingMessage[];
   /** What the manager's running turn is about (its prompt, shortened); null when idle or unknown. */
   doing(managerId: string): string | null;
   /** The owner's language now. */
   lang(): "id" | "en";
-  /** Follows a message stored before a host restart again (no ack: it is long past). */
-  restore(rec: PendingRecord): void;
-  /** The one re-ask of a restored message; nothing when it was asked already. */
-  reask(key: string): void;
-  /** Sends an answer found in the transcript after a restart, bound to the owner's `question`, with the delay note. */
-  late(managerId: string, answer: string, question: string): void;
   onEvent(e: HostEvent): void;
   /** Sends the next part of the last long reply; false when nothing is waiting. */
   more(): boolean;
@@ -159,8 +152,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     t.uuid = crypto.randomUUID();
     t.active = false;
     t.msgs = [];
-    tracks.set(t.uuid, t);
-    save(t);
+    tracks.set(t.uuid, t), d.persist?.save(t);
     const uuid = t.uuid;
     Promise.resolve(d.resend!(t.managerId, say().reask(t.question), uuid)).catch((err: unknown) => {
       d.log?.(`telegram: asking ${t.managerId} again failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -177,8 +169,6 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   /** The reply and each message it was made of count as sent (persisted hashes), so a later restatement is a repeat. */
   const remember = (managerId: string, text: string, msgs: readonly string[]) => d.follow?.sent(managerId, [text, ...msgs], text);
 
-  const save = (t: Track) => d.persist?.save({ key: t.key, uuid: t.uuid, managerId: t.managerId, question: t.question, since: t.since, asked: t.asked });
-  /** Stops following `t`; its stored copy goes too, unless `keep` (the host shuts down and the next one resumes it). */
   const drop = (t: Track, keep = false) => {
     clearTimer(t.ack);
     clearTimer(t.giveUp);
@@ -234,36 +224,22 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     d.follow.sent(managerId, sent.keys, sent.exchange);
   }
 
-  /** Starts following a message; `ack` = say what the manager is busy with when the answer is late (not for a restored one). */
-  function begin(r:PendingRecord, ack: boolean): void {
-    if (r.question) lastOwner = r.question;
-    const t: Track = { managerId: r.managerId, key: r.key, since: r.since, question: r.question, asked: r.asked, uuid: r.uuid, active: false, msgs: [], events: [], tools: [], retried: false, ack: undefined, giveUp: undefined };
-    // Unanswered after RELAY_ACK_MS: say what the manager is busy with (the turn that was running when the message came in).
-    if (ack) t.ack = setTimer(() => {
-      if (tracks.get(t.uuid) !== t) return;
-      const run = running.of(t.managerId);
-      d.push(reply(say().ack({ doing: run?.text ?? null, elapsedMs: run ? now() - run.at : null })));
-    }, RELAY_ACK_MS);
-    t.giveUp = setTimer(() => drop(t), Math.max(0, RELAY_GIVE_UP_MS - (now() - t.since)));
-    tracks.set(t.uuid, t);
-    save(t);
-  }
-
   return {
-    track(managerId, uuid, question = "") {
+    track(managerId, uuid, question = "", prior) {
       rest = null; // a new turn: the old answer's rest is stale
-      begin({ managerId, key: uuid, uuid, since: now(), question, asked: false }, true);
-    },
-    restore: (rec) => begin(rec, false),
-    reask(key) {
-      const t = [...tracks.values()].find((x) => x.key === key);
-      if (t && !t.asked && t.question && d.resend) askAgain(t, d.nameOf(t.managerId));
-    },
-    late(managerId, answer, question) {
       if (question) lastOwner = question;
-      remember(managerId, answer, [answer]);
-      d.push(reply(phone(`${say().delayed()}\n\n${relayText(answer)}`)));
+      const t: Track = { managerId, key: prior?.key ?? uuid, since: prior?.since ?? now(), question, asked: prior?.asked ?? false, uuid, active: false, msgs: [], events: [], tools: [], retried: false, ack: undefined, giveUp: undefined };
+      // Unanswered after RELAY_ACK_MS: say what the manager is busy with (the turn that was running when the message came in).
+      if (!prior) t.ack = setTimer(() => {
+        if (tracks.get(t.uuid) !== t) return;
+        const run = running.of(managerId);
+        d.push(reply(say().ack({ doing: run?.text ?? null, elapsedMs: run ? now() - run.at : null })));
+      }, RELAY_ACK_MS);
+      t.giveUp = setTimer(() => drop(t), Math.max(0, RELAY_GIVE_UP_MS - (now() - t.since)));
+      tracks.set(uuid, t);
+      d.persist?.save(t);
     },
+    reask: (key) => void [...tracks.values()].filter((t) => t.key === key && !t.asked && t.question && d.resend).forEach((t) => askAgain(t, d.nameOf(t.managerId))),
     pending: () => [...tracks.values()].map((t) => ({ key: t.key, managerId: t.managerId, since: t.since })),
     doing: (id) => running.of(id)?.text ?? null,
     lang,
