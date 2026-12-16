@@ -24,6 +24,7 @@ import { createOutbox } from "./telegram.outbox.ts";
 import { createPairing, type PairingNotify } from "./telegram.pairing.ts";
 import { createPhotos } from "./telegram.photo.ts";
 import { createPoller } from "./telegram.poller.ts";
+import { createFastLane } from "./telegram.fastlane.ts";
 import { chatRefOf, createFollow } from "./telegram.follow.ts";
 export { originOrNull, turnOriginFor } from "./telegram.follow.ts"; // for host.wiring (task origins), keeping it within its size limit
 import type { FollowUpItem } from "./telegram.followup.gate.ts";
@@ -208,6 +209,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
     inQuiet: (t) => inQuietHours(settings(), new Date(t)), followState, log: d.log,
   });
+  const fastLane = createFastLane({ target, call, nameOf, doing: (id) => relay.doing(id), queued: () => relay.pending().length, now, log: d.log });
   const photos = createPhotos({
     settings, owner, api: () => api, redact, push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), managers: () => d.reg.list(), nameOf, quiet: wiring.quiet, now, log: d.log,
   });
@@ -218,7 +220,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     // The paired owner's words: an "app" turn for policy, but a spawn may try an exhausted connection (ownerTry).
     deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,
     recordOrder: (session, text, by) => recordHostOrder(session, text, by, d.log),
-    track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
+    track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
     photoAnswer: (g, by) => photos.answer(g, by), afkNote,
   });
@@ -275,6 +277,7 @@ export function startTelegram(d: TelegramHostDeps): TelegramHost {
     onCard() {},
     onNodeReports(node, items) {
       try {
+        fastLane.noteReports(node, items);
         notifier.onNodeReports(node, items);
       } catch (err) {
         d.log(`telegram: reports from node ${node} were not relayed: ${msg(err)}`);
