@@ -10,9 +10,11 @@ import { writeRole } from "./nodes.test.fixture.ts";
 
 let home: string, db: Database, clock: number, out: string[], err: string[];
 const prev = process.env.CLAUDE_MANAGER_HOME;
-const deps = (env: NodeJS.ProcessEnv = {}) => ({ db, env, now: () => clock, sleep: async (ms: number) => { clock += ms; }, out: (l: string) => out.push(l), err: (l: string) => err.push(l) });
+const deps = (env: NodeJS.ProcessEnv = {}) => ({ db, env, tty: false, now: () => clock, sleep: async (ms: number) => { clock += ms; }, out: (l: string) => out.push(l), err: (l: string) => err.push(l) });
 const HEADER = identityHeader({ label: "air-malik · claude-manager", machine: "air-malik", project: "claude-manager" });
-const inbound = (over: Record<string, string> = {}, env: NodeJS.ProcessEnv = { CLAUDECODE: "1" }) => {
+/** What the laptop's ssh call looks like on the node: the CLAUDECODE guard, an ssh session and no terminal. */
+const SSH_ENV = { CLAUDECODE: "1", SSH_CONNECTION: "10.0.0.1 1 10.0.0.2 22" };
+const inbound = (over: Record<string, string> = {}, env: NodeJS.ProcessEnv = SSH_ENV) => {
   const o = { thread: "T1", "reply-id": "R1", title: "Which port?", text: `${HEADER} Re: "Which port?" [thread T1]\nuse 8080`, manager: "m1", ...over };
   return runInbound([...Object.entries(o).flatMap(([k, v]) => [`--${k}`, v]), "--json"], deps(env));
 };
@@ -49,7 +51,9 @@ test("a retried inbound with the same reply id is stored once", async () => {
 });
 
 test("inbound refuses a local manager session and bad arguments", async () => {
-  await expect(inbound({}, { CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "m7" })).rejects.toThrow(/cannot/);
+  await expect(inbound({}, { ...SSH_ENV, CLAUDE_CODE_SESSION_ID: "m7" })).rejects.toThrow(/cannot/);
+  await expect(inbound({}, {})).rejects.toThrow(/cannot/); // env cleared: no ssh session, so not the laptop's call
+  await expect(inbound({}, { CLAUDECODE: "1" })).rejects.toThrow(/cannot/);
   expect(db.query("SELECT 1 FROM inbound").get()).toBeNull();
   await expect(inbound({ thread: "bad thread" })).rejects.toMatchObject({ exitCode: 2 });
   await expect(inbound({ manager: "a b" })).rejects.toMatchObject({ exitCode: 2 });
@@ -72,7 +76,7 @@ test("ask --wait returns the laptop's reply, marks it read and drops its queued 
     clock += ms;
     if (++rounds === 2) {
       const t = db.query<{ id: string }, []>("SELECT id FROM outbox").get()!.id;
-      await inbound({ thread: t, "reply-id": "R9", manager: "m1" }, { CLAUDECODE: "1" });
+      await inbound({ thread: t, "reply-id": "R9", manager: "m1" });
     }
   };
   expect(await runAsk(["--title", "Q", "--wait", "--timeout", "30s", "--json"], sleeping)).toBe(0);

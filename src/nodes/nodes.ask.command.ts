@@ -23,9 +23,9 @@ const ASK_USAGE = "nodes ask --title <t> --body <text> [--thread <id>] [--wait] 
 const INBOUND_USAGE = "nodes inbound --thread <id> --reply-id <id> --title <t> --text <text> [--manager <id>] [--json]   (the laptop runs this over ssh)";
 
 /** Seams for tests; the CLI passes none. */
-export interface AskDeps { db?: Database; env?: NodeJS.ProcessEnv; now?: () => number; sleep?: (ms: number) => Promise<void>; out?: (l: string) => void; err?: (l: string) => void }
+export interface AskDeps { db?: Database; env?: NodeJS.ProcessEnv; tty?: boolean; now?: () => number; sleep?: (ms: number) => Promise<void>; out?: (l: string) => void; err?: (l: string) => void }
 const ctx = (d: AskDeps) => ({
-  now: d.now ?? Date.now, env: d.env ?? process.env, sleep: d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))),
+  now: d.now ?? Date.now, tty: d.tty ?? Boolean(process.stdin.isTTY || process.stdout.isTTY), env: d.env ?? process.env, sleep: d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))),
   out: d.out ?? ((l: string) => console.log(l)), err: d.err ?? ((l: string) => console.error(l)),
 });
 const needRole = () => readRole() ?? (() => { throw new CliError("this machine is not a node (no role record); run `nodes join` first", 1, "conflict"); })();
@@ -87,8 +87,9 @@ const cleanText = (s: string): string => maskText(s.split("\n").map((l) => clean
 export async function runInbound(args: string[], deps: AskDeps = {}): Promise<number> {
   const { values } = parseArgs({ args, options: { thread: { type: "string" }, "reply-id": { type: "string" }, title: { type: "string" }, text: { type: "string" }, manager: { type: "string" }, json: { type: "boolean" } }, strict: true });
   const c = ctx(deps);
-  const by = callerOf(c.env).by;
-  if (!headerTrusted(by)) throw new CliError("nodes inbound: only the laptop (over ssh) delivers replies; a manager session cannot", 1, "conflict");
+  // A guard against slips, not a boundary: an agent that sets these variables itself still gets through (docs/nodes.md says so).
+  const viaSsh = Boolean(c.env.SSH_CONNECTION) && !c.tty;
+  if (!headerTrusted(callerOf(c.env).by) || !viaSsh) throw new CliError("nodes inbound: only the laptop (over ssh) delivers replies; a manager session cannot", 1, "conflict");
   const { thread, "reply-id": id, text } = values;
   if (!thread || !THREAD_ID_RE.test(thread) || !id || !THREAD_ID_RE.test(id) || !text?.trim()) throw new CliError(`nodes inbound: expects --thread, --reply-id and --text.\n\nUsage: ${INBOUND_USAGE}`, 2);
   if (values.manager !== undefined && !MANAGER_ID_RE.test(values.manager)) throw new CliError(`nodes inbound: bad --manager ${JSON.stringify(cleanLine(values.manager, 20))}`, 2);

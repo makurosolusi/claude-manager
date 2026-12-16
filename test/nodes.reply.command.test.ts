@@ -19,7 +19,7 @@ const ssh: RunSsh = async (alias, remote) => {
   return { code: 0, stdout: "", stderr: "", timedOut: false, authFailed: false, ...answer(remote) };
 };
 const deps = (over: LaptopDeps = {}): LaptopDeps => ({
-  db, runSsh: ssh, env: {}, now: () => clock, sleep: async (ms) => { clock += ms; }, hostname: () => "laptop", out: (l) => out.push(l), err: (l) => err.push(l), platform: "linux",
+  db, runSsh: ssh, env: {}, tty: true, now: () => clock, sleep: async (ms) => { clock += ms; }, hostname: () => "laptop", out: (l) => out.push(l), err: (l) => err.push(l), platform: "linux",
   identity: () => ({ label: "air-malik · claude-manager", machine: "air-malik", project: "claude-manager", managerId: "lm1" }), ...over,
 });
 const run = (args: string[], over?: LaptopDeps) => runLaptop("reply", args, deps(over));
@@ -28,7 +28,7 @@ const addNode = (name: string) => db.run("INSERT INTO nodes (name, alias, addedA
 const addReport = (id: string, over: { node?: string; thread?: string | null; managerId?: string | null; title?: string } = {}) =>
   db.run("INSERT INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt,managerId,label,thread) VALUES (?,?,1,'ask',?,'b','[]',1,?,?,?,?)",
     [id, over.node ?? "noc", over.title ?? "Which port?", clock, over.managerId === undefined ? "m9" : over.managerId, "noc · app", over.thread ?? null]);
-const arg = (remote: string[], flag: string) => remote[remote.indexOf(flag) + 1];
+const arg = (remote: string[], flag: string) => remote.find((a) => a.startsWith(`${flag}=`))?.slice(flag.length + 1) ?? remote[remote.indexOf(flag) + 1];
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "nodes-reply-"));
@@ -111,16 +111,16 @@ test("an id on two nodes needs --node (exit 2); unknown ids and empty text are r
 
 test("--wait returns the node's next report on the thread and drops its queued wake", async () => {
   addReport("r1");
-  let pulls = 0;
-  answer = (r) => {
-    if (r[1] === "outbox" && ++pulls === 2) addAnswer();
-    return r[1] === "outbox" ? { stdout: JSON.stringify({ protocol: 1, nodeVersion: "3", instanceId: "I", nodeName: "noc", items: [] }) } : {};
-  };
-  const addAnswer = () => {
+  let sleeps = 0;
+  const sleep = async (ms: number) => {
+    clock += ms;
+    if (++sleeps !== 2) return;
+    // what the host's ssh stream does when the node pushes its answer
     db.run("INSERT INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt,label,thread) VALUES ('a1','noc',2,'ask','Thanks','got it','[]',1,?,'noc · app','r1')", [clock]);
     offer(db, "node:noc", "lm1", { id: "a1", kind: "ask", title: "Thanks" }, clock);
   };
-  expect(await run(["r1", "--text", "x", "--wait", "--timeout", "30s", "--json"])).toBe(0);
+  expect(await run(["r1", "--text", "x", "--wait", "--timeout", "30s", "--json"], { sleep })).toBe(0);
+  expect(calls.map((c) => c.remote[1])).toEqual(["inbound"]);
   const last = JSON.parse(out.at(-1)!);
   expect(last).toMatchObject({ answered: true, untrusted: true, answer: { id: "a1", body: "got it", thread: "r1" } });
   expect(db.query<{ pending: string }, []>("SELECT pending FROM wakes WHERE peer='node:noc'").get()!.pending).toBe("[]");
@@ -128,8 +128,36 @@ test("--wait returns the node's next report on the thread and drops its queued w
 
 test("--wait exits 3 when nothing arrives, and says the message was delivered", async () => {
   addReport("r1");
-  answer = (r) => (r[1] === "outbox" ? { stdout: JSON.stringify({ protocol: 1, nodeVersion: "3", instanceId: "I", nodeName: "noc", items: [] }) } : {});
   expect(await run(["r1", "--text", "x", "--wait", "--timeout", "5s"])).toBe(3);
   expect(err.join("\n")).toMatch(/delivered/);
   expect(db.query("SELECT 1 FROM replies WHERE thread='r1'").get()).not.toBeNull();
+  expect(calls.length).toBe(1);
+});
+
+test("a caller with no agent env but no terminal is counted, not treated as the owner", async () => {
+  addReport("r1");
+  for (let i = 0; i < 6; i++) expect(await run(["r1", "--text", `t${i}`], { tty: false })).toBe(0);
+  expect(getThread(db, "noc", "r1")!.autoTurns).toBe(6);
+  await expect(run(["r1", "--text", "t7"], { tty: false })).rejects.toThrow(/automatic turns/);
+  expect(db.query("SELECT 1 FROM replies WHERE byOwner=1").get()).toBeNull();
+  expect(await run(["r1", "--text", "owner"])).toBe(0);
+  expect(getThread(db, "noc", "r1")!.autoTurns).toBe(0);
+});
+
+test("a title or text that starts with a dash travels as --flag=value", async () => {
+  addReport("r1", { title: "-x crash" });
+  await run(["r1", "--text=--rm -rf is not an option"]);
+  const remote = calls[0]!.remote;
+  expect(remote).toContain("--title=-x crash");
+  expect(remote.some((a) => a.startsWith("--text=") && a.includes("--rm -rf is not an option"))).toBe(true);
+});
+
+test("digest stores reports out of the host but still counts their turns", async () => {
+  addNode("n2");
+  const item = { id: "d1", v: 1, kind: "ask", title: "Q", body: "", refs: [], createdAt: 1, rowid: 1 };
+  answer = (r) => (r[1] === "outbox" ? { stdout: JSON.stringify({ protocol: 1, nodeVersion: "3", instanceId: "I", nodeName: "n2", items: [item] }) } : {});
+  await runLaptop("pull", ["n2"], deps());
+  expect(getThread(db, "n2", "d1")!.autoTurns).toBe(1);
+  await runLaptop("pull", ["n2"], deps());
+  expect(getThread(db, "n2", "d1")!.autoTurns).toBe(1);
 });

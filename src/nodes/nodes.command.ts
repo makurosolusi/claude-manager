@@ -7,12 +7,12 @@ import { callerOf } from "../control/control.caller.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { callerIdentity } from "../host/manager.label.self.ts";
 import { follow } from "./nodes.follow.ts";
-import { LAPTOP_USAGE, runLaptop } from "./nodes.laptop.ts";
+import { LAPTOP_USAGE } from "./nodes.laptop.ts";
 import { openNodesDb } from "./nodes.db.ts";
 import { appendReport, readSince } from "./nodes.outbox.ts";
 import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
-import { runAsk, runInbound } from "./nodes.ask.command.ts";
+import { PEER_USAGE, runRouted } from "./nodes.peer.route.ts";
 import { LABEL_USAGE, runLabel } from "./nodes.label.command.ts";
 import { FEEDBACK_TOKEN_USAGE, FEEDBACK_URL_USAGE, runFeedbackToken, runFeedbackUrl } from "./nodes.feedback.command.ts";
 import { CLAUDE_UPDATE_USAGE, runNodeClaudeUpdate } from "./nodes.claude.command.ts";
@@ -25,9 +25,7 @@ const NODE_USAGE = `Usage: claude-manager nodes <subcommand>
 
 On a node:
   nodes report --kind <${KINDS.join("|")}> --title <t> [--body <text>] [--ref <r>]... [--thread <id>] [--json]
-  nodes ask --title <t> --body <text> [--thread <id>] [--wait] [--timeout <duration>] [--json]
-      Ask the laptop manager; its answer comes back as a message, or as the result with --wait (exit 3: no answer in time).
-  nodes inbound --thread <id> --reply-id <id> --title <t> --text <text> [--manager <id>]   (the laptop's ssh only)
+${PEER_USAGE}
   nodes outbox [--since <n>] [--instance <id>] [--principal <id>] [--follow] [--json]
   nodes status [--json]
   nodes join --name <name> --principal <id> --principal-name <name>   (owner only)
@@ -35,8 +33,7 @@ On a node:
   nodes attended on|off                                               (owner only)
       A node is unattended by default: nobody answers prompts here, so managers decide or queue them. "attended on" says a person sits at this machine.\n${LABEL_USAGE}\n${FEEDBACK_TOKEN_USAGE}\n${FEEDBACK_URL_USAGE}\n${CLAUDE_UPDATE_USAGE}\n${TELEGRAM_LINK_USAGE}\n`;
 const USAGE = `${NODE_USAGE}\nOn the laptop:\n${LAPTOP_USAGE}`;
-const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave", "attended", "label", "feedback-token", "feedback-url", "claude-update", "telegram-link", "telegram-unlink", "ask", "inbound"]);
-const LAPTOP_VERBS = new Set(["add", "list", "rm", "pull", "digest", "ack", "send", "reply"]);
+const NODE_VERBS = new Set(["report", "outbox", "status", "join", "leave", "attended", "label", "feedback-token", "feedback-url", "claude-update", "telegram-link", "telegram-unlink"]);
 
 const OPTIONS = {
   kind: { type: "string" }, title: { type: "string" }, body: { type: "string" }, ref: { type: "string", multiple: true }, thread: { type: "string" },
@@ -126,10 +123,8 @@ async function run(args: string[]): Promise<number> {
   const [verb, ...rest] = args;
   if (!verb || verb === "help" || verb === "--help") return console.log(USAGE), 0;
   if (process.platform === "win32") throw new CliError("nodes: not supported on Windows yet");
-  if (LAPTOP_VERBS.has(verb)) return runLaptop(verb, rest, {});
+  const routed = runRouted(verb, rest); if (routed) return routed;
   if (!NODE_VERBS.has(verb)) throw new CliError(`unknown nodes subcommand "${verb}"\n${USAGE}`);
-  if (verb === "ask") return runAsk(rest);
-  if (verb === "inbound") return runInbound(rest);
   const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
   switch (verb) {
     case "report": return report(values);

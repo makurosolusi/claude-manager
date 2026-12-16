@@ -10,14 +10,16 @@ import { getNode, ACTION_TIMEOUT_MS, sshFail, type NodeRow } from "./nodes.servi
 import { countTurn, recordReply, resetTurns } from "./nodes.threads.ts";
 import { dropPending } from "./nodes.wake.gate.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
-import { BODY_MAX, THREAD_ID_RE, TITLE_MAX } from "./nodes.types.ts";
+import { BODY_MAX, THREAD_ID_RE, TITLE_MAX, WAKE_KINDS, type OutboxItem } from "./nodes.types.ts";
 
 /** Exit code when `--wait` ran out of time; the message itself was delivered. */
 export const EXIT_WAIT_TIMEOUT = 3;
 /** Usage errors exit 2. */
 const EXIT_USAGE = 2;
-/** Milliseconds between looks for the answer while `--wait` runs. */
+/** Milliseconds between looks at the node's own db for the answer while `nodes ask --wait` runs. */
 export const WAIT_POLL_MS = 1000;
+/** Milliseconds between looks at the laptop's db while `nodes reply --wait` runs (no ssh per look). */
+const REPLY_POLL_MS = 2000;
 const DEFAULT_WAIT_MS = 30 * 60_000;
 /** What an older node says when it has no `nodes inbound`. */
 const OLD_NODE_RE = /unknown nodes subcommand/i;
@@ -38,7 +40,8 @@ function findReport(c: Ctx, id: string, node: string | undefined): InboxRow {
 
 /** Sends the message through `nodes inbound`; an older node (no such verb) gets it as a plain `managers message` instead. */
 async function deliver(c: Ctx, n: NodeRow, row: InboxRow, o: { thread: string; replyId: string; title: string; text: string }): Promise<void> {
-  const inbound = ["nodes", "inbound", "--thread", o.thread, "--reply-id", o.replyId, "--title", o.title, "--text", o.text, ...(row.managerId ? ["--manager", row.managerId] : []), "--json"];
+  // `--flag=value`: a title or text that starts with "-" must not be read as another option.
+  const inbound = ["nodes", "inbound", `--thread=${o.thread}`, `--reply-id=${o.replyId}`, `--title=${o.title}`, `--text=${o.text}`, ...(row.managerId ? [`--manager=${row.managerId}`] : []), "--json"];
   const r = await c.ssh(n.alias, inbound, { timeoutMs: ACTION_TIMEOUT_MS });
   if (r.code === 0) return;
   if (!OLD_NODE_RE.test(`${r.stderr}\n${r.stdout}`)) throw sshFail(`nodes reply to ${n.name}`, { ...r, stderr: r.stderr || r.stdout });
@@ -51,16 +54,23 @@ async function deliver(c: Ctx, n: NodeRow, row: InboxRow, o: { thread: string; r
 const answerTo = (c: Ctx, node: string, thread: string, skipId: string, since: number): InboxRow | null =>
   c.db.query<InboxRow, [string, string, string, number]>("SELECT * FROM inbox WHERE node=? AND thread=? AND id<>? AND receivedAt>=? ORDER BY receivedAt, rowid LIMIT 1").get(node, thread, skipId, since);
 
-/** Polls (pulling from the node each round) until the node answers on the thread or the timeout passes. */
-async function waitAnswer(c: Ctx, n: NodeRow, row: InboxRow, thread: string, since: number, timeoutMs: number, pull: (n: NodeRow) => Promise<unknown>): Promise<InboxRow | null> {
+/** Polls the laptop's own db (the host's ssh stream stores pushed reports; no ssh per poll) until the node answers on the thread or the timeout passes. */
+async function waitAnswer(c: Ctx, n: NodeRow, row: InboxRow, thread: string, since: number, timeoutMs: number): Promise<InboxRow | null> {
   const end = c.now() + timeoutMs;
   for (;;) {
     const hit = answerTo(c, n.name, thread, row.id, since);
     if (hit) return hit;
     if (c.now() >= end) return null;
-    await c.sleep(WAIT_POLL_MS);
-    await pull(n);
+    await c.sleep(REPLY_POLL_MS);
   }
+}
+
+/**
+ * Counts the wake-kind reports a laptop-side pull stored (`nodes digest`, `nodes pull`) as automatic turns on their thread,
+ * as the host's ingest does; the manager is reading them right now, so they are not offered for a wake.
+ */
+export function countPulled(c: Ctx, node: string, items: OutboxItem[]): void {
+  for (const it of items) if (WAKE_KINDS.includes(it.kind)) countTurn(c.db, node, { thread: it.thread ?? it.id, title: it.title, nodeManagerId: it.managerId, nodeLabel: it.label }, c.now());
 }
 
 /** The answer as printed: node text, cut, and marked as data. */
@@ -68,9 +78,9 @@ const showAnswer = (r: InboxRow) => ({ id: r.id, node: r.node, from: cleanLine(r
 
 /**
  * `nodes reply <report-id> --text <t>`: answers the node manager that wrote a report, quoting its title and thread.
- * An agent's reply counts as an automatic turn (refused at the cap, exit 1); the owner's, from a terminal, resets the thread.
+ * A reply counts as an automatic turn (refused at the cap, exit 1) unless the owner sends it from a real terminal, which resets the thread.
  */
-export async function runReply(c: Ctx, args: string[], pull: (n: NodeRow) => Promise<unknown>): Promise<number> {
+export async function runReply(c: Ctx, args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: true });
   const [id] = positionals;
   if (!id || positionals.length !== 1 || !values.text?.trim()) throw bad("expects <report-id> --text <text>");
@@ -80,7 +90,9 @@ export async function runReply(c: Ctx, args: string[], pull: (n: NodeRow) => Pro
   const thread = row.thread && THREAD_ID_RE.test(row.thread) ? row.thread : row.id;
   const caller = callerOf(c.env);
   const now = c.now();
-  if (caller.agent) {
+  // The env alone can be cleared by an agent (`env -u CLAUDECODE ...`); the owner is who sits at a real terminal.
+  const owner = !caller.agent && c.tty;
+  if (!owner) {
     const turn = countTurn(c.db, n.name, { thread, title: row.title, nodeManagerId: row.managerId ?? undefined, nodeLabel: row.label ?? undefined, laptopManagerId: caller.id ?? undefined }, now);
     if (!turn.allowed) throw new CliError(`nodes reply: thread ${thread} reached its limit of automatic turns; the owner has to answer it (nodes reply from a terminal)`, 1, "conflict");
   } else {
@@ -93,13 +105,13 @@ export async function runReply(c: Ctx, args: string[], pull: (n: NodeRow) => Pro
   const text = `${identityHeader(from)} Re: "${title}" [thread ${thread}]\n${masked}`;
   const replyId = Bun.randomUUIDv7();
   await deliver(c, n, row, { thread, replyId, title, text });
-  recordReply(c.db, { id: replyId, node: n.name, thread, nodeManagerId: row.managerId ?? undefined, fromLabel: from.label, machine: from.machine, text: masked, byOwner: !caller.agent, at: now });
+  recordReply(c.db, { id: replyId, node: n.name, thread, nodeManagerId: row.managerId ?? undefined, fromLabel: from.label, machine: from.machine, text: masked, byOwner: owner, at: now });
   const sent = { sent: true, node: n.name, thread, replyId };
   if (!values.wait) {
     c.out(values.json ? JSON.stringify(sent) : `Replied to ${n.name} on thread ${thread} (re: "${title}"). Their answer arrives in nodes digest.`);
     return 0;
   }
-  const hit = await waitAnswer(c, n, row, thread, now, timeoutMs, pull);
+  const hit = await waitAnswer(c, n, row, thread, now, timeoutMs);
   if (!hit) {
     c.err(`nodes reply: no answer from ${n.name} within ${Math.round(timeoutMs / 1000)}s; your message was delivered`);
     if (values.json) c.out(JSON.stringify({ ...sent, answered: false }));

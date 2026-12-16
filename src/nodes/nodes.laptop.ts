@@ -10,7 +10,7 @@ import { openNodesDb, principalId } from "./nodes.db.ts";
 export { principalId };
 import { addNode, ACTION_TIMEOUT_MS, allNodes, DIGEST_HEADER, getNode, parseRemoteJson, remoteStatus, removeNode, sshFail, STATUS_TIMEOUT_MS, type NodeRow } from "./nodes.service.ts";
 import { runSsh as realRunSsh, type RunSsh } from "./nodes.ssh.ts";
-import { runReply } from "./nodes.reply.command.ts";
+import { countPulled, runReply } from "./nodes.reply.command.ts";
 import { NODE_SENDS_PER_HOUR } from "./nodes.config.ts";
 import { cleanKind, cleanLine } from "./nodes.text.ts";
 import { cleanIdentity, cleanLabel, identityHeader, type PeerIdentity } from "../control/peer.identity.ts";
@@ -44,11 +44,11 @@ export const LAPTOP_USAGE = `  nodes add <name> --ssh <addr>         Register a 
 /** Everything a verb needs from outside; tests inject fakes. */
 export interface LaptopDeps {
   db?: Database; runSsh?: RunSsh; env?: NodeJS.ProcessEnv; now?: () => number; hostname?: () => string;
-  sleep?: (ms: number) => Promise<void>; out?: (line: string) => void; err?: (line: string) => void; platform?: string; messagesPerHour?: number;
+  sleep?: (ms: number) => Promise<void>; tty?: boolean; out?: (line: string) => void; err?: (line: string) => void; platform?: string; messagesPerHour?: number;
   /** Who the calling manager is (`send`'s sender header); defaults to its host record's label, read from the state file. */
   identity?: (managerId: string | null) => PeerIdentity;
 }
-export interface Ctx { sleep: (ms: number) => Promise<void>; db: Database; ssh: RunSsh; env: NodeJS.ProcessEnv; now: () => number; out: (l: string) => void; err: (l: string) => void; host: string; cap: number; identity: (managerId: string | null) => PeerIdentity }
+export interface Ctx { tty: boolean; sleep: (ms: number) => Promise<void>; db: Database; ssh: RunSsh; env: NodeJS.ProcessEnv; now: () => number; out: (l: string) => void; err: (l: string) => void; host: string; cap: number; identity: (managerId: string | null) => PeerIdentity }
 
 const usage = (verb: string, problem: string) => usageError(`nodes ${verb}`, problem, LAPTOP_USAGE);
 const ownerOnly = (c: Ctx, verb: string) => { if (callerOf(c.env).agent) throw new CliError(`nodes ${verb} is owner-only: run it yourself in a terminal`, 1, "conflict"); };
@@ -99,7 +99,7 @@ async function rm(c: Ctx, args: string[]): Promise<number> {
 }
 
 /** Fetches and stores new reports of one node, following full batches; `more` means the cap stopped it with reports still waiting. */
-export async function pullOne(c: Ctx, n: NodeRow, timeoutMs: number): Promise<{ added: number; more: boolean } | { error: string }> {
+async function pullOne(c: Ctx, n: NodeRow, timeoutMs: number): Promise<{ added: number; more: boolean } | { error: string }> {
   let added = 0;
   try {
     for (let i = 0; i < MAX_PULL_BATCHES; i++) {
@@ -109,6 +109,7 @@ export async function pullOne(c: Ctx, n: NodeRow, timeoutMs: number): Promise<{ 
       if (r.code !== 0) throw sshFail(`nodes outbox on ${n.alias}`, r);
       const res = ingest(c.db, n.name, parseRemoteJson<Envelope>(r.stdout, `nodes outbox on ${n.alias}`), c.now());
       added += res.added;
+      countPulled(c, n.name, res.items);
       if (res.received < BATCH_MAX || res.cursor === cur.cursor) return { added, more: false };
     }
     return { added, more: true };
@@ -195,7 +196,7 @@ export async function runLaptop(verb: string, args: string[], deps: LaptopDeps =
   if ((deps.platform ?? process.platform) === "win32") throw new CliError("nodes: not supported on Windows yet");
   const c: Ctx = {
     db: deps.db ?? openNodesDb(), ssh: deps.runSsh ?? ((a, r, o) => realRunSsh(a, r, o)), env: deps.env ?? process.env, now: deps.now ?? Date.now,
-    sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))), out: deps.out ?? ((l) => console.log(l)), err: deps.err ?? ((l) => console.error(l)), host: (deps.hostname ?? osHostname)(), cap: deps.messagesPerHour ?? NODE_SENDS_PER_HOUR,
+    tty: deps.tty ?? Boolean(process.stdin.isTTY && process.stdout.isTTY), sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))), out: deps.out ?? ((l) => console.log(l)), err: deps.err ?? ((l) => console.error(l)), host: (deps.hostname ?? osHostname)(), cap: deps.messagesPerHour ?? NODE_SENDS_PER_HOUR,
     identity: deps.identity ?? ((id) => callerIdentity(id, process.cwd(), "nodes send", machineName(undefined, c.host))),
   };
   try {
@@ -207,7 +208,7 @@ export async function runLaptop(verb: string, args: string[], deps: LaptopDeps =
       case "digest": return await digest(c, args);
       case "ack": return ackCmd(c, args);
       case "send": return await send(c, args);
-      case "reply": return await runReply(c, args, (n) => pullOne(c, n, DIGEST_TIMEOUT_MS));
+      case "reply": return await runReply(c, args);
       default: throw new CliError(`nodes: unknown verb ${JSON.stringify(verb)}\n${LAPTOP_USAGE}`, 2);
     }
   } finally {
