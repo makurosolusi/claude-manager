@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { CircleAlert, FolderOpen, FolderPlus } from "lucide-react";
 import { ActiveChat } from "@/components/workspace.active.tsx";
 import { WorkspacePanel } from "@/components/workspace.panel.tsx";
-import type { ComposerInsert } from "@/components/workspace.composer.tsx";
+import { COMPOSER_ID, type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { ChatTray } from "@/components/chat.tray.tsx";
+import { useChatTray, useTrayNarrow } from "@/lib/chat.tray.use.ts";
 import { WorkspaceFrame } from "@/components/workspace.frame.tsx";
 import { NewChat } from "@/components/workspace.new.tsx";
 import { NewProjectDialog, OpenFolderDialog, type FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
@@ -123,6 +125,9 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const renameChat = (name: string) => headerAct("rename the chat", () => rename(chat!, name), recents.reload);
   const deleteChat = () => headerAct("delete the chat", () => forget(chat!), () => { recents.reload(); location.hash = workspaceHref(root?.id); });
 
+  const tray = useChatTray({ managers: recents.all ?? recents.live, chat: live && !termId ? chat : undefined, root: root?.id, hrefFor: workspaceHref, composerId: COMPOSER_ID });
+  const trayNarrow = useTrayNarrow();
+
   const browse = showPanel ? () => { ctl.setTab("files"); ctl.setOpen(true); } : undefined;
 
   const tasksView = place !== "off" && <TasksView params={params} root={root} recents={recents} readOnly={readOnly} />;
@@ -161,6 +166,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       onRename={writable && chatActionsShown(place) ? renameChat : undefined}
       onDelete={writable && chatActionsShown(place) ? deleteChat : undefined}
       newChatHref={workspaceHref(root?.id)}
+      minimize={tray.canMinimize && !tasksTab ? tray.minimize : undefined}
+      tray={<ChatTray items={tray.items} narrow={trayNarrow} focusId={tray.focusId} onFocused={tray.focused} onRestore={tray.restore} onClose={tray.close} />}
       details={chat && !termId && chatActionsShown(place) ? `#/managers/${encodeURIComponent(chat)}` : undefined}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
       tasks={place === "panel" && roots ? { docked: tasksDocked, node: tasksDocked ? <TasksPanel place="panel" params={params}>{tasksView}</TasksPanel> : <TasksDrawer params={params}><TasksPanel place="panel" params={params} autoFocus>{tasksView}</TasksPanel></TasksDrawer> } : undefined}

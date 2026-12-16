@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Menu, PanelLeft, PanelRight, X } from "lucide-react";
+import { ChevronRight, Menu, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
+import { TRAY_SHORTCUT } from "@/lib/chat.tray.ts";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
@@ -45,10 +46,14 @@ interface Props {
   panel?: { node: ReactNode; open: boolean; toggle: () => void };
   /** The Tasks panel: docked beside the chat in its own split (the Files panel steps aside), else `node` is its own modal drawer. */
   tasks?: { node: ReactNode; docked: boolean };
+  /** Set for a live chat: the header's Minimize button puts the chat away in the tray. */
+  minimize?: () => void;
+  /** The tray of minimized chats, under the chat. */
+  tray?: ReactNode;
 }
 
 /** Rail (collapsible) | chat | resizable panel from 1024 px; below, rail and panel are sheets. ⌘B toggles the panel, ⌘⇧O starts a new chat. */
-export function WorkspaceFrame({ rail, title, project, onRename, onDelete, details, newChatHref, open, setOpen, children, panel, tasks }: Props) {
+export function WorkspaceFrame({ rail, title, project, onRename, onDelete, details, newChatHref, open, setOpen, children, panel, tasks, minimize, tray }: Props) {
   const wide = useWide();
   const [railShown, toggleRail] = useRailPref();
   const [editing, setEditing] = useState(false);
@@ -104,6 +109,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
           <div className="flex items-center gap-2">
             <div className="flex flex-none items-center gap-1">
               <div id={HEADER_ACTIONS_SLOT_ID} className="flex items-center gap-1 empty:hidden" />
+              {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
               {panel && (
                 <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
                   <PanelRight aria-hidden className="size-4" />
@@ -114,6 +120,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
           </div>
         </header>
         {children}
+        {tray}
       </div>
       {panel && <PanelSplit wide={wide} open={panel.open && !tasks?.docked}>{panel.node}</PanelSplit>}
       {tasks?.docked && <PanelSplit wide open widthKey={TASKS_WIDTH_KEY} defaultWidth={TASKS_DEFAULT_PX}>{tasks.node}</PanelSplit>}

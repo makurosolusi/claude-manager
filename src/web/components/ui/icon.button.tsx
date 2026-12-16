@@ -2,8 +2,8 @@ import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 
-/** Shortcut text as the `aria-keyshortcuts` value ("⌘⇧B" -> "Meta+Shift+B"). */
-const kbdAria = (kbd: string) => kbd.replace("⌘", "Meta+").replace("⇧", "Shift+");
+/** Shortcut text as the `aria-keyshortcuts` value ("⌘⇧B" -> "Meta+Shift+B", "⌥M" -> "Alt+M"). */
+const kbdAria = (kbd: string) => kbd.replace("⌘", "Meta+").replace("⇧", "Shift+").replace("⌥", "Alt+");
 
 /** Props of IconButton: the button's own props plus its name, shortcut, tooltip side and pressed state. */
 export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "aria-pressed"> {
