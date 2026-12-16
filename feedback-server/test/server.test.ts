@@ -94,7 +94,7 @@ describe("migrations", () => {
     dirs.push(dir);
     openDb(dir).close();
     const db = openDb(dir);
-    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(4);
+    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(5);
     expect((db.query("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
     db.close();
   });
@@ -116,7 +116,7 @@ describe("migration v1 to v2", () => {
     raw.close();
 
     const db = openDb(dir);
-    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(4);
+    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(5);
     expect(getFeedback(db, 1)).toMatchObject({ title: "old", device: "phone", count: 1, status: "new" });
     const first = addFeedback(db, f("cid-1"), who("phone"));
     expect(addFeedback(db, f("cid-1"), who("phone"))).toEqual(first);
@@ -124,7 +124,7 @@ describe("migration v1 to v2", () => {
     db.close();
 
     const again = openDb(dir);
-    expect((again.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(4);
+    expect((again.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(5);
     expect(getFeedback(again, 1)).toMatchObject({ title: "old" });
     expect(findByClientId(again, "phone", "cid-1")).toEqual(first);
     again.close();

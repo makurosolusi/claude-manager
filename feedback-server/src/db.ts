@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { migrateToV4 } from "./db.migrate.v4.ts";
+import { migrateToV5 } from "./db.migrate.v5.ts";
 
 /** Wait this long for a write lock instead of failing at once (several requests write to one file). */
 const BUSY_TIMEOUT_MS = 5000;
@@ -47,6 +48,7 @@ const MIGRATIONS: (string | ((db: Database) => void))[] = [
      created_at INTEGER NOT NULL
    );`,
   migrateToV4,
+  migrateToV5,
 ];
 
 /** Opens `<dataDir>/feedback.db` (WAL) and applies pending migrations, each with its version bump in one transaction. */

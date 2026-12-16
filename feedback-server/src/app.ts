@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import pkg from "../package.json" with { type: "json" };
 import { admin } from "./admin.route.ts";
 import { identify, safeEqual } from "./auth.ts";
-import { MAX_BODY_BYTES, type Config } from "./config.ts";
+import { IMPORT_MAX_BYTES, type Config } from "./config.ts";
 import { fail, intParam, json, readJson } from "./http.ts";
 import { inbox, inboxAction, inboxItem, me } from "./inbox.route.ts";
 import { getFeedback, listFeedback, updateFeedback } from "./items.store.ts";
@@ -28,7 +28,9 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
     return who.role === "admin" ? null : fail(403, "this endpoint needs the admin token", "forbidden");
   };
 
-  return new Elysia({ serve: { maxRequestBodySize: MAX_BODY_BYTES } })
+  // Bun's cap is server-wide, so it must fit an import. Every route reads its body through readCapped/readJson with its own cap
+  // (MAX_BODY_BYTES, or IMPORT_MAX_BYTES for the import), which stops reading at the cap, chunked or not.
+  return new Elysia({ serve: { maxRequestBodySize: IMPORT_MAX_BYTES } })
     .onAfterResponse(({ request, path, response, set }) => log(`${request.method} ${path} ${response instanceof Response ? response.status : (set.status ?? 200)}`))
     .onError(({ error, request, path, code }) => {
       if (code === "NOT_FOUND") return fail(404, "not found");
@@ -74,7 +76,7 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
       const no = needAdmin(request);
       if (no) return no;
       const input = await readJson(request);
-      if (!input.ok) return fail(400, "body must be valid JSON");
+      if (!input.ok) return input.tooLarge ? fail(413, "body too large", "too-large") : fail(400, "body must be valid JSON");
       const parsed = parsePatch(input.value);
       if (!parsed.ok) return fail(400, parsed.error);
       if (!/^\d+$/.test(params.id) || !updateFeedback(db, Number(params.id), parsed.value)) return fail(404, "not found");
