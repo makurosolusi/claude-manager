@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import pkg from "../package.json" with { type: "json" };
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { appendReport } from "../src/nodes/nodes.outbox.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
@@ -52,5 +53,5 @@ test("on a node with a paired owner channel, a milestone report goes out as one 
   await Bun.sleep(POLL_MS * 10);
   expect(pushed).toHaveLength(1);
   expect(pushed[0]).toMatchObject({ kind: "done", urgent: true, dedupe: expect.stringMatching(/^milestone:/) });
-  expect(pushed[0]!.text).toContain("**office · panel-termux** · Wave 4 sudah di-merge di office.");
+  expect(pushed[0]!.text).toContain(`**office · panel-termux**\n\`office · v${pkg.version}\`\nWave 4 sudah di-merge di office.`);
 });

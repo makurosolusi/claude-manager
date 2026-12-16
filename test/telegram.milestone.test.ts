@@ -58,7 +58,8 @@ test("a milestone report sends one Telegram message once the batch window passed
   expect(sent).toEqual([]);
   tick(T0 + MILESTONE_BATCH_MS);
   expect(sent).toHaveLength(1);
-  expect(html(0)).toBe("<b>office · panel-termux</b> · Browser v2 wave 4 sudah terpasang di office.\nCoba: <code>Browser &gt; New browser</code>.");
+  expect(html(0)).toStartWith("<b>office · panel-termux</b>\n<code>office · v");
+  expect(html(0)).toEndWith("</code>\nBrowser v2 wave 4 sudah terpasang di office.\nCoba: <code>Browser &gt; New browser</code>.");
   expect(db.query<{ t: number | null }, [string]>("SELECT tgSentAt AS t FROM outbox WHERE id = ?").get(item.id)!.t).toBe(T0 + MILESTONE_BATCH_MS);
   tick(T0 + MILESTONE_BATCH_MS + MILESTONE_GAP_MS);
   expect(sent).toHaveLength(1); // the same report never goes twice
