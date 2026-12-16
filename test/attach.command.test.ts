@@ -4,6 +4,7 @@ import { type AttachIO, terminalIO } from "../src/commands/attach.io.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import { useTempHome } from "./test.home.ts";
+import { callAddedSignal } from "./test.sigint.ts";
 
 const ID = "aaaaaaaa-0000-4000-8000-000000000002"; // test-only
 const DETACHED = `detached; reattach with claude-manager attach ${ID}\n`;
@@ -136,10 +137,12 @@ describe("attach", () => {
 
   test("the real terminal IO traps SIGHUP with SIGINT and SIGTERM, and drops them on close", () => {
     const before = process.listenerCount("SIGHUP");
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+    const was = Object.fromEntries(signals.map((s) => [s, process.listeners(s)]));
     const io = terminalIO();
     let hits = 0;
     io.onSignal(() => hits++);
-    for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.emit(s);
+    for (const s of signals) callAddedSignal(s, was[s]!); // never process.emit: bun test's own SIGINT handler would exit 130
     expect(hits).toBe(3);
     io.close?.();
     expect(process.listenerCount("SIGHUP")).toBe(before);

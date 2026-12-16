@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { dashboardCommand, dashboardHooks } from "../src/commands/dashboard.command.ts";
 import { SUPERVISED_ENV } from "../src/service/service.units.ts";
 import { useTempHome } from "./test.home.ts";
+import { sigintHandlers, stopAddedSigint } from "./test.sigint.ts";
 
 useTempHome();
 const PORT = 58731; // test-only: not the dashboard defaults
@@ -15,6 +16,7 @@ test("a supervised dashboard listens and answers while the Documents probe never
   process.env[SUPERVISED_ENV] = "1";
   let probed = 0;
   dashboardHooks.tccProbe = () => (probed++, new Promise(() => {})) as never;
+  const before = sigintHandlers();
   const log = spyOn(console, "log").mockImplementation(() => {});
   const running = dashboardCommand.run(["--port", String(PORT), "--host", "127.0.0.1"]);
   try {
@@ -26,7 +28,7 @@ test("a supervised dashboard listens and answers while the Documents probe never
     expect(status).toBe(200);
     expect(probed).toBe(process.platform === "darwin" ? 1 : 0);
   } finally {
-    process.emit("SIGINT");
+    stopAddedSigint(before);
     await running;
     log.mockRestore();
   }
