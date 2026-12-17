@@ -30,10 +30,13 @@ export function latencyMoved(shown: number | null, fresh: number): boolean {
   return delta >= LATENCY_PUSH_MS && delta >= shown * LATENCY_PUSH_RATIO;
 }
 
-/** True when a `ps` command line is an ssh (argv[0] basename) forwarding laptop `localPort`. */
-export function isTunnelCommand(command: string, localPort: number): boolean {
+/**
+ * True when a `ps` command line is an ssh (argv[0] basename) forwarding laptop `localPort`. `needles` are the `-L` forms that count;
+ * default the TCP form. A forward's host passes the socket form too, so ssh left by an older release (TCP form) is still recognised.
+ */
+export function isTunnelCommand(command: string, localPort: number, needles: readonly string[] = [` -L 127.0.0.1:${localPort}:`]): boolean {
   const argv0 = command.trim().split(/\s+/)[0] ?? "";
-  return argv0.split("/").pop() === "ssh" && command.includes(` -L 127.0.0.1:${localPort}:`);
+  return argv0.split("/").pop() === "ssh" && needles.some((n) => command.includes(n));
 }
 
 /** Seams of `killOrphanTunnel`: the process's command line (null = gone), and the signal. */
@@ -44,8 +47,8 @@ const realOrphanOps: OrphanOps = {
 };
 
 /** Kills `pid` only when `ps` shows it is still our tunnel ssh for `localPort` (pids get reused). */
-export function killOrphanTunnel(pid: number, localPort: number, log: (line: string) => void = () => {}, ops: OrphanOps = realOrphanOps): void {
+export function killOrphanTunnel(pid: number, localPort: number, log: (line: string) => void = () => {}, ops: OrphanOps = realOrphanOps, needles?: readonly string[]): void {
   const command = ops.command(pid);
-  if (command === null || !isTunnelCommand(command, localPort)) return;
+  if (command === null || !isTunnelCommand(command, localPort, needles)) return;
   try { ops.kill(pid); log(`remote tunnel: killed orphaned ssh ${pid} on port ${localPort}`); } catch (err) { log(`remote tunnel: could not kill orphaned ssh ${pid}: ${(err as Error).message}`); }
 }

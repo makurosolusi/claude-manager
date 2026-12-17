@@ -69,8 +69,22 @@ export function tunnelArgv(alias: string, localPort: number, remotePort: number,
   assertAlias(alias);
   assertRemoteHost(remoteHost);
   for (const p of [localPort, remotePort]) if (!Number.isInteger(p) || p < 1 || p > 65535) throw new CliError(`invalid tunnel port ${p}`);
-  return ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-    "-o", "ConnectTimeout=10", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-L", `127.0.0.1:${localPort}:${remoteHost}:${remotePort}`, alias];
+  return ["ssh", "-N", ...TUNNEL_OPTS, "-L", `127.0.0.1:${localPort}:${remoteHost}:${remotePort}`, alias];
+}
+
+const TUNNEL_OPTS = ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+  "-o", "ConnectTimeout=10", "-o", "ControlMaster=no", "-o", "ControlPath=none"];
+
+/**
+ * argv of a custom forward: like `tunnelArgv`, but ssh listens on the unix socket file `socketPath` (the engine's proxy owns the laptop port
+ * and connects to it). StreamLocalBindUnlink removes a stale socket file left by a killed ssh instead of failing on it.
+ */
+export function forwardArgv(alias: string, socketPath: string, remotePort: number, remoteHost = DEFAULT_REMOTE_HOST): string[] {
+  assertAlias(alias);
+  assertRemoteHost(remoteHost);
+  if (!Number.isInteger(remotePort) || remotePort < 1 || remotePort > 65535) throw new CliError(`invalid tunnel port ${remotePort}`);
+  if (!socketPath.startsWith("/") || socketPath.includes(":")) throw new CliError(`invalid forward socket path ${JSON.stringify(socketPath)}: expected an absolute path without ":"`);
+  return ["ssh", "-N", ...TUNNEL_OPTS, "-o", "StreamLocalBindUnlink=yes", "-L", `${socketPath}:${remoteHost}:${remotePort}`, alias];
 }
 
 /** Result of one ssh call. */

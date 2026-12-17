@@ -6,6 +6,8 @@ import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import type { TunnelView } from "../src/nodes/nodes.view.types.ts";
 import { nodesDir, openNodesDb } from "../src/nodes/nodes.db.ts";
+import type { ForwardProxies } from "../src/nodes/forward.proxy.ts";
+import { forwardSocket } from "../src/nodes/forward.socket.ts";
 import { PUSH_COALESCE_MS, startRemotes } from "../src/nodes/remotes.host.ts";
 import type { TunnelChild } from "../src/nodes/remotes.supervisor.ts";
 import { useTempHome } from "./test.home.ts";
@@ -20,6 +22,8 @@ class Fake implements TunnelChild {
   kill(sig: NodeJS.Signals = "SIGTERM") { this.signals.push(sig); }
 }
 
+/** No real listeners on the forwards' laptop ports: the proxy has its own test (forward.proxy.test.ts). */
+const noProxies = (): ForwardProxies => ({ sync: () => {}, view: () => undefined, dispose: () => {} });
 let db: Database | null, kids: Fake[], host: ReturnType<typeof startRemotes>;
 const pushed: HostEvent[] = [];
 const ctx = (): HandlerContext => ({ conn: {}, push: (e) => void pushed.push(e), onClose: () => {} });
@@ -84,7 +88,7 @@ test("a remote without a label registers it over ssh on connect, stores it and p
   const logs: string[] = [];
   db = openNodesDb();
   host = startRemotes({
-    log: (l) => void logs.push(l), notice: () => {}, withdraw: () => {}, openDb: () => db,
+    log: (l) => void logs.push(l), notice: () => {}, withdraw: () => {}, openDb: () => db, proxies: noProxies(),
     ssh: async (_alias, remote) => { sshCalls.push(remote); return { code, stdout: "", stderr: code ? "unknown nodes subcommand \"label\"" : "", timedOut: false, authFailed: false }; },
     // test-only: probes answer at once; the 30 s re-probe and the deadline never fire here
     supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: true, latencyMs: 1 }), checkLabel: async () => false, setTimer: (fn, ms) => { const t = ms <= 1_000 ? setTimeout(fn, 0) : undefined; return () => clearTimeout(t); } },
@@ -116,16 +120,16 @@ test("a forward runs as its own ssh -L and is pushed as a ForwardView; the dashb
   const argvs: string[][] = [];
   db = openNodesDb();
   host = startRemotes({
-    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
+    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db, proxies: noProxies(),
     supervisor: { spawn: (argv) => { argvs.push(argv); const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
   });
   addRemote("a", 5858);
   addForwardRow("a", 3000, 3001, "db.internal");
   host.handlers["remotes.kick"]!({}, ctx());
-  expect(argvs.map((a) => a[a.indexOf("-L") + 1]).sort()).toEqual(["127.0.0.1:3000:db.internal:3001", "127.0.0.1:5858:127.0.0.1:5757"]);
+  expect(argvs.map((a) => a[a.indexOf("-L") + 1]).sort()).toEqual([`${forwardSocket(3000)}:db.internal:3001`, "127.0.0.1:5858:127.0.0.1:5757"]); // a forward's ssh listens on its socket file, not on the user's port
   const state = host.handlers["remotes.state"]!({}, ctx()) as { remotes: TunnelView[]; forwards: unknown[] };
   expect(state.remotes.map((r) => r.name)).toEqual(["a"]);
-  expect(state.forwards).toEqual([{ node: "a", localPort: 3000, remoteHost: "db.internal", remotePort: 3001, label: null, state: "connecting", reason: null, nextRetryAt: null, listening: null, blocked: null, suggested: null }]);
+  expect(state.forwards).toEqual([{ node: "a", localPort: 3000, remoteHost: "db.internal", remotePort: 3001, label: null, state: "connecting", reason: null, nextRetryAt: null, listening: null, blocked: null, suggested: null, paused: false, stats: null }]);
   expect(db.query("SELECT pid FROM forwards WHERE node='a'").get()).toEqual({ pid: 1 });
   expect(db.query("SELECT pid FROM remotes WHERE node='a'").get()).toEqual({ pid: 1 });
 });
@@ -133,7 +137,7 @@ test("a forward runs as its own ssh -L and is pushed as a ForwardView; the dashb
 test("the live push carries the stored label of a forward", () => {
   db = openNodesDb();
   host = startRemotes({
-    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
+    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db, proxies: noProxies(),
     supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
   });
   addRemote("a", 5858);
@@ -147,7 +151,7 @@ test("the live push carries the stored label of a forward", () => {
 test("removing a forward and kicking stops only that ssh", () => {
   db = openNodesDb();
   host = startRemotes({
-    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
+    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db, proxies: noProxies(),
     supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
   });
   addRemote("a", 5858);
@@ -158,4 +162,43 @@ test("removing a forward and kicking stops only that ssh", () => {
   host.handlers["remotes.kick"]!({}, ctx());
   expect(kids.map((k) => k.signals)).toEqual([[], ["SIGTERM"]]); // the dashboard tunnel (first) is untouched
   expect((host.handlers["remotes.state"]!({}, ctx()) as { forwards: unknown[] }).forwards).toEqual([]);
+});
+
+const stats = { since: 1, connections: 2, active: 0, lastAccessAt: 5, bytesIn: 3, bytesOut: 4, errors: 0, refused: 0, lastError: null, clients: [] };
+
+test("a paused forward runs no ssh, is told to the proxies as paused and is pushed as stopped; resuming starts it", () => {
+  const synced: unknown[] = [];
+  db = openNodesDb();
+  host = startRemotes({
+    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
+    proxies: { sync: (rows) => void synced.push(rows), view: () => ({ stats, blocked: null, suggested: null, nextRetryAt: null }), dispose: () => {} },
+    supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
+  });
+  addRemote("a", 5858);
+  addForwardRow("a", 3000, 3001);
+  db.run("UPDATE forwards SET paused=1");
+  host.handlers["remotes.kick"]!({}, ctx());
+  expect(kids.length).toBe(1); // the dashboard tunnel only
+  expect(synced.at(-1)).toEqual([{ key: "a:3000", localPort: 3000, paused: true }]);
+  expect((host.handlers["remotes.state"]!({}, ctx()) as { forwards: unknown[] }).forwards).toEqual([expect.objectContaining({ localPort: 3000, state: "stopped", paused: true, stats })]);
+  db.run("UPDATE forwards SET paused=0");
+  host.handlers["remotes.kick"]!({}, ctx());
+  expect(kids.length).toBe(2);
+  expect(synced.at(-1)).toEqual([{ key: "a:3000", localPort: 3000, paused: false }]);
+});
+
+test("a laptop port held by another program shows as blocked with the suggested port, and the host disposes the proxies", () => {
+  let disposed = 0;
+  db = openNodesDb();
+  host = startRemotes({
+    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
+    proxies: { sync: () => {}, view: () => ({ stats, blocked: "port-in-use", suggested: 3001, nextRetryAt: 99 }), dispose: () => { disposed++; } },
+    supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
+  });
+  addRemote("a", 5858);
+  addForwardRow("a", 3000, 3000);
+  host.handlers["remotes.kick"]!({}, ctx());
+  expect((host.handlers["remotes.state"]!({}, ctx()) as { forwards: unknown[] }).forwards).toEqual([expect.objectContaining({ state: "reconnecting", blocked: "port-in-use", suggested: 3001, nextRetryAt: 99, reason: expect.stringContaining("3000") })]);
+  host.dispose();
+  expect(disposed).toBe(1);
 });

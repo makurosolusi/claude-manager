@@ -21,6 +21,7 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "POST", path: "/api/remotes/:name/tunnel", cli: "remotes tunnel" },
   { method: "PATCH", path: "/api/remotes/:name", cli: "remotes edit" },
   { method: "POST", path: "/api/remotes/:name/forwards", cli: "remotes forward" },
+  { method: "PATCH", path: "/api/remotes/:name/forwards/:local", cli: "remotes forward" },
   { method: "DELETE", path: "/api/remotes/:name/forwards/:local", cli: "remotes forward" },
   { method: "POST", path: "/api/agent-file/install", cli: "hire path" },
   { method: "POST", path: "/api/managers/host/restart", cli: "host restart" },

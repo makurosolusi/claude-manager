@@ -1,0 +1,1 @@
+Port forwards of a remote can now be edited, paused and resumed, and show how many connections, bytes and errors each one has had (`remotes forward edit|pause|resume`; the numbers count from the last host start). [Open Remotes](#/remotes)

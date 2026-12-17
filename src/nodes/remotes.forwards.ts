@@ -5,7 +5,7 @@ import { loadConfigSync } from "../config/config.store.ts";
 import { immediate } from "./nodes.db.ts";
 import { getNode } from "./nodes.service.ts";
 import { assertRemoteHost, DEFAULT_REMOTE_HOST } from "./nodes.ssh.ts";
-import type { ForwardInput, PortCheck } from "./nodes.view.types.ts";
+import type { ForwardInput, ForwardPatch, PortCheck } from "./nodes.view.types.ts";
 
 // Custom port forwards of a remote: the stored rows (table `forwards`) and the checks of a laptop port. The host runs one supervised ssh -L per row.
 
@@ -23,7 +23,7 @@ const TAKEN_CODES = new Set(["EADDRINUSE", "EACCES"]);
 const NO_FAMILY_CODES = new Set(["EADDRNOTAVAIL", "EAFNOSUPPORT"]);
 
 /** One stored forward joined with its node's ssh alias. */
-export interface ForwardRow { node: string; alias: string; localPort: number; remoteHost: string; remotePort: number; label: string | null; pid: number | null }
+export interface ForwardRow { node: string; alias: string; localPort: number; remoteHost: string; remotePort: number; label: string | null; pid: number | null; paused: boolean }
 /** Whether a laptop port is free on both loopback families; tests replace it. */
 export type PortFree = (port: number) => Promise<boolean>;
 /** Seams of `addForward`. */
@@ -86,9 +86,10 @@ export function heldPorts(db: Database): Set<number> {
 
 /** The stored forwards (of `node` when given), by node and port; a node without an ssh alias has none. */
 export function forwardRows(db: Database, node?: string): ForwardRow[] {
-  return db.query<ForwardRow, [string | null]>(
-    "SELECT f.node, n.alias, f.localPort, f.remoteHost, f.remotePort, f.label, f.pid FROM forwards f JOIN nodes n ON n.name=f.node WHERE n.alias IS NOT NULL AND (?1 IS NULL OR f.node=?1) ORDER BY f.node, f.localPort",
+  const rows = db.query<Omit<ForwardRow, "paused"> & { paused: number }, [string | null]>(
+    "SELECT f.node, n.alias, f.localPort, f.remoteHost, f.remotePort, f.label, f.pid, f.paused FROM forwards f JOIN nodes n ON n.name=f.node WHERE n.alias IS NOT NULL AND (?1 IS NULL OR f.node=?1) ORDER BY f.node, f.localPort",
   ).all(node ?? null);
+  return rows.map((r) => ({ ...r, paused: r.paused === 1 }));
 }
 
 /** Records the forward's current ssh pid (null when none runs), so a later host can kill an orphan. */
@@ -147,7 +148,54 @@ export async function addForward(db: Database, node: string, input: ForwardInput
     if (err instanceof CliError) throw err;
     throw new CliError(`could not store the forward ${localPort}:${remotePort} of ${node}: ${(err as Error).message}`, 1, "server");
   }
-  return { node, alias: n.alias, localPort, remoteHost, remotePort, label, pid: null };
+  return { node, alias: n.alias, localPort, remoteHost, remotePort, label, pid: null, paused: false };
+}
+
+/**
+ * Changes a stored forward (laptop port, remote port or host, label, paused); only the given fields. A new laptop port gets the checks of
+ * `addForward` (held by another forward or remote, the dashboards, in use by a program) and drops the recorded ssh pid, as the host restarts the forward.
+ * Throws not_found when there is no such forward. Callers kick the host.
+ */
+export async function editForward(db: Database, node: string, localPort: number, patch: ForwardPatch, o: ForwardOpts = {}): Promise<ForwardRow> {
+  assertPort(localPort);
+  const sets: string[] = [];
+  const args: (string | number | null)[] = [];
+  const set = (col: string, v: string | number | null) => { sets.push(`${col}=?`); args.push(v); };
+  if (patch.localPort !== undefined) set("localPort", assertPort(patch.localPort));
+  if (patch.remotePort !== undefined) set("remotePort", assertPort(patch.remotePort));
+  if (patch.remoteHost !== undefined) set("remoteHost", assertRemoteHost(typeof patch.remoteHost === "string" ? patch.remoteHost : ""));
+  if (patch.label !== undefined) set("label", cleanLabel(patch.label));
+  if (patch.paused !== undefined) {
+    if (typeof patch.paused !== "boolean") throw new CliError("paused must be true or false");
+    set("paused", patch.paused ? 1 : 0);
+  }
+  if (!sets.length) throw new CliError("nothing to change: give localPort, remotePort, remoteHost, label or paused");
+  const missing = () => new CliError(`node ${node} has no forward on laptop port ${localPort}; see: claude-manager remotes forward list ${node}`, 1, "not_found");
+  if (!db.query("SELECT 1 FROM forwards WHERE node=? AND localPort=?").get(node, localPort)) throw missing();
+  const moved = patch.localPort !== undefined && patch.localPort !== localPort;
+  const dashboard = o.dashboardPort?.() ?? loadConfigSync().dashboardPort ?? DASHBOARD_PORT_DEFAULT;
+  const refuse = (why: string) => new CliError(`${why}; pick another laptop port`, 1, "conflict");
+  if (moved) {
+    const early = conflict(db, node, patch.localPort!, dashboard);
+    if (early) throw refuse(early);
+    const free = o.portFree ?? portFree;
+    if (!(await free(patch.localPort!))) {
+      const next = await nextFreePort(patch.localPort!, free, heldPorts(db));
+      throw new CliError(`laptop port ${patch.localPort} is in use by another program${next === null ? "" : `; ${next} is free`}`, 1, "conflict");
+    }
+    set("pid", null);
+  }
+  try {
+    immediate(db, () => {
+      if (moved) { const again = conflict(db, node, patch.localPort!, dashboard); if (again) throw refuse(again); }
+      const done = db.run(`UPDATE forwards SET ${sets.join(", ")} WHERE node=? AND localPort=?`, [...args, node, localPort]);
+      if (done.changes === 0) throw missing();
+    });
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw new CliError(`could not change the forward ${localPort} of ${node}: ${(err as Error).message}`, 1, "server");
+  }
+  return forwardRows(db, node).find((f) => f.localPort === (patch.localPort ?? localPort))!;
 }
 
 /** Removes the forward on laptop port `localPort` of `node`; throws not_found when there is none. Callers kick the host, which stops its ssh. */

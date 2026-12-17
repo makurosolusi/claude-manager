@@ -95,7 +95,25 @@ export interface ForwardView {
   /** Whether the local port answers; null = not probed yet. */
   listening: boolean | null;
   blocked: "port-in-use" | null; suggested: number | null;
+  /** The forward is switched off: no listener, no ssh. Absent from an older host. */
+  paused?: boolean;
+  /** Traffic since the engine started; absent from an older host. */
+  stats?: ForwardStats | null;
 }
+
+/** One client connection of a forward; `from` is "127.0.0.1:53122", `endedAt` null while it is open. */
+export interface ForwardClient { from: string; at: number; endedAt: number | null; bytesIn: number; bytesOut: number; error: string | null }
+
+/** Per-forward traffic counted by the engine's proxy, in memory from `since` (ms). `bytesIn` = client to remote, `bytesOut` = remote to client. */
+export interface ForwardStats {
+  since: number; connections: number; active: number; lastAccessAt: number | null; bytesIn: number; bytesOut: number;
+  errors: number; refused: number; lastError: string | null;
+  /** Open connections first, then the most recent closed ones; at most RECENT_CLIENTS in all. */
+  clients: ForwardClient[];
+}
+
+/** Fields of a stored forward that may change; `label: null` clears it, `paused` stops or resumes it. */
+export interface ForwardPatch { localPort?: number; remotePort?: number; remoteHost?: string; label?: string | null; paused?: boolean }
 
 /** One page of a node's unacked reports; `next` = the offset of the following page, null at the end. */
 export interface NodeReports { untrusted: true; notice: string; reports: ReportView[]; total: number; unread: number; byKind: Record<string, number>; next: number | null }

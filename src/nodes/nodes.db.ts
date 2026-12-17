@@ -92,6 +92,7 @@ export function openNodesDb(path = join(nodesDir(), "nodes.db")): Database {
     addOutboxTgColumn(db);
     addSenderColumns(db);
     addThreadColumns(db);
+    addForwardPausedColumn(db);
     db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('instanceId', ?)", [Bun.randomUUIDv7()]);
     db.run(`PRAGMA user_version = ${NODES_SCHEMA_VERSION}`);
   });
@@ -148,6 +149,15 @@ function addThreadColumns(db: Database): void {
   if (!nodes.has("autoTurns")) db.run("ALTER TABLE nodes ADD COLUMN autoTurns INTEGER NOT NULL DEFAULT 0");
   if (!nodes.has("needsOwnerAt")) db.run("ALTER TABLE nodes ADD COLUMN needsOwnerAt INTEGER");
   db.run("CREATE INDEX IF NOT EXISTS inbox_node_thread ON inbox (node, thread)");
+}
+
+/**
+ * forwards.paused: a paused forward keeps its row but runs no listener and no ssh. Added only when missing (SQLite has no
+ * ADD COLUMN IF NOT EXISTS), default 0 so every forward stored before keeps running; no user_version bump, an older binary ignores it.
+ */
+function addForwardPausedColumn(db: Database): void {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(forwards)").all();
+  if (!cols.some((c) => c.name === "paused")) db.run("ALTER TABLE forwards ADD COLUMN paused INTEGER NOT NULL DEFAULT 0");
 }
 
 /** v1 keyed the laptop inbox by id alone, so one node could pre-claim another's ids; v2 keys it by (node, id). */
