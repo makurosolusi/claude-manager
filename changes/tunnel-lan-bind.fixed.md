@@ -1,0 +1,1 @@
+**The laptop tunnel keeps working when the dashboard is opened to the network.** With `dashboardHost` set to 0.0.0.0 the ssh-tunnel page (`http://<name>.localhost:<port>`) no longer fails with "forbidden host".
