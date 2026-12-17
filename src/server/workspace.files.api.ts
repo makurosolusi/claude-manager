@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { ApiModule } from "./api.routes.ts";
-import { DOWNLOAD_TTL_MS, mintDownload, redeemDownload } from "./files.download.ts";
+import { announceStart, DOWNLOAD_TTL_MS, mintDownload, redeemDownload } from "./files.download.ts";
 import { applyOp,listDir, rawFile, readText, writeText, type FileOp } from "./workspace.files.ts";
 import { defaultCaller, errorResponse, fail, withMarks, type HostCaller } from "./workspace.http.ts";
 import { rootById, rootParam } from "./workspace.api.ts";
@@ -102,7 +102,7 @@ export function makeFilesModule(call: HostCaller, afterMs?: number): ApiModule {
     isWrite: (method, p) => (method === "PUT" && kindOf(p) === "text") || (method === "POST" && (kindOf(p) === "ops" || kindOf(p) === "dl")),
     read(db, url, req, session) {
       const token = dlToken(url.pathname);
-      if (token !== undefined) return redeemSafely(db, token);
+      if (token !== undefined) return announceStart(redeemSafely(db, token), url.searchParams.get("t"));
       const denied = checkRead(req, session);
       if (denied) return denied;
       try {

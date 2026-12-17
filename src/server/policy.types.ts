@@ -32,10 +32,16 @@ export interface SleepView {
   endedAt?: string;
   projectDir: string;
   maxContinues: number;
+  /** Who started it ("manager:<id>", "cli", "dashboard"); absent on sleeps from older builds. */
+  by?: string;
+  reason?: string;
   counts: SleepCounts & { managerDecisions: number };
   /** Session ids that wrote a report this sleep. */
   sessions: string[];
 }
+
+/** GET /api/policy/sleep: the live state the page's sleep control reads. `blocker` = why a sleep cannot work (managed settings), else null. */
+export interface SleepState { sleep: SleepView | null; etag: string; blocker: string | null }
 
 /** PUT /api/policy/sleep body; the project is the dashboard's git root. `until` is HH:MM, an ISO time or "off" (no end); `for` is a length like 8h or 3d. */
 export interface SleepInput { until?: string; for?: string; maxContinues?: number; scope?: SleepScope; confirm: true }

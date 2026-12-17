@@ -1,4 +1,4 @@
-import type { PolicyResponse } from "../../server/policy.types.ts";
+import type { PolicyResponse, SleepView } from "../../server/policy.types.ts";
 import { plural } from "./format.ts";
 import { settingsHref } from "./settings.routes.ts";
 // policy.sleep.ts pulls in node modules, so the browser keeps its own clock format; the constants file is node-free.
@@ -67,6 +67,40 @@ export const wakeChips = (now: Date = new Date()): { label: string; value: strin
   { label: "8 h", value: defaultWake(now, 8) },
   { label: `${now.getHours() < MORNING_HOUR ? "Today" : "Tomorrow"} ${MORNING}`, value: MORNING },
 ];
+
+/** True while the owner is asleep right now: state "asleep" and the end (if any) still ahead. */
+export function isAsleep(s: Pick<SleepView, "state" | "until"> | null | undefined, now: number = Date.now()): boolean {
+  return !!s && s.state === "asleep" && (s.until === SLEEP_NO_END || Date.parse(s.until) > now);
+}
+
+/** The strip's words: "Owner asleep until 07:00", or that the time is over but nobody has woken it; null when no sleep is current. */
+export function sleepStripText(s: SleepView | null | undefined, now: number = Date.now()): string | null {
+  if (isAsleep(s, now)) return `Owner asleep until ${clockOf(s!.until)}`;
+  return s && s.state !== "ended" ? "Sleep time is over, not woken yet" : null;
+}
+
+/** Who started the sleep, in words ("you", "manager <id>", "the command line"); "" for a sleep from an older build. */
+export function sleepStarter(by: string | undefined): string {
+  if (!by) return "";
+  if (by === "dashboard") return "you";
+  if (by === "cli") return "the command line";
+  return by.startsWith("manager:") ? `manager ${by.slice("manager:".length)}` : by;
+}
+
+/** What the sleep popover offers when awake: `input` goes to PUT /api/policy/sleep as is. */
+export interface SleepChoice { key: string; label: string; input: { for: string } | { until: string } }
+export const sleepChoices = (now: Date = new Date()): SleepChoice[] => [
+  { key: "8h", label: `For ${SLEEP_DEFAULT_HOURS} h`, input: { for: `${SLEEP_DEFAULT_HOURS}h` } },
+  { key: "morning", label: `${now.getHours() < MORNING_HOUR ? "Today" : "Tomorrow"} ${MORNING}`, input: { until: MORNING } },
+  { key: "1d", label: "For 1 day", input: { for: "1d" } },
+  { key: "open", label: "Until I wake it", input: { until: "off" } },
+];
+
+/** How long "+2 h" adds. */
+export const SLEEP_EXTEND_HOURS = 2;
+/** The end `hours` later than the sleep's own, as an ISO time; null for a sleep without an end (nothing to extend). */
+export const extendedUntil = (until: string, hours: number = SLEEP_EXTEND_HOURS): string | null =>
+  until === SLEEP_NO_END ? null : new Date(Date.parse(until) + hours * HOUR_MS).toISOString();
 
 const READ_KEY = "cm.sleep.report.read";
 /** True when this viewer marked the report of the sleep that began at `since` as read (per browser; unreadable storage = unread). */

@@ -8,6 +8,7 @@ import { continueCwd, type ContinueDeps } from "./manager.continue.ts";
 import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import type { BrainStatus } from "./manager.types.ts";
+import type { WaitingOn } from "./waiting.on.ts";
 import type { ApprovalAuditLine } from "./approvals.audit.ts";
 import { termHandlers } from "./host.term.verbs.ts";
 import { workersHandlers } from "./workers.control.ts";
@@ -49,7 +50,7 @@ export class Subscribers {
   }
 
   emit(e: HostEvent): void {
-    const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
+    const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "sleep" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
     const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s])) : (this.by.get(e.managerId) ?? []);
     for (const push of targets) push(e);
   }
@@ -58,6 +59,8 @@ export class Subscribers {
 export interface DispatchDeps extends ContinueDeps {
   registry: ManagerRegistry;
   approvals: Approvals;
+  /** Drive's next-nudge timer, shown as what an idle manager waits on. */
+  drive?: { waitingOn: (id: string) => WaitingOn | null };
   subscribers: Subscribers;
   /** Vault restore (`recover { how: "vault" }`). */
   restore: (id: string) => "noop" | "restored" | "restored-truncated" | "missing";
@@ -151,7 +154,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...permissionModeHandlers(reg),
     ...d.grants?.handlers(),
     ...d.changes?.handlers(),
-    list: () => ({ managers: reg.list().map((m) => ({ ...m, suspendedSince: suspendedSince(m), waitingOn: reg.waitingOn(m.id), board: d.board?.summary(m.id) })) }),
+    list: () => ({ managers: reg.list().map((m) => ({ ...m, suspendedSince: suspendedSince(m), waitingOn: reg.waitingOn(m.id) ?? d.drive?.waitingOn(m.id) ?? null, board: d.board?.summary(m.id) })) }),
     busy: () => ({ chats: reg.busyChats() }),
     start: async (args) => {
       const a = args as Record<string, unknown>;

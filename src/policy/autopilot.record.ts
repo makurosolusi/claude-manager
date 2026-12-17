@@ -5,7 +5,7 @@ import { appendDecision } from "./decisions.log.ts";
 
 // Autopilot contract: one switch to read and one record to write, shared by the recovery and the housekeeping code.
 
-export type AutopilotKind = "recovered" | "cleaned";
+export type AutopilotKind = "recovered" | "cleaned" | "driven";
 const WORKER = "autopilot";
 const NO_PROJECT = "(global)"; // a decision needs a project path; global actions have none
 const REASON_MIN = 10; // decisions.log refuses shorter reasons
@@ -16,6 +16,16 @@ export function autopilotOn(): boolean {
     return managersSettings(loadConfigSync()).settings.autopilot;
   } catch (err) {
     console.error(`autopilot: could not read config, treating autopilot as off: ${(err as Error).message}`);
+    return false;
+  }
+}
+
+/** True unless config says `drive: false` (idle managers with open tasks get woken); an unreadable config reads as off and is logged. Never throws. */
+export function driveOn(): boolean {
+  try {
+    return managersSettings(loadConfigSync()).settings.drive;
+  } catch (err) {
+    console.error(`autopilot: could not read config, treating drive as off: ${(err as Error).message}`);
     return false;
   }
 }

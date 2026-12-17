@@ -16,10 +16,10 @@ import { listOrders } from "../policy/policy.orders.ts";
 import { blockingKeys, managedSettingsPaths } from "../policy/policy.managed.ts";
 import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
 import { bad, HttpError, listParam } from "./filter.params.ts";
-import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts";
+import { SLEEP_PATH, SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts";
 import { isPrivacy, maskDeep, maskPaths, pathFilter, privatePath } from "./privacy.state.ts";
 import type { AuditDetail } from "../policy/audit.detail.ts";
-import type { AuditResponse, AuditRow, PolicyConfig, PolicyResponse } from "./policy.types.ts";
+import type { AuditResponse, AuditRow, PolicyConfig, PolicyResponse, SleepState } from "./policy.types.ts";
 
 export const STATUS = { ok: 200, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, tooMany: 429, internal: 500 } as const;
 const POLICY_PATH = /^\/api\/policy(?:\/.*)?$/;
@@ -120,12 +120,20 @@ async function audit(db: Database, url: URL): Promise<AuditResponse> {
   return { items: rows, total, page: pq.page, size: pq.pageSize, facets: shown, logDetail: logDetailOf(await loadConfig()) };
 }
 
-/** GET /api/policy, /api/policy/audit and /api/policy/sleep/report; works in read-only mode. */
+/** GET /api/policy/sleep: just the sleep window (current or last under 24 h), the etag to write with, and a managed-settings blocker. */
+async function sleepState(db: Database): Promise<SleepState> {
+  const [config, manifest, blocks] = await Promise.all([loadConfig(), loadManifest(), managedBlocks()]);
+  const sleep = sleepView(db, config.policy);
+  return { sleep: sleep && { ...sleep, projectDir: privatePath(sleep.projectDir) }, etag: await currentEtag(config, manifest), blocker: blocks[0] ?? null };
+}
+
+/** GET /api/policy, /api/policy/audit, /api/policy/sleep and /api/policy/sleep/report; works in read-only mode. */
 export async function routePolicyRead(db: Database, url: URL): Promise<Response> {
   const path = trim(url.pathname);
   try {
     if (path === "/api/policy") return Response.json(await policyResponse(db));
     if (path === "/api/policy/audit") return Response.json(await audit(db, url));
+    if (path === SLEEP_PATH) return Response.json(await sleepState(db));
     if (path === SLEEP_REPORT_PATH) return Response.json(sleepReport(url, (await loadConfig()).policy));
     return fail(STATUS.notFound, `unknown endpoint ${path}`);
   } catch (err) {

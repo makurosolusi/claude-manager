@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { markTick } from "../host/host.lag.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import type { AutoLinker } from "./nodes.autolink.ts";
 import { nodesDir, openNodesDb } from "./nodes.db.ts";
 import { nodesSettings } from "./nodes.config.ts";
 import { startEscalation } from "./nodes.escalate.ts";
@@ -34,6 +35,8 @@ export interface NodesHostDeps {
   onReports?: (node: string, items: OutboxItem[]) => void;
   /** The host's managers, woken about a node report or reply (nodes.wake.ts); `paused` = budget-paused. Absent = no wakes. */
   peers?: { reg: PeerRegistry; paused: (id: string) => boolean };
+  /** Links each node as one of the owner's own contacts (peers), once; absent = nodes are not linked. */
+  autoLink?: AutoLinker;
 }
 
 /** What `startNodes` returns: `onHostEvent` feeds the wake runner's loop-guard reset. */
@@ -94,7 +97,11 @@ export function startNodes(d: NodesHostDeps): NodesHost {
       attaching = true;
       attach();
       attaching = false;
-      if (supervisor && db) show(noticeLines(db));
+      if (supervisor && db) {
+        show(noticeLines(db));
+        // Fire and forget: the linker never throws and runs one round at a time, so a slow ssh does not hold the refresh.
+        void d.autoLink?.link(db.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all());
+      }
     } catch (err) {
       attaching = false;
       d.log(`nodes host refresh failed: ${err instanceof Error ? err.message : String(err)}`);

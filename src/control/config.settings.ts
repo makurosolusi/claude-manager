@@ -41,6 +41,7 @@ const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[n
   allowedOrigins: { type: "list", summary: "Extra origins that may write", applies: ON_DASHBOARD },
   notifyCommand: { type: "list", nullable: true, summary: "Program and arguments run for a notification (none = the system notifier)", applies: ON_HOST, ownerOnly: "the dashboard" },
   autopilot: { type: "bool", summary: "Managers recover by themselves and clean up after agents", applies: "now" },
+  drive: { type: "bool", summary: "Wake idle managers that still have open tasks", applies: "now" },
   soundConfirm: { type: "text", nullable: true, summary: "Sound when Claude asks for confirmation (sound id, none = off); see `claude-manager sounds`", applies: "now" },
   soundTurnEnd: { type: "text", nullable: true, summary: "Sound when a turn ends while work remains (sound id, none = off)", applies: "now" },
   soundAllDone: { type: "text", nullable: true, summary: "Sound when a turn ends and all workers are done (sound id, none = off)", applies: "now" },

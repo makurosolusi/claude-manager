@@ -1,7 +1,7 @@
 /**
  * The new-chat draft across an Open folder. Open folder replaces the new-chat screen with a loading state until the folder is known,
- * then mounts a new one for it: the text typed just before travels with it. Text left on a new-chat screen that went away (another
- * project, a chat opened, a send) is dropped, so it never shows up in a folder opened later.
+ * then mounts a new one for it: the text typed just before travels with it. This carry is only the Open-folder handoff; each
+ * project's new-chat box also keeps its own saved draft (chat.draft.ts), so a draft is never carried into a different folder.
  */
 export class DraftCarry {
   private draft = "";

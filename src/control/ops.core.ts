@@ -110,6 +110,7 @@ const SYSTEM: Op[] = [
   { id: "policy.delegation", method: "PUT", path: "/api/authority/delegation", summary: "Change what managers may grant", etag: bodyEtag("/api/authority"), before: () => "/api/authority",
     fields: [{ name: "caps", type: "list", values: CAPABILITIES, hint: "cap,..." }, { name: "maxTtlMin", type: "int", hint: "min" }] },
   { id: "policy.revoke-all", method: "DELETE", path: "/api/authority/grants", summary: "End every temporary permission", destructive: true, before: () => "/api/authority", body: () => ({ confirm: true }) },
+  { id: "sleep.status", method: "GET", path: "/api/policy/sleep", summary: "Whether the owner is asleep, until when, who started it and why (change it: claude-manager sleep)" },
   { id: "sleep.report", method: "GET", path: "/api/policy/sleep/report", summary: "Stored reports of the current or last sleep", fields: [text("since", { hint: "date" }), text("session", { hint: "session" })] },
 ];
 

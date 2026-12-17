@@ -9,7 +9,8 @@ import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { ConflictBanner } from "@/components/workspace.editor.conflict.tsx";
 import { UNTRACKED_SAVE_NOTE } from "@/lib/workspace.changes.ts";
 import { DELETED_NOTE, useAutosave, type SaveState } from "@/lib/workspace.autosave.ts";
-import { baseName, downloadFile, fetchRaw, FilesError, IMAGE_EXT, readText, whyFailed } from "@/lib/workspace.files.ts";
+import { useDownloading } from "@/lib/workspace.downloading.ts";
+import { baseName, fetchRaw, FilesError, IMAGE_EXT, readText, whyFailed } from "@/lib/workspace.files.ts";
 import { loadMonaco } from "@/lib/workspace.monaco.load.ts";
 import type { EditorHandle } from "@/components/workspace.monaco.ts";
 
@@ -158,12 +159,16 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
 export function EditorPane({ root, path, active, reveal, onDirty, onMention }: { reveal?: Reveal; root: string; path: string; active: boolean; onDirty: (dirty: boolean) => void; onMention: (path: string) => void; onToast?: (text: string) => void }) {
   const [note, setNote] = useState<string | null>(null);
   const file = useFile(root, path);
+  const downloads = useDownloading(root, setNote);
   if (!file) return <><Bar path={path}>{null}</Bar><Skeleton label={`Opening ${baseName(path)}…`} rows={10} /></>;
-  const download = () => void downloadFile(root, path).then(() => setNote(null), (e: unknown) => setNote(whyFailed(e)));
+  const downloading = downloads.busy.has(path);
+  const download = () => { setNote(null); downloads.start(path); };
   const actions = (
     <>
       <IconButton label="Mention in chat" onClick={() => onMention(path)}><AtSign aria-hidden /></IconButton>
-      <IconButton label="Download" onClick={download}><Download aria-hidden /></IconButton>
+      <IconButton label={downloading ? "Downloading…" : "Download"} onClick={download} disabled={downloading} aria-busy={downloading || undefined}>
+        {downloading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Download aria-hidden />}
+      </IconButton>
     </>
   );
   if (file.kind === "text") {
@@ -178,7 +183,7 @@ export function EditorPane({ root, path, active, reveal, onDirty, onMention }: {
           <img src={file.url} alt={`Preview of ${baseName(path)}`} className="max-h-full max-w-full rounded-md object-contain shadow-sm" />
         </div>
       ) : (
-        <Empty title={file.title} body={file.body} icon={file.icon} extra={<Button size="sm" variant="outline" onClick={download}><Download aria-hidden />Download</Button>} />
+        <Empty title={file.title} body={file.body} icon={file.icon} extra={<Button size="sm" variant="outline" onClick={download} disabled={downloading}>{downloading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Download aria-hidden />}{downloading ? "Downloading…" : "Download"}</Button>} />
       )}
     </div>
   );

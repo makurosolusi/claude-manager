@@ -10,10 +10,12 @@ export interface FeatureState {
   /** Names in nodes.db; [] when none was ever added. */
   machines: string[] | null;
   profiles: string[] | null;
+  /** "asleep until HH:MM" or "awake"; null when unknown. */
+  sleep: string | null;
 }
 
 /** Nothing probed: the static line of every feature. */
-export const UNKNOWN_STATE: FeatureState = { role: "laptop", telegram: "unknown", machines: null, profiles: null };
+export const UNKNOWN_STATE: FeatureState = { role: "laptop", telegram: "unknown", machines: null, profiles: null, sleep: null };
 
 export interface Feature {
   id: string;
@@ -36,11 +38,13 @@ export const FEATURES: Feature[] = [
     line: (s) => `Browser: \`claude-manager browser open <url> --profile <profile> --task "<why>"\`, then \`wait --text <text>\` instead of repeating. Profiles: ${list(s.profiles, "none yet")}.` },
   { id: "telegram", words: ["telegram", "kirim ke telegram", "kirim telegram", "tes telegram", "test telegram", "send telegram", "tg"], commands: ["telegram"], pages: [],
     line: (s) => s.role === "node" ? "Telegram (on a node): `claude-manager nodes report --kind done --title \"<t>\" --telegram \"<text>\"`."
-      : s.telegram === "linked" ? "Telegram: linked. `claude-manager telegram send --text \"<text>\"`; `claude-manager telegram photo <path>` for a screenshot."
+      : s.telegram === "linked" ? "Telegram: linked. `claude-manager telegram send --text \"<text>\"`; `claude-manager telegram photo <path>` for a screenshot (save it in ~/.claude-manager/screenshots, a browser shot or a project folder)."
         : `Telegram: ${s.telegram}; the owner links it in Settings › Telegram, then \`claude-manager telegram send --text "<text>"\`.` },
   { id: "nodes", words: ["remote", "remotes", "node", "nodes", "mesin lain", "mesin", "server", "laptop", "office", "noc-1", "ssh", "tunnel", "port forward", "forward port", "machine"], commands: ["nodes", "remotes"], pages: ["/remotes"],
     line: (s) => s.role === "node" ? MACHINES_NODE
       : `Machines (remote, node, server): \`claude-manager nodes list\`; \`claude-manager nodes send <name> <managerId> --text "<task>"\`; \`claude-manager remotes list\` (tunnels, port forwards). ${s.machines === null ? "Registered: unknown." : s.machines.length ? `Registered: ${s.machines.join(", ")}.` : "None registered: the owner adds one with `claude-manager nodes add <name> --ssh <addr>`."} Never ssh or git remote.` },
+  { id: "sleep", words: ["tidur", "sleep", "owner tidur", "mode tidur", "sleep mode", "malam"], commands: ["sleep"], pages: [],
+    line: (s) => `Sleep: \`claude-manager sleep on --for 8h --reason "<why>"\` (max 24 h), \`sleep off\`. Now: ${s.sleep ?? "unknown"}.` },
   { id: "workspace", words: ["workspace", "chat", "ruang kerja", "obrolan", "home", "beranda"], commands: [], pages: ["/", "/workspace"],
     line: () => "Workspace (chat): `claude-manager open workspace`." },
   { id: "tasks", words: ["task", "tugas", "pekerjaan", "worker", "pekerja", "manager", "manajer", "progress"], commands: ["managers", "workers"], pages: ["/managers"],
@@ -77,8 +81,8 @@ const exempt = (why: string, keys: string[]): [string, string][] => keys.map((k)
 
 /** CLI commands and pages with no feature line, each with why; the coverage test fails on a name in neither table. */
 export const NOT_FEATURES: Record<string, string> = Object.fromEntries([
-  ...exempt(owner, ["install", "uninstall", "setup", "tier", "connection", "statusline", "sounds", "config", "privacy", "preset", "claude", "storage", "housekeep", "sync", "eval", "feedback", "supervise", "host", "test", "verify", "export"]),
-  ...exempt(prompt, ["protect", "policy", "orders", "sleep", "decisions", "grant", "run", "attach", "switch", "app", "guide", "/logs"]),
+  ...exempt(owner, ["install", "uninstall", "setup", "tier", "connection", "statusline", "sounds", "config", "privacy", "preset", "claude", "storage", "housekeep", "sync", "eval", "feedback", "peers", "/contacts", "supervise", "host", "test", "verify", "export"]),
+  ...exempt(prompt, ["protect", "policy", "orders", "decisions", "grant", "run", "attach", "switch", "app", "guide", "/logs"]),
 ]);
 
 /** True when `word` stands alone in `text` (a whole word or phrase, so "ram" is not in "program"). */

@@ -4,6 +4,8 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode
 export const PANEL_WIDTH_KEY = "cm-workspace-panel-width";
 export const PANEL_MIN_PX = 320;
 export const PANEL_DEFAULT_PX = 416;
+/** Width of a minimized panel: room for its restore button. */
+export const SLIM_PX = 40;
 /** Room the chat keeps beside the panel, in px. */
 const CHAT_MIN_PX = 400;
 const KEY_STEP_PX = 16;
@@ -31,7 +33,7 @@ function saveWidth(key: string, w: number): void {
  * Below 1024 px it steps out of the way (`display: contents`) and the panel is its own sheet; the panel is never remounted.
  * `widthKey`/`defaultWidth`: a second split (the Tasks panel) remembers its own width.
  */
-export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, defaultWidth = PANEL_DEFAULT_PX, max = false }: { wide: boolean; open: boolean; children: ReactNode; widthKey?: string; defaultWidth?: number; /** Maximized: the panel takes all but MAXED_CHAT_PX of the row; the dragged width is kept for when it is restored. */ max?: boolean }) {
+export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, defaultWidth = PANEL_DEFAULT_PX, max = false, min = false }: { wide: boolean; open: boolean; children: ReactNode; widthKey?: string; defaultWidth?: number; /** Minimized: a slim bar (SLIM_PX) wide; the children stay mounted. */ min?: boolean; /** Maximized: the panel takes all but MAXED_CHAT_PX of the row; the dragged width is kept for when it is restored. */ max?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(() => readWidth(widthKey, defaultWidth));
   const avail = () => box.current?.parentElement?.clientWidth ?? innerWidth;
@@ -64,8 +66,8 @@ export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, d
   };
   // One element tree for both sizes: the slot of `children` never moves, so crossing 1024 px keeps the panel (and its edits) mounted.
   return (
-    <div ref={box} hidden={wide && !open} style={wide ? { width: max ? maxedWidth() : width } : undefined} className={wide ? `relative flex min-h-0 min-w-80 flex-none border-l [&[hidden]]:hidden ${max ? "max-w-none" : "max-w-[calc(100%-25rem)]"}` : "contents"}>
-      {wide && !max && <div
+    <div ref={box} hidden={wide && !open} style={wide ? { width: min ? SLIM_PX : max ? maxedWidth() : width } : undefined} className={wide ? `relative flex min-h-0 flex-none border-l [&[hidden]]:hidden ${min ? "min-w-0" : "min-w-80"} ${max && !min ? "max-w-none" : "max-w-[calc(100%-25rem)]"}` : "contents"}>
+      {wide && !max && !min && <div
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize panel"

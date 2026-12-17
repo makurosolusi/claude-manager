@@ -5,7 +5,9 @@ import { absDir } from "./policy.eval.paths.ts";
 import { openTasksReason, uncoveredTasks, type OpenTask } from "./sleep.tasks.ts";
 import type { Capability, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot, SleepConfig, SleepScope } from "./policy.types.ts";
 
-import { HOUR_MS, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MIN_MINUTES, SLEEP_NO_END, SLEEP_NO_END_TEXT } from "./policy.sleep.constants.ts";
+import { HOUR_MS, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MIN_MINUTES, SLEEP_NO_END, SLEEP_NO_END_TEXT, SLEEP_REASON_MAX } from "./policy.sleep.constants.ts";
+
+const BY_MAX = 64;
 
 // Owner sleep mode (v0.5.0). Hook fast path: light imports only (no config store, no sqlite).
 export {
@@ -45,6 +47,8 @@ export function assertSleep(cfg: unknown, now: Date): asserts cfg is SleepConfig
   if (!isCount(cfg.maxContinues, SLEEP_MAX_CONTINUES)) throw new CliError(`sleep.maxContinues: expected an integer from 0 to ${SLEEP_MAX_CONTINUES}`);
   if (typeof cfg.projectDir !== "string" || !isAbsolute(cfg.projectDir)) throw new CliError("sleep.projectDir: expected an absolute path");
   if (cfg.scope !== undefined && !isSleepScope(cfg.scope)) throw new CliError('sleep.scope: expected "managers" or "all"');
+  if (cfg.by !== undefined && (typeof cfg.by !== "string" || !cfg.by || cfg.by.length > BY_MAX)) throw new CliError("sleep.by: expected a short text");
+  if (cfg.reason !== undefined && (typeof cfg.reason !== "string" || cfg.reason.length > SLEEP_REASON_MAX)) throw new CliError(`sleep.reason: expected text of at most ${SLEEP_REASON_MAX} characters`);
 }
 
 const HHMM_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;

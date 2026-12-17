@@ -71,20 +71,51 @@ export const readText = (root: string, path: string) => apiJson<TextFile>("GET",
 export const saveText = (root: string, path: string, text: string, etag: string, edit: { editId?: string; keepalive?: boolean } = {}) =>
   apiJson<SaveResult>("PUT", `${BASE}/files/text?${query(root, { path })}`, { json: { text }, headers: { "If-Match": etag, ...(edit.editId ? { "X-CM-Autosave": edit.editId } : {}) }, keepalive: edit.keepalive });
 export const fileOp = (root: string, op: FileOp) => apiJson<{ path: string; tracked: boolean }>("POST", `${BASE}/files/ops?${query(root)}`, { json: op });
-export const fetchRaw = async (root: string, path: string): Promise<Blob> => (await send("GET", `${BASE}/files/raw?${query(root, { path })}`)).blob();
+/** A whole file as a Blob (image previews). The body is read inside the same guard as the request: a connection that drops mid-body
+ *  made `blob()` reject with the browser's bare "Failed to fetch", which the panel showed as is. */
+export async function fetchRaw(root: string, path: string): Promise<Blob> {
+  const url = `${BASE}/files/raw?${query(root, { path })}`;
+  const res = await send("GET", url);
+  try {
+    return await res.blob();
+  } catch (cause) {
+    throw new FilesError("GET", url, 0, "The dashboard stopped sending the file", "network", { cause: String(cause) });
+  }
+}
 
 /** A single-use link to a file, or to a folder as a zip, valid for `expiresInMs` (the server answers it as an attachment, with no token header needed). */
 export interface DownloadLink { url: string; name: string; filename: string; kind: "file" | "dir"; expiresInMs: number }
 export const mintDownload = (root: string, path: string) => apiJson<DownloadLink>("POST", `${BASE}/files/dl?${query(root)}`, { json: { path } });
 
+/** The server sets `cm-dl-<ticket>=<status>` when it answers a link that carries `?t=<ticket>` (workspace.files.api.ts). */
+const START_COOKIE = "cm-dl-";
+const START_POLL_MS = 100;
+const HTTP_OK = 200;
+/** How the page watches for that cookie; injectable for tests. */
+export interface DownloadEnv { cookies: () => string; wait: (ms: number) => Promise<void>; now: () => number }
+const browserEnv: DownloadEnv = { cookies: () => document.cookie, wait: (ms) => new Promise((r) => setTimeout(r, ms)), now: Date.now };
+
 /** Saves a file, or a folder as a zip, through the browser. The bytes stream from the dashboard to the browser's own download
- *  (nothing is held in the page), so size does not matter, and the link is not revoked behind the browser's back. */
-export async function downloadFile(root: string, path: string): Promise<void> {
-  const { url, filename } = await mintDownload(root, path);
-  const a = Object.assign(document.createElement("a"), { href: url, download: filename, hidden: true });
+ *  (nothing is held in the page), so size does not matter, and the link is not revoked behind the browser's back.
+ *  Resolves once the dashboard has answered the link, that is when the browser's download starts (or after the link's lifetime
+ *  with no answer); rejects when the dashboard refused it, which the browser alone would only show as a failed download. */
+export async function downloadFile(root: string, path: string, env: DownloadEnv = browserEnv): Promise<void> {
+  const { url, filename, expiresInMs } = await mintDownload(root, path);
+  const ticket = crypto.randomUUID().replaceAll("-", "");
+  const a = Object.assign(document.createElement("a"), { href: `${url}?t=${ticket}`, download: filename, hidden: true });
   document.body.append(a);
+  const until = env.now() + expiresInMs;
   a.click();
   a.remove();
+  const mine = new RegExp(`(?:^|; )${START_COOKIE}${ticket}=(\\d+)`);
+  while (env.now() < until) {
+    const status = mine.exec(env.cookies())?.[1];
+    if (status !== undefined) {
+      if (Number(status) !== HTTP_OK) throw new Error(`The dashboard refused this download (${status}). Download it again from the Files panel`);
+      return;
+    }
+    await env.wait(START_POLL_MS);
+  }
 }
 
 export const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;

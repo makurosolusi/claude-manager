@@ -27,5 +27,11 @@ export const SLEEP_SUMMARY_HOURS = 24;
 export const SLEEP_KEEP = 5;
 /** One hour in ms. */
 export const HOUR_MS = 3_600_000;
+/** Longest sleep a manager may start or extend to, counted from now (the owner may sleep longer or without an end). */
+export const SLEEP_AGENT_MAX_HOURS = 24;
+/** Manager-made sleep changes (on, off, extend) allowed per rolling hour, counted from the sleep events log. */
+export const SLEEP_AGENT_CHANGES_PER_HOUR = 3;
+/** Longest reason stored with a sleep change. */
+export const SLEEP_REASON_MAX = 200;
 /** Shape of a session id accepted as a report file name. */
 export const SLEEP_SESSION_RE = /^[A-Za-z0-9_-]{1,128}$/;

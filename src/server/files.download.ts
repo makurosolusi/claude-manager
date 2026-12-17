@@ -97,6 +97,17 @@ const GONE = () => Response.json({ error: "This download link expired or was alr
 const HEADERS = { "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Content-Security-Policy": "sandbox; default-src 'none'" };
 const attachment = (filename: string) => `attachment; filename*=UTF-8''${rfc5987(filename)}`;
 
+/** `?t=` of a download link: a page-chosen id (not secret) the answer is announced under, see `announceStart`. */
+const TICKET = /^[A-Za-z0-9_-]{8,40}$/;
+export const START_COOKIE = "cm-dl-";
+const START_COOKIE_TTL_S = 120;
+
+/** Adds `cm-dl-<ticket>=<status>` to `res`, so the page that clicked the link knows the browser got the answer (a download started, or a refusal that the browser would show only as "Failed"). Without a valid ticket `res` is returned as it is. */
+export function announceStart(res: Response, ticket: string | null): Response {
+  if (ticket !== null && TICKET.test(ticket)) res.headers.append("Set-Cookie", `${START_COOKIE}${ticket}=${res.status}; Path=/; Max-Age=${START_COOKIE_TTL_S}; SameSite=Strict`);
+  return res;
+}
+
 /** The response for a token: it is spent first, so even a failed attempt cannot be replayed. A file streams from disk with its length; a folder is a zip with no length. */
 export function redeemDownload(token: string, now: number = Date.now(), lookup: RootLookup = (id) => id): Response {
   const grant = grants.get(token);

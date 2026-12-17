@@ -2,6 +2,7 @@
 // Nothing here states a permission rule: those are read from the live state (guide.state.ts).
 
 import { BROWSER_TOPIC } from "./guide.browser.ts";
+import { PEERS_TOPIC } from "./guide.peers.ts";
 import { REPORT_TOPICS } from "./guide.reports.ts";
 
 export interface Topic {
@@ -15,6 +16,7 @@ export interface Topic {
 
 export const TOPICS: Record<string, Topic> = {
   browser: BROWSER_TOPIC,
+  peers: PEERS_TOPIC,
   manager: {
     summary: "What a manager is and does",
     text: [
@@ -108,7 +110,7 @@ export const TOPICS: Record<string, Topic> = {
   },
   sleep: {
     summary: "Owner sleep mode",
-    text: ["While the owner sleeps the manager decides and queues what only the owner may do. Only the owner turns it on, off or longer (`sleep on --until off` sleeps until `sleep off`; `--for 8h` / `--until 07:00` set an end). A manager session is refused: never try to re-arm or extend it, and when it nears its end say so in your report. `sleep off` wakes up. `sleep status` shows the end (or \"until you wake it\") and the continuations left today, `sleep report` what managers reported. A node machine (`nodes join`) is unattended even when sleep is off: its prompts are denied at once, so decide or queue, and report blockers with `claude-manager nodes report --kind blocker`."],
+    text: ["While the owner sleeps the manager decides and queues what only the owner may do. The owner turns it on with `sleep on` (`--until off` sleeps until `sleep off`; `--for 8h` / `--until 07:00` set an end; `--all` covers every session). A main manager may too, when work will run on while the owner is away: `sleep on --for 8h --reason \"why\"` (managers scope, 8 h by default, at most 24 h, a reason is required, 3 changes an hour), `sleep on --for 6h --reason \"why\"` again to extend a sleep a manager started, and `sleep off --reason \"why\"` to wake any sleep. Never ask a worker to do it (workers are denied), never use `--all` or no end, and say in your report when you changed sleep. `sleep off` wakes up. `sleep status` shows the end (or \"until you wake it\") and the continuations left today, `sleep report` what managers reported. A node machine (`nodes join`) is unattended even when sleep is off: its prompts are denied at once, so decide or queue, and report blockers with `claude-manager nodes report --kind blocker`."],
     commands: ["sleep on", "sleep off", "sleep status", "sleep report"],
     aliases: ["asleep", "tidur", "matikan sleep", "bangun"],
   },

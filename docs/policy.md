@@ -64,7 +64,7 @@ Text is never an action: heredocs, `echo`, `grep` patterns, commit messages and 
 
 Telegram texts: your main manager session may send you a short text (`telegram send`, the `telegram_send` tool) on your linked Telegram, at most 20 an hour and the same text once per 10 minutes; secrets in it are masked and the audit and log keep only its length. Everything else about Telegram (token, pairing, settings, link and unlink) stays yours alone.
 
-Telegram screenshots: the hook denies `telegram photo` and `telegram send` (and their tools) to workers, but a worker that runs it from a script file or `eval` is not seen, and the host cannot tell a worker from its main session (they share one session id). The screenshot settings are the real guard: only files from the folders you allow are sent, and in the default Ask me first mode nothing leaves until you tap Send.
+Telegram screenshots: the hook denies `telegram photo` and `telegram send` (and their tools) to workers, but a worker that runs it from a script file or `eval` is not seen, and the host cannot tell a worker from its main session (they share one session id). The screenshot settings are the real guard: only images (checked by their content) from the allowed folders are sent: with no setup `~/.claude-manager/screenshots` (made on demand; where managers save shots), the browser's `shots/` and your project folders, plus any extra folder you add in Settings › Telegram (the usual folders can be turned off there). Nothing under `.git`, `.ssh`, `.aws`, the secrets store or a `.env*` or key file is ever sent. In the default Ask me first mode nothing leaves until you tap Send.
 
 ## Cells
 
@@ -101,7 +101,16 @@ claude-manager sleep off
 
 Managers keep working while you sleep and leave a report. With protection on, what would ask you is denied and queued in that report; `--all` then also writes `permissions.denyInsteadOfPrompting`, and waking restores your settings byte for byte. With protection off the policy denies nothing, but a prompt of a manager the host runs that would wait for you is denied at once while you sleep. `sleep on` shows what it will do and starts at once (`--yes` is accepted and ignored), up to 50 extra turns per manager session and local calendar day by default (the count restarts at midnight, so a sleep with no end still has a nightly brake; `sleep status` shows what is left today); a plain `sleep on` still sleeps 8 h; outside a git repo the project is the current folder (or home). `install` and `update` refuse while asleep, because they restart the host.
 
-Only the owner turns sleep on, off or longer. A manager session is refused whether it uses the CLI, the dashboard API or the app tools, so a manager cannot re-arm sleep in the middle of an update. A **node** machine (see [nodes](nodes.md)) is unattended by default: its managers' prompts are denied at once as if you slept, and `sleep off` does not change that; `sleep status` says "node is unattended; prompts are decided by managers".
+A main manager may also turn sleep on, extend it and wake it (CLI `sleep on|off --reason "why"`, the `sleep` MCP tool, or the dashboard API), within these limits, which hold on every route:
+
+- On: managers scope only (`--all` writes your own Claude settings), 8 h by default and at most 24 h from now, never without an end, and a reason is required.
+- Extend: only a sleep a manager started, up to 24 h from now; nothing else about it changes.
+- Off: any sleep, yours included (waking restores asking, the safe direction).
+- At most 3 manager changes an hour. Every change is logged with who and why in `~/.claude-manager/sleep/events.jsonl`, shows in the dashboard state (`GET /api/policy/sleep`) and goes to Telegram when it is linked.
+- A worker never changes sleep: the hook denies it at every protection level (`worker:sleep`), also when the words are hidden behind a variable or `xargs`. Known limit: a script file a worker wrote and runs is not read, and a worker shares its manager's env, so the app cannot tell it apart. The hook also asks about any `sleep on` over these limits (`--all`, no end, more than 24 h), whoever runs it and even with the env cleared.
+- Changes run one at a time (a lock), and one that cannot be logged is not left standing. A manager-started sleep blocks `update` until someone wakes it.
+
+Longer, endless or machine-wide sleep stays yours. A **node** machine (see [nodes](nodes.md)) is unattended by default: its managers' prompts are denied at once as if you slept, and `sleep off` does not change that; `sleep status` says "node is unattended; prompts are decided by managers".
 
 ## What is written
 

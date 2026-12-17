@@ -10,12 +10,14 @@ export type SentImage = { id: string; name?: string };
 export function useWorkspaceSend(id: string, onFailed?: (images: SentImage[]) => void) {
   const [pending, setPending] = useState<PendingSend[]>([]);
   const patch = (key: string, p: Partial<PendingSend>) => setPending((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
-  const send = (text: string, attachments?: SentImage[], now = false) => {
+  /** Resolves true once the host accepted the message, false when the send failed. */
+  const send = (text: string, attachments?: SentImage[], now = false): Promise<boolean> => {
     const key = crypto.randomUUID();
     setPending((l) => [...l, { key, text, ...(attachments?.length ? { imageCount: attachments.length } : {}) }]);
-    sendWorkspaceMessage(id, text, attachments, now).then((r) => patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) }), (e: unknown) => {
+    return sendWorkspaceMessage(id, text, attachments, now).then((r) => { patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) }); return true; }, (e: unknown) => {
       patch(key, { error: whyOf(e) });
       if (attachments?.length) onFailed?.(attachments);
+      return false;
     });
   };
   return { pending, send, dismiss: (key: string) => setPending((l) => l.filter((x) => x.key !== key)) };

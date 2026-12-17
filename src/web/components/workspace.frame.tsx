@@ -5,6 +5,8 @@ import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
+import { SleepStrip } from "@/components/sleep.strip.tsx";
+import { SleepToggle } from "@/components/sleep.toggle.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
 import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
@@ -43,7 +45,7 @@ interface Props {
   setOpen: (open: boolean) => void;
   children: ReactNode;
   /** The right panel (Files / Editor / Changes), rendered beside the chat; `toggle` is its header button. Absent: no panel (read-only dashboard). */
-  panel?: { node: ReactNode; open: boolean; toggle: () => void; /** The panel is maximized: it takes the room of the rail and most of the chat. */ max?: boolean };
+  panel?: { node: ReactNode; open: boolean; toggle: () => void; /** The panel is maximized: it takes the room of the rail and most of the chat. */ max?: boolean; /** The terminal is minimized: the panel is a slim bar and the rest of the workspace gets the room. */ min?: boolean };
   /** The Tasks panel: docked beside the chat in its own split (the Files panel steps aside), else `node` is its own modal drawer. */
   tasks?: { node: ReactNode; docked: boolean };
   /** Set for a live chat: the header's Minimize button puts the chat away in the tray. */
@@ -80,7 +82,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
   }, [toggle, newChatHref]);
   const close = () => setOpen(false);
   return (
-    <div className={FRAME}>
+    <div className={FRAME} data-night-surface="">
       <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-(--z-toast) focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>Skip to chat</button>
       {/* With the panel open below 1280 px the chat needs the room: the rail steps aside until the panel closes. */}
       {wide && railShown && !(panel?.open && panel.max) && <ResizableRail className={panel?.open || tasks ? "max-[1279px]:hidden" : ""}>{rail(close)}</ResizableRail>}
@@ -109,6 +111,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
           <div className="flex items-center gap-2">
             <div className="flex flex-none items-center gap-1">
               <div id={HEADER_ACTIONS_SLOT_ID} className="flex items-center gap-1 empty:hidden" />
+              <SleepToggle />
               {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
               {panel && (
                 <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
@@ -119,10 +122,11 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
             </div>
           </div>
         </header>
+        <SleepStrip />
         {children}
         {tray}
       </div>
-      {panel && <PanelSplit wide={wide} open={panel.open && !tasks?.docked} max={panel.max}>{panel.node}</PanelSplit>}
+      {panel && <PanelSplit wide={wide} open={panel.open && !tasks?.docked} max={panel.max} min={panel.min}>{panel.node}</PanelSplit>}
       {tasks?.docked && <PanelSplit wide open widthKey={TASKS_WIDTH_KEY} defaultWidth={TASKS_DEFAULT_PX}>{tasks.node}</PanelSplit>}
       {tasks && !tasks.docked && tasks.node}
     </div>

@@ -1,4 +1,5 @@
 import type { ForwardView, TunnelView } from "../nodes/nodes.view.types.ts";
+import type { SleepEvent } from "../policy/sleep.events.ts";
 import type { Warning } from "./health.ts";
 import type { BudgetState } from "./host.smart.types.ts";
 import type { ManagerRecord, ManagerStatus } from "./manager.record.ts";
@@ -28,5 +29,7 @@ export type HostEvent =
   | { type: "budget"; state: BudgetState }
   /** Broadcast to every subscriber: a manager's grants changed (set, revoke, forget). Expiry sends none: an expired grant just stops applying. */
   | { type: "grants"; managerId: string }
+  /** Broadcast to every subscriber: sleep mode was turned on, off or extended (`event` is the last line of sleep/events.jsonl). */
+  | { type: "sleep"; event: SleepEvent }
   /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
   | { type: "remotes"; remotes: TunnelView[]; forwards?: ForwardView[] };

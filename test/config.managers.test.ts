@@ -67,6 +67,14 @@ test("boolean and string keys fall back with a warning", () => {
   expect(r.warnings.map((w) => w.split(":")[0]).sort()).toEqual(["brainMirrorToAutoMemory", "dashboardHost"]);
 });
 
+test("drive: on by default, a boolean, else a warning and on", () => {
+  expect(run({}).settings.drive).toBe(true);
+  expect(run({ drive: false }).settings.drive).toBe(false);
+  const bad = run({ drive: "no" });
+  expect(bad.settings.drive).toBe(true);
+  expect(bad.warnings[0]).toContain("drive");
+});
+
 test("allowedHosts: more than 16, non-array or non-string entries are rejected", () => {
   expect(run({ allowedHosts: Array.from({ length: 17 }, (_, i) => `h${i}`) }).settings.allowedHosts).toEqual([]);
   expect(run({ allowedHosts: "a" }).warnings[0]).toContain("allowedHosts");

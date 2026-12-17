@@ -135,22 +135,24 @@ describe("maxContinues counts per local day", () => {
   });
 });
 
-describe("owner only", () => {
-  test("an agent cannot sleep on or off, from the CLI or the dashboard API", async () => {
+describe("what an agent may not do", () => {
+  test("an agent gets no sleep without an end or over every session, and no change of the owner's sleep but waking it", async () => {
     await enforced();
     process.env.CLAUDECODE = "1";
-    expect(await fails(...on("--until", "off"))).toContain("Only the owner");
+    expect(await fails(...on("--until", "off", "--reason", "x"))).toContain("Only the owner");
+    expect(await fails(...on("--all", "--reason", "x"))).toContain("Only the owner");
     expect((await loadConfig()).policy!.sleep).toBeUndefined();
     delete process.env.CLAUDECODE;
     await run(...on());
     process.env.CLAUDE_MANAGER_HOST_SESSION = "m1";
-    expect(await fails("off")).toContain("Only the owner");
+    expect(await fails(...on("--for", "9h", "--reason", "x"))).toContain("Only the owner");
     expect((await loadConfig()).policy!.sleep).toBeDefined();
+    // the API (and so the app tools): the same rules for an agent caller; waking any sleep is allowed, with a reason
     delete process.env.CLAUDE_MANAGER_HOST_SESSION;
-    // the API (and so the app tools): the same refusal for an agent caller, the owner's page passes
-    await expect(sleepWrite("DELETE", undefined, "x", AGENT)).rejects.toThrow(/Only the owner/);
-    await run("off");
-    await expect(sleepWrite("PUT", { until: "off" }, "x", AGENT)).rejects.toThrow(/Only the owner/);
+    await expect(sleepWrite("DELETE", undefined, "x", AGENT)).rejects.toThrow(/must give a reason/);
+    await sleepWrite("DELETE", { reason: "work is done" }, undefined as unknown as string, AGENT); // test-only: no If-Match, the etag check is skipped
+    expect((await loadConfig()).policy!.sleep).toBeUndefined();
+    await expect(sleepWrite("PUT", { until: "off", reason: "x" }, "x", AGENT)).rejects.toThrow(/Only the owner/);
   });
 });
 
@@ -160,9 +162,21 @@ describe("review gaps", () => {
     expect(text).toContain("Sleep: on until you wake it (host managers)");
     expect(text).not.toContain("9999");
   });
-  test("the hook asks when an agent runs sleep on/off or nodes attended, env cleared or not", () => {
-    const changes = (c: string) => shellCalls(c, "sh").some((w) => changesProtection(w, false, undefined));
-    for (const c of ["claude-manager sleep on --until off", "claude-manager sleep off", "env -u CLAUDECODE claude-manager nodes attended on"]) expect([c, changes(c)]).toEqual([c, true]);
+  test("the hook asks for a main manager's sleep --all and a worker's sleep on/off, and for nodes attended, env cleared or not", () => {
+    const changes = (c: string, worker = false) => shellCalls(c, "sh").some((w) => changesProtection(w, worker, undefined));
+    const over = [
+      "claude-manager sleep on --all", "claude-manager sleep on --until off", "claude-manager sleep on --until never --reason x", "claude-manager sleep on --for 3d --reason x",
+      "claude-manager sleep on --for 25h", "claude-manager sleep on --for=1500m", "claude-manager sleep on --until 2099-01-01T00:00:00Z",
+      "env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u CLAUDE_MANAGER_HOST_SESSION claude-manager sleep on --until off",
+      "env -u CLAUDECODE claude-manager nodes attended on",
+      // read by the CLI differently from a first-match, untrimmed parse: the last repeat wins, values are trimmed
+      "claude-manager sleep on --until 07:00 --until off", "claude-manager sleep on --for 1h --for 48h", 'claude-manager sleep on --until " off"', 'claude-manager sleep on --for " 48h"',
+      "claude-manager sleep on --until=07:00 --until=never", "claude-manager sleep on --for 1h --until off", "claude-manager sleep on --for soon", "claude-manager sleep on --until", "claude-manager sleep on --all=true",
+    ];
+    for (const c of over) expect([c, changes(c)]).toEqual([c, true]);
+    for (const c of ["claude-manager sleep on --for 8h --reason x", "claude-manager sleep on --for 24h --reason x", "claude-manager sleep on --until 07:00 --reason x", "claude-manager sleep on --reason x", "claude-manager sleep off --reason x",
+      "claude-manager sleep on --until off --until 07:00", "claude-manager sleep on --for 48h --for 2h", 'claude-manager sleep on --for " 8h "']) expect([c, changes(c)]).toEqual([c, false]);
+    for (const c of ["claude-manager sleep on --for 8h", "claude-manager sleep off"]) expect([c, changes(c, true)]).toEqual([c, true]);
     for (const c of ["claude-manager sleep status", "claude-manager sleep report --last", "claude-manager nodes status", "claude-manager sleep on --help"]) expect([c, changes(c)]).toEqual([c, false]);
   });
   test("the sleep reports and nodes/role.json are protected state", () => {

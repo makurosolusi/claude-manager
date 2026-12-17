@@ -90,6 +90,5 @@ export function useChatDock() {
     /** Opens the overlay Work board; the drawer steps aside first (a modal dialog would sit over it). */
     openBoard: () => { setDrawer(false); setBoard(true); },
     toggle: () => { if (!open) setFocus(true); set(!open); }, close: () => set(false),
-    focusRunning: () => { set(true); setFocus(true); },
   };
 }

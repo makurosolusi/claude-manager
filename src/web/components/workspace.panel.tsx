@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ChangesTab } from "@/components/workspace.changes.tsx";
 import { EditorPane, NoFileOpen } from "@/components/workspace.editor.tsx";
-import { PanelToast, type ToastSpec } from "@/components/workspace.panel.ui.tsx";
+import { ChevronsLeft } from "lucide-react";
+import { IconButton, PanelToast, type ToastSpec } from "@/components/workspace.panel.ui.tsx";
 import { PANEL_TABS, PanelTabBar } from "@/components/workspace.panel.tabbar.tsx";
 import { EditorTabs, fileTabId } from "@/components/workspace.tabs.tsx";
 import { FileTree } from "@/components/workspace.tree.tsx";
@@ -144,9 +145,12 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
 
   const count = changes.entries.length;
   // From 1024 px the panel fills the box PanelSplit sizes (width, border, drag handle); below, it is its own full-screen sheet.
+  const slim = wide && ctl.min && tab === "terminal";
   const shell = wide ? "relative min-w-0 flex-1" : `fixed inset-0 ${Z.overlay} bg-background`;
   return (
     <aside id={PANEL_ID} aria-label="Files and changes" hidden={!open} className={`flex min-h-0 flex-col bg-background pt-[env(safe-area-inset-top)] ${shell}`}>
+      {slim && <IconButton label="Restore terminal" side="right" onClick={() => ctl.setMin(false)} className="mx-auto mt-2"><ChevronsLeft aria-hidden className="size-4" /></IconButton>}
+      <div className={slim ? "hidden" : "contents"}> {/* minimized: hidden, not unmounted, so the shells keep running */}
       <div className="flex h-11 flex-none items-center gap-2 border-b px-2 max-sm:h-14">
         <PanelTabBar panelId={PANEL_ID} tab={tab} onSelect={setTab} onClose={close} back={!wide} listRef={tabs} count={count} openFiles={files.length} unsaved={dirty} previewError={previewError} previewUp={previewUp} unseenShell={unseenShell} browserAlert={browser.alert} />
       </div>
@@ -165,13 +169,14 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
               ))}
             </>
           )}
-          {t.id === "terminal" && <ShellTab socket={socket} shells={shells} />}
+          {t.id === "terminal" && <ShellTab socket={socket} shells={shells} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onMin={wide ? () => ctl.setMin(true) : undefined} />}
           {t.id === "preview" && <WorkspaceBrowser source={ctl.source ?? "app"} onSource={ctl.setSource} visible={open && tab === "preview"} wb={browser} chatId={chatId} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onToast={onToast}
             preview={{ pv, entry: pv.detect?.staticEntry ?? null, onError: (m, f) => onPreviewError(m, f, m.source?.line), onOpenFile: showLine, onAsk: ask }} />}
           {t.id === "changes" && <ChangesTab root={rootId} state={changes} focusEntry={ctl.entry} onToast={onToast} />}
         </div>
       ))}
       <SuggestStrip items={suggestions.items} onAct={(a, s) => act(a, s.key)} onDismiss={suggestions.dismiss} />
+      </div>
       <PanelToast {...toast} onClose={hideToast} />
       <ConfirmDialog
         open={closing !== null}

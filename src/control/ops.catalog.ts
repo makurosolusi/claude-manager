@@ -67,6 +67,15 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "POST", path: "/api/browser/sessions", cli: "browser open" },
   { method: "DELETE", path: "/api/browser/profiles/:name", cli: "browser profiles" },
   { method: "DELETE", path: "/api/browser/sessions/:id", cli: "browser close" },
+  { method: "POST", path: "/api/peers/name", cli: "peers name" },
+  { method: "POST", path: "/api/peers/invite", cli: "peers invite" },
+  { method: "POST", path: "/api/peers/join", cli: "peers join" },
+  { method: "POST", path: "/api/peers/hide", cli: "peers hide" },
+  { method: "POST", path: "/api/peers/block", cli: "peers block" },
+  { method: "POST", path: "/api/peers/unblock", cli: "peers unblock" },
+  { method: "POST", path: "/api/peers/unlink", cli: "peers unlink" },
+  { method: "POST", path: "/api/peers/post", cli: "peers post" },
+  { method: "POST", path: "/api/peers/refresh", cli: "peers find" },
 ];
 
 /** A write no command offers, and why. */
@@ -75,6 +84,7 @@ const CONSENT = "the owner's own consent: an agent answering it would approve it
 const IMAGE_DELETE = "dashboard only: the owner deletes stored chat images; the route refuses agent callers";
 export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
+  { method: "POST", path: "/api/peers/open", reason: "dashboard only: the owner's Call on the Contacts page opens a thread as a person; a manager opens one with its peer_open tool, and no command can tell which manager runs it" },
   { method: "POST", path: "/api/remotes/_test", reason: "dashboard only: the add-remote wizard's ssh check before saving; on a terminal, remotes add --ssh runs the same nodes status check over ssh before it saves the node" },
   { method: "POST", path: "/api/tasks", reason: "dashboard only: the owner adds a task on the Tasks page and it reaches the manager as a note; the manager creates its own tasks with TaskCreate, which the host mirrors" },
   { method: "POST", path: "/api/tasks/:id/priority", reason: "dashboard only: the owner's own priority change on the Tasks page, sent to the manager as a note; the manager sets priority through TaskCreate/TaskUpdate" },

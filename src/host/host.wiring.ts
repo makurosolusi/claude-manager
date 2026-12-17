@@ -11,6 +11,7 @@ import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
 import { AutopilotWake } from "./autopilot.wake.ts";
+import { DriveWake } from "./drive.wake.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { hostSuspendWatch } from "./crash.cut.ts";
 import { rebaseDue } from "../jobs/job.store.ts";
@@ -18,6 +19,7 @@ import { health, orphansWarning, stateCorruptWarning, type Warning } from "./hea
 import { wireConnections, type ConnectionWiring } from "./connection.wiring.ts";
 import { healthContext, type HostFacts } from "./health.context.ts";
 import { hostAuthStatus } from "../claude/claude.auth.ts";
+import { hostProjects } from "./host.projects.ts";
 import type { ClaudeRun } from "./claude.update.ts";
 import { afterClaudeCheck, HostClaudeVersion } from "./claude.version.host.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
@@ -44,13 +46,17 @@ import { sweepUploads, UPLOAD_TTL_MS } from "./chat.attachments.ts";
 import { linkMovedChatsOnce } from "./chat.images.ts";
 import { hostTimers } from "./host.timers.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
+import { createAutoLinker } from "../nodes/nodes.autolink.ts";
 import { startNodes, type NodesHost } from "../nodes/nodes.host.ts";
 import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
+import { withPeers } from "../peers/peers.host.ts";
+import { hostChat } from "../peers/peers.wake.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost } from "../telegram/telegram.host.ts";
 import { shellHandlers } from "./shells.host.ts";
+import { sleepVerbs } from "./host.sleep.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
@@ -211,9 +217,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     notice, withdraw,
   });
   budget.writeMod();
-  nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, onReports: (node, items) => tg?.onNodeReports(node, items), peers: { reg, paused: (id) => budget?.paused(id) ?? false } });
+  nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, autoLink: createAutoLinker({ log }), onReports: (node, items) => tg?.onNodeReports(node, items), peers: { reg, paused: (id) => budget?.paused(id) ?? false } });
   const remotes = startRemotes({ log, notice, withdraw });
-  const feedback = startFeedback({ log });
+  const feedback = withPeers(startFeedback({ log }), { log, ...hostChat(reg, (id) => budget?.paused(id) ?? false) });
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
   const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => tg?.onCard(id, card) });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
@@ -232,6 +238,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused });
   // Autopilot: the managers marked above are resumed 30 s after boot; crash loops retry after a cool-down; due project reminders wake their manager.
   const wake = new AutopilotWake({ registry: reg, resumer, log, paused });
+  const drive = new DriveWake({ registry: reg, resumer, log, paused, db: tasks.db });
   // Once every exit hook is wired and before the socket serves: an adopted child that exits reaches them, and no send can spawn a second child.
   const boot: BootReport | undefined = await reg.reattachAll().catch((err: unknown) => void log(`boot: adopting the previous host's children failed: ${msg(err)}`));
   wake.start();
@@ -244,7 +251,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   sweepUploads(log);
   linkMovedChatsOnce(reg.list(), log);
   sweepOrphanBlobs(log, UPLOAD_TTL_MS);
-  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, watch, vaultCopy, refreshInstalls });
+  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls });
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
@@ -252,14 +259,15 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
-    board, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
+    board, drive, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log,
   });
   const needsYou = needsYouHandler({ notify: (n) => tg?.onBrowserNeedsYou(n), notice, withdraw, mask: maskPaths });
-  tg = startTelegram({ reg, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
+  const folders = hostProjects();
+  tg = startTelegram({ reg, projects: folders.folders,handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   return {
     handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
-      "browser.needsYou": needsYou.verb },
+      "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
@@ -269,9 +277,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       for (const t of timers) clearInterval(t);
       claude.dispose();
       resumer.dispose(); conn.dispose();
-      wake.dispose();
+      wake.dispose(); drive.dispose();
       brain.beginClose();
-      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); tgStopped = tg?.dispose();
+      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); tgStopped = tg?.dispose(); folders.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();

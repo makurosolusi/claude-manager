@@ -6,6 +6,7 @@ import { conflict, migratePolicy } from "./policy.service.ts";
 import type { Capability, Decision, PolicyConfig } from "./policy.types.ts";
 import { modeOf } from "./preset.builtin.ts";
 import { userDefaultMode } from "./preset.settings.ts";
+import { assertAgentSleep } from "./sleep.authority.ts";
 
 // The one check on giving agents more rights, run by `applyPolicy` and `applyConfig` for every route (CLI,
 // API, MCP, presets, undo, roles).
@@ -80,10 +81,10 @@ function sleepChanged(before: Config, next: Config): boolean {
   return JSON.stringify(a) !== JSON.stringify(b);
 }
 
-/** 409 unless the owner made this change: no caller = a dashboard click; a command line must have asked in a terminal. An agent never starts, ends or extends sleep. */
-export async function assertOwnerLoosens(before: Config, next: Config, caller: Caller | undefined): Promise<void> {
+/** 409 unless the owner made this change: no caller = a dashboard click; a command line must have asked in a terminal. An agent changes sleep only within `assertAgentSleep`'s limits. */
+export async function assertOwnerLoosens(before: Config, next: Config, caller: Caller | undefined, now = new Date()): Promise<void> {
   if (!caller) return;
-  if (caller.agent && sleepChanged(before, next)) ownerOnly(caller, "turn sleep mode on, off or longer");
+  if (caller.agent && sleepChanged(before, next)) assertAgentSleep(before, next, caller, now);
   const what = (await loosened(before, next)).join(", ");
   if (!what || (!caller.agent && caller.confirmed === what)) return;
   if (caller.agent) conflict(`Only the owner allows this: ${what}. Ask them to set it on the Protection page.`);

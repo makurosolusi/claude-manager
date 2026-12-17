@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { isSecretPath } from "./policy.eval.paths.ts";
 import { baseName, shellCalls, type Call } from "./policy.shell.ts";
 import { readsVault } from "./policy.vault.ts";
+import { sleepOverLimit } from "./policy.sleep.limits.ts";
 
 // What a call does that the owner may want to hear about: push/release, recursive folder delete, reading or writing a
 // secret file; and, for the opt-in modes, changing this protection itself. Hook fast path: light imports only.
@@ -112,7 +113,7 @@ export const PROTECTION_OPS: readonly unknown[] = ["policy.delegation", "preset.
  * The dashboard's API, on any host: a write to it passes as the owner's click. Every write route is listed (owner.call.test.ts).
  * Limits: an address built at run time, or a program that isn't listed, is not seen.
  */
-const API_RE = /\/api\/(?:agent-file|agents|approvals|authority|autopilot|brain|browser|budget|claude|config|delegation|devices|divisions|files|market|grants|jobs|machine|managers|nodes|policy|privacy|projects|reminders|remotes|service|sessions|smart|sounds|statusline|storage|tasks|tiers|whatsnew|workspace)(?![\w-])/;
+const API_RE = /\/api\/(?:agent-file|agents|approvals|authority|autopilot|brain|browser|budget|claude|config|delegation|devices|divisions|files|market|grants|jobs|machine|managers|nodes|peers|policy|privacy|projects|reminders|remotes|service|sessions|smart|sounds|statusline|storage|tasks|tiers|whatsnew|workspace)(?![\w-])/;
 const CURL_WRITE_RE = /^(?:-[a-zA-Z#]*[XdTFK]|--(?:request|data|upload-file|form|json|method|post|body|config))/;
 const HTTP_PROGRAM_RE = /^(?:https?|xh|xhs|bun|deno|node|python[\d.]*|ruby|perl|php|iwr|irm|invoke-(?:webrequest|restmethod))$/i;
 const METHOD_RE = /\b(?:post|put|patch|delete)/i;
@@ -158,8 +159,13 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   if (cmd === "devices") return args[0] === "pair";
   // publish/token upload as the owner or set the key that does; hire/update --accept-code is the owner's yes to code that runs on this machine
   if (cmd === "market") return ((args[0] === "publish" || args[0] === "token") && !args.includes("--dry-run")) || ((args[0] === "hire" || args[0] === "update") && args.includes("--accept-code"));
-  if (cmd === "sleep") return args[0] === "on" || args[0] === "off"; // owner-only; env can be cleared, so the hook asks too
+  // A main manager may toggle sleep (managers scope, `assertAgentSleep`); `--all` is the owner's, and a worker is denied at every level (policy.sleep.worker.ts). Env can be cleared, so the hook asks too.
+  // Over the manager limits (--all, no end, > 24 h) is asked for whoever runs it, env cleared or not.
+  if (cmd === "sleep") return ((args[0] === "on" || args[0] === "off") && worker) || (args[0] === "on" && sleepOverLimit(args.slice(1)));
   if (cmd === "nodes") return args[0] === "attended";
+  // `mcp serve --manager <id>` names which manager the server speaks for (peer chat sends as it): only the host starts it, never a manager's shell
+  if (cmd === "mcp") return args[0] === "serve";
+  if (cmd === "peers") return ["name", "invite", "join", "block", "unblock", "unlink", "post", "hide"].includes(args[0] ?? ""); // linking devices is the owner's; the command refuses an agent too
   if (cmd === "uninstall") return !args.includes("--dry-run");
   if (cmd === "secret") return args[0] === "set" || args[0] === "rm"; // owner-only; env can be cleared, so the hook asks too
   if (cmd === "lessons") return worker && (args[0] === "add" || args[0] === "rm"); // a worker must not pin a lesson into every later worker; the manager records owner complaints

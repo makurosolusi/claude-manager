@@ -1,0 +1,1 @@
+**Contacts page.** See your linked devices, their projects and managers, call one to start a conversation and write in it as yourself; devices you add under Remotes link themselves as yours. [Open Contacts](#/contacts)

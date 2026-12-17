@@ -4,6 +4,9 @@ import { isUnattended } from "../nodes/nodes.role.ts";
 import { sleepHooks } from "../policy/policy.hook.ts";
 import { asleepAt } from "../policy/policy.sleep.ts";
 import type { PolicySnapshot } from "../policy/policy.types.ts";
+import { lastSleepEvent, type SleepEvent } from "../policy/sleep.events.ts";
+import type { HostEvent } from "./host.event.types.ts";
+import type { HostHandlers } from "./host.socket.ts";
 
 // Sleep scope "managers" (v2.0.0): nothing machine-wide is written, so the host hands each manager child it spawns
 // `denyInsteadOfPrompting` and the sleep hook groups through `--settings`. A manager already running when sleep starts
@@ -47,6 +50,34 @@ export function sleepSpawnSettings(
     log(`sleep: starting the manager without the sleep hooks (no continuations or sleep notes): ${(err as Error).message}`);
   }
   return { ...(guard ? { permissions: { denyInsteadOfPrompting: true as const } } : {}), hooks };
+}
+
+/**
+ * The `sleep.changed` verb: the CLI, API or MCP tool logged a change and pokes the host, which re-reads the last log line
+ * and sends one `sleep` event, once per line id. The poke carries nothing, so a forged one cannot fake a notice.
+ * A change made before this host started is not announced again.
+ */
+export function sleepVerbs(d: { emit: (e: HostEvent) => void; last?: () => SleepEvent | null; log?: (line: string) => void }): Pick<HostHandlers, "sleep.changed"> {
+  const log = d.log ?? (() => undefined);
+  // An unreadable log must never stop the host: it is logged and read as empty.
+  const last = () => {
+    try {
+      return (d.last ?? lastSleepEvent)();
+    } catch (err) {
+      log(`sleep: cannot read the sleep events log, no notice sent: ${(err as Error).message}`);
+      return null;
+    }
+  };
+  let sent = last()?.id ?? null;
+  return {
+    "sleep.changed": () => {
+      const event = last();
+      if (!event || event.id === sent) return { sent: false };
+      sent = event.id;
+      d.emit({ type: "sleep", event });
+      return { sent: true };
+    },
+  };
 }
 
 /** `base` (a terminal child's hooks) with the sleep part merged in: hook groups appended per event, the deny key added. */

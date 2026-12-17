@@ -155,6 +155,15 @@ test("ingest-driven recomputes are throttled to one per second, with a trailing 
   h.dispose();
 });
 
+test("a registered node is handed to the auto-linker with its name and alias", async () => {
+  addNode();
+  const seen: { name: string; alias: string }[][] = [];
+  const h = startNodes({ notifyCommand: null, log: (l) => logs.push(l), spawn, notice: () => {}, withdraw: () => {}, autoLink: { link: async (nodes) => void seen.push(nodes) } });
+  await flush();
+  expect(seen[0]).toEqual([{ name: "n1", alias: "a1" }]);
+  h.dispose();
+});
+
 test("the wake runner: an ingested ask is queued for the default target, and an owner message resets its thread", async () => {
   const db = addNode();
   const h = startNodes({ notifyCommand: null, log: (l) => logs.push(l), spawn, notice: () => {}, withdraw: () => {},
