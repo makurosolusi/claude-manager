@@ -41,12 +41,12 @@ export function FacesRedirect() {
   return null;
 }
 
-/** `#/faces`: the 30 bot faces an agent can wear, in any palette colour, size and theme; pick one to copy its ref or use it. */
+/** `#/faces`: the 31 bot faces an agent can wear, in any palette colour, size and theme; pick one to copy its ref or use it. */
 export function FacesPage({ dataVersion }: { dataVersion: number }) {
   const [face, setFace] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Bot faces" icon={NAV_ICON.faces} description="30 faces for your agents. Click one to copy its ref, then use it for an agent. This is a gallery of icons, not a list of agents: see Agents for those." />
+      <PageHeader title="Bot faces" icon={NAV_ICON.faces} description="31 faces for your agents. Click one to copy its ref, then use it for an agent. This is a gallery of icons, not a list of agents: see Agents for those." />
       {face && <UseFor face={face} dataVersion={dataVersion} />}
       <BotGallery onUse={setFace} />
     </div>

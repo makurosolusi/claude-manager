@@ -48,6 +48,10 @@ function presetGear(accessory: string, mini: boolean): ReactNode {
       <Detail mini={mini}><path d="M37 11 48 7v10z" fill={ACC} stroke={INK} strokeWidth={1.5} strokeLinejoin="round" /><ellipse cx={39} cy={60} rx={3} ry={3.6} {...STICKER} strokeWidth={1.8} />
         <Ln d="M36 58l-2-1.5M36 61h-2.6M36 63.5l-2 1.5M42 58l2-1.5M42 61h2.6M42 63.5l2 1.5" w={1} /></Detail>
     </>;
+    case "pin": return <>
+      <Ln d="M32 16v-3" w={2} /><path d="M32 13C24 8 24 1 32 1C40 1 40 8 32 13z" {...STICKER} />
+      <Detail mini={mini}><circle cx={32} cy={6} r={1.8} fill={INK} /></Detail>
+    </>;
     default: return extraGear(accessory, mini);
   }
 }

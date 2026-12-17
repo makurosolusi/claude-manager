@@ -2,7 +2,7 @@ import { BotPicker, botRef, parseBotRef } from "@/bots/index.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 
-/** "Face" picker: one of the 30 bots in a palette colour, shown live next to the legend; "" = the role's own bot. */
+/** "Face" picker: one of the 31 bots in a palette colour, shown live next to the legend; "" = the role's own bot. */
 export function FaceField({ id, name, icon, set }: { id: string; name: string; icon: string; set: (patch: { icon: string }) => void }) {
   const chosen = parseBotRef(icon);
   return (

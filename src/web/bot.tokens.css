@@ -1,4 +1,4 @@
-/* Agent bots: role slots 7-10 (steward, releaser, tester, debugger) and the --bot-* avatar tokens.
+/* Agent bots: role slots 7-11 (steward, releaser, tester, debugger, seo) and the --bot-* avatar tokens.
    Own file so index.css stays under the 500-line limit. Same three theme places as the other tokens:
    :root (light), OS dark unless the user chose light, and an explicit [data-theme="dark"].
    --bot-<name> is the preset's head colour (same values as the bot kit palette in bots/bots.css, which also holds the blink). Screen, eye, accessory
@@ -21,6 +21,10 @@
   --color-role-10-fg: var(--role-10-fg);
   --color-role-10-bg: var(--role-10-bg);
   --color-role-10-border: var(--role-10-border);
+  --color-role-11: var(--role-11);
+  --color-role-11-fg: var(--role-11-fg);
+  --color-role-11-bg: var(--role-11-bg);
+  --color-role-11-border: var(--role-11-border);
 }
 
 :root {
@@ -40,6 +44,10 @@
   --role-10-fg: #006946;
   --role-10-bg: #e9faf3;
   --role-10-border: #a7dbc8;
+  --role-11: #5a8a14;
+  --role-11-fg: #3f6212;
+  --role-11-bg: #f5fbe8;
+  --role-11-border: #c5dc9a;
   --bot-manager: #7544cd;
   --bot-architect: #2563eb;
   --bot-researcher: #0891b2;
@@ -50,6 +58,7 @@
   --bot-releaser: #dc2626;
   --bot-tester: #0d9488;
   --bot-debugger: #4f46e5;
+  --bot-seo: #4d7c0f;
   --bot-default: #64748b;
   --bot-screen: #0b1220;
   --bot-eye: #e6f4ff;
@@ -75,6 +84,10 @@
     --role-10-fg: #93e5c8;
     --role-10-bg: #07251c;
     --role-10-border: #00503c;
+    --role-11: #84cc16;
+    --role-11-fg: #d9f99d;
+    --role-11-bg: #1a2606;
+    --role-11-border: #3d5a0f;
     --bot-manager: #a78bfa;
     --bot-architect: #60a5fa;
     --bot-researcher: #22d3ee;
@@ -85,6 +98,7 @@
     --bot-releaser: #f87171;
     --bot-tester: #2dd4bf;
     --bot-debugger: #818cf8;
+    --bot-seo: #a3e635;
     --bot-default: #94a3b8;
   }
 }
@@ -106,6 +120,10 @@
   --role-10-fg: #93e5c8;
   --role-10-bg: #07251c;
   --role-10-border: #00503c;
+  --role-11: #84cc16;
+  --role-11-fg: #d9f99d;
+  --role-11-bg: #1a2606;
+  --role-11-border: #3d5a0f;
   --bot-manager: #a78bfa;
   --bot-architect: #60a5fa;
   --bot-researcher: #22d3ee;
@@ -116,5 +134,6 @@
   --bot-releaser: #f87171;
   --bot-tester: #2dd4bf;
   --bot-debugger: #818cf8;
+  --bot-seo: #a3e635;
   --bot-default: #94a3b8;
 }

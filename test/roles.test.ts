@@ -197,8 +197,8 @@ describe("preset prompts (v2.0.0)", () => {
     expect(steward.prompt).toContain("Change only what was ordered");
     expect(steward.prompt).toContain("rule numbering");
     expect(steward.prompt).toContain("~/.claude-manager/");
-    // Claude Code has 8 colours for 10 presets: tester and debugger share one (reviewer's and releaser's); the original 8 stay unique.
-    const colors = PRESET_ROLES.filter((r) => r.name !== "tester" && r.name !== "debugger").map((r) => r.color);
+    // Claude Code has 8 colours for 11 presets: tester, debugger and seo share one (reviewer's, releaser's and coder's); the original 8 stay unique.
+    const colors = PRESET_ROLES.filter((r) => !["tester", "debugger", "seo"].includes(r.name)).map((r) => r.color);
     expect(new Set(colors).size).toBe(colors.length);
     expect(PRESET_ROLES.find((r) => r.name === "manager")!.prompt).toContain(
       "Owner orders to change Claude config (CLAUDE.md files, memory) go to the steward.",

@@ -71,6 +71,7 @@ Each role has a tier: think (opus), work (sonnet) or basic (haiku). `tier set` c
 | releaser | work | Runs releases on your order. Never edits source. | Read, Grep, Glob, Bash |
 | tester | work | Runs the app like a user and pins each bug it finds as a failing test. | Read, Grep, Glob, Bash, Edit, Write |
 | debugger | work | Proves the root cause of a failure before anything is fixed. | Read, Grep, Glob, Bash, Edit, Write |
+| seo | work | Audits and fixes technical and on-page SEO in web projects and proves each fix with a real check. Content strategy, link building and Search Console stay with you. | Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch |
 
 Every agent report starts with `STATUS: DONE | PARTIAL | BLOCKED | FAILED`. You can set an effort level per agent next to its model on the Agents page. Hand-edited agent files are kept until you re-apply with `install --force` (a backup is made).
 

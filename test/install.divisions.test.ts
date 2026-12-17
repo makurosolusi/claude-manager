@@ -17,13 +17,13 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "dca07e630705042451422ad2c40508db3961e13184c3e77ba71883527e8a50d4";
+const MANAGER_MD_SHA = "2dc460e76d3e569504085f246296b8acada3d90006faf63367dd50d101b528ee"; // re-pinned when seo joined the roster the manager file lists
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
     await run(await loadConfig());
     expect(sha256(read("manager"))).toBe(MANAGER_MD_SHA);
-    expect(readdirSync(agentsDir())).toHaveLength(10);
+    expect(readdirSync(agentsDir())).toHaveLength(11);
   });
 
   test("explicit divisions leave manager.md untouched", async () => {
