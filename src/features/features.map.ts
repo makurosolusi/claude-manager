@@ -12,7 +12,7 @@ import { FEATURES, UNKNOWN_STATE, type FeatureState } from "./features.registry.
 // and the host's first turn). Probes are light reads (no network, no host socket), each fails on its own to "unknown",
 // and the answer is cached, so the whole block stays well under FEATURE_PROBE_BUDGET_MS.
 
-/** The map never grows past this (about 250 words); the test measures both limits. */
+/** The map text never grows past this (about 250 words), counted with the bare `claude-manager` name; the test measures both limits. */
 export const FEATURE_MAP_MAX_CHARS = 2000;
 /** Probes are reused this long inside one process (the host builds a first turn per manager). */
 export const FEATURE_STATE_TTL_MS = 30_000;
@@ -74,12 +74,14 @@ export function featureState(now = Date.now()): FeatureState {
 /** Drops the cached state (tests only). */
 export const resetFeatureState = (): void => { cached = null; };
 
-/** The map for `s`, in the CLI name agents run here, cut to FEATURE_MAP_MAX_CHARS at a line end. */
+/** The map for `s`, cut to FEATURE_MAP_MAX_CHARS at a line end, then written in the CLI name agents run here. The cut is
+ * made on the bare `claude-manager` text: the installed binary's path (when it is not on PATH) is longer and differs per
+ * machine, and counting it dropped the last features from the map on exactly the machines that need the path. */
 export function renderFeatureMap(s: FeatureState): string {
-  const cli = agentCli();
-  const lines = FEATURES.map((f) => `- ${f.line(s)}`.replaceAll("claude-manager ", `${cli} `));
-  const text = [HEADER, ...lines, FOOTER.replaceAll("claude-manager ", `${cli} `)].join("\n");
-  return text.length <= FEATURE_MAP_MAX_CHARS ? text : text.slice(0, text.lastIndexOf("\n", FEATURE_MAP_MAX_CHARS));
+  const lines = FEATURES.map((f) => `- ${f.line(s)}`);
+  const text = [HEADER, ...lines, FOOTER].join("\n");
+  const cut = text.length <= FEATURE_MAP_MAX_CHARS ? text : text.slice(0, text.lastIndexOf("\n", FEATURE_MAP_MAX_CHARS));
+  return cut.replaceAll("claude-manager ", `${agentCli()} `);
 }
 
 /** The map for this machine, for a manager's first context. A failure gives the static map and one stderr line. */
