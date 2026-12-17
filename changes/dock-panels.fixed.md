@@ -1,1 +1,0 @@
-**The side panels no longer crowd each other.** Team, Running, Session and Work keep names, tasks and times on one line, Work counts only tasks a worker is running now, and Session says what its cost covers.

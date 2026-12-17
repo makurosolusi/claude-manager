@@ -1,1 +1,0 @@
-**Managers now see that Telegram is linked.** `claude-manager guide "kirim telegram"` no longer says "unknown" on a linked install, Telegram counts as linked only while it is switched on, and `claude-manager machine apps` prints a readable top-10 list (use `--json` for the raw fields).

@@ -1,1 +1,0 @@
-**Browser agents no longer stall.** `browser wait --text "Saved"` (or `--selector`, `--url`, `--idle`) waits for the page and prints what matched; `browser shot` prints the image size and how to open it; an action repeated 4 times with nothing changing is refused with a hint on what to do instead; and a secret typed in a session stays masked in everything it prints afterwards.

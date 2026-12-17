@@ -1,1 +1,0 @@
-**Remote reports no longer flood you.** Progress and done reports arrive read, the Reports list shows 20 one-line rows grouped by day with repeats as "×N", Conversation lists only real threads, and your manager is woken only for asks.

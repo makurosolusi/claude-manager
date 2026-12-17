@@ -1,1 +1,0 @@
-**New project and Open folder work on Linux servers again.** Folders under `/home` (your own home on a VPS) no longer fail with "folder did not answer", and that message only mentions a macOS privacy prompt on a Mac. [Open Workspace](#/workspace)

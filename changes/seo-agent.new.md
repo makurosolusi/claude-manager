@@ -1,1 +1,0 @@
-**A new SEO agent.** It audits and fixes technical and on-page SEO in your web projects (metadata, sitemaps, structured data, Core Web Vitals) and shows the check that proves each fix. [Open Agents](#/agents)

@@ -1,1 +1,0 @@
-**Browser steps now reach the dashboard live, with warnings.** The dashboard streams each agent browser step to open views within a second, and flags failed requests, page errors, repeat loops, blank pages and an agent idle for over two minutes. A view that asks for fewer frames per second no longer makes the agent's browser run at 30 fps.

@@ -6,6 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.24.2] - 2026-12-17
+
+### Added
+- **Watch the agent's browser next to your chat.** The Workspace panel's Preview tab is now **Browser** (Alt+5): switch between **My app** and **Agent session** to see what the agent is doing live, follow it as it works, switch between sessions, take control and hand back, widen the panel, go full screen or pop it out, and see page errors and failed requests with the agent's steps below the picture. [Open Workspace](#/workspace)
+- **Apps using memory.** The Machine page now lists which apps use the most memory and suggests which idle ones to close so more workers can run; it only suggests, and never closes anything. [Open Machine](#/machine)
+- **A new SEO agent.** It audits and fixes technical and on-page SEO in your web projects (metadata, sitemaps, structured data, Core Web Vitals) and shows the check that proves each fix. [Open Agents](#/agents)
+- **Managers can text you on Telegram.** Ask a manager to send a test or a result and it messages your linked Telegram (`telegram send`); if Telegram isn't linked it tells you to link it in Settings. [Open Settings](#/settings)
+
+### Changed
+- **Browser actions are faster and now show what they changed.** After a click, fill, key press or page load, `browser` prints the page address and title plus what changed on the page (cut at 2500 characters), or says nothing changed, so an agent no longer needs a separate snapshot. Each action starts fewer helper processes.
+- **Agents browse snapshot-first.** The browser guide, the tester prompt and the redirect message now tell agents to read what each action prints, use `browser wait --text` instead of repeating, and take `browser shot` only as evidence; a `wait` that matched no longer says "no change, refs may be stale", and browser tests no longer leave agent-browser daemons running.
+- **Browser agents no longer stall.** `browser wait --text "Saved"` (or `--selector`, `--url`, `--idle`) waits for the page and prints what matched; `browser shot` prints the image size and how to open it; an action repeated 4 times with nothing changing is refused with a hint on what to do instead; and a secret typed in a session stays masked in everything it prints afterwards.
+- **Browser steps now reach the dashboard live, with warnings.** The dashboard streams each agent browser step to open views within a second, and flags failed requests, page errors, repeat loops, blank pages and an agent idle for over two minutes. A view that asks for fewer frames per second no longer makes the agent's browser run at 30 fps.
+- **The Browser tab is finished.** Pinch to zoom the live picture (double-tap fits it again), click a step to pin that moment with its picture until **Back to live**, see a **Blank page** badge when the page stays empty, and the tab and address strips follow your light or dark theme and show their buttons only while you are driving. [Open Workspace](#/workspace)
+- **Managers know claude-manager's own features from the first message.** Each manager now starts with a short map of what it can do (browser, Telegram, other machines, usage, reminders and more, in your Indonesian or English words), and `claude-manager guide "kirim telegram"` finds a feature by your words; managers can also read which idle apps to close with `claude-manager machine apps`.
+- **Remote reports no longer flood you.** Progress and done reports arrive read, the Reports list shows 20 one-line rows grouped by day with repeats as "×N", Conversation lists only real threads, and your manager is woken only for asks.
+- **Quieter node reports.** A node's manager now sends short milestone reports only: an 800-character body, repeats within 10 minutes stored once, and progress at most every 30 minutes.
+
+### Fixed
+- **Restart lines no longer stay in the chat for good, and no longer say "crash" for a host restart.** A resume after a host restart reads "Restarted with the host" (a real crash keeps its label), several restarts show as one muted line, and restarts older than six hours drop out. The image resize hint Claude Code adds ("[Image: original 390x2976, displayed at ...]") no longer shows up as a claude-manager notice.
+- **The side panels no longer crowd each other.** Team, Running, Session and Work keep names, tasks and times on one line, Work counts only tasks a worker is running now, and Session says what its cost covers.
+- **Managers now see that Telegram is linked.** `claude-manager guide "kirim telegram"` no longer says "unknown" on a linked install, Telegram counts as linked only while it is switched on, and `claude-manager machine apps` prints a readable top-10 list (use `--json` for the raw fields).
+- On a Linux server, New project starts in your home folder when it has no Documents folder, and error messages no longer send you to macOS System Settings.
+- **New project and Open folder work on Linux servers again.** Folders under `/home` (your own home on a VPS) no longer fail with "folder did not answer", and that message only mentions a macOS privacy prompt on a Mac. [Open Workspace](#/workspace)
+- **The laptop tunnel keeps working when the dashboard is opened to the network.** With `dashboardHost` set to 0.0.0.0 the ssh-tunnel page (`http://<name>.localhost:<port>`) no longer fails with "forbidden host".
+
 ## [3.24.1] - 2026-12-17
 
 ### Added
