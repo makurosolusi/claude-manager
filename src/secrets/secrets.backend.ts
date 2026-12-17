@@ -162,21 +162,24 @@ export const macStore: Backend = {
 export const KEYRING_LOOKUP_TIMEOUT_MS = 5_000;
 
 /** A keyring lookup that tells "no such item" (value null, no error) from "could not ask" (error text). */
-async function keyringLookup(name: string): Promise<{ value: string | null; error: string | null }> {
-  const r = await runTool(["secret-tool", "lookup", "service", SECRET_SERVICE, "account", name], "", KEYRING_LOOKUP_TIMEOUT_MS);
+async function keyringLookup(name: string, timeoutMs?: number): Promise<{ value: string | null; error: string | null }> {
+  const r = await runTool(["secret-tool", "lookup", "service", SECRET_SERVICE, "account", name], "", timeoutMs);
   if (r.code === 0) return { value: r.out, error: null };
-  if (r.killed) return { value: null, error: `timed out after ${KEYRING_LOOKUP_TIMEOUT_MS} ms` };
+  if (r.killed) return { value: null, error: `timed out after ${timeoutMs} ms` };
   return r.code === 1 && !r.err.trim() ? { value: null, error: null } : { value: null, error: r.err.trim() || `exit ${r.code}` };
 }
 
 /**
- * Removes a secret from the keyring and the file store. The keyring goes first: when it cannot be asked (locked, no
- * session bus, timed out) the rm fails and the file copy stays, so a copy there never silently outlives the rm.
+ * Removes a secret from the keyring and the file store, keyring first. When the keyring cannot be asked (locked, no
+ * session bus, timed out): a desktop rm fails and the file copy stays (an unlock prompt may take long, so no timeout);
+ * a headless rm (5 s timeout) skips the keyring, as headless reads do, removes the file copy and warns.
  */
-async function removeEverywhere(name: string): Promise<void> {
-  const found = await keyringLookup(name);
-  if (found.error !== null) throw new CliError(`secret rm ${name}: the keyring could not be checked (${found.error}), so nothing was removed. Fix: unlock or start the keyring, then run the command again.`, 1, "server");
-  if (found.value !== null) await libsecret.remove(name);
+async function removeEverywhere(name: string, headless: boolean): Promise<void> {
+  const found = await keyringLookup(name, headless ? KEYRING_LOOKUP_TIMEOUT_MS : undefined);
+  if (found.error !== null) {
+    if (!headless) throw new CliError(`secret rm ${name}: the keyring could not be checked (${found.error}), so nothing was removed. Fix: unlock or start the keyring, then run the command again.`, 1, "server");
+    process.stderr.write(`warning: secret rm ${name}: the keyring could not be checked (${found.error}); removed the file copy only. A copy saved earlier in the keyring may remain.\n`);
+  } else if (found.value !== null) await libsecret.remove(name);
   await plainFile.remove(name);
 }
 
@@ -194,7 +197,7 @@ export const desktopStore: Backend = {
   async read(name) {
     return (await plainFile.read(name)) ?? libsecret.read(name);
   },
-  remove: removeEverywhere,
+  remove: (name) => removeEverywhere(name, false),
 };
 
 /**
@@ -206,9 +209,9 @@ export const headlessStore: Backend = {
   label: plainFile.label,
   put: (name, value) => plainFile.put(name, value),
   async read(name) {
-    return (await plainFile.read(name)) ?? (await keyringLookup(name)).value;
+    return (await plainFile.read(name)) ?? (await keyringLookup(name, KEYRING_LOOKUP_TIMEOUT_MS)).value;
   },
-  remove: removeEverywhere,
+  remove: (name) => removeEverywhere(name, true),
 };
 
 /** The store this process writes to now, and why; `platform`, `has` and `env` as for pickBackend. */

@@ -43,7 +43,7 @@ sub="$1"; shift
 for last; do :; done
 case "$sub" in
   store) cat > "$FAKE_STORE/$last";;
-  lookup) [ -n "$FAKE_KEYRING_ERR" ] && { echo "keyring is locked" >&2; exit 2; }; [ -f "$FAKE_STORE/$last" ] || exit 1; cat "$FAKE_STORE/$last";;
+  lookup) [ -n "$FAKE_KEYRING_SLOW" ] && exec sleep 8; [ -n "$FAKE_KEYRING_ERR" ] && { echo "keyring is locked" >&2; exit 2; }; [ -f "$FAKE_STORE/$last" ] || exit 1; cat "$FAKE_STORE/$last";;
   clear) rm -f "$FAKE_STORE/$last";;
 esac
 `;

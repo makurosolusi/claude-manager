@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { runSecret, type SecretDeps } from "../src/commands/secret.command.ts";
-import { desktopStore, headlessStore, keychain, libsecret, macStore, pickBackend, plainFile, secretStoreStatus } from "../src/secrets/secrets.backend.ts";
+import { desktopStore, headlessStore, KEYRING_LOOKUP_TIMEOUT_MS, keychain, libsecret, macStore, pickBackend, plainFile, secretStoreStatus } from "../src/secrets/secrets.backend.ts";
 import { Redactor } from "../src/secrets/secrets.redact.ts";
 import { installFakes } from "./secrets.fake.ts";
 import { removeTempDir, useTempHome } from "./test.home.ts";
@@ -192,21 +192,44 @@ describe("backends", () => {
     expect(await headlessStore.read("tok")).toBeNull();
   });
 
-  test("rm while the keyring cannot be asked fails loudly and removes nothing; a plain miss is not an error", async () => {
+  test("desktop rm while the keyring cannot be asked fails loudly and removes nothing; headless rm warns and removes the file", async () => {
     await headlessStore.put("tok", "v");
     process.env.FAKE_KEYRING_ERR = "1";
+    const warned: string[] = [];
+    const write = process.stderr.write;
+    process.stderr.write = ((t: string) => (warned.push(String(t)), true)) as typeof process.stderr.write;
     try {
-      await expect(headlessStore.remove("tok")).rejects.toThrow(/keyring could not be checked \(keyring is locked\).*nothing was removed/);
-      await expect(desktopStore.remove("tok")).rejects.toThrow("nothing was removed");
+      await expect(desktopStore.remove("tok")).rejects.toThrow(/keyring could not be checked \(keyring is locked\).*nothing was removed/);
       expect(readFileSync(join(ctx.app, "secrets", "tok"), "utf8")).toBe("v");
       expect(await headlessStore.read("tok")).toBe("v"); // a read error on the fallback is just "not there"
       expect(await headlessStore.read("absent")).toBeNull();
+      await headlessStore.remove("tok");
     } finally {
+      process.stderr.write = write;
       delete process.env.FAKE_KEYRING_ERR;
     }
-    await headlessStore.remove("tok"); // no value in the keyring and no error: removes the file
     expect(existsSync(join(ctx.app, "secrets", "tok"))).toBe(false);
+    expect(warned.join("")).toContain("removed the file copy only");
+    await headlessStore.remove("tok"); // a plain miss (no value, no error) is quiet
+    expect(warned).toHaveLength(1);
   });
+
+  test("a hung keyring is given up on after the lookup timeout on headless: read finds nothing, rm warns and removes the file", async () => {
+    await headlessStore.put("tok", "v");
+    process.env.FAKE_KEYRING_SLOW = "1"; // the fake lookup sleeps past KEYRING_LOOKUP_TIMEOUT_MS
+    const warned: string[] = [];
+    const write = process.stderr.write;
+    process.stderr.write = ((t: string) => (warned.push(String(t)), true)) as typeof process.stderr.write;
+    try {
+      expect(await headlessStore.read("absent")).toBeNull();
+      await headlessStore.remove("tok");
+    } finally {
+      process.stderr.write = write;
+      delete process.env.FAKE_KEYRING_SLOW;
+    }
+    expect(existsSync(join(ctx.app, "secrets", "tok"))).toBe(false);
+    expect(warned.join("")).toContain(`timed out after ${KEYRING_LOOKUP_TIMEOUT_MS} ms`);
+  }, 30_000);
 
   test("secret-tool: the value goes on stdin, not argv", async () => {
     await runSecret(["set", "tok"], deps({ backend: libsecret }));
