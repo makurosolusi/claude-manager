@@ -21,13 +21,13 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-d
 
 async function pairCmd(): Promise<number> {
   const config = await loadConfig();
-  const bind = managersSettings(config).settings.dashboardHost;
+  const { dashboardHost: bind, allowedHosts } = managersSettings(config).settings;
   const { code, expiresAt } = await pairCode();
   console.log(`code: ${code}`);
-  console.log(`url:  ${pairUrl(bind, config.dashboardPort ?? DEFAULT_DASHBOARD_PORT, code)}`);
+  console.log(`url:  ${pairUrl(bind, config.dashboardPort ?? DEFAULT_DASHBOARD_PORT, code, allowedHosts[0])}`);
   console.log(`expires at ${clock(expiresAt)} (single use)`);
   // The CLI only sees config; a one-off `dashboard --host` bind is not visible here.
-  if (isLoopbackBind(bind)) console.log("phones reach the dashboard only when it runs with --host 0.0.0.0 (or a LAN/VPN address)");
+  if (isLoopbackBind(bind) && allowedHosts.length === 0) console.log("phones reach the dashboard only when it runs with --host 0.0.0.0 (or a LAN/VPN address)");
   return 0;
 }
 

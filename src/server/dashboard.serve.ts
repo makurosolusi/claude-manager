@@ -1,6 +1,8 @@
 import type { Server, WebSocketHandler } from "bun";
 import { CliError } from "../cli.error.ts";
 import { boundUrls, checkAccess, isLoopbackBind, type Access } from "./access.guard.ts";
+import { isHeadless } from "../machine/machine.headless.ts";
+import { tunnelHint } from "./dashboard.reach.ts";
 import { deviceOf } from "./devices.store.ts";
 import type { WsData } from "./managers.ws.ts";
 
@@ -44,9 +46,10 @@ export function gatedFetch<R>(inner: Fetch<R>, access: Access): Fetch<R | Respon
   };
 }
 
-/** The startup lines: one URL per bound address; a non-loopback bind also says how to pair. */
-export function startupLines(bind: string, port: number): string[] {
-  if (isLoopbackBind(bind)) return [`dashboard: http://127.0.0.1:${port}`];
+/** The startup lines: one URL per bound address; a non-loopback bind also says how to pair; in an ssh session, how to reach it from the laptop. */
+export function startupLines(bind: string, port: number, env: Record<string, string | undefined> = process.env, platform: NodeJS.Platform = process.platform): string[] {
+  const ssh = env.SSH_CONNECTION && isHeadless(platform, env) ? tunnelHint(port, env) : [];
+  if (isLoopbackBind(bind)) return [`dashboard: http://127.0.0.1:${port}`, ...ssh];
   const lines = boundUrls(bind, port).map((u) => `dashboard: ${u}${u.startsWith("http://127.") ? "" : " (LAN; phones must pair)"}`);
-  return [...lines, "pair a device: claude-manager devices pair"];
+  return [...lines, "pair a device: claude-manager devices pair", ...ssh];
 }

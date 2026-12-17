@@ -36,7 +36,7 @@ describe("who may update Claude Code on the remotes", () => {
   });
 
   test("another device or a proxied request gets 403 and no ssh runs", async () => {
-    expect((await call(req("POST", PATH, {}, { "x-forwarded-for": "10.0.0.2" }))).status).toBe(403);
+    expect((await call(req("POST", PATH, {}, { "x-forwarded-for": "10.0.0.2" }))).status).toBe(401); // the access gate: a proxied request must pair first
     const lan = req("POST", PATH, {}, { host: `${LAN}:5757`, origin: `http://${LAN}:5757` });
     expect([401, 403]).toContain((await call(lan, LAN_SESSION, "192.168.1.30")).status);
     expect(ssh).toEqual([]);

@@ -6,6 +6,7 @@ import { run } from "../src/cli.ts";
 import { allowlists } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
+import { pairUrl } from "../src/server/devices.api.ts";
 import {
   deviceOf, devicesPath, LAST_SEEN_WRITE_MS, listDevices, MAX_LIVE_CODES, onRevoke, pair, pairCode, PAIR_CODE_TTL_MS, PAIR_FAILURE_WINDOW_MS,
   PAIR_GLOBAL_MAX_FAILURES, PAIR_LOCKOUT_MS, PAIR_MAX_FAILURES, resetPairLimits, revoke,
@@ -183,6 +184,22 @@ describe("routes", () => {
     expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 
+  test("behind a loopback proxy the lockout is per forwarded client, not per socket peer", async () => {
+    const proxy: WriteSession = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: ["box.tail.ts.net"], allowedOrigins: [] }, "127.0.0.1", PORT) };
+    // the proxy appends the real client last; the first entry is whatever the client claimed
+    const as = (real: string, code: string) => call(pairReq({ code }, { "x-forwarded-for": `10.9.9.9, ${real}` }, "box.tail.ts.net"), "127.0.0.1", proxy);
+    for (let i = 0; i < PAIR_MAX_FAILURES; i++) await as("198.51.100.1", "NOPE1234");
+    expect((await as("198.51.100.1", "NOPE1234")).status).toBe(429); // the guesser is locked out
+    expect((await as("198.51.100.2", "NOPE1234")).status).toBe(403); // another visitor is not
+    expect((await as("198.51.100.2", (await pairCode()).code)).status).toBe(201);
+  });
+
+  test("a direct non-loopback client is keyed on its socket ip, so rotating X-Forwarded-For does not dodge the lockout", async () => {
+    const direct = (i: number) => call(pairReq({ code: "NOPE1234" }, { "x-forwarded-for": `198.51.100.${i}` }), IP);
+    for (let i = 0; i < PAIR_MAX_FAILURES; i++) await direct(i);
+    expect((await direct(99)).status).toBe(429);
+  });
+
   test("a revoked cookie gets 401; DELETE unknown id is 404", async () => {
     const r = await pair((await pairCode()).code, "p", IP);
     if (!r.ok) throw new Error(r.error);
@@ -196,7 +213,10 @@ describe("routes", () => {
     const mk = (host: string) => new Request(`http://${host}/api/devices/pair-code`, { method: "POST", headers: { host, origin: `http://${host}`, "x-cm-token": TOKEN, "content-type": "application/json" }, body: "{}" });
     const ok = await call(mk(`127.0.0.1:${PORT}`), "127.0.0.1");
     expect(ok.status).toBe(201);
-    expect(((await ok.json()) as { url: string }).url).toMatch(new RegExp(`^http://${LAN}:5757/pair#c=[0-9A-Z]{8}$`));
+    // allowedHosts is set, so the link is the proxy's https name, not the LAN address
+    expect(((await ok.json()) as { url: string }).url).toMatch(/^https:\/\/box\.tail\.ts\.net\/pair#c=[0-9A-Z]{8}$/);
+    expect(pairUrl(LAN, PORT, "ABCD2345")).toBe(`http://${LAN}:5757/pair#c=ABCD2345`);
+    expect(pairUrl("127.0.0.1", PORT, "ABCD2345", "dash.example.com")).toBe("https://dash.example.com/pair#c=ABCD2345");
     const r = await pair((await pairCode()).code, "p", IP);
     if (!r.ok) throw new Error(r.error);
     expect((await call(new Request(mk(HOST), { headers: { ...Object.fromEntries(mk(HOST).headers), cookie: `cm_device=${r.token}` } }))).status).toBe(403);

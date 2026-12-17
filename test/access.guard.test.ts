@@ -27,10 +27,16 @@ function req(path: string, host: string, headers: Record<string, string> = {}, m
 const fakeServer = (ip: string) => ({ requestIP: () => ({ address: ip }) }) as unknown as Server<unknown>;
 
 describe("allowlists", () => {
-  test("loopback bind: loopback names only, config lists ignored", () => {
-    expect(local.hosts).toEqual(["127.0.0.1:5757", "localhost:5757"]);
-    expect(local.origins).not.toContain("https://proxy.example");
-    expect(local.proxyHosts).toEqual([]);
+  test("loopback bind: no allowedHosts means loopback names only", () => {
+    const bare = allowlists({ allowedHosts: [], allowedOrigins: [] }, "127.0.0.1", PORT);
+    expect(bare.hosts).toEqual(["127.0.0.1:5757", "localhost:5757"]);
+    expect(bare.proxyHosts).toEqual([]);
+  });
+
+  test("loopback bind with allowedHosts accepts the proxy name but not a LAN address", () => {
+    expect(local.hosts).toEqual(["127.0.0.1:5757", "localhost:5757", "box.tail.ts.net", "box.tail.ts.net:5757"]);
+    expect(local.origins).toContain("https://box.tail.ts.net");
+    expect(local.proxyHosts).toEqual(["box.tail.ts.net", "box.tail.ts.net:5757"]);
   });
 
   test("LAN bind adds the bind address, allowedHosts (bare and :port) and allowedOrigins", () => {
@@ -67,6 +73,8 @@ describe("checkWrite with allowlisted origins", () => {
     expect(evil.ok || evil.res.status).toBe(403);
     const noAccess = await body(`http://${LAN}:${PORT}`, local);
     expect(noAccess.ok || noAccess.res.status).toBe(403);
+    const proxied = await body("https://box.tail.ts.net", local);
+    expect(proxied.ok).toBe(true);
   });
 });
 
@@ -106,6 +114,44 @@ describe("checkAccess", () => {
     }
     expect(isLoopbackRequest(req("/", "box.tail.ts.net"), "127.0.0.1", PORT)).toBe(false);
     expect(checkAccess(req("/api/overview", `${LAN}:5757`), "127.0.0.1", lan, no)!.status).toBe(401);
+  });
+});
+
+describe("checkAccess behind a local proxy on a loopback bind", () => {
+  const XFF = { "x-forwarded-for": PHONE_IP };
+  const PROXY = "box.tail.ts.net";
+
+  test("a proxied request with an allowed Host must pair: 401 on /api, redirect for HTML, pair page open", () => {
+    const r = req("/api/overview", PROXY, XFF);
+    expect(checkAccess(r, "127.0.0.1", local, no)!.status).toBe(401);
+    expect(requestInfo(r).loopback).toBe(false);
+    expect(checkAccess(req("/managers", PROXY, { ...XFF, accept: "text/html" }), "127.0.0.1", local, no)!.status).toBe(302);
+    expect(checkAccess(req("/pair", PROXY, XFF), "127.0.0.1", local, no)).toBeUndefined();
+    expect(checkAccess(req("/api/overview", PROXY, XFF), "127.0.0.1", local, yes)).toBeUndefined();
+  });
+
+  test("each proxy header counts, and an unknown Host is 403", () => {
+    for (const [h, v] of [["forwarded", `for=${PHONE_IP}`], ["x-real-ip", PHONE_IP]]) {
+      expect(checkAccess(req("/api/overview", PROXY, { [h!]: v! }), "127.0.0.1", local, no)!.status).toBe(401);
+    }
+    expect(checkAccess(req("/api/overview", "evil.example", XFF), "127.0.0.1", local, no)!.status).toBe(403);
+  });
+
+  test("an allowedHosts Host without any proxy header must still pair (nginx with only proxy_set_header Host)", () => {
+    for (const [path, method] of [["/api/session", "GET"], ["/ws", "GET"], ["/api/devices/pair-code", "POST"]] as const) {
+      const r = req(path, PROXY, {}, method);
+      expect([path, checkAccess(r, "127.0.0.1", local, no)!.status]).toEqual([path, 401]);
+      expect(requestInfo(r).loopback).toBe(false);
+      expect([path, checkAccess(req(path, PROXY, XFF, method), "127.0.0.1", local, no)!.status]).toEqual([path, 401]);
+    }
+  });
+
+  test("a plain 127.0.0.1 or localhost Host without proxy headers is still loopback: no pairing", () => {
+    for (const host of ["127.0.0.1:5757", "localhost:5757"]) {
+      const r = req("/api/session", host);
+      expect(checkAccess(r, "127.0.0.1", local, no)).toBeUndefined();
+      expect(requestInfo(r).loopback).toBe(true);
+    }
   });
 });
 
@@ -171,9 +217,16 @@ describe("Host guard in handleRequest", () => {
 
 describe("startupLines", () => {
   test("loopback prints the one URL as before", () => {
-    expect(startupLines("127.0.0.1", PORT)).toEqual(["dashboard: http://127.0.0.1:5757"]);
+    expect(startupLines("127.0.0.1", PORT, {})).toEqual(["dashboard: http://127.0.0.1:5757"]);
+  });
+  test("in an ssh session the tunnel hint follows, with the server ip from SSH_CONNECTION", () => {
+    const lines = startupLines("127.0.0.1", PORT, { SSH_CONNECTION: "198.51.100.7 50000 203.0.113.9 22", USER: "deploy" }, "linux");
+    expect(lines[0]).toBe("dashboard: http://127.0.0.1:5757");
+    expect(lines.join("\n")).toContain("ssh -N -L 5757:127.0.0.1:5757 deploy@203.0.113.9");
+    // a desktop (DISPLAY set) in an ssh session gets no "no desktop" hint
+    expect(startupLines("127.0.0.1", PORT, { SSH_CONNECTION: "198.51.100.7 50000 203.0.113.9 22", DISPLAY: ":0" }, "linux")).toEqual(["dashboard: http://127.0.0.1:5757"]);
   });
   test("a LAN bind prints its URL and the pair hint", () => {
-    expect(startupLines(LAN, PORT)).toEqual([`dashboard: http://${LAN}:5757 (LAN; phones must pair)`, "pair a device: claude-manager devices pair"]);
+    expect(startupLines(LAN, PORT, {})).toEqual([`dashboard: http://${LAN}:5757 (LAN; phones must pair)`, "pair a device: claude-manager devices pair"]);
   });
 });

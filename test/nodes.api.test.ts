@@ -87,7 +87,7 @@ describe("reads", () => {
   });
   test("a read without the token or through a proxy is 403", async () => {
     expect((await call(req("GET", "/api/nodes"))).status).toBe(403);
-    expect((await call(req("GET", "/api/nodes", undefined, { ...T, "x-forwarded-for": "10.0.0.2" }))).status).toBe(403);
+    expect((await call(req("GET", "/api/nodes", undefined, { ...T, "x-forwarded-for": "10.0.0.2" }))).status).toBe(401); // the access gate: a proxied request must pair first
   });
 });
 
@@ -123,7 +123,7 @@ describe("writes", () => {
     seed(["n1"]);
     const noToken = req("DELETE", "/api/nodes/n1", undefined, { "x-cm-token": "" });
     expect((await call(noToken)).status).toBe(403);
-    expect((await call(req("DELETE", "/api/nodes/n1", undefined, { "x-forwarded-for": "10.0.0.2" }))).status).toBe(403);
+    expect((await call(req("DELETE", "/api/nodes/n1", undefined, { "x-forwarded-for": "10.0.0.2" }))).status).toBe(401);
     expect(rows()).toEqual(["n1"]);
     expect(sshCalls).toEqual([]);
   });

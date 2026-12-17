@@ -184,7 +184,7 @@ describe("who may write", () => {
   test("no token, a proxy header or a tunnelled browser is 403 and changes nothing", async () => {
     const body = { name: "noc", alias: "noc-1" };
     expect((await call(req("POST", "/api/remotes", body, { "x-cm-token": "" }))).status).toBe(403);
-    expect((await call(req("POST", "/api/remotes", body, { "x-forwarded-for": "10.0.0.2" }))).status).toBe(403);
+    expect((await call(req("POST", "/api/remotes", body, { "x-forwarded-for": "10.0.0.2" }))).status).toBe(401); // the access gate: a proxied request must pair first
     const tunnelled = new Request("http://localhost:5858/api/remotes", {
       method: "POST", body: JSON.stringify(body),
       headers: { host: "localhost:5858", origin: "http://localhost:5858", "x-cm-token": TOKEN, "content-type": "application/json", "sec-fetch-site": "same-origin" },
@@ -198,7 +198,7 @@ describe("who may write", () => {
 describe("GET /api/remotes/events", () => {
   test("needs the token and the owner's own page", async () => {
     expect((await call(req("GET", "/api/remotes/events"))).status).toBe(403);
-    expect((await call(req("GET", "/api/remotes/events", undefined, { ...T, "x-forwarded-for": "10.0.0.2" }))).status).toBe(403);
+    expect((await call(req("GET", "/api/remotes/events", undefined, { ...T, "x-forwarded-for": "10.0.0.2" }))).status).toBe(401);
   });
 
   test("with the host stopped it is one NDJSON line with hostRunning false, then the end", async () => {

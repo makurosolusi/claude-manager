@@ -2,7 +2,7 @@
 
 /**
  * On a headless machine, `service install` tries `loginctl enable-linger <user>` so the service survives logout. Set to
- * false to never touch linger (the status then only reminds the user). Pending the owner's decision (2026-12-17) on whether to keep it on.
+ * false to never touch linger (the status then only reminds the user). The owner approved keeping it on (2026-12-17).
  */
 export const AUTO_LINGER_HEADLESS = true;
 

@@ -53,7 +53,7 @@ describe("who may restart", () => {
 
   test("a remote caller (proxied, or a paired phone's origin) gets 403 local-only", async () => {
     const proxied = await call(req("POST", PATH, {}, { "x-forwarded-for": "203.0.113.9" }));
-    expect(proxied).toMatchObject({ status: 403, body: { code: "local-only" } });
+    expect(proxied).toMatchObject({ status: 401, body: { error: "pair this device first" } }); // the access gate refuses it before the route
     const phoneSession: WriteSession = { ...LOOP, access: { ...LOOP.access!, origins: [PHONE] } };
     const phone = await call(req("POST", PATH, {}, { origin: PHONE }), phoneSession);
     expect(phone).toMatchObject({ status: 403, body: { code: "local-only" } });

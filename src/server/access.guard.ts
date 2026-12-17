@@ -40,20 +40,19 @@ export function boundUrls(bind: string, port: number): string[] {
   return isLoopbackBind(bind) || WILDCARD_BINDS.includes(bind) ? [`http://127.0.0.1:${port}`, ...lan] : lan;
 }
 
-/** Host and Origin allowlists: loopback names always; a non-loopback bind adds its addresses plus config `allowedHosts`/`allowedOrigins`. */
+/**
+ * Host and Origin allowlists: loopback names always; config `allowedHosts`/`allowedOrigins` for any bind (a local reverse
+ * proxy such as Caddy on a loopback bind needs them); a non-loopback bind also adds its own addresses.
+ */
 export function allowlists(cfg: Pick<ManagersSettings, "allowedHosts" | "allowedOrigins">, bind: string, port: number): Access {
   const hosts = new Set(LOCAL_HOSTS.map((h) => `${h}:${port}`));
   const proxyHosts: string[] = [];
-  const extraOrigins: string[] = [];
-  if (!isLoopbackBind(bind)) {
-    for (const a of bindAddresses(bind)) hosts.add(`${hostForm(a)}:${port}`);
-    // A proxy usually sends its own name without a port (https default), so a bare name matches both ways.
-    for (const h of cfg.allowedHosts) proxyHosts.push(...(hasPort(h) ? [h] : [hostForm(h), `${hostForm(h)}:${port}`]));
-    proxyHosts.forEach((h) => hosts.add(h));
-    extraOrigins.push(...cfg.allowedOrigins);
-  }
+  if (!isLoopbackBind(bind)) for (const a of bindAddresses(bind)) hosts.add(`${hostForm(a)}:${port}`);
+  // A proxy usually sends its own name without a port (https default), so a bare name matches both ways.
+  for (const h of cfg.allowedHosts) proxyHosts.push(...(hasPort(h) ? [h] : [hostForm(h), `${hostForm(h)}:${port}`]));
+  proxyHosts.forEach((h) => hosts.add(h));
   const origins = [...hosts].flatMap((h) => [`http://${h}`, `https://${h}`]);
-  return { bind, port, hosts: [...hosts], origins: [...new Set([...origins, ...extraOrigins])], proxyHosts };
+  return { bind, port, hosts: [...hosts], origins: [...new Set([...origins, ...cfg.allowedOrigins])], proxyHosts };
 }
 
 /** The Host header (Bun builds req.url from it, so url.host is the fallback when absent). */
@@ -90,16 +89,20 @@ export const callerOfRequest = (req: Request): Caller | undefined => ACTORS.get(
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 
 /**
- * The gate in front of every fetch-handled request. A loopback bind changes nothing. Otherwise: unknown Host → 403;
- * loopback requests and the pair page/POST pass; else a paired device is required (401 on /api, redirect to /pair for HTML).
+ * The gate in front of every fetch-handled request. A loopback bind lets every request without proxy headers through. Otherwise
+ * (a non-loopback bind, or a proxied request on a loopback bind): unknown Host → 403; loopback requests and the pair page/POST
+ * pass; else a paired device is required (401 on /api, redirect to /pair for HTML).
  */
 export function checkAccess(req: Request, ip: string, access: Access, hasDevice: (req: Request) => boolean): Response | undefined {
+  // Proxy headers, or a Host that is one of allowedHosts: a proxy that sends no headers (nginx without proxy_set_header) is still a proxy.
+  const proxied = PROXY_HEADERS.some((h) => req.headers.has(h)) || access.proxyHosts.includes(hostOf(req));
   const loopbackBind = isLoopbackBind(access.bind);
   // The owner's ssh tunnel (loopback peer, no proxy header, loopback or registered <label>.localhost Host on any port) is as local on a
   // wildcard bind as on a loopback one; its Host never matches access.hosts, which holds the bound port only.
-  const loopback = loopbackBind || isLoopbackRequest(req, ip, access.port) || isTunnelRequest(req, ip);
+  // A proxy (Caddy) on a loopback bind is a remote visitor: the proxy headers take it out of loopback so it must pair.
+  const loopback = loopbackBind ? !proxied : isLoopbackRequest(req, ip, access.port) || isTunnelRequest(req, ip);
   INFO.set(req, { ip, loopback });
-  if (loopbackBind) return undefined;
+  if (loopbackBind && !proxied) return undefined;
   if (!loopback && !access.hosts.includes(hostOf(req))) return fail(HTTP.forbidden, "forbidden host");
   const path = new URL(req.url).pathname.replace(/\/+$/, "") || "/";
   if (loopback || UNPAIRED_OK.includes(path) || hasDevice(req)) return undefined;

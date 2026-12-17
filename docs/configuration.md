@@ -20,7 +20,7 @@
 | `dashboardPort` | `5757` | Port for `dashboard`. `--port` overrides it. |
 | `dashboardPrivacy` | `false` | Start `dashboard` in privacy mode (same as `--privacy`). |
 | `dashboardHost` | `127.0.0.1` | Address `dashboard` binds to. `--host` overrides it. |
-| `allowedHosts` | none | Extra Host header names to accept (VPN, proxy). |
+| `allowedHosts` | none | Extra Host header names to accept (VPN, proxy such as Caddy). Works on a loopback bind too; proxied requests must pair. |
 | `allowedOrigins` | none | Extra `http(s)://` origins to accept. |
 | `hiddenProjects` | none | Absolute project paths hidden from the Projects page. Each entry also hides everything under it. Managed with `projects hide` and `unhide`. |
 | `smart.routing` | `auto` | Subagent routing: `auto`, `saver` or `off`. |
