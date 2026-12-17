@@ -41,3 +41,10 @@ export type RestoreResult = TrashView & { restored: number; kept: number; skippe
 export interface KillTarget { pid: number; startedAt: string }
 /** Per-pid outcome of POST /api/machine/kill. */
 export interface KillResult { pid: number; outcome: "stopped" | "killed" | "gone" | "refused"; message: string }
+/** One app in GET /api/machine/apps: memory per app (helpers included), how long it sat unused and, when worth closing, why. */
+export interface AppRow { asn: string; pid: number; startedAt: string; bundleId: string; name: string; memBytes: number; freedBytes: number;
+  cpu: number; procs: number; idleMin: number | null; protected: string | null;
+  suggest: { score: number; extraWorkers: number; why: string } | null }
+/** GET /api/machine/apps: suggestions first, then the biggest apps. `error` set = nothing was suggested. */
+export interface AppsView { supported: boolean; apps: AppRow[]; availableBytes: number; cap: number; ratio: number; activitySince: string | null;
+  metric: "footprint" | "rss"; scannedAt: string; error?: string; privacy?: true }

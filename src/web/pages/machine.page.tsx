@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { HardDrive } from "lucide-react";
 import type { SystemView, TrashView, UsageView } from "../../server/machine.types.ts";
 import { Async } from "@/components/claude.ui.tsx";
+import { AppsPanel } from "@/components/machine.apps.tsx";
+import { APPS_POLL_MS, useApps } from "@/lib/machine.apps.ts";
 import { CleanupDialog } from "@/components/machine.cleanup.dialog.tsx";
 import { ProcessesPanel } from "@/components/machine.processes.tsx";
 import { SystemPanel } from "@/components/machine.system.tsx";
@@ -36,6 +38,8 @@ export function MachinePage() {
   const [trashTick, bumpTrash] = usePoll(SYSTEM_POLL_MS * 6);
   const sys = useApi<SystemView>("/api/machine/system", {}, sysTick);
   const procs = useApi<ProcsView>("/api/machine/processes", {}, sysTick);
+  const [appsTick, bumpApps] = usePoll(APPS_POLL_MS);
+  const apps = useApps(appsTick);
   const usage = useApi<UsageView>("/api/machine/usage", {}, usageTick);
   const trash = useApi<TrashView>("/api/machine/trash", {}, trashTick);
   // Not polled: a refetch would reset the paged lists under the owner; it moves after a write and on Retry.
@@ -66,6 +70,7 @@ export function MachinePage() {
       <Async state={procs} what="processes" reload={bumpSys}>
         {(p) => <ProcessesPanel procs={p.procs ?? []} hidden={p.privacy === true} supported={p.supported} readOnly={readOnly} busy={busy} onStop={(r) => stop([r], `Stop ${r.label}?`, stopText(r))} onStopAll={(rows) => stop(rows, "Stop all leftovers?", stopAllText(rows))} />}
       </Async>
+      <Async state={apps} what="apps" reload={bumpApps}>{(v) => <AppsPanel view={v} />}</Async>
       <Async state={usage} what="disk use" reload={bumpUsage}>
         {(u) => <UsagePanel view={u} readOnly={readOnly} busy={busy} now={now} onScan={() => void act(async () => { await startScan(); return "Scan started."; })} onClean={clean.open} />}
       </Async>

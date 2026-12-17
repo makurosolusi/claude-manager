@@ -1,4 +1,5 @@
 import { loadConfig } from "../config/config.store.ts";
+import { APPS_SAMPLE_MS, sampleFront } from "../machine/apps.activity.ts";
 import { lessonsTick } from "../lessons/lessons.learn.ts";
 import { refreshPacks } from "../pack/pack.build.ts";
 import { cleanProjectsTick } from "../projects/projects.clean.run.ts";
@@ -29,6 +30,9 @@ export const VAULT_COPY_INTERVAL_MS = 60_000;
 /** How often due reminders are swept; each newly due one notifies the owner once. */
 export const REMINDER_INTERVAL_MS = 60_000;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+let lastSampleError = "";
+/** Logs a failing sample once per distinct message, so a broken `lsappinfo` doesn't fill the log every minute. */
+const logOnce = (log: (line: string) => void, line: string) => { if (line !== lastSampleError) log(line); lastSampleError = line; };
 
 /** What the timers act on; everything is the host's own, built before the timers start. */
 export interface HostTimerDeps {
@@ -65,6 +69,7 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, watch,
     setInterval(() => (markTick("market"), void marketRefreshTick({
       log, notify: (text) => void runNotify(notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),
     })), MARKET_REFRESH_INTERVAL_MS),
+    setInterval(() => (markTick("apps"), void sampleFront(Date.now()).catch((err: unknown) => logOnce(log, `front-app sample failed: ${msg(err)}`))), APPS_SAMPLE_MS), // no-op off macOS
     setInterval(() => {
       markTick("vault.copy");
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));

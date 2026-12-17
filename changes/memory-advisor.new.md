@@ -1,0 +1,1 @@
+**Apps using memory.** The Machine page now lists which apps use the most memory and suggests which idle ones to close so more workers can run; it only suggests, and never closes anything. [Open Machine](#/machine)
