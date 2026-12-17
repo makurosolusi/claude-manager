@@ -31,17 +31,20 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
     <>
     {g.day && <li aria-hidden className="px-1 pt-2 text-xs font-medium text-muted-foreground">{g.day}</li>}
     <li className={cn("rounded-md border", !unread && "opacity-70")}>
-      <div className="flex items-center gap-1 pr-1">
+      <div className="flex flex-wrap items-center gap-x-1 pr-1">
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
-          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9">
+          className="flex min-h-11 min-w-0 basis-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9 sm:basis-0 sm:flex-1">
           <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground transition-transform", open && "rotate-90")} />
           <Badge variant="outline" className={cn("uppercase", TONE_CLASSES[kindTone(r.kind)].badge)}>{r.kind}</Badge>
           <span className={cn("min-w-0 flex-1 truncate", unread && "font-medium")}>{r.title}</span>
           {g.count > 1 && <Badge variant="secondary" className="flex-none">×{g.count}</Badge>}
-          {r.from && <span className="max-w-40 flex-none truncate text-xs text-muted-foreground">from {r.from}</span>}
-          <time dateTime={new Date(r.createdAt).toISOString()} className="flex-none text-xs text-muted-foreground">{fmtRelative(new Date(r.createdAt).toISOString(), now)}</time>
         </button>
-        {unread ? <Button size="sm" variant="outline" disabled={busy} aria-label={`Mark done: ${r.title}`} onClick={() => onAck(g.ids)}>Done</Button> : <span className="px-2 text-xs text-muted-foreground">Handled</span>}
+        {/* Meta sits beside the button, not in it: under the title on a phone, after it from sm up; it truncates, the action never shrinks. */}
+        <span className="flex min-w-0 flex-1 items-center gap-2 truncate pl-8 text-xs text-muted-foreground sm:order-none sm:flex-none sm:pl-0">
+          {r.from && <span className="min-w-0 truncate sm:max-w-40">from {r.from}</span>}
+          <time dateTime={new Date(r.createdAt).toISOString()} className="flex-none">{fmtRelative(new Date(r.createdAt).toISOString(), now)}</time>
+        </span>
+        {unread ? <Button size="sm" variant="outline" disabled={busy} className="flex-none" aria-label={`Mark done: ${r.title}`} onClick={() => onAck(g.ids)}>Done</Button> : <span className="flex-none px-2 text-xs text-muted-foreground">Handled</span>}
       </div>
       {open && (
         <div className="flex flex-col gap-1 border-t px-3 py-2">
@@ -54,7 +57,7 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
   );
 }
 
-/** Reports of one remote: unread first, 20 one-line rows grouped by day then Show more, filters by kind and unread, Mark all done. The text is the remote's own: markdown without links, never HTML. */
+/** Reports of one remote: unread first, 20 one-line rows grouped by day then Show more, filters by kind and unread, Mark all read. The text is the remote's own: markdown without links, never HTML. */
 export function RemoteReports({ name, unread, now, notify, onChanged }: { name: string; unread: number; now: number; notify: Notify; onChanged: () => void }) {
   const [kind, setKind] = useState<string | undefined>();
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -86,7 +89,7 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
   const filtered = kind !== undefined || unreadOnly;
   // Filtered: only the unread rows loaded under the filter (at most MAX_ACK_IDS); unfiltered: everything.
   const markIds = shownUnread.slice(0, MAX_ACK_IDS);
-  const markLabel = filtered ? `Mark ${markIds.length} shown as done` : "Mark all done";
+  const markLabel = filtered ? `Mark ${markIds.length} shown as read` : "Mark all read";
   const ack = async (target: { ids: string[] } | { all: true }) => {
     setBusy(true);
     try {
