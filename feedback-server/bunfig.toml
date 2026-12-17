@@ -1,4 +1,5 @@
 # Don't auto-install peer deps: bun-plugin-tailwind peers on `bun`, which would put the npm `bun` executable in node_modules/.bin.
+# So every required peer of a runtime dependency must be listed in package.json (elysia needs @sinclair/typebox).
 [install]
 peer = false
 
