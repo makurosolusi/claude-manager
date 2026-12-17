@@ -197,7 +197,7 @@ describe("migration v5", () => {
     const dir = v4db();
     const db = openDb(dir);
     const first = state(db);
-    expect(first.version).toBe(6);
+    expect(first.version).toBe(7);
     expect(first.rows).toEqual([
       { id: 1, title: "a", status: "new", trashed_at: null, trashed_from: null },
       { id: 2, title: "b", status: "trashed", trashed_at: 42, trashed_from: null },
