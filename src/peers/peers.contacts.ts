@@ -25,9 +25,16 @@ export function saveContact(db: Database, c: Omit<Contact, "blocked" | "lastSeen
   db.query(`INSERT INTO contacts (device_id, name, sign_pub, box_pub, trust, last_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
     ON CONFLICT(device_id) DO UPDATE SET name = excluded.name, sign_pub = excluded.sign_pub, box_pub = excluded.box_pub, trust = excluded.trust,
       last_seen = COALESCE(excluded.last_seen, contacts.last_seen)`).run(c.deviceId, shownName(c.name, c.deviceId), c.signPub, c.boxPub, c.trust, c.lastSeen ?? null);
+  db.query("DELETE FROM meta WHERE key = ?").run(unlinkedKey(c.deviceId));
 }
 
 export const setBlocked = (db: Database, id: string, blocked: boolean): void => void db.query("UPDATE contacts SET blocked = ? WHERE device_id = ?").run(blocked ? 1 : 0, id);
+
+const unlinkedKey = (id: string): string => `unlinked:${id}`;
+
+/** Remembers that the owner unlinked this device, so nothing relinks it by itself (node auto-link); a later link made by hand clears it. */
+export const markUnlinked = (db: Database, id: string): void => void db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, '1')").run(unlinkedKey(id));
+export const wasUnlinked = (db: Database, id: string): boolean => db.query("SELECT 1 FROM meta WHERE key = ?").get(unlinkedKey(id)) !== null;
 
 export function deleteContact(db: Database, id: string): void {
   db.query("DELETE FROM contacts WHERE device_id = ?").run(id);

@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { deleteContact, findContact, getContact, saveContact, setBlocked, type Contact } from "./peers.contacts.ts";
+import { deleteContact, findContact, getContact, markUnlinked, saveContact, setBlocked, type Contact } from "./peers.contacts.ts";
 import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
 import { expectOk, relayCall, RelayError, type PeersCtx } from "./peers.relay.ts";
 
@@ -39,6 +39,7 @@ export async function unlinkDevice(ctx: PeersCtx, db: Database, text: string): P
   const c = findContact(db, text);
   const relay = await tellRelay(ctx, "DELETE", `/links/${c.deviceId}`, [200, 404]);
   deleteContact(db, c.deviceId);
+  markUnlinked(db, c.deviceId);
   return { contact: c, relay };
 }
 
