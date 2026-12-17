@@ -106,4 +106,20 @@ running after logout, run this once:
 
     loginctl enable-linger $USER
 
-`service status` reminds you while linger is off. It is never enabled for you.
+`service status` reminds you while linger is off. On a desktop it is never
+enabled for you. On a headless machine (Linux with no `DISPLAY` and no
+`WAYLAND_DISPLAY`, such as a VPS), `service install` runs
+`loginctl enable-linger <user>` for you before it starts the service. If linger
+is still off afterwards (no polkit), install polkitd or run
+`sudo loginctl enable-linger <user>`. The attempt is the constant
+`AUTO_LINGER_HEADLESS` in `src/service/service.linux.ts`.
+
+## Linux server (VPS)
+
+Service mode needs systemd as the running init (`/run/systemd/system` exists).
+Without it (most containers), `service install` says so; run
+`claude-manager dashboard` under the container's restart policy, or in tmux.
+
+Run `systemctl --user` as a real login of the same user: log in over ssh, not
+`su` or `sudo`. If a step fails with a bus error, the error says to do that or
+to `export XDG_RUNTIME_DIR=/run/user/$(id -u)`. root uses the same user unit.
