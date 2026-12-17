@@ -38,6 +38,7 @@ import { useSessionSmart } from "@/lib/smart.client.ts";
 import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
 import { takeDraft } from "@/lib/workspace.draft.ts";
+import { chatDraftKey, clearDraft } from "@/lib/chat.draft.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { useChatMeta } from "@/lib/workspace.meta.ts";
@@ -108,6 +109,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const requests = inbox.requests.filter((r) => r.managerId === id);
   const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
   useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);
+  // A chat that no longer exists keeps no draft.
+  useEffect(() => { if (s.load.state === "not-found") clearDraft(chatDraftKey(id)); }, [s.load.state]);
   // Show in chat, and a link's `?locate=` once the first page of history is in.
   const locator = useChatLocate(act.loadEarlier, s.load.state === "ready" && !!s.manager && !history && !act.earlier.loading);
 
@@ -205,8 +208,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {team && <ActivityStrip speaker={speaker} live={live} mood={runMood} label={runLabel} summary={summary} outcome={outcome} onOpen={dock.focusRunning} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
-            onSend={(t, images) => { setStopped(false); scroll.follow(); out.send(t, images); }}
-            onSendNow={(t, images) => { setStopped(false); scroll.follow(); out.send(t, images, true); }}
+            draftKey={chatDraftKey(id)}
+            onSend={(t, images) => { setStopped(false); scroll.follow(); return out.send(t, images); }}
+            onSendNow={(t, images) => { setStopped(false); scroll.follow(); return out.send(t, images, true); }}
             working={working}
             onStop={() => { setStopped(true); act.actions.interrupt(); }}
             onNewChat={() => { location.hash = workspaceHref(root?.id); }}

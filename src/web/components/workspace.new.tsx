@@ -8,6 +8,7 @@ import { CapCard, HostDownCard, ProblemCard } from "@/components/workspace.state
 import { parseCap } from "@/lib/managers.list.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
 import type { PermissionMode, WorkspaceRoot } from "@/lib/workspace.client.ts";
+import { newChatDraftKey } from "@/lib/chat.draft.ts";
 import type { DraftCarry } from "@/lib/workspace.draft.ts";
 import { existingActions, failureActions, startFirstChat, type StartFailure } from "@/lib/workspace.new.start.ts";
 import { ManagerExistsDialog } from "@/components/manager.exists.dialog.tsx";
@@ -63,19 +64,22 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
   const hero = agent ? heroOf(agent, data.snap) : heroOf("manager", undefined);
   const put = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
 
-  const start = async (text: string, images: { id: string; name?: string }[], key: AgentKey | null = agent, confirmNew = false) => {
-    if (!key) return;
+  /** Resolves true once the chat started (the box's saved draft goes then). */
+  const start = async (text: string, images: { id: string; name?: string }[], key: AgentKey | null = agent, confirmNew = false): Promise<boolean> => {
+    if (!key) return false;
     setStarting(true);
     setFailed(null);
     const r = await startFirstChat(root.id, key, { text, images, model, mode, confirmNew });
     setStarting(false);
     if (!r.ok) {
       const exists = r.failure.existing && existingActions(r.failure.existing, { text, images }, (id) => { location.hash = workspaceHref(root.id, id); handFocusOver(); }, () => void start(text, images, key, true));
-      return setFailed({ ...r.failure, ...failureActions(r.failure, (k) => void start(text, images, k)), ...(exists ? { exists, cancel: () => { setFailed(null); put(text); attach.restore(images); } } : {}) });
+      setFailed({ ...r.failure, ...failureActions(r.failure, (k) => void start(text, images, k)), ...(exists ? { exists, cancel: () => { setFailed(null); put(text); attach.restore(images); } } : {}) });
+      return false;
     }
     onChat();
     location.hash = workspaceHref(root.id, r.id);
     handFocusOver();
+    return true;
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pt-[8vh] pb-8 max-sm:pt-4">
@@ -88,7 +92,8 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           : failed && <ProblemCard readOnly={readOnly} problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} onSignIn={onSignIn && (() => onSignIn(failed.retry))} />}
         {failed?.plain && !failed.down && !failed.existing && !cap && !readOnly && <PlainInstead name={hero.manager?.nickname ?? hero.name} onPick={failed.plain} />}
         <WorkspaceComposer
-          onSend={(t, i) => void start(t, i)}
+          draftKey={newChatDraftKey(root.id)}
+          onSend={(t, i) => start(t, i)}
           working={false}
           starting={starting || hero.pending === "loading"}
           onStop={() => {}}
