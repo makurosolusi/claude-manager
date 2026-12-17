@@ -153,20 +153,23 @@ describe("work summary", () => {
 
 describe("status line", () => {
   const props = { speaker, live: true, mood: "waiting" as const, label: "waiting on 4 bots" };
-  test("with onOpen it is one button that controls the dock, with no chips", () => {
-    const out = renderToStaticMarkup(createElement(ActivityStrip, { ...props, onOpen: () => {} }));
-    expect(out).toMatch(/^<button type="button"/);
-    expect(out).toContain('aria-controls="chat-dock"');
+  const team = { workers: [], pool: [], entries: [], onOpenChanges: () => {} };
+  test("with a team it is a section with the manager's line and no bare chevron button", () => {
+    const out = renderToStaticMarkup(createElement(ActivityStrip, { ...props, team }));
+    expect(out).toContain("<section");
     expect(out).toContain("Max");
     expect(out).toContain("waiting on 4 bots");
-    expect(out).not.toContain("<ul");
+    expect(out).not.toContain("aria-controls");
   });
-  test("an ended turn shows its summary in the same button", () => {
-    const out = renderToStaticMarkup(createElement(ActivityStrip, { ...props, live: false, summary: "3 bots · 4m · $0.38", outcome: "done", onOpen: () => {} }));
+  test("an ended turn shows its summary", () => {
+    const out = renderToStaticMarkup(createElement(ActivityStrip, { ...props, live: false, summary: "3 bots · 4m · $0.38", outcome: "done", team }));
     expect(out).toContain("3 bots · 4m · $0.38");
-    expect(out).toContain('aria-controls="chat-dock"');
+    expect(out).not.toContain("View changes");
   });
-  test("without onOpen (the terminal view) it stays a section", () => {
+  test("an idle team with nothing to say renders nothing", () => {
+    expect(renderToStaticMarkup(createElement(ActivityStrip, { ...props, live: false, team }))).toBe("");
+  });
+  test("without a team (the terminal view) it stays a plain section", () => {
     const out = renderToStaticMarkup(createElement(ActivityStrip, props));
     expect(out).toContain("<section");
     expect(out).not.toContain("aria-controls");
