@@ -112,6 +112,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/browser/sessions/:id/navigate", reason: "dashboard only: a chat link goes to the browser the owner already holds; the route refuses agent callers, and an agent navigates with the `open` verb of `claude-manager browser`" },
   { method: "POST", path: "/api/files/reveal", reason: "dashboard only: the owner's Reveal and Open on a path in chat run the computer's own file manager or default app on this machine; the route refuses agents and any request that did not come from this computer" },
   { method: "HEAD", path: "/api/files/serve", reason: "read only: HEAD of the file route answers its headers with no body; the dashboard routes it as a write route only because it lets GET through alone" },
+  { method: "POST", path: "/api/update/run", reason: "dashboard only: the owner's Update button from this computer or his ssh tunnel; from Terminal `claude-manager update` does the same" },
   { method: "POST", path: "/api/workspace/upload", reason: "dashboard only: the browser sends raw file bytes (a dropped file or pasted image); an agent writes files with its own tools" },
   { method: "PUT", path: "/api/workspace/files/text", reason: "dashboard only: the Workspace editor saves a file with an etag check; an agent edits files with its own tools" },
   { method: "POST", path: "/api/workspace/files/ops", reason: "dashboard only: the Workspace file tree creates, renames and deletes with the owner's click and confirmation; an agent uses its own tools" },
