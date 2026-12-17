@@ -61,6 +61,7 @@ import { storageModule } from "./storage.api.ts";
 import { statusLineModule } from "./statusline.api.ts";
 import { updateModule } from "./update.api.ts";
 import { updateRunModule } from "./update.run.api.ts";
+import { rebindModule } from "./dashboard.rebind.api.ts";
 import { terminalModule } from "./terminal.api.ts";
 import { workersModule } from "./workers.api.ts";
 import { workspaceModule } from "./workspace.api.ts";
@@ -154,6 +155,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   configModule, // /api/config (exact path)
   updateModule, // /api/update (exact path, read-only)
   updateRunModule, // /api/update/run (exact path; POST starts the update, this computer or its ssh tunnel only)
+  rebindModule, // /api/dashboard/rebind and /api/dashboard/rebind/confirm (exact paths)
   whatsnewModule, // /api/whatsnew, /api/whatsnew/seen and /api/whatsnew/media/:name (own prefix, no overlap)
   workspaceModule, // /api/workspace/{roots,upload,history} (exact paths, no overlap)
   filesModule, // /api/workspace/files/* (own prefix, no overlap)

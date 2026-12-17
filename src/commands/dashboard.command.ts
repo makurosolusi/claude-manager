@@ -33,7 +33,8 @@ import { startTrashPurgeLoop } from "./dashboard.trash.tick.ts";
 import { recordSync, startSyncLoop } from "./dashboard.sync.tick.ts";
 import { formatSync } from "./sync.command.ts";
 import { rotateServiceLog } from "../service/service.manager.ts";
-import { isSupervised } from "../service/service.units.ts";
+import { isSupervised, RESTART_EXIT_CODE } from "../service/service.units.ts";
+import { revertOnStartFailure, watchPending } from "../server/dashboard.bind.pending.ts";
 
 export { finalizeSleepTick, recordSync, syncTick } from "./dashboard.sync.tick.ts";
 
@@ -102,11 +103,16 @@ Options:
         console.log(formatSync(r));
         return serve(db, port, meta, session, hub);
       })
-      .catch((err) => {
+      .catch(async (err: Error) => {
+        // An "Apply now" change that can't start puts the old address back; the supervisor then starts it there.
+        const reverted = await revertOnStartFailure(db, err);
         hub.stop();
         db.close();
+        if (reverted) return null;
         throw err;
       });
+    if (!server) return RESTART_EXIT_CODE;
+    const unwatch = watchPending(db);
     const timer = startSyncLoop(db, state, readOnly);
     const reaper = startOrphansLoop(state, readOnly);
     const purger = startTrashPurgeLoop(readOnly);
@@ -115,6 +121,7 @@ Options:
     for (const line of startupLines(bind, server.port ?? port)) console.log(line);
     await new Promise<void>((resolve) =>
       process.once("SIGINT", () => {
+        unwatch();
         clearInterval(timer);
         if (reaper) clearInterval(reaper);
         if (purger) clearInterval(purger);

@@ -57,4 +57,10 @@ export type AgentPatch = Partial<Omit<AgentInput, "name" | "model">> & {
   reset?: true | ResetField[];
 };
 export interface AgentWriteResult { agent: AgentDetail; applied: number /* installs re-applied */; etag: string }
-export interface SessionInfo { write: boolean; token: string | null; local?: boolean; tunnel?: boolean }
+/** A dashboard address change waiting for the new page to confirm it, and one that went back to the old values. */
+export interface SessionBind { host: string; port: number }
+export interface SessionInfo {
+  write: boolean; token: string | null; local?: boolean; tunnel?: boolean;
+  pendingBind?: { nonce: string; next: SessionBind; deadline: number } | null;
+  bindReverted?: { previous: SessionBind; attempted: SessionBind; reason: string } | null;
+}

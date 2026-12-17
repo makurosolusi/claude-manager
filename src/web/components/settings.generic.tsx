@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { CHECK_BOX, SELECT } from "@/components/budget.panel.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { BIND_KEYS, BindApply } from "@/components/settings.bind.apply.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -136,6 +137,7 @@ export function GenericSettingRow({ entry, row, etag, canChange, onSaved }: Prop
         onCancel={() => { setConfirming(null); setDraft(draftOf(row)); }} onConfirm={() => { const c = confirming; setConfirming(null); if (c) void save(c.change); }} />
       <div className="flex flex-wrap items-center gap-2 sm:justify-end">
         {control}
+        {BIND_KEYS.includes(row.key) && !locked && <BindApply onDone={onSaved} />}
         {canReset && (
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void save({ reset: true })} title={`Reset to ${draftOf({ type: row.type, value: row.default }) || "none"}`}>
             <RotateCcw aria-hidden />Reset
