@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { AppRow, AppsView } from "../../server/machine.types.ts";
+import type { AppQuitResult, AppQuitTarget, AppRow, AppsView } from "../../server/machine.types.ts";
 import type { ApiState } from "./api.client.ts";
-import { getSession, loadSession } from "./api.write.ts";
+import { getSession, loadSession, sendJson } from "./api.write.ts";
 import { fmtBytes } from "./machine.ts";
 
 const APPS_API = "/api/machine/apps";
@@ -44,7 +44,13 @@ export const APPS_POLL_MS = 30_000;
 /** Most apps shown: the suggestions plus the biggest others. */
 export const APPS_SHOWN = 15;
 export const APPS_UNSUPPORTED = "Finding apps to close isn't supported on this system yet. It works on macOS.";
-export const APPS_NOTE = "Only suggestions. Nothing is closed from here. Save your work in an app before you quit it.";
+export const APPS_NOTE = "Show brings an app forward so you can save and quit it yourself. Quit stops it now: unsaved work may be lost.";
+export const QUIT_WARNING = "Quit stops the app at once. If it doesn't save on its own, unsaved work is lost. Use Show first to save it yourself.";
+export const FORCE_WARNING = "This app ignored the quit. Force quit ends it immediately and unsaved work is lost.";
+
+/** Show, quit or force quit one listed app (POST /api/machine/apps/quit); the server rechecks it is still the app listed. */
+export const closeApp = (a: AppRow, mode: AppQuitTarget["mode"]) =>
+  sendJson<AppQuitResult>("POST", `${APPS_API}/quit`, { asn: a.asn, pid: a.pid, startedAt: a.startedAt, bundleId: a.bundleId, mode, confirm: true, ...(mode === "force" ? { confirmForce: true } : {}) }, "*");
 
 /** The suggestions first, then the other apps (largest first), at most `APPS_SHOWN` rows. */
 export function shownApps(view: AppsView): { suggested: AppRow[]; others: AppRow[] } {

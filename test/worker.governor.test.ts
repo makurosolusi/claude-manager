@@ -4,7 +4,8 @@ import { tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { holdReason, governorResult, RUNNING_FRESH_MS, WORKERS_MAX, workerCap } from "../src/policy/worker.governor.ts";
+import { holdReason, governorResult, memoryBound, RUNNING_FRESH_MS, WORKERS_MAX, workerCap } from "../src/policy/worker.governor.ts";
+import { HOLD_EPISODE_GAP_MS, readHeld } from "../src/policy/worker.held.ts";
 import { availableMemory, parseMeminfo, parseVmStat, resetMemoryCache } from "../src/storage/machine.memory.ts";
 import { WorkerRegistry } from "../src/host/workers.registry.ts";
 import { writeWorkersJson } from "../src/host/workers.unsafe.ts";
@@ -98,6 +99,12 @@ describe("governor", () => {
     expect(workerCap({ availableBytes: 40 * GB, load1: 9.2, cores: 8 })).toBe(2);
     expect(workerCap({ availableBytes: 0.5 * GB, load1: 30, cores: 8 })).toBe(1);
   });
+  test("memory-bound means memory alone sets the cap", () => {
+    expect(memoryBound({ availableBytes: 1.1 * GB, load1: 9.2, cores: 8 })).toBe(true);
+    expect(memoryBound({ availableBytes: 40 * GB, load1: 11, cores: 8 })).toBe(false);
+    expect(memoryBound({ availableBytes: 3.3 * GB, load1: 9.2, cores: 8 })).toBe(false); // memory and load both allow 2
+    expect(memoryBound({ availableBytes: 40 * GB, load1: 0, cores: 8 })).toBe(false); // the hard maximum
+  });
   test("the hold reason is plain", () => {
     expect(holdReason(2, { availableBytes: 3.3 * GB, load1: 9.2, cores: 8 })).toBe("Holding this worker: 2 running, the machine has 3.3 GB available and load 9.2 (cap 2). Wait for one to finish.");
   });
@@ -126,10 +133,44 @@ describe("governor", () => {
     const me = { ...input, tool_use_id: "me" };
     test("holds a launch at the cap, lets it through below it, and ignores stale and worker calls", () => {
       file([T0 - 1000]);
-      expect(governorResult(me, {}, T0, tight)?.reason).toBe("Holding this worker: 1 running, the machine has 1.1 GB available and load 9.2 (cap 1). Wait for one to finish.");
+      expect(governorResult(me, {}, T0, tight)?.reason).toBe("Holding this worker: 1 running, the machine has 1.1 GB available and load 9.2 (cap 1). Wait for one to finish. The owner can free memory on the dashboard: Machine › Apps using memory.");
       expect(governorResult(me, {}, T0, roomy)).toBeNull();
       expect(governorResult({ ...me, agent_id: "a1" }, {}, T0, tight)).toBeNull();
       expect(governorResult({ ...me, tool_name: "Bash" }, {}, T0, tight)).toBeNull();
+    });
+    describe("the held marker", () => {
+      const busy = () => ({ availableBytes: 40 * GB, load1: 11, cores: 8 }); // load-bound: plenty of memory
+      test("is written on a hold only, with the memory limit named, and the episode keeps its start", () => {
+        file([T0 - 1000]);
+        expect(governorResult(me, {}, T0, roomy)).toBeNull();
+        expect(readHeld(MID)).toBeNull();
+        governorResult(me, {}, T0, tight);
+        governorResult(me, {}, T0 + 5 * 60_000, tight);
+        expect(readHeld(MID)).toEqual({ since: T0, last: T0 + 5 * 60_000, availableBytes: 1.1 * GB, memoryBound: true });
+        const later = T0 + 5 * 60_000 + HOLD_EPISODE_GAP_MS + 1;
+        file([later - 1000]); // the first worker's entry has gone stale by now
+        governorResult(me, {}, later, tight);
+        expect(readHeld(MID)?.since).toBe(later);
+      });
+      test("a load hold says so, and its hold text does not point to memory", () => {
+        file([T0 - 1000]);
+        const r = governorResult(me, {}, T0, busy);
+        expect(readHeld(MID)?.memoryBound).toBe(false);
+        expect(r?.reason).not.toContain("Apps using memory");
+      });
+      test("a marker that cannot be written leaves the decision as it was, with one stderr line", () => {
+        file([T0 - 1000]);
+        mkdirSync(join(home, "host", "workers", `${MID}.held.json`), { recursive: true }); // a folder where the file goes
+        const lines: string[] = [];
+        const write = process.stderr.write;
+        process.stderr.write = ((s: string) => { lines.push(String(s)); return true; }) as typeof process.stderr.write;
+        try {
+          expect(governorResult(me, {}, T0, tight)?.rule).toBe("worker:governor");
+        } finally {
+          process.stderr.write = write;
+        }
+        expect(lines.filter((l) => l.includes("could not record the hold"))).toHaveLength(1);
+      });
     });
     test("a stale entry does not count, a fresh one beside it does", () => {
       file([T0 - RUNNING_FRESH_MS - 1000]);
