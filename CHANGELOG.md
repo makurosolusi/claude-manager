@@ -6,6 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.24.0] - 2026-12-17
+
+### Added
+- **The chat's side panels are easier to use.** Files shows a grid or a list with a viewer, every panel can expand into a large view, and you can drag the dock's left edge to widen it.
+- **See the whole conversation between your machines.** Open a remote on the Remotes page to read its reports and what this laptop sent it, and on a node the Machine page shows its conversation with the laptop, newest at the bottom. [Open Remotes](#/remotes)
+- **Workers now have a size and a limit.** A manager can't start more workers than your machine's free memory and load allow, and the worker list warns when one runs past twice its size or edits files outside its brief. [Open Workspace](#/workspace)
+- **Status questions on Telegram are answered at once.** Ask "berapa persen" or "status" and the host replies within seconds with tasks done, running workers, what the manager is doing and the last node report, even while the manager is busy.
+
+### Changed
+- **Host bugs show in the event log.** The Telegram silence alert and the "(project unknown)" fallback now appear as `bug` events in the dashboard, not only in the host log.
+- **macOS keeps your privacy grants across updates.** claude-manager needs no privacy permission in normal use, and when you give one (for a project in Documents, say) `install` and `update` now sign it with this Mac's own local signature, so the permission stays after the next update; `claude-manager doctor` shows whether it is in place.
+- **Targeted tests catch more.** `claude-manager test --changed` now also runs tests two imports away and a small list tied to shared behaviour (identity line, handoff menu, approvals), and names any it leaves out at the 80-file cap.
+- `bun test` now stops with a clear message when your Bun is not the version package.json pins, so a failure can't hide behind a different Bun.
+- **Tabs, icon buttons, selects and toasts look and behave the same everywhere.** Long tab rows, Settings sections, the sidebar and filter chips scroll with a fade at the edge, Esc leaves the code editor, empty panels offer one action, Alt+1 to Alt+5 switch the Files panel tabs, the Files panel has a Back to chat button on phones, and Browser, Tasks and Remotes open with a one-line summary.
+
+### Fixed
+- **Finished workers leave "running".** A worker that has ended, but whose end the host never saw, now drops off the board and stops counting toward the launch limit within a minute.
+- **Managers keep working when autopilot restarts a frozen host.** The new host takes over each running chat manager and its workers where it left off, instead of stopping them all.
+- **Browsing or opening a folder no longer freezes claude-manager.** A folder that hangs (a macOS privacy prompt nobody answered, a dead network drive) now shows as unavailable after about 2 seconds, and your managers and workers keep running.
+- **A task your manager already marked in progress now follows its worker.** Delegating without a `Task: #n` line no longer leaves that task stuck and adds a duplicate row. [Open Tasks](#/tasks)
+- **A Telegram answer is no longer lost when the host restarts.** If your manager answered just before a restart, you now get that answer (marked as delayed), or the question is asked once more.
+- **Tables in Telegram arrive readable.** Narrow tables show as aligned blocks, wide ones as one small card per row, and very long ones stop after 15 rows with a pointer to the dashboard.
+
 ## [3.23.1] - 2026-12-16
 
 ### Added

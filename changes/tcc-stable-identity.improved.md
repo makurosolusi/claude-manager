@@ -1,1 +1,0 @@
-**macOS keeps your privacy grants across updates.** claude-manager needs no privacy permission in normal use, and when you give one (for a project in Documents, say) `install` and `update` now sign it with this Mac's own local signature, so the permission stays after the next update; `claude-manager doctor` shows whether it is in place.

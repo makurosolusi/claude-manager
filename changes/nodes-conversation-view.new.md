@@ -1,1 +1,0 @@
-**See the whole conversation between your machines.** Open a remote on the Remotes page to read its reports and what this laptop sent it, and on a node the Machine page shows its conversation with the laptop, newest at the bottom. [Open Remotes](#/remotes)
