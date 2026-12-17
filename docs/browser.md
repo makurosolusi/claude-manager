@@ -57,6 +57,8 @@ claude-manager browser login admin https://example.com   # opens a visible windo
 claude-manager browser profiles                          # list, note, rm
 ```
 
+On Linux with no display (a VPS) `browser login` runs the browser headless instead: it prints the Browser page link of that session, you log in in the live view and press **Done**, and the command confirms the saved profile. It gives up after `--timeout` minutes (default 15) and closes only that session. `--headed` and `--headless` override the detection.
+
 Cookies and logins stay in the profile and are reused by later sessions. Passwords are never stored by claude-manager.
 
 One Chrome can use a profile at a time. When a profile is busy, a new session works on a **copy** (the tile says "admin (copy)"), deleted when that session closes. The caveat: Chrome writes cookies lazily, so a login made less than about 35 seconds before the copy may be missing from it.

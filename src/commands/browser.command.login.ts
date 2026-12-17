@@ -5,6 +5,7 @@ import { noteProfile } from "../browser/browser.profiles.ts";
 import { readSession, updateSession } from "../browser/browser.registry.ts";
 import { closeById, openSession } from "../browser/browser.session.ts";
 import { ownerOnly } from "./browser.command.guard.ts";
+import { HEADLESS_LOGIN_MINUTES, runHeadlessLogin, wantHeadless, type HeadlessOpts } from "./browser.command.login.headless.ts";
 import type { BrowserIo } from "./browser.command.io.ts";
 
 /** Where a login window starts when the owner gives no address; they navigate by hand from there. */
@@ -13,7 +14,8 @@ export const DEFAULT_LOGIN_URL = "https://example.com/";
 export const LOGIN_POLL_MS = 2_000;
 export const LOGIN_MAX_MS = 30 * 60_000;
 
-export interface LoginOpts { pollMs?: number; maxMs?: number }
+/** Test seams: the poll and limit, the dashboard address, and the environment the display is read from. */
+export interface LoginOpts extends HeadlessOpts { env?: Record<string, string | undefined> }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -25,16 +27,22 @@ async function windowOpen(id: string, io: BrowserIo): Promise<boolean> {
 }
 
 /**
- * `browser login <profile> [url]`: opens a visible window on the profile, waits for the owner to log in by hand and
- * close it, then records the login time. Exit 0 once recorded.
+ * `browser login <profile> [url] [--headed|--headless] [--timeout min]`: opens a visible window on the profile, waits for the
+ * owner to log in by hand and close it, then records the login time. Without a display (or with --headless) the browser
+ * runs headless and the owner logs in through the dashboard's live view instead. Exit 0 once recorded.
  */
 export async function runLogin(args: string[], io: BrowserIo, o: LoginOpts = {}): Promise<number> {
   ownerOnly(io.caller, "browser login", "login");
-  const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
-  const [profile, url = DEFAULT_LOGIN_URL, ...extra] = positionals;
+  const bool = { type: "boolean" } as const;
+  const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { headed: bool, headless: bool, timeout: { type: "string" } } });
+  const [profile, given, ...extra] = positionals;
+  const url = given ?? DEFAULT_LOGIN_URL;
   if (!profile || extra.length) throw new CliError("login: expected <profile> [url]. Example: claude-manager browser login admin https://example.com/login");
   if (!PROFILE_NAME_RE.test(profile)) throw new CliError(`login: "${profile}" is not a profile name. Use lowercase letters, digits, - or _ (up to 32).`);
-  const maxMs = o.maxMs ?? LOGIN_MAX_MS;
+  const minutes = values.timeout === undefined ? undefined : Number(values.timeout);
+  if (minutes !== undefined && !(minutes > 0)) throw new CliError("login: --timeout is a number of minutes, e.g. --timeout 15");
+  if (wantHeadless(values, undefined, o.env)) return runHeadlessLogin(profile, given, minutes ?? HEADLESS_LOGIN_MINUTES, io, o);
+  const maxMs = o.maxMs ?? (minutes === undefined ? LOGIN_MAX_MS : minutes * 60_000);
   const rec = await openSession({ url, profile, task: "log in by hand", agent: "owner", headed: true }, io.caller, io.deps);
   if (rec.clone) {
     await closeById(rec.id, io.caller, io.deps);

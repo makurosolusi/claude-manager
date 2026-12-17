@@ -180,7 +180,7 @@ describe("browser command", () => {
 
 describe("browser login", () => {
   test("opens a headed window, waits for it to close, then records lastLoginAt", async () => {
-    const done = runLogin(["admin", page()], ioFor(owner), { pollMs: 20 });
+    const done = runLogin(["admin", page(), "--headed"], ioFor(owner), { pollMs: 20 });
     while (!rig.fake.session("b-abcdef12-1") || !readSession("b-abcdef12-1")?.daemonPid) await Bun.sleep(10);
     expect(rig.fake.session("b-abcdef12-1")?.headed).toBe(true);
     expect(listProfiles().find((p) => p.name === "admin")?.lastLoginAt ?? null).toBeNull();
@@ -192,7 +192,7 @@ describe("browser login", () => {
   });
 
   test("a window left open is closed after the limit and no login is recorded", async () => {
-    await expect(runLogin(["admin", page()], ioFor(owner), { pollMs: 10, maxMs: 80 })).rejects.toThrow(/not closed in time/);
+    await expect(runLogin(["admin", page(), "--headed"], ioFor(owner), { pollMs: 10, maxMs: 80 })).rejects.toThrow(/not closed in time/);
     expect(listProfiles().find((p) => p.name === "admin")?.lastLoginAt ?? null).toBeNull();
     expect(readSessions()).toHaveLength(0);
   });

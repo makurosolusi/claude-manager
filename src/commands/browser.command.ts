@@ -43,7 +43,9 @@ on the dashboard's Browser page. Anything not listed below goes to agent-browser
   browser needs-you "a CAPTCHA" [--session id]
                                  A CAPTCHA, login wall or anything a person must do: tells the owner; then run wait
   browser login admin [http://localhost:3000/login]
-                                 Open a visible window; log in by hand, then close it, and the login is kept
+                                 Open a visible window; log in by hand, then close it, and the login is kept.
+                                 With no display (a VPS) or --headless: log in in the dashboard's live view and press Done
+                                 [--headed | --headless] [--timeout minutes]
   browser profiles [list|note <name> <text>|rm <name>]
                                  The saved logins; note a profile or delete it
   browser check                  Visit the bot-detection pages and save screenshots (nothing is scored)
