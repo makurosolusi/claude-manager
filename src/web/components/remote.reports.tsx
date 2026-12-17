@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { ClampedText } from "@/components/clamped.text.tsx";
 import { FieldHint } from "@/components/field.hint.tsx";
@@ -11,21 +11,25 @@ import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fmtRelative } from "@/lib/format.ts";
 import { ackReports, fetchNodeReports, type NodeReports, type ReportView } from "@/lib/nodes.client.ts";
+import { groupReports, type ReportGroup } from "@/lib/nodes.reports.group.ts";
 import { REMOTE_HELP } from "@/lib/remotes.help.ts";
 
 /** Reports shown at first and added per Show more. */
-export const REPORTS_PAGE = 5;
+export const REPORTS_PAGE = 20;
 /** The most ids one ack call takes (as the server allows). */
 export const MAX_ACK_IDS = 500;
 const KIND_TONE: Record<string, ToneKey> = { blocker: "danger", ask: "warning", approval: "warning", alert: "warning", done: "success" };
 /** The tone of a report kind's badge; unknown kinds are neutral. */
 export const kindTone = (kind: string): ToneKey => KIND_TONE[kind] ?? "neutral";
 
-/** One line of a report: the kind badge, title and time open its body; Mark done sits beside the button, never inside it. */
-function ReportRow({ r, now, busy, onAck }: { r: ReportView; now: number; busy: boolean; onAck: (id: string) => void }) {
+/** One line of a report group: the kind badge, title, "×N" for repeats and time open the newest body; Mark done sits beside the button, never inside it, and marks every repeat. A day header comes first when the group starts a day. */
+export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number; busy: boolean; onAck: (ids: string[]) => void }) {
   const [open, setOpen] = useState(false);
+  const r = g.head;
   const unread = !r.ackedAt;
   return (
+    <>
+    {g.day && <li aria-hidden className="px-1 pt-2 text-xs font-medium text-muted-foreground">{g.day}</li>}
     <li className={cn("rounded-md border", !unread && "opacity-70")}>
       <div className="flex items-center gap-1 pr-1">
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
@@ -33,10 +37,11 @@ function ReportRow({ r, now, busy, onAck }: { r: ReportView; now: number; busy: 
           <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground transition-transform", open && "rotate-90")} />
           <Badge variant="outline" className={cn("uppercase", TONE_CLASSES[kindTone(r.kind)].badge)}>{r.kind}</Badge>
           <span className={cn("min-w-0 flex-1 truncate", unread && "font-medium")}>{r.title}</span>
+          {g.count > 1 && <Badge variant="secondary" className="flex-none">×{g.count}</Badge>}
           {r.from && <span className="max-w-40 flex-none truncate text-xs text-muted-foreground">from {r.from}</span>}
           <time dateTime={new Date(r.createdAt).toISOString()} className="flex-none text-xs text-muted-foreground">{fmtRelative(new Date(r.createdAt).toISOString(), now)}</time>
         </button>
-        {unread ? <Button size="sm" variant="outline" disabled={busy} aria-label={`Mark done: ${r.title}`} onClick={() => onAck(r.id)}>Done</Button> : <span className="px-2 text-xs text-muted-foreground">Handled</span>}
+        {unread ? <Button size="sm" variant="outline" disabled={busy} aria-label={`Mark done: ${r.title}`} onClick={() => onAck(g.ids)}>Done</Button> : <span className="px-2 text-xs text-muted-foreground">Handled</span>}
       </div>
       {open && (
         <div className="flex flex-col gap-1 border-t px-3 py-2">
@@ -45,10 +50,11 @@ function ReportRow({ r, now, busy, onAck }: { r: ReportView; now: number; busy: 
         </div>
       )}
     </li>
+    </>
   );
 }
 
-/** Reports of one remote: unread first, newest 5 then Show more, filters by kind and unread, Mark all done. The text is the remote's own: markdown without links, never HTML. */
+/** Reports of one remote: unread first, 20 one-line rows grouped by day then Show more, filters by kind and unread, Mark all done. The text is the remote's own: markdown without links, never HTML. */
 export function RemoteReports({ name, unread, now, notify, onChanged }: { name: string; unread: number; now: number; notify: Notify; onChanged: () => void }) {
   const [kind, setKind] = useState<string | undefined>();
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -75,7 +81,8 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
   // A new filter, or a changed unread count (a push, or an ack), starts again from the newest page.
   useEffect(() => { void load(0); }, [load, unread]);
 
-  const shownUnread = rows.filter((r) => !r.ackedAt).map((r) => r.id);
+  const groups = useMemo(() => groupReports(rows, now), [rows, now]);
+  const shownUnread =rows.filter((r) => !r.ackedAt).map((r) => r.id);
   const filtered = kind !== undefined || unreadOnly;
   // Filtered: only the unread rows loaded under the filter (at most MAX_ACK_IDS); unfiltered: everything.
   const markIds = shownUnread.slice(0, MAX_ACK_IDS);
@@ -114,8 +121,8 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
       {data && rows.length === 0 && !problem && <p className="text-sm text-muted-foreground">{unreadOnly ? "No unread reports." : "No reports yet."}</p>}
       {!data && !problem && <p role="status" className="text-sm text-muted-foreground">Loading reports…</p>}
       <ul className="flex flex-col gap-1">
-        <PaginatedList items={rows} pageSize={REPORTS_PAGE} noun="reports" inList hasMore={data?.next != null} more={() => data?.next != null && void load(data.next)}
-          render={(r) => <ReportRow key={r.id} r={r} now={now} busy={busy} onAck={(id) => void ack({ ids: [id] })} />} />
+        <PaginatedList items={groups} pageSize={REPORTS_PAGE} noun="reports" inList hasMore={data?.next != null} more={() => data?.next != null && void load(data.next)}
+          render={(g) => <ReportRow key={g.head.id} g={g} now={now} busy={busy} onAck={(ids) => void ack({ ids })} />} />
       </ul>
     </section>
   );

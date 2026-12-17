@@ -9,8 +9,8 @@ import { dropPending, due, holdUntil, markFailed, markSent, offer, replyWakeText
 import { type OutboxItem, TITLE_MAX, WAKE_GAP_MS, WAKE_KINDS } from "./nodes.types.ts";
 import { TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
 
-// Delivers the wake gate's batches: on the laptop a node report (ask, done, blocker, alert) wakes the manager that answers its
-// thread (else the default target); on a node a laptop reply wakes the asking manager (offered by `nodes inbound`). The gate
+// Delivers the wake gate's batches: on the laptop a node ask wakes the manager that answers its thread (else the default target), and
+// a done, blocker or alert wakes only a manager that already answers its thread; on a node a laptop reply wakes the asking manager (offered by `nodes inbound`). The gate
 // decides when; this runner counts the turns, offers, and injects the text through the host. The loop-guard counter of a
 // laptop manager's threads resets when the owner writes to it (dashboard chat or Telegram) or an Agent worker's result
 // arrives; the host's own marked turns, another manager's message and a background shell's end do not.
@@ -80,6 +80,8 @@ export function startWake(d: WakeDeps): WakeRunner {
       try {
         const now = d.now();
         const thread = it.thread ?? it.id;
+        // only an ask, or a thread the laptop already answers, is worth a turn; the rest is read in the dashboard
+        if (it.kind !== "ask" && !getThread(d.db, node, thread)?.laptopManagerId) continue;
         const title = maskText(it.title, { prose: true }).text.slice(0, TITLE_MAX);
         if (!countTurn(d.db, node, { thread, title, nodeManagerId: it.managerId, nodeLabel: it.label }, now).allowed) continue;
         const answering = getThread(d.db, node, thread)?.laptopManagerId;

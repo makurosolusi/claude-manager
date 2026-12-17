@@ -51,8 +51,8 @@ describe("thread body collapse", () => {
     expect(out).not.toContain("Show more");
   });
   test("isLongBody counts lines and long single lines", () => {
-    expect(isLongBody("1\n2\n3\n4\n5\n6")).toBe(false);
-    expect(isLongBody("1\n2\n3\n4\n5\n6\n7")).toBe(true);
+    expect(isLongBody("1\n2\n3")).toBe(false);
+    expect(isLongBody("1\n2\n3\n4")).toBe(true);
     expect(isLongBody("x".repeat(600))).toBe(true);
   });
 });

@@ -26,8 +26,8 @@ describe("reportsOf paging", () => {
     expect(second.reports.map((r) => r.id)).toEqual(["k1", "p1"]);
     expect(second.next).toBeNull();
   });
-  test("status all lists unread before handled", () => {
-    expect(ids({ limit: 10, status: "all" })).toEqual(["b2", "b1", "k1", "p1", "b3", "d1"]);
+  test("status all lists unread first by kind, then handled ones newest first whatever their kind", () => {
+    expect(ids({ limit: 10, status: "all" })).toEqual(["b2", "b1", "k1", "p1", "d1", "b3"]);
     expect(reportsOf(db, "a", { limit: 10, status: "all" })).toMatchObject({ total: 6, unread: 4 });
     expect(reportsOf(db, "a", { limit: 10, status: "all" }).reports.at(-1)!.ackedAt).toBe(5);
   });
