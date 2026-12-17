@@ -13,6 +13,7 @@ const CALL = /\b(realpathSync\.native|realpathSync|openSync|statSync|readdirSync
 /** File to [calls, reason]. "Later" entries touch foreign paths and are the next fs.safe steps, not exceptions. */
 const ALLOWED: Record<string, [number, string]> = {
   "src/host/fs.safe.helper.ts": [3, "the helper itself: runs in the fs.safe child process, never on the host thread"],
+  "src/host/apps.alert.ts": [1, "lists the held-worker markers in the host dir of the claude-manager home"],
   "src/host/approvals.audit.ts": [1, "appends the approvals audit log in the claude-manager home"],
   "src/host/chat.attachments.ts": [2, "staged uploads in the claude-manager home"],
   "src/host/chat.images.ts": [2, "image blobs and their notes in the claude-manager home"],
@@ -48,7 +49,9 @@ const ALLOWED: Record<string, [number, string]> = {
   "src/server/workspace.path.ts": [2, "known project roots and the fixed system roots; later: resolveRoot through fs.safe"],
   "src/server/workspace.atomic.ts": [3, "a file inside a project root already resolved by resolveRoot/confine"],
   "src/server/workspace.detect.ts": [2, "lock and entry files in a resolved project root"],
-  "src/server/workspace.files.ts": [9, "files and folders inside a project root already resolved by resolveRoot/confine"],
+  "src/server/files.download.ts": [8, "the folder zip walks a folder inside a project root already resolved by resolveRoot/confine"],
+  "src/server/files.info.ts": [2, "chmod opens one file inside a resolved project root (O_NOFOLLOW|O_NONBLOCK, never waits on a FIFO)"],
+  "src/server/workspace.files.ts": [9,"files and folders inside a project root already resolved by resolveRoot/confine"],
   "src/server/workspace.git.ts": [1, "the .git folder of a resolved project root"],
   "src/server/workspace.preview.ts": [1, "a file inside a resolved project root"],
   "src/server/workspace.shells.hints.ts": [1, "a file inside a resolved project root (confine)"],
