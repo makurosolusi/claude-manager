@@ -6,7 +6,7 @@ import { RESTART_EXIT_CODE } from "../service/service.units.ts";
 import { boundUrls, callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
-import { armPending, BIND_CONFIRM_MS, confirmPending, livePending, type Bind } from "./dashboard.bind.pending.ts";
+import { armPending, BIND_CONFIRM_MS, confirmPending, cooldownLeft, livePending, type Bind } from "./dashboard.bind.pending.ts";
 import { trim } from "./policy.api.ts";
 import { checkWrite, isTunnelRequest } from "./write.guard.ts";
 
@@ -19,6 +19,7 @@ export const CONFIRM_PATH = `${REBIND_PATH}/confirm`;
 const HTTP = { forbidden: 403, conflict: 409, internal: 500 } as const;
 /** Lets the answer flush before the supervised process exits. */
 const EXIT_DELAY_MS = 300;
+const MS_PER_MIN = 60_000;
 
 /** What the module needs of the system; tests pass fakes. */
 export interface RebindEnv { supervised: () => boolean; saved: () => Promise<Bind>; exit: (code: number) => void }
@@ -60,6 +61,8 @@ export function makeRebindModule(env: () => RebindEnv = realEnv): ApiModule {
       const e = env();
       if (!e.supervised()) return fail(HTTP.conflict, "This dashboard was started by hand, so it can't restart itself. Restart it from its terminal, or install the service: claude-manager service install");
       if (livePending()) return fail(HTTP.conflict, "A change of the dashboard address is already waiting for its confirmation");
+      const wait = cooldownLeft();
+      if (wait > 0) return fail(HTTP.conflict, `The last change of the dashboard address did not work and went back. Try again in ${Math.ceil(wait / MS_PER_MIN)} min (the service manager allows only a few restarts in a row, and another failure now could leave the dashboard down)`, "cooldown");
       try {
         const next = await e.saved();
         const previous = { host: session.access?.bind ?? next.host, port };

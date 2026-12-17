@@ -37,8 +37,10 @@ The dashboard's **Run in the background** card does the same from the browser.
 Windows), the unit file and the log path. On macOS, `stop` lasts until the next login or `start`.
 Restarting from the dashboard exits the process with code 75 and the supervisor
 starts it again. Settings › Access › Apply now uses the same exit to move the dashboard
-to a new address or port; if the new one is not confirmed within 30 seconds, or
-cannot start, the old values come back and the service restarts on them.
+to a new address or port; if the new one is not confirmed within 30 seconds of
+serving, or cannot start, the old values come back and the service restarts on
+them (on Linux after `systemctl --user reset-failed`, because systemd stops
+restarting a service after 5 starts in 300 s). A new change is refused for 5 minutes after one went back.
 
 ## Logs
 

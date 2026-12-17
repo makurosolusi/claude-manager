@@ -34,7 +34,7 @@ import { recordSync, startSyncLoop } from "./dashboard.sync.tick.ts";
 import { formatSync } from "./sync.command.ts";
 import { rotateServiceLog } from "../service/service.manager.ts";
 import { isSupervised, RESTART_EXIT_CODE } from "../service/service.units.ts";
-import { revertOnStartFailure, watchPending } from "../server/dashboard.bind.pending.ts";
+import { revertOnStartFailure, watchPending } from "../server/dashboard.bind.revert.ts";
 
 export { finalizeSleepTick, recordSync, syncTick } from "./dashboard.sync.tick.ts";
 
@@ -104,11 +104,11 @@ Options:
         return serve(db, port, meta, session, hub);
       })
       .catch(async (err: Error) => {
-        // An "Apply now" change that can't start puts the old address back; the supervisor then starts it there.
+        // An "Apply now" change that can't start puts the old address back (never throws: dashboard.bind.revert.ts).
         const reverted = await revertOnStartFailure(db, err);
         hub.stop();
         db.close();
-        if (reverted) return null;
+        if (reverted && isSupervised()) return null; // the supervisor starts it again on the old values
         throw err;
       });
     if (!server) return RESTART_EXIT_CODE;

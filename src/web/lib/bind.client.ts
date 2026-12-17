@@ -16,6 +16,19 @@ export const applyBind = () => sendJson<RebindAnswer>("POST", REBIND_PATH, {}, A
 /** The URL to show first (and as the QR code): a LAN address when there is one, since a phone can't use 127.0.0.1. */
 export const shareUrl = (urls: string[]): string | undefined => urls.find((u) => !u.startsWith("http://127.")) ?? urls[0];
 
+const LOOPBACK_NAMES = ["localhost", "127.0.0.1", "[::1]"];
+const sameName = (a: string, b: string) => a === b || (LOOPBACK_NAMES.includes(a) && LOOPBACK_NAMES.includes(b));
+
+/**
+ * Whether this page can follow the dashboard to one of `urls`: not through an ssh tunnel (the URLs are the server's own
+ * addresses; the laptop would poll its own localhost) and not under a name none of them has (a proxy's name).
+ */
+export const canFollow = (urls: string[], tunnel: boolean, hostname: string): boolean =>
+  !tunnel && urls.some((u) => sameName(new URL(u).hostname, hostname));
+
+/** The port of the first URL: what an ssh tunnel must point at after the change. */
+export const portOf = (urls: string[]): string => (urls[0] ? new URL(urls[0]).port : "");
+
 /** What the waiting loop needs; tests pass fakes. */
 export interface OpenDeps { reachable: (url: string) => Promise<boolean>; sleep: (ms: number) => Promise<void>; now: () => number; open: (url: string) => void }
 

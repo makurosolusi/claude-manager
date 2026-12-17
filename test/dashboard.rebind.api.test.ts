@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { allowlists, markActor } from "../src/server/access.guard.ts";
+import { allowlists, checkAccess, markActor } from "../src/server/access.guard.ts";
 import { API_MODULES, isWriteRoute } from "../src/server/api.routes.ts";
-import { armPending, readPending, type Bind } from "../src/server/dashboard.bind.pending.ts";
+import { armPending, BIND_COOLDOWN_MS, readPending, writePending, type Bind } from "../src/server/dashboard.bind.pending.ts";
 import { makeRebindModule, type RebindEnv } from "../src/server/dashboard.rebind.api.ts";
 import { RESTART_EXIT_CODE } from "../src/service/service.units.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
@@ -9,7 +9,8 @@ import { useTempHome } from "./test.home.ts";
 
 useTempHome();
 const PORT = 5757; // test-only
-const TOKEN = "t".repeat(64); // test-only token
+const TUNNEL_PORT = 5959; // test-only: the laptop's end of the owner's ssh tunnel
+const TOKEN ="t".repeat(64); // test-only token
 const db = undefined as never; // the module never touches the database
 const access = allowlists({ allowedHosts: [], allowedOrigins: [] }, "127.0.0.1", PORT);
 const session: WriteSession = { readOnly: false, token: TOKEN, access };
@@ -62,6 +63,34 @@ describe("POST /api/dashboard/rebind", () => {
     const res = await rebind(module, req("/api/dashboard/rebind", {}));
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toContain("already waiting");
+  });
+
+  test("the owner's ssh tunnel may apply", async () => {
+    const { module, exits } = fake();
+    const host = `localhost:${TUNNEL_PORT}`;
+    const r = req("/api/dashboard/rebind", {}, host);
+    checkAccess(r, "127.0.0.1", access, () => false); // the access gate records the loopback peer
+    const res = await rebind(module, r);
+    expect(res.status).toBe(202);
+    expect(readPending()).not.toBeNull();
+    await Bun.sleep(400);
+    expect(exits).toEqual([RESTART_EXIT_CODE]);
+  });
+
+  test("after a revert a new change is refused for 5 minutes, saying when to retry", async () => {
+    const { module, exits } = fake();
+    const p = armPending({ host: "127.0.0.1", port: PORT }, NEXT);
+    writePending({ ...p, result: "reverted", reason: "not confirmed", at: Date.now() - 60_000 });
+    const res = await rebind(module, req("/api/dashboard/rebind", {}));
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string; code: string };
+    expect(body.code).toBe("cooldown");
+    expect(body.error).toContain("Try again in 4 min");
+    expect(readPending()?.result).toBe("reverted"); // nothing new armed
+    await Bun.sleep(400);
+    expect(exits).toEqual([]);
+    writePending({ ...p, result: "reverted", at: Date.now() - BIND_COOLDOWN_MS - 1000 });
+    expect((await rebind(module, req("/api/dashboard/rebind", {}))).status).toBe(202);
   });
 
   test("an agent is refused", async () => {
