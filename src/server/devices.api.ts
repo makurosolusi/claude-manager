@@ -1,4 +1,4 @@
-import { boundUrls, cookieSecure, PAIR_API, PAIR_PAGE, requestInfo } from "./access.guard.ts";
+import { boundUrls, cookieSecure, LOOPBACK_IPS, PAIR_API, PAIR_PAGE, requestInfo } from "./access.guard.ts";
 import { DEVICE_COOKIE, DEVICE_COOKIE_MAX_AGE_S, listDevices, pair, pairCode, revoke } from "./devices.store.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
@@ -62,16 +62,19 @@ function cookie(token: string, secure: boolean): string {
 const MAX_CLIENT_KEY = 64;
 const FORWARDED_FOR = /for="?\[?([^\];,"\s]+)/i;
 
+const FORWARDED_FOR_ALL = new RegExp(FORWARDED_FOR.source, "gi");
+
 /**
- * The rate-limit key of a pairing attempt: behind a proxy every socket peer is 127.0.0.1, so the first X-Forwarded-For /
- * Forwarded address keeps one guesser from locking everyone out. The header is client-controlled, so a rotating value
- * dodges the per-address lockout; the global cap (PAIR_GLOBAL_MAX_FAILURES, cancels every live code) still holds.
+ * The rate-limit key of a pairing attempt. Only a loopback socket peer is a proxy we run, so only then is the address it
+ * appended (the rightmost X-Forwarded-For / Forwarded entry; earlier ones are client-supplied) the key; any other peer is
+ * keyed on its socket ip whatever headers it sends. Without a header the key is the socket ip, so one proxied guesser
+ * can still lock everyone out; the global cap (PAIR_GLOBAL_MAX_FAILURES, cancels every live code) bounds guessing.
  */
 function limitKey(req: Request): string {
-  const { ip, loopback } = requestInfo(req);
-  if (loopback) return ip;
-  const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const fwd = FORWARDED_FOR.exec(req.headers.get("forwarded") ?? "")?.[1];
+  const { ip } = requestInfo(req);
+  if (!LOOPBACK_IPS.includes(ip) && !ip.startsWith("127.")) return ip;
+  const xff = req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
+  const fwd = [...(req.headers.get("forwarded") ?? "").matchAll(FORWARDED_FOR_ALL)].at(-1)?.[1];
   return (xff || fwd || ip).slice(0, MAX_CLIENT_KEY);
 }
 
