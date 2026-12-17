@@ -1,5 +1,5 @@
 /**
- * Bot kit catalogue: the 30 bot faces, their names and the colour palette. Self-contained apart from src/bots/bot.ids.ts
+ * Bot kit catalogue: the 31 bot faces, their names and the colour palette. Self-contained apart from src/bots/bot.ids.ts
  * (ids, colours, ref parser), so scripts/bots.sync.ts copies the folder into agent-market (and src/bots/bot.ids.ts beside it); edit it here, never there.
  */
 import { type BotColor, type BotId } from "../../bots/bot.ids.ts";
@@ -25,6 +25,7 @@ export const BOT_DESIGN: Record<BotId, BotDesign> = {
   releaser: d("box", "tall", "none", "helmet", "red"),
   tester: d("box", "ring", "none", "goggles", "teal"),
   debugger: d("box", "squint", "none", "headlamp", "indigo"),
+  seo: d("box", "wink", "none", "pin", "lime"),
   sprout: d("round", "dots", "smile", "leaf", "lime"),
   blaze: d("square", "angry", "teeth", "flame", "orange"),
   nova: d("box", "star", "o", "star", "indigo"),
@@ -50,11 +51,11 @@ export const BOT_DESIGN: Record<BotId, BotDesign> = {
 /** Display name of each bot. */
 export const BOT_LABEL: Record<BotId, string> = {
   manager: "Manager", architect: "Architect", researcher: "Researcher", coder: "Coder", reviewer: "Reviewer", writer: "Writer",
-  steward: "Steward", releaser: "Releaser", tester: "Tester", debugger: "Debugger",
+  steward: "Steward", releaser: "Releaser", tester: "Tester", debugger: "Debugger", seo: "SEO",
   sprout: "Sprout", blaze: "Blaze", nova: "Nova", bolt: "Bolt", radio: "Radio", king: "King", angel: "Angel", imp: "Imp",
   rookie: "Rookie", cozy: "Cozy", knight: "Knight", aviator: "Aviator", chef: "Chef", wizard: "Wizard", kitty: "Kitty",
   bunny: "Bunny", whirly: "Whirly", cyclops: "Cyclops", punk: "Punk", bow: "Bow",
 };
 
-/** Face of anything that is not one of the 30 (custom agents without a chosen face, unknown ids). */
+/** Face of anything that is not one of the 31 (custom agents without a chosen face, unknown ids). */
 export const DEFAULT_DESIGN: BotDesign = d("box", "pill", "none", "ball", "slate");

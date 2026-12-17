@@ -27,7 +27,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 /** Head colour of `id` in the gallery: its own colour, or the one picked for all. */
 export const galleryColor = (id: BotId, color: BotColor | "own"): BotColor => (color === "own" ? BOT_DESIGN[id].color : color);
 
-/** The 30 bots as buttons (name + id under each face), in one colour/size/theme; `onPick` gets the clicked id. */
+/** The 31 bots as buttons (name + id under each face), in one colour/size/theme; `onPick` gets the clicked id. */
 export function BotGrid({ color, size, theme, picked, onPick }: { color: BotColor | "own"; size: number; theme: Theme; picked?: BotId; onPick: (id: BotId) => void }) {
   const forced = theme === "page" ? undefined : theme;
   return (

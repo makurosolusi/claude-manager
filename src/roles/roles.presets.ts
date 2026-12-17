@@ -6,6 +6,7 @@ import { MANAGER_PROMPT } from "./prompts/manager.prompt.ts";
 import { RELEASER_PROMPT } from "./prompts/releaser.prompt.ts";
 import { RESEARCHER_PROMPT } from "./prompts/researcher.prompt.ts";
 import { REVIEWER_PROMPT } from "./prompts/reviewer.prompt.ts";
+import { SEO_PROMPT } from "./prompts/seo.prompt.ts";
 import { STEWARD_PROMPT } from "./prompts/steward.prompt.ts";
 import { TESTER_PROMPT } from "./prompts/tester.prompt.ts";
 import { WRITER_PROMPT } from "./prompts/writer.prompt.ts";
@@ -126,7 +127,7 @@ export const PRESET_ROLES: Role[] = [
   {
     name: "tester",
     tier: "work",
-    color: "orange", // shares reviewer's colour: Claude Code accepts only 8 colours for 10 presets
+    color: "orange", // shares reviewer's colour: Claude Code accepts only 8 colours for 11 presets
     effort: "medium",
     description: "QA: proves a change works by running it like a user (CLI commands, API calls, browser flows in an isolated profile) and turns each bug it finds into a failing regression test in test files it owns. Use after user-facing work is implemented, or to reproduce a reported bug; not for fixing product code (coder) or reviewing diffs (reviewer).",
     tools: ["Read", "Grep", "Glob", "Bash", "Edit", "Write"],
@@ -136,11 +137,22 @@ export const PRESET_ROLES: Role[] = [
   {
     name: "debugger",
     tier: "work",
-    color: "red", // shares releaser's colour: Claude Code accepts only 8 colours for 10 presets
+    color: "red", // shares releaser's colour: Claude Code accepts only 8 colours for 11 presets
     effort: "high",
     description: "Root-cause specialist: finds why a test fails, a command crashes, output is wrong or behaviour is flaky, proves it with evidence, and proposes (or, when the brief grants ownership, applies) the minimal fix. Use proactively when a failure's cause is unknown or a coder failed twice on the same problem; not for planned feature work.",
     tools: ["Read", "Grep", "Glob", "Bash", "Edit", "Write"],
     prompt: DEBUGGER_PROMPT,
+    source: "preset",
+  },
+  {
+    name: "seo",
+    tier: "work",
+    model: "sonnet",
+    color: "green", // shares coder's colour: Claude Code accepts only 8 colours for 11 presets
+    effort: "medium",
+    description: "SEO engineer: audits and fixes technical and on-page SEO in web projects (crawl and index, metadata, structured data, Core Web Vitals, rendering, social meta, i18n, AI-crawler controls) and proves each fix with real checks. Use for SEO audits and fixes; not for content strategy, link building, Search Console or ad copy (the owner's), general UI work (coder) or prose (writer).",
+    tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash", "WebFetch", "WebSearch"],
+    prompt: SEO_PROMPT,
     source: "preset",
   },
 ];

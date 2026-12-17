@@ -9,8 +9,8 @@ export interface HueClasses {
 
 /** Semantic tone keys (PLAN/05 §1.4). */
 export type ToneKey = "success" | "warning" | "danger" | "info" | "neutral";
-/** Preset-role colour slot (1 = manager … 6 = writer, 7 = steward, 8 = releaser, 9 = tester, 10 = debugger). */
-export type RoleSlot = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+/** Preset-role colour slot (1 = manager … 6 = writer, 7 = steward, 8 = releaser, 9 = tester, 10 = debugger, 11 = seo). */
+export type RoleSlot = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 
 /** Role as served by `/api/meta` `roles`; `source` tells presets from custom roles. */
 export interface RoleMeta {
@@ -49,6 +49,7 @@ export const ROLE_CLASSES: readonly HueClasses[] = [
   { badge: "border-role-8-border bg-role-8-bg text-role-8-fg", text: "text-role-8-fg", dot: "bg-role-8" },
   { badge: "border-role-9-border bg-role-9-bg text-role-9-fg", text: "text-role-9-fg", dot: "bg-role-9" },
   { badge: "border-role-10-border bg-role-10-bg text-role-10-fg", text: "text-role-10-fg", dot: "bg-role-10" },
+  { badge: "border-role-11-border bg-role-11-bg text-role-11-fg", text: "text-role-11-fg", dot: "bg-role-11" },
 ];
 
 /** Non-preset agent hues (custom + external): outline-only badges (border + text, no tint) from a palette disjoint from role/family/tone hues. */
@@ -71,6 +72,7 @@ export const PRESET_SLOTS: Readonly<Record<string, RoleSlot>> = {
   releaser: 8,
   tester: 9,
   debugger: 10,
+  seo: 11,
 };
 
 /** Keys with no role colour: the main thread and generic subagents. */

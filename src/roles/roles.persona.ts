@@ -34,6 +34,8 @@ export const PERSONAS: Readonly<Record<string, Persona>> = {
     ["Trying a feature end to end", "Turning a bug report into a failing test", "Checking edge cases and regressions"], { text: "Finding the root cause", role: "debugger" }),
   debugger: P("Doc", "the Detective", "Won't call it fixed until the cause is proven.", "patient",
     ["A bug nobody can explain yet", "Failures that only happen sometimes", "Proving the root cause before a fix"], { text: "Broad test runs", role: "tester" }),
+  seo: P("Sia", "the Optimizer", "Fixes what search engines see and shows the check that proves it.", "evidence-first",
+    ["Auditing metadata, sitemaps and structured data", "Core Web Vitals and rendering problems", "Social previews and international pages"], { text: "Writing the page copy", role: "writer" }),
 };
 
 /** Persona for any agent name: the preset's own, or a generic one for custom and external agents (nickname = the name). */

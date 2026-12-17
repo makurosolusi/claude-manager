@@ -24,13 +24,24 @@ const quiet = async (argv: string[]) => {
 };
 
 describe("preset set", () => {
-  test("ten presets: tester and debugger are workers with the planned tools, tiers and effort", () => {
-    expect(PRESET_ROLES.map((r) => r.name)).toEqual(["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger"]);
+  test("eleven presets: tester and debugger are workers with the planned tools, tiers and effort", () => {
+    expect(PRESET_ROLES.map((r) => r.name)).toEqual(["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo"]);
     for (const name of ["tester", "debugger"]) {
       expect(role(name)).toMatchObject({ tier: "work", tools: ["Read", "Grep", "Glob", "Bash", "Edit", "Write"], source: "preset" });
     }
     expect(role("tester")).toMatchObject({ color: "orange", effort: "medium" });
     expect(role("debugger")).toMatchObject({ color: "red", effort: "high" });
+  });
+
+  test("seo: a sonnet worker with web tools, a routing description and a prompt carrying the current facts and boundaries", () => {
+    const seo = role("seo");
+    expect(seo).toMatchObject({ tier: "work", model: "sonnet", effort: "medium", color: "green", source: "preset", tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash", "WebFetch", "WebSearch"] });
+    expect(seo.description).toContain("Use for SEO audits and fixes; not for content strategy, link building, Search Console or ad copy");
+    for (const needle of ["LCP at most 2.5 s, INP at most 200 ms, CLS at most 0.1", "no title or description length limit", "FAQ and HowTo rich results are gone", "priority and changefreq are ignored", "llms.txt", "is the owner's decision: propose, never decide", "Rich Results Test", "keyword stuffing", "cloaking", "doorway pages", "before/after evidence"]) {
+      expect([needle, seo.prompt.includes(needle)]).toEqual([needle, true]);
+    }
+    expect(seo.prompt).not.toContain("claude-manager"); // no command to parse: the guide-example scan (guide.examples.test.ts) reads src/ and finds none
+    expect(renderRole(seo, PRESET_ROLES)).toContain("You report to your manager, never to the owner.");
   });
 
   test("every worker's rendered file has the shared rules, the report format and its character line", () => {
@@ -57,7 +68,7 @@ describe("review fixes", () => {
       expect(text).toContain('- Evidence: what you checked and what it showed, or "not verified: <why>"');
       expect(text).toContain("STATUS: DONE | PARTIAL | BLOCKED | FAILED");
     }
-    for (const name of ["coder", "reviewer", "steward", "releaser", "tester", "debugger"]) {
+    for (const name of ["coder", "reviewer", "steward", "releaser", "tester", "debugger", "seo"]) {
       const text = rendered(name);
       expect([name, text]).toEqual([name, expect.stringContaining(RM_RULE)]);
       expect(text).toContain(SCRIPT_RULE);
@@ -124,7 +135,8 @@ describe("prompt size", () => {
   test("each worker renders no longer than on main 46251f35; the manager is pinned at its size before R2-A (already over main)", () => {
     // manager was 14399 before the check.changes merge step (+113), 14512 before the machines pointer (+75)
     // every cap grew by the targeted-tests rule (the shared worker line, +~140 chars; manager, coder, reviewer, releaser and tester each carry their own wording)
-    const caps: Record<string, number> = { manager: 14759, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718 };
+    // manager was 14759 before the seo line joined the roster the manager sees (+407)
+    const caps: Record<string, number> = { manager: 15166, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 

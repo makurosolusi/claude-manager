@@ -13,7 +13,7 @@ const lum = (hex: string) => {
 const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p) as [number, number]; return (x + 0.05) / (y + 0.05); };
 const block = (marker: string) => { const s = botCss.indexOf(marker); return botCss.slice(s, botCss.indexOf("\n}", s)); };
 const hex = (b: string, name: string) => new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(b)![1]!;
-const BOTS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "default"];
+const BOTS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "default"];
 const LIGHT = ":root {", OS_DARK = ':root:not([data-theme="light"]) {', DARK = ':root[data-theme="dark"] {';
 
 test("bot tokens: eye 7:1 on the screen; head 3:1 on the page and outline ink 2.5:1 on the head, light and dark", () => {
@@ -28,9 +28,9 @@ test("bot tokens: eye 7:1 on the screen; head 3:1 on the page and outline ink 2.
   }
 });
 
-test("role slots 7-10 have fg on bg >= 4.5:1, light and dark", () => {
+test("role slots 7-11 have fg on bg >= 4.5:1, light and dark", () => {
   for (const marker of [LIGHT, DARK])
-    for (const n of [7, 8, 9, 10]) expect(ratio(hex(block(marker), `role-${n}-fg`), hex(block(marker), `role-${n}-bg`))).toBeGreaterThanOrEqual(4.5);
+    for (const n of [7, 8, 9, 10, 11]) expect(ratio(hex(block(marker), `role-${n}-fg`), hex(block(marker), `role-${n}-bg`))).toBeGreaterThanOrEqual(4.5);
 });
 
 test("tokens exist in all three theme places; blink is guarded; index.css imports the file", () => {

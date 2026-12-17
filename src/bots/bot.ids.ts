@@ -4,9 +4,9 @@
  * this folder next to the kit into agent-market, so the relative import from the kit works in both repos.
  */
 
-/** Bot ids in gallery order: the 10 preset roles first (their look is the agent avatar's), then 20 more. */
+/** Bot ids in gallery order: the 11 preset roles first (their look is the agent avatar's), then 20 more. */
 export const BOT_IDS = [
-  "manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger",
+  "manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo",
   "sprout", "blaze", "nova", "bolt", "radio", "king", "angel", "imp", "rookie", "cozy",
   "knight", "aviator", "chef", "wizard", "kitty", "bunny", "whirly", "cyclops", "punk", "bow",
 ] as const;
