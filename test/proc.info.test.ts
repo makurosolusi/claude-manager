@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { checkPs } from "../src/commands/doctor.proc.ts";
-import { type ProcEnv, procListing, processCommandOf, processStartOf, psMissing } from "../src/system/proc.info.ts";
+import { listProcesses } from "../src/host/crash.recovery.ts";
+import { type ProcEnv, procListing, processCommandOf, processStartOf, psMissing, realProcEnv } from "../src/system/proc.info.ts";
 
 /** test-only: a Linux host without `ps` and a fake /proc. */
 const files: Record<string, string> = {
@@ -43,6 +47,43 @@ describe("proc.info without ps", () => {
 
   test("the listing has pid, ppid and command; kernel threads and non-pid entries are skipped", () => {
     expect(procListing(noPs)).toEqual([
+      { pid: 7, ppid: 1, command: "bash" },
+      { pid: 42, ppid: 7, command: "/usr/bin/claude --resume abc" },
+    ]);
+  });
+});
+
+describe("with ps", () => {
+  const withPs = (calls: { args: string[]; env: unknown }[], out = "bash -c x\n"): ProcEnv => ({
+    ...noPs, hasPs: () => true, runPs: (args, env) => { calls.push({ args, env }); return { code: 0, out }; },
+  });
+
+  test("only the lstart call gets the fixed C locale and UTC; the command call keeps the caller's environment", () => {
+    const calls: { args: string[]; env: unknown }[] = [];
+    expect(processCommandOf(5, withPs(calls))).toBe("bash -c x");
+    expect(processStartOf(5, withPs(calls, "Mon Dec 14 10:00:00 2026\n"))).toBe(Date.UTC(2026, 11, 14, 10));
+    expect(calls[0]!.env).toBeUndefined();
+    expect(calls[1]!.env).toMatchObject({ LC_ALL: "C", TZ: "UTC" });
+  });
+});
+
+describe("reading /proc", () => {
+  test("a file the process may not read throws with the path instead of looking like a gone process", () => {
+    if (process.getuid?.() === 0) return; // root reads anything
+    const dir = mkdtempSync(join(tmpdir(), "proc-eacces-"));
+    const file = join(dir, "cmdline");
+    writeFileSync(file, "x");
+    chmodSync(file, 0o000);
+    try {
+      expect(() => realProcEnv.read(file)).toThrow(`cannot read ${file}`);
+      expect(realProcEnv.read(join(dir, "missing"))).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("listProcesses lists from /proc when ps is missing", () => {
+    expect(listProcesses(noPs)).toEqual([
       { pid: 7, ppid: 1, command: "bash" },
       { pid: 42, ppid: 7, command: "/usr/bin/claude --resume abc" },
     ]);

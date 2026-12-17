@@ -12,6 +12,8 @@ export interface ProcEnv {
   hasPs: () => boolean;
   read: (path: string) => string | null;
   readDir: (path: string) => string[];
+  /** Runs `ps` with `env` (undefined = the caller's own); a test records it instead. */
+  runPs?: (args: string[], env: Record<string, string | undefined> | undefined) => { code: number; out: string };
 }
 
 /** Linux's USER_HZ: /proc/<pid>/stat counts start time in 1/100 s since boot on every mainstream build. */
@@ -33,6 +35,12 @@ export const realProcEnv: ProcEnv = {
   },
   readDir: (path) => readdirSync(path),
 };
+
+function runPs(env: ProcEnv, args: string[], psEnv: Record<string, string | undefined> | undefined): { code: number; out: string } {
+  if (env.runPs) return env.runPs(args, psEnv);
+  const r = Bun.spawnSync(["ps", ...args], { stdout: "pipe", stderr: "ignore", ...(psEnv ? { env: psEnv } : {}) });
+  return { code: r.exitCode, out: r.stdout.toString() };
+}
 
 /** True on Linux when `ps` is not installed, so /proc is the only source. Never true elsewhere. */
 export function psMissing(env: ProcEnv = realProcEnv): boolean {
@@ -62,16 +70,16 @@ function procCommand(pid: number, env: ProcEnv): string | null {
 /** The command line of `pid`, or null when it is not running. Uses `ps -o command=`, or /proc/<pid>/cmdline on Linux without `ps`. */
 export function processCommandOf(pid: number, env: ProcEnv = realProcEnv): string | null {
   if (psMissing(env)) return procCommand(pid, env);
-  const r = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore", env: PS_ENV });
-  const text = r.stdout.toString().trim();
-  return r.exitCode === 0 && text ? text : null;
+  const r = runPs(env, ["-o", "command=", "-p", String(pid)], undefined); // the caller's own environment, as before: only `lstart` needs the fixed locale
+  const text = r.out.trim();
+  return r.code === 0 && text ? text : null;
 }
 
 /** Start time of `pid` (ms, 1 s resolution), or null when it is gone or unreadable. `ps -o lstart=`, or /proc stat + boot time without `ps`. */
 export function processStartOf(pid: number, env: ProcEnv = realProcEnv): number | null {
   if (!psMissing(env)) {
-    const r = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore", env: PS_ENV });
-    return r.exitCode === 0 ? parseLstart(r.stdout.toString()) : null;
+    const r = runPs(env, ["-o", "lstart=", "-p", String(pid)], PS_ENV);
+    return r.code === 0 ? parseLstart(r.out) : null;
   }
   const stat = env.read(`/proc/${pid}/stat`);
   const ticks = Number(statFields(stat ?? "")?.[19]);

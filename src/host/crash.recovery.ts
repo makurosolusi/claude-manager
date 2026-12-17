@@ -2,7 +2,7 @@ import { isClaude } from "../machine/orphans.ts";
 import { winProcess, winProcs, type WinProc } from "../machine/process.list.win.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { shellCalls } from "../policy/policy.shell.ts";
-import { processCommandOf, procListing, psMissing } from "../system/proc.info.ts";
+import { type ProcEnv, processCommandOf, procListing, psMissing, realProcEnv } from "../system/proc.info.ts";
 import { pushes } from "../policy/policy.three.ts";
 import type { CutBy, ExitReason, ManagerRecord } from "./host.types.ts";
 import type { Exit } from "./chat.process.ts";
@@ -199,9 +199,9 @@ export function reapOrphans(
 }
 
 /** `pid ppid command` of every process, from `ps` (Windows: Win32_Process, with creation times); throws when the listing fails. */
-export function listProcesses(): { pid: number; ppid: number; command: string; createdMs?: number | null }[] {
+export function listProcesses(env: ProcEnv = realProcEnv): { pid: number; ppid: number; command: string; createdMs?: number | null }[] {
   if (process.platform === "win32") return winProcs({ fresh: true });
-  if (psMissing()) return procListing();
+  if (psMissing(env)) return procListing(env);
   const r = Bun.spawnSync(["ps", "-axo", "pid=,ppid=,command="], { stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`ps exited ${r.exitCode}: ${r.stderr.toString().trim()}`);
   return r.stdout.toString().split("\n").flatMap((line) => {
