@@ -22,8 +22,8 @@ export const isMacPlatform = (nav: { platform?: string; userAgent?: string } = t
  * The bytes to send for a chord, `SWALLOW` ("") to send nothing, or null to leave the key to xterm.js (plain keys, Ctrl+C, paste).
  * On other systems Ctrl takes the place of Cmd for delete-to-start; Home and End already move to the line ends there.
  */
-export function terminalKeyBytes(e: KeyLike, mac: boolean): string | null {
-  if (e.type !== "keydown" || e.isComposing) return null;
+export function terminalKeyBytes(e: KeyLike, mac: boolean, altScreen = false): string | null {
+  if (altScreen || e.type !== "keydown" || e.isComposing) return null; // full-screen apps get xterm's default sequences
   const { key, altKey, ctrlKey, metaKey, shiftKey } = e;
   if (key === "ArrowLeft" || key === "ArrowRight") {
     const back = key === "ArrowLeft";

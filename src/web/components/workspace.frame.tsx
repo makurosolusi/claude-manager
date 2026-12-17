@@ -45,7 +45,7 @@ interface Props {
   setOpen: (open: boolean) => void;
   children: ReactNode;
   /** The right panel (Files / Editor / Changes), rendered beside the chat; `toggle` is its header button. Absent: no panel (read-only dashboard). */
-  panel?: { node: ReactNode; open: boolean; toggle: () => void; /** The panel is maximized: it takes the room of the rail and most of the chat. */ max?: boolean };
+  panel?: { node: ReactNode; open: boolean; toggle: () => void; /** The panel is maximized: it takes the room of the rail and most of the chat. */ max?: boolean; /** The terminal is minimized: the panel is a slim bar and the rest of the workspace gets the room. */ min?: boolean };
   /** The Tasks panel: docked beside the chat in its own split (the Files panel steps aside), else `node` is its own modal drawer. */
   tasks?: { node: ReactNode; docked: boolean };
   /** Set for a live chat: the header's Minimize button puts the chat away in the tray. */
@@ -126,7 +126,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
         {children}
         {tray}
       </div>
-      {panel && <PanelSplit wide={wide} open={panel.open && !tasks?.docked} max={panel.max}>{panel.node}</PanelSplit>}
+      {panel && <PanelSplit wide={wide} open={panel.open && !tasks?.docked} max={panel.max} min={panel.min}>{panel.node}</PanelSplit>}
       {tasks?.docked && <PanelSplit wide open widthKey={TASKS_WIDTH_KEY} defaultWidth={TASKS_DEFAULT_PX}>{tasks.node}</PanelSplit>}
       {tasks && !tasks.docked && tasks.node}
     </div>

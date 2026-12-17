@@ -36,7 +36,7 @@ function ShellView({ socket, shell, shown }: { socket: ManagersSocket; shell: Sh
       const send = (data: Uint8Array | string) => { for (const c of inputChunks(data)) socket.shSend({ type: "shin", id, data: bytesToB64(c) }); };
       const mac = isMacPlatform();
       t.attachCustomKeyEventHandler((e) => { // false = xterm ignores the key; we send what a native terminal would
-        const bytes = terminalKeyBytes(e, mac);
+        const bytes = terminalKeyBytes(e, mac, t.buffer.active.type === "alternate"); // vim, tmux, less, the claude TUI need xterm's own sequences
         if (bytes === null) return true;
         e.preventDefault();
         if (bytes) send(bytes);
@@ -112,26 +112,22 @@ function Tab({ shell, name, active, unseen, onSelect, onClose, onRename }: { she
 }
 
 /** The Terminal tab: a strip of shells, "+ New", and one xterm per shell. */
-export function ShellTab({ socket, shells, max = false, onMax, canMax = false }: { socket: ManagersSocket; shells: ReturnType<typeof useShells>; max?: boolean; onMax?: () => void; canMax?: boolean }) {
+export function ShellTab({ socket, shells, max = false, onMax, canMax = false, onMin }: { socket: ManagersSocket; shells: ReturnType<typeof useShells>; max?: boolean; onMax?: () => void; canMax?: boolean; onMin?: () => void }) {
   const { state, error, create, close, select } = shells;
   const { names, rename } = useTabNames();
-  const [minimized, setMinimized] = useState(false); // the shells keep running: their views stay mounted, only hidden
   return (
     <>
       <div className="flex flex-none items-center gap-1 border-b px-2 py-1">
         <div role="tablist" aria-label="Terminals" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
-          {state.items.map((s) => <Tab key={s.id} shell={s} name={names[s.id] ?? s.title} active={s.id === state.active} unseen={!!state.activity[s.id]} onSelect={() => { select(s.id); setMinimized(false); }} onClose={() => void close(s.id)} onRename={(n) => rename(s.id, n)} />)}
+          {state.items.map((s) => <Tab key={s.id} shell={s} name={names[s.id] ?? s.title} active={s.id === state.active} unseen={!!state.activity[s.id]} onSelect={() => select(s.id)} onClose={() => void close(s.id)} onRename={(n) => rename(s.id, n)} />)}
         </div>
         <button type="button" onClick={() => void create()} className={`inline-flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><Plus aria-hidden className="size-3.5" />New</button>
-        <IconButton label={minimized ? "Restore terminal" : "Minimize terminal"} onClick={() => setMinimized((m) => !m)} className="size-7"><Minus aria-hidden className="size-3.5" /></IconButton>
+        {onMin && <IconButton label="Minimize terminal" onClick={onMin} className="size-7"><Minus aria-hidden className="size-3.5" /></IconButton>}
         {canMax && onMax && <IconButton label={max ? "Restore terminal size" : "Maximize terminal"} pressed={max} onClick={onMax} className="size-7">{max ? <Minimize2 aria-hidden className="size-3.5" /> : <Maximize2 aria-hidden className="size-3.5" />}</IconButton>}
       </div>
-      {minimized && state.items.length > 0 && (
-        <button type="button" onClick={() => setMinimized(false)} className={`flex-none px-3 py-1.5 text-left text-[13px] text-muted-foreground hover:text-foreground ${FOCUS}`}>Terminal minimized. Your shells keep running. Click to restore.</button>
-      )}
       {error && <p role="alert" className="px-3 py-2 text-sm text-destructive">{error}</p>}
       {state.items.length === 0 && !error && <EmptyState size="compact" icon={SquareTerminal} title="No terminal yet" line="Open a shell in this project." action={{ label: "New shell", onClick: () => void create() }} />}
-      {state.items.map((s) => <ShellView key={s.id} socket={socket} shell={s} shown={s.id === state.active && !minimized} />)}
+      {state.items.map((s) => <ShellView key={s.id} socket={socket} shell={s} shown={s.id === state.active} />)}
     </>
   );
 }

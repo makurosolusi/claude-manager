@@ -53,6 +53,14 @@ test("the PTY bridge passes a modifier CSI whole, so the shell (not the bridge) 
   expect(inputChunks(csi)).toHaveLength(1);
 });
 
+test("on the alternate screen (vim, tmux, less) every chord is left to xterm", () => {
+  const chords: [string, Partial<KeyLike>][] = [["ArrowLeft", { altKey: true }], ["ArrowRight", { metaKey: true }], ["ArrowUp", { shiftKey: true }], ["ArrowDown", { ctrlKey: true }], ["Backspace", { altKey: true }], ["Backspace", { metaKey: true }]];
+  for (const [k, m] of chords) {
+    expect(terminalKeyBytes(key(k, m), true, true)).toBeNull();
+    expect(terminalKeyBytes(key(k, m), true, false)).not.toBeNull(); // the normal buffer still maps it
+  }
+});
+
 test("tab names: kept trimmed, an empty name restores the default", () => {
   const a = withName({}, "s1", "  build  ");
   expect(a).toEqual({ s1: "build" });
