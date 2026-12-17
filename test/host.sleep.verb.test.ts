@@ -28,5 +28,15 @@ describe("sleepVerbs", () => {
     expect(sent).toEqual([]);
   });
 
+  test("an unreadable log is logged and read as empty: the host still starts and the poke does not throw", () => {
+    const lines: string[] = [];
+    const sent: HostEvent[] = [];
+    const v = sleepVerbs({ emit: (e) => sent.push(e), last: () => { throw new Error("EACCES"); }, log: (l) => lines.push(l) });
+    expect(call(v)).toEqual({ sent: false });
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("EACCES");
+    expect(sent).toEqual([]);
+  });
+
   test("the verb is a host verb", () => expect(HOST_VERBS).toContain("sleep.changed"));
 });

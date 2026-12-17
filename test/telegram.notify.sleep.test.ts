@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import { createNotifier } from "../src/telegram/telegram.notify.ts";
 import type { OutItem, TelegramSettings } from "../src/telegram/telegram.types.ts";
@@ -43,6 +44,17 @@ describe("sleep notice", () => {
       expect.stringMatching(/^You extended sleep mode until \d\d:\d\d\.$/),
       "You turned sleep mode on until you wake it.",
     ]);
+  });
+
+  test("paths in a manager's reason are masked like the dashboard does", () => {
+    const { n, sent } = setup();
+    setPrivacy(true);
+    try {
+      n.onEvent({ type: "sleep", event: ev({ reason: "building /Users/someone/secret-project/app" }) });
+    } finally {
+      setPrivacy(false);
+    }
+    expect(sent[0]!.text).not.toContain("/Users/someone");
   });
 
   test("Telegram switched off, or the summary kind off, sends nothing quietly", () => {

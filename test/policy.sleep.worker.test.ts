@@ -17,7 +17,9 @@ const TOGGLES = [
   bash("bunx claude-manager sleep off"), { tool_name: SLEEP_TOOL, tool_input: { action: "on", reason: "x" } }, { tool_name: SLEEP_TOOL, tool_input: { action: "off", reason: "x" } },
   { tool_name: SLEEP_TOOL, tool_input: { action: "extend", reason: "x" } },
 ];
-const READS = [bash("claude-manager sleep status"), bash("claude-manager sleep report --last"), { tool_name: SLEEP_TOOL, tool_input: { action: "status" } }];
+// Spellings that hide the CLI's name or its words from a parser: a variable, xargs, a quoted text piped on.
+const INDIRECT = [bash("c=claude-manager; $c sleep on --reason x"), bash('echo "sleep on --reason x" | xargs claude-manager'), bash("echo sleep off | xargs -n2 claude-manager")];
+const READS = [bash("sleep 5"), bash("sleep 30 && echo done"),bash("claude-manager sleep status"), bash("claude-manager sleep report --last"), { tool_name: SLEEP_TOOL, tool_input: { action: "status" } }];
 
 describe("who may toggle sleep", () => {
   test("the tool name matches the MCP server's cm tool", async () => {
@@ -27,7 +29,7 @@ describe("who may toggle sleep", () => {
 
   for (const protect of ["off", "ask", "manager"] as const) {
     test(`protection ${protect}: a worker's toggle is denied with worker:sleep`, () => {
-      for (const input of TOGGLES) {
+      for (const input of [...TOGGLES, ...INDIRECT]) {
         const r = hook({ ...input, ...WORKER }, protect);
         expect([JSON.stringify(input.tool_input), r.decision, r.rule]).toEqual([JSON.stringify(input.tool_input), "deny", "worker:sleep"]);
       }

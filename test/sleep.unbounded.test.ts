@@ -164,8 +164,14 @@ describe("review gaps", () => {
   });
   test("the hook asks for a main manager's sleep --all and a worker's sleep on/off, and for nodes attended, env cleared or not", () => {
     const changes = (c: string, worker = false) => shellCalls(c, "sh").some((w) => changesProtection(w, worker, undefined));
-    for (const c of ["claude-manager sleep on --all", "env -u CLAUDECODE claude-manager nodes attended on"]) expect([c, changes(c)]).toEqual([c, true]);
-    for (const c of ["claude-manager sleep on --for 8h --reason x", "claude-manager sleep off --reason x"]) expect([c, changes(c)]).toEqual([c, false]);
+    const over = [
+      "claude-manager sleep on --all", "claude-manager sleep on --until off", "claude-manager sleep on --until never --reason x", "claude-manager sleep on --for 3d --reason x",
+      "claude-manager sleep on --for 25h", "claude-manager sleep on --for=1500m", "claude-manager sleep on --until 2099-01-01T00:00:00Z",
+      "env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u CLAUDE_MANAGER_HOST_SESSION claude-manager sleep on --until off",
+      "env -u CLAUDECODE claude-manager nodes attended on",
+    ];
+    for (const c of over) expect([c, changes(c)]).toEqual([c, true]);
+    for (const c of ["claude-manager sleep on --for 8h --reason x", "claude-manager sleep on --for 24h --reason x", "claude-manager sleep on --until 07:00 --reason x", "claude-manager sleep on --reason x", "claude-manager sleep off --reason x"]) expect([c, changes(c)]).toEqual([c, false]);
     for (const c of ["claude-manager sleep on --for 8h", "claude-manager sleep off"]) expect([c, changes(c, true)]).toEqual([c, true]);
     for (const c of ["claude-manager sleep status", "claude-manager sleep report --last", "claude-manager nodes status", "claude-manager sleep on --help"]) expect([c, changes(c)]).toEqual([c, false]);
   });

@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { isSecretPath } from "./policy.eval.paths.ts";
 import { baseName, shellCalls, type Call } from "./policy.shell.ts";
 import { readsVault } from "./policy.vault.ts";
+import { sleepOverLimit } from "./policy.sleep.limits.ts";
 
 // What a call does that the owner may want to hear about: push/release, recursive folder delete, reading or writing a
 // secret file; and, for the opt-in modes, changing this protection itself. Hook fast path: light imports only.
@@ -159,7 +160,8 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   // publish/token upload as the owner or set the key that does; hire/update --accept-code is the owner's yes to code that runs on this machine
   if (cmd === "market") return ((args[0] === "publish" || args[0] === "token") && !args.includes("--dry-run")) || ((args[0] === "hire" || args[0] === "update") && args.includes("--accept-code"));
   // A main manager may toggle sleep (managers scope, `assertAgentSleep`); `--all` is the owner's, and a worker is denied at every level (policy.sleep.worker.ts). Env can be cleared, so the hook asks too.
-  if (cmd === "sleep") return (args[0] === "on" || args[0] === "off") && (worker || args.includes("--all"));
+  // Over the manager limits (--all, no end, > 24 h) is asked for whoever runs it, env cleared or not.
+  if (cmd === "sleep") return ((args[0] === "on" || args[0] === "off") && worker) || (args[0] === "on" && sleepOverLimit(args.slice(1)));
   if (cmd === "nodes") return args[0] === "attended";
   if (cmd === "uninstall") return !args.includes("--dry-run");
   if (cmd === "secret") return args[0] === "set" || args[0] === "rm"; // owner-only; env can be cleared, so the hook asks too

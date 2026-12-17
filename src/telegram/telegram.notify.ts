@@ -1,6 +1,7 @@
 import type { Approval } from "../host/approvals.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
 import type { NeedsYouNote } from "../browser/browser.attention.ts";
+import { maskPaths } from "../server/privacy.state.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
 import { SLEEP_NO_END, SLEEP_NO_END_TEXT, SLEEP_REASON_MAX } from "../policy/policy.sleep.constants.ts";
 import { byManager, type SleepEvent } from "../policy/sleep.events.ts";
@@ -143,7 +144,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     const who = manager ? `Manager ${d.nameOf(s.by.slice("manager:".length))}` : "You";
     const verb = s.action === "on" ? "turned sleep mode on" : s.action === "extend" ? "extended sleep mode" : "turned sleep mode off";
     const end = s.action !== "off" && s.until ? ` until ${s.until === SLEEP_NO_END ? SLEEP_NO_END_TEXT : clockOf(s.until)}` : "";
-    const why = s.reason ? `\nReason: ${s.reason.slice(0, SLEEP_REASON_MAX)}` : "";
+    const why = s.reason ? `\nReason: ${maskPaths(s.reason.slice(0, SLEEP_REASON_MAX))}` : "";
     send("summary", null, { text: `${who} ${verb}${end}.${why}`, urgent: manager, dedupe: `sleep:${s.id}` });
   }
 

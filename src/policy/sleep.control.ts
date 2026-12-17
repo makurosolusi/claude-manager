@@ -1,3 +1,6 @@
+import { join } from "node:path";
+import { appDir } from "../app.paths.ts";
+import { withFileLock } from "../storage/file.lock.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { hostCall, HostDownError } from "../host/host.client.ts";
 import { CliError } from "../cli.error.ts";
@@ -25,6 +28,8 @@ export interface SleepChange {
 export interface SleepChanged { result: PolicyApplyResult; event: SleepEvent; /** Set when the host answered with an error: the change stands, the live page and Telegram may miss it. Not set when no host runs. */ notice?: string }
 
 const WHO_DASHBOARD = "dashboard";
+/** Lock file in the app dir that makes one sleep change run at a time. */
+const SLEEP_LOCK = "sleep.change.lock";
 
 /** Validates a manager's reason (required, trimmed, at most SLEEP_REASON_MAX characters); the owner's is optional. */
 export function reasonOf(raw: string | undefined, caller: Caller | undefined): string {
@@ -39,19 +44,30 @@ export async function changeSleep(c: SleepChange): Promise<SleepChanged> {
   const now = c.now ?? new Date();
   const reason = reasonOf(c.reason, c.caller);
   const by = c.caller?.by ?? WHO_DASHBOARD;
-  if (c.caller?.agent && managerChangesSince(now.getTime() - HOUR_MS) >= SLEEP_AGENT_CHANGES_PER_HOUR) {
-    conflict(`Managers may change sleep mode ${SLEEP_AGENT_CHANGES_PER_HOUR} times an hour and that is used up. Wait, or ask the owner.`);
-  }
-  const extending = c.action === "on" && !!(await loadConfig()).policy?.sleep;
-  const opts = { expectedEtag: c.expectedEtag, devHook: c.devHook, now, caller: c.caller };
-  const result = c.action === "off"
-    ? await sleepOff(opts)
-    : await sleepOn({ ...c.input!, by, ...(reason ? { reason } : {}) }, opts);
-  const sleep = result.config.policy?.sleep;
-  const event = appendSleepEvent({
-    action: c.action === "off" ? "off" : extending ? "extend" : "on", by, reason,
-    ...(sleep ? { until: sleep.until, scope: sleep.scope } : {}),
-  }, now);
+  // One change at a time across processes: the rate-limit check, the write and the log line are one step, so managers acting
+  // together cannot pass the limit, and a change is never left without its log line.
+  const { result, event } = await withFileLock(join(appDir(), SLEEP_LOCK), async () => {
+    if (c.caller?.agent && managerChangesSince(now.getTime() - HOUR_MS) >= SLEEP_AGENT_CHANGES_PER_HOUR) {
+      conflict(`Managers may change sleep mode ${SLEEP_AGENT_CHANGES_PER_HOUR} times an hour and that is used up. Wait, or ask the owner.`);
+    }
+    const extending = c.action === "on" && !!(await loadConfig()).policy?.sleep;
+    const opts = { expectedEtag: c.expectedEtag, devHook: c.devHook, now, caller: c.caller };
+    const done = c.action === "off"
+      ? await sleepOff(opts)
+      : await sleepOn({ ...c.input!, by, ...(reason ? { reason } : {}) }, opts);
+    const sleep = done.config.policy?.sleep;
+    try {
+      const logged = appendSleepEvent({
+        action: c.action === "off" ? "off" : extending ? "extend" : "on", by, reason,
+        ...(sleep ? { until: sleep.until, scope: sleep.scope } : {}),
+      }, now);
+      return { result: done, event: logged };
+    } catch (err) {
+      // No audit line means no count and no notice: a new sleep is taken back so nothing stands unlogged.
+      if (c.action === "on" && !extending) await sleepOff({ ...opts, expectedEtag: undefined, caller: undefined }).catch(() => undefined);
+      throw new Error(`sleep: the change was not logged (${(err as Error).message})${c.action === "on" && !extending ? "; sleep was turned back off" : "; check the sleep state"}`, { cause: err });
+    }
+  });
   try {
     await hostCall({ verb: "sleep.changed", args: {} }, { gapRetry: false });
   } catch (err) {

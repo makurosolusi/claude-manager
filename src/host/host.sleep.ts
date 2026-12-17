@@ -57,8 +57,17 @@ export function sleepSpawnSettings(
  * and sends one `sleep` event, once per line id. The poke carries nothing, so a forged one cannot fake a notice.
  * A change made before this host started is not announced again.
  */
-export function sleepVerbs(d: { emit: (e: HostEvent) => void; last?: () => SleepEvent | null }): Pick<HostHandlers, "sleep.changed"> {
-  const last = d.last ?? lastSleepEvent;
+export function sleepVerbs(d: { emit: (e: HostEvent) => void; last?: () => SleepEvent | null; log?: (line: string) => void }): Pick<HostHandlers, "sleep.changed"> {
+  const log = d.log ?? (() => undefined);
+  // An unreadable log must never stop the host: it is logged and read as empty.
+  const last = () => {
+    try {
+      return (d.last ?? lastSleepEvent)();
+    } catch (err) {
+      log(`sleep: cannot read the sleep events log, no notice sent: ${(err as Error).message}`);
+      return null;
+    }
+  };
   let sent = last()?.id ?? null;
   return {
     "sleep.changed": () => {

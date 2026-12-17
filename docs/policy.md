@@ -107,7 +107,8 @@ A main manager may also turn sleep on, extend it and wake it (CLI `sleep on|off 
 - Extend: only a sleep a manager started, up to 24 h from now; nothing else about it changes.
 - Off: any sleep, yours included (waking restores asking, the safe direction).
 - At most 3 manager changes an hour. Every change is logged with who and why in `~/.claude-manager/sleep/events.jsonl`, shows in the dashboard state (`GET /api/policy/sleep`) and goes to Telegram when it is linked.
-- A worker never changes sleep: the hook denies it at every protection level (`worker:sleep`). A manager-started sleep blocks `update` until someone wakes it.
+- A worker never changes sleep: the hook denies it at every protection level (`worker:sleep`), also when the words are hidden behind a variable or `xargs`. Known limit: a script file a worker wrote and runs is not read, and a worker shares its manager's env, so the app cannot tell it apart. The hook also asks about any `sleep on` over these limits (`--all`, no end, more than 24 h), whoever runs it and even with the env cleared.
+- Changes run one at a time (a lock), and one that cannot be logged is not left standing. A manager-started sleep blocks `update` until someone wakes it.
 
 Longer, endless or machine-wide sleep stays yours. A **node** machine (see [nodes](nodes.md)) is unattended by default: its managers' prompts are denied at once as if you slept, and `sleep off` does not change that; `sleep status` says "node is unattended; prompts are decided by managers".
 

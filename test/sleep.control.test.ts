@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { loadConfig } from "../src/config/config.store.ts";
 import type { Caller } from "../src/control/control.caller.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { HOUR_MS, SLEEP_AGENT_CHANGES_PER_HOUR } from "../src/policy/policy.sleep.constants.ts";
-import { appendSleepEvent } from "../src/policy/sleep.events.ts";
+import { appendSleepEvent, sleepEventsPath } from "../src/policy/sleep.events.ts";
 import { setProtect } from "../src/policy/policy.service.ts";
 import { changeSleep } from "../src/policy/sleep.control.ts";
 import { readSleepEvents } from "../src/policy/sleep.events.ts";
@@ -74,6 +74,26 @@ describe("changeSleep", () => {
     expect((await on(AGENT)).event.action).toBe("on");
     for (let i = 0; i < SLEEP_AGENT_CHANGES_PER_HOUR; i++) appendSleepEvent({ action: "extend", by: "manager:m1", reason: "burst" });
     await expect(on(AGENT, { input: { projectDir: repo(), scope: "managers", for: "3h" } })).rejects.toThrow(/used up/);
+  });
+
+  test("a change that cannot be logged is not left standing: a new sleep is turned back off and the call fails", async () => {
+    await enforced();
+    const dir = dirname(sleepEventsPath());
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o500); // read-only folder: the log can be read (empty) but not appended
+    try {
+      await expect(on(AGENT)).rejects.toThrow(/not logged.*turned back off/);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+    expect((await loadConfig()).policy!.sleep).toBeUndefined();
+  });
+
+  test("managers acting together cannot pass the hourly limit", async () => {
+    await enforced();
+    const results = await Promise.allSettled([1, 2, 3, 4, 5].map((i) => on(AGENT, { reason: `r${i}` })));
+    expect(results.filter((r) => r.status === "fulfilled").length).toBeLessThanOrEqual(SLEEP_AGENT_CHANGES_PER_HOUR);
+    expect(readSleepEvents().length).toBeLessThanOrEqual(SLEEP_AGENT_CHANGES_PER_HOUR);
   });
 
   test("the dashboard (no caller) is logged as dashboard and may do what the owner does", async () => {
