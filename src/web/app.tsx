@@ -3,6 +3,7 @@ import { AgentFileHost } from "@/components/agentfile.dialog.tsx";
 import { CommandPalette } from "@/components/command.palette.tsx";
 import { COST_NOTE } from "@/components/cost.cell.tsx";
 import { FeedbackBanner } from "@/components/feedback.banner.tsx";
+import { SleepAmbience } from "@/components/sleep.ambience.tsx";
 import { Drawer } from "@/components/shell.drawer.tsx";
 import { Sidebar } from "@/components/shell.sidebar.tsx";
 import { Topbar } from "@/components/shell.topbar.tsx";
@@ -77,6 +78,7 @@ export function App() {
       <CommandPalette state={palette} dispatch={dispatchPalette} />
       <AgentFileHost />
       <WhatsnewToast dataVersion={dataVersion} />
+      <SleepAmbience />
     </div>
   );
 }

@@ -56,6 +56,8 @@ export function BotFace({ id, color, size = 32, title, decorative = false, lette
       <Eyes eyes={design.eyes} letter={mini ? "" : letter} />
       {!mini && <Mouth mouth={design.mouth} />}
       <Accessory accessory={design.accessory} mini={mini} />
+      {/* Hidden Zz: the host page may show it (the dashboard does while the owner sleeps; sleep.theme.css). */}
+      {!mini && <g data-zz="" display="none" fontFamily="ui-sans-serif, system-ui, sans-serif" fontWeight={700}><text x={47} y={13} fontSize={9}>z</text><text x={53} y={8} fontSize={11}>Z</text></g>}
     </svg>
   );
 }

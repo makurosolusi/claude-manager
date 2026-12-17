@@ -1,0 +1,155 @@
+/* Night theme while the owner sleeps: App sets html[data-sleep] (components/sleep.ambience.tsx). Not in a cascade layer
+   and written as html:root[data-sleep], so it outranks index.css (:root, and :root:not([data-theme="light"]) in a media
+   query). Three palettes: light (the base), OS dark unless the user chose light, and an explicit dark choice; keep the
+   two dark blocks in sync. Motion lives only under prefers-reduced-motion: no-preference. Everything here is paint:
+   nothing changes size, and the sky layer ignores the pointer, so no control is ever covered. */
+
+/* Light night: dusk lavender, text stays dark (≥ 7:1). */
+html:root[data-sleep] {
+  --background: oklch(0.93 0.025 275);
+  --card: oklch(0.965 0.018 275);
+  --popover: oklch(0.965 0.018 275);
+  --surface-hover: oklch(0.9 0.03 275);
+  --muted: oklch(0.9 0.03 275);
+  --accent: oklch(0.9 0.03 275);
+  --secondary: oklch(0.9 0.03 275);
+  --border: oklch(0.3 0.08 275 / 16%);
+  --input: oklch(0.3 0.08 275 / 50%);
+  --foreground: oklch(0.2 0.03 275);
+  --card-foreground: oklch(0.2 0.03 275);
+  --popover-foreground: oklch(0.2 0.03 275);
+  --accent-foreground: oklch(0.2 0.03 275);
+  --muted-foreground: oklch(0.4 0.04 275);
+  --fg-subtle: oklch(0.48 0.04 275);
+  --brand: oklch(0.5 0.2 275);
+  --star: oklch(0.45 0.12 275 / 55%);
+  --moon: oklch(0.55 0.12 275 / 60%);
+}
+
+/* Dark night: deep indigo instead of neutral black. */
+@media (prefers-color-scheme: dark) {
+  html:root[data-sleep]:not([data-theme="light"]) {
+    --background: oklch(0.15 0.035 275);
+    --card: oklch(0.19 0.04 275);
+    --popover: oklch(0.19 0.04 275);
+    --surface-hover: oklch(0.235 0.045 275);
+    --muted: oklch(0.235 0.045 275);
+    --accent: oklch(0.235 0.045 275);
+    --secondary: oklch(0.235 0.045 275);
+    --border: oklch(0.85 0.08 275 / 14%);
+    --input: oklch(0.85 0.06 275 / 40%);
+    --foreground: oklch(0.96 0.01 275);
+    --card-foreground: oklch(0.96 0.01 275);
+    --popover-foreground: oklch(0.96 0.01 275);
+    --accent-foreground: oklch(0.96 0.01 275);
+    --muted-foreground: oklch(0.77 0.03 275);
+    --fg-subtle: oklch(0.68 0.035 275);
+    --brand: oklch(0.76 0.14 275);
+    --star: oklch(0.95 0.04 275 / 85%);
+    --moon: oklch(0.93 0.05 90 / 80%);
+  }
+}
+html:root[data-sleep][data-theme="dark"] {
+  --background: oklch(0.15 0.035 275);
+  --card: oklch(0.19 0.04 275);
+  --popover: oklch(0.19 0.04 275);
+  --surface-hover: oklch(0.235 0.045 275);
+  --muted: oklch(0.235 0.045 275);
+  --accent: oklch(0.235 0.045 275);
+  --secondary: oklch(0.235 0.045 275);
+  --border: oklch(0.85 0.08 275 / 14%);
+  --input: oklch(0.85 0.06 275 / 40%);
+  --foreground: oklch(0.96 0.01 275);
+  --card-foreground: oklch(0.96 0.01 275);
+  --popover-foreground: oklch(0.96 0.01 275);
+  --accent-foreground: oklch(0.96 0.01 275);
+  --muted-foreground: oklch(0.77 0.03 275);
+  --fg-subtle: oklch(0.68 0.035 275);
+  --brand: oklch(0.76 0.14 275);
+  --star: oklch(0.95 0.04 275 / 85%);
+  --moon: oklch(0.93 0.05 90 / 80%);
+}
+
+/* The sky: stars and a crescent moon behind every page (z-index -1, above only the page background). A full-height frame
+   with its own background marks itself data-night-surface so the sky shows through it. */
+html[data-sleep] [data-night-surface] { background-color: transparent; }
+[data-sleep-sky] {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(90% 55% at 82% 0%, color-mix(in srgb, var(--brand) 16%, transparent), transparent 70%),
+    radial-gradient(circle at 6% 14%, var(--star) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 15% 62%, var(--star) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 23% 31%, var(--star) 0 0.8px, transparent 1.4px),
+    radial-gradient(circle at 31% 84%, var(--star) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 42% 9%, var(--star) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 51% 47%, var(--star) 0 0.8px, transparent 1.4px),
+    radial-gradient(circle at 58% 91%, var(--star) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 67% 24%, var(--star) 0 0.8px, transparent 1.4px),
+    radial-gradient(circle at 74% 70%, var(--star) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 83% 38%, var(--star) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 91% 88%, var(--star) 0 0.8px, transparent 1.4px),
+    radial-gradient(circle at 96% 55%, var(--star) 0 1px, transparent 1.6px);
+}
+[data-sleep-sky]::before { /* the crescent: an inset shadow leaves a thin lit rim */
+  content: "";
+  position: absolute;
+  top: 7rem;
+  right: clamp(1rem, 9vw, 9rem);
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 50%;
+  box-shadow: inset -1.1rem -0.35rem 0 0 var(--moon);
+  filter: drop-shadow(0 0 0.9rem var(--moon));
+  opacity: 0.55;
+}
+[data-sleep-sky]::after { /* a few brighter stars that twinkle when motion is allowed */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 10% 40%, var(--star) 0 1.6px, transparent 2.4px),
+    radial-gradient(circle at 36% 18%, var(--star) 0 1.6px, transparent 2.4px),
+    radial-gradient(circle at 63% 58%, var(--star) 0 1.6px, transparent 2.4px),
+    radial-gradient(circle at 78% 44%, var(--star) 0 1.6px, transparent 2.4px);
+  opacity: 0.7;
+}
+
+/* Bots: idle faces close their eyes, glow softly and show Zz. A bot inside a [data-live=working|waiting] card stays awake. */
+html[data-sleep] svg[data-bot]:not(:is([data-live="working"], [data-live="waiting"]) svg) {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--brand) 60%, transparent));
+}
+html[data-sleep] svg[data-bot]:not(:is([data-live="working"], [data-live="waiting"]) svg) [data-eyes] {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleY(0.12);
+  animation: none;
+}
+html[data-sleep] svg[data-bot]:not(:is([data-live="working"], [data-live="waiting"]) svg) [data-zz] {
+  display: inline;
+  fill: var(--brand);
+}
+
+@keyframes sleep-twinkle {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.9; }
+}
+@keyframes sleep-breathe {
+  0%, 100% { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--brand) 35%, transparent)); }
+  50% { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--brand) 75%, transparent)); }
+}
+@keyframes sleep-zz {
+  0%, 100% { opacity: 0.45; transform: translateY(1px); }
+  50% { opacity: 1; transform: translateY(-1.5px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-sleep-sky]::after { animation: sleep-twinkle 5s ease-in-out infinite; }
+  html[data-sleep] svg[data-bot]:not(:is([data-live="working"], [data-live="waiting"]) svg) { animation: sleep-breathe 4s ease-in-out infinite; }
+  html[data-sleep] svg[data-bot]:not(:is([data-live="working"], [data-live="waiting"]) svg) [data-zz] text {
+    animation: sleep-zz 3s ease-in-out infinite;
+  }
+  html[data-sleep] svg[data-bot]:not(:is([data-live="working"], [data-live="waiting"]) svg) [data-zz] text:last-child { animation-delay: 1.2s; }
+}
