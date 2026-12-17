@@ -1,0 +1,1 @@
+**Telegram screenshots work with no setup.** Your manager can now send you a screenshot saved in `~/.claude-manager/screenshots`, the browser's shots or any project folder, without adding a folder first; extra folders and an off switch for these defaults are in [Open Telegram settings](#/settings).

@@ -59,8 +59,10 @@ export interface TelegramSettings {
   /** Manager that receives owner messages; null = the most recently active chat manager. */
   managerId: string | null;
   screenshots: ScreenshotMode;
-  /** Absolute folders a screenshot may be sent from (owner-set); none = no screenshot can be sent. */
+  /** Extra absolute folders a screenshot may be sent from (owner-set), on top of the defaults. */
   screenshotDirs: string[];
+  /** Also allow the default folders: ~/.claude-manager/screenshots, the browser's shots and the project folders. */
+  screenshotDefaults: boolean;
 }
 
 /** Epoch-ms clock, injected so tests control time. */

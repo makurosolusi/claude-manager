@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { checkScreenshotDir, readScreenshot, SCREENSHOT_MAX_BYTES, type ScreenshotOptions } from "../src/telegram/telegram.photo.file.ts";
+import { isSecretPath } from "../src/telegram/telegram.photo.roots.ts";
 import { removeTempDir } from "./test.home.ts";
 
 // The screenshot file checks: only a real image inside an owner-chosen folder is read; links, swaps and look-alikes are refused.
@@ -50,7 +51,7 @@ describe("readScreenshot", () => {
 
   test("a file outside the folders, via .. or a symlinked subfolder, is refused", () => {
     put(join(outside, "x.png"));
-    expect(refused(() => readScreenshot(join(outside, "x.png"), [shots], opts))).toMatch(/not inside a screenshot folder/);
+    expect(refused(() => readScreenshot(join(outside, "x.png"), [shots], opts))).toMatch(/not inside an allowed folder/);
     expect(refused(() => readScreenshot(join(shots, "..", "outside", "x.png"), [shots], opts))).toMatch(/not inside/);
     symlinkSync(outside, join(shots, "sub"));
     expect(refused(() => readScreenshot(join(shots, "sub", "x.png"), [shots], opts))).toMatch(/not inside/);
@@ -92,8 +93,78 @@ describe("readScreenshot", () => {
     const path = put(join(shots, "a.png"));
     expect(readScreenshot(path, [join(root, "gone"), shots], opts).name).toBe("a.png");
     expect(logged.join("\n")).toMatch(/folder skipped/);
-    expect(refused(() => readScreenshot(path, [], opts))).toMatch(/no screenshot folder/);
-    expect(refused(() => readScreenshot(put(join(app, "x.png")), [app], opts))).toMatch(/no screenshot folder/);
+    expect(refused(() => readScreenshot(path, [], { ...opts, defaults: false }))).toMatch(/no folder is allowed/);
+    expect(refused(() => readScreenshot(put(join(app, "x.png")), [app], { ...opts, defaults: false }))).toMatch(/no folder is allowed/);
+  });
+});
+
+describe("default folders (no setup)", () => {
+  const defaultDir = () => join(app, "screenshots");
+  const browserShots = () => join(app, "browser", "shots");
+
+  test("with no owner folder, a shot in ~/.claude-manager/screenshots is read; the folder is made on demand with mode 700", () => {
+    expect(existsSync(defaultDir())).toBe(false);
+    expect(refused(() => readScreenshot(join(defaultDir(), "a.png"), [], opts))).toMatch(/the file cannot be read/);
+    expect(statSync(defaultDir()).mode & 0o777).toBe(0o700);
+    expect(readScreenshot(put(join(defaultDir(), "a.png")), [], opts).name).toBe("a.png");
+  });
+
+  test("the browser's shots folder and a registered project folder are allowed", () => {
+    mkdirSync(browserShots(), { recursive: true });
+    const proj = join(root, "proj");
+    mkdirSync(proj);
+    expect(readScreenshot(put(join(browserShots(), "b.png")), [], opts).name).toBe("b.png");
+    expect(readScreenshot(put(join(proj, "p.png")), [], { ...opts, projects: [proj] }).name).toBe("p.png");
+    expect(refused(() => readScreenshot(join(proj, "p.png"), [], opts))).toMatch(/not inside an allowed folder; allowed: .*screenshots/);
+  });
+
+  test("the error for an outside path names the allowed folders and where to save", () => {
+    put(join(outside, "x.png"));
+    const why = refused(() => readScreenshot(join(outside, "x.png"), [shots], opts));
+    expect(why).toContain(defaultDir());
+    expect(why).toContain(shots);
+  });
+
+  test("opt-out: only the owner's folders; the default folder allows nothing", () => {
+    mkdirSync(defaultDir(), { recursive: true });
+    put(join(defaultDir(), "a.png"));
+    expect(refused(() => readScreenshot(join(defaultDir(), "a.png"), [shots], { ...opts, defaults: false }))).toMatch(/not inside an allowed folder/);
+    expect(readScreenshot(put(join(shots, "s.png")), [shots], { ...opts, defaults: false }).name).toBe("s.png");
+  });
+
+  test("a screenshots folder that is a link out of the app folder allows nothing; a link inside it cannot reach outside", () => {
+    symlinkSync(outside, defaultDir());
+    put(join(outside, "x.png"));
+    expect(refused(() => readScreenshot(join(defaultDir(), "x.png"), [], opts))).toMatch(/no folder is allowed/);
+    rmSync(defaultDir());
+    mkdirSync(defaultDir());
+    symlinkSync(outside, join(defaultDir(), "sub"));
+    expect(refused(() => readScreenshot(join(defaultDir(), "sub", "x.png"), [], opts))).toMatch(/not inside an allowed folder/);
+  });
+
+  test("the rest of the app folder is still refused, also beside the default folder", () => {
+    mkdirSync(join(app, "telegram"));
+    expect(refused(() => readScreenshot(put(join(app, "telegram", "t.png")), [], opts))).toMatch(/not inside an allowed folder/);
+  });
+
+  test(".git, .env*, key files, ~/.ssh and the secrets store are refused even inside an allowed folder", () => {
+    const proj = join(root, "proj");
+    const o = { ...opts, projects: [proj] };
+    for (const d of [join(proj, ".git"), join(home, ".ssh")]) mkdirSync(d, { recursive: true });
+    expect(refused(() => readScreenshot(put(join(proj, ".git", "x.png")), [], o))).toMatch(/secrets/);
+    expect(refused(() => readScreenshot(put(join(proj, ".env.png")), [], o))).toMatch(/secrets/);
+    expect(refused(() => readScreenshot(put(join(home, ".ssh", "x.png")), [join(home, ".ssh")], o))).toMatch(/secrets/);
+    expect(isSecretPath(join(app, "secrets", "x.png"), home, app)).toBe(true);
+    expect(isSecretPath(join(app, "telegram", "telegram.db"), home, app)).toBe(true);
+    expect(isSecretPath(join(proj, "a.pem"), home, app)).toBe(true);
+    expect(isSecretPath(join(proj, ".env.example"), home, app)).toBe(false);
+    expect(isSecretPath(join(proj, "ok.png"), home, app)).toBe(false);
+  });
+
+  test("a non-image in a default folder is refused", () => {
+    mkdirSync(defaultDir(), { recursive: true });
+    expect(refused(() => readScreenshot(put(join(defaultDir(), "n.txt"), "hi"), [], opts))).toMatch(/only .png/);
+    expect(refused(() => readScreenshot(put(join(defaultDir(), "fake.png"), "not a png"), [], opts))).toMatch(/not a png image/);
   });
 });
 

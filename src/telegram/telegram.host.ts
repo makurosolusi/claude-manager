@@ -84,6 +84,8 @@ export interface TelegramHostDeps {
   /** A local OS notification (pairing changes, dead token). */
   osNotify: (title: string) => void;
   settings?: () => TelegramSettings;
+  /** Registered project folders a screenshot may come from (with the default folders). */
+  projects?: () => string[];
   now?: Clock;
   /** test-only: replaces the telegram.db-backed services. */
   services?: (w: ServiceWiring) => TelegramServices;
@@ -216,7 +218,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   });
   const fastLane = createFastLane({ target, call, nameOf, doing: (id) => relay.doing(id), queued: () => relay.pending().length, now, log: d.log });
   const photos = createPhotos({
-    settings, owner, api: () => api, redact, push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), managers: () => d.reg.list(), nameOf, quiet: wiring.quiet, now, log: d.log,
+    settings, projects: d.projects, owner, api: () => api, redact, push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), managers: () => d.reg.list(), nameOf, quiet: wiring.quiet, now, log: d.log,
   });
   const afkNote = () => (afk() ? `${AFK_NOTE}${settings().screenshots === "off" ? "" : AFK_PHOTO_HINT}` : null);
   inbound = createInbound({

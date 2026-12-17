@@ -44,7 +44,10 @@ const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed
 export function createPhotos(d: PhotoDeps): TelegramPhotos {
   const asks = new Map<string, Ask>();
   const recent: number[] = [];
-  const read = (path: string) => readScreenshot(path, d.settings().screenshotDirs, { appDir: d.appDir, home: d.home, log: d.log });
+  const read = (path: string) => {
+    const s = d.settings();
+    return readScreenshot(path, s.screenshotDirs, { defaults: s.screenshotDefaults, projects: s.screenshotDefaults ? d.projects?.() : undefined, appDir: d.appDir, home: d.home, log: d.log });
+  };
 
   /** Refuses when screenshots are off or there is nobody to send to. */
   function ready(): void {

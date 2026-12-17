@@ -3,8 +3,9 @@ import { homedir } from "node:os";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
+import { browserShotsDir, ensureScreenshotsDir, isSecretPath, realFolder, screenshotsDir } from "./telegram.photo.roots.ts";
 
-// The screenshot file checks. A manager names a file; only an image inside a folder the owner chose may leave, read once
+// The screenshot file checks. A manager names a file; only an image inside an allowed folder (telegram.photo.roots.ts) may leave, read once
 // through a descriptor opened without following links, and checked again afterwards (same file, same place), so a link or
 // a swap between the check and the read sends nothing. Folders are checked again on every send: config.json can be hand-edited.
 
@@ -35,6 +36,10 @@ export interface ScreenshotOptions {
   appDir?: string;
   /** test-only: the home folder (default `$HOME`). */
   home?: string;
+  /** The default folders (shots folder, browser shots, `projects`) are allowed too; false = only the owner's folders (default true). */
+  defaults?: boolean;
+  /** Registered project folders, allowed with the defaults. */
+  projects?: readonly string[];
   log?: (line: string) => void;
   /** test-only: runs after the bytes are read, before the file is checked again (a swap in between). */
   afterRead?: () => void;
@@ -106,9 +111,37 @@ function readAll(fd: number, size: number): Uint8Array<ArrayBuffer> {
   return buf.subarray(0, at);
 }
 
-/** Checks and reads the screenshot `path` (absolute) against the allowed folders `dirs`; throws a 400 CliError naming why. */
+/** An allowed folder by real path; `own` marks the two default folders that sit inside the app folder on purpose. */
+interface Root { dir: string; own: boolean }
+
+/** The folders a send may come from: the owner's `dirs` plus, unless `o.defaults` is false, the default folders. */
+function allowedRoots(dirs: readonly string[], app: string, o: ScreenshotOptions): Root[] {
+  const roots: Root[] = [];
+  const owner = (d: string, quiet: boolean) => {
+    try {
+      roots.push({ dir: checkScreenshotDir(d, o), own: false });
+    } catch (err) {
+      if (!quiet) o.log?.(`telegram: screenshot folder skipped: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  for (const d of dirs) owner(d, false);
+  if (o.defaults === false) return roots;
+  const failed = ensureScreenshotsDir(app);
+  if (failed) o.log?.(`telegram: ${failed}`);
+  const appReal = realOr(app);
+  for (const d of [screenshotsDir(app), browserShotsDir(app)]) {
+    const dir = realFolder(d);
+    if (dir && within(appReal, dir)) roots.push({ dir, own: true }); // a link that leaves the app folder allows nothing
+  }
+  for (const p of o.projects ?? []) owner(p, true);
+  return roots;
+}
+
+/** Checks and reads the screenshot `path` (absolute) against the allowed folders; throws a 400 CliError naming why. */
 export function readScreenshot(path: string, dirs: readonly string[], o: ScreenshotOptions = {}): ScreenshotFile {
   if (typeof path !== "string" || !path || path.includes("\0") || path.length > PATH_MAX || !isAbsolute(path)) throw bad("give the absolute path of an image file");
+  const app = o.appDir ?? appDir();
+  const roots = allowedRoots(dirs, app, o); // first, so the shots folder exists for the next try even when this file is missing
   let real: string;
   try {
     if (lstatSync(path).isSymbolicLink()) throw bad("the path is a link; give the file itself");
@@ -120,17 +153,11 @@ export function readScreenshot(path: string, dirs: readonly string[], o: Screens
   const ext = extname(real).toLowerCase();
   const mime = MIME[ext];
   if (!mime) throw bad("only .png, .jpg, .jpeg and .webp files are sent");
-  const allowed = dirs.flatMap((d) => {
-    try {
-      return [checkScreenshotDir(d, o)];
-    } catch (err) {
-      o.log?.(`telegram: screenshot folder skipped: ${err instanceof Error ? err.message : String(err)}`);
-      return [];
-    }
-  });
-  if (!allowed.length) throw bad("no screenshot folder is set; the owner adds one in Settings › Telegram");
-  if (!allowed.some((d) => within(d, real))) throw bad("the file is not inside a screenshot folder the owner allowed");
-  if (within(realOr(o.appDir ?? appDir()), real)) throw bad("the file is inside claude-manager's own folder");
+  if (!roots.length) throw bad("no folder is allowed: the default folders are off and the owner added none in Settings › Telegram");
+  const root = roots.find((r) => within(r.dir, real));
+  if (!root) throw bad(`the file is not inside an allowed folder; allowed: ${roots.map((r) => r.dir).join(", ")}${o.defaults === false ? "" : `; save shots in ${screenshotsDir(app)}`}`);
+  if (!root.own && within(realOr(app), real)) throw bad("the file is inside claude-manager's own folder");
+  if (isSecretPath(real, realOr(o.home ?? (process.env.HOME || homedir())), realOr(app))) throw bad("the file is in a folder that can hold secrets (.git, .ssh, .aws, the secrets store) or is a secret file");
 
   let fd: number;
   try {

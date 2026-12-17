@@ -118,6 +118,26 @@ describe("telegram.photo, refusals", () => {
     expect((await refusal(photo({ path: join(root, "x.png") }))).reason).toBe("invalid");
     expect(fake.calls).toHaveLength(0);
   });
+
+  test("with no owner folder a shot in the default folder is sent; opting out of the defaults refuses it", async () => {
+    settings.screenshotDirs = [];
+    mkdirSync(join(root, "app", "screenshots"));
+    const path = join(root, "app", "screenshots", "d.png");
+    writeFileSync(path, PNG);
+    expect(await photo({ path })).toMatchObject({ status: "sent", as: "photo" });
+    settings.screenshotDefaults = false;
+    expect(await refusal(photo({ path }))).toHaveProperty("reason", "invalid");
+    expect(fake.callsTo("sendPhoto")).toHaveLength(1);
+  });
+
+  test("a registered project folder is allowed with the defaults", async () => {
+    settings.screenshotDirs = [];
+    const proj = join(root, "proj");
+    mkdirSync(proj);
+    writeFileSync(join(proj, "p.png"), PNG);
+    photos = createPhotos(deps({ projects: () => [proj] }));
+    expect(await photo({ path: join(proj, "p.png") })).toMatchObject({ status: "sent" });
+  });
 });
 
 describe("telegram.photo, ask mode", () => {

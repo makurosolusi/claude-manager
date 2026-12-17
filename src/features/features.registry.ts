@@ -36,7 +36,7 @@ export const FEATURES: Feature[] = [
     line: (s) => `Browser: \`claude-manager browser open <url> --profile <profile> --task "<why>"\`, then \`wait --text <text>\` instead of repeating. Profiles: ${list(s.profiles, "none yet")}.` },
   { id: "telegram", words: ["telegram", "kirim ke telegram", "kirim telegram", "tes telegram", "test telegram", "send telegram", "tg"], commands: ["telegram"], pages: [],
     line: (s) => s.role === "node" ? "Telegram (on a node): `claude-manager nodes report --kind done --title \"<t>\" --telegram \"<text>\"`."
-      : s.telegram === "linked" ? "Telegram: linked. `claude-manager telegram send --text \"<text>\"`; `claude-manager telegram photo <path>` for a screenshot."
+      : s.telegram === "linked" ? "Telegram: linked. `claude-manager telegram send --text \"<text>\"`; `claude-manager telegram photo <path>` for a screenshot (save it in ~/.claude-manager/screenshots, a browser shot or a project folder)."
         : `Telegram: ${s.telegram}; the owner links it in Settings › Telegram, then \`claude-manager telegram send --text "<text>"\`.` },
   { id: "nodes", words: ["remote", "remotes", "node", "nodes", "mesin lain", "mesin", "server", "laptop", "office", "noc-1", "ssh", "tunnel", "port forward", "forward port", "machine"], commands: ["nodes", "remotes"], pages: ["/remotes"],
     line: (s) => s.role === "node" ? MACHINES_NODE
