@@ -6,6 +6,8 @@ import { MessageText } from "../src/web/components/manager.chat.text.tsx";
 import { imageUrls, isImageUrl, linkify, MAX_PREVIEWS, safeUrl, type LinkPart } from "../src/web/lib/chat.links.ts";
 import { goesDirect, LINK_PROFILE, openInManagerBrowser } from "../src/web/lib/chat.links.open.ts";
 
+/** No chat-links session open: a link opens a new one. */
+const NONE_OPEN = { find: async () => null, navigate: async () => undefined };
 const links = (text: string) => linkify(text).flatMap((p) => (p.kind === "link" ? [p] : []));
 const urlsOf = (text: string) => links(text).map((p) => p.url);
 
@@ -83,14 +85,24 @@ describe("links in a message", () => {
 describe("menu actions", () => {
   test("claude-manager browser: posts the URL with the chat-links profile, then points at that session on the Browser page", async () => {
     const calls: [string, string][] = [];
-    const r = await openInManagerBrowser("https://a.test/p", async (profile, url) => { calls.push([profile, url]); return { session: { id: "abc123" } }; });
+    const r = await openInManagerBrowser("https://a.test/p", async (profile, url) => { calls.push([profile, url]); return { session: { id: "abc123" } }; }, NONE_OPEN);
     expect(calls).toEqual([[LINK_PROFILE, "https://a.test/p"]]);
     expect(r).toEqual({ ok: true, href: "#/browser?session=abc123" });
   });
 
   test("a refused open gives the reason instead of throwing", async () => {
-    const r = await openInManagerBrowser("https://a.test/p", async () => { throw new Error("the profile is busy"); });
+    const r = await openInManagerBrowser("https://a.test/p", async () => { throw new Error("the profile is busy"); }, NONE_OPEN);
     expect(r).toEqual({ ok: false, why: "the profile is busy" });
+  });
+
+  test("when the chat-links session is already open the link navigates it, with no second browser", async () => {
+    const navigated: [string, string][] = [];
+    const post = async () => { throw new Error("must not open a new session"); };
+    const r = await openInManagerBrowser("https://a.test/q", post, { find: async () => "b-owner-3", navigate: async (id, url) => void navigated.push([id, url]) });
+    expect(navigated).toEqual([["b-owner-3", "https://a.test/q"]]);
+    expect(r).toEqual({ ok: true, href: "#/browser?session=b-owner-3" });
+    const failed = await openInManagerBrowser("https://a.test/q", post, { find: async () => "b-owner-3", navigate: async () => { throw new Error("the agent has control of b-owner-3"); } });
+    expect(failed).toEqual({ ok: false, why: "the agent has control of b-owner-3" });
   });
 
   test("Ctrl or Cmd goes straight to the default browser", () => {

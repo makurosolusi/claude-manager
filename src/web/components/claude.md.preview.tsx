@@ -1,5 +1,6 @@
 import { Component, createElement, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
+import { PathText } from "@/components/chat.path.tsx";
 import { inlineTokens } from "@/lib/markdown.inline.ts";
 
 /** Deepest bold/italic/link nesting parsed; deeper text is shown as it is. */
@@ -12,8 +13,8 @@ export const QUOTE_DEPTH = 8;
 export function renderInline(s: string, depth = 0, links = true): ReactNode[] {
   if (depth > INLINE_DEPTH) return [s];
   return inlineTokens(s).map((t, k) => {
-    if (t.t === "text") return t.v;
-    if (t.t === "code") return <code key={k} className="rounded-sm bg-muted px-1 font-mono text-[0.85em]">{t.v}</code>;
+    if (t.t === "text") return t.v.includes("/") ? <PathText key={k} text={t.v} /> : t.v; // a path links only inside a chat reply (PathsProvider)
+    if (t.t === "code") return <code key={k} className="rounded-sm bg-muted px-1 font-mono text-[0.85em]">{t.v.includes("/") ? <PathText text={t.v} /> : t.v}</code>;
     if (t.t === "strong") return <strong key={k}>{renderInline(t.v, depth + 1, links)}</strong>;
     if (t.t === "em") return <em key={k}>{renderInline(t.v, depth + 1, links)}</em>;
     if (!links) return <span key={k}>{renderInline(t.v, depth + 1, links)} ({t.href})</span>; // untrusted text: the address is shown, never made clickable

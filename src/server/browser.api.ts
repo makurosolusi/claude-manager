@@ -9,6 +9,7 @@ import type { Caller } from "../control/control.caller.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { openRoute } from "./browser.open.api.ts";
+import { NAVIGATE_RE, navigateRoute } from "./browser.navigate.api.ts";
 import { hostErrorResponse } from "./managers.service.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
 import { maskPaths } from "./privacy.state.ts";
@@ -23,6 +24,7 @@ import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute
 //   GET    /api/browser/history[/:id[/thumbs/:name]] -> closed and live sessions with their timeline and thumbnails (browser.history.api.ts)
 //   GET    /api/browser/ledger        -> { rows, total, limit, offset } (one row per agent action; filters agent, profile, session, from, to; browser.ledger.api.ts)
 //   POST   /api/browser/sessions       -> { session } (owner only; { profile, url?, login? }: a headless browser the owner holds, browser.open.api.ts)
+//   POST   /api/browser/sessions/:id/navigate -> { session } (owner only; { url }: the page the owner holds goes to another http(s) page, browser.navigate.api.ts)
 //   DELETE /api/browser/sessions/:id   -> { closed: id } (owner only; closes that exact session; Done on a login session records lastLoginAt)
 //   DELETE /api/browser/profiles/:name -> { removed: name } (owner only; 409 while a session uses it)
 //   GET    /api/browser/sessions/:id/downloads[/:name], POST /api/browser/sessions/:id/upload (owner only; browser.downloads.api.ts)
@@ -70,7 +72,7 @@ let shared: BrowserDeps | undefined;
 /** The browser wiring the API and the broker use; tests replace `deps`. */
 export const browserApiDeps: { deps: () => BrowserDeps } = { deps: () => (shared ??= realDeps()) };
 
-const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || UPLOAD_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
+const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || UPLOAD_RE.test(p) || NAVIGATE_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
 
 function read(url: URL, req?: Request, session?: WriteSession): Response | Promise<Response> {
   const path = trim(url.pathname);
@@ -116,6 +118,8 @@ export const browserModule: ApiModule = {
     if (!checked.ok) return checked.res;
     try {
       if (upload) return await uploadRoute(path, req.headers.get("content-type") ?? "", checked.body as Uint8Array);
+      const nav = NAVIGATE_RE.exec(path)?.[1];
+      if (nav !== undefined) return await navigateRoute(decodeURIComponent(nav), checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps(), (s) => sessionView(s));
       if (path === SESSIONS_PATH) return await openRoute(checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps(), (s) => sessionView(s));
       const profile = PROFILE_RE.exec(path)?.[1];
       if (profile !== undefined) return await removeNamed(decodeURIComponent(profile));

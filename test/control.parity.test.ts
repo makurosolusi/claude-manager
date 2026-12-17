@@ -11,7 +11,7 @@ import { API_MODULES, isWriteRoute } from "../src/server/api.routes.ts";
 // then asked of the real predicates: a new route written the usual way is found, and fails here until it is listed.
 
 const SERVER = join(import.meta.dir, "..", "src", "server");
-const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
+const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE", "HEAD"]; // HEAD: the file route answers it through the write hook (the dashboard lets GET through alone)
 /** One value per id shape a route may require. */
 const IDS = ["4b0cf840-1111-4222-8333-444455556666", "0123456789ab", "g1", "coder"];
 

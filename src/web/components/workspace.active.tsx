@@ -30,6 +30,7 @@ import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, Rec
 import { ActiveStrips } from "@/components/workspace.active.strips.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useChatLocate, type LocateTarget } from "@/lib/chat.locate.ts";
+import { PathContext } from "@/lib/chat.paths.context.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { whyOf } from "@/lib/managers.client.ts";
@@ -188,6 +189,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       {m.lastError && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
       {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
       {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">Dismiss</button></p></div>}
+      <PathContext.Provider value={{ root: root?.id, onOpenFile }}>
       <ScrollPane scroll={scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
@@ -195,6 +197,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </ScrollPane>
+      </PathContext.Provider>
       <div className="pb-[env(safe-area-inset-bottom)]">
         <div className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <ActiveStrips health={s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
