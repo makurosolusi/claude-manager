@@ -7,7 +7,8 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { browserName, COPY_HINT, needsYouReason, profileLabel, startedByText, statusOf, whoOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
-import { useOnScreen, type BrowserFeed } from "@/lib/use.browser.feed.ts";
+import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
+import { useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
 
 /** Props of one grid tile. */
 export interface BrowserTileProps {

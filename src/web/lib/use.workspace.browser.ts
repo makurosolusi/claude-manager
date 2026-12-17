@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { call } from "./managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "./now.ts";
 import { forgetDecoders } from "./use.browser.canvas.ts";
-import { useBrowserFeed } from "./use.browser.feed.ts";
+import { useBrowserFeed } from "./use.browser.feed.hooks.ts";
 import type { BrowserSession } from "./browser.view.ts";
 import { browserAlert, scopedSessions, sessionKeyDir, stepSession, viewedSession } from "./workspace.browser.ts";
 

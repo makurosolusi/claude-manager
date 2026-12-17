@@ -30,8 +30,18 @@ export function stepFacts(r: Pick<StepRow, "ms" | "net" | "pageErr" | "reason">)
   return [r.reason ?? null, r.ms === undefined ? null : r.ms >= 1000 ? `${(r.ms / 1000).toFixed(1)} s` : `${r.ms} ms`, n(r.net, "failed request", "failed requests"), n(r.pageErr, "page error", "page errors")].filter(Boolean).join(" · ");
 }
 
-/** The agent's steps, newest first, repeats folded, refused and failed steps tinted; a step with a picture opens it large. */
-export function BrowserSteps({ rows, loading, error }: { rows: readonly StepRow[]; loading?: boolean; error?: string | null }) {
+export interface BrowserStepsProps {
+  rows: readonly StepRow[];
+  loading?: boolean;
+  error?: string | null;
+  /** A step's verb pins that moment (its picture and details) instead of opening the picture large. */
+  onPin?: (row: StepRow) => void;
+  /** Position `n` of the pinned step. */
+  pinned?: number | null;
+}
+
+/** The agent's steps, newest first, repeats folded, refused and failed steps tinted; a step with a picture opens it large, or pins it when `onPin` is given. */
+export function BrowserSteps({ rows, loading, error, onPin, pinned }: BrowserStepsProps) {
   const [open, setOpen] = useState<number | null>(null);
   const stills = stillsOf(rows);
   const groups = collapseRows(rows).reverse();
@@ -49,9 +59,9 @@ export function BrowserSteps({ rows, loading, error }: { rows: readonly StepRow[
       {rows.length === 0 && !error && <p className="px-3 py-2 text-xs text-muted-foreground">{loading ? "Loading steps…" : "No steps yet. They appear here as the agent works."}</p>}
       <ol aria-label="Steps" className="min-h-0 flex-1 overflow-y-auto">
         {groups.map(({ row, count }) => (
-          <li key={row.n} data-result={row.result} className={cn("flex items-baseline gap-2 border-b px-3 py-1 text-xs", TINT[row.result])}>
+          <li key={row.n} data-result={row.result} className={cn("flex items-baseline gap-2 border-b px-3 py-1 text-xs", TINT[row.result], pinned === row.n && "ring-2 ring-inset ring-ring")}>
             <time dateTime={new Date(row.ts).toISOString()} className="flex-none font-mono text-muted-foreground">{clock(row.ts)}</time>
-            <button type="button" disabled={!row.thumb} onClick={() => show(row)} className="focus-ring flex-none rounded font-mono font-medium enabled:underline">{row.verb}</button>
+            <button type="button" disabled={!onPin && !row.thumb} aria-pressed={onPin ? pinned === row.n : undefined} title={onPin ? "Show the page at this step" : undefined} onClick={() => (onPin ? onPin(row) : show(row))} className="focus-ring flex-none rounded font-mono font-medium enabled:underline">{row.verb}</button>
             {count > 1 && <span className="flex-none rounded bg-muted px-1 tabular-nums">×{count}</span>}
             <span className="min-w-0 flex-1 truncate text-muted-foreground" title={row.target}>{row.target}</span>
             <span className="flex-none text-muted-foreground">{row.result === "denied" ? `refused${row.reason ? ` · ${row.reason}` : ""}` : stepFacts(row)}</span>

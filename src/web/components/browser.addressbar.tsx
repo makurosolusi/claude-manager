@@ -2,6 +2,8 @@ import { useEffect, useState, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, Loader2, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { cn } from "@/lib/cn.ts";
+import { chromeTone } from "@/lib/browser.tone.ts";
 import { addressOf, type NavAction } from "@/lib/browser.view.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 
@@ -24,12 +26,14 @@ export interface AddressBarViewProps {
   onNav: (action: Exclude<NavAction, "goto">) => void;
   onDraft: (text: string | null) => void;
   onSubmit: (text: string) => void;
+  /** On the black stage (white text); otherwise the colours follow the theme. */
+  onDark?: boolean;
 }
 
-/** The toolbar as plain markup: Back, Forward, Reload (a spinner while loading) and the address field. */
-export function AddressBarView({ url, loading, enabled, draft, error, inputRef, onNav, onDraft, onSubmit }: AddressBarViewProps) {
-  const tip = (label: string) => (enabled ? label : `${label} (${TAKE_OVER_FIRST.toLowerCase()})`);
-  const light = "text-white hover:bg-white/10 hover:text-white";
+/** The toolbar as plain markup: Back, Forward, Reload (a spinner while loading) and the address field; only while `enabled` do the buttons show (watching leaves the read-only address). */
+export function AddressBarView({ url, loading, enabled, draft, error, inputRef, onNav, onDraft, onSubmit, onDark }: AddressBarViewProps) {
+  const tone = chromeTone(onDark);
+  const light = tone.ghost;
   return (
     <div className="flex flex-col gap-1">
       <form
@@ -38,11 +42,15 @@ export function AddressBarView({ url, loading, enabled, draft, error, inputRef, 
         aria-label="Address bar"
         onSubmit={(e) => { e.preventDefault(); onSubmit(draft ?? url); }}
       >
-        <Button type="button" size="icon-sm" variant="ghost" className={light} disabled={!enabled} aria-label="Back" title={tip("Back")} onClick={() => onNav("back")}><ArrowLeft aria-hidden /></Button>
-        <Button type="button" size="icon-sm" variant="ghost" className={light} disabled={!enabled} aria-label="Forward" title={tip("Forward")} onClick={() => onNav("forward")}><ArrowRight aria-hidden /></Button>
-        <Button type="button" size="icon-sm" variant="ghost" className={light} disabled={!enabled} aria-label="Reload" title={tip("Reload")} onClick={() => onNav("reload")}>
-          {loading ? <Loader2 aria-hidden className="animate-spin" data-loading="true" /> : <RotateCw aria-hidden />}
-        </Button>
+        {enabled && (
+          <>
+            <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label="Back" title="Back" onClick={() => onNav("back")}><ArrowLeft aria-hidden /></Button>
+            <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label="Forward" title="Forward" onClick={() => onNav("forward")}><ArrowRight aria-hidden /></Button>
+            <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label="Reload" title="Reload" onClick={() => onNav("reload")}>
+              {loading ? <Loader2 aria-hidden className="animate-spin" data-loading="true" /> : <RotateCw aria-hidden />}
+            </Button>
+          </>
+        )}
         <Input
           ref={inputRef}
           type="text"
@@ -55,7 +63,7 @@ export function AddressBarView({ url, loading, enabled, draft, error, inputRef, 
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          className="h-8 border-white/20 text-white"
+          className={cn("h-8", tone.edge, tone.field)}
           onFocus={(e) => { if (enabled) e.currentTarget.select(); }}
           onChange={(e) => onDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Escape" && draft !== null) { e.stopPropagation(); onDraft(null); e.currentTarget.blur(); } }}
@@ -75,10 +83,12 @@ export interface AddressBarProps {
   fallbackUrl: string;
   enabled: boolean;
   inputRef?: RefObject<HTMLInputElement | null>;
+  /** On the black stage (white text); otherwise the colours follow the theme. */
+  onDark?: boolean;
 }
 
 /** The address bar of the big view: follows the session's `bstate`, sends `bnav`, and shows a refusal (`bnavres`) for a few seconds. */
-export function AddressBar({ feed, id, fallbackUrl, enabled, inputRef }: AddressBarProps) {
+export function AddressBar({ feed, id, fallbackUrl, enabled, inputRef, onDark }: AddressBarProps) {
   const [state, setState] = useState(() => feed?.state(id) ?? null);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,6 +121,7 @@ export function AddressBar({ feed, id, fallbackUrl, enabled, inputRef }: Address
       draft={draft}
       error={error}
       inputRef={inputRef}
+      onDark={onDark}
       onNav={(action) => { setError(null); sent(feed?.nav(id, action)); }}
       onDraft={setDraft}
       onSubmit={submit}

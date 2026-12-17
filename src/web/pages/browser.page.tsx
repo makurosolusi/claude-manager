@@ -16,7 +16,7 @@ import { browserSummary, profilesOf, sessionsOf, type BrowserSession, type OpenR
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { forgetDecoders } from "@/lib/use.browser.canvas.ts";
-import { useBrowserFeed } from "@/lib/use.browser.feed.ts";
+import { useBrowserFeed } from "@/lib/use.browser.feed.hooks.ts";
 
 const SESSIONS = "/api/browser/sessions";
 const PROFILES = "/api/browser/profiles";

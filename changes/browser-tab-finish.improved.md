@@ -1,0 +1,1 @@
+**The Browser tab is finished.** Pinch to zoom the live picture (double-tap fits it again), click a step to pin that moment with its picture until **Back to live**, see a **Blank page** badge when the page stays empty, and the tab and address strips follow your light or dark theme and show their buttons only while you are driving. [Open Workspace](#/workspace)

@@ -80,8 +80,8 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
           : <Button size="sm" onClick={() => feed?.control(s.id, true)}>Take over</Button>)}
         <Button size="sm" variant="outline" onClick={onClose} aria-label="Close this view" className={light}><X aria-hidden />Close</Button>
       </div>
-      <TabStrip feed={feed} id={s.id} enabled={driving} />
-      <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} />
+      <TabStrip feed={feed} id={s.id} enabled={driving} onDark />
+      <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} onDark />
       {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine ? `. ${handVerb(s)} when you are done; the agent waits for it.` : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">

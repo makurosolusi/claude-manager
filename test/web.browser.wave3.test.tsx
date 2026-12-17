@@ -47,9 +47,21 @@ describe("tab strip", () => {
     expect(html).not.toContain('disabled=""');
   });
 
-  test("without control every button is disabled", () => {
+  test("without control the tabs are labels: no close buttons and no New tab", () => {
     const html = view(false);
-    expect(html.match(/disabled=""/g)?.length).toBe(5); // 2 tabs, 2 closes, new
+    expect(html.match(/disabled=""/g)?.length).toBe(2); // the two tab labels only
+    expect(html).toContain("Home");
+    expect(html).not.toContain("Close tab");
+    expect(html).not.toContain('aria-label="New tab"');
+  });
+
+  test("the strip follows the theme, and only the black stage asks for white", () => {
+    const themed = view(true);
+    expect(themed).toContain("text-foreground");
+    expect(themed).not.toContain("text-white");
+    expect(themed).not.toContain("border-white");
+    const dark = renderToStaticMarkup(<TabStripView tabs={tabs} enabled onSwitch={noop} onClose={noop} onNew={noop} onDark />);
+    expect(dark).toContain("text-white");
   });
 
   test("switch, new and close go out as exact btab messages", async () => {
