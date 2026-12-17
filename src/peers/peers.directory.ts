@@ -91,10 +91,13 @@ export const quoted = (text: unknown, max = 1500): string =>
  * name the message carries. Only a person posting on THIS device is shown as the owner; a remote "human" claim is not believed.
  */
 export function senderLabel(db: Database, me: string, fromDevice: string, handle: string, human: boolean): string {
-  const tail = cleanLine(handle.slice(handle.indexOf("/") + 1), 40);
+  // Brackets and quotes are what a label could use to end itself and start another, so none survive in text a device chose.
+  const plain = (s: string, max: number) => cleanLine(s, max).replace(/[[\]()"'`]/g, " ").replace(/\s+/g, " ").trim();
+  const tail = plain(handle.slice(handle.indexOf("/") + 1), 40);
   if (fromDevice === me) return human ? "this device's owner" : `local manager ${tail}`;
   const name = listContacts(db).find((c) => c.deviceId === fromDevice)?.name ?? fromDevice.slice(0, 8);
-  return `${cleanLine(name, 40)}/${tail}`;
+  // Always starts with the fixed words below, which the local-owner label never does, and carries the device tag the name cannot fake.
+  return `linked device #${fromDevice.slice(0, 4)} named ${JSON.stringify(plain(name, 40))}, manager ${tail}`;
 }
 
 export const cacheDirectory =(db: Database, deviceId: string, dir: DirData): void =>

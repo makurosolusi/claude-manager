@@ -79,7 +79,8 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   const human = from.human === true && !remote;
   const known = getThread(db, msg.thread);
   if (known && !known.members.includes(from.handle) && !human) return false; // a stranger cannot write into someone's thread
-  if (!known && remote && !allow(db, `thread:${fromDevice}`, NEW_THREADS_PER_HOUR, now)) return false; // a new thread id is not a fresh 20-turn budget
+  // Per sender (each local manager too) and, for another device, per device as well so changing handles gains nothing.
+  if (!known && !human && (!allow(db, `thread:${from.handle}`, NEW_THREADS_PER_HOUR, now) || (remote && !allow(db, `thread:${fromDevice}`, NEW_THREADS_PER_HOUR, now)))) return false; // a new thread id is not a fresh 20-turn budget
   upsertThread(db, msg.thread, line(msg.title, TITLE_MAX), known && !known.members.includes(from.handle) ? [from.handle] : members, now);
   const t = getThread(db, msg.thread)!;
   let wake = true;
