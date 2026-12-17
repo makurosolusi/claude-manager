@@ -13,13 +13,16 @@ claude-manager browser click <ref>
 claude-manager browser close
 ```
 
-- Only `http` and `https` pages open. Any other verb goes to agent-browser, with our lock check and audit line in front. With several sessions add `--session <id>`.
-- Agents work snapshot-first: each action (`click`, `fill`, `open`, `press`, `wait`) prints the page line and what changed, so the agent reads that instead of asking again. To wait for the page it uses `browser wait --text <text>` (or `--selector`, `--url`, `--idle`), not the same command in a loop: the 4th identical call with nothing changing is refused. `browser shot` is for evidence; the agent opens the saved image with Read. A `wait` that matched prints what matched and the page line.
+- Only `http` and `https` pages open. Any other verb goes to agent-browser, with our lock check and audit line in front. With several sessions add `--session <id>`. `open` also takes `--agent <name>` and `--headed` (a visible window instead of headless).
+- `browser close` closes your newest session; `browser close <id>` closes that one; `browser close --mine` closes all of yours. Sessions are closed only by exact id.
+- Agents work snapshot-first: each action (`click`, `fill`, `open`, `press`, `wait`) prints the page line and what changed, so the agent reads that instead of asking again. To wait for the page it uses `browser wait --text <text>` (or `--selector` with an optional `--state`, `--url`, `--idle`; `--timeout` is in seconds, 60 at most), not the same command in a loop: the 4th identical call with nothing changing is refused. `browser shot` is for evidence; the agent opens the saved image with Read. A `wait` that matched prints what matched and the page line.
 - Agents never call agent-browser directly and never touch its live-view port.
 - While you hold a browser, read-only verbs (`snapshot`, `get`, `screenshot`) still work; anything else exits with code 75, "Owner has control of <id>. Run `browser wait`, then snapshot again." `browser wait` returns when you hand back (10 minutes at most). The next command then says how long you used it and which page it is on.
-- `browser list` shows open sessions, `browser shot` saves a screenshot under `browser/shots/`.
+- `browser list` shows open sessions, `browser shot` saves a screenshot under `browser/shots/`; `claude-manager telegram photo` can send it from there with no setup (the `telegram.screenshotDefaults` setting).
 - Files: `browser upload <selector> <file...>` puts files into a file input (a click on the page's choose-file button opens nothing for an agent). What a page downloads goes to the session's own folder, never your `~/Downloads`; `browser downloads [--session id] [--json]` lists it, newest first, with absolute paths the agent can read. Only the session's own agent (or you) can list it.
 - The guide for agents is `claude-manager guide browser`, and the same rules are in the claude-manager skill.
+
+The Workspace has a **Browser** tab too, with a switch between **My app** and **Agent session**. Agent session shows the live view of an agent's browser beside the chat, with a session menu, take control and the steps.
 
 ## The big view
 
