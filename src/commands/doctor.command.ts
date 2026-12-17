@@ -18,6 +18,7 @@ import { checkAuth } from "./doctor.auth.ts";
 import { checkConnectionSessions } from "./doctor.connection.ts";
 import { checkBrain } from "./doctor.brain.ts";
 import { checkBrowser } from "./doctor.browser.ts";
+import { checkServer } from "./doctor.machine.ts";
 import { checkDocumentsAccess, checkHost } from "./doctor.host.ts";
 import { checkFeedback } from "../feedback/feedback.doctor.ts";
 import { pathHint, sshPathCheck } from "./doctor.path.ts";
@@ -139,6 +140,8 @@ export const doctorCommand: Command = {
       ["Brain", checkBrain()],
       ["Browser", await checkBrowser()],
     ];
+    const server = checkServer();
+    if (server.length) sections.push(["Server", server]); // Linux only
     const sounds = await checkSounds();
     if (sounds.length) sections.push(["Sounds", sounds]);
     const qa = await checkQaBrowsers(undefined, undefined, (pids) => stopQaBrowsers(pids));

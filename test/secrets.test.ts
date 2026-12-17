@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { runSecret, type SecretDeps } from "../src/commands/secret.command.ts";
-import { keychain, libsecret, macStore, pickBackend, plainFile } from "../src/secrets/secrets.backend.ts";
+import { desktopStore, headlessStore, KEYRING_LOOKUP_TIMEOUT_MS, keychain, libsecret, macStore, pickBackend, plainFile, secretStoreStatus } from "../src/secrets/secrets.backend.ts";
 import { Redactor } from "../src/secrets/secrets.redact.ts";
 import { installFakes } from "./secrets.fake.ts";
 import { removeTempDir, useTempHome } from "./test.home.ts";
@@ -151,10 +151,85 @@ describe("backends", () => {
   });
 
   test("Linux uses secret-tool when present, else the file store", () => {
-    expect(pickBackend("linux", () => true)).toBe(libsecret);
-    expect(pickBackend("linux", () => false)).toBe(plainFile);
+    const desktop = { DISPLAY: ":0" }; // test-only
+    expect(pickBackend("linux", () => true, desktop)).toBe(desktopStore);
+    expect(pickBackend("linux", () => false, desktop)).toBe(plainFile);
     expect(pickBackend("darwin")).toBe(macStore);
   });
+
+  test("headless Linux: the file store takes writes, the keyring is still read, and on macOS nothing changes", async () => {
+    expect(pickBackend("linux", () => true, {})).toBe(headlessStore);
+    expect(pickBackend("linux", () => true, { WAYLAND_DISPLAY: "wayland-0" })).toBe(desktopStore);
+    expect(pickBackend("linux", () => false, {})).toBe(plainFile);
+    expect(pickBackend("darwin", () => true, {})).toBe(macStore); // no DISPLAY on a Mac is not headless
+    expect(await secretStoreStatus("linux", () => true, {})).toMatchObject({ store: "file", label: plainFile.label });
+    expect(await secretStoreStatus("linux", () => true, { DISPLAY: ":0" })).toMatchObject({ store: "keyring" });
+
+    await libsecret.put("old", "from-keyring"); // saved earlier from a desktop session
+    expect(await headlessStore.read("old")).toBe("from-keyring");
+    await headlessStore.put("new", "from-file");
+    expect(readFileSync(join(ctx.app, "secrets", "new"), "utf8")).toBe("from-file");
+    expect(statSync(join(ctx.app, "secrets", "new")).mode & 0o777).toBe(0o600);
+    expect(existsSync(join(fakes.store, "new"))).toBe(false); // a headless write never reaches the keyring
+    await headlessStore.put("old", "newer");
+    expect(await headlessStore.read("old")).toBe("newer"); // the file copy wins
+    await headlessStore.remove("old");
+    expect(await headlessStore.read("old")).toBeNull(); // the keyring copy is cleared too
+    expect(existsSync(join(fakes.store, "old"))).toBe(false);
+  });
+
+  test("desktop Linux: a file copy written by the daemon is read, replaced by a keyring write, and cleared by rm", async () => {
+    await headlessStore.put("tok", "daemon-copy"); // what a service or ssh session (no DISPLAY) saved
+    expect(await desktopStore.read("tok")).toBe("daemon-copy");
+    await desktopStore.put("tok", "desktop-copy");
+    expect(existsSync(join(ctx.app, "secrets", "tok"))).toBe(false); // the stale file copy is gone
+    expect(readFileSync(join(fakes.store, "tok"), "utf8")).toBe("desktop-copy");
+    expect(await headlessStore.read("tok")).toBe("desktop-copy"); // so the daemon sees the new value too
+    await headlessStore.put("tok", "again");
+    await desktopStore.remove("tok");
+    expect(existsSync(join(ctx.app, "secrets", "tok"))).toBe(false); // a desktop rm leaves no file copy for the daemon
+    expect(existsSync(join(fakes.store, "tok"))).toBe(false);
+    expect(await headlessStore.read("tok")).toBeNull();
+  });
+
+  test("desktop rm while the keyring cannot be asked fails loudly and removes nothing; headless rm warns and removes the file", async () => {
+    await headlessStore.put("tok", "v");
+    process.env.FAKE_KEYRING_ERR = "1";
+    const warned: string[] = [];
+    const write = process.stderr.write;
+    process.stderr.write = ((t: string) => (warned.push(String(t)), true)) as typeof process.stderr.write;
+    try {
+      await expect(desktopStore.remove("tok")).rejects.toThrow(/keyring could not be checked \(keyring is locked\).*nothing was removed/);
+      expect(readFileSync(join(ctx.app, "secrets", "tok"), "utf8")).toBe("v");
+      expect(await headlessStore.read("tok")).toBe("v"); // a read error on the fallback is just "not there"
+      expect(await headlessStore.read("absent")).toBeNull();
+      await headlessStore.remove("tok");
+    } finally {
+      process.stderr.write = write;
+      delete process.env.FAKE_KEYRING_ERR;
+    }
+    expect(existsSync(join(ctx.app, "secrets", "tok"))).toBe(false);
+    expect(warned.join("")).toContain("removed the file copy only");
+    await headlessStore.remove("tok"); // a plain miss (no value, no error) is quiet
+    expect(warned).toHaveLength(1);
+  });
+
+  test("a hung keyring is given up on after the lookup timeout on headless: read finds nothing, rm warns and removes the file", async () => {
+    await headlessStore.put("tok", "v");
+    process.env.FAKE_KEYRING_SLOW = "1"; // the fake lookup sleeps past KEYRING_LOOKUP_TIMEOUT_MS
+    const warned: string[] = [];
+    const write = process.stderr.write;
+    process.stderr.write = ((t: string) => (warned.push(String(t)), true)) as typeof process.stderr.write;
+    try {
+      expect(await headlessStore.read("absent")).toBeNull();
+      await headlessStore.remove("tok");
+    } finally {
+      process.stderr.write = write;
+      delete process.env.FAKE_KEYRING_SLOW;
+    }
+    expect(existsSync(join(ctx.app, "secrets", "tok"))).toBe(false);
+    expect(warned.join("")).toContain(`timed out after ${KEYRING_LOOKUP_TIMEOUT_MS} ms`);
+  }, 30_000);
 
   test("secret-tool: the value goes on stdin, not argv", async () => {
     await runSecret(["set", "tok"], deps({ backend: libsecret }));

@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
+import type { Caller } from "../src/control/control.caller.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { setControl } from "../src/browser/browser.control.ts";
 import { listProfiles } from "../src/browser/browser.profiles.ts";
 import { readSession, readSessions } from "../src/browser/browser.registry.ts";
 import { runBrowser, browserCommand } from "../src/commands/browser.command.ts";
+import { agentBrowserPath } from "../src/browser/browser.paths.ts";
+import { AGENT_BROWSER_PIN } from "../src/browser/browser.pin.ts";
+import { runInstall } from "../src/commands/browser.command.profiles.ts";
+import { writeFakeAb } from "./browser/fake.ab.helper.ts";
 import { runLogin } from "../src/commands/browser.command.login.ts";
 import type { BrowserIo } from "../src/commands/browser.command.io.ts";
 import { commands } from "../src/commands/commands.registry.ts";
@@ -31,6 +37,55 @@ const run = (args: string[], who = caller()) => runBrowser(args, ioFor(who));
 /** The owner in a terminal: not an agent, same id as the test agent so the session ids match. */
 const owner = { agent: false, id: "abcdef123456", by: "cli" };
 const page = () => `${site.url}/account`;
+
+describe("browser install --with-deps", () => {
+  const withFakeBin = () => {
+    const path = agentBrowserPath(AGENT_BROWSER_PIN.version);
+    mkdirSync(dirname(path), { recursive: true });
+    return writeFakeAb().install(path, AGENT_BROWSER_PIN.version);
+  };
+  const installIo = (who: Caller = owner) => ioFor(who);
+
+  test("runs the pinned binary's install --with-deps once on Linux and says so", async () => {
+    const bin = withFakeBin();
+    const ran: string[] = [];
+    expect(await runInstall(installIo(), ["--with-deps"], { platform: "linux", runWithDeps: async (b) => (ran.push(b), 0) })).toBe(0);
+    expect(ran).toEqual([bin]);
+    expect(said.join("\n")).toContain("system libraries are installed");
+  });
+
+  test("a failure (no root, no sudo) is an error that says to ask an admin and names the command", async () => {
+    const bin = withFakeBin();
+    const p = runInstall(installIo(), ["--with-deps"], { platform: "linux", runWithDeps: async () => 1 });
+    await expect(p).rejects.toThrow("ask an admin");
+    await expect(p).rejects.toThrow(`${bin} install --with-deps`);
+  });
+
+  test("without the flag nothing system-wide runs; on macOS and for an agent it is refused; an unknown option is an error", async () => {
+    withFakeBin();
+    let ran = 0;
+    const runWithDeps = async () => (ran++, 0);
+    expect(await runInstall(installIo(), [], { platform: "linux", runWithDeps })).toBe(0);
+    await expect(runInstall(installIo(), ["--with-deps"], { platform: "darwin", runWithDeps })).rejects.toThrow("only Linux");
+    await expect(runInstall(installIo(caller()), ["--with-deps"], { platform: "linux", runWithDeps })).rejects.toThrow("owner-only");
+    await expect(runInstall(installIo(), ["--all"], { platform: "linux", runWithDeps })).rejects.toThrow('unknown option "--all"');
+    expect(ran).toBe(0);
+  });
+
+  test("passing install through (--json install --with-deps) is refused for everyone and audited", async () => {
+    withFakeBin();
+    for (const who of [caller(), owner]) {
+      await expect(runBrowser(["--json", "install", "--with-deps"], ioFor(who))).rejects.toThrow("not passed on");
+    }
+    const denies = readFileSync(policyAuditFilePath(), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.decision === "deny");
+    expect(denies.map((l) => l.detail.command)).toEqual(["install blocked denied", "install blocked denied"]);
+  });
+
+  test("the usage names the flag", async () => {
+    await run(["--help"]);
+    expect(said.join("\n")).toContain("browser install [--with-deps]");
+  });
+});
 
 describe("browser command", () => {
   test("--help and no args print the usage; the command is registered", async () => {

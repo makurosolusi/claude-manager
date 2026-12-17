@@ -47,7 +47,8 @@ on the dashboard's Browser page. Anything not listed below goes to agent-browser
   browser profiles [list|note <name> <text>|rm <name>]
                                  The saved logins; note a profile or delete it
   browser check                  Visit the bot-detection pages and save screenshots (nothing is scored)
-  browser install                Download the pinned agent-browser if it is missing
+  browser install [--with-deps]  Download the pinned agent-browser if it is missing; --with-deps (Linux, root or sudo)
+                                 also installs Chrome and the system libraries it needs
 
 Sessions you open are yours: the id is b-<your session>-<n>. At most a few run at once; idle ones are closed after 15 minutes.`;
 
@@ -128,7 +129,7 @@ async function dispatch(verb: string, rest: string[], args: string[], use: Brows
     case "login": return runLogin(rest, use);
     case "profiles": return runProfiles(rest, use);
     case "check": return runCheck(use);
-    case "install": return runInstall(use);
+    case "install": return runInstall(use, rest);
     default: return passthrough(args, use);
   }
 }

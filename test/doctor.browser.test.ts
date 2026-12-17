@@ -39,6 +39,13 @@ describe("checkBrowser rows", () => {
     expect(labels(cs).some((l) => l.includes("persist"))).toBe(false);
   });
 
+  test("no Chrome: Linux points at install --with-deps, macOS keeps the plain advice", async () => {
+    const linux = await checkBrowser(deps({ chrome: async () => null, platform: "linux" }));
+    expect(linux[1]!.label).toContain("browser install --with-deps");
+    const mac = await checkBrowser(deps({ chrome: async () => null, platform: "darwin" }));
+    expect(mac[1]!.label.endsWith("Fix: install Google Chrome")).toBe(true);
+  });
+
   test("no binary: warns with the install command and skips the probe", async () => {
     let probed = false;
     const cs = await checkBrowser(deps({ binary: async () => undefined, probe: async () => { probed = true; return { ok: true }; } }));

@@ -11,7 +11,9 @@ const NAVIGATE_VERBS = ["open", "goto", "navigate"];
  * Verbs never passed on: `stream` would open the live-view port, which only the broker may use; `connect`, `inspect`
  * and `dashboard` attach to, or hand out, Chrome's debugging port or start agent-browser's own dashboard.
  */
-const BLOCKED_VERBS = ["stream", "connect", "inspect", "dashboard"];
+const BLOCKED_VERBS = ["stream", "connect", "inspect", "dashboard", "install"];
+/** `install` runs the system package manager with sudo through `--with-deps`: only `claude-manager browser install` (owner-only) may. */
+const OWNER_VERBS = ["install"];
 /** Flags never passed on: `--cdp` attaches to a Chrome by its debugging port, outside the session lock. */
 const BLOCKED_FLAGS = ["--cdp"];
 const SCHEME_RE = /^([a-z][a-z0-9+.-]*):(.*)$/i;
@@ -65,6 +67,7 @@ export function guardVerb(args: string[], caller: Caller): void {
   const words = args.filter((a) => !a.startsWith("-"));
   const guarded = [...NAVIGATE_VERBS, ...BLOCKED_VERBS, "tab", "cdp-url"];
   if (!p.known && words.some((w) => guarded.includes(w))) throw deny(caller, "other", "unchecked-verb", new CliError("browser: an option before the verb is not known, so the verb cannot be checked. Put the verb first."));
+  if (OWNER_VERBS.includes(p.verb)) throw deny(caller, p.verb, "blocked", refused(`browser ${p.verb} is not passed on to agent-browser. The owner runs \`claude-manager browser install [--with-deps]\` in a terminal.`));
   if (BLOCKED_VERBS.includes(p.verb)) throw deny(caller, p.verb, "blocked", refused(`browser ${p.verb} is not available: the live view is run by the dashboard.`));
   if (args.some((a) => BLOCKED_FLAGS.includes(a.split("=")[0]!))) throw deny(caller, p.verb || "other", "blocked", refused("browser --cdp is not available: use the session claude-manager opened for you."));
   const at = p.rest.indexOf(p.verb);
