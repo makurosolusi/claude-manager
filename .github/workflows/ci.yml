@@ -72,6 +72,28 @@ jobs:
       - if: matrix.shard == 1
         run: bun run build bun-linux-x64
 
+  # A headless VPS in bare containers: the real install.sh against a freshly built binary, then install, doctor,
+  # service status and a folder listing under the home (scripts/ci.linux.smoke.sh). Catches /home-style bugs before a release.
+  linux-vps:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:24.04
+            user: nonroot
+          - image: debian:12
+            user: root
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run build bun-linux-x64 --out dist/claude-manager-linux-x64
+      - run: scripts/ci.linux.smoke.sh ${{ matrix.image }} dist/claude-manager-linux-x64 claude-manager-linux-x64 ${{ matrix.user }}
+
   # Windows 11 (arm64) and Windows Server (x64), each in 4 shards: tests, plus typecheck and the compiled exe in shard 1.
   # Off main, a workflow_dispatch `files` input, or a `CI-Files: test/a.test.ts test/b.test.ts` trailer in the head
   # commit's message, runs only those files (scripts/test.shard.ts).

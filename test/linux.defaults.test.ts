@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { cwdUnavailableText } from "../src/host/manager.spawn.ts";
-import { deniedText } from "../src/server/workspace.folders.ts";
+import { homedir } from "node:os";
+import { deniedText, listFolders } from "../src/server/workspace.folders.ts";
 import { DEFAULT_PARENT, defaultParentFor, hasLastParent, readLastParent } from "../src/web/lib/workspace.folders.ts";
 
 // A Linux server has no ~/Documents and no macOS privacy pane: defaults and error texts follow the real machine.
@@ -18,6 +19,13 @@ test("the manager cwd refusal mentions a privacy prompt only on macOS", () => {
     expect(cwdUnavailableText("/x", os)).not.toMatch(NO_MAC);
     expect(cwdUnavailableText("/x", os)).toContain("did not answer");
   }
+});
+
+// The /home bug class: a plain Linux home must list, never "unavailable".
+test.skipIf(process.platform !== "linux")("the folder picker lists the real home on Linux", async () => {
+  const listing = await listFolders(homedir(), false);
+  expect(listing.entries.some((e) => e.unavailable)).toBe(false);
+  expect(listing.places[0]?.name).toBe("Home");
 });
 
 test("New project starts in ~/Documents when the home has it, else in ~", () => {

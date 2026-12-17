@@ -117,6 +117,24 @@ for (const sh of shells) {
       expect(readdirSync(bindir)).toEqual(["claude-manager"]); // no temp leftovers
     });
 
+    test("service install is a next step only on Linux over ssh with no display", async () => {
+      serveOk();
+      const ssh = { SSH_CONNECTION: "10.0.0.2 50000 10.0.0.1 22" }; // test-only
+      const cases: [Record<string, string>, boolean][] = [
+        [ssh, process.platform === "linux"],
+        [{ ...ssh, DISPLAY: ":0" }, false],
+        [{ ...ssh, WAYLAND_DISPLAY: "wayland-0" }, false],
+        [{}, false],
+      ];
+      for (const [env, shown] of cases) {
+        rmSync(bindir, { recursive: true, force: true });
+        const r = await install({ sh, env });
+        expect(r.code).toBe(0);
+        expect(r.out.includes("service install")).toBe(shown);
+        if (shown) expect(r.out.indexOf("service install")).toBeGreaterThan(r.out.indexOf(" doctor "));
+      }
+    });
+
     test("update shows what it replaces", async () => {
       serveOk();
       place(binFor("1.0.0"));
