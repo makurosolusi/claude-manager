@@ -248,10 +248,10 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const mode = a.mode;
       if (mode !== "resume" && mode !== "fork") throw new CliError('mode must be "resume" or "fork"');
       gate(sessionId, "start");
+      const cwd = await continueCwd(sessionId, mode, optStr(a, "cwd"), d); // a real holder is a 409 here
       // Already a host manager with no child (a stale "outside" banner sent the owner here): open it, the next send resumes it. A live child stays a 409 from `adopt`.
       const own = mode === "resume" ? reg.list().find((m) => m.id === sessionId) : undefined;
       if (own && own.pid === null) return own;
-      const cwd = await continueCwd(sessionId, mode, optStr(a, "cwd"), d);
       return reg.adopt({ sessionId, mode, cwd, ...(optStr(a, "agent") ? { agent: optStr(a, "agent")! } : {}), ...(a.workspace === true ? { workspace: true } : {}) });
     },
     "approval.manager": (args) => managerAnswer(args, {

@@ -117,14 +117,33 @@ describe("continue resume", () => {
     expect(s.cmds).toHaveLength(1);
   });
 
-  test("a host manager with no child is returned as is, even when a stray process is guessed onto its session; the next send resumes it", async () => {
-    const agents: { id: string; sessionId: string; status: string }[] = [];
-    const s = setup({ agents });
-    const m = await s.reg.start({ cwd: project() });
-    await s.reg.stop(m.id);
-    agents.push({ id: "ab12", sessionId: m.id, status: "idle" });
-    const again = await s.go({ sessionId: m.id, mode: "resume" });
-    expect(again).toMatchObject({ id: m.id, pid: null });
+  /** A host-owned SID whose child is down, with `rows` standing in for the live-process list. */
+  async function suspended(rows: Record<string, unknown>[]) {
+    transcript(project());
+    const agents: Record<string, unknown>[] = [];
+    const s = setup({ agents: agents as never });
+    await s.go({ sessionId: SID, mode: "resume" });
+    await s.reg.stop(SID);
+    agents.push(...rows);
+    return s;
+  }
+
+  test("a suspended host manager is returned as is when only a guessed process sits on its session; the next send resumes it", async () => {
+    const s = await suspended([{ id: "ab12", sessionId: SID, status: "idle", guessed: true }]);
+    expect(await s.go({ sessionId: SID, mode: "resume" })).toMatchObject({ id: SID, pid: null });
+    expect(s.cmds).toHaveLength(1);
+  });
+
+  test("a suspended host manager whose session a real process holds is still a 409; nothing spawns", async () => {
+    const s = await suspended([{ id: "ab12", sessionId: SID, status: "busy" }]);
+    expect(await s.fail({ sessionId: SID, mode: "resume" })).toMatchObject({ reason: "conflict", message: expect.stringContaining("in another claude process (ab12)") });
+    expect(s.cmds).toHaveLength(1);
+  });
+
+  test("a guessed process row does not block resuming a session the host does not own", async () => {
+    transcript(project());
+    const s = setup({ agents: [{ id: "ab12", sessionId: SID, status: "idle", guessed: true }] });
+    expect(await s.go({ sessionId: SID, mode: "resume" })).toMatchObject({ id: SID });
     expect(s.cmds).toHaveLength(1);
   });
 
