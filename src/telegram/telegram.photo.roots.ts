@@ -1,6 +1,7 @@
-import { mkdirSync, realpathSync, statSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { appDir } from "../app.paths.ts";
+import { realPath } from "../storage/path.real.ts";
 
 // The folders a screenshot may leave from with no setup (telegram.screenshotDefaults, on unless the owner turns it off):
 // ~/.claude-manager/screenshots (made on demand; where agents save shots), the browser agent's shots folder and the
@@ -25,7 +26,7 @@ export function ensureScreenshotsDir(app: string = appDir()): string | null {
 /** Real path of `dir` when it is a folder, else null. */
 export function realFolder(dir: string): string | null {
   try {
-    const real = realpathSync.native(dir);
+    const real = realPath(dir); // never realpathSync: it opens the target and can block on a protected folder
     return statSync(real).isDirectory() ? real : null;
   } catch {
     return null; // a default folder that does not exist (yet) simply allows nothing
