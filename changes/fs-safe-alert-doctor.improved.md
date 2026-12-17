@@ -1,0 +1,1 @@
+When macOS blocks a folder, you get one Telegram alert (and "klik Allow di layar <hostname>" on a node), and `claude-manager doctor` shows each protected folder as allowed, denied or undecided and flags projects inside them.
