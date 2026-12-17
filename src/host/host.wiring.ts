@@ -53,6 +53,7 @@ import { startTasks } from "../tasks/tasks.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost } from "../telegram/telegram.host.ts";
 import { shellHandlers } from "./shells.host.ts";
+import { sleepVerbs } from "./host.sleep.ts";
 import { Projects } from "./shadow.project.ts";
 import { ChangeTracker } from "./shadow.track.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
@@ -263,7 +264,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   tg = startTelegram({ reg, projects: folders.folders,handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   return {
     handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
-      "browser.needsYou": needsYou.verb },
+      "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onEvent }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,

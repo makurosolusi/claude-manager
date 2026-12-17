@@ -10,6 +10,7 @@ import { type Call, shellCalls } from "./policy.shell.ts";
 import { applyUnattended } from "./policy.unattended.ts";
 import { ownerChannelDeny, usesOwnerChannel } from "./policy.telegram.ts";
 import { sendsToOwner, workerChannelDeny } from "./policy.telegram.photo.ts";
+import { togglesSleep } from "./policy.sleep.worker.ts";
 import { connectionGuard } from "./policy.connection.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isVaultPath } from "./policy.vault.ts";
@@ -143,6 +144,9 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   });
   if (!main && answersApproval_(input, guard)) {
     return { decision: "deny", row, cap: null, rule: "worker:answer-approval", reason: "claude-manager: only your manager's own session answers a permission prompt, and only for its workers. Stop this step and report it to your manager." };
+  }
+  if (!main && togglesSleep(input)) {
+    return { decision: "deny", row, cap: null, rule: "worker:sleep", reason: "claude-manager: only your manager's own session turns sleep mode on or off. Stop this step and report it to your manager." };
   }
   if (!main && sendsToOwner(input)) return workerChannelDeny(row); // screenshots and texts: the main manager session only
   if (usesOwnerChannel(input, { photo: main })) return ownerChannelDeny(row); // agents and workers alike, every protection level (H2, H3)

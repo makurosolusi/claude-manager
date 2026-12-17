@@ -3,9 +3,10 @@ import { realPath } from "../storage/path.real.ts";
 import { resolve } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
-import { previewPolicy, sleepOff, sleepOn } from "../policy/policy.apply.ts";
+import { previewPolicy } from "../policy/policy.apply.ts";
+import { changeSleep, reasonOf } from "../policy/sleep.control.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
-import { HOUR_MS, SLEEP_DEFAULT_CONTINUES, SLEEP_NO_END } from "../policy/policy.sleep.constants.ts";
+import { HOUR_MS, SLEEP_AGENT_CHANGES_PER_HOUR, SLEEP_AGENT_MAX_HOURS, SLEEP_DEFAULT_CONTINUES, SLEEP_NO_END } from "../policy/policy.sleep.constants.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
 import { setSleep } from "../policy/policy.service.ts";
 import { callerOf } from "../control/control.caller.ts";
@@ -16,10 +17,12 @@ import { nodeNote, showReport, showStatus } from "./sleep.command.status.ts";
 
 const USAGE = `Usage: claude-manager sleep <subcommand>
 
-  sleep on [--until 07:00|ISO|off | --for 90m|8h|3d] [--max-continues ${SLEEP_DEFAULT_CONTINUES}] [--project <dir>] [--all] [--yes] [--dev-hook]
-                                       No end: --until off (or never) sleeps until sleep off; --for and --until have no upper cap.
+  sleep on [--until 07:00|ISO|off | --for 90m|8h|3d] [--reason "why"] [--max-continues ${SLEEP_DEFAULT_CONTINUES}] [--project <dir>] [--all] [--yes] [--dev-hook]
+                                       No end: --until off (or never) sleeps until sleep off; the owner's --for and --until have no upper cap.
                                        Without either it sleeps 8 h. --max-continues counts per manager session and local day.
-                                       Owner only: a manager session cannot turn sleep on, off or longer.
+                                       A main manager may turn sleep on (managers scope, at most ${SLEEP_AGENT_MAX_HOURS} h, --reason required, ${SLEEP_AGENT_CHANGES_PER_HOUR}
+                                       changes an hour) and extend a sleep a manager started; --all, no end and
+                                       other limits are the owner's. A worker never changes sleep.
                                        Already asleep: --until/--for/--until off change the end (counts and project stay).
                                        Owner sleep mode: the manager decides and keeps working. With
                                        protection on, what would ask you is denied and queued.
@@ -28,7 +31,7 @@ const USAGE = `Usage: claude-manager sleep <subcommand>
                                        to your settings, and a project-scope policy moves to user scope until wake).
                                        Starts at once (undo with sleep off); --yes is accepted and ignored.
                                        Outside a git repo the project is the current folder (or home).
-  sleep off                            Wake up: restore prompts and settings
+  sleep off [--reason "why"]           Wake up: restore prompts and settings (a manager may wake any sleep; --reason required)
   sleep status [--json]                Asleep / expired / awake, and the last sleep summary
   sleep report [--last] [--session <id>]
                                        Stored manager reports of the current (or last) sleep`;
@@ -46,11 +49,12 @@ function parseContinues(raw: string | undefined): number | undefined {
 
 async function sleepStart(args: string[], now: Date): Promise<number> {
   const caller = callerOf();
-  ownerOnly(caller, "turn sleep mode on");
   const v = opts(args, {
-    until: flag("string"), for: flag("string"), "max-continues": flag("string"), project: flag("string"),
+    until: flag("string"), for: flag("string"), "max-continues": flag("string"), project: flag("string"), reason: flag("string"),
     all: { type: "boolean", default: false }, yes: { type: "boolean", default: false }, ...DEV_HOOK_OPTION,
   });
+  const reason = reasonOf(v.reason as string | undefined, caller);
+  if (caller.agent && v.all) ownerOnly(caller, "turn sleep on for every session (--all)");
   // Show the real path the manager will work in (git root, else the folder itself, else home).
   const projectDir = realPath(sleepRoot(v.project ? resolve(v.project as string) : undefined));
   const scope = v.all ? ("all" as const) : ("managers" as const);
@@ -84,17 +88,19 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
     const sign = { add: "+", remove: "-", keep: "=", set: "~" }[c.op];
     console.log(`  ${sign} ${c.list ?? "key"}: ${typeof c.value === "string" ? c.value : JSON.stringify(c.value)}`);
   }
-  await sleepOn(input, { expectedEtag: plan.etag, devHook, now, caller });
+  const { notice } = await changeSleep({ action: "on", input, reason, caller, expectedEtag: plan.etag, devHook, now });
   console.log(`\n${extending ? "Sleep extended" : "Sleep mode on"} until ${clockOf(sleep.until)}. Wake up with: claude-manager sleep off`);
+  if (notice) console.log(notice);
   return 0;
 }
 
-async function sleepWake(): Promise<number> {
+async function sleepWake(args: string[]): Promise<number> {
   const caller = callerOf();
-  ownerOnly(caller, "turn sleep mode off");
+  const reason = reasonOf(opts(args, { reason: flag("string") }).reason as string | undefined, caller);
   if (!(await loadConfig()).policy?.sleep) return console.log("not asleep"), 0;
-  await sleepOff({ caller });
+  const { notice } = await changeSleep({ action: "off", reason, caller });
   console.log("awake; prompts restored");
+  if (notice) console.log(notice);
   const note = nodeNote();
   if (note) console.log(note);
   return 0;
@@ -110,8 +116,7 @@ export const sleepCommand: Command = {
       case "on":
         return sleepStart(rest, new Date());
       case "off":
-        opts(rest, {});
-        return sleepWake();
+        return sleepWake(rest);
       case "status":
         return showStatus(opts(rest, { json: { type: "boolean", default: false } }).json as boolean);
       case "report": {

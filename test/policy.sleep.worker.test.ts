@@ -1,0 +1,41 @@
+import { describe, expect, test } from "bun:test";
+import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
+import type { HookInput } from "../src/policy/policy.types.ts";
+import { SLEEP_TOOL } from "../src/policy/policy.sleep.worker.ts";
+import { snapshotFor } from "./policy.eval.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+// A main manager may turn sleep on and off; a worker never, at every protection level (CLI and MCP tool).
+
+const home = useTempHome();
+const hook = (over: HookInput, protect: "off" | "ask" | "manager") => decide({ cwd: home.home, ...over }, snapshotFor(protect), nodePolicyFs, {}, new Date());
+const MAIN: HookInput = {};
+const WORKER: HookInput = { agent_id: "ag1", agent_type: "coder" };
+const bash = (command: string): HookInput => ({ tool_name: "Bash", tool_input: { command } });
+const TOGGLES = [
+  bash('claude-manager sleep on --for 8h --reason "night work"'), bash("claude-manager sleep off --reason done"), bash("echo x && claude-manager sleep on"),
+  bash("bunx claude-manager sleep off"), { tool_name: SLEEP_TOOL, tool_input: { action: "on", reason: "x" } }, { tool_name: SLEEP_TOOL, tool_input: { action: "off", reason: "x" } },
+  { tool_name: SLEEP_TOOL, tool_input: { action: "extend", reason: "x" } },
+];
+const READS = [bash("claude-manager sleep status"), bash("claude-manager sleep report --last"), { tool_name: SLEEP_TOOL, tool_input: { action: "status" } }];
+
+describe("who may toggle sleep", () => {
+  test("the tool name matches the MCP server's cm tool", async () => {
+    const { sleepTool } = await import("../src/mcp/mcp.sleep.ts");
+    expect(SLEEP_TOOL).toBe(`mcp__cm__${sleepTool({ managerId: "m" }).name}`);
+  });
+
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`protection ${protect}: a worker's toggle is denied with worker:sleep`, () => {
+      for (const input of TOGGLES) {
+        const r = hook({ ...input, ...WORKER }, protect);
+        expect([JSON.stringify(input.tool_input), r.decision, r.rule]).toEqual([JSON.stringify(input.tool_input), "deny", "worker:sleep"]);
+      }
+    });
+
+    test(`protection ${protect}: the main session's toggle is not denied by the worker rule, and reading sleep is free for a worker`, () => {
+      for (const input of TOGGLES) expect([JSON.stringify(input.tool_input), hook({ ...input, ...MAIN }, protect).rule]).not.toContainEqual("worker:sleep");
+      for (const input of READS) expect([JSON.stringify(input.tool_input), hook({ ...input, ...WORKER }, protect).rule]).not.toContainEqual("worker:sleep");
+    });
+  }
+});

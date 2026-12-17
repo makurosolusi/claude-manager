@@ -5,6 +5,7 @@ import { PROFILE_NAME_RE, profilesDir } from "../browser/browser.paths.ts";
 import { machineNames } from "../nodes/nodes.context.ts";
 import { readRole } from "../nodes/nodes.role.ts";
 import { agentCli } from "../policy/policy.cli.command.ts";
+import { clockOf } from "../policy/policy.sleep.ts";
 import { FEATURES, UNKNOWN_STATE, type FeatureState } from "./features.registry.ts";
 
 // The feature map: one line per feature, from the registry, with what is true on this machine now (Telegram linked,
@@ -12,7 +13,7 @@ import { FEATURES, UNKNOWN_STATE, type FeatureState } from "./features.registry.
 // and the host's first turn). Probes are light reads (no network, no host socket), each fails on its own to "unknown",
 // and the answer is cached, so the whole block stays well under FEATURE_PROBE_BUDGET_MS.
 
-/** The map text never grows past this (about 250 words), counted with the bare `claude-manager` name; the test measures both limits. */
+/** The map text never grows past this (about 260 words), counted with the bare `claude-manager` name; the test measures both limits. */
 export const FEATURE_MAP_MAX_CHARS = 2000;
 /** Probes are reused this long inside one process (the host builds a first turn per manager). */
 export const FEATURE_STATE_TTL_MS = 30_000;
@@ -52,6 +53,13 @@ function telegramState(): FeatureState["telegram"] {
   }
 }
 
+/** "asleep until HH:MM" while a sleep window is open, else "awake"; read from config.json directly (the hook's graph has no config store). */
+function sleepState(now: number): string {
+  const path = join(appDir(), "config.json");
+  const until = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as { policy?: { sleep?: { until?: unknown } } }).policy?.sleep?.until : undefined;
+  return typeof until === "string" && Date.parse(until) > now ? `asleep until ${clockOf(until)}` : "awake";
+}
+
 /** Browser profile names (folders of the profiles directory; dot folders such as the clones are not profiles). */
 const profileNames = (): string[] => (existsSync(profilesDir()) ? readdirSync(profilesDir()).filter((n) => PROFILE_NAME_RE.test(n)).sort() : []);
 
@@ -66,6 +74,7 @@ export function featureState(now = Date.now()): FeatureState {
     telegram: probe("telegram", telegramState) ?? "unknown",
     machines: role === "node" ? [] : probe("machines", machineNames),
     profiles: probe("profiles", profileNames),
+    sleep: probe("sleep", () => sleepState(now)),
   };
   cached = { at: now, state };
   return state;

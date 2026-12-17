@@ -1,6 +1,9 @@
 import type { Approval } from "../host/approvals.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
 import type { NeedsYouNote } from "../browser/browser.attention.ts";
+import { clockOf } from "../policy/policy.sleep.ts";
+import { SLEEP_NO_END, SLEEP_NO_END_TEXT, SLEEP_REASON_MAX } from "../policy/policy.sleep.constants.ts";
+import { byManager, type SleepEvent } from "../policy/sleep.events.ts";
 import type { Kind, OutboxItem } from "../nodes/nodes.types.ts";
 import type { CallbackAction } from "./telegram.contracts.ts";
 import { createFollowUps, type FollowUpDeps, type FollowUpItem } from "./telegram.followup.gate.ts";
@@ -134,6 +137,16 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     send("approvals", a.managerId, { text, buttons: [[btn("Allow once", "approval.allow"), btn("Deny", "approval.deny")]], urgent: true, dedupe: `approval:${a.id}` });
   }
 
+  /** Sleep mode changed: told once per event id. A manager's change is urgent (quiet hours do not hold it), the owner's own is a summary line. */
+  function onSleep(s: SleepEvent): void {
+    const manager = byManager(s);
+    const who = manager ? `Manager ${d.nameOf(s.by.slice("manager:".length))}` : "You";
+    const verb = s.action === "on" ? "turned sleep mode on" : s.action === "extend" ? "extended sleep mode" : "turned sleep mode off";
+    const end = s.action !== "off" && s.until ? ` until ${s.until === SLEEP_NO_END ? SLEEP_NO_END_TEXT : clockOf(s.until)}` : "";
+    const why = s.reason ? `\nReason: ${s.reason.slice(0, SLEEP_REASON_MAX)}` : "";
+    send("summary", null, { text: `${who} ${verb}${end}.${why}`, urgent: manager, dedupe: `sleep:${s.id}` });
+  }
+
   return {
     onEvent(e) {
       if (e.type === "approval") return onApproval(e.approval as Approval);
@@ -143,6 +156,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         inbox = e.count;
         return;
       }
+      if (e.type === "sleep") return onSleep(e.event);
       // A manager the watchdog found still suspended with open tasks (suspend.watch.ts): once per suspend.
       const still = e.type === "status" && e.status === "suspended" ? e.manager.exit?.stillOpen : undefined;
       if (still !== undefined && e.type === "status") {

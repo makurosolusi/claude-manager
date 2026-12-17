@@ -202,7 +202,7 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
     const migration = migratePolicy(config, now);
     const current = await yieldPreset(migration.config, manifest);
     const next = finalizeExpired(syncPresets(await build(current, structuredClone(manifest)), current), now);
-    await assertOwnerLoosens(current, next, opts.caller);
+    await assertOwnerLoosens(current, next, opts.caller, now);
     const { plan, write, revert } = await planChange(next, manifest, configText, opts);
     // The state etag (GET, or a previous write) or this plan's etag (a preview of this exact change, which also covers a new target file).
     const expected = opts.expectedEtag;
@@ -276,7 +276,7 @@ function projectRootOf(dir: string): string {
   return realPath(dir);
 }
 
-export interface SleepOnInput { until?: string; for?: string; maxContinues?: number; projectDir: string; scope?: SleepScope }
+export interface SleepOnInput { until?: string; for?: string; maxContinues?: number; projectDir: string; scope?: SleepScope; by?: string; reason?: string }
 type SleepWriteOpts = PolicyWriteOpts & { expectedEtag?: string; now?: Date; caller?: Caller; /** test-only override */ managed?: string[] };
 
 /** Starts sleep mode through `applyPolicy` (409 preconditions, 400 bad input), then prunes old reports (warning on failure). */

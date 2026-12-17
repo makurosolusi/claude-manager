@@ -115,12 +115,12 @@ function sleepEnd(input: { until?: string; for?: string }, now: Date): string {
  * machine-wide (the host passes it per spawn). 409 without an enabled policy, 400 on bad input. While asleep, `until`/`for` extend or change the end (409 without either).
  */
 export function setSleep(
-  config: Config, input: { until?: string; for?: string; maxContinues?: number; projectDir: string; scope?: SleepScope }, now: Date,
+  config: Config, input: { until?: string; for?: string; maxContinues?: number; projectDir: string; scope?: SleepScope; by?: string; reason?: string }, now: Date,
 ): Config {
   const stored = config.policy;
   if (!stored?.enabled) return conflict(NOT_INSTALLED);
   if (stored.sleep) {
-    // A renewal: only the end (and the budget, when given) changes; since keeps today's continue counts, the project and scope stay.
+    // A renewal: only the end (and the budget, when given) changes; since keeps today's continue counts, the project, scope and the starter (`by`, `reason`) stay.
     if (!input.until?.trim() && !input.for?.trim()) conflict(`sleep mode is already on until ${clockOf(stored.sleep.until)}. Pass --until, --for or --until off to change the end, or run "claude-manager sleep off"`);
     const sleep = { ...stored.sleep, until: sleepEnd(input, now), ...(input.maxContinues === undefined ? {} : { maxContinues: input.maxContinues }) };
     assertSleep(sleep, now);
@@ -132,6 +132,7 @@ export function setSleep(
   const sleep = {
     since: now.toISOString(), until: sleepEnd(input, now), projectDir: input.projectDir,
     maxContinues: input.maxContinues ?? SLEEP_DEFAULT_CONTINUES, scope, ...(restore ? { restore } : {}),
+    ...(input.by ? { by: input.by } : {}), ...(input.reason ? { reason: input.reason } : {}),
   };
   assertSleep(sleep, now);
   return withPolicy(config, restore ? { ...policy, scope: "user", sleep } : { ...stored, sleep });

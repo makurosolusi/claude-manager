@@ -101,7 +101,15 @@ claude-manager sleep off
 
 Managers keep working while you sleep and leave a report. With protection on, what would ask you is denied and queued in that report; `--all` then also writes `permissions.denyInsteadOfPrompting`, and waking restores your settings byte for byte. With protection off the policy denies nothing, but a prompt of a manager the host runs that would wait for you is denied at once while you sleep. `sleep on` shows what it will do and starts at once (`--yes` is accepted and ignored), up to 50 extra turns per manager session and local calendar day by default (the count restarts at midnight, so a sleep with no end still has a nightly brake; `sleep status` shows what is left today); a plain `sleep on` still sleeps 8 h; outside a git repo the project is the current folder (or home). `install` and `update` refuse while asleep, because they restart the host.
 
-Only the owner turns sleep on, off or longer. A manager session is refused whether it uses the CLI, the dashboard API or the app tools, so a manager cannot re-arm sleep in the middle of an update. A **node** machine (see [nodes](nodes.md)) is unattended by default: its managers' prompts are denied at once as if you slept, and `sleep off` does not change that; `sleep status` says "node is unattended; prompts are decided by managers".
+A main manager may also turn sleep on, extend it and wake it (CLI `sleep on|off --reason "why"`, the `sleep` MCP tool, or the dashboard API), within these limits, which hold on every route:
+
+- On: managers scope only (`--all` writes your own Claude settings), 8 h by default and at most 24 h from now, never without an end, and a reason is required.
+- Extend: only a sleep a manager started, up to 24 h from now; nothing else about it changes.
+- Off: any sleep, yours included (waking restores asking, the safe direction).
+- At most 3 manager changes an hour. Every change is logged with who and why in `~/.claude-manager/sleep/events.jsonl`, shows in the dashboard state (`GET /api/policy/sleep`) and goes to Telegram when it is linked.
+- A worker never changes sleep: the hook denies it at every protection level (`worker:sleep`). A manager-started sleep blocks `update` until someone wakes it.
+
+Longer, endless or machine-wide sleep stays yours. A **node** machine (see [nodes](nodes.md)) is unattended by default: its managers' prompts are denied at once as if you slept, and `sleep off` does not change that; `sleep status` says "node is unattended; prompts are decided by managers".
 
 ## What is written
 
