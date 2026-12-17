@@ -1,0 +1,1 @@
+In Machine › Apps using memory, each app that isn't protected now has Show (bring it forward so you save and quit it yourself) and Quit (stops it now, with a warning about unsaved work); an app that ignores a quit offers Force quit after a second confirmation. [Open Machine](#/machine)

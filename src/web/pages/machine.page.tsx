@@ -70,7 +70,7 @@ export function MachinePage() {
       <Async state={procs} what="processes" reload={bumpSys}>
         {(p) => <ProcessesPanel procs={p.procs ?? []} hidden={p.privacy === true} supported={p.supported} readOnly={readOnly} busy={busy} onStop={(r) => stop([r], `Stop ${r.label}?`, stopText(r))} onStopAll={(rows) => stop(rows, "Stop all leftovers?", stopAllText(rows))} />}
       </Async>
-      <Async state={apps} what="apps" reload={bumpApps}>{(v) => <AppsPanel view={v} />}</Async>
+      <Async state={apps} what="apps" reload={bumpApps}>{(v) => <AppsPanel view={v} readOnly={readOnly} onChanged={bumpApps} />}</Async>
       <Async state={usage} what="disk use" reload={bumpUsage}>
         {(u) => <UsagePanel view={u} readOnly={readOnly} busy={busy} now={now} onScan={() => void act(async () => { await startScan(); return "Scan started."; })} onClean={clean.open} />}
       </Async>

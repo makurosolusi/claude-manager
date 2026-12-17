@@ -45,6 +45,10 @@ export interface KillResult { pid: number; outcome: "stopped" | "killed" | "gone
 export interface AppRow { asn: string; pid: number; startedAt: string; bundleId: string; name: string; memBytes: number; freedBytes: number;
   cpu: number; procs: number; idleMin: number | null; protected: string | null;
   suggest: { score: number; extraWorkers: number; why: string } | null }
+/** POST /api/machine/apps/quit: the app as the page listed it (all four identity fields are rechecked) and what to do with it. `force` needs a quit that was ignored first. */
+export interface AppQuitTarget { asn: string; pid: number; startedAt: string; bundleId: string; mode: "show" | "quit" | "force"; confirm: true; confirmForce?: true }
+/** What came of it; `still-running` = the app ignored the quit (Force quit is then offered). */
+export interface AppQuitResult { outcome: "shown" | "quit" | "still-running" | "killed" | "gone" | "refused"; message: string }
 /** GET /api/machine/apps: suggestions first, then the biggest apps. `error` set = nothing was suggested. */
 export interface AppsView { supported: boolean; apps: AppRow[]; availableBytes: number; cap: number; ratio: number; activitySince: string | null;
   metric: "footprint" | "rss"; scannedAt: string; error?: string; privacy?: true }
