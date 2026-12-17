@@ -1,0 +1,104 @@
+import type { Caller } from "../control/control.caller.ts";
+import { CliError } from "../cli.error.ts";
+import { auditBrowser, exitNote } from "./browser.audit.ts";
+import { captureThumb, isNavigation } from "./browser.history.ts";
+import type { LedgerResult } from "./browser.ledger.ts";
+import { claimHandBack, handBackNote, isReadOnly, pausedMessage, PAUSED_EXIT } from "./browser.control.ts";
+import type { BrowserDeps } from "./browser.deps.ts";
+import { withNext, loopMessage } from "./browser.hints.ts";
+import { callCount, callKey, countCall, resetLoop } from "./browser.loop.ts";
+import { maskRemembered, rememberSecrets } from "./browser.mask.ts";
+import { observationKind, pageLine, pageState, renderObserved, withObserve } from "./browser.observe.ts";
+import { batchCall, hiddenValues, isPasswordType, mask, parseTyping, passwordWarning } from "./browser.secret.ts";
+import { parseVerb } from "./browser.verb.ts";
+import { readSession, updateSession } from "./browser.registry.ts";
+
+export interface ExecResult {
+  code: number;
+  out: string;
+  err: string;
+  /** The page title after a page-changing verb, so the caller need not ask again. */
+  title?: string;
+}
+
+const SECRET_NOTE = "secret";
+const LOOP_NOTE = "loop";
+
+/**
+ * Runs one agent-browser verb in a session. Read-only verbs (snapshot, get, screenshot) always run; any other verb exits
+ * 75 while the owner has control. The first command after a hand-back starts with the one "Owner used this browser" note.
+ * A verb that changes the page runs with `--observe` and prints the page line and what changed (browser.observe.ts).
+ * The 4th identical call with no page change in between is refused (browser.loop.ts); secrets typed in the session
+ * stay masked in everything it prints (browser.mask.ts).
+ */
+export async function execVerb(id: string, argv: string[], caller: Caller, deps: BrowserDeps, secret?: string): Promise<ExecResult> {
+  const rec = readSession(id);
+  if (!rec) return { code: 1, out: "", err: withNext(`no browser session ${id}; list them with \`claude-manager browser list\``) };
+  const parsed = parseVerb(argv);
+  if (parsed.sessions.some((s) => s !== id)) return { code: 1, out: "", err: withNext(`--session must be ${id} here; use the session you opened`) };
+  const verb = parsed.verb;
+  // Typed text (fill, type) travels on stdin through `batch`, never on argv, and is masked in everything we return.
+  const typing = parseTyping(parsed, secret);
+  if (secret !== undefined && !typing) throw new CliError("--secret-env and --secret-stdin work with fill and type only");
+  const readOnly = parsed.known && isReadOnly(verb);
+  const audit = (decision: "allow" | "deny", note?: string, result?: LedgerResult, thumb?: string | null) =>
+    auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, note, result, thumb });
+  // A fill is its selector (never the text); a screenshot's path differs every time.
+  const key = callKey(id, verb, typing ? [typing.verb, typing.selector] : verb === "screenshot" ? [] : parsed.rest.filter((a) => a !== "--observe"));
+  // Check the control, count the call and mark the verb as running in one locked step, so a takeover cannot slip in between.
+  const stamp = deps.now();
+  let paused = false;
+  let looped = 0;
+  const marked = updateSession(id, (s) => {
+    if (!readOnly && s.control === "owner") return void (paused = true);
+    if (s.handBackMs != null) resetLoop(s); // the owner used the page since the last call
+    if (!countCall(s, key, stamp)) looped = callCount(s, key);
+    else if (!readOnly) s.acting = stamp;
+  });
+  if (!marked) return { code: 1, out: "", err: withNext(`browser session ${id} was closed`) };
+  if (paused) {
+    audit("deny", "paused");
+    return { code: PAUSED_EXIT, out: "", err: pausedMessage(id) }; // exact text, and it already says what to run
+  }
+  if (looped) {
+    audit("deny", LOOP_NOTE);
+    return { code: 1, out: "", err: loopMessage(verb, looped) };
+  }
+  try {
+    const handBackMs = claimHandBack(id);
+    const note = handBackMs === null ? "" : `${handBackNote(handBackMs, (await pageState(id, deps)).url ?? rec.url)}\n`;
+    const password = typing && secret === undefined ? isPasswordType((await deps.run(["--session", id, "get", "attr", typing.selector, "type"])).out) : false;
+    const argv = withObserve(parsed.rest, verb, parsed.verbAt);
+    const observe = argv !== parsed.rest;
+    let r: ExecResult;
+    if (typing) {
+      const call = batchCall(id, typing, observe);
+      const raw = await deps.run(call.argv, call.stdin);
+      const hide = hiddenValues(typing, secret !== undefined, password);
+      r = { code: raw.code, out: mask(raw.out, hide), err: mask(raw.err, hide) };
+      if (password) r.err = `${r.err.trim() ? `${r.err.trim()}\n` : ""}${passwordWarning(typing.selector)}`;
+    } else {
+      r = await deps.run(["--session", id, ...argv]);
+    }
+    const kind = observationKind(r.out);
+    // The page changed when an observation says so; without one, any verb that is not read-only is taken to have changed it.
+    const changed = r.code === 0 && (kind ? kind !== "unchanged" : !readOnly);
+    const state = r.code === 0 && (!readOnly || observe) ? await pageState(id, deps) : null; // a wait is read-only but prints the page line
+    const url = state ? (state.url ?? rec.url) : null;
+    if (observe && state && r.code === 0) r.out = renderObserved(r.out, pageLine(url!, state.title), [verb, typing?.selector ?? argv[parsed.verbAt + 1]].filter((w) => w && !w.startsWith("-")).join(" "));
+    const done = updateSession(id, (s) => {
+      s.lastBeat = deps.now();
+      s.lastAction = verb;
+      if (url) s.url = url;
+      if (typing && (secret !== undefined || password)) rememberSecrets(s, [typing.text.join(" ")]);
+      if (changed) resetLoop(s);
+    });
+    const thumb = r.code === 0 && !readOnly && isNavigation(verb, rec.url, url) ? await captureThumb(id, deps.now(), deps) : null;
+    audit("allow", r.code === 0 ? (secret === undefined ? undefined : SECRET_NOTE) : exitNote(r.code), r.code === 0 ? "ok" : "error", thumb);
+    const shown = (text: string) => maskRemembered(done?.secrets, text);
+    const err = r.code === 0 ? r.err : withNext(r.err.trim() || `${verb || "the command"} failed (exit ${r.code})`, r.out);
+    return { code: r.code, out: shown(note + r.out), err: shown(err), title: state?.title ?? undefined };
+  } finally {
+    if (!readOnly) updateSession(id, (s) => void (s.acting === stamp && (s.acting = null)));
+  }
+}

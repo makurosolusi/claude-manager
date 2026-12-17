@@ -6,6 +6,7 @@ import { readSession, type StoredSession } from "../browser/browser.registry.ts"
 import { hostCall } from "../host/host.client.ts";
 import type { HostResult } from "../host/host.types.ts";
 import { defaultSession, sessionIdArg, type BrowserIo } from "./browser.command.io.ts";
+import { isPageWait, runWaitFor } from "./browser.command.waitfor.ts";
 
 // `browser needs-you`, the challenge check after a page loads, and `browser wait`, which also waits for the owner to
 // pick up a session that needs them. Telling the owner is best effort: with the host down the session is still marked
@@ -73,6 +74,7 @@ export async function checkPage(id: string, io: BrowserIo, title?: string): Prom
 
 /** `browser wait`: blocks while the session needs the owner and they have not taken over, then while they hold it. */
 export async function runWait(args: string[], io: BrowserIo, usage: Usage): Promise<number> {
+  if (isPageWait(args)) return runWaitFor(args, io, usage);
   const { values, positionals } = parseArgs({ args, options: SESSION_FLAG, allowPositionals: true });
   if (positionals.length) throw usage(`wait: unexpected "${positionals[0]}"`);
   const id = sessionOf(values.session, io, "wait");

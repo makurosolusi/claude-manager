@@ -110,8 +110,9 @@ describe("browser command", () => {
     await run(["open", page()]);
     said.length = 0;
     expect(await run(["shot"])).toBe(0);
-    expect(said[0]).toMatch(/browser\/shots\/b-abcdef12-1-.*\.png$/);
-    expect(existsSync(said[0]!)).toBe(true);
+    const path = said[0]!.split("\n")[0]!;
+    expect(path).toMatch(/browser\/shots\/b-abcdef12-1-.*\.png$/);
+    expect(existsSync(path)).toBe(true);
   });
 
   test("wait returns at once when the agent holds the browser", async () => {

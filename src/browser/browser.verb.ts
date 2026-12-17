@@ -4,7 +4,7 @@ const VALUE_FLAGS = new Set([
   "--provider", "--device", "--cdp", "--extension", "--download-path", "--state", "--session-name",
 ]);
 /** Global flags without a value. */
-const BOOL_FLAGS = new Set(["--json", "--headed", "--debug", "--help", "-h"]);
+const BOOL_FLAGS = new Set(["--json", "--headed", "--debug", "--observe", "--help", "-h"]);
 
 export interface ParsedVerb {
   /** The first word that is not a global flag or its value; "" when there is none. */

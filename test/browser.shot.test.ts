@@ -1,0 +1,55 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { useCommandRig } from "./browser/command.rig";
+
+const t = useCommandRig();
+const shotsPath = () => join(process.env.CLAUDE_MANAGER_HOME!, "browser", "shots");
+
+describe("browser shot", () => {
+  test("prints the path, the image size and how to look at it", async () => {
+    await t.run(["open", t.page()]);
+    t.said.length = 0;
+    expect(await t.run(["shot"])).toBe(0);
+    const [path, line] = t.said[0]!.split("\n");
+    expect(path).toMatch(/browser\/shots\/b-abcdef12-1-.*\.png$/);
+    expect(existsSync(path!)).toBe(true);
+    expect(line).toBe("8x8 px, 1 KB. Open it with your Read tool to see it.");
+    expect(t.said).toHaveLength(1); // the first shot has nothing to be identical to
+  });
+
+  test("says so when the bytes match the previous shot of the session", async () => {
+    await t.run(["open", t.page()]);
+    await t.run(["shot"]);
+    const first = t.said.at(-1)!.split("\n")[0]!;
+    await Bun.sleep(5); // file names carry the millisecond
+    t.said.length = 0;
+    expect(await t.run(["shot"])).toBe(0);
+    expect(t.said[1]).toContain(`identical to the previous shot (${first})`);
+  });
+
+  test("another session's shot is not the previous one", async () => {
+    await t.run(["open", t.page()]);
+    await t.run(["open", t.page()]);
+    await t.run(["shot", "--session", "b-abcdef12-1"]);
+    await Bun.sleep(5);
+    t.said.length = 0;
+    expect(await t.run(["shot", "--session", "b-abcdef12-2"])).toBe(0);
+    expect(t.said).toHaveLength(1);
+  });
+
+  test("works on a fresh home with no shots folder", async () => {
+    await t.run(["open", t.page()]);
+    rmSync(shotsPath(), { recursive: true, force: true });
+    t.said.length = 0;
+    expect(await t.run(["shot"])).toBe(0);
+    expect(existsSync(t.said[0]!.split("\n")[0]!)).toBe(true);
+  });
+
+  test("a shot of a closed session fails with a Next: line", async () => {
+    await t.run(["open", t.page()]);
+    await t.run(["close"]);
+    await expect(t.run(["shot", "--session", "b-abcdef12-1"])).resolves.toBe(1);
+    expect(t.errs.join("\n").split("\n").at(-1)).toMatch(/^Next: /);
+  });
+});

@@ -2,17 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { Caller } from "../control/control.caller.ts";
-import { auditBrowser, exitNote, hostPath } from "./browser.audit.ts";
-import { captureThumb, isNavigation } from "./browser.history.ts";
-import type { LedgerResult } from "./browser.ledger.ts";
+import { auditBrowser, hostPath } from "./browser.audit.ts";
+import { captureThumb } from "./browser.history.ts";
 import { closeSession, keepRelease } from "./browser.close.ts";
-import { claimHandBack, handBackNote, isReadOnly, pausedMessage, PAUSED_EXIT } from "./browser.control.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { ensureDownloadsDir } from "./browser.downloads.ts";
 import { buildLaunchArgs, downloadPathArgs, ensureLaunchConfig } from "./browser.launch.ts";
-import { openedTitle, pageLine, pageState, renderObserved, withObserve } from "./browser.observe.ts";
-import { batchCall, hiddenValues, isPasswordType, mask, parseTyping, passwordWarning } from "./browser.secret.ts";
-import { parseVerb } from "./browser.verb.ts";
+import { openedTitle } from "./browser.observe.ts";
 import { claimSession, readSession, readSessions, removeSession, updateSession, type StoredSession } from "./browser.registry.ts";
 
 const DEFAULT_PROFILE = "default";
@@ -43,14 +39,6 @@ export interface OpenOpts {
 export const BLANK_URL = "about:blank";
 /** The id part of owner-started sessions: b-owner-N. */
 export const OWNER_KEY = "owner";
-
-export interface ExecResult {
-  code: number;
-  out: string;
-  err: string;
-  /** The page title after a page-changing verb, so the caller need not ask again. */
-  title?: string;
-}
 
 const failText = (r: { out: string; err: string }) => (r.err.trim() || r.out.trim() || "no output").split("\n")[0]!.slice(0, 300);
 
@@ -160,67 +148,7 @@ async function undoOpen(id: string, held: { release(): Promise<void> | void }, d
   }
 }
 
-/**
- * Runs one agent-browser verb in a session. Read-only verbs (snapshot, get, screenshot) always run; any other verb exits
- * 75 while the owner has control. The first command after a hand-back starts with the one "Owner used this browser" note.
- * A verb that changes the page runs with `--observe` and prints the page line and what changed (browser.observe.ts).
- */
-export async function execVerb(id: string, argv: string[], caller: Caller, deps: BrowserDeps, secret?: string): Promise<ExecResult> {
-  const rec = readSession(id);
-  if (!rec) return { code: 1, out: "", err: `no browser session ${id}; list them with \`claude-manager browser list\`` };
-  const parsed = parseVerb(argv);
-  if (parsed.sessions.some((s) => s !== id)) return { code: 1, out: "", err: `--session must be ${id} here; use the session you opened` };
-  const verb = parsed.verb;
-  // Typed text (fill, type) travels on stdin through `batch`, never on argv, and is masked in everything we return.
-  const typing = parseTyping(parsed, secret);
-  if (secret !== undefined && !typing) throw new CliError("--secret-env and --secret-stdin work with fill and type only");
-  const readOnly = parsed.known && isReadOnly(verb);
-  const audit = (decision: "allow" | "deny", note?: string, result?: LedgerResult, thumb?: string | null) =>
-    auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, note, result, thumb });
-  // Check the control and mark the verb as running in one locked step, so a takeover cannot slip in between.
-  const stamp = deps.now();
-  let paused = false;
-  const marked = updateSession(id, (s) => {
-    if (readOnly) return;
-    if (s.control === "owner") paused = true;
-    else s.acting = stamp;
-  });
-  if (!marked) return { code: 1, out: "", err: `browser session ${id} was closed` };
-  if (paused) {
-    audit("deny", "paused");
-    return { code: PAUSED_EXIT, out: "", err: pausedMessage(id) };
-  }
-  try {
-    const handBackMs = claimHandBack(id);
-    const note = handBackMs === null ? "" : `${handBackNote(handBackMs, (await pageState(id, deps)).url ?? rec.url)}\n`;
-    const password = typing && secret === undefined ? isPasswordType((await deps.run(["--session", id, "get", "attr", typing.selector, "type"])).out) : false;
-    const argv = withObserve(parsed.rest, verb, parsed.verbAt);
-    const observe = argv !== parsed.rest;
-    let r: ExecResult;
-    if (typing) {
-      const call = batchCall(id, typing, observe);
-      const raw = await deps.run(call.argv, call.stdin);
-      const hide = hiddenValues(typing, secret !== undefined, password);
-      r = { code: raw.code, out: mask(raw.out, hide), err: mask(raw.err, hide) };
-      if (password) r.err = `${r.err.trim() ? `${r.err.trim()}\n` : ""}${passwordWarning(typing.selector)}`;
-    } else {
-      r = await deps.run(["--session", id, ...argv]);
-    }
-    const state = r.code === 0 && !readOnly ? await pageState(id, deps) : null;
-    const url = state ? (state.url ?? rec.url) : null;
-    if (observe && state && r.code === 0) r.out = renderObserved(r.out, pageLine(url!, state.title), [verb, typing?.selector ?? argv[parsed.verbAt + 1]].filter((w) => w && !w.startsWith("-")).join(" "));
-    updateSession(id, (s) => {
-      s.lastBeat = deps.now();
-      s.lastAction = verb;
-      if (url) s.url = url;
-    });
-    const thumb = r.code === 0 && !readOnly && isNavigation(verb, rec.url, url) ? await captureThumb(id, deps.now(), deps) : null;
-    audit("allow", r.code === 0 ? (secret === undefined ? undefined : "secret") : exitNote(r.code), r.code === 0 ? "ok" : "error", thumb);
-    return { code: r.code, out: note + r.out, err: r.err, title: state?.title ?? undefined };
-  } finally {
-    if (!readOnly) updateSession(id, (s) => void (s.acting === stamp && (s.acting = null)));
-  }
-}
+export { execVerb, type ExecResult } from "./browser.exec.ts";
 
 /** Closes one session on the caller's say; false when there is no such session. */
 export async function closeById(id: string, caller: Caller, deps: BrowserDeps): Promise<boolean> {
