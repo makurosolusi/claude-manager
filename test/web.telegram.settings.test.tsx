@@ -21,7 +21,8 @@ describe("screenshots", () => {
     const checked = [...html.matchAll(/<input type="radio"[^>]*>/g)].filter((m) => m[0].includes('checked=""')).map((m) => /value="(\w+)"/.exec(m[0])![1]);
     expect(checked).toEqual(["ask"]);
     expect(html).toContain("nothing is sent until you tap Send");
-    expect(html).toContain("No folders yet");
+    expect(html).toContain("None needed");
+    expect(/<input type="checkbox"[^>]*checked/.test(html)).toBe(true);
   });
 
   test("saved folders are listed with Remove; a read-only page disables every control", () => {

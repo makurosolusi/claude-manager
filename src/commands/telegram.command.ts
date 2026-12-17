@@ -17,8 +17,8 @@ const USAGE = `Usage: claude-manager telegram send --text <text> [--json]
 send: a short text to the owner's linked Telegram, e.g. a test or a result. It goes out headed "machine · project",
 secrets in it are masked; at most 20 an hour, the same text once per 10 minutes. When Telegram is not linked it says
 what the owner does next (Settings › Telegram) and sends nothing.
-photo: a screenshot (png, jpg or webp) from a screenshot folder the owner allowed in Settings › Telegram. In ask mode
-the owner taps Send first. The caption is masked for secrets before it leaves.
+photo: a screenshot (png, jpg or webp) saved in ~/.claude-manager/screenshots (made on demand), the browser's shots
+folder or a project folder; no setup needed. In ask mode the owner taps Send first. The caption is masked for secrets before it leaves.
 Run these from the main manager chat; workers may not.
 
 Examples:

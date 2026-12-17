@@ -18,6 +18,7 @@ export const TELEGRAM_DEFAULTS: TelegramSettings = {
   managerId: null,
   screenshots: "ask",
   screenshotDirs: [],
+  screenshotDefaults: true,
 };
 
 /** Most screenshot folders kept; more are dropped on read. */
@@ -47,6 +48,7 @@ export function telegramSettings(c: Config): TelegramSettings {
     managerId: typeof raw.managerId === "string" && raw.managerId ? raw.managerId : D.managerId,
     screenshots: isMode(raw.screenshots) ? raw.screenshots : D.screenshots,
     screenshotDirs: Array.isArray(raw.screenshotDirs) ? raw.screenshotDirs.map((d) => expandHome(d)).filter((d): d is string => !!d && isAbsolute(d)).slice(0, SCREENSHOT_DIRS_MAX) : D.screenshotDirs,
+    screenshotDefaults: typeof raw.screenshotDefaults === "boolean" ? raw.screenshotDefaults : D.screenshotDefaults,
   };
 }
 
@@ -73,5 +75,6 @@ export const TELEGRAM_SETTINGS: readonly Setting[] = [
   { key: "telegram.summaryEveryMin", type: "int", range: TELEGRAM_RANGES.summaryEveryMin, nullable: true, default: TELEGRAM_DEFAULTS.summaryEveryMin, summary: "Minutes between progress summaries on Telegram (none = off)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).summaryEveryMin },
   { key: "telegram.managerId", type: "text", nullable: true, default: null, summary: "Manager that receives your Telegram messages (none = the most recently active one)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).managerId },
   { key: "telegram.screenshots", type: "text", values: SCREENSHOT_MODES, default: TELEGRAM_DEFAULTS.screenshots, summary: "Screenshots a manager sends you: off, ask (you tap Send first) or send", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).screenshots },
-  { key: "telegram.screenshotDirs", type: "list", default: TELEGRAM_DEFAULTS.screenshotDirs, summary: `Folders a screenshot may be sent from (absolute, up to ${SCREENSHOT_DIRS_MAX})`, applies: "now", ownerOnly: OWNER, check: async (d) => void checkScreenshotDir(d), get: (c) => telegramSettings(c).screenshotDirs },
+  { key: "telegram.screenshotDirs", type: "list", default: TELEGRAM_DEFAULTS.screenshotDirs, summary: `Extra folders a screenshot may be sent from (absolute, up to ${SCREENSHOT_DIRS_MAX})`, applies: "now", ownerOnly: OWNER, check: async (d) => void checkScreenshotDir(d), get: (c) => telegramSettings(c).screenshotDirs },
+  { key: "telegram.screenshotDefaults", type: "bool", default: TELEGRAM_DEFAULTS.screenshotDefaults, summary: "Allow screenshots from ~/.claude-manager/screenshots, the browser's shots and your project folders (off = only your own folders)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).screenshotDefaults },
 ];

@@ -14,12 +14,12 @@ export const SEND_TOOL_NAME = "telegram_send";
 
 type PhotoResult = TelegramPhotoVerbs["telegram.photo"]["result"];
 
-/** `telegram_photo`: the main manager sends the owner a screenshot (png, jpg, webp) from a folder the owner allowed. `telegram_send`: a short text. */
+/** `telegram_photo`: the main manager sends the owner a screenshot (png, jpg, webp) from a default or owner-allowed folder. `telegram_send`: a short text. */
 export function telegramTools(d: ToolDeps): McpTool[] {
   return [{
     name: PHOTO_TOOL_NAME,
     description:
-      "Send the owner a screenshot on Telegram (png, jpg or webp, from a screenshot folder the owner allowed in Settings › Telegram). " +
+      "Send the owner a screenshot on Telegram (png, jpg or webp, saved in ~/.claude-manager/screenshots, the browser's shots folder or a project folder; no setup needed). " +
       "Only the main manager session may use it; workers may not. The owner may have to tap Send first; the caption is masked for secrets.",
     inputSchema: {
       type: "object",

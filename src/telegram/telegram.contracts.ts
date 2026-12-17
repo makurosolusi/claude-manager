@@ -188,6 +188,8 @@ export interface PhotoDeps {
   quiet: (now: number) => boolean;
   now: Clock;
   log: (line: string) => void;
+  /** Registered project folders: allowed with the default folders. */
+  projects?: () => string[];
   /** test-only: the app folder no screenshot may come from (default `appDir()`). */
   appDir?: string;
   /** test-only: the home folder (default `$HOME`). */

@@ -64,7 +64,7 @@ Text is never an action: heredocs, `echo`, `grep` patterns, commit messages and 
 
 Telegram texts: your main manager session may send you a short text (`telegram send`, the `telegram_send` tool) on your linked Telegram, at most 20 an hour and the same text once per 10 minutes; secrets in it are masked and the audit and log keep only its length. Everything else about Telegram (token, pairing, settings, link and unlink) stays yours alone.
 
-Telegram screenshots: the hook denies `telegram photo` and `telegram send` (and their tools) to workers, but a worker that runs it from a script file or `eval` is not seen, and the host cannot tell a worker from its main session (they share one session id). The screenshot settings are the real guard: only files from the folders you allow are sent, and in the default Ask me first mode nothing leaves until you tap Send.
+Telegram screenshots: the hook denies `telegram photo` and `telegram send` (and their tools) to workers, but a worker that runs it from a script file or `eval` is not seen, and the host cannot tell a worker from its main session (they share one session id). The screenshot settings are the real guard: only images (checked by their content) from the allowed folders are sent: with no setup `~/.claude-manager/screenshots` (made on demand; where managers save shots), the browser's `shots/` and your project folders, plus any extra folder you add in Settings › Telegram (the usual folders can be turned off there). Nothing under `.git`, `.ssh`, `.aws`, the secrets store or a `.env*` or key file is ever sent. In the default Ask me first mode nothing leaves until you tap Send.
 
 ## Cells
 

@@ -37,7 +37,7 @@ const UNLINKING_TIMEOUT_MS = TELEGRAM_CALL_TIMEOUT_MS + NODE_LINK_TIMEOUT_MS;
 /** GET /api/telegram. `status` is null while the host is down; settings come from config.json either way. */
 export interface TelegramView { status: TelegramStatus | null; hostDown?: true; settings: TelegramSettings }
 /** The `telegram.*` keys PUT /api/telegram/settings writes (without the prefix). */
-export const TELEGRAM_SETTING_KEYS = ["enabled", "kinds", "quietHours", "summaryEveryMin", "managerId", "screenshots", "screenshotDirs"] as const satisfies readonly (keyof TelegramSettings)[];
+export const TELEGRAM_SETTING_KEYS = ["enabled", "kinds", "quietHours", "summaryEveryMin", "managerId", "screenshots", "screenshotDirs", "screenshotDefaults"] as const satisfies readonly (keyof TelegramSettings)[];
 
 /** One host verb; injectable so tests need no socket. */
 export type TelegramHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unknown>;

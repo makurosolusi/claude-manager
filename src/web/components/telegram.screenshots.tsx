@@ -44,9 +44,14 @@ export function TelegramScreenshots({ settings, disabled, onChange }: Props) {
       </fieldset>
       <p id={`${ids.mode}-help`} className="text-xs text-muted-foreground">{MODE_LABELS[settings.screenshots].help}</p>
       <div className="flex flex-col gap-2">
-        <label htmlFor={ids.dir} className="text-sm text-foreground">Folders a screenshot may come from</label>
+        <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+          <input type="checkbox" className="size-4 accent-primary" disabled={disabled} checked={settings.screenshotDefaults}
+            onChange={(e) => save(() => putTelegramSetting("screenshotDefaults", e.target.checked))} />
+          Allow the usual folders: ~/.claude-manager/screenshots, the browser's shots and your project folders
+        </label>
+        <label htmlFor={ids.dir} className="text-sm text-foreground">Extra folders a screenshot may come from</label>
         {dirs.length === 0
-          ? <p className="text-xs text-muted-foreground">No folders yet: add the folder your browser tool saves screenshots to.</p>
+          ? <p className="text-xs text-muted-foreground">None needed: screenshots work without any extra folder.</p>
           : (
             <ul aria-label="Screenshot folders" className="flex flex-col gap-1">
               {dirs.map((d) => (
