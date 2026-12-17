@@ -29,6 +29,7 @@ import { marketPublishModule } from "./market.publish.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
 import { modeModule } from "./managers.mode.api.ts";
 import { nodesModule } from "./nodes.api.ts";
+import { peersModule } from "./peers.api.ts";
 import { remotesModule } from "./remotes.api.ts";
 import { remotesForwardsModule } from "./remotes.forwards.api.ts";
 import { remotesTestModule } from "./remotes.test.api.ts";
@@ -119,6 +120,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   jobsModule, // /api/jobs (own prefix, no overlap)
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
+  peersModule, // /api/peers and /api/peers/{threads[/:id],post,open,name,hide,block,unblock,unlink,invite,join,refresh} (own prefix, no overlap)
   browserModule, // /api/browser/{sessions,profiles}[/:id|/:name[/login]] (own prefix, no overlap)
   remotesForwardsModule, // /api/remotes/:name/forwards[/:local] and /api/remotes/_ports/:port; before remotesModule, whose :name route would match first
   remotesTestModule, // /api/remotes/_test; same reason

@@ -25,6 +25,7 @@ import { NeedsYouPage } from "@/pages/managers.needs.page.tsx";
 import { BrainPage } from "@/pages/brain.page.tsx";
 import { MachinePage } from "@/pages/machine.page.tsx";
 import { RemotesPage } from "@/pages/remotes.page.tsx";
+import { ContactsPage } from "@/pages/contacts.page.tsx";
 import { ManagersPage } from "@/pages/managers.page.tsx";
 import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 import { BrowserPage } from "@/pages/browser.page.tsx";
@@ -86,6 +87,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/live") page =<LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/machine") page = <MachinePage />;
   else if (path === "/remotes" || path === "/nodes") page = <RemotesPage dataVersion={dataVersion} />;
+  else if (path === "/contacts") page = <ContactsPage dataVersion={dataVersion} />;
   else if (path.startsWith("/activity")) page = <ActivityRedirect params={params} />;
   else if (path === "/logs") page = <LogsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/whatsnew") page = <WhatsnewPage dataVersion={dataVersion} />;

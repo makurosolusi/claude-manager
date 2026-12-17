@@ -34,7 +34,9 @@ export const REMOTE_PATH = 'PATH="${CLAUDE_MANAGER_INSTALL_DIR:-$HOME/.local/bin
 /** Full local argv for one remote `claude-manager` call; `remote` is the argv after `claude-manager`. */
 export function sshArgv(alias: string, remote: string[]): string[] {
   assertAlias(alias);
-  const guarded = OWNER_REMOTE.has(remote[1] ?? "") && remote[0] === "nodes" ? [] : ["env", "CLAUDECODE=1"];
+  // `peers invite` is owner-only too: the laptop's host runs it to link a node as "mine" (nodes.autolink.ts).
+  const ownerCall = (remote[0] === "nodes" && OWNER_REMOTE.has(remote[1] ?? "")) || (remote[0] === "peers" && remote[1] === "invite");
+  const guarded = ownerCall ? [] : ["env", "CLAUDECODE=1"];
   const cmd = `${REMOTE_PATH} ${[...guarded, "claude-manager", ...remote].map(shQuote).join(" ")}`;
   return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", alias, cmd];
 }
