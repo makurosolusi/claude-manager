@@ -14,6 +14,7 @@ claude-manager browser close
 ```
 
 - Only `http` and `https` pages open. Any other verb goes to agent-browser, with our lock check and audit line in front. With several sessions add `--session <id>`.
+- Agents work snapshot-first: each action (`click`, `fill`, `open`, `press`, `wait`) prints the page line and what changed, so the agent reads that instead of asking again. To wait for the page it uses `browser wait --text <text>` (or `--selector`, `--url`, `--idle`), not the same command in a loop: the 4th identical call with nothing changing is refused. `browser shot` is for evidence; the agent opens the saved image with Read. A `wait` that matched prints what matched and the page line.
 - Agents never call agent-browser directly and never touch its live-view port.
 - While you hold a browser, read-only verbs (`snapshot`, `get`, `screenshot`) still work; anything else exits with code 75, "Owner has control of <id>. Run `browser wait`, then snapshot again." `browser wait` returns when you hand back (10 minutes at most). The next command then says how long you used it and which page it is on.
 - `browser list` shows open sessions, `browser shot` saves a screenshot under `browser/shots/`.
