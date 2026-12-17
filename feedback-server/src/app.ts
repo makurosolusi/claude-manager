@@ -9,6 +9,7 @@ import { fail, intParam, json, readJson } from "./http.ts";
 import { inbox, inboxAction, inboxItem, me } from "./inbox.route.ts";
 import { MergedSourceError } from "./items.merge.ts";
 import { getFeedback, listFeedback, updateFeedback } from "./items.store.ts";
+import { createPeersRoute } from "./peers.route.ts";
 import { createRateLimiter } from "./rate.limit.ts";
 import { submit } from "./submit.route.ts";
 import { parsePatch, normalizeStatus, STATUSES, LEGACY_STATUSES, type Status } from "./validate.ts";
@@ -20,6 +21,7 @@ const ACTIONS = new Set(["claim", "release", "resolve", "comments"]);
 /** Builds the HTTP app. Logs one line per request (method, path, status) and never the query or headers. */
 export function createApp(cfg: Config, db: Database, log: (line: string) => void = console.log) {
   const limiter = createRateLimiter(cfg.limits.perIpPerHour);
+  const peers = createPeersRoute(cfg, db);
 
   /** The legacy admin routes (GET/PATCH /v1/feedback): 401 or 403 unless the admin token. */
   const needAdmin = (req: Request): Response | null => {
@@ -52,6 +54,7 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
     .get("/v1/inbox", ({ request, query }) => inbox(request, query as Record<string, string | undefined>, cfg, db))
     .get("/v1/inbox/:id", ({ request, params }) => inboxItem(request, params.id, cfg, db))
     .post("/v1/inbox/:id/:action", ({ request, params }) => (ACTIONS.has(params.action) ? inboxAction(request, params.id, params.action, cfg, db) : fail(404, "not found", "not-found")), { parse: "none" })
+    .all("/v1/peers/*", ({ request, path, server }) => peers(request, path.replace(/^\/v1\/peers\/?/, "").split("/").filter(Boolean), server), { parse: "none" })
     .all("/v1/admin/*", ({ request, path }) => admin(request, path.replace(/^\/v1\/admin\/?/, "").split("/").filter(Boolean), cfg, db), { parse: "none" })
     .get("/v1/feedback", ({ request, query }) => {
       const no = needAdmin(request);

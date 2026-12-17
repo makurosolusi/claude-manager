@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { migrateToV4 } from "./db.migrate.v4.ts";
 import { migrateToV5 } from "./db.migrate.v5.ts";
 import { migrateToV6 } from "./db.migrate.v6.ts";
+import { migrateToV7 } from "./db.migrate.v7.ts";
 
 /** Wait this long for a write lock instead of failing at once (several requests write to one file). */
 const BUSY_TIMEOUT_MS = 5000;
@@ -51,6 +52,7 @@ const MIGRATIONS: (string | ((db: Database) => void))[] = [
   migrateToV4,
   migrateToV5,
   migrateToV6,
+  migrateToV7,
 ];
 
 /** Opens `<dataDir>/feedback.db` (WAL) and applies pending migrations, each with its version bump in one transaction. */

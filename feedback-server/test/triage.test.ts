@@ -129,7 +129,7 @@ describe("migration to v6", () => {
     raw.close();
 
     const db = openDb(dir);
-    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(6);
+    expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(7);
     expect(cols(db)).toEqual(expect.arrayContaining(["group_id", "category", "priority", "assigned_to"]));
     expect(db.query("SELECT id, title, status, labels, project, trashed_at, trashed_from FROM feedback ORDER BY id").all()).toEqual(before);
     expect(db.query("SELECT COUNT(*) AS n FROM rule").get()).toEqual({ n: 0 });
@@ -141,7 +141,7 @@ describe("migration to v6", () => {
     expect(db.query("SELECT id, title, status, labels, project, trashed_at, trashed_from FROM feedback ORDER BY id").all()).toEqual(before);
     db.close();
     const third = openDb(dir);
-    expect((third.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(6);
+    expect((third.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(7);
     third.close();
   });
 });

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { RELAY_LIMITS, type RelayLimits } from "./peers.config.ts";
 
 export const MIN_TOKEN_LENGTH = 16;
 export const MIN_PAGE_TOKEN_LENGTH = 24;
@@ -56,6 +57,7 @@ export interface Limits {
 
 export interface Config {
   limits: Limits;
+  relay: RelayLimits;
   port: number;
   host: string;
   dataDir: string;
@@ -88,6 +90,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (pageToken && pageToken.length < MIN_PAGE_TOKEN_LENGTH) throw new Error(`FEEDBACK_PAGE_TOKEN must be at least ${MIN_PAGE_TOKEN_LENGTH} chars when set`);
   return {
     limits: { perIpPerHour: SUBMIT_PER_IP_PER_HOUR, dailyCap: DAILY_GLOBAL_CAP },
+    relay: { ...RELAY_LIMITS },
     port,
     host: "127.0.0.1",
     dataDir: env.FEEDBACK_DATA_DIR ?? join(process.cwd(), "data"),

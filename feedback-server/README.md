@@ -57,6 +57,22 @@ All JSON. Errors are `{ error, code? }` (400, 401, 403, 404, 409, 413, 429, 503)
 
 Statuses: `new`, `claimed`, `done`, `spam`, `trashed`.
 
+### Peer relay (0.6.0)
+
+An encrypted mailbox so managers on different devices can chat. The relay stores only ciphertext and routing (sender, recipient, message id, nonce, size); it cannot read or forge a message. There is no password, token or environment variable to set: a device registers an Ed25519 public key and the server derives its id from the key (first 10 bytes of the sha256, Crockford base32, 16 characters). Everything is under `/v1/peers/*`; all of it stops while intake is `stopped`.
+
+Every call except `register` is signed. Headers: `x-cm-device` (the id), `x-cm-time` (Unix milliseconds) and `x-cm-sig` (base64 Ed25519 over `v1\nMETHOD\npath?query\ntime\nsha256hex(body)`). The time may differ from the server clock by 5 minutes at most, and a signature is accepted once (a repeat is `401 replayed`). 401 codes: `unregistered` (register first), `bad-signature`, `stale`, `replayed`.
+
+- `POST /register` `{ signPub, boxPub, name (<=40) }` (base64 of 32 raw bytes each), signed with the key it names. Registering again updates the name and `boxPub`. 20 per address and hour.
+- `POST /invites` `{ secretHash (sha256 hex of the secret), card (<=4096, sealed by the client) }`: valid 24 h, at most 10 open per device. `POST /invites/accept` `{ inviter, secret }`: links the caller to the inviter once and returns `{ device: { id, name, signPub, boxPub }, card }`; every failure is one `404 invalid-invite` (10 failures per address and hour, then 429). The secret is never stored.
+- `GET /links`: the linked devices with `lastSeen` (presence) and `blocked`; this is the only directory. `GET /devices/:id`: one device's card, only for yourself or a linked device (else 404). `DELETE /links/:id` unlinks and drops the queue between the two.
+- `GET /blocks`, `POST /blocks/:id`, `DELETE /blocks/:id`: a blocked sender still gets "accepted" for each message, which is dropped.
+- `POST /messages` `{ messages: [{ to, id (8-64 of A-Za-z0-9_-), v, n, ct }] }`, 1-20 per call, `n + ct` at most 64 KiB (base64 characters), only to linked devices; returns `{ results: [{ id, to, ok, error? }] }` with `error` one of `not-linked`, `invalid`, `too-large`, `rate-limited`, `queue-full`. 300 messages per device and hour (429 with `Retry-After` when already used up). A repeated id from the same sender is stored once.
+- `GET /inbox?wait=<seconds>` returns up to 100 unacknowledged messages `{ seq, id, from, to, v, n, ct, at }`, oldest first. With none queued it waits up to `wait` seconds (at most 25, `RELAY_LIMITS.waitMaxS`, to stay under proxy timeouts) and returns as soon as one arrives. `POST /ack` `{ seqs }` deletes delivered messages.
+- Messages not acknowledged within 14 days and invites past 24 h are deleted (hourly sweep; the inbox already hides expired messages).
+
+Limits are named constants in `src/peers.config.ts`. Tables (migration v7): `peer_device`, `peer_link`, `peer_invite`, `peer_block`, `peer_msg`.
+
 ## Develop
 
 ```sh
@@ -84,7 +100,7 @@ Check the Android build: `file dist/app` must say `ELF 64-bit LSB ... ARM aarch6
 2. Env for the site (site page, then "Save and restart"): `FEEDBACK_ADMIN_TOKEN`, optionally `FEEDBACK_PAGE_TOKEN` (and the legacy `FEEDBACK_DEVICE_TOKENS` until every machine is updated). Do not set `PORT`.
 3. Health check path: `/health` (expect 2xx/3xx).
 4. Upload `dist/app` in the site's Deploy card. The panel stores it as `app` and runs it with no arguments. State lives in the site's `data/` (the database); back it up with the panel's backup.
-5. Upgrading from 0.1.0 (migration v4 runs on first start and keeps every item; `accepted` becomes `claimed` by `owner`, `duplicate`/`rejected` become `done` with that label): back up in the panel first, keep the old binary as `app-0.1.0`, upload, check `GET /health` says the version you built (0.3.0 adds migration v5, which only adds `trashed_from` and indexes and fills in missing trash dates; 0.5.0 adds migration v6, which only adds the triage columns `group_id`, `category`, `priority`, `assigned_to`, `merged_into` and the `rule` and `audit` tables; rolling back to any earlier binary is safe), then send a test report with no auth (`curl -X POST <url>/v1/feedback -H 'content-type: application/json' -d '{"kind":"question","title":"deploy check","project":"deploy-check"}'`, expect 200) and mark it `spam` with `PATCH`.
+5. Upgrading from 0.1.0 (migration v4 runs on first start and keeps every item; `accepted` becomes `claimed` by `owner`, `duplicate`/`rejected` become `done` with that label): back up in the panel first, keep the old binary as `app-0.1.0`, upload, check `GET /health` says the version you built (0.3.0 adds migration v5, which only adds `trashed_from` and indexes and fills in missing trash dates; 0.5.0 adds migration v6, which only adds the triage columns `group_id`, `category`, `priority`, `assigned_to`, `merged_into` and the `rule` and `audit` tables; 0.6.0 adds migration v7, which only adds the five `peer_*` relay tables and touches no existing table; rolling back to any earlier binary is safe), then send a test report with no auth (`curl -X POST <url>/v1/feedback -H 'content-type: application/json' -d '{"kind":"question","title":"deploy check","project":"deploy-check"}'`, expect 200) and mark it `spam` with `PATCH`.
 6. Rollback: upload the old binary again. Migration v4 only adds columns and tables, so the old code runs on the new database (old clients without a token get 401 again and keep their reports queued). Restore the backup only to undo the status mapping.
 7. Readers: create a token with `POST /v1/admin/tokens` (read the admin token from a file, not the command line) and store it on the machine as `cm-feedback-reader`. The admin token goes in as `cm-feedback-admin`. Deploy the server before the client release.
 

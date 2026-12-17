@@ -1,0 +1,81 @@
+import type { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
+import { getDevice, type PeerDevice } from "./peers.auth.ts";
+
+// Links, blocks and invites of the peer relay. A link is one row with the two device ids in sorted order.
+
+const pair = (x: string, y: string): [string, string] => (x < y ? [x, y] : [y, x]);
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+
+export function areLinked(db: Database, x: string, y: string): boolean {
+  const [a, b] = pair(x, y);
+  return db.query("SELECT 1 FROM peer_link WHERE a = ? AND b = ?").get(a, b) !== null;
+}
+
+export interface LinkedDevice extends PeerDevice { linkedAt: number; blocked: boolean }
+
+/** The devices linked to `me`, with presence (`lastSeen`) and whether `me` blocked them: this is the only directory there is. */
+export function listLinks(db: Database, me: string): LinkedDevice[] {
+  const rows = db.query(`SELECT d.id, d.sign_pub, d.box_pub, d.name, d.created_at, d.last_seen, l.created_at AS linked_at,
+      EXISTS (SELECT 1 FROM peer_block k WHERE k.blocker = ?1 AND k.blocked = d.id) AS blocked
+    FROM peer_link l JOIN peer_device d ON d.id = CASE WHEN l.a = ?1 THEN l.b ELSE l.a END
+    WHERE l.a = ?1 OR l.b = ?1 ORDER BY d.name, d.id`).all(me) as
+    { id: string; sign_pub: string; box_pub: string; name: string; created_at: number; last_seen: number; linked_at: number; blocked: number }[];
+  return rows.map((r) => ({ id: r.id, signPub: r.sign_pub, boxPub: r.box_pub, name: r.name, createdAt: r.created_at, lastSeen: r.last_seen, linkedAt: r.linked_at, blocked: r.blocked === 1 }));
+}
+
+export function addLink(db: Database, x: string, y: string, now = Date.now()): void {
+  const [a, b] = pair(x, y);
+  db.query("INSERT OR IGNORE INTO peer_link (a, b, created_at) VALUES (?,?,?)").run(a, b, now);
+}
+
+/** Removes the link and every queued message between the two devices; false when they were not linked. */
+export function removeLink(db: Database, x: string, y: string): boolean {
+  const [a, b] = pair(x, y);
+  return db.transaction(() => {
+    const gone = db.query("DELETE FROM peer_link WHERE a = ? AND b = ?").run(a, b).changes > 0;
+    db.query("DELETE FROM peer_msg WHERE (sender = ?1 AND recipient = ?2) OR (sender = ?2 AND recipient = ?1)").run(x, y);
+    return gone;
+  })();
+}
+
+/** True when `blocker` blocked `blocked`. */
+export const isBlocked = (db: Database, blocker: string, blocked: string): boolean =>
+  db.query("SELECT 1 FROM peer_block WHERE blocker = ? AND blocked = ?").get(blocker, blocked) !== null;
+
+/** Blocks `blocked` for `blocker` and drops what that device already queued for `blocker`. */
+export function addBlock(db: Database, blocker: string, blocked: string, now = Date.now()): void {
+  db.transaction(() => {
+    db.query("INSERT OR IGNORE INTO peer_block (blocker, blocked, created_at) VALUES (?,?,?)").run(blocker, blocked, now);
+    db.query("DELETE FROM peer_msg WHERE sender = ? AND recipient = ?").run(blocked, blocker);
+  })();
+}
+
+export const removeBlock = (db: Database, blocker: string, blocked: string): boolean =>
+  db.query("DELETE FROM peer_block WHERE blocker = ? AND blocked = ?").run(blocker, blocked).changes > 0;
+
+export const listBlocks = (db: Database, blocker: string): string[] =>
+  (db.query("SELECT blocked FROM peer_block WHERE blocker = ? ORDER BY created_at").all(blocker) as { blocked: string }[]).map((r) => r.blocked);
+
+/** Open (unexpired) invites of a device, after dropping its expired ones. */
+export function openInvites(db: Database, device: string, now = Date.now()): number {
+  db.query("DELETE FROM peer_invite WHERE expires_at <= ?").run(now);
+  return (db.query("SELECT COUNT(*) AS n FROM peer_invite WHERE device = ?").get(device) as { n: number }).n;
+}
+
+/** Stores an invite by the sha256 of its secret (the secret itself never reaches the database). */
+export function addInvite(db: Database, device: string, secretHash: string, card: string, expiresAt: number): void {
+  db.query("INSERT OR REPLACE INTO peer_invite (secret_hash, device, card, expires_at) VALUES (?,?,?,?)").run(secretHash, device, card, expiresAt);
+}
+
+/** Uses up an invite: links the acceptor to the inviter and returns the inviter and the card; null when the secret does not match an open invite of that device. */
+export function consumeInvite(db: Database, inviter: string, secret: string, acceptor: string, now = Date.now()): { device: PeerDevice; card: string } | null {
+  return db.transaction(() => {
+    const row = db.query("SELECT card FROM peer_invite WHERE secret_hash = ? AND device = ? AND expires_at > ?").get(sha256(secret), inviter, now) as { card: string } | null;
+    const device = row ? getDevice(db, inviter) : null;
+    if (!row || !device) return null;
+    db.query("DELETE FROM peer_invite WHERE secret_hash = ?").run(sha256(secret));
+    addLink(db, inviter, acceptor, now);
+    return { device, card: row.card };
+  })();
+}
