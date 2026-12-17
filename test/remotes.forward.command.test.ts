@@ -64,13 +64,61 @@ test("forward list shows state from the host, or the saved rows when it is stopp
   expect(out[0]).toContain("nothing listening there");
   out = []; live = null;
   await runForward(ctx(), ["list", "r1", "--json"], hooks());
-  expect(JSON.parse(out[0]!)).toEqual({ hostRunning: false, forwards: [{ localPort: 3000, remoteHost: "127.0.0.1", remotePort: 3000, label: null, state: null, reason: null, listening: null }] });
+  expect(JSON.parse(out[0]!)).toEqual({ hostRunning: false, forwards: [{ localPort: 3000, remoteHost: "127.0.0.1", remotePort: 3000, label: null, paused: false, state: null, reason: null, listening: null, stats: null }] });
   out = [];
   await runForward(ctx(), ["list", "r1"], hooks());
   expect(out[0]).toContain("host stopped");
   out = [];
   await runForward(ctx(), ["list", "other"], hooks());
   expect(out[0]).toContain("No forwards on other");
+});
+
+test("forward edit changes the named fields, --label \"\" clears the label, and the host is kicked", async () => {
+  await runForward(ctx(), ["add", "r1", "3000:3000", "--label", "web"], hooks());
+  out = []; afterChanges = 0;
+  expect(await runForward(ctx(), ["edit", "r1", "3000", "--remote", "4000", "--host", "db.internal", "--label", ""], hooks())).toBe(0);
+  expect(forwardRows(db, "r1")).toMatchObject([{ localPort: 3000, remotePort: 4000, remoteHost: "db.internal", label: null }]);
+  expect(out).toEqual(["forward changed: 127.0.0.1:3000 -> r1-ssh db.internal:4000"]);
+  expect(afterChanges).toBe(1);
+  await runForward(ctx(), ["edit", "r1", "3000", "--local", "3100"], hooks());
+  expect(forwardRows(db, "r1").map((f) => f.localPort)).toEqual([3100]);
+});
+
+test("forward edit refuses a bad port, nothing to change and an unknown forward", async () => {
+  await runForward(ctx(), ["add", "r1", "3000:3000"], hooks());
+  afterChanges = 0;
+  await expect(runForward(ctx(), ["edit", "r1", "3000", "--remote", "x"], hooks())).rejects.toThrow(/invalid port/);
+  await expect(runForward(ctx(), ["edit", "r1", "3000"], hooks())).rejects.toThrow(/nothing to change/);
+  await expect(runForward(ctx(), ["edit", "r1", "3999", "--label", "a"], hooks())).rejects.toThrow(/no forward on laptop port 3999/);
+  await expect(runForward(ctx(), ["edit", "r1"], hooks())).rejects.toThrow(/forward edit expects/);
+  expect(afterChanges).toBe(0);
+});
+
+test("forward pause and resume flip the stored flag; list shows paused and the traffic of a running forward", async () => {
+  await runForward(ctx(), ["add", "r1", "3000:3000"], hooks());
+  out = []; afterChanges = 0;
+  expect(await runForward(ctx(), ["pause", "r1", "3000"], hooks())).toBe(0);
+  expect(forwardRows(db, "r1")[0]!.paused).toBe(true);
+  expect(out).toEqual(["forward 3000 of r1 paused"]);
+  await runForward(ctx(), ["list", "r1"], hooks());
+  expect(out[1]).toContain("paused");
+  await runForward(ctx(), ["resume", "r1", "3000"], hooks());
+  expect(forwardRows(db, "r1")[0]!.paused).toBe(false);
+  expect(afterChanges).toBe(2);
+  const stats = { since: 1, connections: 4, active: 1, lastAccessAt: 2, bytesIn: 10, bytesOut: 20, errors: 1, refused: 1, lastError: null, clients: [] };
+  live = [view({ stats })];
+  out = [];
+  await runForward(ctx(), ["list", "r1"], hooks());
+  expect(out[0]).toContain("4 conns, 1 open, in 10 B, out 20 B, 2 errors");
+  out = [];
+  await runForward(ctx(), ["list", "r1", "--json"], hooks());
+  expect(JSON.parse(out[0]!).forwards[0]).toMatchObject({ paused: false, stats });
+  await expect(runForward(ctx(), ["pause", "r1", "x"], hooks())).rejects.toThrow(/forward pause expects/);
+});
+
+test("edit, pause and resume are owner-only", async () => {
+  const deny = hooks({ ownerOnly: () => { throw new CliError("owner only", 1); } });
+  for (const args of [["edit", "r1", "3000", "--label", "a"], ["pause", "r1", "3000"], ["resume", "r1", "3000"]]) await expect(runForward(ctx(), args, deny)).rejects.toThrow(/owner only/);
 });
 
 test("forward rm removes by laptop port; an unknown one is an error", async () => {
@@ -91,7 +139,7 @@ test("add and rm are owner-only through `remotes`; list is not; the usage names 
   out = [];
   await runRemotes(["help"], deps());
   expect(out.join("\n")).toContain("remotes forward add <remote> <local>:<remote-port>");
-  await expect(runRemotes(["forward", "bogus"], deps())).rejects.toThrow(/forward expects add\|list\|rm/);
+  await expect(runRemotes(["forward", "bogus"], deps())).rejects.toThrow(/forward expects add\|list\|edit\|pause\|resume\|rm/);
 });
 
 test("through `remotes` an owner adds a forward on a free local port and the host is kicked", async () => {

@@ -118,8 +118,9 @@ test("forwards table exists with its columns and reopening the db is idempotent"
   openNodesDb().close();
   const db = openNodesDb();
   const cols = db.query<{ name: string }, []>("PRAGMA table_info(forwards)").all().map((c) => c.name);
-  expect(cols).toEqual(["node", "localPort", "remoteHost", "remotePort", "label", "pid", "addedAt"]);
+  expect(cols).toEqual(["node", "localPort", "remoteHost", "remotePort", "label", "pid", "addedAt", "paused"]);
   db.run("INSERT INTO forwards (node, localPort, remotePort, addedAt) VALUES ('a', 8080, 80, 1)");
+  expect(db.query<{ paused: number }, []>("SELECT paused FROM forwards").get()!.paused).toBe(0);
   expect(db.query<{ remoteHost: string }, []>("SELECT remoteHost FROM forwards").get()!.remoteHost).toBe("127.0.0.1");
   expect(() => db.run("INSERT INTO forwards (node, localPort, remotePort, addedAt) VALUES ('b', 8080, 81, 1)")).toThrow();
   db.close();

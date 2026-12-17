@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { HostDownError, hostCall } from "../host/host.client.ts";
-import { addForward, checkPort, forwardRows, heldPorts, portFree, removeForward, type ForwardRow, type PortFree } from "../nodes/remotes.forwards.ts";
-import type { ForwardView } from "../nodes/nodes.view.types.ts";
+import { addForward, checkPort, editForward, forwardRows, heldPorts, portFree, removeForward, type ForwardRow, type PortFree } from "../nodes/remotes.forwards.ts";
+import type { ForwardPatch, ForwardView } from "../nodes/nodes.view.types.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { fail, trim } from "./policy.api.ts";
@@ -30,12 +30,14 @@ const BAD = 400;
 const NOT_FOUND = 404;
 const NOT_ALLOWED = 405;
 const PORT_TEXT = /^\d{1,5}$/;
+/** The body fields PATCH takes; editForward checks their types. */
+const PATCH_KEYS = ["localPort", "remotePort", "remoteHost", "label", "paused"] as const;
 
-/** POST on a remote's forwards adds one, DELETE on one forward removes it; the port check is read-only. Scoped to these paths: isWriteRoute asks every module. */
+/** POST on a remote's forwards adds one, PATCH on one forward edits or pauses it, DELETE removes it; the port check is read-only. Scoped to these paths: isWriteRoute asks every module. */
 const isWrite = (method: string, path: string): boolean => {
   const m = route(path);
   if (!m || m[0] !== undefined) return false;
-  return method === "POST" ? m[2] === undefined : method === "DELETE" && m[2] !== undefined;
+  return method === "POST" ? m[2] === undefined : (method === "DELETE" || method === "PATCH") && m[2] !== undefined;
 };
 
 /** Seam for tests: whether a laptop port is free on 127.0.0.1 and ::1. */
@@ -47,7 +49,7 @@ const localOnly = () => Response.json({ error: "Manage remotes on the computer t
 /** The stored forward as the page sees it, before the host's live state is merged in. */
 const stored = (f: ForwardRow): ForwardView => ({
   node: f.node, localPort: f.localPort, remoteHost: f.remoteHost, remotePort: f.remotePort, label: f.label,
-  state: "stopped", reason: null, nextRetryAt: null, listening: null, blocked: null, suggested: null,
+  state: "stopped", reason: null, nextRetryAt: null, listening: null, blocked: null, suggested: null, paused: f.paused,
 });
 
 /** The host's live forwards, or null when it is stopped or runs code from before forwards (no `forwards` in its answer). */
@@ -65,7 +67,7 @@ async function list(db: Database, node: string): Promise<Response> {
   const live = await liveForwards();
   const forwards = forwardRows(db, node).map((f) => {
     const l = live?.find((v) => v.node === f.node && v.localPort === f.localPort);
-    return l ? { ...l, label: f.label } : stored(f);
+    return l ? { ...l, label: f.label, paused: f.paused } : stored(f);
   });
   return Response.json({ forwards, hostRunning: live !== null });
 }
@@ -99,9 +101,18 @@ async function apply(req: Request, m: Match, body: Record<string, unknown>): Pro
       return Response.json({ forward: stored(f), hostRunning: await kick() }, { status: CREATED });
     });
   }
-  if (req.method === "DELETE" && m[2] !== undefined) {
+  if ((req.method === "DELETE" || req.method === "PATCH") && m[2] !== undefined) {
     if (!PORT_TEXT.test(m[2])) return fail(BAD, "port must be a whole number");
     const local = Number(m[2]);
+    if (req.method === "PATCH") {
+      const patch: ForwardPatch = {};
+      for (const k of PATCH_KEYS) if (body[k] !== undefined) Object.assign(patch, { [k]: body[k] });
+      return withDb(false, "edit forward", async (db) => {
+        if (!db) return fail(NOT_FOUND, `unknown node ${JSON.stringify(name)}`);
+        const f = await editForward(db, name!, local, patch, { portFree: remotesForwardsDeps.portFree });
+        return Response.json({ forward: stored(f), hostRunning: await kick() });
+      });
+    }
     return withDb(false, "remove forward", async (db) => {
       if (!db) return fail(NOT_FOUND, `unknown node ${JSON.stringify(name)}`);
       removeForward(db, name!, local);

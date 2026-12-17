@@ -47,6 +47,8 @@ export interface RemotesSupervisorDeps {
   suggest?: (port: number) => Promise<number | null>;
   /** Kills a tunnel ssh left by an earlier host when `pid` still runs our `-L 127.0.0.1:<port>:` command. */
   killOrphan?: (pid: number, localPort: number) => void;
+  /** The ssh command of one tunnel; default `tunnelArgv` (TCP listener). A forward's host passes the socket form. */
+  argv?: (alias: string, localPort: number, remotePort: number, remoteHost?: string) => string[];
   now?: () => number;
   setTimer?: SetTimer;
   random?: () => number;
@@ -68,6 +70,7 @@ const defaultSpawn = (argv: string[]): TunnelChild => Bun.spawn(argv, { stdin: "
 export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): void; views(): SupervisedView[]; kick(): void } {
   const spawn = d.spawn ?? defaultSpawn;
   const probe = d.probe ?? probeDashboard;
+  const argv = d.argv ?? tunnelArgv;
   const now = d.now ?? Date.now;
   const setTimer = d.setTimer ?? defaultSetTimer;
   const random = d.random ?? Math.random;
@@ -206,7 +209,7 @@ export function startRemotesSupervisor(d: RemotesSupervisorDeps): { dispose(): v
   function spawnTunnel(e: Entry, gen: number): void {
     let child: TunnelChild;
     try {
-      child = spawn(tunnelArgv(e.alias, e.localPort, e.remotePort, e.remoteHost));
+      child = spawn(argv(e.alias, e.localPort, e.remotePort, e.remoteHost));
     } catch (err) {
       return fail(e, gen, `could not start ssh for ${e.alias}: ${(err as Error).message}`);
     }

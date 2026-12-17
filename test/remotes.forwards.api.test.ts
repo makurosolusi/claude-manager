@@ -79,6 +79,50 @@ describe("DELETE /api/remotes/:name/forwards/:local", () => {
   });
 });
 
+describe("PATCH /api/remotes/:name/forwards/:local", () => {
+  const seed = () => call(req("POST", "/api/remotes/r1/forwards", { localPort: 3000, remotePort: 80, label: "web" }));
+
+  test("edits the given fields, answers the stored forward and kicks", async () => {
+    startHost();
+    await seed();
+    kicks = 0;
+    const r = await call(req("PATCH", "/api/remotes/r1/forwards/3000", { remotePort: 81, label: null, localPort: 3100 }));
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ forward: { node: "r1", localPort: 3100, remotePort: 81, label: null, paused: false }, hostRunning: true });
+    expect(rows()).toEqual([{ node: "r1", localPort: 3100, remoteHost: "127.0.0.1", remotePort: 81, label: null }]);
+    expect(kicks).toBe(1);
+  });
+
+  test("pauses and resumes; the list keeps the row with its paused flag", async () => {
+    await seed();
+    expect((await call(req("PATCH", "/api/remotes/r1/forwards/3000", { paused: true }))).body).toMatchObject({ forward: { paused: true } });
+    expect((await call(req("GET", "/api/remotes/r1/forwards", undefined, T))).body).toMatchObject({ forwards: [{ localPort: 3000, paused: true }] });
+    expect((await call(req("PATCH", "/api/remotes/r1/forwards/3000", { paused: false }))).body).toMatchObject({ forward: { paused: false } });
+  });
+
+  test("400 for an empty or wrongly typed body, 404 for an unknown forward or node, 409 for a taken port", async () => {
+    await seed();
+    await call(req("POST", "/api/remotes/r1/forwards", { localPort: 3001, remotePort: 81 }));
+    for (const body of [{}, { paused: "yes" }, { remotePort: "80" }, { remoteHost: "-oX" }, { label: 5 }, { unknown: 1 }]) {
+      expect((await call(req("PATCH", "/api/remotes/r1/forwards/3000", body))).status).toBe(400);
+    }
+    expect((await call(req("PATCH", "/api/remotes/r1/forwards/abc", { paused: true }))).status).toBe(400);
+    expect((await call(req("PATCH", "/api/remotes/r1/forwards/3999", { paused: true }))).status).toBe(404);
+    expect((await call(req("PATCH", "/api/remotes/ghost/forwards/3000", { paused: true }))).status).toBe(404);
+    expect((await call(req("PATCH", "/api/remotes/r1/forwards/3000", { localPort: 3001 }))).status).toBe(409);
+    expect(rows()).toHaveLength(2);
+  });
+
+  test("is an owner-only write: an agent is 403 and nothing changes; PATCH on the collection is 405", async () => {
+    startHost();
+    await seed();
+    const agent = req("PATCH", "/api/remotes/r1/forwards/3000", { paused: true }); markActor(agent, "manager:abc");
+    expect((await call(agent)).status).toBe(403);
+    expect((await call(req("PATCH", "/api/remotes/r1/forwards", { paused: true }))).status).toBe(405);
+    expect((await call(req("GET", "/api/remotes/r1/forwards", undefined, T))).body).toMatchObject({ forwards: [{ paused: false }] });
+  });
+});
+
 describe("GET /api/remotes/:name/forwards", () => {
   test("with the host stopped it lists the saved rows as stopped", async () => {
     await call(req("POST", "/api/remotes/r1/forwards", { localPort: 3000, remotePort: 80, label: "web" }));
