@@ -8,6 +8,7 @@
 @import "./ui.tokens.css";
 @import "./bots/bots.css";
 @import "./layers.css";
+@import "./sleep.theme.css";
 
 /* `dark:` = OS dark unless the user picked light, or an explicit dark choice. */
 @custom-variant dark {
