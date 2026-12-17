@@ -1,0 +1,73 @@
+import type { Database } from "bun:sqlite";
+import { getContact } from "./peers.contacts.ts";
+import { open } from "./peers.crypto.ts";
+import { ensureIdentity } from "./peers.identity.ts";
+import { acceptJoined } from "./peers.invite.ts";
+import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
+import { recordMessage } from "./peers.db.ts";
+import { ctxDir, expectOk, INBOX_WAIT_MAX_S, relayCall, type PeersCtx } from "./peers.relay.ts";
+import type { Envelope, Identity } from "./peers.types.ts";
+
+// Receiving: fetch what the relay holds, drop what is not from a trusted, unblocked contact, open the rest.
+// A message from a device that is not a contact is only read as an invite answer (see acceptJoined).
+
+interface Queued extends Envelope { seq: number; at: number }
+export interface PollResult { received: number; stored: number; linked: string[]; dropped: number }
+
+/** The verified relay record of a linked device (its keys checked), or null. */
+async function relayDevice(ctx: PeersCtx, id: string): Promise<RelayDevice | null> {
+  const r = await relayCall(ctx, "GET", `/devices/${id}`);
+  if (r.status !== 200) return null;
+  return r.body.id === id && (await deviceKeysValid(r.body)) ? (r.body as RelayDevice) : null;
+}
+
+const parse = (text: string): Record<string, unknown> | null => {
+  try {
+    const v = JSON.parse(text) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null; // not JSON: not one of our messages
+  }
+};
+
+async function handle(ctx: PeersCtx, db: Database, me: Identity, m: Queued, out: PollResult): Promise<void> {
+  const c = getContact(db, m.from);
+  if (c?.blocked) return void out.dropped++;
+  const boxPub = c?.boxPub ?? (await relayDevice(ctx, m.from))?.boxPub;
+  if (!boxPub) return void out.dropped++;
+  let plain: string;
+  try {
+    plain = await open(me, boxPub, m);
+  } catch (err) {
+    ctx.log?.(`peers: dropped a message: ${(err as Error).message}`);
+    return void out.dropped++;
+  }
+  const msg = parse(plain);
+  if (!msg) return void out.dropped++;
+  if (msg.k === "joined") {
+    if (c) return void out.dropped++; // already linked: a repeat
+    const r = await acceptJoined(db, me.deviceId, m.from, boxPub, msg);
+    if (r.ok) out.linked.push(m.from);
+    else {
+      ctx.log?.(`peers: refused link from ${m.from}: ${r.reason}`);
+      out.dropped++;
+    }
+    return;
+  }
+  if (!c) return void out.dropped++; // an unproven device cannot talk to us
+  if (recordMessage(db, { id: m.id, thread: typeof msg.thread === "string" ? msg.thread : "", from: m.from, body: plain, at: m.at })) out.stored++;
+}
+
+/**
+ * One inbox fetch (waiting up to `waitS` seconds for a message), every message handled, then acknowledged so the relay drops them.
+ * A message that cannot be opened is acknowledged too, so it is not fetched again forever.
+ */
+export async function pollOnce(ctx: PeersCtx, db: Database, waitS = 0): Promise<PollResult> {
+  const me = await ensureIdentity(ctxDir(ctx));
+  const wait = Math.min(Math.max(waitS, 0), INBOX_WAIT_MAX_S);
+  const { messages } = expectOk(await relayCall(ctx, "GET", `/inbox?wait=${wait}`, undefined, { waitS: wait }), "relay inbox") as { messages: Queued[] };
+  const out: PollResult = { received: messages.length, stored: 0, linked: [], dropped: 0 };
+  for (const m of messages) await handle(ctx, db, me, m, out);
+  if (messages.length) expectOk(await relayCall(ctx, "POST", "/ack", { seqs: messages.map((m) => m.seq) }), "relay ack");
+  return out;
+}

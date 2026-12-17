@@ -10,7 +10,8 @@ const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const b64 = (b: ArrayBuffer | Uint8Array): string => Buffer.from(b instanceof Uint8Array ? b : new Uint8Array(b)).toString("base64");
 export const unb64 = (s: string): Uint8Array<ArrayBuffer> => new Uint8Array(Buffer.from(s, "base64"));
 
-function base32(bytes: Uint8Array): string {
+/** Crockford base32 of `bytes` (no padding): device ids and invite secrets. */
+export function base32(bytes: Uint8Array): string {
   let bits = 0, acc = 0, out = "";
   for (const byte of bytes) {
     acc = (acc << 8) | byte;

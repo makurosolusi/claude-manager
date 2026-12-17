@@ -1,0 +1,94 @@
+import { parseArgs } from "node:util";
+import { CliError } from "../cli.error.ts";
+import type { Command } from "../commands/command.types.ts";
+import { callerOf } from "../control/control.caller.ts";
+import { listContacts } from "./peers.contacts.ts";
+import { showId } from "./peers.crypto.ts";
+import { openPeersDb } from "./peers.db.ts";
+import { ensureIdentity, renameDevice } from "./peers.identity.ts";
+import { createInvite, joinLink } from "./peers.invite.ts";
+import { blockDevice, unblockDevice, unlinkDevice } from "./peers.link.ts";
+import { registerDevice, RelayError, type PeersCtx } from "./peers.relay.ts";
+
+// `claude-manager peers …`: link this device with another one through the feedback server's relay (nothing to set up).
+// Linking, blocking and unlinking are the owner's: a manager session is refused here and by the policy hook.
+
+const USAGE = `Usage: claude-manager peers <subcommand>
+
+  peers whoami [--json]               This device's name and id.
+  peers name <name>                   (owner only) Rename this device.
+  peers list [--json]                 Linked devices.
+  peers invite [--mine] [--json]      (owner only) Make a link valid 24 h, single use; --mine says the other device is yours.
+  peers join <link>                   (owner only) Link with the device that made <link> (cm-link:...).
+  peers block <device>                (owner only) Stop messages from a linked device.
+  peers unblock <device>              (owner only) Let it write again.
+  peers unlink <device>               (owner only) Remove the link on both sides.
+  <device> is its id, the start of its id, or its name.
+Needs the feedback server at version 0.6.0 or newer; the address is the one feedback already uses.`;
+
+const OPTIONS = { json: { type: "boolean", default: false }, mine: { type: "boolean", default: false } } as const;
+const OWNER_VERBS = new Set(["name", "invite", "join", "block", "unblock", "unlink"]);
+const VERBS = new Set(["whoami", "list", ...OWNER_VERBS]);
+
+const ownerOnly = (verb: string) => { if (callerOf().agent) throw new CliError(`peers ${verb} is owner-only: run it in your own terminal, not from a manager session`, 1, "conflict"); };
+const one = (rest: string[], verb: string, what: string): string => rest[0] ?? (() => { throw new CliError(`peers ${verb}: expected ${what}\n${USAGE}`); })();
+
+/** Turns "the server has no relay" into the sentence the owner needs; other errors keep their text. */
+function explain(err: unknown): never {
+  if (err instanceof RelayError && err.kind === "unsupported") throw new CliError("the feedback server is too old for manager chat: update it to version 0.6.0 or newer, then try again", 1, "conflict");
+  if (err instanceof RelayError) throw new CliError(`peers: ${err.message}`, 1, err.kind === "unreachable" ? "server" : "conflict");
+  throw err;
+}
+
+async function run(args: string[]): Promise<number> {
+  const [verb, ...rest] = args;
+  if (!verb || verb === "help" || verb === "--help") return console.log(USAGE), 0;
+  if (!VERBS.has(verb)) throw new CliError(`unknown peers subcommand "${verb}"\n${USAGE}`);
+  if (OWNER_VERBS.has(verb)) ownerOnly(verb);
+  const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
+  const out = (data: unknown, text: string) => console.log(values.json ? JSON.stringify(data) : text);
+  const ctx: PeersCtx = {};
+  const me = await ensureIdentity();
+  if (verb === "whoami") return out({ deviceId: me.deviceId, name: me.name }, `${me.name}  ${showId(me.deviceId)}`), 0;
+  if (verb === "name") {
+    const renamed = await renameDevice(one(positionals, verb, "<name>"));
+    try {
+      await registerDevice(ctx);
+    } catch (err) {
+      if (!(err instanceof RelayError)) throw err; // no relay now: it learns the new name at the next register (done again on a 401)
+    }
+    return out({ name: renamed.name }, `This device is now called ${renamed.name}.`), 0;
+  }
+  const db = openPeersDb();
+  try {
+    if (verb === "list") {
+      const rows = listContacts(db);
+      return out(rows, rows.length ? rows.map((c) => `${c.name}  ${showId(c.deviceId)}  ${c.trust}${c.blocked ? "  blocked" : ""}`).join("\n") : "No linked devices. `peers invite` makes a link for another device."), 0;
+    }
+    try {
+      if (verb === "invite") {
+        const r = await createInvite(ctx, db, values.mine ? "mine" : "contact");
+        return out(r, `Give this link to the other device (valid until ${new Date(r.expiresAt).toLocaleString()}, works once):\n${r.link}\nThere it runs: claude-manager peers join ${r.link}`), 0;
+      }
+      if (verb === "join") {
+        const c = await joinLink(ctx, db, one(positionals, verb, "<link>"));
+        return out(c, `Linked with ${c.name} (${showId(c.deviceId)}).`), 0;
+      }
+      const act = verb === "block" ? blockDevice : verb === "unblock" ? unblockDevice : unlinkDevice;
+      const r = await act(ctx, db, one(positionals, verb, "<device>"));
+      const past = { block: "Blocked", unblock: "Unblocked", unlink: "Unlinked" }[verb as "block"];
+      return out(r, `${past} ${r.contact.name}.${r.relay === "local-only" ? " The relay could not be told now; this device ignores it either way." : ""}`), 0;
+    } catch (err) {
+      return explain(err);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+export const peersCommand: Command = {
+  name: "peers",
+  summary: "Link this device with another one and chat between managers through the feedback server",
+  usage: USAGE,
+  run,
+};
