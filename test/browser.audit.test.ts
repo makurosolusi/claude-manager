@@ -42,7 +42,7 @@ describe("auditBrowser", () => {
     auditBrowser({ verb: "click", decision: "deny", session: "b-x-1", profile: "admin", agent: "a", target: "", callerId: null, note: "paused" });
     const [l] = lines();
     expect(l).toMatchObject({ decision: "deny", rule: "browser:click", session_id: null });
-    expect(l.detail.command).toBe("click admin b-x-1 paused");
+    expect(l.detail.command).toBe("click admin b-x-1 paused denied");
     expect(l.detail.target).toBeUndefined();
   });
 

@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { Caller } from "../control/control.caller.ts";
-import { auditBrowser, hostPath } from "./browser.audit.ts";
+import { auditBrowser, exitNote, hostPath } from "./browser.audit.ts";
+import { captureThumb, isNavigation } from "./browser.history.ts";
+import type { LedgerResult } from "./browser.ledger.ts";
 import { closeSession, keepRelease } from "./browser.close.ts";
 import { claimHandBack, handBackNote, isReadOnly, pausedMessage, PAUSED_EXIT } from "./browser.control.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
@@ -136,7 +138,8 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     r.daemonPid = readDaemonPid(sid, deps);
     r.acting = null;
   });
-  auditBrowser({ verb: "open", decision: "allow", session: sid, profile, agent, target: rec.url, callerId: caller.id });
+  const thumb = await captureThumb(sid, deps.now(), deps);
+  auditBrowser({ verb: "open", decision: "allow", session: sid, profile, agent, target: rec.url, callerId: caller.id, thumb });
   return done ?? rec;
 }
 
@@ -172,8 +175,8 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
   const typing = parseTyping(parsed, secret);
   if (secret !== undefined && !typing) throw new CliError("--secret-env and --secret-stdin work with fill and type only");
   const readOnly = parsed.known && isReadOnly(verb);
-  const audit = (decision: "allow" | "deny", note?: string) =>
-    auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, note });
+  const audit = (decision: "allow" | "deny", note?: string, result?: LedgerResult, thumb?: string | null) =>
+    auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, note, result, thumb });
   // Check the control and mark the verb as running in one locked step, so a takeover cannot slip in between.
   const stamp = deps.now();
   let paused = false;
@@ -207,7 +210,8 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
       s.lastAction = verb;
       if (url) s.url = url;
     });
-    audit("allow", secret === undefined ? undefined : "secret");
+    const thumb = r.code === 0 && !readOnly && isNavigation(verb, rec.url, url) ? await captureThumb(id, deps.now(), deps) : null;
+    audit("allow", r.code === 0 ? (secret === undefined ? undefined : "secret") : exitNote(r.code), r.code === 0 ? "ok" : "error", thumb);
     return { code: r.code, out: note + r.out, err: r.err };
   } finally {
     if (!readOnly) updateSession(id, (s) => void (s.acting === stamp && (s.acting = null)));

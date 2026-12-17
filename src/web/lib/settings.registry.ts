@@ -70,6 +70,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("managers", "ownerLanguage", "Owner language", "The language every manager and worker writes to you in, such as id or Indonesian. None follows your messages.", ["language", "locale", "reply", "indonesian"]),
   cfg("managers", "managerApprovals", "Manager answers workers", "A manager may answer its own workers' permission prompts, with a reason. Each answer is logged; you can still answer first.", ["approve", "approval", "permission", "worker", "sleep"]),
   cfg("managers", "managerApprovalGraceMin", "Manager answer window", "Minutes a worker's prompt waits for its manager while you sleep before it is denied (1 to 10).", ["grace", "timeout", "sleep"]),
+  cfg("managers", "browserHistoryDays", "Browser history kept", "Days a closed browser session's log and page thumbnails are kept (1 to 365).", ["browser", "history", "retention", "thumbnail", "days"]),
   cfg("managers", "hostMaxManagers", "Managers at once", "How many managers may run at the same time.", ["limit", "concurrency"]),
   cfg("managers", "brainMirrorToAutoMemory", "Mirror brain to auto memory", "Copy a project's brain into Claude Code's auto memory.", ["brain", "memory"]),
   cfg("managers", "notifyCommand", "Notification command", "Program and arguments run for a notification; none uses the OS notifier.", ["notify", "alert"], "Notifications"),

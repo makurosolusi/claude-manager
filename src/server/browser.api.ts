@@ -13,11 +13,15 @@ import { hostErrorResponse } from "./managers.service.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
 import { maskPaths } from "./privacy.state.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
+import { isHistoryRead, historyResponse } from "./browser.history.api.ts";
+import { LEDGER_PATH, ledgerResponse } from "./browser.ledger.api.ts";
 import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute } from "./browser.downloads.api.ts";
 
 // The Browser page's REST side (the live view is on the hub socket, browser.broker.ts):
 //   GET    /api/browser/sessions       -> { sessions: BrowserSessionView[] }
 //   GET    /api/browser/profiles       -> { profiles: ProfileInfo[] }
+//   GET    /api/browser/history[/:id[/thumbs/:name]] -> closed and live sessions with their timeline and thumbnails (browser.history.api.ts)
+//   GET    /api/browser/ledger        -> { rows, total, limit, offset } (one row per agent action; filters agent, profile, session, from, to; browser.ledger.api.ts)
 //   POST   /api/browser/sessions       -> { session } (owner only; { profile, url?, login? }: a headless browser the owner holds, browser.open.api.ts)
 //   DELETE /api/browser/sessions/:id   -> { closed: id } (owner only; closes that exact session; Done on a login session records lastLoginAt)
 //   DELETE /api/browser/profiles/:name -> { removed: name } (owner only; 409 while a session uses it)
@@ -68,8 +72,10 @@ export const browserApiDeps: { deps: () => BrowserDeps } = { deps: () => (shared
 
 const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || UPLOAD_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
 
-function read(url: URL, req?: Request, session?: WriteSession): Response {
+function read(url: URL, req?: Request, session?: WriteSession): Response | Promise<Response> {
   const path = trim(url.pathname);
+  if (path === LEDGER_PATH) return ledgerResponse(url);
+  if (isHistoryRead(path)) return historyResponse(path, url, req, session);
   if (isDownloadsRead(path)) {
     if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
     return checkRead(req, session) ?? readDownloads(path, url);

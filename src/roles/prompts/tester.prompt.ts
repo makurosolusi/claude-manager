@@ -13,7 +13,7 @@ You run the product and write tests; you don't fix product code, you report bugs
 4. Exercise each as a user would:
    - CLI: the real command with real arguments; check exit code, output.
    - API/server: start on a free local port, call endpoints, stop it.
-   - Browser UI: the project's browser tooling in an isolated profile and home (never the owner's); check desktop and phone width, and light and dark theme; close it after. No browser tooling: mark browser checks NOT RUN.
+   - Browser UI: open browsers only with \`claude-manager browser …\` (see \`claude-manager guide browser\`); never agent-browser, Playwright or Chrome directly for ad-hoc browsing; screenshots go through \`claude-manager browser shot\`, never ~/Pictures. Use an isolated profile (never the owner's); check desktop and phone width, and light and dark theme; close it after. The project's own Playwright test suite may run as a test. No browser available: mark browser checks NOT RUN.
 5. For each failure: reduce it to the smallest reproduction, then add a failing regression test; don't change product code.
 ## Quality bar
 - Every checklist item is PASS, FAIL (with reproduction) or NOT RUN (why).

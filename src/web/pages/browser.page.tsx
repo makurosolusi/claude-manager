@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Globe, Plus } from "lucide-react";
 import { NewBrowserDialog } from "@/components/browser.new.tsx";
+import { BrowserHistory } from "@/components/browser.history.tsx";
+import { Tabs, type TabItem } from "@/components/ui/tabs.tsx";
 import { BrowserProfiles } from "@/components/browser.profiles.tsx";
 import { BrowserStage } from "@/components/browser.stage.tsx";
 import { BrowserGrid } from "@/components/browser.tile.tsx";
@@ -36,6 +38,8 @@ type Notice = { tone: "success" | "danger"; text: string } | null;
 /** The New browser form: closed, open, or open as "Log in to <profile>". */
 type NewForm = { loginTo: string | null } | null;
 const enc = encodeURIComponent;
+type BrowserTab = "live" | "history";
+const BROWSER_TABS: readonly TabItem<BrowserTab>[] = [{ id: "live", label: "Live" }, { id: "history", label: "History" }];
 
 /** `#/browser`: a live tile per browser, one enlarged stage, New browser, and the named profiles. Updates are pushed over the hub; the lists are fetched once and again after a reconnect or a write. */
 export function BrowserPage() {
@@ -51,6 +55,7 @@ export function BrowserPage() {
   useEffect(() => { if (known) forgetDecoders(sessions.map((s) => s.id)); }, [known, sessions]);
   // Leaving the page frees every kept picture.
   useEffect(() => () => forgetDecoders([]), []);
+  const [tab, setTab] = useState<BrowserTab>("live");
   const [stageId, setStageId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
@@ -107,6 +112,9 @@ export function BrowserPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Browser" icon={Globe} description={browserSummary(sessions, profileList.length)} actions={<Button size="sm" onClick={() => openNew(null)}><Plus aria-hidden />New browser</Button>} />
+      <Tabs items={BROWSER_TABS} value={tab} onChange={setTab} label="Browser views" idBase="browser" />
+      {tab === "history" && <div id="browser-panel-history" role="tabpanel" aria-labelledby="browser-tab-history"><BrowserHistory /></div>}
+      {tab === "live" && <div id="browser-panel-live" role="tabpanel" aria-labelledby="browser-tab-live" className="flex flex-col gap-4">
       {notice && <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</NoticeBar>}
       {error && !staged && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
       {fetched.error && pushed === null && <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load browser sessions. {fetched.error.message}</p>}
@@ -117,6 +125,7 @@ export function BrowserPage() {
       {staged && <BrowserStage session={staged} feed={feed} connected={connected} now={now} error={error?.id === staged.id ? error : null} onClose={closeStage} onEnd={end} busy={busy} />}
       <NewBrowserDialog open={newForm !== null && staged === null} profiles={profileList} loginTo={newForm?.loginTo ?? null} busy={busy} error={startError} onStart={(req) => void start(req)} onCancel={() => setNewForm(null)} />
       <ConfirmDialog open={askDelete !== null && staged === null} title={`Delete profile ${askDelete ?? ""}?`} body="Its saved logins are removed. Agents can no longer use it." confirmLabel="Delete" destructive busy={busy} onConfirm={remove} onCancel={() => setAskDelete(null)} />
+      </div>}
     </div>
   );
 }

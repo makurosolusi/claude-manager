@@ -18,6 +18,15 @@ export const profilesDir = () => join(browserDir(), "profiles");
 export const clonesDir = () => join(profilesDir(), ".clones");
 /** Screenshots saved by `browser shot`. */
 export const shotsDir = () => join(browserDir(), "shots");
+/** Ledger and thumbnails, one folder per session; kept after the session closes until retention drops it. */
+export const historyDir = () => join(browserDir(), "history");
+/** Folder of rows that belong to no session (a refused call). */
+export const NO_SESSION_DIR = "_none";
+const HISTORY_ID_RE = /^b-[a-z0-9]{1,8}-\d+$/;
+/** True for a folder name history may hold: a session id or the no-session folder. */
+export const isHistoryName = (name: string) => name === NO_SESSION_DIR || HISTORY_ID_RE.test(name);
+/** The history folder of a session id (or the no-session folder); any other name is mapped to the no-session folder, so nothing can escape historyDir(). */
+export const historySessionDir = (id: string) => join(historyDir(), HISTORY_ID_RE.test(id) ? id : NO_SESSION_DIR);
 /** profiles.json: profile metadata, no secrets. */
 export const profilesFile = () => join(browserDir(), "profiles.json");
 /** detection.json: the last stealth check. */

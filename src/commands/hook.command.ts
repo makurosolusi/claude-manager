@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { alertsPending } from "../alerts/alerts.queue.ts";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
+import { outOfBandResult } from "../policy/browser.outofband.ts";
 import { noteContext } from "../policy/context.nudge.ts";
 import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
 import { noteTaskStop } from "../policy/heartbeat.stop.ts";
@@ -56,10 +57,11 @@ function managerHasAlerts(input: HookInput): boolean {
  * denied. Fast path: no events file and no queued alerts add nothing and load nothing (hook.context.ts is imported lazily; a nothing-new
  * session costs one stat there).
  */
-async function withEvents(input: HookInput, result: PolicyResult | null): Promise<string> {
+async function withEvents(input: HookInput, result: PolicyResult | null, note: string | null = null): Promise<string> {
   const base = render(result);
-  if (result?.decision === "deny" || (!existsSync(join(appDir(), EVENTS_FILE)) && !managerHasAlerts(input))) return base;
-  const text = (await import("./hook.context.ts")).preToolContext(input, process.env);
+  if (result?.decision === "deny") return base;
+  const quiet = !existsSync(join(appDir(), EVENTS_FILE)) && !managerHasAlerts(input);
+  const text = [note, quiet ? null : (await import("./hook.context.ts")).preToolContext(input, process.env)].filter(Boolean).join("\n");
   if (!text) return base;
   const out = base ? (JSON.parse(base) as { hookSpecificOutput: Record<string, unknown> }) : { hookSpecificOutput: { hookEventName: "PreToolUse" } };
   out.hookSpecificOutput.additionalContext = text;
@@ -88,14 +90,18 @@ export async function runPreToolUse(): Promise<number> {
   if (!input || typeof input !== "object" || Array.isArray(input)) return 0;
   attempt("heartbeat", () => beat(input));
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
-  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
+  // A browser outside `claude-manager browser`: ad-hoc browsing is denied; a project's own Playwright test run is a notice (allowed, flagged, with a note).
+  const flagged = attempt("browser guard", () => outOfBandResult(input));
+  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
   // The brief a manager hands a worker is saved for its SubagentStart (spawn.brief.ts); the call itself is never changed.
   if (result?.decision !== "deny" && (input.tool_name === "Agent" || input.tool_name === "Task")) {
     const stash = await import("../roles/spawn.brief.ts").then((m) => m.stashBrief, (err: unknown) => (): never => { throw err; });
     attempt("brief stash", () => stash(input, process.env));
   }
-  process.stdout.write(await withEvents(input, result));
+  const note = flagged?.notice ? flagged : null;
+  process.stdout.write(await withEvents(input, result, note?.reason ?? null));
+  if (note) attempt("audit", () => record(input, note, (row) => attempt("audit detail", () => auditDetail(input, row, readLogDetail(), process.env))));
   if (result) attempt("audit", () => record(input, result, (row) => attempt("audit detail", () => auditDetail(input, row, readLogDetail(), process.env))));
   return 0;
 }
