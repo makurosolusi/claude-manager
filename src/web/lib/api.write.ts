@@ -1,5 +1,6 @@
 import type { ApiError } from "../../server/dashboard.types.ts";
 import type { SessionInfo } from "../../server/agents.types.ts";
+import { confirmPendingBind } from "./bind.confirm.ts";
 
 /** A failed write: carries method, path, HTTP status and the server's `error` message. */
 export class ApiWriteError extends Error {
@@ -16,6 +17,7 @@ export async function loadSession(): Promise<SessionInfo> {
   const res = await fetch("/api/session", { cache: "no-store" });
   if (!res.ok) throw new Error(`GET /api/session failed (${res.status}): ${res.statusText}`);
   session = (await res.json()) as SessionInfo;
+  if (session.pendingBind) void confirmPendingBind(session); // this page opened the address an "Apply now" is waiting on
   return session;
 }
 

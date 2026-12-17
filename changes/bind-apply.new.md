@@ -1,0 +1,1 @@
+Settings › Access: change the dashboard address or port and press Apply now. The dashboard restarts and this page opens the new address by itself, with a QR code for your phone; if it is not confirmed within 30 seconds, the old address comes back. [Open Settings](#/settings)

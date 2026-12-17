@@ -18,6 +18,7 @@ import { routeSessionDetail } from "./session.detail.api.ts";
 import { PRESET_ROLES } from "../roles/roles.presets.ts";
 import { projectInsightsResponse, projectsResponse } from "./projects.api.ts";
 import { privateSession } from "./privacy.state.ts";
+import { pendingView } from "./dashboard.bind.pending.ts";
 /** Port the dashboard listens on unless config or --port says otherwise. */
 export const DEFAULT_DASHBOARD_PORT = 5757;
 /** How often the running dashboard re-imports new transcript bytes. */
@@ -122,7 +123,7 @@ export function handleRequest(req: Request, db: Database, port = DEFAULT_DASHBOA
     if (denied) return denied;
     const local = isLocal(req, url, port);
     // version: the Update button waits for the restarted dashboard to report the new one.
-    return Response.json({ write: !session.readOnly, token: session.token, local, tunnel: !local && isTunnelRequest(req), version: pkg.version },{ headers: { "Cache-Control": "no-store" } });
+    return Response.json({ write: !session.readOnly, token: session.token, local, tunnel: !local && isTunnelRequest(req), version: pkg.version, ...pendingView() }, { headers: { "Cache-Control": "no-store" } });
   }
   if (url.pathname.startsWith(MONACO_PREFIX)) return guard(req, url, port, hosts) ?? serveMonaco(req); // library files: Host check only, like xterm
   const mod = API_MODULES.find((m) => m.matches(url.pathname));
