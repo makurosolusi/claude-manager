@@ -179,6 +179,8 @@ When the check fails, `latest` and `url` are null and `error` says why. The answ
 
 The helper downloads, checks the SHA256 and swaps the binary (the old one stays at `<binary>.prev`), makes it live without restarting the dashboard, and then, for a dashboard run by the service, the dashboard exits with 75 and the service starts the new one. If the new version does not answer within 60 s, the helper puts `.prev` back and restarts the service on it (rolled-back). `claude-manager update` in a terminal and the helper share one lock (`run/update.lock`), so two updates never run at once (409); a lock left by a dead process is taken over. A release older than what is installed is never installed, and `<binary>.prev` is deleted once the new version answered. An agent that POSTs here from a shell is stopped by the protection hook, like the other write routes. A dashboard started by hand is not restarted: the binary and the engine update, and the state says to restart the dashboard yourself.
 
+**The Update button** is in the sidebar footer (when a newer release can be installed here) and in Settings › General › About, where a copy that can't update says why. It asks first (open dashboard terminals close; chats and workers keep running), shows the step and a download bar by polling `GET /api/update/run` every 500 ms, and reloads once `/api/session` reports the new version (after 120 s it reloads anyway). A rolled-back or failed update shows its reason; on a dashboard started by hand the note says to restart it from its terminal.
+
 ## The Machine page
 
 `#/machine` shows how loaded this computer is and what Claude Code and claude-manager keep on it. Windows isn't supported.

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { SystemCard } from "@/components/shell.system.tsx";
+import { UpdateCard } from "@/components/update.card.tsx";
 import { ThemeToggle } from "@/components/theme.toggle.tsx";
 import { WhatsnewEntry } from "@/components/whatsnew.entry.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -13,6 +14,7 @@ export function SidebarFooter({ rail, tall, meta, children }: { rail?: boolean; 
   return (
     <div className={cn("flex flex-col gap-0.5 border-t p-2", rail && "items-center")}>
       <WhatsnewEntry rail={rail} tall={tall} />
+      {!rail && <UpdateCard />}
       <SystemCard meta={meta} rail={rail} tall={tall} />
       <div className={cn("flex gap-0.5", rail ? "flex-col items-center" : "items-center")}>
         <div className={cn("min-w-0", rail ? "w-full" : "flex-1")}>{children}</div>

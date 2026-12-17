@@ -1,0 +1,74 @@
+import { useState } from "react";
+import { Download } from "lucide-react";
+import type { UpdateRunState } from "../../update/update.progress.ts";
+import type { UpdateAnswer } from "../../server/update.api.ts";
+import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { NoticeBar } from "@/components/notice.bar.tsx";
+import { dashboardShellsText } from "@/components/shell.system.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { useApi } from "@/lib/api.client.ts";
+import { UPDATE_CHECK_PATH } from "@/lib/settings.client.ts";
+import { beginUpdate, dismissUpdate, finalNote, isFinal, phaseText, useUpdateStore, type UpdateStore } from "@/lib/update.client.ts";
+
+/** The confirm dialog's body: what closes (open dashboard terminals) and what keeps running. */
+export const confirmText = (openShells: number): string => `${dashboardShellsText(openShells)} Chats and workers keep running. This page reloads on the new version.`;
+
+/** Share of the download done, 0-100, or null while the size is unknown or no download runs. */
+export const percent = (run: UpdateRunState): number | null =>
+  run.phase === "downloading" && run.total ? Math.min(100, Math.round((run.done / run.total) * 100)) : null;
+
+/** Update to `latest`: a button that asks first, because the dashboard restarts and its open terminals close. */
+export function UpdateButton({ latest, openShells, busy, onStart }: { latest: string; openShells: number; busy: boolean; onStart: () => void }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Button type="button" size="sm" disabled={busy} onClick={() => setAsking(true)}>
+        <Download aria-hidden className="size-4" />Update to {latest}
+      </Button>
+      <ConfirmDialog
+        open={asking} busy={busy}
+        title={`Update to ${latest}?`}
+        body={confirmText(openShells)}
+        confirmLabel="Update"
+        onConfirm={() => { setAsking(false); onStart(); }}
+        onCancel={() => setAsking(false)}
+      />
+    </>
+  );
+}
+
+/** The running update: step line and a bar (indeterminate before the size is known). */
+export function UpdateProgress({ run }: { run: UpdateRunState }) {
+  const pct = percent(run);
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs">
+      <p className="font-medium text-foreground">{run.to ? `Updating to ${run.to}` : "Updating"}</p>
+      <div
+        role="progressbar" aria-label="Update progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}
+        className="h-1.5 overflow-hidden rounded-full bg-muted"
+      >
+        <div className={pct === null ? "h-full w-1/3 bg-primary motion-safe:animate-pulse" : "h-full bg-primary transition-[width] motion-reduce:transition-none"} style={pct === null ? undefined : { width: `${pct}%` }} />
+      </div>
+      <p role="status" className="text-muted-foreground">{phaseText(run)}</p>
+    </div>
+  );
+}
+
+/** What the Update area shows, from the check and the run; null when there is nothing to say. `showReason` explains a disabled update. */
+export function UpdatePanel({ view, store, showReason, onStart, onDismiss }: { view: UpdateAnswer | undefined; store: UpdateStore; showReason?: boolean; onStart: () => void; onDismiss: () => void }) {
+  const { run } = store;
+  if (store.watching && run && !isFinal(run)) return <UpdateProgress run={run} />;
+  const note = store.watching && run ? finalNote(run) : null;
+  if (note) return <NoticeBar tone={note.tone} onClose={onDismiss}>{note.text}</NoticeBar>;
+  if (store.error) return <NoticeBar tone="danger" onClose={onDismiss}>{store.error}</NoticeBar>;
+  if (!view?.newer || !view.latest) return null;
+  if (view.install && !view.install.ok) return showReason ? <p className="text-sm text-muted-foreground">{view.install.why ?? "This copy can't be updated here."}</p> : null;
+  return <UpdateButton latest={view.latest} openShells={store.openShells} busy={store.starting} onStart={onStart} />;
+}
+
+/** The Update area wired to the check and the shared run store (sidebar footer, Settings › About). */
+export function UpdateCard({ showReason }: { showReason?: boolean }) {
+  const store = useUpdateStore();
+  const view = useApi<UpdateAnswer>(UPDATE_CHECK_PATH).data;
+  return <UpdatePanel view={view} store={store} showReason={showReason} onStart={() => void beginUpdate()} onDismiss={dismissUpdate} />;
+}
