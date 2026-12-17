@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { checkClaude, claudeVersionOnce } from "../src/commands/doctor.command.ts";
 import { installFakes } from "./secrets.fake.ts";
@@ -30,8 +30,8 @@ test("claude --version is spawned once however many checks ask", async () => {
   expect((await checkClaude(claudeVersionOnce(null))).ok).toBe(false);
 }, 60_000); // Windows compiles the stub
 
-// A #!/bin/sh `ps` and a ":" PATH; the Windows doctor runs in windows.smoke.test.ts.
-posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/FAIL with a Fix, and spawns claude twice (version, auth status)", async () => {
+/** Runs `doctor` against a stub claude, an empty `ps` and the fake secret tools; `display` is the X11 DISPLAY the child sees (none = headless Linux). */
+async function runDoctor(display?: string) {
   const { dir, calls } = await stubClaude();
   // doctor adds a "Leftover processes" section when the host runs a QA browser; an empty `ps` keeps this test off the machine's process list.
   writeFileSync(join(dir, "ps"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
@@ -39,13 +39,19 @@ posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/F
   symlinkSync(process.execPath, join(dir, "bun"));
   // the secret store probe must hit the fake `security` / `secret-tool`, never the real keychain
   const fakes = installFakes(join(ctx.home, "fakes"));
-  const env = {
+  const env: Record<string, string | undefined> = {
     ...process.env, HOME: ctx.home, CLAUDE_CONFIG_DIR: ctx.claude, CLAUDE_MANAGER_HOME: ctx.app,
     PATH: `${join(ctx.home, "fakes", "bin")}:${dir}:${dirname(process.execPath)}:/usr/bin:/bin`,
+    DISPLAY: display, WAYLAND_DISPLAY: undefined, // a runner without a display would pick the file store, not the fake secret-tool
   };
   fakes.restore();
   const proc = Bun.spawnSync([process.execPath, "src/cli.ts", "doctor"], { env, timeout: 30_000 });
-  const out = proc.stdout.toString();
+  return { out: proc.stdout.toString(), calls, fakes };
+}
+
+// A #!/bin/sh `ps` and a ":" PATH; the Windows doctor runs in windows.smoke.test.ts.
+posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/FAIL with a Fix, and spawns claude twice (version, auth status)", async () => {
+  const { out, calls, fakes } = await runDoctor(":0");
   expect(out.split("\n").filter((l) => /^\S/.test(l))).toEqual(["Claude Code", "Install", "Model routing", "Protection", "Manager host", "Secrets", "Smart", "Brain", "Browser", ...(process.platform === "linux" ? ["Server"] : [])]); // "Server" is Linux-only (doctor.machine.ts)
   expect(out).toMatch(/^ {2}ok {4}secret store: .* \(write, read and delete work\)$/m);
   expect(readFileSync(fakes.log, "utf8")).toContain("claude-manager-doctor-probe");
@@ -54,4 +60,12 @@ posixOnly("a #!/bin/sh ps stub").test("doctor prints sections, ends every warn/F
   for (const line of flagged) expect(line).toMatch(/Fix: /);
   expect(out).toContain('not installed yet. Fix: run "claude-manager install"');
   expect(runs(calls)).toBe(2); // `--version` once, `auth status` once
+});
+
+// No DISPLAY on Linux (a VPS, a CI runner): the doctor probe writes to the file store and never calls secret-tool.
+posixOnly("a #!/bin/sh ps stub").test("doctor on headless Linux probes the file store, not the keyring", async () => {
+  if (process.platform !== "linux") return;
+  const { out, fakes } = await runDoctor();
+  expect(out).toMatch(/^ {2}ok {4}secret store: files under ~\/\.claude-manager\/secrets \(mode 600\) \(write, read and delete work\)$/m);
+  expect(existsSync(fakes.log) ? readFileSync(fakes.log, "utf8") : "").not.toContain("claude-manager-doctor-probe");
 });
