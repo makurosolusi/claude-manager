@@ -1,11 +1,11 @@
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { auditBrowser } from "./browser.audit.ts";
 import { closeSession, sweepLeftovers } from "./browser.close.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { sweepDownloads } from "./browser.downloads.ts";
 import { purgeHistory } from "./browser.history.ts";
-import { shotsDir } from "./browser.paths.ts";
+import { browserDir, shotsDir } from "./browser.paths.ts";
 import { readSessions, type StoredSession } from "./browser.registry.ts";
 
 /** A session with no action for this long, and the owner not in control (or owner-started with no agent attached), is closed. */
@@ -76,11 +76,25 @@ export interface ReapResult {
   history: number;
 }
 
+/** With `throttleSweeps`, the file sweeps run at most this often (the session check still runs every call). */
+export const SWEEP_EVERY_MS = 60_000;
+const sweepStamp = () => join(browserDir(), ".sweep");
+
+/** True when the file sweeps ran less than SWEEP_EVERY_MS ago (by the stamp file); otherwise stamps now and returns false. */
+function sweptRecently(now: number): boolean {
+  const last = existsSync(sweepStamp()) ? Number(readFileSync(sweepStamp(), "utf8")) : 0;
+  if (last > 0 && now >= last && now - last < SWEEP_EVERY_MS) return true;
+  mkdirSync(browserDir(), { recursive: true });
+  writeFileSync(sweepStamp(), String(now));
+  return false;
+}
+
 /**
  * Housekeeping, on every browser CLI call and on the dashboard's 60 s tick: closes unreachable and idle sessions (by
  * exact session id only), sweeps agent-browser's leftover files, profile clones with no live session, old shots, and downloads folders of sessions gone for 7 days.
+ * The CLI passes `throttleSweeps`, so those file sweeps stay off the hot path of a verb (once a minute at most).
  */
-export async function reap(deps: BrowserDeps): Promise<ReapResult> {
+export async function reap(deps: BrowserDeps, o: { throttleSweeps?: boolean } = {}): Promise<ReapResult> {
   const closed: ReapResult["closed"] = [];
   const failed: ReapResult["failed"] = [];
   for (const rec of readSessions()) {
@@ -94,6 +108,7 @@ export async function reap(deps: BrowserDeps): Promise<ReapResult> {
       failed.push({ id: rec.id, error: (e as Error).message }); // one stuck session must not stop the rest; the next pass retries it
     }
   }
+  if (o.throttleSweeps && sweptRecently(deps.now())) return { closed, failed, shots: 0, downloads: 0, history: 0 };
   const live = readSessions().map((s) => s.id);
   sweepOrphanFiles(new Set(live), deps);
   await deps.profiles.sweepClones(live);

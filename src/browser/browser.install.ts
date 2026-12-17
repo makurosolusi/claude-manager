@@ -127,3 +127,14 @@ export function installAgentBrowser(src: InstallSource = {}): Promise<string> {
 export async function ensureAgentBrowser(): Promise<string> {
   return (await installedAgentBrowser()) ?? installAgentBrowser();
 }
+
+/**
+ * The runner's lookup on every CLI call: the pinned file when it is there and not empty, with no `--version` process
+ * (each CLI call is a new process, so that check would run once per verb). A missing file installs; a corrupt one fails
+ * on its real call, and `browser install` / doctor still run the full check.
+ */
+export async function pinnedAgentBrowser(): Promise<string> {
+  const path = agentBrowserPath(AGENT_BROWSER_PIN.version);
+  const st = statSync(path, { throwIfNoEntry: false });
+  return st?.isFile() && st.size > 0 ? path : ensureAgentBrowser();
+}

@@ -3,6 +3,7 @@
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tabVerb } from "./fake.ab.tabs";
+import { batchSteps, observation } from "./fake.ab.verbs";
 import { daemon, knobs, readJson, sdir, type SessionState, sfile, stateDir } from "./fake.ab.daemon";
 
 export { homeDir, type Knobs, type SessionState, TINY_JPEG, writeJsonAtomic } from "./fake.ab.daemon";
@@ -54,9 +55,9 @@ async function visit(url: string, jarPath: string): Promise<{ status: number; te
 const textOf = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 // ---- CLI ----
-type Parsed = { session: string; profile: string | null; headed: boolean; executablePath: string | null; args: string[]; json: boolean; rest: string[] };
+type Parsed = { session: string; profile: string | null; headed: boolean; executablePath: string | null; args: string[]; json: boolean; observe: boolean; rest: string[] };
 function parse(argv: string[]): Parsed {
-  const p: Parsed = { session: "default", profile: null, headed: false, executablePath: null, args: [], json: false, rest: [] };
+  const p: Parsed = { session: "default", profile: null, headed: false, executablePath: null, args: [], json: false, observe: false, rest: [] };
   const next = (i: number) => argv[i] ?? fail("missing flag value");
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -66,6 +67,7 @@ function parse(argv: string[]): Parsed {
     else if (a === "--args") p.args = next(++i).split("\n").filter(Boolean);
     else if (a === "--headed") p.headed = true;
     else if (a === "--json") p.json = true;
+    else if (a === "--observe") p.observe = true;
     else if (a === "--config" || a === "--download-path") next(++i); // accepted and ignored; it stays in calls.jsonl
     else p.rest.push(a ?? "");
   }
@@ -109,6 +111,7 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     await ctl(s.id, `/url?u=${encodeURIComponent(r.url)}`); // the daemon keeps the url and tells the stream
     writeFileSync(join(sdir(), `${s.id}.page.txt`), textOf(r.text));
     console.log(`${r.status} ${r.url}`);
+    if (p.observe) console.log(observation(s.id));
   } else if (verb === "back" || verb === "forward" || verb === "reload") {
     state();
     await Bun.sleep(knobs().navMs ?? 0); // a slow page, for the loading flag and the timeout
@@ -129,7 +132,17 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
   } else if (verb === "tab") {
     state();
     tabVerb(p.session, args, ok, fail);
-  } else if (verb === "click") { state(); appendFileSync(join(sdir(), `${p.session}.click.jsonl`), `${JSON.stringify({ target: args[0] })}\n`); }
+  } else if (verb === "click") {
+    const s = state();
+    appendFileSync(join(sdir(), `${p.session}.click.jsonl`), `${JSON.stringify({ target: args[0] })}\n`);
+    if (p.observe) console.log(`✓ Done\n${observation(s.id)}`);
+  } else if (verb === "batch") {
+    const s = state();
+    const steps = batchSteps(s, JSON.parse(await Bun.stdin.text()));
+    const failed = steps.some((x) => !x.success);
+    console.log(p.json ? JSON.stringify(steps) : `✓ Done${p.observe && !failed ? `\n${observation(s.id)}` : ""}`);
+    if (failed) process.exit(1);
+  }
   else if (verb === "screenshot") {
     state();
     const out = args[0] ?? join(stateDir(), `${p.session}.png`);

@@ -74,8 +74,8 @@ export function parseTyping(p: ParsedVerb, secret?: string): Typing | null {
 }
 
 /** The batch command that carries the text on stdin, so it is on no argv (`ps` shows argv). */
-export function batchCall(session: string, t: Typing): { argv: string[]; stdin: string } {
-  return { argv: ["--session", session, ...t.globals, "batch", "--bail"], stdin: JSON.stringify([[t.verb, t.selector, ...t.flags, "--", ...t.text]]) };
+export function batchCall(session: string, t: Typing, observe = false): { argv: string[]; stdin: string } {
+  return { argv: ["--session", session, ...t.globals, "batch", "--bail", ...(observe ? ["--observe"] : [])], stdin: JSON.stringify([[t.verb, t.selector, ...t.flags, "--", ...t.text]]) };
 }
 
 /** Replaces every occurrence of each value, plain and JSON-escaped, with the mask. */

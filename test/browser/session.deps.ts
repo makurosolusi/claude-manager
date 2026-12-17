@@ -36,7 +36,7 @@ export function makeRig(over: Partial<BrowserDeps> = {}): Rig {
   const swept: string[][] = [];
   const acquired: string[] = [];
   const deps: BrowserDeps = {
-    run: (argv) => fake.run(argv),
+    run: (argv, stdin) => fake.run(argv, undefined, stdin),
     profiles: {
       async acquireProfile(name, ownerId) {
         const busy = acquired.includes(name);

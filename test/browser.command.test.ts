@@ -183,7 +183,7 @@ describe("browser command: who may do what", () => {
     // The fake knows no goto verb, so only that the guard let these through (they reached it) is checked.
     await run(["goto", "localhost:3000/x"]);
     await run(["goto", "example.com:8080"]);
-    expect(rig.fake.calls().filter((c) => c.argv.includes("goto")).map((c) => c.argv.at(-1))).toEqual(["localhost:3000/x", "example.com:8080"]);
+    expect(rig.fake.calls().filter((c) => c.argv.includes("goto")).map((c) => c.argv.filter((a) => a !== "--observe").at(-1))).toEqual(["localhost:3000/x", "example.com:8080"]);
   });
 });
 

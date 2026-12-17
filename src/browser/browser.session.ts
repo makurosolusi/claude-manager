@@ -10,6 +10,7 @@ import { claimHandBack, handBackNote, isReadOnly, pausedMessage, PAUSED_EXIT } f
 import type { BrowserDeps } from "./browser.deps.ts";
 import { ensureDownloadsDir } from "./browser.downloads.ts";
 import { buildLaunchArgs, downloadPathArgs, ensureLaunchConfig } from "./browser.launch.ts";
+import { openedTitle, pageLine, pageState, renderObserved, withObserve } from "./browser.observe.ts";
 import { batchCall, hiddenValues, isPasswordType, mask, parseTyping, passwordWarning } from "./browser.secret.ts";
 import { parseVerb } from "./browser.verb.ts";
 import { claimSession, readSession, readSessions, removeSession, updateSession, type StoredSession } from "./browser.registry.ts";
@@ -47,6 +48,8 @@ export interface ExecResult {
   code: number;
   out: string;
   err: string;
+  /** The page title after a page-changing verb, so the caller need not ask again. */
+  title?: string;
 }
 
 const failText = (r: { out: string; err: string }) => (r.err.trim() || r.out.trim() || "no output").split("\n")[0]!.slice(0, 300);
@@ -89,7 +92,7 @@ function readDaemonPid(id: string, deps: BrowserDeps): number | null {
 }
 
 /** Launches the session (stealth flags, the profile, stream off, pid recorded) and returns its record; undoes it all if any step fails. */
-export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps): Promise<StoredSession> {
+export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps): Promise<StoredSession & { title?: string }> {
   const href = o.owner && o.url === BLANK_URL ? BLANK_URL : checkUrl(o.url).href;
   const profile = o.profile ?? DEFAULT_PROFILE;
   const agent = o.agent ?? caller.managerAgent ?? DEFAULT_AGENT;
@@ -119,11 +122,13 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     removeSession(sid);
     throw e instanceof CliError ? e : new CliError(`cannot use profile ${profile}: ${(e as Error).message}`);
   }
+  let title: string | undefined;
   try {
     ensureLaunchConfig();
     const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed }), ...downloadPathArgs(ensureDownloadsDir(sid))];
     const opened = await deps.run([...launch, "open", href]);
     if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${failText(opened)}`);
+    title = openedTitle(opened.out);
     // The stream is on from launch on a random loopback port (wave 0, S3); only a viewer turns it on.
     const off = await deps.run(["--session", sid, "stream", "disable"]);
     if (off.code !== 0) throw new CliError(`could not turn off the live stream of ${sid}: ${failText(off)}`);
@@ -140,7 +145,7 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   });
   const thumb = await captureThumb(sid, deps.now(), deps);
   auditBrowser({ verb: "open", decision: "allow", session: sid, profile, agent, target: rec.url, callerId: caller.id, thumb });
-  return done ?? rec;
+  return { ...(done ?? rec), ...(title && { title }) };
 }
 
 /** Undoes a failed open: close the session, free the profile, and always drop the session file, even if the close or release throws. */
@@ -155,15 +160,10 @@ async function undoOpen(id: string, held: { release(): Promise<void> | void }, d
   }
 }
 
-/** The page URL now (host+path), from `get url`; the stored one when the call fails. */
-async function currentUrl(id: string, fallback: string, deps: BrowserDeps): Promise<string> {
-  const r = await deps.run(["--session", id, "get", "url"]);
-  return r.code === 0 && r.out.trim() ? hostPath(r.out.trim().split("\n")[0]!) : fallback;
-}
-
 /**
  * Runs one agent-browser verb in a session. Read-only verbs (snapshot, get, screenshot) always run; any other verb exits
  * 75 while the owner has control. The first command after a hand-back starts with the one "Owner used this browser" note.
+ * A verb that changes the page runs with `--observe` and prints the page line and what changed (browser.observe.ts).
  */
 export async function execVerb(id: string, argv: string[], caller: Caller, deps: BrowserDeps, secret?: string): Promise<ExecResult> {
   const rec = readSession(id);
@@ -192,19 +192,23 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
   }
   try {
     const handBackMs = claimHandBack(id);
-    const note = handBackMs === null ? "" : `${handBackNote(handBackMs, await currentUrl(id, rec.url, deps))}\n`;
+    const note = handBackMs === null ? "" : `${handBackNote(handBackMs, (await pageState(id, deps)).url ?? rec.url)}\n`;
     const password = typing && secret === undefined ? isPasswordType((await deps.run(["--session", id, "get", "attr", typing.selector, "type"])).out) : false;
+    const argv = withObserve(parsed.rest, verb, parsed.verbAt);
+    const observe = argv !== parsed.rest;
     let r: ExecResult;
     if (typing) {
-      const call = batchCall(id, typing);
+      const call = batchCall(id, typing, observe);
       const raw = await deps.run(call.argv, call.stdin);
       const hide = hiddenValues(typing, secret !== undefined, password);
       r = { code: raw.code, out: mask(raw.out, hide), err: mask(raw.err, hide) };
       if (password) r.err = `${r.err.trim() ? `${r.err.trim()}\n` : ""}${passwordWarning(typing.selector)}`;
     } else {
-      r = await deps.run(["--session", id, ...parsed.rest]);
+      r = await deps.run(["--session", id, ...argv]);
     }
-    const url = r.code === 0 && !readOnly ? await currentUrl(id, rec.url, deps) : null;
+    const state = r.code === 0 && !readOnly ? await pageState(id, deps) : null;
+    const url = state ? (state.url ?? rec.url) : null;
+    if (observe && state && r.code === 0) r.out = renderObserved(r.out, pageLine(url!, state.title), [verb, typing?.selector ?? argv[parsed.verbAt + 1]].filter((w) => w && !w.startsWith("-")).join(" "));
     updateSession(id, (s) => {
       s.lastBeat = deps.now();
       s.lastAction = verb;
@@ -212,7 +216,7 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
     });
     const thumb = r.code === 0 && !readOnly && isNavigation(verb, rec.url, url) ? await captureThumb(id, deps.now(), deps) : null;
     audit("allow", r.code === 0 ? (secret === undefined ? undefined : "secret") : exitNote(r.code), r.code === 0 ? "ok" : "error", thumb);
-    return { code: r.code, out: note + r.out, err: r.err };
+    return { code: r.code, out: note + r.out, err: r.err, title: state?.title ?? undefined };
   } finally {
     if (!readOnly) updateSession(id, (s) => void (s.acting === stamp && (s.acting = null)));
   }

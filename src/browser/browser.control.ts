@@ -5,7 +5,7 @@ import { readSession, updateSession, type StoredSession } from "./browser.regist
 import type { Control } from "./browser.types.ts";
 
 /** Verbs that only read the page; they run even while the owner has control. There is no `url` verb: it is `get url`. */
-export const READ_ONLY_VERBS: readonly string[] = ["snapshot", "get", "screenshot"];
+export const READ_ONLY_VERBS: readonly string[] = ["snapshot", "get", "screenshot", "wait", "is", "console", "errors"];
 /** Exit code for a refused verb: EX_TEMPFAIL, "try again later". */
 export const PAUSED_EXIT = 75;
 /** How often `browser wait` looks at the session file. */

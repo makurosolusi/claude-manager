@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe("verbs and texts", () => {
   test("read-only verbs are snapshot, get, screenshot; there is no url verb", () => {
-    expect([...READ_ONLY_VERBS]).toEqual(["snapshot", "get", "screenshot"]);
+    expect([...READ_ONLY_VERBS]).toEqual(["snapshot", "get", "screenshot", "wait", "is", "console", "errors"]);
     expect(isReadOnly("get")).toBe(true);
     for (const v of ["click", "open", "url", "fill", "", undefined]) expect(isReadOnly(v)).toBe(false);
   });
