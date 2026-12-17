@@ -77,8 +77,12 @@ test("a backed-up socket loses the frame and is never closed; it gets frames aga
   r.v.stop();
 });
 
-test("upstream rate: a stage anywhere asks for the stage rate, thumbs alone for the low one", () => {
+test("upstream rate: the most any stage asked for (each capped as for its viewer), thumbs alone and low asks the low one", () => {
   expect(upstreamFps([rig({ mode: "thumb" }).v])).toBe(THUMB_UPSTREAM_FPS);
-  expect(upstreamFps([rig({ mode: "thumb" }).v, rig({ remote: true }).v])).toBe(STAGE_FPS);
+  expect(upstreamFps([rig({ mode: "thumb" }).v, rig({}).v])).toBe(STAGE_FPS);
+  expect(upstreamFps([rig({ mode: "thumb" }).v, rig({ remote: true }).v])).toBe(REMOTE_STAGE_FPS);
+  expect(upstreamFps([rig({ maxFps: 10 }).v])).toBe(10); // the workspace panel asks for 10
+  expect(upstreamFps([rig({ maxFps: 10 }).v, rig({ maxFps: 5 }).v])).toBe(10);
+  expect(upstreamFps([rig({ maxFps: 1 }).v])).toBe(THUMB_UPSTREAM_FPS);
   expect(upstreamFps([])).toBe(THUMB_UPSTREAM_FPS);
 });

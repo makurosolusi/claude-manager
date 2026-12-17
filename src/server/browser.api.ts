@@ -3,6 +3,7 @@ import { realDeps } from "../browser/browser.deps.ts";
 import { PROFILE_NAME_RE } from "../browser/browser.paths.ts";
 import { listProfiles, removeProfile } from "../browser/browser.profiles.ts";
 import { finishSession } from "../browser/browser.owner.ts";
+import type { Anomaly, SessionSignals } from "../browser/browser.signals.ts";
 import { isSessionId, readSessions, type StoredSession } from "../browser/browser.registry.ts";
 import type { AttachedAgent, SessionRec, StartedBy } from "../browser/browser.types.ts";
 import type { Caller } from "../control/control.caller.ts";
@@ -54,10 +55,18 @@ export type BrowserSessionView = SessionRec & {
   /** The attached agent of an owner-started session (callerId always null), else null. */
   attached: AttachedAgent | null;
   login: boolean;
+  /** The chat (caller session) that opened or uses it. Set only in the list pushed to the dashboard: agents read the plain GET too, so it is null there. */
+  chat: string | null;
+  /** What the ledger says about the session and the badges it earns (browser.signals.ts); null and empty in the plain GET. */
+  signals: SessionSignals | null;
+  anomalies: Anomaly[];
 };
 
-/** The page's view of one stored session. */
-export function sessionView(s: StoredSession, handBackAt: number | null = null): BrowserSessionView {
+/** What only the dashboard push adds to a session's view. */
+export type PushedView = Pick<BrowserSessionView, "signals" | "anomalies">;
+
+/** The page's view of one stored session; `pushed` is the dashboard push's extras (chat id, signals). */
+export function sessionView(s: StoredSession, handBackAt: number | null = null, pushed?: PushedView): BrowserSessionView {
   return {
     id: s.id, owner: { callerId: null, agent: s.owner.agent, task: maskPaths(s.owner.task) }, profile: s.profile, clone: s.clone,
     streamPort: null, daemonPid: null, createdAt: s.createdAt, lastBeat: s.lastBeat, lastAction: s.lastAction, url: s.url,
@@ -65,6 +74,8 @@ export function sessionView(s: StoredSession, handBackAt: number | null = null):
     ownerSince: s.ownerSince ?? null, warning: s.warning ? maskPaths(s.warning) : null, handBackAt,
     needsYou: s.attention && s.needsYouAt ? { reason: maskPaths(s.attention), at: s.needsYouAt } : null,
     startedBy: s.startedBy ?? "agent", attached: s.attached ? { callerId: null, agent: s.attached.agent } : null, login: !!s.login,
+    chat: pushed ? (s.owner.callerId ?? s.attached?.callerId ?? null) : null,
+    signals: pushed?.signals ?? null, anomalies: pushed?.anomalies ?? [],
   };
 }
 

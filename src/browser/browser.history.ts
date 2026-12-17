@@ -72,9 +72,9 @@ export async function listHistory(f: LedgerFilter, limit: number, offset: number
   return { sessions: all.slice(offset, offset + limit), total: all.length };
 }
 
-/** One session's rows, oldest first: the timeline the History tab draws. */
-export async function sessionTimeline(id: string): Promise<LedgerRow[]> {
-  return (await readSessionRows(id)).sort((a, b) => a.ts - b.ts);
+/** One session's rows, oldest first: the timeline the History tab draws. `n` is the row's position in the ledger file, as in the bstep frame. */
+export async function sessionTimeline(id: string): Promise<(LedgerRow & { n: number })[]> {
+  return (await readSessionRows(id)).map((r, n) => ({ ...r, n })).sort((a, b) => a.ts - b.ts);
 }
 
 /** Days to keep history: `browserHistoryDays` from config.json, 30 when it cannot be read (the reap pass must not stop on a bad config). */

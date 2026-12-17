@@ -230,7 +230,7 @@ test("ack pacing: bframe seq rises, a stage that does not ack holds 2 frames, an
   expect((await c.wait("berror"))[0]).toMatchObject({ status: 400 });
 });
 
-test("upstream rate follows the viewers: 2 fps for thumbs, 30 with a stage, 2 again when the stage goes", async () => {
+test("upstream rate follows the viewers: 2 fps for thumbs, the stage's own ask (10, or 30 without one), 2 again when the stage goes", async () => {
   const s = await open();
   const port = hub();
   const c = autoAck(await client(port));
@@ -238,6 +238,8 @@ test("upstream rate follows the viewers: 2 fps for thumbs, 30 with a stage, 2 ag
   await c.wait("bframe");
   expect(upstreamControl(s.id)[0]).toEqual({ type: "query", pacing: "ack", maxFps: 2 });
   c.send({ type: "bsub", id: s.id, mode: "stage", maxFps: 10 });
+  await until(() => upstreamControl(s.id).some((m) => m.type === "config" && m.maxFps === 10));
+  c.send({ type: "bsub", id: s.id, mode: "stage" });
   await until(() => upstreamControl(s.id).some((m) => m.type === "config" && m.maxFps === 30));
   c.send({ type: "bsub", id: s.id, mode: "thumb" });
   await until(() => upstreamControl(s.id).filter((m) => m.type === "config").at(-1)?.maxFps === 2);

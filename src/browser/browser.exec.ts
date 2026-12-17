@@ -2,13 +2,13 @@ import type { Caller } from "../control/control.caller.ts";
 import { CliError } from "../cli.error.ts";
 import { auditBrowser, exitNote } from "./browser.audit.ts";
 import { captureThumb, isNavigation } from "./browser.history.ts";
-import type { LedgerResult } from "./browser.ledger.ts";
+import type { LedgerResult, LedgerStep } from "./browser.ledger.ts";
 import { claimHandBack, handBackNote, isReadOnly, pausedMessage, PAUSED_EXIT } from "./browser.control.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { withNext, loopMessage } from "./browser.hints.ts";
 import { callCount, callKey, countCall, resetLoop } from "./browser.loop.ts";
 import { maskRemembered, rememberSecrets } from "./browser.mask.ts";
-import { observationKind, pageLine, pageState, renderObserved, withObserve } from "./browser.observe.ts";
+import { observationKind, observedSignals, pageLine, pageState, renderObserved, withObserve } from "./browser.observe.ts";
 import { batchCall, hiddenValues, isPasswordType, mask, parseTyping, passwordWarning } from "./browser.secret.ts";
 import { parseVerb } from "./browser.verb.ts";
 import { readSession, updateSession } from "./browser.registry.ts";
@@ -41,8 +41,8 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
   const typing = parseTyping(parsed, secret);
   if (secret !== undefined && !typing) throw new CliError("--secret-env and --secret-stdin work with fill and type only");
   const readOnly = parsed.known && isReadOnly(verb);
-  const audit = (decision: "allow" | "deny", note?: string, result?: LedgerResult, thumb?: string | null) =>
-    auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, note, result, thumb });
+  const audit = (decision: "allow" | "deny", note?: string, result?: LedgerResult, thumb?: string | null, step?: LedgerStep) =>
+    auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, note, result, thumb, step });
   // A fill is its selector (never the text); a screenshot's path differs every time.
   const key = callKey(id, verb, typing ? [typing.verb, typing.selector] : verb === "screenshot" ? [] : parsed.rest.filter((a) => a !== "--observe"));
   // Check the control, count the call and mark the verb as running in one locked step, so a takeover cannot slip in between.
@@ -61,7 +61,7 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
     return { code: PAUSED_EXIT, out: "", err: pausedMessage(id) }; // exact text, and it already says what to run
   }
   if (looped) {
-    audit("deny", LOOP_NOTE);
+    audit("deny", LOOP_NOTE, undefined, undefined, { loop: looped });
     return { code: 1, out: "", err: loopMessage(verb, looped) };
   }
   try {
@@ -81,6 +81,7 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
       r = await deps.run(["--session", id, ...argv]);
     }
     const kind = observationKind(r.out);
+    const signals = observedSignals(r.out); // counted before renderObserved caps the text
     // The page changed when an observation says so; without one, any verb that is not read-only is taken to have changed it.
     const changed = r.code === 0 && (kind ? kind !== "unchanged" : !readOnly);
     const state = r.code === 0 && (!readOnly || observe) ? await pageState(id, deps) : null; // a wait is read-only but prints the page line
@@ -94,7 +95,7 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
       if (changed) resetLoop(s);
     });
     const thumb = r.code === 0 && !readOnly && isNavigation(verb, rec.url, url) ? await captureThumb(id, deps.now(), deps) : null;
-    audit("allow", r.code === 0 ? (secret === undefined ? undefined : SECRET_NOTE) : exitNote(r.code), r.code === 0 ? "ok" : "error", thumb);
+    audit("allow", r.code === 0 ? (secret === undefined ? undefined : SECRET_NOTE) : exitNote(r.code), r.code === 0 ? "ok" : "error", thumb, { ms: deps.now() - stamp, change: kind ?? undefined, ...signals });
     const shown = (text: string) => maskRemembered(done?.secrets, text);
     const err = r.code === 0 ? r.err : withNext(r.err.trim() || `${verb || "the command"} failed (exit ${r.code})`, r.out);
     return { code: r.code, out: shown(note + r.out), err: shown(err), title: state?.title ?? undefined };
