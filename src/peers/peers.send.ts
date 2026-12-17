@@ -28,12 +28,12 @@ const queue = (db: Database, env: Envelope): void =>
  * Encrypts `plaintext` for a trusted, unblocked contact and sends it. "sent": the relay has it; "queued": it waits in the outbox
  * (the relay is unreachable, too old, or full). A message the relay refuses for good ("not-linked") throws.
  */
-export async function sendTo(ctx: PeersCtx, db: Database, to: string, plaintext: string): Promise<"sent" | "queued"> {
+export async function sendTo(ctx: PeersCtx, db: Database, to: string, plaintext: string, id = base32(crypto.getRandomValues(new Uint8Array(16)))): Promise<"sent" | "queued"> {
   const c = getContact(db, to);
   if (!c) throw new CliError(`device ${to} is not linked to you`, 1, "not_found");
   if (c.blocked) throw new CliError(`device ${c.name} is blocked: unblock it first`, 1, "conflict");
   const me = await ensureIdentity(ctxDir(ctx));
-  const env = await seal(me, to, c.boxPub, base32(crypto.getRandomValues(new Uint8Array(16))), plaintext);
+  const env = await seal(me, to, c.boxPub, id, plaintext);
   try {
     const [r] = await post(ctx, [env]);
     if (r?.ok) return "sent";

@@ -50,6 +50,7 @@ import { startNodes, type NodesHost } from "../nodes/nodes.host.ts";
 import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { withPeers } from "../peers/peers.host.ts";
+import { hostChat } from "../peers/peers.wake.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost } from "../telegram/telegram.host.ts";
@@ -217,7 +218,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   budget.writeMod();
   nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, onReports: (node, items) => tg?.onNodeReports(node, items), peers: { reg, paused: (id) => budget?.paused(id) ?? false } });
   const remotes = startRemotes({ log, notice, withdraw });
-  const feedback = withPeers(startFeedback({ log }), { log });
+  const feedback = withPeers(startFeedback({ log }), { log, ...hostChat(reg, (id) => budget?.paused(id) ?? false) });
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
   const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => tg?.onCard(id, card) });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));

@@ -61,7 +61,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  * label (a forwarded text has another label; a `managers message` opens with the command-line mark). A turn whose pending
  * app note rides ahead of the owner's words does not count.
  */
-const ownerWords = (text: string): boolean => !text.startsWith(APP_MARK) || text.startsWith(TELEGRAM_LABEL);
+export const ownerWords = (text: string): boolean => !text.startsWith(APP_MARK) || text.startsWith(TELEGRAM_LABEL);
 
 const textOf = (b: WakeBatch): string =>
   b.peer.startsWith(NODE_PREFIX) ? reportWakeText(b.peer.slice(NODE_PREFIX.length), b.items) : replyWakeText(b.items);
