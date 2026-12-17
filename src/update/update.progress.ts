@@ -63,6 +63,8 @@ export interface UpdateRunState {
   from: string;
   to: string | null;
   pid: number;
+  /** An OS service supervises the dashboard, so the run restarts it; false: it was started by hand and the owner restarts it. */
+  supervised: boolean;
   error?: string;
   hostLine?: string;
 }
@@ -74,11 +76,12 @@ export interface FileProgress extends UpdateProgress {
 
 const FILE_WRITE_MS = 250; // at most about 4 writes a second while downloading
 
-/** Writes `text` to `path` through a temp file so a reader never sees half of it (0600). */
+/** Writes `text` to `path` through a temp file so a reader never sees half of it (0600). The pid keeps the dashboard's and the helper's writes apart. */
 export function writeStateFile(path: string, text: string): void {
+  const tmp = `${path}.${process.pid}.tmp`;
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(`${path}.tmp`, text, { mode: 0o600 });
-  renameSync(`${path}.tmp`, path);
+  writeFileSync(tmp, text, { mode: 0o600 });
+  renameSync(tmp, path);
 }
 
 /** Progress writing `{phase, step, done, total, …}` to `path`. A failed write is logged and never stops the update. */

@@ -27,7 +27,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 /** A progress that records every state it writes. */
 function recorder(): { p: FileProgress; states: UpdateRunState[]; phases: () => UpdatePhase[] } {
   const states: UpdateRunState[] = [];
-  const init: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: FROM, to: null, pid: 1 };
+  const init: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: FROM, to: null, pid: 1, supervised: true };
   const p = fileProgress("/unused", init, (_p, text) => void states.push(JSON.parse(text)));
   const phases = () => states.map((s) => s.phase).filter((ph, i, all) => ph !== all[i - 1]);
   return { p, states, phases };
@@ -44,6 +44,8 @@ function fakes(over: Partial<HelperDeps> = {}) {
     install: async () => void calls.push("install"),
     finish: async () => (calls.push("finish"), `live binary 2.0.0; host restarted (pid 9)\n${HOST_LINE}\n`),
     restore: async () => void calls.push("restore"),
+    liveAhead: async () => undefined,
+    dropPrevious: () => void calls.push("drop"),
     answers: async () => (calls.push("answers"), true),
     sleep: async (ms) => void (t += ms),
     now: () => t,
@@ -58,7 +60,7 @@ describe("runUpdateHelper", () => {
     const { deps, calls } = fakes();
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(0);
     expect(phases()).toEqual(["starting", "checking", "downloading", "restarting", "ready", "done"]);
-    expect(calls).toEqual(["ready", "install", "finish", "answers"]);
+    expect(calls).toEqual(["ready", "install", "finish", "answers", "drop"]); // the old binary is deleted once the new one answered
     expect(states.find((s) => s.phase === "ready")).toMatchObject({ to: "2.0.0", hostLine: HOST_LINE });
     expect(states.at(-1)).toMatchObject({ phase: "done", to: "2.0.0", from: FROM });
   });
@@ -67,7 +69,7 @@ describe("runUpdateHelper", () => {
     const { p, states } = recorder();
     const { deps, calls } = fakes();
     expect(await runUpdateHelper(p, { awaitDashboard: false }, deps)).toBe(0);
-    expect(calls).toEqual(["ready", "install", "finish"]);
+    expect(calls).toEqual(["ready", "install", "finish", "drop"]);
     const last = states.at(-1)!;
     expect(last.phase).toBe("done-by-hand");
     expect(last.step).toContain("restart it yourself");
@@ -115,6 +117,31 @@ describe("runUpdateHelper", () => {
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(1);
     expect(calls).toEqual([]);
     expect(states.at(-1)).toMatchObject({ phase: "failed", error: "sleep mode is on until 07:00" });
+  });
+
+  test("never a downgrade: a build newer than the release does nothing and says so", async () => {
+    const { p, states } = recorder();
+    const { deps, calls } = fakes({ current: "3.0.0" });
+    expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(0);
+    expect(calls).toEqual(["ready"]); // nothing installed, no host restart, nothing dropped
+    expect(states.at(-1)).toMatchObject({ phase: "done" });
+    expect(states.at(-1)?.step).toContain("is newer than the latest release 2.0.0");
+  });
+
+  test("never a downgrade: an installed binary ahead of the release is left alone", async () => {
+    const { p, states } = recorder();
+    const { deps, calls } = fakes({ liveAhead: async (latest) => `installed 3.0.0 is newer than the latest release ${latest}` });
+    expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(0);
+    expect(calls).toEqual(["ready"]);
+    expect(states.at(-1)?.step).toBe("installed 3.0.0 is newer than the latest release 2.0.0; nothing to do");
+  });
+
+  test("a release that is not a plain version does nothing", async () => {
+    const { p, states } = recorder();
+    const { deps, calls } = fakes({ fetchTag: async () => "v2.0.0-rc1" });
+    expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(0);
+    expect(calls).toEqual(["ready"]);
+    expect(states.at(-1)?.step).toContain("not a plain version");
   });
 
   test("already on the latest: done, nothing installed", async () => {

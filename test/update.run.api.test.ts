@@ -23,6 +23,7 @@ function fake(over: Partial<RunDeps> = {}): Fake {
   const f = { exits: [] as number[], marks: [] as (string | null)[], spawned: [] as string[][], state: { current: null as UpdateRunState | null }, ticks: [] as (() => void)[], stop: false };
   const deps: RunDeps = {
     installable: async () => ({ ok: true }),
+    lockHeld: async () => false,
     spawn: (argv) => (f.spawned.push(argv), 4242),
     read: () => f.state.current,
     write: (s) => void (f.state.current = s),
@@ -133,7 +134,7 @@ describe("POST /api/update/run: who may press Update", () => {
     const f = fake({ alive: () => false });
     const m = makeUpdateRunModule(() => env(f));
     expect(await (await m.read(db, new URL("http://x/api/update/run")))!.json()).toEqual({ run: null, supervised: true, openShells: 2 });
-    f.state.current = { phase: "downloading", step: "x", done: 1, total: 2, from: "1.0.0", to: "2.0.0", pid: 9 };
+    f.state.current = { phase: "downloading", step: "x", done: 1, total: 2, from: "1.0.0", to: "2.0.0", pid: 9, supervised: true };
     const body = await (await m.read(db, new URL("http://x/api/update/run")))!.json();
     expect(body.run).toMatchObject({ phase: "failed", to: "2.0.0" });
     expect(body.run.error).toContain("stopped unexpectedly");

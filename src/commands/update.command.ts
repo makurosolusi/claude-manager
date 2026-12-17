@@ -11,6 +11,7 @@ import { liveAheadMessage, localBuildVerdict, readLive, sameFile } from "../upda
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, releaseVersion } from "../update/update.service.ts";
 import { tccUpdateNote } from "../service/service.manager.ts";
 import { updateHelperMain } from "../update/update.helper.ts";
+import { withUpdateLock } from "../update/update.lock.ts";
 import { stderrProgress } from "../update/update.progress.ts";
 import { FINISH_FLAG, finishIn } from "../update/update.rollback.ts";
 import type { Command } from "./command.types.ts";
@@ -97,10 +98,13 @@ Options:
     wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
     // realpath so a symlinked install (e.g. ~/.local/bin -> elsewhere) replaces the real file, not the link.
     const target = realPath(process.execPath);
-    await installRelease(tag, target, assetName(), undefined, ui);
-    // This process still runs the old code: the new binary promotes itself, recompiles the snapshot and restarts the host.
-    ui.step("Restarting host…");
-    await finishIn(target, { noLink: values["no-link"] });
+    // One update at a time with the dashboard's Update button (update.lock.ts).
+    await withUpdateLock(async () => {
+      await installRelease(tag, target, assetName(), undefined, ui);
+      // This process still runs the old code: the new binary promotes itself, recompiles the snapshot and restarts the host.
+      ui.step("Restarting host…");
+      await finishIn(target, { noLink: values["no-link"] });
+    });
     console.log(`updated ${current} -> ${latest}`);
     const note = tccUpdateNote();
     if (note) console.log(note);

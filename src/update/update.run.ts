@@ -7,6 +7,7 @@ import { HOST_SESSION_ENV } from "../host/host.owned.ts";
 import { markDashboardUpdate } from "../server/dashboard.update.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { assertUpdatableNow } from "./update.helper.ts";
+import { updateLockHeld } from "./update.lock.ts";
 import { FINAL_PHASES, type UpdateRunState, writeStateFile } from "./update.progress.ts";
 
 // The dashboard's side of the Update button: starts the detached helper (update.helper.ts) and watches its state file.
@@ -26,6 +27,8 @@ export interface RunDeps {
   installable: () => Promise<{ ok: boolean; why?: string }>;
   /** Starts the detached helper with its output in `logPath`; returns its pid. */
   spawn: (argv: string[], logPath: string) => number;
+  /** An update from the terminal or another helper holds the update lock (a lock left by a dead process does not count). */
+  lockHeld: () => Promise<boolean>;
   read: () => UpdateRunState | null;
   write: (state: UpdateRunState) => void;
   alive: (pid: number) => boolean;
@@ -78,6 +81,7 @@ function spawnHelper(argv: string[], logPath: string): number {
 export const realRunDeps = (supervised: boolean, exit: (code: number) => void = (c) => process.exit(c)): RunDeps => ({
   installable: updateInstallable,
   spawn: spawnHelper,
+  lockHeld: updateLockHeld,
   read: readState,
   write: (s) => writeStateFile(updateStatePath(), JSON.stringify(s)),
   alive: pidAlive,
@@ -111,10 +115,10 @@ export async function startUpdateRun(probeUrl: string, d: RunDeps): Promise<Upda
   const can = await d.installable();
   if (!can.ok) throw new CliError(can.why ?? "this copy cannot be updated here", 1, "conflict");
   const running = currentRun(d);
-  if (running && !FINAL_PHASES.includes(running.phase)) throw new CliError("an update is already running", 1, "conflict");
+  if ((running && !FINAL_PHASES.includes(running.phase)) || (await d.lockHeld())) throw new CliError("an update is already running", 1, "conflict");
   const argv = [d.execPath, "update", "--progress-file", updateStatePath(), ...(d.supervised ? ["--await-dashboard", "--probe-url", probeUrl] : [])];
   const pid = d.spawn(argv, updateLogPath());
-  const state: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: pkg.version, to: null, pid };
+  const state: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: pkg.version, to: null, pid, supervised: d.supervised };
   d.write(state);
   const stop = d.every(() => {
     const s = currentRun(d);

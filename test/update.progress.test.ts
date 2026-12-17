@@ -59,7 +59,7 @@ describe("createProgress", () => {
 });
 
 describe("fileProgress", () => {
-  const init: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: "1.0.0", to: null, pid: 7 };
+  const init: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: "1.0.0", to: null, pid: 7, supervised: true };
   function make(clock: { t: number }) {
     const writes: UpdateRunState[] = [];
     const p = fileProgress("/unused", init, (_path, text) => void writes.push(JSON.parse(text)), () => clock.t);
