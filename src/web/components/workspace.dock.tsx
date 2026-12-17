@@ -63,7 +63,7 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
   return (
     <>
       {team && (
-        <DockCard {...card("team")} title="Team" meta={teamMeta(team.bots)} >
+        <DockCard {...card("team")} title="Team" meta={teamMeta(team.bots)} flush>
           <TeamCard {...team} />
         </DockCard>
       )}

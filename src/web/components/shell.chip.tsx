@@ -45,7 +45,7 @@ export function ShellChip({ shell: s, info, onOpen, layout = "chip" }: { shell: 
       {icon}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-baseline gap-2 text-sm">
-          <span className="shrink-0 font-medium text-foreground">{nameOf(s, info)}</span>
+          <span className="max-w-[60%] shrink-0 truncate font-medium text-foreground">{nameOf(s, info)}</span>
           {title && <span className="min-w-0 truncate text-foreground">{title}</span>}
         </span>
         <Meta info={info} since={s.since} className="text-xs text-muted-foreground" />

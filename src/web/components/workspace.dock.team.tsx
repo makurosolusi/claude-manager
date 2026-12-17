@@ -31,13 +31,20 @@ export function TeamCard(props: TeamProps) {
           {active.map((b) => {
             const w = b.worker;
             const task = w?.description && taskText(w.description, props.hidePaths);
+            const since = b.state === "working" ? w?.startedAt : undefined;
             const open = w && props.onOpenWorker ? () => props.onOpenWorker!(w.taskId) : undefined;
             const body = (
               <>
                 <Face role={b.name} size={22} working={b.state === "working"} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="flex items-center gap-2"><Truncate className="text-sm font-medium">{b.name}</Truncate><ToneBadge tone={STATE_TONE[b.state].tone} className="ml-auto shrink-0">{STATE_TONE[b.state].label}</ToneBadge></span>
-                  {task && <span className="flex min-w-0 gap-1 text-xs text-muted-foreground"><Truncate>{task}</Truncate>{b.state === "working" && w && <>· <Elapsed since={w.startedAt} /></>}</span>}
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  {/* Line 1: the name and the state badge. Line 2: the task (cut with a tooltip) and its time, which never wraps. */}
+                  <span className="flex min-w-0 items-center gap-2"><Truncate className="min-w-0 flex-1 text-sm font-medium">{b.name}</Truncate><ToneBadge tone={STATE_TONE[b.state].tone} className="shrink-0">{STATE_TONE[b.state].label}</ToneBadge></span>
+                  {(task || since) && (
+                    <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
+                      {task && <Truncate className="min-w-0 flex-1">{task}</Truncate>}
+                      {since && <span className="ml-auto shrink-0 whitespace-nowrap">{task && "· "}<Elapsed since={since} /></span>}
+                    </span>
+                  )}
                 </span>
               </>
             );
@@ -50,8 +57,11 @@ export function TeamCard(props: TeamProps) {
       {idle.length > 0 && (
         <details className="group/idle">
           <summary className={`flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-md px-1 hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden ${FOCUS}`}>
-            <span aria-hidden className="flex gap-1">{idle.slice(0, FACES_MAX).map((b) => <AgentAvatar key={b.name} role={b.name} size={20} decorative className="rounded-full" />)}</span>
-            <span className="text-xs text-muted-foreground">{idle.length === props.bots.length ? plural(idle.length, "bot") : `${idle.length} idle`} · {active.length ? "the rest quiet" : "all quiet"}</span>
+            <span aria-hidden className="flex min-w-0 items-center gap-1 overflow-hidden">
+              {idle.slice(0, FACES_MAX).map((b) => <AgentAvatar key={b.name} role={b.name} size={20} decorative className="shrink-0 rounded-full" />)}
+              {idle.length > FACES_MAX && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-muted px-1 text-[10px] font-medium">+{idle.length - FACES_MAX}</span>}
+            </span>
+            <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-muted-foreground" title={active.length ? "The rest of the team is quiet" : "The whole team is quiet"}>{idle.length === props.bots.length ? plural(idle.length, "bot") : `${idle.length} idle`}</span>
           </summary>
           <div className="-mx-3 mt-2 border-t"><TeamView {...props} className="w-full" /></div>
         </details>

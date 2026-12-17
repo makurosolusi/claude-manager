@@ -72,9 +72,10 @@ export function RunningBody({ run: r }: { run: RunData }) {
   const none = r.bots.length + r.shells.length + (r.ended?.length ?? 0) === 0;
   return (
     <>
-      <p className="flex min-w-0 items-center gap-2 text-sm">
+      {/* px-1: the face's mood ring is drawn outside its box and must not spill past the card's edge. */}
+      <p className="flex min-w-0 items-center gap-2 px-1 py-0.5 text-sm">
         <SpeakerFace speaker={r.speaker} size={22} mood={r.live ? r.mood : undefined} />
-        <span className="font-medium">{r.speaker.nickname}</span>
+        <span className="shrink-0 font-medium">{r.speaker.nickname}</span>
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{r.live ? r.label : "Idle"}</span>
       </p>
       {r.shells.length > 0 && (
@@ -96,6 +97,9 @@ export function RunningBody({ run: r }: { run: RunData }) {
     </>
   );
 }
+
+/** What the Cost row measures: the CLI's running `total_cost_usd` for this chat's Claude process, priced from tokens (not a bill). */
+const COST_TIP = "Estimated from token prices: the total for this chat since its Claude process started, workers included. Not your bill.";
 
 /** What the Session card shows. */
 export interface SessionData { model?: string; usedPct: number | null; costUsd: number }
@@ -121,7 +125,7 @@ export function SessionBody({ session: s }: { session: SessionData }) {
           </div>
         </div>
       )}
-      <div className={row}><dt className="text-xs text-muted-foreground">Cost</dt><dd className="tabular-nums">{s.costUsd > 0 ? fmtUsd(s.costUsd) : <span className="text-muted-foreground">not reported yet</span>}</dd></div>
+      <div className={row}><dt className="text-xs text-muted-foreground" title={COST_TIP}>Cost (this chat, est.)</dt><dd className="tabular-nums" title={COST_TIP}>{s.costUsd > 0 ? fmtUsd(s.costUsd) : <span className="text-muted-foreground">not reported yet</span>}</dd></div>
     </dl>
   );
 }
@@ -135,14 +139,14 @@ export function workSummary(board: Pick<Board, "steps" | "debt">) {
   const debt = new Map<DebtKind, { n: number; text: string }>();
   for (const d of board.debt) debt.set(d.kind, { n: (debt.get(d.kind)?.n ?? 0) + 1, text: d.text });
   const chips = [...debt].map(([kind, { n, text }]) => ({ kind, n, label: n > 1 ? `${DEBT_LABEL[kind]} ${n}` : DEBT_LABEL[kind], tip: n === 1 ? debtLine(text) ?? undefined : undefined }));
-  return { doing: count("doing"), next: count("next"), blocked: count("blocked"), top, debt: chips };
+  return { doing: count("doing"), review: count("review"), next: count("next"), blocked: count("blocked"), top, debt: chips };
 }
 
 /** The one-line summary of the Work card while it is closed. */
 export function workMeta(board: Board | null): string {
   if (!board) return "";
   const w = workSummary(board);
-  return [w.doing && `${w.doing} doing`, w.next && `${w.next} next`, w.blocked && `${w.blocked} blocked`].filter(Boolean).join(" · ") || "No open tasks";
+  return [w.doing && `${w.doing} doing`, w.review && `${w.review} in review`, w.next && `${w.next} next`, w.blocked && `${w.blocked} blocked`].filter(Boolean).join(" · ") || "No open tasks";
 }
 
 /** Work: counts, the first open tasks, debt as chips (amber only for unverified work) and a button for the full board. */
@@ -154,7 +158,7 @@ export function WorkBody({ board, onOpenBoard }: { board: Board | null; onOpenBo
       {w && (
         <>
           <p className="flex flex-wrap items-center gap-1">
-            <ToneBadge tone="info">Doing {w.doing}</ToneBadge><ToneBadge>Next {w.next}</ToneBadge><ToneBadge tone={w.blocked ? "danger" : "neutral"}>Blocked {w.blocked}</ToneBadge>
+            <ToneBadge tone="info">Doing {w.doing}</ToneBadge>{w.review > 0 && <ToneBadge tone="warning">Review {w.review}</ToneBadge>}<ToneBadge>Next {w.next}</ToneBadge><ToneBadge tone={w.blocked ? "danger" : "neutral"}>Blocked {w.blocked}</ToneBadge>
           </p>
           {w.top.length > 0 && <ul aria-label="Open tasks" className="-mx-2 flex flex-col">{w.top.map((s) => <StepItem key={s.id} step={s} />)}</ul>}
           {w.debt.length > 0 && <ul aria-label="Debt" className="flex flex-wrap gap-1">{w.debt.map((d) => <li key={d.kind} title={d.tip} className="max-w-full"><ToneBadge tone={d.kind === "unverified" ? "warning" : "neutral"}>{d.label}</ToneBadge></li>)}</ul>}

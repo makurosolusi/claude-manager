@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { upsertTask } from "../src/tasks/tasks.store.ts";
+import { upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -148,18 +148,23 @@ describe("shell host verbs", () => {
     }
   });
 
-  test("the task link is set only when the manager has exactly one task in progress", async () => {
+  test("the task link is set only when exactly one task has a worker running, never a stale in-progress one", async () => {
     const db = openTasksDb(join(mkdtempSync(join(tmpdir(), "shells-tasks-")), "tasks", "tasks.db"));
     const { h, dir } = setup("chat", db);
     try {
       const add = (title: string, status: "in_progress" | "todo") => upsertTask(db, { project: "p", cwd: "/w", title, source: "manager", managerId: MID, status }, "t", Date.now());
+      const run = (taskId: number, runKey: string) => upsertRun(db, { managerId: MID, runKey, taskId, agentId: null, name: null, role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: Date.now() });
       const link = async () => ((await h["shells.list"]!({ managerId: MID }, ctx)) as { task?: { ref: string; title: string } }[])[0]!.task;
       expect(await link()).toBeUndefined(); // none
+      add("Old task, its worker ended", "in_progress");
+      expect(await link()).toBeUndefined(); // in progress but no worker runs on it
       const one = add("Fix the thing", "in_progress").task;
       add("Later", "todo");
-      expect(await link()).toEqual({ ref: `T-${one.id}`, title: "Fix the thing" });
-      add("Second", "in_progress");
-      expect(await link()).toBeUndefined(); // two: a guess, so no claim
+      run(one.id, "w1");
+      expect(await link()).toEqual({ ref: `T-${one.id}`, title: "Fix the thing" }); // the stale one is skipped
+      const second = add("Second", "in_progress").task;
+      run(second.id, "w2");
+      expect(await link()).toBeUndefined(); // two live: a guess, so no claim
     } finally {
       db.close();
       removeTempDir(dir);
