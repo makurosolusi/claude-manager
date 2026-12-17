@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
-import { PHOTO_TOOL } from "../src/policy/policy.telegram.photo.ts";
+import { PHOTO_TOOL, SEND_TOOL } from "../src/policy/policy.telegram.photo.ts";
 import type { HookInput } from "../src/policy/policy.types.ts";
-import { PHOTO_TOOL_NAME } from "../src/telegram/telegram.mcp.ts";
+import { PHOTO_TOOL_NAME, SEND_TOOL_NAME } from "../src/telegram/telegram.mcp.ts";
 import { snapshotFor } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -67,6 +67,57 @@ describe("screenshots: main manager session only", () => {
     ]) {
       const r = hook({ ...input, ...MAIN });
       expect([input.tool_name, r.decision, r.rule]).toEqual([input.tool_name, "deny", "agent:owner-channel"]);
+    }
+  });
+});
+
+const SEND_CLI = [
+  'claude-manager telegram send --text "Test: it works"',
+  "bunx claude-manager telegram send --text hello --json",
+  "bun src/cli.ts telegram send --text hello",
+];
+
+describe("texts: main manager session only", () => {
+  test("the hook's tool name matches the MCP server's cm tool", () => {
+    expect(SEND_TOOL).toBe(`mcp__cm__${SEND_TOOL_NAME}`);
+  });
+
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`protection ${protect}: the main session's telegram send (CLI and MCP) is not denied`, () => {
+      for (const input of [...SEND_CLI.map(bash), { tool_name: SEND_TOOL, tool_input: { text: "hi" } }]) {
+        const r = hook({ ...input, ...MAIN }, protect);
+        expect([JSON.stringify(input.tool_input), r.decision === "deny" ? r.rule : "not denied"]).toEqual([JSON.stringify(input.tool_input), "not denied"]);
+      }
+    });
+
+    test(`protection ${protect}: a worker's telegram send (CLI and MCP) is denied with worker:owner-channel`, () => {
+      for (const input of [...SEND_CLI.map(bash), bash('echo x && claude-manager telegram send --text hi'), { tool_name: SEND_TOOL, tool_input: { text: "hi" } }]) {
+        const r = hook({ ...input, ...WORKER }, protect);
+        expect([JSON.stringify(input.tool_input), r.decision, r.rule]).toEqual([JSON.stringify(input.tool_input), "deny", "worker:owner-channel"]);
+      }
+    });
+  }
+
+  test("the owner's alone stays denied to the main session, also chained after a send", () => {
+    for (const command of [
+      "claude-manager telegram test",
+      "claude-manager telegram pair",
+      "claude-manager telegram token set abc",
+      "claude-manager telegram settings",
+      'claude-manager telegram send --text hi; claude-manager telegram pair',
+      'claude-manager telegram send --text hi && claude-manager telegram unpair',
+      "claude-manager nodes telegram-link",
+    ]) {
+      const r = hook({ ...bash(command), ...MAIN });
+      expect([command, r.decision, r.rule]).toEqual([command, "deny", "agent:owner-channel"]);
+    }
+    for (const input of [
+      { tool_name: "mcp__cm__telegram_test", tool_input: {} },
+      { tool_name: "mcp__cm__app", tool_input: { op: "telegram.test" } },
+      { tool_name: "mcp__cm__app", tool_input: { op: "telegram.send" } },
+    ]) {
+      const r = hook({ ...input, ...MAIN });
+      expect([JSON.stringify(input), r.decision, r.rule]).toEqual([JSON.stringify(input), "deny", "agent:owner-channel"]);
     }
   });
 });

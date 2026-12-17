@@ -67,3 +67,60 @@ describe("telegram_photo (MCP)", () => {
     expect(JSON.stringify(await failing.handler({ path: "/a.png" }))).toContain("screenshot refused");
   });
 });
+
+describe("telegram send (CLI)", () => {
+  test("sends the caller's manager id, the text and the cwd; says it is queued", async () => {
+    const h = harness({ status: "queued" });
+    expect(await runTelegram(["send", "--text", "Test: works"], { caller: MANAGER, call: h.call, cwd: "/work/app", out: h.out })).toBe(0);
+    expect(h.calls).toEqual([{ verb: "telegram.send", args: { managerId: "s-1", text: "Test: works", cwd: "/work/app" } }] as HostCall[]);
+    expect(h.lines[0]).toMatch(/Queued/);
+  });
+
+  test("not linked prints the owner's next step and exits 0; --json prints the answer", async () => {
+    const next = "Telegram is not linked here. The owner links it in Settings › Telegram.";
+    const h = harness({ status: "not-linked", next });
+    expect(await runTelegram(["send", "--text", "hi"], { caller: MANAGER, call: h.call, out: h.out })).toBe(0);
+    expect(h.lines).toEqual([next]);
+    await runTelegram(["send", "--text", "hi", "--json"], { caller: MANAGER, call: h.call, out: h.out });
+    expect(JSON.parse(h.lines[1]!)).toEqual({ status: "not-linked", next });
+  });
+
+  test("refuses a missing text, a stray word and a run outside a manager chat, without calling the host", async () => {
+    const h = harness({ status: "queued" });
+    const cases: [string[], typeof MANAGER | typeof OWNER, RegExp][] = [
+      [["send"], MANAGER, /--text/],
+      [["send", "--text", "  "], MANAGER, /--text/],
+      [["send", "hello"], MANAGER, /--text/],
+      [["send", "--text", "hi"], OWNER, /manager chat/],
+    ];
+    for (const [args, caller, why] of cases) {
+      const err = await runTelegram(args, { caller, call: h.call, out: h.out }).then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(CliError);
+      expect((err as Error).message).toMatch(why);
+    }
+    expect(h.calls).toHaveLength(0);
+  });
+});
+
+describe("telegram_send (MCP)", () => {
+  const tool = (call: ToolDeps["call"]) => telegramTools({ managerId: "m-1", call, loadConfig: () => ({}) as never, project: "/proj" }).find((t) => t.name === "telegram_send")!;
+
+  test("is described for a test or a result, to the owner's linked Telegram", () => {
+    expect(tool(async () => ({})).description).toMatch(/Send the owner a short text on his linked Telegram, e\.g\. a test or a result/);
+  });
+
+  test("calls telegram.send as this manager with the project folder", async () => {
+    const h = harness({ status: "queued" });
+    const r = await tool(h.call).handler({ text: " hello " });
+    expect(h.calls).toEqual([{ verb: "telegram.send", args: { managerId: "m-1", text: "hello", cwd: "/proj" } }] as HostCall[]);
+    expect(JSON.stringify(r)).toContain("Queued");
+  });
+
+  test("not linked comes back with the owner's next step; an empty text and a host refusal are tool errors", async () => {
+    const h = harness({ status: "not-linked", next: "Link it in Settings › Telegram." });
+    expect(JSON.stringify(await tool(h.call).handler({ text: "hi" }))).toContain("Settings › Telegram");
+    expect(JSON.stringify(await tool(h.call).handler({ text: " " }))).toContain("text is required");
+    const failing = tool(async () => { throw new Error("at most 20 texts an hour"); });
+    expect(JSON.stringify(await failing.handler({ text: "hi" }))).toContain("at most 20");
+  });
+});

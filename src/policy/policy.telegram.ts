@@ -6,7 +6,7 @@ import { HOST_ONLY_SECRETS, SECRET_CODE_NAMES } from "../secrets/secrets.names.t
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
 import { cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
-import { isPhotoCli, PHOTO_TOOL } from "./policy.telegram.photo.ts";
+import { isOwnerSendCli, isOwnerSendTool } from "./policy.telegram.photo.ts";
 
 // The owner channel (Telegram) is the owner's alone (H2, H3): no agent session, main or worker, may run the telegram
 // verbs (pair, unpair, token, status with the pairing link, test), call the dashboard's /api/telegram, or read the bot
@@ -126,7 +126,7 @@ const OWNER_NODE_VERBS = new Set(["feedback-token", "feedback-url", "claude-upda
 function cliNamesChannel(argv: string[], photo: boolean): boolean {
   const words = cliWords(argv);
   if (!words) return false;
-  if (words[0] === "telegram") return !(photo && isPhotoCli(argv));
+  if (words[0] === "telegram") return !(photo && isOwnerSendCli(argv));
   if (words[0] === "nodes" && OWNER_NODE_VERBS.has(words[1] ?? "")) return true;
   return words[0] === "secret" && (words[1] === "exec" || words[1] === "get") && words.slice(2).some((w) => HOST_ONLY_SECRETS.includes(w));
 }
@@ -203,8 +203,8 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
 
 /**
  * True when the tool call would drive the Telegram owner channel, touch its state folder or read its token, reach the
- * feedback tokens, or update Claude Code on a remote. `photo` (the main manager session): sending a screenshot
- * (`telegram photo`, the MCP `telegram_photo`) is not counted; everything else still is.
+ * feedback tokens, or update Claude Code on a remote. `photo` (the main manager session): sending a screenshot or a text
+ * (`telegram photo|send`, the MCP `telegram_photo|telegram_send`) is not counted; everything else still is.
  */
 export function usesOwnerChannel(input: HookInput, o: { photo?: boolean } = {}): boolean {
   const photo = o.photo === true;
@@ -217,7 +217,7 @@ export function usesOwnerChannel(input: HookInput, o: { photo?: boolean } = {}):
     if (tool === "Glob" && typeof ti.pattern === "string" && inTelegramState(ti.pattern, base)) return true; // the pattern runs under `path`
     return [...PATH_FIELDS, ...(tool === "Glob" ? ["pattern"] : [])].some((k) => typeof ti[k] === "string" && inTelegramState(ti[k], cwd)); // Grep's pattern is a regex
   }
-  if (tool.startsWith("mcp__cm__")) return (/telegram/i.test(tool) && !(photo && tool === PHOTO_TOOL)) || (typeof ti.op === "string" && ti.op.startsWith("telegram."));
+  if (tool.startsWith("mcp__cm__")) return (/telegram/i.test(tool) && !(photo && isOwnerSendTool(tool))) || (typeof ti.op === "string" && ti.op.startsWith("telegram."));
   return false;
 }
 

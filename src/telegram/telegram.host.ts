@@ -24,6 +24,7 @@ import { createOutbox } from "./telegram.outbox.ts";
 import { createPairing, type PairingNotify } from "./telegram.pairing.ts";
 import { createPhotos } from "./telegram.photo.ts";
 import { createPoller } from "./telegram.poller.ts";
+import { createTextSend } from "./telegram.send.ts";
 import { createFastLane } from "./telegram.fastlane.ts";
 import { chatRefOf, createFollow } from "./telegram.follow.ts";
 export { originOrNull, turnOriginFor } from "./telegram.follow.ts"; // for host.wiring (task origins), keeping it within its size limit
@@ -267,7 +268,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
   return {
-    handlers: { ...verbs, ...photos.handlers, ...links.handlers },
+    handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, redact, log: d.log }).handlers, ...links.handlers },
     ownerAlert: (title, body) => ownerAlert({ ...channel, log: d.log }, title, body),
     onEvent(e) {
       try {

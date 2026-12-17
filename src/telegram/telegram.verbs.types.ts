@@ -63,6 +63,17 @@ export interface TelegramPhotoVerbs {
   };
 }
 
+/**
+ * A short text to the owner. Main manager session only (policy `worker:owner-channel` denies workers). 400 empty text,
+ * 429 past the hourly limit. Not linked is an answer (`not-linked`, with the owner's next step), not an error.
+ */
+export interface TelegramSendVerbs {
+  "telegram.send": {
+    args: { managerId: string; text: string; cwd?: string };
+    result: { status: "queued" | "duplicate" } | { status: "not-linked"; next: string };
+  };
+}
+
 /** Per remote: linked (or unlinked), and whether the remote reached Telegram. */
 export type NodeLinkResult = { results: { node: string; ok: boolean; reachable?: boolean; reason?: string }[] };
 
@@ -73,10 +84,10 @@ export interface TelegramNodeVerbs {
 }
 
 /** Telegram host verbs; `HostVerbs` extends this. */
-export interface TelegramVerbs extends TelegramOwnerVerbs, TelegramPhotoVerbs, TelegramNodeVerbs {}
+export interface TelegramVerbs extends TelegramOwnerVerbs, TelegramPhotoVerbs, TelegramSendVerbs, TelegramNodeVerbs {}
 
 /** Every Telegram verb, for `HOST_VERBS`. */
 export const TELEGRAM_VERBS = [
   "telegram.status", "telegram.token.set", "telegram.token.remove", "telegram.pair", "telegram.pair.confirm", "telegram.unpair", "telegram.test", "telegram.afk",
-  "telegram.photo", "telegram.nodes.link", "telegram.nodes.unlink",
+  "telegram.photo", "telegram.send", "telegram.nodes.link", "telegram.nodes.unlink",
 ] as const satisfies readonly (keyof TelegramVerbs)[];

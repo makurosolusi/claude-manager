@@ -62,7 +62,9 @@ Your own presets add cells and notes (a protection field saved by an older versi
 
 Text is never an action: heredocs, `echo`, `grep` patterns, commit messages and file names that only look sensitive. Not seen: variables, aliases, functions, scripts on disk, and deletes other than `rm`. A path is read as it is written, so a symlink in your dotfiles with another name than the secret or state file it points to isn't seen either. Install follows a symlinked `settings.json` and keeps the link.
 
-Telegram screenshots: the hook denies `telegram photo` and the `telegram_photo` tool to workers, but a worker that runs it from a script file or `eval` is not seen, and the host cannot tell a worker from its main session (they share one session id). The screenshot settings are the real guard: only files from the folders you allow are sent, and in the default Ask me first mode nothing leaves until you tap Send.
+Telegram texts: your main manager session may send you a short text (`telegram send`, the `telegram_send` tool) on your linked Telegram, at most 20 an hour and the same text once per 10 minutes; secrets in it are masked and the audit and log keep only its length. Everything else about Telegram (token, pairing, settings, link and unlink) stays yours alone.
+
+Telegram screenshots: the hook denies `telegram photo` and `telegram send` (and their tools) to workers, but a worker that runs it from a script file or `eval` is not seen, and the host cannot tell a worker from its main session (they share one session id). The screenshot settings are the real guard: only files from the folders you allow are sent, and in the default Ask me first mode nothing leaves until you tap Send.
 
 ## Cells
 

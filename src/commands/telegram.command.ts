@@ -5,16 +5,25 @@ import { callerOf, type Caller } from "../control/control.caller.ts";
 import { hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import type { TelegramPhotoVerbs } from "../telegram/telegram.verbs.types.ts";
+import { sendAnswer, type SendResult } from "../telegram/telegram.send.answer.ts";
 import type { Command } from "./command.types.ts";
 
-// `claude-manager telegram photo`: the main manager session sends the owner a screenshot. Everything else about Telegram
-// (token, pairing, settings) is the owner's, on the dashboard; the policy hook denies workers this command.
+// `claude-manager telegram send|photo`: the main manager session sends the owner a text or a screenshot. Everything else
+// about Telegram (token, pairing, settings) is the owner's, on the dashboard; the policy hook denies workers these commands.
 
-const USAGE = `Usage: claude-manager telegram photo <path> [--caption <text>] [--json]
+const USAGE = `Usage: claude-manager telegram send --text <text> [--json]
+       claude-manager telegram photo <path> [--caption <text>] [--json]
 
-Sends the owner a screenshot (png, jpg or webp) on Telegram, from a screenshot folder the owner allowed in
-Settings › Telegram. Run it from the main manager chat; workers may not. In ask mode the owner taps Send first.
-The caption is masked for secrets before it leaves.`;
+send: a short text to the owner's linked Telegram, e.g. a test or a result. It goes out headed "machine · project",
+secrets in it are masked; at most 20 an hour, the same text once per 10 minutes. When Telegram is not linked it says
+what the owner does next (Settings › Telegram) and sends nothing.
+photo: a screenshot (png, jpg or webp) from a screenshot folder the owner allowed in Settings › Telegram. In ask mode
+the owner taps Send first. The caption is masked for secrets before it leaves.
+Run these from the main manager chat; workers may not.
+
+Examples:
+  claude-manager telegram send --text "Test: the connection works"
+  claude-manager telegram photo shots/login.png --caption "login page"`;
 
 type PhotoResult = TelegramPhotoVerbs["telegram.photo"]["result"];
 
@@ -29,12 +38,18 @@ export interface TelegramCommandDeps {
 export async function runTelegram(args: string[], d: TelegramCommandDeps = {}): Promise<number> {
   const out = d.out ?? console.log;
   if (!args.length || args[0] === "help" || args[0] === "--help") return out(USAGE), 0;
-  const { values: v, positionals: [verb, path, ...extra] } = parseArgs({ args, options: { caption: { type: "string" }, json: { type: "boolean", default: false } }, allowPositionals: true });
-  if (verb !== "photo") throw new CliError(`unknown telegram subcommand "${verb}"; the owner sets Telegram up in Settings › Telegram\n${USAGE}`);
-  if (!path || extra.length) throw new CliError(`telegram photo: give one image path\n${USAGE}`);
+  const { values: v, positionals: [verb, path, ...extra] } = parseArgs({ args, options: { caption: { type: "string" }, text: { type: "string" }, json: { type: "boolean", default: false } }, allowPositionals: true });
+  if (verb !== "photo" && verb !== "send") throw new CliError(`unknown telegram subcommand "${verb}"; the owner sets Telegram up in Settings › Telegram\n${USAGE}`);
   const managerId = (d.caller ?? callerOf()).id;
-  if (!managerId) throw new CliError("telegram photo: run it from a manager chat (it sends as that manager)");
+  if (!managerId) throw new CliError(`telegram ${verb}: run it from a manager chat (it sends as that manager)`);
   const call = d.call ?? ((req: HostCall) => hostCall(req));
+  if (verb === "send") {
+    if (!v.text?.trim() || path) throw new CliError(`telegram send: give the text as --text "<text>"\n${USAGE}`);
+    const r = (await call({ verb: "telegram.send", args: { managerId, text: v.text, cwd: d.cwd ?? process.cwd() } })) as SendResult;
+    out(v.json ? JSON.stringify(r) : sendAnswer(r));
+    return 0;
+  }
+  if (!path || extra.length) throw new CliError(`telegram photo: give one image path\n${USAGE}`);
   const args_ = { managerId, path: resolve(d.cwd ?? process.cwd(), path), ...(v.caption ? { caption: v.caption } : {}) };
   const r = (await call({ verb: "telegram.photo", args: args_ })) as PhotoResult;
   out(v.json ? JSON.stringify(r) : r.status === "sent" ? `Sent to the owner as a ${r.as}.` : `The owner was asked to tap Send (valid until ${r.expiresAt}).`);
@@ -43,7 +58,7 @@ export async function runTelegram(args: string[], d: TelegramCommandDeps = {}): 
 
 export const telegramCommand: Command = {
   name: "telegram",
-  summary: "Send the owner a screenshot on Telegram (main manager chat only)",
+  summary: "Send the owner a text or a screenshot on Telegram (main manager chat only)",
   usage: USAGE,
   run: (args) => runTelegram(args),
 };
