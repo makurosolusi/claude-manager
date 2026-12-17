@@ -59,11 +59,27 @@ function cookie(token: string, secure: boolean): string {
   return `${DEVICE_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${DEVICE_COOKIE_MAX_AGE_S}${secure ? "; Secure" : ""}`;
 }
 
+const MAX_CLIENT_KEY = 64;
+const FORWARDED_FOR = /for="?\[?([^\];,"\s]+)/i;
+
+/**
+ * The rate-limit key of a pairing attempt: behind a proxy every socket peer is 127.0.0.1, so the first X-Forwarded-For /
+ * Forwarded address keeps one guesser from locking everyone out. The header is client-controlled, so a rotating value
+ * dodges the per-address lockout; the global cap (PAIR_GLOBAL_MAX_FAILURES, cancels every live code) still holds.
+ */
+function limitKey(req: Request): string {
+  const { ip, loopback } = requestInfo(req);
+  if (loopback) return ip;
+  const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const fwd = FORWARDED_FOR.exec(req.headers.get("forwarded") ?? "")?.[1];
+  return (xff || fwd || ip).slice(0, MAX_CLIENT_KEY);
+}
+
 async function pairRoute(req: Request, body: unknown, session: WriteSession): Promise<Response> {
   const { code, name } = (body ?? {}) as { code?: unknown; name?: unknown };
   if (typeof code !== "string" || code.trim() === "") return fail(HTTP.badRequest, "code is required");
   if (name !== undefined && typeof name !== "string") return fail(HTTP.badRequest, "name must be a string");
-  const r = await pair(code, name ?? "", requestInfo(req).ip, req.headers.get("user-agent") ?? "");
+  const r = await pair(code, name ?? "", limitKey(req), req.headers.get("user-agent") ?? "");
   if (!r.ok) return fail(r.status, r.error, r.retryAfterS ? { "retry-after": String(r.retryAfterS) } : undefined);
   const secure = session.access ? cookieSecure(req, session.access) : false;
   return Response.json({ device: r.device }, { status: HTTP.created, headers: { "set-cookie": cookie(r.token, secure), "cache-control": "no-store" } });

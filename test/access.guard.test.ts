@@ -137,9 +137,18 @@ describe("checkAccess behind a local proxy on a loopback bind", () => {
     expect(checkAccess(req("/api/overview", "evil.example", XFF), "127.0.0.1", local, no)!.status).toBe(403);
   });
 
-  test("an unproxied loopback request is unchanged: no pairing, loopback true", () => {
-    for (const host of ["127.0.0.1:5757", PROXY]) {
-      const r = req("/api/overview", host);
+  test("an allowedHosts Host without any proxy header must still pair (nginx with only proxy_set_header Host)", () => {
+    for (const [path, method] of [["/api/session", "GET"], ["/ws", "GET"], ["/api/devices/pair-code", "POST"]] as const) {
+      const r = req(path, PROXY, {}, method);
+      expect([path, checkAccess(r, "127.0.0.1", local, no)!.status]).toEqual([path, 401]);
+      expect(requestInfo(r).loopback).toBe(false);
+      expect([path, checkAccess(req(path, PROXY, XFF, method), "127.0.0.1", local, no)!.status]).toEqual([path, 401]);
+    }
+  });
+
+  test("a plain 127.0.0.1 or localhost Host without proxy headers is still loopback: no pairing", () => {
+    for (const host of ["127.0.0.1:5757", "localhost:5757"]) {
+      const r = req("/api/session", host);
       expect(checkAccess(r, "127.0.0.1", local, no)).toBeUndefined();
       expect(requestInfo(r).loopback).toBe(true);
     }
@@ -211,9 +220,11 @@ describe("startupLines", () => {
     expect(startupLines("127.0.0.1", PORT, {})).toEqual(["dashboard: http://127.0.0.1:5757"]);
   });
   test("in an ssh session the tunnel hint follows, with the server ip from SSH_CONNECTION", () => {
-    const lines = startupLines("127.0.0.1", PORT, { SSH_CONNECTION: "198.51.100.7 50000 203.0.113.9 22", USER: "deploy" });
+    const lines = startupLines("127.0.0.1", PORT, { SSH_CONNECTION: "198.51.100.7 50000 203.0.113.9 22", USER: "deploy" }, "linux");
     expect(lines[0]).toBe("dashboard: http://127.0.0.1:5757");
     expect(lines.join("\n")).toContain("ssh -N -L 5757:127.0.0.1:5757 deploy@203.0.113.9");
+    // a desktop (DISPLAY set) in an ssh session gets no "no desktop" hint
+    expect(startupLines("127.0.0.1", PORT, { SSH_CONNECTION: "198.51.100.7 50000 203.0.113.9 22", DISPLAY: ":0" }, "linux")).toEqual(["dashboard: http://127.0.0.1:5757"]);
   });
   test("a LAN bind prints its URL and the pair hint", () => {
     expect(startupLines(LAN, PORT, {})).toEqual([`dashboard: http://${LAN}:5757 (LAN; phones must pair)`, "pair a device: claude-manager devices pair"]);

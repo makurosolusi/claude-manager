@@ -68,7 +68,7 @@ Loopback needs no pairing. If you reach the dashboard through a VPN or proxy nam
 - `ssh -N -L 5757:127.0.0.1:5757 user@server`, then open `http://127.0.0.1:5757` on the laptop. `claude-manager open` and `dashboard` print this line (with your server's address) when the machine has no desktop; `claude-manager remotes add <name> --ssh user@server` on the laptop does the same for good.
 - HTTPS with Caddy on the server: `dash.example.com { reverse_proxy 127.0.0.1:5757 }`, and set `allowedHosts` to `dash.example.com`. Caddy passes the Host through and adds `X-Forwarded-For`. Phones must pair: `claude-manager devices pair` prints an `https://dash.example.com/pair#c=...` link.
 
-- A request on a loopback bind that carries proxy headers (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `X-Forwarded-Host`, `Via`) is not loopback, so it must pair. Before, a local proxy was trusted as the owner's own browser. The `ssh -L` tunnel adds no such headers and stays unpaired.
+- A request on a loopback bind whose Host is one of your `allowedHosts`, or that carries proxy headers (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `X-Forwarded-Host`, `Via`), is not loopback, so it must pair. An `allowedHosts` name always requires pairing, even if your proxy sends no headers. Before, a local proxy was trusted as the owner's own browser. The `ssh -L` tunnel adds no such headers and stays unpaired.
 - `claude-manager doctor` warns when the dashboard is bound to a public address with no `allowedHosts` (plain http on the internet).
 - If you put the dashboard behind a reverse proxy on the same machine, don't let the proxy rewrite the Host header to 127.0.0.1. Requests with proxy headers are never treated as loopback.
 - The manager chat always shows your own messages, read from Claude Code's transcript. `storePromptText` only controls what the analytics database keeps.
@@ -131,7 +131,7 @@ claude-manager attach <id> [--switch] [--take]   # --switch changes the mode fir
 - Messages while busy: chat messages sent to a terminal-mode manager are held while someone holds the keyboard or a prompt is waiting, then delivered once the keyboard is released or the turn ends. A holder that has not typed for one idle window (`hostIdleSuspendMin`) no longer holds messages back. A message starting with `!` is sent as text, not as a bash command.
 - Keyboard release: the keyboard is released automatically when the holder's device disconnects, or for a local browser, when the holding tab closes.
 - Mode switch while working: switching mode while the manager is working asks first. **Switch anyway** restarts it and adds a note to check the last step.
-- `terminalInput` and proxies: behind a local proxy that sends proxy headers (Caddy, nginx, `tailscale serve`), a request is not loopback, so `terminalInput: "loopback"` keeps a proxied phone from typing. A plain `ssh -L` tunnel sends no such headers and counts as loopback.
+- `terminalInput` and proxies: a request whose Host is one of your `allowedHosts` is never loopback, whatever headers it carries, so `terminalInput: "loopback"` keeps a proxied phone from typing. A plain `ssh -L` tunnel sends no such headers and counts as loopback.
 - Limits: the PTY write path works around a Bun 1.4.2 drain issue, and a crash shows one-tap Resume (no automatic resume).
 
 ## Project brain

@@ -94,7 +94,8 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
  * pass; else a paired device is required (401 on /api, redirect to /pair for HTML).
  */
 export function checkAccess(req: Request, ip: string, access: Access, hasDevice: (req: Request) => boolean): Response | undefined {
-  const proxied = PROXY_HEADERS.some((h) => req.headers.has(h));
+  // Proxy headers, or a Host that is one of allowedHosts: a proxy that sends no headers (nginx without proxy_set_header) is still a proxy.
+  const proxied = PROXY_HEADERS.some((h) => req.headers.has(h)) || access.proxyHosts.includes(hostOf(req));
   const loopbackBind = isLoopbackBind(access.bind);
   // The owner's ssh tunnel (loopback peer, no proxy header, loopback or registered <label>.localhost Host on any port) is as local on a
   // wildcard bind as on a loopback one; its Host never matches access.hosts, which holds the bound port only.

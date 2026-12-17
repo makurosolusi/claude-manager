@@ -184,6 +184,15 @@ describe("routes", () => {
     expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 
+  test("behind a loopback proxy the lockout is per forwarded client, not per socket peer", async () => {
+    const proxy: WriteSession = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: ["box.tail.ts.net"], allowedOrigins: [] }, "127.0.0.1", PORT) };
+    const as = (xff: string, code: string) => call(pairReq({ code }, { "x-forwarded-for": `${xff}, 10.0.0.1` }, "box.tail.ts.net"), "127.0.0.1", proxy);
+    for (let i = 0; i < PAIR_MAX_FAILURES; i++) await as("198.51.100.1", "NOPE1234");
+    expect((await as("198.51.100.1", "NOPE1234")).status).toBe(429); // the guesser is locked out
+    expect((await as("198.51.100.2", "NOPE1234")).status).toBe(403); // another visitor is not
+    expect((await as("198.51.100.2", (await pairCode()).code)).status).toBe(201);
+  });
+
   test("a revoked cookie gets 401; DELETE unknown id is 404", async () => {
     const r = await pair((await pairCode()).code, "p", IP);
     if (!r.ok) throw new Error(r.error);
