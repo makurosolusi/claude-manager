@@ -1,0 +1,1 @@
+The team strip above the chat composer now shows a chip per working or just-finished helper (click for its task, last step and report), a labeled Team / Hide toggle that lists everyone, and after a turn what changed with a View changes button.

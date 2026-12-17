@@ -1,17 +1,10 @@
-import { ChevronRight, CircleAlert, CircleCheck, CircleStop } from "lucide-react";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
+import { ENDED } from "@/components/activity.outcome.tsx";
+import { TeamStrip, type TeamStripProps } from "@/components/activity.team.tsx";
 import { Elapsed, Face } from "@/components/workspace.team.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import type { Speaker } from "@/lib/workspace.persona.ts";
-import { DOCK_ID } from "@/lib/workspace.layout.ts";
 import type { ActiveBot, Mood, Outcome } from "@/lib/workspace.turn.ts";
-
-/** The ended turn's line: a green check only when it really finished. */
-const ENDED: Record<Outcome, { icon: typeof CircleCheck; tone: string; word?: string }> = {
-  done: { icon: CircleCheck, tone: "text-tone-success-fg" },
-  stopped: { icon: CircleStop, tone: "text-muted-foreground", word: "Stopped" },
-  failed: { icon: CircleAlert, tone: "text-tone-danger-fg", word: "Ended with an error" },
-};
 
 /** DOM id of a delegation card, so the strip can jump to it. */
 export const delegationAnchor = (toolUseId: string): string => `delegation-${toolUseId}`;
@@ -65,8 +58,8 @@ interface Props {
   outcome?: Outcome | null;
   /** Opens a working bot's live panel; without it a chip jumps to the bot's card. */
   onOpenWorker?: (taskId: string) => void;
-  /** Makes the whole strip one calm status button (no chips) that focuses the dock, or opens its drawer when narrow. */
-  onOpen?: () => void;
+  /** The manager chat's strip: worker chips, a Team toggle and the turn's outcome (see `TeamStrip`); replaces the plain strip. */
+  team?: Pick<TeamStripProps, "workers" | "pool" | "entries" | "lastUserId" | "hidePaths" | "onOpenChanges">;
 }
 
 /** The working bots as chips; they wrap onto more lines rather than hide. */
@@ -82,20 +75,10 @@ function StripChips({ bots, onOpenWorker }: { bots: ActiveBot[]; onOpenWorker?: 
  * Above the composer: while the team works, the manager's state and each working bot (face, step, time; a click jumps to its
  * card); after, the turn in one line and how it ended. On phones the bots fold into their faces. The page's one announcer speaks for it.
  */
-export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, outcome, onOpenWorker, onOpen }: Props) {
+export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, outcome, onOpenWorker, team }: Props) {
+  if (team) return <TeamStrip {...team} speaker={speaker} live={live} mood={mood} label={label} summary={summary} outcome={outcome} onOpenWorker={onOpenWorker} />;
   if (!live && (!summary || !outcome)) return null;
   const end = ENDED[outcome ?? "done"];
-  if (onOpen) {
-    return (
-      <button type="button" onClick={onOpen} aria-controls={DOCK_ID} className={`flex min-h-8 w-full min-w-0 items-center gap-2 rounded-xl border bg-card/80 px-3 py-1.5 text-left text-xs text-muted-foreground max-sm:min-h-11 motion-safe:transition-colors ${CHIP_CLICKABLE}`}>
-        {live ? <SpeakerFace speaker={speaker} size={22} mood={mood} /> : <end.icon aria-hidden className={`size-4 shrink-0 ${end.tone}`} />}
-        <span className="min-w-0 flex-1 truncate tabular-nums">
-          {live ? <><span className="font-medium text-foreground">{speaker.nickname}</span> · {label}</> : <>{end.word && <span className={`font-medium ${end.tone}`}>{end.word} · </span>}{summary}</>}
-        </span>
-        <ChevronRight aria-hidden className="size-3.5 shrink-0" />
-      </button>
-    );
-  }
   return (
     <section aria-label="Team activity" className="flex min-w-0 items-center gap-2 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
       {live ? (
