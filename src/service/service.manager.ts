@@ -6,6 +6,8 @@ import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import { darwinPlatform, linuxPlatform, type Plan, type Runner, type ServicePlatform, type Step } from "./service.platform.ts";
+import { isHeadless, systemdBooted, inContainer } from "../machine/machine.headless.ts";
+import { lingerText, noSystemdMessage, tryEnableLinger } from "./service.linux.ts";
 import { win32Platform, windowsUserId } from "./service.win32.ts";
 import { isSupervised, SERVICE_LOG_MAX_BYTES, serviceLogPath, unitWithClaudeDirs } from "./service.units.ts";
 
@@ -37,6 +39,10 @@ export interface ServiceDeps {
   /** True when something already answers on the dashboard port. */
   portBusy: (port: number) => Promise<boolean>;
   lingerEnabled: (user: string) => boolean;
+  /** Linux only: systemd is the running init. Left out means yes. */
+  systemd?: boolean;
+  /** Linux with no display (a server). Left out means no. */
+  headless?: boolean;
   /** This process is the dashboard the supervisor runs. */
   supervised: boolean;
   /** Ends this process shortly (so the HTTP answer flushes); only a supervised dashboard calls it. */
@@ -51,12 +57,11 @@ const DETACH_DELAY_S = 1;
 const tccPath = () => join(appDir(), "run", "service.tcc.json");
 const quote = (a: string) => `'${a.replace(/'/g, "'\\''")}'`;
 
-export const unsupportedMessage = (platform: string) =>
-  `Service mode is not supported on ${platform} yet. Run "claude-manager dashboard" in a terminal instead.`;
+export const unsupportedMessage = (platform: string, systemd = true) =>
+  platform === "linux" && !systemd ? noSystemdMessage(inContainer(process.env, existsSync)) : `Service mode is not supported on ${platform} yet. Run "claude-manager dashboard" in a terminal instead.`;
 export const tccMessage = () =>
   `macOS blocked access to ~/Documents: grant Full Disk Access to ${liveBinPath()} (System Settings > Privacy & Security), or move repos.`;
-export const lingerMessage = (user: string) =>
-  `The service runs while you are logged in. To keep it running after logout: loginctl enable-linger ${user}`;
+export const lingerMessage = (user: string, headless = false) => lingerText(user, headless);
 
 async function spawnRun(argv: string[]) {
   const p = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe" });
@@ -81,13 +86,15 @@ export function defaultDeps(dashboard = false): ServiceDeps {
     // A refused or timed-out connection means the port is free; that is the answer, not an error.
     portBusy: (port) => fetch(`http://127.0.0.1:${port}/api/session`, { signal: AbortSignal.timeout(PORT_PROBE_MS) }).then(() => true, () => false),
     lingerEnabled: (user) => existsSync(join("/var/lib/systemd/linger", user)),
+    systemd: systemdBooted(existsSync),
+    headless: isHeadless(process.platform, process.env),
     supervised: isSupervised() && (dashboard || process.platform !== "win32"),
     exitSoon: (code) => void setTimeout(() => process.exit(code), DETACH_DELAY_S * 1000),
   };
 }
 
 const platformOf = (d: ServiceDeps): ServicePlatform | null =>
-  d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" ? linuxPlatform() : d.platform === "win32" ? win32Platform(windowsUserId(d.user), d.supervised) : null;
+  d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" && d.systemd !== false ? linuxPlatform() : d.platform === "win32" ? win32Platform(windowsUserId(d.user), d.supervised) : null;
 
 /** The supervised dashboard on macOS records whether TCC lets it list ~/Documents; status reads it back. */
 
@@ -173,7 +180,7 @@ export function readTcc(): TccState | null {
 export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {
   const logPath = serviceLogPath();
   const p = platformOf(d);
-  if (!p) return { supported: false, platform: d.platform, installed: false, running: false, logPath, message: unsupportedMessage(d.platform) };
+  if (!p) return { supported: false, platform: d.platform, installed: false, running: false, logPath, message: unsupportedMessage(d.platform, d.systemd !== false) };
   const installed = existsSync(p.unitPath());
   // Windows: the state query starts PowerShell (seconds on a cold or ARM machine), so skip it when no task was written.
   const { running, pid } = p.name === "win32" && !installed ? { running: false, pid: undefined } : p.parseStatus(await d.run(p.statusStep().argv));
@@ -181,7 +188,7 @@ export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {
   const tcc = p.name === "darwin" && installed ? readTcc() : null;
   if (tcc === "blocked") return { ...out, tccBlocked: true, message: tccMessage() };
   if (tcc === "pending") return { ...out, tccPending: true, message: tccPendingMessage() };
-  if (p.name === "linux" && installed && !d.lingerEnabled(d.user)) return { ...out, message: lingerMessage(d.user) };
+  if (p.name === "linux" && installed && !d.lingerEnabled(d.user)) return { ...out, message: lingerMessage(d.user, d.headless) };
   return out;
 }
 
@@ -218,7 +225,7 @@ const RUNNING_AFTER: Record<ServiceOp, boolean> = { install: true, start: true, 
 /** Runs one service operation; `port` is the dashboard port `install` checks for a dashboard started by hand. */
 export async function serviceOp(op: ServiceOp, port: number, d = defaultDeps()): Promise<ServiceStatus> {
   const p = platformOf(d);
-  if (!p) throw new CliError(unsupportedMessage(d.platform));
+  if (!p) throw new CliError(unsupportedMessage(d.platform, d.systemd !== false));
   const before = await serviceStatus(d);
   if (op === "uninstall" && !before.installed) return before;
   if (op === "install") {
@@ -229,6 +236,7 @@ export async function serviceOp(op: ServiceOp, port: number, d = defaultDeps()):
   } else if (!before.installed) {
     throw new CliError(`the service is not installed: run "claude-manager service install"`, 1, "not_found");
   }
+  if (op === "install" && p.name === "linux") await tryEnableLinger(d);
   const when = await runPlan(d, p[op]());
   if (when === "now") return serviceStatus(d);
   // The detached steps have not run yet: report the state they lead to (the old pid is going away).

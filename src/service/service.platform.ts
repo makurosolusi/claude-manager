@@ -1,3 +1,4 @@
+import { BUS_HINT } from "./service.linux.ts";
 import { plistPath, renderPlist, renderUnit, SERVICE_LABEL, SYSTEMD_UNIT, systemdUnitPath } from "./service.units.ts";
 
 // The supervisors (launchd and systemd here, Task Scheduler in service.win32.ts) behind one shape. A platform only describes work (files plus argv steps); service.manager.ts runs
@@ -63,7 +64,7 @@ export function darwinPlatform(uid: number): ServicePlatform {
 }
 
 export function linuxPlatform(): ServicePlatform {
-  const ctl = (...a: string[]): Step => ({ argv: ["systemctl", "--user", ...a] });
+  const ctl = (...a: string[]): Step => ({ argv: ["systemctl", "--user", ...a], hint: BUS_HINT });
   return {
     name: "linux",
     unitPath: systemdUnitPath,
