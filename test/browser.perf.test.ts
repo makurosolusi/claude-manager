@@ -98,6 +98,12 @@ describe("what a page-changing verb prints", () => {
     expect(withObserve(["click", "@e1", "--observe"], "click", 0)).toEqual(["click", "@e1", "--observe"]);
   });
 
+  test("a wait that matched prints what matched and the page line, not the stale-refs note", () => {
+    const out = renderObserved("✓ Text found: Saved\nobservation r3 unchanged", "page: x/y", "wait");
+    expect(out).toBe("✓ Text found: Saved\npage: x/y");
+    expect(renderObserved("✓ Done\nobservation r3 unchanged", "page: x/y", "click @e1")).toContain("no change after click @e1");
+  });
+
   test("a long observation is cut at a line end to the cap and says how to read the rest", () => {
     const tree = Array.from({ length: 400 }, (_, i) => `- button "Item ${i}" [ref=e${i}]`).join("\n");
     const out = renderObserved(`✓ Done\nobservation r2 full\n${tree}`, "page: x/y", "click @e1");

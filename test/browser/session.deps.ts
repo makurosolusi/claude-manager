@@ -7,6 +7,8 @@ import type { BrowserDeps } from "../../src/browser/browser.deps.ts";
 import { setHolderCheck } from "../../src/browser/browser.profiles.ts";
 import { writeFakeAb, type FakeAb } from "./fake.ab.helper";
 import { homeDir } from "./fake.ab";
+import { failOnLeak, recordedPids } from "./leak.guard";
+import { runtimeDir } from "../../src/browser/browser.launch.ts";
 
 export interface Rig {
   fake: FakeAb;
@@ -61,9 +63,10 @@ export function makeRig(over: Partial<BrowserDeps> = {}): Rig {
     fake, deps, home, released, swept, acquired,
     stop() {
       fake.stopAll();
+      const pids = recordedPids(runtimeDir()); // before the env is restored: the runtime dir follows CLAUDE_MANAGER_HOME
       setHolderCheck(null);
       if (saved === undefined) delete process.env.CLAUDE_MANAGER_HOME; else process.env.CLAUDE_MANAGER_HOME = saved;
-      rmSync(home, { recursive: true, force: true });
+      try { failOnLeak(home, pids); } finally { rmSync(home, { recursive: true, force: true }); }
     },
   };
 }
