@@ -158,11 +158,13 @@ export async function updateHelperMain(statePath: string, opts: { awaitDashboard
     sleep: (ms) => Bun.sleep(ms),
     now: Date.now,
   };
-  const p = fileProgress(statePath, initial);
+  let p: FileProgress | undefined;
   try {
-    // One update at a time with `claude-manager update` in a terminal: the lock is held until the run ends.
-    return await withUpdateLock(() => runUpdateHelper(p, { awaitDashboard: opts.awaitDashboard }, deps));
+    // One update at a time with `claude-manager update` in a terminal: the lock is held until the run ends. The state
+    // file is written only once the lock is ours, so a helper that lost never overwrites the winner's state.
+    return await withUpdateLock(() => runUpdateHelper((p = fileProgress(statePath, initial)), { awaitDashboard: opts.awaitDashboard }, deps));
   } catch (err) {
+    if (!p) throw err; // never got the lock: the other update owns the state file; the CLI prints this into update.log
     p.set({ phase: "failed", step: "Update stopped; nothing was changed", error: messageOf(err) });
     return 1;
   }

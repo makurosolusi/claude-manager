@@ -4,7 +4,9 @@ import { API_MODULES, isWriteRoute } from "../src/server/api.routes.ts";
 import { makeUpdateRunModule, type UpdateRunEnv } from "../src/server/update.run.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { FINAL_PHASES, type UpdateRunState } from "../src/update/update.progress.ts";
-import { probeUrlFor, type RunDeps, startUpdateRun, UPDATE_EXIT_CODE } from "../src/update/update.run.ts";
+import { HOST_SESSION_ENV } from "../src/host/host.owned.ts";
+import { SUPERVISED_ENV } from "../src/service/service.units.ts";
+import { helperEnv, probeUrlFor, type RunDeps, startUpdateRun, UPDATE_EXIT_CODE } from "../src/update/update.run.ts";
 
 import { useTempHome } from "./test.home.ts";
 
@@ -120,6 +122,30 @@ describe("POST /api/update/run: who may press Update", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toContain("came with the claude-manager app");
     expect(blocked.spawned).toHaveLength(0);
+  });
+
+  test("two simultaneous POSTs: exactly one helper is spawned and the other gets 409 naming the files to clear", async () => {
+    const f = fake({ installable: async () => { await Bun.sleep(10); return { ok: true }; } }); // an await before the checks, like the real ones
+    const m = makeUpdateRunModule(() => env(f));
+    const [a, b] = await Promise.all([post(m, local()), post(m, local())]);
+    expect([a.status, b.status].sort()).toEqual([202, 409]);
+    expect(f.spawned).toHaveLength(1);
+    const error = (await (a.status === 409 ? a : b).json()).error as string;
+    expect(error).toContain("update-run.json");
+    expect(error).toContain("update.lock");
+    expect(error).toContain("delete both files");
+  });
+
+  test("a live lock held by another update (terminal) is a 409 too", async () => {
+    const f = fake({ lockHeld: async () => true });
+    const res = await post(makeUpdateRunModule(() => env(f)), local());
+    expect(res.status).toBe(409);
+    expect(f.spawned).toHaveLength(0);
+  });
+
+  test("the helper's environment lacks the chat marker and the supervised marker", () => {
+    const env = helperEnv({ PATH: "/bin", [HOST_SESSION_ENV]: "chat1", [SUPERVISED_ENV]: "1" });
+    expect(env).toEqual({ PATH: "/bin" });
   });
 
   test("a finished run does not block the next one", async () => {

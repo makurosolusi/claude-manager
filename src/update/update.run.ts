@@ -4,10 +4,11 @@ import pkg from "../../package.json" with { type: "json" };
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
+import { SUPERVISED_ENV } from "../service/service.units.ts";
 import { markDashboardUpdate } from "../server/dashboard.update.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { assertUpdatableNow } from "./update.helper.ts";
-import { updateLockHeld } from "./update.lock.ts";
+import { updateLockHeld, updateLockPath } from "./update.lock.ts";
 import { FINAL_PHASES, type UpdateRunState, writeStateFile } from "./update.progress.ts";
 
 // The dashboard's side of the Update button: starts the detached helper (update.helper.ts) and watches its state file.
@@ -61,11 +62,20 @@ function readState(): UpdateRunState | null {
   }
 }
 
+/**
+ * The helper's environment: without the chat marker (a dashboard started from a chat would make the helper's host restart
+ * go through another helper) and without the supervised marker (the helper is no supervised dashboard: with it, a
+ * rollback's dashboard restart would run detached and `rolled-back` would be written before the restart happened).
+ */
+export function helperEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { [HOST_SESSION_ENV]: _chat, [SUPERVISED_ENV]: _supervised, ...rest } = env;
+  return rest;
+}
+
 function spawnHelper(argv: string[], logPath: string): number {
   mkdirSync(dirname(logPath), { recursive: true, mode: 0o700 });
   const log = openSync(logPath, "a", 0o600);
-  // The chat marker (if this dashboard was started from one) would make the helper's host restart go through another helper.
-  const { [HOST_SESSION_ENV]: _chat, ...env } = process.env;
+  const env = helperEnv(process.env);
   try {
     // detached = its own session, so it survives this dashboard's exit (systemd KillMode=process, launchd AbandonProcessGroup).
     // Windows: not verified that the helper survives the task ending; docs/service.md says so.
@@ -112,10 +122,25 @@ export function probeUrlFor(bind: string | undefined, port: number): string {
  * "Update ready" marker when the helper is done (it has nothing to restart for it).
  */
 export async function startUpdateRun(probeUrl: string, d: RunDeps): Promise<UpdateRunState> {
+  // Set before the first await: two simultaneous POSTs would both pass the checks below and spawn two helpers.
+  if (starting) throw new CliError(alreadyRunning(), 1, "conflict");
+  starting = true;
+  try {
+    return await start(probeUrl, d);
+  } finally {
+    starting = false;
+  }
+}
+
+let starting = false;
+const alreadyRunning = () =>
+  `an update is already running (state ${updateStatePath()}, lock ${updateLockPath()}); if none really is (a crashed update whose process id was reused), delete both files and try again`;
+
+async function start(probeUrl: string, d: RunDeps): Promise<UpdateRunState> {
   const can = await d.installable();
   if (!can.ok) throw new CliError(can.why ?? "this copy cannot be updated here", 1, "conflict");
   const running = currentRun(d);
-  if ((running && !FINAL_PHASES.includes(running.phase)) || (await d.lockHeld())) throw new CliError("an update is already running", 1, "conflict");
+  if ((running && !FINAL_PHASES.includes(running.phase)) || (await d.lockHeld())) throw new CliError(alreadyRunning(), 1, "conflict");
   const argv = [d.execPath, "update", "--progress-file", updateStatePath(), ...(d.supervised ? ["--await-dashboard", "--probe-url", probeUrl] : [])];
   const pid = d.spawn(argv, updateLogPath());
   const state: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: pkg.version, to: null, pid, supervised: d.supervised };

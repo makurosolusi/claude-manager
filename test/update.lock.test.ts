@@ -55,13 +55,13 @@ describe("the update lock", () => {
     expect(order).toEqual(["first"]);
   });
 
-  posixOnly("a process id on this host").test("the dashboard's helper refuses while a terminal update holds the lock, and says so in its state file", async () => {
+  posixOnly("a process id on this host").test("the dashboard's helper refuses while another update holds the lock, and leaves that update's state file alone", async () => {
     writeLock(process.pid);
     const state = join(home.home, "run", "update-state.json");
-    expect(await updateHelperMain(state, { awaitDashboard: false, probeUrl: undefined })).toBe(1);
-    const run = JSON.parse(readFileSync(state, "utf8"));
-    expect(run).toMatchObject({ phase: "failed", supervised: false });
-    expect(run.error).toContain("an update is already running");
+    mkdirSync(dirname(state), { recursive: true });
+    writeFileSync(state, '{"winner":true}');
+    await expect(updateHelperMain(state, { awaitDashboard: false, probeUrl: undefined })).rejects.toThrow("an update is already running");
+    expect(readFileSync(state, "utf8")).toBe('{"winner":true}');
   });
 });
 
