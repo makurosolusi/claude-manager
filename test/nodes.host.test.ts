@@ -57,7 +57,7 @@ test("notice carries counts only and is withdrawn once acked", async () => {
   const h = start();
   await flush();
   expect(kids.length).toBe(1);
-  kids[0]!.line(env([item(1, "blocker"), item(2, "progress"), item(3, "progress")]));
+  kids[0]!.line(env([item(1, "blocker"), item(2, "approval"), item(3, "approval")]));
   await flush();
   const msg = shown.get("nodes.reports")!;
   expect(msg).toBe("n1: 3 new reports (1 blocker). Run `claude-manager nodes digest`");
@@ -143,10 +143,10 @@ test("ingest-driven recomputes are throttled to one per second, with a trailing 
   shown = new Map();
   const set = shown.set.bind(shown);
   shown.set = (k, v) => { calls.push(v); return set(k, v); };
-  kids[0]!.line(env([item(1, "progress")]));
+  kids[0]!.line(env([item(1, "approval")]));
   await flush();
-  kids[0]!.line(env([item(2, "progress")]));
-  kids[0]!.line(env([item(3, "progress")]));
+  kids[0]!.line(env([item(2, "approval")]));
+  kids[0]!.line(env([item(3, "approval")]));
   await flush();
   expect(calls).toEqual(["n1: 1 new report. Run `claude-manager nodes digest`"]);
   await new Promise((r) => setTimeout(r, 1100));

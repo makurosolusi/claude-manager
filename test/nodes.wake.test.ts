@@ -59,11 +59,34 @@ test("an idle manager is woken once, with the title only and marked as peer data
 
 test("5 reports within 60 s inject one message", async () => {
   const w = run();
-  for (let i = 1; i <= 5; i++) { now = T0 + i * 1000; w.onIngest("n1", [report(`r${i}`, i % 2 ? "done" : "blocker")]); }
+  for (let i = 1; i <= 5; i++) { now = T0 + i * 1000; w.onIngest("n1", [report(`r${i}`, "ask")]); }
   now = T0 + 1000 + BATCH_MS;
   await w.tick();
   expect(sent).toHaveLength(1);
   expect(sent[0]![1]).toStartWith("[claude-manager] 5 node reports from node n1:");
+});
+
+test("an unthreaded done, blocker or alert wakes nobody and counts no turn; an ask wakes", async () => {
+  const w = run();
+  w.onIngest("n1", [report("d1", "done"), report("b1", "blocker"), report("a1", "alert")]);
+  now = T0 + BATCH_MS;
+  await w.tick();
+  expect(sent).toEqual([]);
+  expect(getThread(db, "n1", "d1")).toBeNull();
+  w.onIngest("n1", [report("q1", "ask")]);
+  now += BATCH_MS;
+  await w.tick();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]![1]).toContain("[q1]");
+});
+
+test("a done on a thread whose laptop manager is known still wakes it", async () => {
+  const w = run();
+  w.onIngest("n1", [report("t1", "ask")]);
+  w.onIngest("n1", [report("t2", "done", { thread: "t1" })]);
+  now = T0 + BATCH_MS;
+  await w.tick();
+  expect(sent[0]![1]).toContain("t2");
 });
 
 test("progress reports wake nobody and count no turn", async () => {
@@ -97,7 +120,7 @@ test("a reply offered without a manager (inbound with no --manager) wakes the de
 
 test("a held (budget-paused) wake stays queued, logs once, and goes out after the pause", async () => {
   const w = run();
-  w.onIngest("n1", [report("a", "blocker")]);
+  w.onIngest("n1", [report("a", "ask")]);
   answer = "held";
   now = T0 + BATCH_MS;
   for (let i = 0; i < 3; i++) { await w.tick(); now += WAKE_GAP_MS; }
@@ -185,12 +208,12 @@ test("a background shell's end, an unknown task, a manager's message and a forwa
 
 test("a node is woken at most once per 2 minutes, and another node is not held by it", async () => {
   const w = run();
-  w.onIngest("n1", [report("a", "done")]);
+  w.onIngest("n1", [report("a", "ask")]);
   now = T0 + BATCH_MS;
   await w.tick();
   const t1 = now;
-  w.onIngest("n1", [report("b", "done")]);
-  w.onIngest("n2", [report("c", "done")]);
+  w.onIngest("n1", [report("b", "ask")]);
+  w.onIngest("n2", [report("c", "ask")]);
   now = t1 + BATCH_MS;
   await w.tick();
   expect(sent.map(([, t]) => t.match(/\[(\w)\]/)![1])).toEqual(["a", "c"]);
@@ -201,7 +224,7 @@ test("a node is woken at most once per 2 minutes, and another node is not held b
 
 test("a failed injection is retried after the gap; a missing manager drops the batch", async () => {
   const w = run();
-  w.onIngest("n1", [report("a", "alert")]);
+  w.onIngest("n1", [report("a", "ask")]);
   answer = new Error("spawn failed");
   now = T0 + BATCH_MS;
   await w.tick();

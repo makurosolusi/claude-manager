@@ -12,7 +12,12 @@ export interface IngestResult { added: number; cursor: number; reset: boolean; r
 
 /** Most unacked reports kept per node; a node that floods past it is dropped with one alert row until the owner acks. */
 export const INBOX_UNACKED_MAX = 2000;
-const ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+/** Kinds that need no action: stored already read, so they never count as unread. */
+const FYI_KINDS: readonly string[] = ["progress", "done"];
+/** Days a handled report is kept before it is deleted. */
+export const INBOX_ARCHIVE_DAYS = 30;
+const DAY_MS = 86_400_000;
+const ID_RE =/^[A-Za-z0-9._:-]{1,64}$/;
 const MANAGER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** Largest gap the laptop believes; anything bigger is a fabricated number. */
 const GAP_MAX = 1_000_000_000;
@@ -60,14 +65,16 @@ export function ingest(db: Database, node: string, env: Envelope, now = Date.now
     if (!row) throw new CliError(`unknown node ${JSON.stringify(node)}`);
     const instanceId = text(env.instanceId, 64);
     const reset = env.reset === true || (row.instanceId !== null && row.instanceId !== instanceId);
+    // handled reports older than the archive window go; unread ones stay until the owner acks
+    db.run("DELETE FROM inbox WHERE node=? AND ackedAt IS NOT NULL AND receivedAt < ?", [node, now - INBOX_ARCHIVE_DAYS * DAY_MS]);
     let added = 0;
     let room = INBOX_UNACKED_MAX - db.query<{ c: number }, [string]>("SELECT COUNT(*) AS c FROM inbox WHERE node=? AND ackedAt IS NULL").get(node)!.c;
     let dropped = 0;
     const inserted: OutboxItem[] = [];
     for (const it of items) {
       if (room <= 0) { dropped++; continue; }
-      const n = db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt,managerId,label,project,thread) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        [it.id, node, it.rowid, it.kind, it.title, it.body, JSON.stringify(it.refs), it.createdAt, now, it.managerId ?? null, it.label ?? null, it.project ?? null, it.thread ?? null]).changes;
+      const n = db.run("INSERT OR IGNORE INTO inbox (id,node,rowid,kind,title,body,refs,createdAt,receivedAt,managerId,label,project,thread,ackedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [it.id, node, it.rowid, it.kind, it.title, it.body, JSON.stringify(it.refs), it.createdAt, now, it.managerId ?? null, it.label ?? null, it.project ?? null, it.thread ?? null, FYI_KINDS.includes(it.kind) ? now : null]).changes;
       if (n === 1) inserted.push(it);
       added += n;
       room -= n;

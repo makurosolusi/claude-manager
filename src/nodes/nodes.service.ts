@@ -203,7 +203,7 @@ export function reportsOf(db: Database, node: string, q: ReportQuery): ReportPag
   }
   const where = `node=?${unreadOnly ? " AND ackedAt IS NULL" : ""}${q.kind === undefined ? "" : " AND kind=?"}`;
   const args = q.kind === undefined ? [node, q.limit, offset] : [node, q.kind, q.limit, offset];
-  const rows = db.query<ReportRow, (string | number)[]>(`SELECT id, node, label, kind, title, body, refs, createdAt, ackedAt FROM inbox WHERE ${where} ORDER BY ackedAt IS NOT NULL, ${rank}, createdAt DESC, rowid DESC LIMIT ? OFFSET ?`).all(...args);
+  const rows = db.query<ReportRow, (string | number)[]>(`SELECT id, node, label, kind, title, body, refs, createdAt, ackedAt FROM inbox WHERE ${where} ORDER BY ackedAt IS NOT NULL, CASE WHEN ackedAt IS NULL THEN ${rank} ELSE 0 END, createdAt DESC, rowid DESC LIMIT ? OFFSET ?`).all(...args);
   const reports = rows.map((r) => ({ id: r.id, kind: cleanKind(r.kind), title: cleanLine(r.title, TITLE_MAX), body: r.body.split("\n").map((l) => cleanLine(l, BODY_MAX)).join("\n"), refs: (JSON.parse(r.refs) as string[]).map((x) => cleanLine(x, REF_MAX)), createdAt: r.createdAt, ackedAt: r.ackedAt, from: cleanLabel(reportFrom(r)) }));
   return { reports, total, unread, byKind, next: offset + reports.length < total ? offset + reports.length : null };
 }

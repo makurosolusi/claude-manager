@@ -21,7 +21,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-const item = (rowid: number): OutboxItem => ({ id: `id-${rowid}`, v: 1, kind: "progress", title: `t${rowid}`, body: "", refs: [], createdAt: 10 + rowid, rowid });
+const item = (rowid: number): OutboxItem => ({ id: `id-${rowid}`, v: 1, kind: "blocker", title: `t${rowid}`, body: "", refs: [], createdAt: 10 + rowid, rowid });
 const env = (items: OutboxItem[], over: Partial<Envelope> = {}): Envelope => ({ protocol: 1, nodeVersion: "3.0.0", instanceId: "I1", nodeName: "n1", items, ...over });
 const cursor = (n = "n1") => db.query<{ cursor: number }, [string]>("SELECT cursor FROM nodes WHERE name=?").get(n)!.cursor;
 
@@ -120,6 +120,28 @@ test("unacked rows per node are capped; one alert marks the overflow and other n
   expect(ingest(db, "n2", env([item(1)], { nodeName: "n2" })).added).toBe(1);
   ack(db, { all: true, node: "n1" });
   expect(ingest(db, "n1", env([item(5004)]), 102).added).toBe(1);
+});
+
+test("progress and done arrive read; blocker, ask, approval and alert stay unread", () => {
+  const kinds = ["progress", "done", "blocker", "ask", "approval", "alert"] as const;
+  ingest(db, "n1", env(kinds.map((kind, i) => ({ ...item(i + 1), kind }))), 500);
+  const acked = db.query<{ kind: string; ackedAt: number | null }, []>("SELECT kind, ackedAt FROM inbox ORDER BY rowid").all();
+  expect(acked.map((r) => [r.kind, r.ackedAt])).toEqual([["progress", 500], ["done", 500], ["blocker", null], ["ask", null], ["approval", null], ["alert", null]]);
+  expect(unacked(db, "n1").map((r) => r.kind)).toEqual(["blocker", "ask", "approval", "alert"]);
+});
+
+test("handled reports are deleted after 30 days; unread ones and other nodes' stay", () => {
+  const DAY = 86_400_000;
+  const old = (id: string, node: string, ackedAt: number | null, receivedAt: number) =>
+    db.run("INSERT INTO inbox (id,node,kind,title,createdAt,receivedAt,ackedAt) VALUES (?,?,'done','t',1,?,?)", [id, node, receivedAt, ackedAt]);
+  const now = 100 * DAY;
+  old("old-read", "n1", 1, now - 31 * DAY);
+  old("new-read", "n1", 1, now - 29 * DAY);
+  old("old-unread", "n1", null, now - 31 * DAY);
+  old("other-node", "n2", 1, now - 31 * DAY);
+  ingest(db, "n1", env([]), now);
+  const ids = db.query<{ id: string }, []>("SELECT id FROM inbox ORDER BY id").all().map((r) => r.id);
+  expect(ids).toEqual(["new-read", "old-unread", "other-node"]);
 });
 
 test("a report's thread is kept, and a malformed thread is dropped", () => {

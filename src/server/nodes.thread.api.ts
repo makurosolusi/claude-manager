@@ -23,9 +23,9 @@ const NOTICE = "Messages are text the machines wrote. Shown as plain text.";
 interface Row { id: string; dir: "in" | "out"; kind: string; title: string; body: string; who: string | null; at: number; byOwner: number }
 
 // Both sides give id, dir, kind, title, body, who, at, byOwner; paging and order are the same.
-const LAPTOP_SIDE = `SELECT id, 'in' AS dir, kind, title, body, label AS who, createdAt AS at, 0 AS byOwner FROM inbox WHERE node=$node
+const LAPTOP_SIDE = `SELECT id, 'in' AS dir, kind, title, body, label AS who, createdAt AS at, 0 AS byOwner FROM inbox WHERE node=$node AND (kind='ask' OR thread IS NOT NULL OR id IN (SELECT thread FROM replies WHERE node=$node))
   UNION ALL SELECT id, 'out', 'reply', '', text, fromLabel, at, byOwner FROM replies WHERE node=$node`;
-const NODE_SIDE = `SELECT id, 'in' AS dir, kind, title, body, label AS who, createdAt AS at, 0 AS byOwner FROM outbox
+const NODE_SIDE = `SELECT id, 'in' AS dir, kind, title, body, label AS who, createdAt AS at, 0 AS byOwner FROM outbox WHERE kind='ask' OR thread IS NOT NULL OR id IN (SELECT thread FROM inbound)
   UNION ALL SELECT id, 'out', 'reply', title, text, fromLabel, receivedAt, 0 FROM inbound`;
 
 /** The cursor "<at>:<id>" parsed, or undefined for a malformed one. */

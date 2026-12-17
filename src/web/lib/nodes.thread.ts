@@ -8,7 +8,7 @@ export type { NodeThread, PrincipalThread, ThreadMessage };
 export type ThreadPager = (q: { limit: number; before?: string }) => Promise<NodeThread>;
 
 /** Lines of a message shown before "Show more". */
-export const THREAD_CLAMP_LINES = 6;
+export const THREAD_CLAMP_LINES = 3;
 /** Characters per line below which a text is not assumed to wrap (before it is measured). */
 const CHARS_PER_LINE = 80;
 

@@ -129,11 +129,11 @@ describe("merged forwards and the add form", () => {
 });
 
 describe("reports, wizard, summary and the rest", () => {
-  test("reports start by loading, with a filter row and Mark all done", () => {
+  test("reports start by loading, with a filter row and Mark all read", () => {
     const o = renderToStaticMarkup(<RemoteReports name="build-box" unread={2} now={Date.now()} notify={notify} onChanged={notify} />);
     expect(o).toContain("Loading reports");
     expect(o).toContain("Unread only");
-    expect(o).toContain("Mark all done");
+    expect(o).toContain("Mark all read");
     expect(kindTone("blocker")).toBe("danger");
     expect(kindTone("whatever")).toBe("neutral");
   });
@@ -165,8 +165,8 @@ describe("reports, wizard, summary and the rest", () => {
 });
 
 describe("reports mark-done label", () => {
-  test("unfiltered it says Mark all done", () => {
+  test("unfiltered it says Mark all read", () => {
     const o = renderToStaticMarkup(<RemoteReports name="build-box" unread={2} now={Date.now()} notify={notify} onChanged={notify} />);
-    expect(o).toContain("Mark all done");
+    expect(o).toContain("Mark all read");
   });
 });
