@@ -19,6 +19,8 @@ const TOGGLES = [
 ];
 // Spellings that hide the CLI's name or its words from a parser: a variable, xargs, a quoted text piped on.
 const INDIRECT = [bash("c=claude-manager; $c sleep on --reason x"), bash('echo "sleep on --reason x" | xargs claude-manager'), bash("echo sleep off | xargs -n2 claude-manager")];
+// Everyday work that merely mentions the words: quoted text for grep, git or a test filter, never the CLI.
+const MENTIONS = [bash('grep -rn "sleep on" src'), bash('git commit -m "fix: sleep on wake"'), bash('bun test -t "sleep on"'), bash("rg 'sleep off' docs && echo done")];
 const READS = [bash("sleep 5"), bash("sleep 30 && echo done"),bash("claude-manager sleep status"), bash("claude-manager sleep report --last"), { tool_name: SLEEP_TOOL, tool_input: { action: "status" } }];
 
 describe("who may toggle sleep", () => {
@@ -37,7 +39,7 @@ describe("who may toggle sleep", () => {
 
     test(`protection ${protect}: the main session's toggle is not denied by the worker rule, and reading sleep is free for a worker`, () => {
       for (const input of TOGGLES) expect([JSON.stringify(input.tool_input), hook({ ...input, ...MAIN }, protect).rule]).not.toContainEqual("worker:sleep");
-      for (const input of READS) expect([JSON.stringify(input.tool_input), hook({ ...input, ...WORKER }, protect).rule]).not.toContainEqual("worker:sleep");
+      for (const input of [...READS, ...MENTIONS]) expect([JSON.stringify(input.tool_input), hook({ ...input, ...WORKER }, protect).rule]).not.toContainEqual("worker:sleep");
     });
   }
 });

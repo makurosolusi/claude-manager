@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, realpathSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { appDir } from "../src/app.paths.ts";
+import { isProtectionFile } from "../src/policy/policy.three.ts";
 import { dirname, join } from "node:path";
 import { loadConfig } from "../src/config/config.store.ts";
 import type { Caller } from "../src/control/control.caller.ts";
@@ -78,14 +80,11 @@ describe("changeSleep", () => {
 
   test("a change that cannot be logged is not left standing: a new sleep is turned back off and the call fails", async () => {
     await enforced();
-    const dir = dirname(sleepEventsPath());
-    mkdirSync(dir, { recursive: true });
-    chmodSync(dir, 0o500); // read-only folder: the log can be read (empty) but not appended
-    try {
-      await expect(on(AGENT)).rejects.toThrow(/not logged.*turned back off/);
-    } finally {
-      chmodSync(dir, 0o700);
-    }
+    mkdirSync(dirname(sleepEventsPath()), { recursive: true });
+    writeFileSync(sleepEventsPath(), "");
+    chmodSync(sleepEventsPath(), 0o400); // a read-only log: it reads (empty) but cannot be appended
+    await expect(on(AGENT)).rejects.toThrow(/not logged.*turned back off/);
+    expect(isProtectionFile(join(appDir(), "sleep", "change.lock"), undefined, ctx.home)).toBe(true);
     expect((await loadConfig()).policy!.sleep).toBeUndefined();
   });
 
