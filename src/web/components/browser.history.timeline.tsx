@@ -14,11 +14,8 @@ const RESULT_VARIANT: Record<LedgerResult, "secondary" | "destructive" | "outlin
 /** HH:MM:SS of an epoch ms in the viewer's zone. */
 export const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour12: false });
 
-/**
- * A thumbnail. The route needs the dashboard token, which an <img> cannot send, so the picture is fetched with it and shown
- * from a blob link (freed on unmount); until then, or when the fetch fails, a grey box stands in (`data-thumb` names the route).
- */
-export function Thumb({ url, alt }: { url: string; alt: string }) {
+/** The blob link of a thumbnail (null until it is fetched, or when it cannot be). The route needs the dashboard token, which an <img> cannot send; the link is freed on unmount. */
+export function useThumbSrc(url: string): string | null {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let made: string | null = null;
@@ -32,8 +29,14 @@ export function Thumb({ url, alt }: { url: string; alt: string }) {
     })().catch(() => { /* no picture: the grey box stays, the row still reads */ });
     return () => { live = false; if (made) URL.revokeObjectURL(made); };
   }, [url]);
+  return src;
+}
+
+/** A thumbnail; until it arrives, or when it cannot be fetched, a grey box stands in. */
+export function Thumb({ url, alt }: { url: string; alt: string }) {
+  const src = useThumbSrc(url);
   return src
-    ? <a href={src} target="_blank" rel="noreferrer" className="shrink-0"><img src={src} alt={alt} className="h-14 w-24 rounded border object-cover object-top" /></a>
+    ?<a href={src} target="_blank" rel="noreferrer" className="shrink-0"><img src={src} alt={alt} className="h-14 w-24 rounded border object-cover object-top" /></a>
     : <SkeletonBar className="h-14 w-24 shrink-0 border" />;
 }
 

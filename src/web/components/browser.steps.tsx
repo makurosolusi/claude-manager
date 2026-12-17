@@ -1,0 +1,64 @@
+import { useState } from "react";
+import type { StepRow } from "../../server/browser.steps.ts";
+import { BrowserLightbox } from "@/components/browser.lightbox.tsx";
+import { clock, Thumb, thumbUrl } from "@/components/browser.history.timeline.tsx";
+import { cn } from "@/lib/cn.ts";
+import { stillsOf } from "@/lib/use.browser.steps.ts";
+
+/** Pictures in the strip above the list (the lightbox steps through all of them). */
+const STRIP_MAX = 8;
+
+/** A run of equal steps (same verb, page and result) as one entry with a count. */
+export interface StepGroup { row: StepRow; count: number }
+
+/** Folds consecutive repeats (a retried click, a polled snapshot) into one entry; the entry keeps the newest row. */
+export function collapseRows(rows: readonly StepRow[]): StepGroup[] {
+  const out: StepGroup[] = [];
+  for (const row of rows) {
+    const last = out[out.length - 1];
+    if (last && last.row.verb === row.verb && last.row.target === row.target && last.row.result === row.result && !row.thumb && !last.row.thumb) out[out.length - 1] = { row, count: last.count + 1 };
+    else out.push({ row, count: 1 });
+  }
+  return out;
+}
+
+const TINT = { error: "bg-tone-danger-bg/60", denied: "bg-tone-warning-bg/60", ok: "" } as const;
+
+/** What a step took and what it saw, in a few words: "420 ms · 2 failed requests · 1 page error". */
+export function stepFacts(r: Pick<StepRow, "ms" | "net" | "pageErr" | "reason">): string {
+  const n = (v: number | undefined, one: string, many: string) => (v ? `${v} ${v === 1 ? one : many}` : null);
+  return [r.reason ?? null, r.ms === undefined ? null : r.ms >= 1000 ? `${(r.ms / 1000).toFixed(1)} s` : `${r.ms} ms`, n(r.net, "failed request", "failed requests"), n(r.pageErr, "page error", "page errors")].filter(Boolean).join(" · ");
+}
+
+/** The agent's steps, newest first, repeats folded, refused and failed steps tinted; a step with a picture opens it large. */
+export function BrowserSteps({ rows, loading, error }: { rows: readonly StepRow[]; loading?: boolean; error?: string | null }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const stills = stillsOf(rows);
+  const groups = collapseRows(rows).reverse();
+  const show = (r: StepRow) => { const i = stills.findIndex((s) => s.n === r.n); if (i >= 0) setOpen(i); };
+  return (
+    <section aria-label="Agent steps" className="flex min-h-0 flex-col">
+      {stills.length > 0 && (
+        <ul aria-label="Pictures" className="flex flex-none gap-1.5 overflow-x-auto border-b px-2 py-1.5">
+          {stills.slice(-STRIP_MAX).map((r) => (
+            <li key={r.n} className="flex-none"><button type="button" onClick={() => show(r)} aria-label={`Open the page after ${r.verb}`} className="focus-ring rounded"><Thumb url={thumbUrl(r.session, r.thumb!)} alt="" /></button></li>
+          ))}
+        </ul>
+      )}
+      {error && <p role="alert" className="px-3 py-2 text-xs text-tone-danger-fg">{error}</p>}
+      {rows.length === 0 && !error && <p className="px-3 py-2 text-xs text-muted-foreground">{loading ? "Loading steps…" : "No steps yet. They appear here as the agent works."}</p>}
+      <ol aria-label="Steps" className="min-h-0 flex-1 overflow-y-auto">
+        {groups.map(({ row, count }) => (
+          <li key={row.n} data-result={row.result} className={cn("flex items-baseline gap-2 border-b px-3 py-1 text-xs", TINT[row.result])}>
+            <time dateTime={new Date(row.ts).toISOString()} className="flex-none font-mono text-muted-foreground">{clock(row.ts)}</time>
+            <button type="button" disabled={!row.thumb} onClick={() => show(row)} className="focus-ring flex-none rounded font-mono font-medium enabled:underline">{row.verb}</button>
+            {count > 1 && <span className="flex-none rounded bg-muted px-1 tabular-nums">×{count}</span>}
+            <span className="min-w-0 flex-1 truncate text-muted-foreground" title={row.target}>{row.target}</span>
+            <span className="flex-none text-muted-foreground">{row.result === "denied" ? `refused${row.reason ? ` · ${row.reason}` : ""}` : stepFacts(row)}</span>
+          </li>
+        ))}
+      </ol>
+      {open !== null && <BrowserLightbox stills={stills} at={open} onStep={setOpen} onClose={() => setOpen(null)} />}
+    </section>
+  );
+}

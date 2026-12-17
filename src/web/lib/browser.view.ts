@@ -1,4 +1,5 @@
 import type { SessionRec } from "../../browser/browser.types.ts";
+import type { Anomaly, SessionSignals } from "../../browser/browser.signals.ts";
 import type { ProfileInfo } from "../../browser/browser.profiles.ts";
 import type { BrowserKeyCommand } from "../../server/managers.types.ts";
 import type { RowStatus } from "./managers.status.ts";
@@ -10,7 +11,14 @@ import { fmtRelative } from "./format.ts";
  * A session as `bevent` and GET /api/browser/sessions send it: the stored record plus when the owner's control ends by itself
  * (epoch ms, null while the agent holds it or someone is still watching). The server always sets startedBy/attached/login (v2).
  */
-export type BrowserSession = SessionRec & { handBackAt?: number | null; needsYou?: { reason: string; at: number } | null };
+export type BrowserSession = SessionRec & {
+  handBackAt?: number | null;
+  needsYou?: { reason: string; at: number } | null;
+  /** The chat that opened or uses the session, signals and badges: only in the pushed list (the plain GET leaves them out). */
+  chat?: string | null;
+  signals?: SessionSignals | null;
+  anomalies?: Anomaly[];
+};
 
 /**
  * Why the agent waits for the owner, or null. On an agent's browser the owner taking over answers it. On the owner's

@@ -7,11 +7,13 @@ import { PANEL_TABS, PanelTabBar } from "@/components/workspace.panel.tabbar.tsx
 import { EditorTabs, fileTabId } from "@/components/workspace.tabs.tsx";
 import { FileTree } from "@/components/workspace.tree.tsx";
 import { ShellTab } from "@/components/workspace.shell.tsx";
-import { PreviewTab } from "@/components/workspace.preview.tsx";
+import { WorkspaceBrowser } from "@/components/workspace.browser.tsx";
 import { SuggestStrip, useSuggestions } from "@/components/workspace.suggest.tsx";
 import { onDiskChange } from "@/lib/workspace.badges.ts";
 import { usePreviews } from "@/lib/workspace.preview.ts";
-import { stopWhy, type SuggestAct } from "@/lib/workspace.suggest.ts";
+import type { SuggestAct } from "@/lib/workspace.suggest.ts";
+import { useShellCrashToast } from "@/lib/workspace.panel.notices.ts";
+import { useWorkspaceBrowser } from "@/lib/use.workspace.browser.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { baseName } from "@/lib/workspace.files.ts";
@@ -30,11 +32,11 @@ export const PANEL_TOGGLE_ID = "workspace-panel-toggle";
 const START_WAIT_MS = 60_000;
 const START_POLL_MS = 400;
 
-interface Props { ctl: PanelController; rootId: string; changes: ChangesState; onMention: (path: string) => void; /** A selection's "Mention in chat": chips in the composer. */ onMentionItems: (items: Mention[]) => void; /** "Ask Claude to fix": puts the text in the chat box; the owner presses send. */ onAsk: (text: string) => void }
+interface Props { ctl: PanelController; rootId: string; /** The open chat: the agent browser of this chat is the one the Browser tab follows. */ chatId?: string | null; changes: ChangesState; onMention: (path: string) => void; /** A selection's "Mention in chat": chips in the composer. */ onMentionItems: (items: Mention[]) => void; /** "Ask Claude to fix": puts the text in the chat box; the owner presses send. */ onAsk: (text: string) => void }
 
 /** Files / Editor / Changes beside the chat from 1024 px, a full-screen sheet below. It is built on first open and then only hidden,
  *  and every open file keeps its own editor, so unsaved edits survive closing the panel and switching files. */
-export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems, onAsk }: Props) {
+export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention, onMentionItems, onAsk }: Props) {
   const wide = useWide();
   const [built, setBuilt] = useState(ctl.open);
   const [files, setFiles] = useState<string[]>([]);
@@ -55,21 +57,14 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
   const pv = usePreviews(rootId, built && open, open && tab === "preview");
   const suggestions = useSuggestions(socket, rootId, built, { detect: pv.detect, previews: pv.items, shells: shells.state.items });
   const previewUp = pv.items.some((p) => p.state === "up");
+  const agentShown = ctl.source === "agent";
+  const browser = useWorkspaceBrowser({ chatId, on: built && open && agentShown, keys: open && tab === "preview" && agentShown });
   const setDirtyFor = useCallback((p: string, d: boolean) => setDirtyMap((m) => (!!m[p] === d ? m : { ...m, [p]: d })), []);
 
   usePanelShortcuts(ctl, () => void shells.create());
   useEffect(() => { if (open) setBuilt(true); }, [open]);
-  // Notices: a task that crashed, and an open file that changed on disk (or met unsaved edits).
-  const seenRunning = useRef(new Set<string>());
-  useEffect(() => {
-    for (const s of shells.state.items) {
-      if (s.state === "running") { seenRunning.current.add(s.id); continue; }
-      // Only a shell watched running that then exited toasts; ones already dead when the panel opened stay quiet.
-      if (s.command === null || !(s.exit?.code || s.exit?.signal) || !seenRunning.current.delete(s.id)) continue;
-      const command = s.command;
-      setToast({ tone: "danger", text: `\`${command}\` ${stopWhy(s)}.`, action: { label: "Restart", onClick: () => { void shells.create(command); setTab("terminal"); } }, also: { label: "Show terminal", onClick: () => { shells.select(s.id); setTab("terminal"); } } });
-    }
-  }, [shells.state.items]);
+  useShellCrashToast(shells.state.items, setToast, { restart: (c) => { void shells.create(c); setTab("terminal"); }, show: (id) => { shells.select(id); setTab("terminal"); } });
+  // Notice: an open file that changed on disk (or met unsaved edits).
   useEffect(() => onDiskChange((path, conflict) => setToast({
     tone: conflict ? "warning" : "info",
     text: conflict ? `${baseName(path)} changed on disk while you have unsaved edits.` : `${baseName(path)} changed on disk and was reloaded.`,
@@ -115,14 +110,14 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
       await new Promise((r) => setTimeout(r, START_POLL_MS));
     }
     const made = port !== undefined ? await pv.add({ kind: "port", port }) : null;
-    if (made) { setTab("preview"); return; }
+    if (made) { ctl.showApp(); return; }
     setToast({ tone: "warning", text: `\`${command}\` did not report a port, so there is nothing to preview yet.`, action: { label: "Show terminal", onClick: () => { shells.select(id); setTab("terminal"); } } });
   };
   /** A suggestion's button. */
   const act = (a: SuggestAct, key: string) => {
     if (a.kind === "start") void startAndPreview(a.command);
     else if (a.kind === "restart") { void shells.create(a.command); setTab("terminal"); }
-    else if (a.kind === "static" || a.kind === "port") void pv.add(a.kind === "static" ? { kind: "static" } : { kind: "port", port: a.port }).then((i) => { if (i) setTab("preview"); });
+    else if (a.kind === "static" || a.kind === "port") void pv.add(a.kind === "static" ? { kind: "static" } : { kind: "port", port: a.port }).then((i) => { if (i) ctl.showApp(); });
     else if (a.kind === "open") showLine(a.file, a.line);
     else ask(a.text);
     if (a.kind === "open" || a.kind === "ask" || a.kind === "restart") suggestions.dismiss(key);
@@ -153,7 +148,7 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
   return (
     <aside id={PANEL_ID} aria-label="Files and changes" hidden={!open} className={`flex min-h-0 flex-col bg-background pt-[env(safe-area-inset-top)] ${shell}`}>
       <div className="flex h-11 flex-none items-center gap-2 border-b px-2 max-sm:h-14">
-        <PanelTabBar panelId={PANEL_ID} tab={tab} onSelect={setTab} onClose={close} back={!wide} listRef={tabs} count={count} openFiles={files.length} unsaved={dirty} previewError={previewError} previewUp={previewUp} unseenShell={unseenShell} />
+        <PanelTabBar panelId={PANEL_ID} tab={tab} onSelect={setTab} onClose={close} back={!wide} listRef={tabs} count={count} openFiles={files.length} unsaved={dirty} previewError={previewError} previewUp={previewUp} unseenShell={unseenShell} browserAlert={browser.alert} />
       </div>
       <p data-panel-summary className="flex-none truncate border-b px-3 py-1 text-meta text-muted-foreground">{panelSummary({ changes: count, openFiles: files.length, previewUp, shells: shells.state.items.length })}</p>
       {built && PANEL_TABS.map((t) => (
@@ -171,7 +166,8 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention, onMentionItems
             </>
           )}
           {t.id === "terminal" && <ShellTab socket={socket} shells={shells} />}
-          {t.id === "preview" && <PreviewTab pv={pv} entry={pv.detect?.staticEntry ?? null} onError={(m, f) => onPreviewError(m, f, m.source?.line)} onOpenFile={showLine} onAsk={ask} />}
+          {t.id === "preview" && <WorkspaceBrowser source={ctl.source ?? "app"} onSource={ctl.setSource} visible={open && tab === "preview"} wb={browser} chatId={chatId} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onToast={onToast}
+            preview={{ pv, entry: pv.detect?.staticEntry ?? null, onError: (m, f) => onPreviewError(m, f, m.source?.line), onOpenFile: showLine, onAsk: ask }} />}
           {t.id === "changes" && <ChangesTab root={rootId} state={changes} focusEntry={ctl.entry} onToast={onToast} />}
         </div>
       ))}

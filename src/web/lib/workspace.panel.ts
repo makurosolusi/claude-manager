@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { readSource, saveSource, type BrowserSource } from "./workspace.browser.ts";
 
 export type PanelTab = "files" | "editor" | "changes" | "terminal" | "preview";
 
@@ -14,13 +15,21 @@ export function usePanelController(rootId?: string) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<PanelTab>("files");
   const [selection, setSelection] = useState<PanelSelection>(NONE);
+  const [source, setSourceState] = useState<BrowserSource>(readSource);
+  const [max, setMax] = useState(false);
+  /** The Browser tab's source: kept between visits. */
+  const setSource = useCallback((s: BrowserSource) => { saveSource(s); setSourceState(s); }, []);
+  /** "My app": a started or added preview shows in the Browser tab's first source. */
+  const showApp = useCallback(() => { setSource("app"); setTab("preview"); }, [setSource]);
+  /** "Watch agent browser": opens the panel on the agent's live view. */
+  const showAgent = useCallback(() => { setSource("agent"); setTab("preview"); setOpen(true); }, [setSource]);
   const { file, entry } = selectionFor(selection, rootId);
   const setFile = useCallback((f: string | null) => setSelection((s) => ({ ...selectionFor(s, rootId), file: f })), [rootId]);
   /** The pill under a reply: show that reply's changes. */
   const openChanges = useCallback((entryId: string) => { setSelection((s) => ({ ...selectionFor(s, rootId), entry: entryId })); setTab("changes"); setOpen(true); }, [rootId]);
   /** A file chip in the chat: open that file in the editor. */
   const openFile = useCallback((path: string) => { setFile(path); setTab("editor"); setOpen(true); }, [setFile]);
-  return { open, setOpen, tab, setTab, file, setFile, entry, openChanges, openFile, toggle: () => setOpen((o) => !o) };
+  return { open, setOpen, tab, setTab, file, setFile, entry, openChanges, openFile, source, setSource, showApp, showAgent, max, setMax, toggle: () => setOpen((o) => !o) };
 }
 export type PanelController = ReturnType<typeof usePanelController>;
 
