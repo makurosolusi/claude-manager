@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { ChatLink } from "@/components/chat.link.tsx";
 import { LinkImages } from "@/components/chat.link.images.tsx";
+import { PathedText } from "@/components/chat.path.tsx";
+import { PathPreviews } from "@/components/chat.preview.tsx";
 import { imageUrls, linkify } from "@/lib/chat.links.ts";
+import { PathContext, useFileInfos } from "@/lib/chat.paths.context.ts";
+import { previewFiles, splitPaths } from "@/lib/chat.paths.ts";
 import { splitMessage } from "@/lib/message.text.ts";
 
 /** How long the Copy button shows "Copied". */
@@ -38,14 +42,18 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 export function MessageText({ text, caret = false }: { text: string; caret?: boolean }) {
   const segments = splitMessage(text);
   const parts = segments.map((s) => (s.kind === "text" ? linkify(s.text) : []));
+  // File paths in the text and in inline code; the server says which exist (not while the text still streams).
+  const paths = segments.flatMap((s, i) => (s.kind === "code" ? splitPaths(s.text) : s.kind === "text" ? parts[i]!.flatMap((p) => (p.kind === "text" ? splitPaths(p.text) : [])) : []));
+  const infos = useFileInfos(paths, useContext(PathContext).root, !caret);
   return (
     <div className="min-w-0 text-sm leading-relaxed break-words whitespace-pre-wrap">
       {segments.map((s, i) =>
         s.kind === "fence" ? <CodeBlock key={i} lang={s.lang} code={s.code} />
-        : s.kind === "code" ? <code key={i} className="rounded-sm bg-muted px-1 py-px font-mono text-[0.9em]">{s.text}</code>
-        : <span key={i}>{parts[i]!.map((p, j) => (p.kind === "link" ? <ChatLink key={j} url={p.url} label={p.label} /> : p.text))}</span>,
+        : s.kind === "code" ? <code key={i} className="rounded-sm bg-muted px-1 py-px font-mono text-[0.9em]"><PathedText parts={splitPaths(s.text)} infos={infos} /></code>
+        : <span key={i}>{parts[i]!.map((p, j) => (p.kind === "link" ? <ChatLink key={j} url={p.url} label={p.label} /> : <PathedText key={j} parts={splitPaths(p.text)} infos={infos} />))}</span>,
       )}
       <LinkImages urls={imageUrls(parts.flat())} />
+      <PathPreviews infos={previewFiles(paths, infos)} />
       {caret && <StreamCaret />}
     </div>
   );

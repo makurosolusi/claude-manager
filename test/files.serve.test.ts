@@ -184,6 +184,26 @@ describe("exists", () => {
   });
 });
 
+describe("exists with a project", () => {
+  test("root=<project id> reads a relative path inside that project; one that climbs out, a missing one and an unknown project are not found", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    mkdirSync(join(cwd, "src"), { recursive: true });
+    writeFileSync(join(cwd, "src", "y.ts"), "y");
+    const mod = makeFilesServeModule(async () => [{ raw: cwd, real: realpathSync(cwd), project: true }]);
+    const ask = async (root: string, ...paths: string[]) => {
+      const url = new URL(`${BASE}/api/files/exists?${new URLSearchParams([["root", root], ...paths.map((p) => ["path", p])])}`);
+      return (await mod.read(db as never, url, new Request(url, { headers: HEADERS }), RW, PORT))!;
+    };
+    const res = await ask(cwd, "src/y.ts", "./src/y.ts", "../x", "nope.md");
+    const files = ((await res.json()) as { files: Record<string, { rel: string; real: string; project: string } | null> }).files;
+    expect(files["src/y.ts"]).toMatchObject({ rel: "src/y.ts", real: join(realpathSync(cwd), "src", "y.ts") });
+    expect(files["./src/y.ts"]?.rel).toBe("src/y.ts");
+    expect(files["../x"]).toBeNull();
+    expect(files["nope.md"]).toBeNull();
+    expect((await ask("/nowhere", "a.md")).status).toBe(404);
+  });
+});
+
 describe("through the dashboard, with the real folder list", () => {
   test("a registered project and the browser shots folder are served; HEAD is let through the method guard", async () => {
     const { db, cwd } = makeProject(ctx.home);
