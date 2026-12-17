@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { alertsPending } from "../alerts/alerts.queue.ts";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
+import { outOfBandResult } from "../policy/browser.outofband.ts";
 import { noteContext } from "../policy/context.nudge.ts";
 import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
 import { noteTaskStop } from "../policy/heartbeat.stop.ts";
@@ -88,7 +89,7 @@ export async function runPreToolUse(): Promise<number> {
   if (!input || typeof input !== "object" || Array.isArray(input)) return 0;
   attempt("heartbeat", () => beat(input));
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
-  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
+  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? attempt("browser guard", () => outOfBandResult(input)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
   // The brief a manager hands a worker is saved for its SubagentStart (spawn.brief.ts); the call itself is never changed.
   if (result?.decision !== "deny" && (input.tool_name === "Agent" || input.tool_name === "Task")) {
