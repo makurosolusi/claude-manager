@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { ack, ingest, INBOX_UNACKED_MAX, takeSend, unacked } from "../src/nodes/nodes.inbox.ts";
-import type { Envelope, OutboxItem } from "../src/nodes/nodes.types.ts";
+import { BODY_MAX, type Envelope, type OutboxItem } from "../src/nodes/nodes.types.ts";
 
 let home: string, db: Database;
 const prev = process.env.CLAUDE_MANAGER_HOME;
@@ -38,6 +38,11 @@ test("items lists only the newly stored reports, with a node's tgSentAt kept and
   const r = ingest(db, "n1", env([sent, bad]));
   expect(r.items.map((i) => [i.id, i.tgSentAt])).toEqual([["id-1", 99], ["id-2", undefined]]);
   expect(ingest(db, "n1", env([sent, item(3)])).items.map((i) => i.id)).toEqual(["id-3"]);
+});
+
+test("the receive path still keeps a 4000-character body from an older node and cuts past it", () => {
+  ingest(db, "n1", env([{ ...item(1), body: "o".repeat(BODY_MAX) }, { ...item(2), body: "o".repeat(BODY_MAX + 50) }]));
+  expect(unacked(db, "n1").map((r) => r.body.length)).toEqual([BODY_MAX, BODY_MAX]);
 });
 
 test("cursor never goes backwards", () => {

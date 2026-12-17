@@ -10,7 +10,7 @@ useTempHome();
 let db: Database;
 beforeEach(() => { db = openNodesDb(); });
 const role: RoleRecord = { role: "node", nodeName: "n", protocol: 1, principals: [{ id: "p1", name: "P", addedAt: 0 }] };
-const add = (title: string) => appendReport(db, { kind: "progress", title });
+const add = (title: string) => appendReport(db, { kind: "progress", title, milestone: true });
 
 /** A fake clock whose sleep advances time, and a stdin the test feeds and closes. */
 function rig(onSleep?: (tick: number) => void) {

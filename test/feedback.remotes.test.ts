@@ -5,6 +5,7 @@ import type { QueueStatus } from "../src/feedback/feedback.view.types.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { runFeedbackToken } from "../src/nodes/nodes.feedback.command.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
+import { REPORT_REPEAT_MS } from "../src/nodes/nodes.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -70,10 +71,13 @@ describe("a node reports only a bad server address, once", () => {
     joinRole("noc", { id: "laptop1", name: "laptop" });
     for (const reason of ["paused", "rate-limited", "unreachable", "unauthorized", "server-error"] as const) reportStuckQueue(q({ reason }));
     expect(alerts()).toEqual([]);
-    reportStuckQueue(q({ reason: "bad-url", lastError: "feedbackUrl must be https" }));
-    reportStuckQueue(q({ reason: "bad-url" }));
-    reportStuckQueue(q({ waiting: 0 }));
-    reportStuckQueue(q({ reason: "bad-url" }));
+    const t0 = Date.now();
+    reportStuckQueue(q({ reason: "bad-url", lastError: "feedbackUrl must be https" }), t0);
+    reportStuckQueue(q({ reason: "bad-url" }), t0);
+    reportStuckQueue(q({ waiting: 0 }), t0);
+    reportStuckQueue(q({ reason: "bad-url" }), t0 + 2 * REPORT_REPEAT_MS); // past the repeat window, or the outbox stores it once
+    reportStuckQueue(q({ waiting: 0 }), t0 + 2 * REPORT_REPEAT_MS);
+    reportStuckQueue(q({ reason: "bad-url" }), t0 + 2 * REPORT_REPEAT_MS + 1); // inside it: the same alert is not stored twice
     const got = alerts();
     expect(got.map((a) => [a.kind, a.title])).toEqual([["alert", "Feedback queue stuck: bad-url"], ["alert", "Feedback queue stuck: bad-url"]]);
     expect(got[0]!.body).toContain("feedbackUrl must be https");

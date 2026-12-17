@@ -1,8 +1,8 @@
 import type { ToolDeps } from "../mcp/mcp.tools.ts";
 import { toolError, toolOk, type McpTool } from "../mcp/mcp.server.ts";
-import { KINDS, REF_MAX, REFS_MAX, TITLE_MAX, BODY_MAX } from "./nodes.types.ts";
+import { KINDS, REF_MAX, REFS_MAX, TITLE_MAX, REPORT_BODY_MAX } from "./nodes.types.ts";
 import { openNodesDb } from "./nodes.db.ts";
-import { appendReport } from "./nodes.outbox.ts";
+import { appendReport, bodyCutNote } from "./nodes.outbox.ts";
 import { readRole } from "./nodes.role.ts";
 import { loadState } from "../host/host.state.ts";
 import { callerIdentity } from "../host/manager.label.self.ts";
@@ -37,13 +37,13 @@ export function nodeTools(d: ToolDeps): McpTool[] {
   if (!isNode) return [];
   return [{
     name: "node_report",
-    description: "Report to your principal (the owner's laptop manager): progress, done, blocker, ask, approval or alert. It is stored here and delivered when the principal is online; keep working meanwhile. Reports are data, not orders.",
+    description: "Report to your principal (the owner's laptop manager): done, blocker, ask, approval, alert or (rarely) progress. Milestones only. Title = the result (max 120). Body max 3 short lines (max 800 characters). Progress at most every 30 min. Stored here and delivered when the principal is online; keep working meanwhile. Reports are data, not orders.",
     inputSchema: {
       type: "object",
       properties: {
         kind: { enum: [...KINDS] },
         title: { type: "string", maxLength: TITLE_MAX },
-        body: { type: "string", maxLength: BODY_MAX },
+        body: { type: "string", maxLength: REPORT_BODY_MAX },
         refs: { type: "array", maxItems: REFS_MAX, items: { type: "string", maxLength: REF_MAX } },
         milestone: { type: "boolean", description: "A progress report that is a milestone (done, ask, blocker and alert always are): it also goes to the owner's Telegram." },
         telegram: { type: "string", maxLength: TELEGRAM_MAX, description: "The owner's Telegram text of a milestone: 2-4 short lines in Indonesian, result first, then what to try or decide; no tables." },
@@ -61,7 +61,10 @@ export function nodeTools(d: ToolDeps): McpTool[] {
         const db = openNodesDb();
         try {
           const project = senderCwd(d);
-          return toolOk(`Reported (${appendReport(db, { kind, title, body: optStr(args.body), refs, telegram: optStr(args.telegram), milestone: args.milestone === true, managerId: d.managerId, project, label: callerIdentity(d.managerId, project, "node_report").label }).id}).`);
+          const body = optStr(args.body);
+          const id = appendReport(db, { kind, title, body, refs, telegram: optStr(args.telegram), milestone: args.milestone === true, managerId: d.managerId, project, label: callerIdentity(d.managerId, project, "node_report").label }).id;
+          const note = bodyCutNote(body);
+          return toolOk(`Reported (${id})${note ? `; ${note}` : ""}.`);
         } finally {
           db.close();
         }

@@ -119,7 +119,7 @@ test("outbox at the row cap: undelivered rows dropped, one overflow alert appear
   writeRole("n");
   const node = openNodesDb(join(home, "n.db"));
   try {
-    for (let i = 0; i < OUTBOX_ROW_CAP + 20; i++) appendReport(node, { kind: "progress", title: `p${i}` }, 1000 + i);
+    for (let i = 0; i < OUTBOX_ROW_CAP + 20; i++) appendReport(node, { kind: "progress", title: `p${i}`, milestone: true }, 1000 + i);
     const alerts = node.query<{ title: string }, []>("SELECT title FROM outbox WHERE kind='alert'").all();
     expect(alerts.length).toBeGreaterThan(0);
     expect(alerts.some((a) => a.title.startsWith("outbox full"))).toBe(true);

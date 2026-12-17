@@ -86,8 +86,8 @@ test("at most one message per gap: a later milestone waits for it", () => {
 });
 
 test("a closing card, a plain progress line and an approval send nothing", () => {
-  report({ kind: "progress", title: "Closing card: done-debt", body: "| done | debt |\n|---|---|\n| x | 31 unpushed commits |" });
-  report({ kind: "progress", title: "worker 3 finished its turn" });
+  report({ kind: "progress", title: "Closing card: done-debt", managerId: "m1", body: "| done | debt |\n|---|---|\n| x | 31 unpushed commits |" });
+  report({ kind: "progress", title: "worker 3 finished its turn", managerId: "m2" });
   report({ kind: "approval", title: "may I push?" });
   tick(T0 + MILESTONE_GAP_MS);
   expect(sent).toEqual([]);
