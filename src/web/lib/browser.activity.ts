@@ -1,0 +1,33 @@
+import type { RowStatus } from "./managers.status.ts";
+import { fmtDuration } from "./format.ts";
+import type { BrowserSession } from "./browser.view.ts";
+
+// What the agent in a session is doing, from the steps the server counted (its ledger): the one source of the status
+// pill, so the tile, the stage and the stream never disagree about "working" and "idle".
+
+/** A step this recent means the agent is acting now. */
+export const ACTING_MS = 15_000;
+
+/** A step younger than this is "just now": the seconds are not worth reading. */
+const JUST_NOW_MS = 5_000;
+
+type Active = Partial<Pick<BrowserSession, "createdAt" | "signals">>;
+
+/**
+ * "Working" while steps come in, otherwise "Idle 40s" since the last one. Without step counts (the plain list, before the
+ * server's first push reaches this page) nothing is known about the agent, so the pill only says the browser is "Open".
+ */
+export function activityStatus(s: Active, now: number): RowStatus {
+  if (!s.signals) return { key: "idle", label: "Open", tone: "neutral" };
+  const since = s.signals.lastStepAt ?? s.createdAt ?? now;
+  const age = Math.max(0, now - since);
+  if (s.signals.lastStepAt !== null && age <= ACTING_MS) return { key: "working", label: "Working", tone: "success" };
+  return { key: "idle", label: `Idle ${fmtDuration(age)}`, tone: "neutral" };
+}
+
+/** "snapshot · 12s ago", or the bare action when there is no step time; "" for neither. */
+export function lastStepText(s: Pick<BrowserSession, "lastAction" | "signals">, now: number): string {
+  const at = s.signals?.lastStepAt;
+  const ago = at ? (now - at < JUST_NOW_MS ? "just now" : `${fmtDuration(now - at)} ago`) : "";
+  return [s.lastAction, ago].filter(Boolean).join(" · ");
+}

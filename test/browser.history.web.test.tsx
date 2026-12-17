@@ -1,28 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LedgerRow } from "../src/browser/browser.ledger.ts";
-import { BrowserHistory, HistoryList, historyQuery, HISTORY_PAGE, NO_FILTERS } from "../src/web/components/browser.history.tsx";
-import { HistoryTimeline, thumbUrl } from "../src/web/components/browser.history.timeline.tsx";
+import { BrowserHistory, historyQuery, HISTORY_PAGE, knownValues, NO_FILTERS } from "../src/web/components/browser.history.tsx";
+import { HistoryList, problems, whenText } from "../src/web/components/browser.history.list.tsx";
+import { HistoryDetail } from "../src/web/components/browser.history.detail.tsx";
+import { thumbUrl } from "../src/web/components/browser.history.timeline.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
 
 // test-only values
 const T0 = Date.UTC(2026, 0, 10, 12, 0, 0);
-const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({ ts: T0, session: "b-aaaa-1", agent: "writer", profile: "admin", target: "example.com/login", verb: "open", decision: "allow", result: "ok", ...over });
-const session = { id: "b-aaaa-1", agent: "writer", profile: "admin", firstTs: T0, lastTs: T0 + 5000, actions: 3, thumbs: 1, lastTarget: "example.com/pay", live: false };
+const session = { id: "b-aaaa-1", agent: "writer", profile: "admin", firstTs: T0, lastTs: T0 + 5000, actions: 3, thumbs: 1, lastTarget: "example.com/pay", net: 0, pageErr: 0, loops: 0, result: "ok" as const, durationMs: 5000, live: false };
 
-describe("timeline", () => {
-  test("each action shows its verb, result and page; a navigation shows its thumbnail", () => {
-    const html = renderToStaticMarkup(<HistoryTimeline rows={[row({ thumb: "1700000000000.jpg" }), row({ ts: T0 + 1, verb: "click", result: "error", reason: "exit-1", target: "" }), row({ ts: T0 + 2, verb: "fill", decision: "deny", result: "denied", reason: "paused" })]} />);
-    expect(html).toContain("open");
-    expect(html).toContain("example.com/login");
-    // The picture needs the token, so it is fetched after mount; first paint is one grey box per thumbnail and never an unauthenticated <img>.
-    expect(html.match(/animate-pulse/g)).toHaveLength(1);
+describe("thumbnail link", () => {
+  test("the picture is served from the session's history route", () => {
     expect(thumbUrl("b-aaaa-1", "1700000000000.jpg")).toBe("/api/browser/history/b-aaaa-1/thumbs/1700000000000.jpg");
-    expect(html).toContain("error");
-    expect(html).toContain("exit-1");
-    expect(html).toContain("refused");
-    expect(html).toContain("paused");
-    expect(html).not.toContain("<img");
   });
 });
 
@@ -35,6 +25,38 @@ describe("list", () => {
     expect(html).toContain("3 actions, 1 picture");
     expect(html).toContain("open now");
     expect(html).toContain('aria-pressed="true"');
+  });
+
+  test("a row carries the result chip, the duration, one date format and what went wrong", () => {
+    const bad = { ...session, result: "error" as const, net: 2, pageErr: 1, loops: 3 };
+    const html = renderToStaticMarkup(<HistoryList sessions={[bad]} openId={null} onOpen={() => {}} />);
+    expect(html).toContain("Last action: error");
+    expect(html).toContain("2 failed requests · 1 page error · loop stopped 3×");
+    expect(html).toContain("5s");
+    expect(html).toContain(whenText(session.lastTs));
+    expect(whenText(session.lastTs)).toMatch(/^Jan 10, /); // fmtTime, not the browser's numeric date
+    expect(problems(session)).toEqual([]);
+    expect(renderToStaticMarkup(<HistoryList sessions={[session]} openId={null} onOpen={() => {}} />)).not.toContain("failed request");
+  });
+});
+
+describe("detail", () => {
+  test("a session opened shows who and when, a Back button below lg, and a loading steps view", () => {
+    const html = renderToStaticMarkup(<HistoryDetail session={{ ...session, net: 1 }} onBack={() => {}} />);
+    expect(html).toContain("Back to sessions");
+    expect(html).toContain("lg:hidden");
+    expect(html).toContain("1 failed request");
+    expect(html).toContain("Loading the steps");
+  });
+});
+
+describe("filters", () => {
+  test("agent and profile suggest the values seen so far, each once, sorted; Open now filters the list", () => {
+    expect(knownValues(["writer"], ["coder", "writer"])).toEqual(["coder", "writer"]);
+    const html = renderToStaticMarkup(<BrowserHistory />);
+    expect(html).toContain('list="history-agent"');
+    expect(html).toContain('list="history-profile"');
+    expect(html).toContain("Open now");
   });
 });
 

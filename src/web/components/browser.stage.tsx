@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { X } from "lucide-react";
+import { Power, X } from "lucide-react";
 import { AddressBar } from "@/components/browser.addressbar.tsx";
 import type { NavShortcut } from "@/lib/browser.keys.ts";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
@@ -39,7 +39,7 @@ export interface BrowserStageProps {
   onClose: () => void;
   /** Socket state, for the status chip; defaults to the feed's own. */
   connected?: boolean;
-  /** Done (login) or Close browser (an owner session nobody else uses): ends the session. */
+  /** Done (login), Close browser (an owner session nobody else uses) or End session (an agent's): ends the session; the page decides whether to ask first. */
   onEnd?: (s: BrowserSession) => void;
   busy?: boolean;
 }
@@ -61,27 +61,27 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   }, [onClose, driving]);
   const countdown = mine ? handBackText(s.handBackAt, now) : null;
   const who = whoOf(s);
-  const light = "bg-transparent text-white hover:bg-white/10";
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={browserName(s)} className={`fixed inset-0 ${Z.toast} flex flex-col gap-3 bg-black p-4 text-white`}>
+    <div role="dialog" aria-modal="true" aria-label={browserName(s)} className={`fixed inset-0 ${Z.toast} flex flex-col gap-3 bg-background p-4 text-foreground max-sm:gap-2 max-sm:p-2`}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-semibold">{who}</h2>
-        <StatusPill status={statusOf(s)} />
-        <span className="text-xs text-white/70">{profileLabel(s)}</span>
-        <span className="text-xs text-white/70">{startedByText(s)}</span>
+        <h2 className="min-w-0 truncate text-sm font-semibold">{who}</h2>
+        <StatusPill status={statusOf(s, now)} />
+        <span className="text-xs text-muted-foreground max-sm:hidden">{profileLabel(s)}</span>
+        <span className="text-xs text-muted-foreground max-sm:hidden">{startedByText(s)}</span>
         <span className="min-w-0 flex-1" />
         <DownloadsButton feed={feed} id={s.id} enabled={driving} />
-        {countdown &&<span role="status" className="text-xs text-white/80">Hands back to the agent in {countdown}</span>}
-        {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)}>Done</Button>}
-        {mode === "own" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onEnd?.(s)}>Close browser</Button>}
+        {countdown &&<span role="status" className="text-xs text-muted-foreground">Hands back to the agent in {countdown}</span>}
+        {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">Done</Button>}
+        {mode === "own" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">Close browser</Button>}
         {mode === "shared" && (mine
-          ? <Button size="sm" variant="secondary" onClick={() => feed?.control(s.id, false)}>{handVerb(s)}</Button>
-          : <Button size="sm" onClick={() => feed?.control(s.id, true)}>Take over</Button>)}
-        <Button size="sm" variant="outline" onClick={onClose} aria-label="Close this view" className={light}><X aria-hidden />Close</Button>
+          ? <Button size="sm" variant="secondary" onClick={() => feed?.control(s.id, false)} className="max-sm:min-h-11">{handVerb(s)}</Button>
+          : <Button size="sm" onClick={() => feed?.control(s.id, true)} className="max-sm:min-h-11">Take over</Button>)}
+        {mode === "shared" && <Button size="sm" variant="outline" disabled={busy} onClick={() => onEnd?.(s)} aria-label="End session" title="End this agent's browser session" className="max-sm:min-h-11"><Power aria-hidden /><span className="max-sm:sr-only">End session</span></Button>}
+        <Button size="sm" variant="outline" onClick={onClose} aria-label="Close this view" className="max-sm:min-h-11"><X aria-hidden /><span className="max-sm:sr-only">Close</span></Button>
       </div>
-      <TabStrip feed={feed} id={s.id} enabled={driving} onDark />
-      <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} onDark />
+      <TabStrip feed={feed} id={s.id} enabled={driving} />
+      <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} />
       {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine ? `. ${handVerb(s)} when you are done; the agent waits for it.` : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
@@ -93,12 +93,13 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
           connected={connected ?? feed?.connected ?? false}
           input={driving}
           variant="stage"
+          className="bg-muted"
           label={`Live view of ${s.url || "the page"}`}
           placeholder="Waiting for a picture…"
           onShortcut={onShortcut}
         />
       </div>
-      <p className="text-xs text-white/60">{stageHint(mode, driving, s.profile, handVerb(s))}</p>
+      <p className="text-xs text-muted-foreground max-sm:text-sm">{stageHint(mode, driving, s.profile, handVerb(s))}</p>
     </div>
   );
 }

@@ -5,14 +5,14 @@ import { BrowserHistory } from "@/components/browser.history.tsx";
 import { Tabs, type TabItem } from "@/components/ui/tabs.tsx";
 import { BrowserProfiles } from "@/components/browser.profiles.tsx";
 import { BrowserStage } from "@/components/browser.stage.tsx";
-import { BrowserGrid } from "@/components/browser.tile.tsx";
+import { BrowserGrid, endLabel } from "@/components/browser.tile.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { parseHash } from "@/lib/hash.route.ts";
-import { browserSummary, profilesOf, sessionsOf, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
+import { browserName, browserSummary, profilesOf, sessionsOf, stageMode, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { forgetDecoders } from "@/lib/use.browser.canvas.ts";
@@ -99,11 +99,17 @@ export function BrowserPage() {
       reload();
     }
   };
+  // The stream of a session we just ended answers once with "no browser session": that is not worth a banner.
+  const [endedId, setEndedId] = useState<string | null>(null);
   const end = (s: BrowserSession) => void act(async () => {
+    setEndedId(s.id);
     await call("DELETE", `${SESSIONS}/${enc(s.id)}`);
     setStageId(null);
     return s.login ? `Saved the login of profile ${s.profile}.` : "Closed the browser.";
   });
+  // Ending an agent's session (or any from a tile) asks first: the agent loses the page it works in.
+  const [askEnd, setAskEnd] = useState<BrowserSession | null>(null);
+  const confirmEnd = () => { const s = askEnd; setAskEnd(null); if (s) end(s); };
   const remove = () => {
     const name = askDelete;
     setAskDelete(null);
@@ -118,13 +124,14 @@ export function BrowserPage() {
       {tab === "history" && <div id="browser-panel-history" role="tabpanel" aria-labelledby="browser-tab-history"><BrowserHistory /></div>}
       {tab === "live" && <div id="browser-panel-live" role="tabpanel" aria-labelledby="browser-tab-live" className="flex flex-col gap-4">
       {notice && <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</NoticeBar>}
-      {error && !staged && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
+      {error && !staged && error.id !== endedId && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
       {fetched.error && pushed === null && <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load browser sessions. {fetched.error.message}</p>}
-      {!(fetched.error && pushed === null) && <BrowserGrid sessions={sessions} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} />}
+      {!(fetched.error && pushed === null) && <BrowserGrid sessions={sessions} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} now={now} onEnd={setAskEnd} />}
       {profiles.error && profiles.data === undefined
         ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load profiles. {profiles.error.message}</p>
         : <BrowserProfiles profiles={profileList} sessions={sessions} now={now} busy={busy} onLogin={openNew} onDelete={setAskDelete} />}
-      {staged && <BrowserStage session={staged} feed={feed} connected={connected} now={now} error={error?.id === staged.id ? error : null} onClose={closeStage} onEnd={end} busy={busy} />}
+      {staged && <BrowserStage session={staged} feed={feed} connected={connected} now={now} error={error?.id === staged.id ? error : null} onClose={closeStage} onEnd={(s) => (stageMode(s) === "shared" ? setAskEnd(s) : end(s))} busy={busy} />}
+      <ConfirmDialog open={askEnd !== null} title={askEnd ? `${endLabel(askEnd)}: ${browserName(askEnd)}?` : ""} body={askEnd?.startedBy === "owner" ? "The page closes. The profile keeps its logins." : "The agent loses the page it works in. The profile keeps its logins."} confirmLabel={askEnd ? endLabel(askEnd) : "End session"} destructive busy={busy} onConfirm={confirmEnd} onCancel={() => setAskEnd(null)} />
       <NewBrowserDialog open={newForm !== null && staged === null} profiles={profileList} loginTo={newForm?.loginTo ?? null} busy={busy} error={startError} onStart={(req) => void start(req)} onCancel={() => setNewForm(null)} />
       <ConfirmDialog open={askDelete !== null && staged === null} title={`Delete profile ${askDelete ?? ""}?`} body="Its saved logins are removed. Agents can no longer use it." confirmLabel="Delete" destructive busy={busy} onConfirm={remove} onCancel={() => setAskDelete(null)} />
       </div>}

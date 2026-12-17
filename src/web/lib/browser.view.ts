@@ -3,6 +3,7 @@ import type { Anomaly, SessionSignals } from "../../browser/browser.signals.ts";
 import type { ProfileInfo } from "../../browser/browser.profiles.ts";
 import type { BrowserKeyCommand } from "../../server/managers.types.ts";
 import type { RowStatus } from "./managers.status.ts";
+import { activityStatus } from "./browser.activity.ts";
 import { fmtRelative } from "./format.ts";
 
 // Pure view logic of the Browser page: what a tile says, how a stage click becomes a page coordinate, what the owner's input looks like on the wire.
@@ -106,14 +107,14 @@ export const sessionsOf = (body: unknown): BrowserSession[] => listOf<BrowserSes
 export const profilesOf = (body: unknown): ProfileInfo[] => listOf<ProfileInfo>(body, "profiles");
 
 /** The pill of a tile: a login window beats everything, then the owner's own browser, then the agent asking for the owner, then the owner holding it. */
-export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login">): RowStatus {
+export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login"> & Partial<Pick<BrowserSession, "createdAt" | "signals">>, now?: number): RowStatus {
   if (s.headed) return { key: "working", label: "Login window", tone: "info" };
   if (s.login) return { key: "working", label: "Logging in", tone: "info" };
   if (stageMode(s) === "own") return { key: "working", label: "Yours", tone: "info" };
   const needs = needsYouReason(s);
   if (needs) return { key: "needs_you", label: "Needs you", tone: "warning", reason: needs };
   if (s.control === "owner") return { key: "paused", label: "Paused", tone: "neutral" };
-  return { key: "working", label: "Working", tone: "success" };
+  return now === undefined ? { key: "working", label: "Working", tone: "success" } : activityStatus(s, now);
 }
 
 /** The page's summary line: "2 live · 1 needs you · 3 profiles" ("none live" and "no profiles" when empty; the needs-you part only when one does). */
@@ -161,8 +162,8 @@ export function handBackText(at: number | null | undefined, now: number): string
 /** Why a profile cannot be deleted right now, or null when it can. */
 export function deleteBlock(p: ProfileInfo, sessions: readonly BrowserSession[]): string | null {
   const live = sessions.find((s) => s.profile === p.name);
-  if (live) return `In use by ${live.owner.agent} (${live.id}). Close that session first.`;
-  return p.heldBy ? `In use by ${p.heldBy}. Close that session first.` : null;
+  if (live) return `In use by ${live.startedBy === "owner" ? "you" : live.owner.agent}. End that session on the Live tab first.`;
+  return p.heldBy ? `In use by ${p.heldBy}. End that session first.` : null;
 }
 
 /** "Last login 5m ago", or "Never logged in" for a profile nobody has logged into yet. */

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { loadConfigSync } from "../config/config.store.ts";
 import { MANAGERS_DEFAULTS, managersSettings } from "../config/config.managers.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
-import { historyFolders, LEDGER_FILE, readSessionRows, type LedgerFilter, type LedgerRow } from "./browser.ledger.ts";
+import { historyFolders, LEDGER_FILE, readSessionRows, type LedgerFilter, type LedgerResult, type LedgerRow } from "./browser.ledger.ts";
 import { historyDir, historySessionDir, NO_SESSION_DIR } from "./browser.paths.ts";
 
 // Per-session history beside the ledger: a small JPEG for each navigation (the page as the agent saw it), the summary
@@ -48,13 +48,30 @@ export interface HistorySession {
   thumbs: number;
   /** The last page the session was on (host+path). */
   lastTarget: string;
+  /** Failed requests and uncaught page errors over the session (counts only). */
+  net: number;
+  pageErr: number;
+  /** Loop refusals: how many times the loop guard stopped a repeated call. */
+  loops: number;
+  /** How the last action ended, not counting closing the session. */
+  result: LedgerResult;
+  /** From the first action to the last, in ms. */
+  durationMs: number;
 }
+
+const sum = (rows: readonly LedgerRow[], pick: (r: LedgerRow) => number | undefined) => rows.reduce((n, r) => n + (pick(r) ?? 0), 0);
 
 const summarize = (id: string, rows: LedgerRow[]): HistorySession => {
   const last = rows.reduce((a, b) => (b.ts >= a.ts ? b : a));
+  const firstTs = Math.min(...rows.map((r) => r.ts));
+  // Closing the session is the last row of every ended one and always ok: the result is how the last real action went.
+  const work = rows.filter((r) => r.verb !== "close");
+  const lastWork = work.length > 0 ? work.reduce((a, b) => (b.ts >= a.ts ? b : a)) : last;
   return {
-    id, agent: last.agent, profile: last.profile, firstTs: Math.min(...rows.map((r) => r.ts)), lastTs: last.ts,
+    id, agent: last.agent, profile: last.profile, firstTs, lastTs: last.ts,
     actions: rows.length, thumbs: rows.filter((r) => r.thumb).length, lastTarget: [...rows].reverse().find((r) => r.target)?.target ?? "",
+    net: sum(rows, (r) => r.net), pageErr: sum(rows, (r) => r.pageErr), loops: rows.filter((r) => r.loop).length,
+    result: lastWork.result, durationMs: last.ts - firstTs,
   };
 };
 
