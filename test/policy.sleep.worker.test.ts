@@ -18,9 +18,16 @@ const TOGGLES = [
   { tool_name: SLEEP_TOOL, tool_input: { action: "extend", reason: "x" } },
 ];
 // Spellings that hide the CLI's name or its words from a parser: a variable, xargs, a quoted text piped on.
-const INDIRECT = [bash("c=claude-manager; $c sleep on --reason x"), bash('echo "sleep on --reason x" | xargs claude-manager'), bash("echo sleep off | xargs -n2 claude-manager")];
+const INDIRECT = [bash("c=claude-manager; $c sleep on --reason x"), bash('echo "sleep on --reason x" | xargs claude-manager'), bash("echo sleep off | xargs -n2 claude-manager"),
+  // A shell fed the text: pipe, here-string, heredoc, -c string, eval, xargs; the text sits in quotes, so only the shell reading it shows.
+  bash("echo 'claude-manager sleep on' | bash"), bash("printf 'claude-manager sleep off' | /bin/sh -s"), bash("echo 'claude-manager sleep on' | env zsh"),
+  bash("bash <<< 'claude-manager sleep on'"), bash("bash <<EOF\nclaude-manager sleep on\nEOF"), bash(`sh -c "claude-manager sleep off"`),
+  bash("bash -lc 'claude-manager sleep on'"), bash("eval 'claude-manager sleep on'"), bash("echo 'claude-manager sleep on' | xargs -I{} sh -c {}"),
+  { tool_name: "Monitor", tool_input: { command: "echo 'claude-manager sleep on' | bash" } }];
 // Everyday work that merely mentions the words: quoted text for grep, git or a test filter, never the CLI.
-const MENTIONS = [bash('grep -rn "sleep on" src'), bash('git commit -m "fix: sleep on wake"'), bash('bun test -t "sleep on"'), bash("rg 'sleep off' docs && echo done")];
+const MENTIONS = [bash('grep -rn "sleep on" src'), bash('git commit -m "fix: sleep on wake"'), bash('bun test -t "sleep on"'), bash("rg 'sleep off' docs && echo done"),
+  // A shell on a script file or on unrelated text is fine.
+  bash("bash script.sh"), bash("echo hi | bash"), bash("sh -c 'echo hi'"), bash("echo 'claude-manager sleep on' > notes.txt"), bash("claude-manager sleep status | sh")];
 const READS = [bash("sleep 5"), bash("sleep 30 && echo done"),bash("claude-manager sleep status"), bash("claude-manager sleep report --last"), { tool_name: SLEEP_TOOL, tool_input: { action: "status" } }];
 
 describe("who may toggle sleep", () => {
