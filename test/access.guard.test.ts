@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Server } from "bun";
+import { rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
+import { addHostLabel, hostLabelsFile } from "../src/nodes/remotes.names.ts";
 import { allowlists, bindAddresses, checkAccess, cookieSecure, isLoopbackRequest, requestInfo } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch, startupLines } from "../src/server/dashboard.serve.ts";
@@ -104,6 +106,41 @@ describe("checkAccess", () => {
     }
     expect(isLoopbackRequest(req("/", "box.tail.ts.net"), "127.0.0.1", PORT)).toBe(false);
     expect(checkAccess(req("/api/overview", `${LAN}:5757`), "127.0.0.1", lan, no)!.status).toBe(401);
+  });
+});
+
+describe("checkAccess through an ssh tunnel on a wildcard bind", () => {
+  const wild = allowlists(CFG, "0.0.0.0", PORT);
+  const TUNNEL = "office.localhost:5858"; // test-only: the laptop's end of the tunnel
+  beforeAll(() => { addHostLabel("office"); });
+  afterAll(() => rmSync(hostLabelsFile(), { force: true }));
+
+  test("a loopback peer with a registered <label>.localhost Host passes as local", () => {
+    const r = req("/api/workspace/roots", TUNNEL);
+    expect(checkAccess(r, "127.0.0.1", wild, no)).toBeUndefined();
+    expect(requestInfo(r).loopback).toBe(true);
+  });
+
+  test("an unregistered label is 403 (DNS rebinding)", () => {
+    expect(checkAccess(req("/api/overview", "evil.localhost:5858"), "127.0.0.1", wild, no)!.status).toBe(403);
+  });
+
+  test("a LAN peer with a tunnel-looking Host is 403", () => {
+    expect(checkAccess(req("/api/overview", TUNNEL), PHONE_IP, wild, no)!.status).toBe(403);
+  });
+
+  test("a proxy header keeps the request off the tunnel path", () => {
+    expect(checkAccess(req("/api/overview", TUNNEL, { "x-forwarded-for": PHONE_IP }), "127.0.0.1", wild, no)!.status).toBe(403);
+  });
+
+  test("a LAN peer on the bound address still has to pair", () => {
+    expect(checkAccess(req("/api/overview", `${LAN}:5757`), PHONE_IP, allowlists(CFG, LAN, PORT), no)!.status).toBe(401);
+    expect(checkAccess(req("/api/overview", "203.0.113.5:5757"), PHONE_IP, wild, no)!.status).toBe(403); // test-only: an address this machine lacks stays a foreign Host
+  });
+
+  test("a loopback bind is unchanged", () => {
+    expect(checkAccess(req("/api/overview", TUNNEL), "127.0.0.1", local, no)).toBeUndefined();
+    expect(checkAccess(req("/api/overview", "evil.example:5757"), PHONE_IP, local, no)).toBeUndefined();
   });
 });
 

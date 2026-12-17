@@ -1,7 +1,7 @@
 import { networkInterfaces } from "node:os";
 import type { ManagersSettings } from "../config/config.managers.ts";
 import type { Caller } from "../control/control.caller.ts";
-import { LOCAL_HOSTS } from "./write.guard.ts";
+import { isTunnelRequest, LOCAL_HOSTS } from "./write.guard.ts";
 
 // Phone access (PLAN/10 §10): Host/Origin allowlists for the bind address, and the per-request device gate.
 
@@ -95,10 +95,12 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
  */
 export function checkAccess(req: Request, ip: string, access: Access, hasDevice: (req: Request) => boolean): Response | undefined {
   const loopbackBind = isLoopbackBind(access.bind);
-  const loopback = loopbackBind || isLoopbackRequest(req, ip, access.port);
+  // The owner's ssh tunnel (loopback peer, no proxy header, loopback or registered <label>.localhost Host on any port) is as local on a
+  // wildcard bind as on a loopback one; its Host never matches access.hosts, which holds the bound port only.
+  const loopback = loopbackBind || isLoopbackRequest(req, ip, access.port) || isTunnelRequest(req, ip);
   INFO.set(req, { ip, loopback });
   if (loopbackBind) return undefined;
-  if (!access.hosts.includes(hostOf(req))) return fail(HTTP.forbidden, "forbidden host");
+  if (!loopback && !access.hosts.includes(hostOf(req))) return fail(HTTP.forbidden, "forbidden host");
   const path = new URL(req.url).pathname.replace(/\/+$/, "") || "/";
   if (loopback || UNPAIRED_OK.includes(path) || hasDevice(req)) return undefined;
   if (!path.startsWith("/api") && (req.headers.get("accept") ?? "").includes("text/html")) {
