@@ -22,7 +22,7 @@ A plain SIGTERM skips Cocoa's ask-to-save step (`applicationShouldTerminate:`) u
 - Tests inject the signal function and use fake rows; no test signals a real app.
 
 ## Telegram alert
-When a worker launch is held because memory is the limit (`memoryBound` in `worker.governor.ts`), the governor records the hold in `host/workers/<manager>.held.json`. The host checks once a minute; a memory-bound hold that has lasted 10 minutes and still binds sends one Telegram alert per episode. It carries no close button: closing is done only on the dashboard, on this computer. To change the delay, hand-edit `telegram.memoryAlertMin` (whole minutes, 1 to 1440) in config.json; there is no setup step and no CLI key.
+When a worker launch is held because memory is the limit (`memoryBound` in `worker.governor.ts`), the governor records the hold in `host/workers/<manager>.held.json`. The host checks once a minute; a memory-bound hold that has lasted 10 minutes and still binds sends one Telegram alert per episode. It carries no close button: closing is done only on the dashboard, on this computer. To change the delay, hand-edit `telegram.memoryAlertMin` (whole minutes, 1 to 15: an episode ends after 15 quiet minutes, so a longer delay could never fire) in config.json; there is no setup step and no CLI key.
 
 ## Rollback
 Revert the merge. Nothing is stored except an in-memory note of a quit the app ignored (forgotten on host restart).

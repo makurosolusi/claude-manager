@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { alertBody, ALERT_TITLE, HOLD_ALERT_MS, holdAlertTick, type HoldAlertDeps } from "../src/host/apps.alert.ts";
-import { HOLD_EPISODE_GAP_MS, heldFilePath, readHeld, type HeldMarker } from "../src/policy/worker.held.ts";
+import { configPath } from "../src/config/config.store.ts";
+import { alertBody, alertDelayMs, ALERT_TITLE, HOLD_ALERT_MS, holdAlertTick, type HoldAlertDeps } from "../src/host/apps.alert.ts";
+import { clearHeld, HOLD_EPISODE_GAP_MS, heldFilePath, markAlerted, readHeld, type HeldMarker } from "../src/policy/worker.held.ts";
 import { runningFilePath } from "../src/policy/worker.governor.ts";
 import type { AppRow, AppsView } from "../src/server/machine.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -108,6 +109,38 @@ describe("holdAlertTick", () => {
     const r = rig({ alertMs: () => 2 * MIN });
     await r.tick();
     expect(r.sent).toHaveLength(1);
+  });
+});
+
+describe("settings and privacy", () => {
+  const setMin = (v: unknown) => put(configPath(), { telegram: { memoryAlertMin: v } });
+  test("memoryAlertMin counts only as a whole number from 1 to 15", () => {
+    expect(alertDelayMs()).toBe(HOLD_ALERT_MS);
+    for (const [v, ms] of [[5, 5 * MIN], [15, 15 * MIN], [16, HOLD_ALERT_MS], [60, HOLD_ALERT_MS], [0, HOLD_ALERT_MS], [2.5, HOLD_ALERT_MS], ["3", HOLD_ALERT_MS]] as const) {
+      setMin(v);
+      expect(alertDelayMs()).toBe(ms);
+    }
+  });
+
+  test("in privacy mode the alert leaves out the app's name", async () => {
+    held();
+    running(1, T0 + 11 * MIN);
+    const r = rig({ privacy: () => true });
+    await r.tick();
+    expect(r.sent[0]![1]).not.toContain("Xcode");
+    expect(r.sent[0]![1]).toContain("Closing one idle app (idle 3 h, ~1.9 GB) would allow 1 more.");
+    expect(alertBody(12, view(), true)).not.toContain("Xcode");
+  });
+
+  test("marking an episode alerted re-reads the marker: a newer hold is kept, a cleared one stays cleared", () => {
+    held();
+    const stale = readHeld(MID)!;
+    put(heldFilePath(MID), { ...stale, last: T0 + 14 * MIN, availableBytes: 1 * GB });
+    markAlerted(MID, T0 + 15 * MIN);
+    expect(readHeld(MID)).toEqual({ ...stale, last: T0 + 14 * MIN, availableBytes: 1 * GB, alerted: T0 + 15 * MIN });
+    clearHeld(MID);
+    markAlerted(MID, T0 + 16 * MIN);
+    expect(readHeld(MID)).toBeNull();
   });
 });
 

@@ -4,7 +4,7 @@ import { PENDING_MS, QUIT_WAIT_MS, quitApp, resetPendingQuits, type QuitOpts } f
 import type { PsRow } from "../src/machine/process.scan.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { markActor } from "../src/server/access.guard.ts";
-import { makeAppsModule } from "../src/server/apps.api.ts";
+import { extendQuitIdle, makeAppsModule, QUIT_IDLE_S } from "../src/server/apps.api.ts";
 import type { AppQuitTarget } from "../src/server/machine.types.ts";
 import { BASE, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -161,6 +161,21 @@ describe("POST /api/machine/apps/quit", () => {
     const lines = audit();
     expect(lines.map((l) => [l.role, l.decision])).toEqual([["manager", "deny"], ["owner", "deny"], ["owner", "deny"], ["owner", "deny"]]);
     expect(r.ran).toEqual([]);
+  });
+
+  test("a request that fails the token check is audited as refused, with no target", async () => {
+    const r = rig();
+    expect((await post(r, body, { headers: { "x-cm-token": "x".repeat(64) } })).status).toBe(403);
+    expect((await post(r, body, { headers: { origin: "http://evil.test" } })).status).toBe(403);
+    expect(audit().map((l) => [l.rule, l.role, l.decision, l.detail.command])).toEqual([["app-quit:-", "owner", "deny", "- pid - refused"], ["app-quit:-", "owner", "deny", "- pid - refused"]]);
+  });
+
+  test("the quit request gets 30 s before Bun cuts it; other paths keep the default", () => {
+    const seen: [string, number][] = [];
+    const server = { timeout: (req: Request, s: number) => { seen.push([new URL(req.url).pathname, s]); } };
+    for (const path of ["/api/machine/apps/quit", "/api/machine/apps", "/api/machine/kill"]) extendQuitIdle(path, new Request(`${BASE}${path}`), server);
+    expect(seen).toEqual([["/api/machine/apps/quit", QUIT_IDLE_S]]);
+    expect(QUIT_IDLE_S * 1000).toBeGreaterThan(QUIT_WAIT_MS * 2);
   });
 
   test("a GET to the quit path is not allowed", async () => {

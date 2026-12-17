@@ -23,6 +23,14 @@ const UNSUPPORTED = 501;
 const NO_STORE = { "Cache-Control": "no-store" };
 const MODES = ["show", "quit", "force"];
 
+/** Seconds the quit route may stay quiet: it waits QUIT_WAIT_MS (10 s) for the app, and Bun cuts a quiet request after 10 s. */
+export const QUIT_IDLE_S = 30;
+
+/** Gives the quit request QUIT_IDLE_S before Bun cuts it; other paths are left alone. */
+export function extendQuitIdle(path: string, req: Request, server: { timeout(req: Request, seconds: number): void }): void {
+  if (path === QUIT_PATH) server.timeout(req, QUIT_IDLE_S);
+}
+
 const hidden = (): AppsView => ({ supported: true, apps: [], availableBytes: 0, cap: 1, ratio: 1, activitySince: null, metric: "footprint", scannedAt: new Date().toISOString(), privacy: true });
 
 /** The target from a request body, or null unless every identity field and `confirm: true` are there. */
@@ -43,7 +51,12 @@ async function quit(req: Request, session: Parameters<ApiModule["write"]>[3], po
   };
   if (caller?.agent) return refuse(FORBIDDEN, "Only the owner's page closes apps on this computer.");
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
-  if (!checked.ok) return checked.res;
+  if (!checked.ok) {
+    // A bad token, origin or content type: audited too, with no target (the body was never read).
+    const warn = auditQuit(who, "-", undefined, undefined, "refused");
+    if (warn) console.warn(`machine: ${warn}`);
+    return checked.res;
+  }
   const b = (checked.body ?? {}) as Record<string, unknown>;
   if (!isLocal(req, new URL(req.url), port)) return refuse(FORBIDDEN, "Apps close only on the computer that runs claude-manager.", b);
   const platform = quitOpts.platform ?? process.platform;

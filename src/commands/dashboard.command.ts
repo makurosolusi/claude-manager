@@ -19,6 +19,7 @@ import { NODES_IDLE_S, NODES_PATH } from "../server/nodes.api.ts";
 import { FEEDBACK_IDLE_S, FEEDBACK_PATH } from "../server/feedback.api.ts";
 import { CLAUDE_API_IDLE_S, CLAUDE_LONG_PATHS } from "../server/claude.version.api.ts";
 import { REMOTES_EVENTS_PATH, REMOTES_PATH } from "../server/remotes.api.ts";
+import { extendQuitIdle } from "../server/apps.api.ts";
 import { extendTelegramIdle } from "../server/telegram.api.guard.ts";
 import { UNDO_PATH } from "../server/workspace.changes.api.ts";
 import { rootById } from "../server/workspace.api.ts";
@@ -57,6 +58,7 @@ function serve(db: Database, port: number, meta: MetaProvider, session: WriteSes
     if (path.startsWith(NODES_PATH)) server.timeout(req, NODES_IDLE_S); // an add runs two ssh calls (up to 75 s)
     if (path.startsWith(FEEDBACK_PATH)) server.timeout(req, FEEDBACK_IDLE_S); // Apply runs ssh calls to every remote, Test waits on the server
     if (CLAUDE_LONG_PATHS.has(path)) server.timeout(req, CLAUDE_API_IDLE_S); // Update and Re-check wait on the updater and version reads
+    extendQuitIdle(path, req, server); // a quit waits 10 s for the app to go
     extendTelegramIdle(path, req, server); // token and pairing calls wait on Telegram past Bun's 10 s cut
     return handleRequest(req, db, port, meta, session) ?? new Response("Not Found", { status: 404 });
   };

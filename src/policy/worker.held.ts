@@ -45,9 +45,10 @@ function writeHeld(path: string, marker: HeldMarker): void {
   }
 }
 
-/** Notes that the owner was told about this episode, so the next minute does not tell them again. */
-export function markAlerted(managerId: string, marker: HeldMarker, now: number): void {
-  writeHeld(heldFilePath(managerId), { ...marker, alerted: now });
+/** Notes that the owner was told about this episode, so the next minute does not tell them again. Reads the marker again first: a hold may have updated it since the tick began, and a cleared one stays cleared. */
+export function markAlerted(managerId: string, now: number): void {
+  const current = readHeld(managerId);
+  if (current) writeHeld(heldFilePath(managerId), { ...current, alerted: now });
 }
 
 /** Records one hold: keeps the episode's `since` (and `alerted`) while holds come within the gap, else starts a new one. Never throws; a failure is one stderr line. */
