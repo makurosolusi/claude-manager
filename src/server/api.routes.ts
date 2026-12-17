@@ -62,6 +62,7 @@ import { terminalModule } from "./terminal.api.ts";
 import { workersModule } from "./workers.api.ts";
 import { workspaceModule } from "./workspace.api.ts";
 import { changesModule } from "./workspace.changes.api.ts";
+import { revealModule } from "./files.reveal.api.ts";
 import { filesServeModule } from "./files.serve.api.ts";
 import { filesModule } from "./workspace.files.api.ts";
 import { openModule } from "./workspace.open.api.ts";
@@ -151,6 +152,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   workspaceModule, // /api/workspace/{roots,upload,history} (exact paths, no overlap)
   filesModule, // /api/workspace/files/* (own prefix, no overlap)
   filesServeModule, // /api/files/{serve,exists} (exact paths; serve also answers HEAD)
+  revealModule, // /api/files/reveal (exact path; this computer only)
   changesModule, // /api/workspace/changes{,/diff,/undo} (exact paths)
   openModule, // /api/workspace/{browse,open,create} (exact paths)
   shellsModule, // /api/workspace/shells (exact path)
