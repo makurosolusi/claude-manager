@@ -17,6 +17,7 @@ export function usePanelController(rootId?: string) {
   const [selection, setSelection] = useState<PanelSelection>(NONE);
   const [source, setSourceState] = useState<BrowserSource>(readSource);
   const [max, setMax] = useState(false);
+  const [min, setMin] = useState(false);
   /** The Browser tab's source: kept between visits. */
   const setSource = useCallback((s: BrowserSource) => { saveSource(s); setSourceState(s); }, []);
   /** "My app": a started or added preview shows in the Browser tab's first source. */
@@ -29,7 +30,7 @@ export function usePanelController(rootId?: string) {
   const openChanges = useCallback((entryId: string) => { setSelection((s) => ({ ...selectionFor(s, rootId), entry: entryId })); setTab("changes"); setOpen(true); }, [rootId]);
   /** A file chip in the chat: open that file in the editor. */
   const openFile = useCallback((path: string) => { setFile(path); setTab("editor"); setOpen(true); }, [setFile]);
-  return { open, setOpen, tab, setTab, file, setFile, entry, openChanges, openFile, source, setSource, showApp, showAgent, max, setMax, toggle: () => setOpen((o) => !o) };
+  return { open, setOpen, tab, setTab, file, setFile, entry, openChanges, openFile, source, setSource, showApp, showAgent, max, setMax, min, setMin, toggle: () => setOpen((o) => !o) };
 }
 export type PanelController = ReturnType<typeof usePanelController>;
 
