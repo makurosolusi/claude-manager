@@ -95,6 +95,11 @@ describe("review fixes", () => {
     for (const name of ["researcher", "reviewer", "releaser"]) expect(rendered(name)).not.toContain("~150 lines");
   });
 
+  test("manager marks owner-blocked tasks with owner \"owner\", which Drive skips", () => {
+    expect(role("manager").prompt).toContain('TaskUpdate it with owner "owner"');
+    expect(role("manager").prompt).toContain("Drive never wakes you for those");
+  });
+
   test("routing text: manager delegates code and test edits, speaks of the owner; descriptions point to the right neighbour", () => {
     expect(role("manager").prompt).toContain("Delegate code and test edits, work that iterates");
     expect(role("manager").prompt).not.toContain("give the user");
@@ -128,7 +133,7 @@ describe("prompt size", () => {
       const n = words(renderRole(r, PRESET_ROLES).split("---\n").slice(2).join("---\n"));
       expect([r.name, n >= 300 && n <= 900]).toEqual([r.name, true]);
     }
-    expect(words(role("manager").prompt)).toBeLessThanOrEqual(1820); // was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
+    expect(words(role("manager").prompt)).toBeLessThanOrEqual(1845); // was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
     expect(words(WORKER_RULES)).toBeLessThan(550); // was 520 before the targeted-tests rule; was 500 before the worktree rule (+17 words)
   });
 
@@ -136,7 +141,8 @@ describe("prompt size", () => {
     // manager was 14399 before the check.changes merge step (+113), 14512 before the machines pointer (+75)
     // every cap grew by the targeted-tests rule (the shared worker line, +~140 chars; manager, coder, reviewer, releaser and tester each carry their own wording)
     // manager was 14759 before the seo line joined the roster the manager sees (+407)
-    const caps: Record<string, number> = { manager: 15166, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900 };
+    // manager was 15166 before the owner-waits-task line for Drive (+~150)
+    const caps: Record<string, number> = { manager: 15320, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 
