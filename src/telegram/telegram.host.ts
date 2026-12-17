@@ -268,7 +268,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
   return {
-    handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, redact, log: d.log }).handlers, ...links.handlers },
+    handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, redact, log: d.log, managers: () => d.reg.list(), state: { load: () => svc.store.get("textSends"), save: (v) => svc.store.set("textSends", v) } }).handlers, ...links.handlers },
     ownerAlert: (title, body) => ownerAlert({ ...channel, log: d.log }, title, body),
     onEvent(e) {
       try {

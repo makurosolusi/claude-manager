@@ -6,7 +6,8 @@ import type { HostHandler, HostHandlers } from "../host/host.socket.ts";
 import { machineName } from "../host/manager.label.ts";
 import { policyAuditFilePath } from "../policy/policy.paths.ts";
 import { sha256 } from "../storage/json.file.ts";
-import { milestoneText, ownerText, type PushResult } from "./telegram.milestone.ts";
+import type { ManagerRecord } from "../host/host.types.ts";
+import { milestoneText, type PushResult } from "./telegram.milestone.ts";
 import { senderHeader } from "./telegram.sender.ts";
 import type { Clock } from "./telegram.types.ts";
 import type { TelegramSendVerbs } from "./telegram.verbs.types.ts";
@@ -19,11 +20,14 @@ import type { TelegramSendVerbs } from "./telegram.verbs.types.ts";
 
 /** Texts accepted per rolling hour on this machine. */
 export const TEXTS_PER_HOUR = 20;
-/** The same text is sent once per this window. */
+/** The same text is sent once per this rolling window, counted from its last accepted send. */
 export const TEXT_DEDUPE_MS = 10 * 60_000;
 const HOUR_MS = 3_600_000;
 const HASH_LEN = 16;
 const TOO_MANY = 429;
+const FORBIDDEN = 403;
+/** Longest text taken (raw, before masking): with the header it stays well under Telegram's 4096. */
+export const SEND_TEXT_MAX = 3500;
 /** What a manager says when the channel is not linked: the owner's next step. */
 export const NOT_LINKED_NEXT = "Telegram is not linked here, so nothing was sent. The owner links it in Settings › Telegram (on a remote machine it goes through `claude-manager nodes report --kind done --title <t> --telegram \"<text>\"`).";
 
@@ -36,6 +40,10 @@ export interface SendDeps {
   redact: (text: string) => string;
   now: Clock;
   log: (line: string) => void;
+  /** This host's managers: only one of them may text the owner. */
+  managers: () => ManagerRecord[];
+  /** The persisted window (telegram.db `textSends`), so a restart keeps the limits. Default: in memory. */
+  state?: { load: () => string | null; save: (value: string) => void };
   /** Default: this computer's node or host name. test-only override. */
   machine?: () => string;
   /** Default: one line in the policy audit file. test-only override. */
@@ -57,26 +65,52 @@ function auditSend(managerId: string, length: number, status: string): void {
   if (failed) process.stderr.write(`telegram: send audit not written (${failed})\n`);
 }
 
-/** The `telegram.send` verb. Errors: 400 empty text, 429 over the hourly limit; not linked is an answer, not an error. */
+/** What survives a restart: when each text (by hash) was last accepted, and when the texts of the last hour were. */
+interface Window { last: Record<string, number>; recent: number[] }
+
+function readWindow(raw: string | null, now: number): Window {
+  let j: Partial<Window> = {};
+  try {
+    j = raw ? (JSON.parse(raw) as Partial<Window>) : {};
+  } catch {
+    j = {}; // a damaged value only forgets the limits; the next accepted text writes it again
+  }
+  const live = (at: unknown, span: number): at is number => typeof at === "number" && now - at < span;
+  return {
+    last: Object.fromEntries(Object.entries(j.last ?? {}).filter(([, at]) => live(at, TEXT_DEDUPE_MS))),
+    recent: (Array.isArray(j.recent) ? j.recent : []).filter((at) => live(at, HOUR_MS)),
+  };
+}
+
+/**
+ * The `telegram.send` verb. Errors: 400 empty or over-long text, 403 a sender that is not a manager of this host, 429 over
+ * the hourly limit; not linked and a repeat are answers, not errors.
+ */
 export function createTextSend(d: SendDeps): { handlers: HostHandlers } {
-  const recent: number[] = [];
+  let memory: string | null = null;
+  const state = d.state ?? { load: () => memory, save: (v: string) => void (memory = v) };
   const audit = d.audit ?? auditSend;
 
   const send: HostHandler<"telegram.send"> = (a) => {
     const managerId = typeof a?.managerId === "string" ? a.managerId : "";
-    if (!managerId) throw new CliError("telegram send: the sender is unknown; run it from a manager chat", 1, "invalid");
+    if (!managerId || !d.managers().some((m) => m.id === managerId || m.sessionId === managerId)) {
+      throw new CliError("only a manager chat of this host may text the owner", FORBIDDEN, "invalid", "not-a-manager");
+    }
     if (typeof a.text !== "string") throw new CliError("telegram send: text must be text", 1, "invalid");
-    const text = ownerText("", "", d.redact(a.text));
+    if (a.text.length > SEND_TEXT_MAX) throw new CliError(`telegram send: the text is ${a.text.length} characters; the limit is ${SEND_TEXT_MAX}. Send a shorter one.`, 1, "invalid");
+    const text = d.redact(a.text).trim();
     if (!text) throw new CliError("telegram send: the text is empty", 1, "invalid");
     if (!d.sendable()) return { status: "not-linked", next: NOT_LINKED_NEXT };
     const now = d.now();
-    while (recent.length && now - recent[0]! >= HOUR_MS) recent.shift();
-    if (recent.length >= TEXTS_PER_HOUR) throw new CliError(`at most ${TEXTS_PER_HOUR} texts an hour to the owner; try again later`, TOO_MANY, "conflict", "rate-limited");
+    const win = readWindow(state.load(), now);
+    const hash = sha256(text.replace(/\s+/g, " ").toLowerCase()).slice(0, HASH_LEN);
+    if (hash in win.last) return { status: "duplicate" }; // queued or sent within TEXT_DEDUPE_MS: not sent again, no allowance used
+    if (win.recent.length >= TEXTS_PER_HOUR) throw new CliError(`at most ${TEXTS_PER_HOUR} texts an hour to the owner; try again later`, TOO_MANY, "conflict", "rate-limited");
     const header = senderHeader({ machine: (d.machine ?? machineName)(), managerId, cwd: typeof a.cwd === "string" ? a.cwd : null }, d.log);
-    const hash = sha256(text.replace(/\s+/g, " ").trim().toLowerCase()).slice(0, HASH_LEN);
-    const pushed = d.push(milestoneText(header, [text]), `send:${hash}:${Math.floor(now / TEXT_DEDUPE_MS)}`);
+    // One outbox key per accepted text (its time): the rolling window above decides what is a repeat, not the outbox.
+    const pushed = d.push(milestoneText(header, [text]), `send:${hash}:${now}`);
     if (pushed === "refused") throw new CliError("the owner's Telegram settings do not take this message now; nothing was sent", 1, "conflict");
-    if (pushed === "queued") recent.push(now);
+    if (pushed === "queued") state.save(JSON.stringify({ last: { ...win.last, [hash]: now }, recent: [...win.recent, now] }));
     d.log(`telegram: ${pushed === "queued" ? "text" : "repeated text not"} sent for manager ${managerId.slice(0, 8)} (${text.length} chars)`);
     audit(managerId, text.length, pushed);
     return { status: pushed };

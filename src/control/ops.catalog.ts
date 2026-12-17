@@ -128,7 +128,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/telegram/pair", reason: "owner only, dashboard only: the one-time link binds a Telegram account to the owner channel, so an agent must not start it" },
   { method: "POST", path: "/api/telegram/pair/confirm", reason: CONSENT },
   { method: "POST", path: "/api/telegram/unpair", reason: "owner only, dashboard only: it cuts the owner's own Telegram channel; an agent must not change who it reaches" },
-  { method: "POST", path: "/api/telegram/test", reason: "dashboard only: the setup wizard's Send test to the owner's own phone; agents have no path to send on Telegram" },
+  { method: "POST", path: "/api/telegram/test", reason: "dashboard only: the setup wizard's Send test to the owner's own phone; this op is the owner's alone; a main manager texts the owner with `telegram send` (the telegram_send tool) instead" },
   { method: "POST", path: "/api/telegram/afk", reason: "owner only: the owner says they are away and messages go to Telegram; from Telegram itself the owner uses /afk" },
   { method: "POST", path: "/api/telegram/remotes/link", reason: "owner only, dashboard only: gives each remote the bot token over ssh (stdin) so it can reach the owner while the laptop is offline; an agent must neither start it nor see the token" },
   { method: "POST", path: "/api/telegram/remotes/unlink", reason: "owner only, dashboard only: takes the owner's Telegram link back from the remotes; an agent must not change who reaches the owner" },

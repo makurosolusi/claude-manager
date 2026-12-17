@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { createStore } from "../src/telegram/telegram.store.ts";
+import { openTelegramDb } from "../src/telegram/telegram.db.ts";
+import { removeTempDir } from "./test.home.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { createRedactor } from "../src/telegram/telegram.redact.ts";
-import { createTextSend, NOT_LINKED_NEXT, TEXT_DEDUPE_MS, TEXTS_PER_HOUR, type SendDeps } from "../src/telegram/telegram.send.ts";
+import { createTextSend, NOT_LINKED_NEXT, SEND_TEXT_MAX, TEXT_DEDUPE_MS, TEXTS_PER_HOUR, type SendDeps } from "../src/telegram/telegram.send.ts";
 import type { PushResult } from "../src/telegram/telegram.milestone.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -18,7 +25,7 @@ let now: number, linked: boolean, pushed: { text: string; dedupe: string }[], lo
 
 function make(over: Partial<SendDeps> = {}) {
   const h = createTextSend({
-    sendable: () => linked,
+    sendable: () => linked, managers: () => [{ id: MANAGER, sessionId: "s-1" } as ManagerRecord],
     push: (text, dedupe): PushResult => (seen.has(dedupe) ? "duplicate" : (seen.add(dedupe), pushed.push({ text, dedupe }), "queued")),
     redact: createRedactor(() => [SECRET]), now: () => now, log: (l) => void logs.push(l), machine: () => "office",
     audit: (id, len, status) => void audits.push([id, len, status]), ...over,
@@ -61,14 +68,66 @@ describe("telegram.send", () => {
     expect(pushed).toHaveLength(0);
   });
 
-  test("the same text is sent once per 10 minutes, again after the window", async () => {
+  test("the same text is sent once per rolling 10 minutes, counted from its last send, with no slot edge", async () => {
     const send = make();
+    now += 9 * 60_000 + 59_000; // late in what a fixed 10-minute slot would call its slot
     expect(await send("deploy done")).toEqual({ status: "queued" });
+    now += 2_000; // across a fixed-slot edge, still within 10 minutes of the send
     expect(await send("  Deploy   DONE ")).toEqual({ status: "duplicate" });
     expect(pushed).toHaveLength(1);
-    now += TEXT_DEDUPE_MS;
+    now += TEXT_DEDUPE_MS - 2_000 - 1;
+    expect(await send("deploy done")).toEqual({ status: "duplicate" });
+    now += 1;
     expect(await send("deploy done")).toEqual({ status: "queued" });
     expect(pushed).toHaveLength(2);
+    expect(new Set(pushed.map((p) => p.dedupe)).size).toBe(2); // each accepted text has its own outbox key
+  });
+
+  test("a sender that is not a manager of this host is refused, by id or session id alike accepted", async () => {
+    const send = make();
+    for (const id of ["", "intruder"]) {
+      const err = await fails(send("hello", id));
+      expect(err).toBeInstanceOf(CliError);
+      expect((err as CliError).code).toBe("not-a-manager");
+      expect((err as CliError).exitCode).toBe(403);
+    }
+    expect(pushed).toHaveLength(0);
+    expect(await send("hello", "s-1")).toEqual({ status: "queued" });
+  });
+
+  test("a text over the limit is refused with the limit named; fences and tables are sent as they are", async () => {
+    const send = make();
+    const err = await fails(send("x".repeat(SEND_TEXT_MAX + 1)));
+    expect((err as Error).message).toContain(`limit is ${SEND_TEXT_MAX}`);
+    expect(pushed).toHaveLength(0);
+    const rich = "Result:\n```\nok 12\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n" + "line\n".repeat(10);
+    expect(await send(rich)).toEqual({ status: "queued" });
+    for (const part of ["```", "| a | b |", "|---|---|", "line\nline\nline\nline\nline\nline\nline\nline\nline\nline"]) expect(pushed[0]!.text).toContain(part);
+    expect(await send("y".repeat(SEND_TEXT_MAX))).toEqual({ status: "queued" });
+    expect(pushed[1]!.text.length).toBeLessThan(4096);
+  });
+
+  test("with the real outbox a repeat that still waits there is a duplicate, not a refusal; a restart keeps the limits", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tg-send-"));
+    const db = openTelegramDb(join(dir, "telegram.db"));
+    try {
+      const store = createStore({ db, now: () => now });
+      const real = (): Partial<SendDeps> => ({
+        push: (text, dedupe) => (store.enqueue({ kind: "done", text, urgent: true, dedupe }, now) !== null ? "queued" : store.sent(dedupe) ? "duplicate" : "refused"),
+        state: { load: () => store.get("textSends"), save: (v) => store.set("textSends", v) },
+      });
+      const first = make(real());
+      expect(await first("deploy done")).toEqual({ status: "queued" });
+      expect(await first("deploy done")).toEqual({ status: "duplicate" }); // still queued, never sent
+      for (let i = 1; i < TEXTS_PER_HOUR; i++) expect(await first(`text ${i}`)).toEqual({ status: "queued" });
+      expect(store.due(now, 100)).toHaveLength(TEXTS_PER_HOUR);
+      const restarted = make(real()); // a new host over the same telegram.db
+      expect(await restarted("deploy done")).toEqual({ status: "duplicate" });
+      expect(((await fails(restarted("one more"))) as CliError).exitCode).toBe(429);
+    } finally {
+      db.close();
+      removeTempDir(dir);
+    }
   });
 
   test("the 21st text within an hour is refused with 429; an hour later it works again", async () => {

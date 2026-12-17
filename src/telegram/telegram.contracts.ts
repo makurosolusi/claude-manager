@@ -15,7 +15,9 @@ export type TgStateKey =
   /** JSON `{ sent: { "<chatRef>:<hash>": at }, last: { [managerId]: at } }`: the follow-up gate (telegram.followup.gate.ts). */
   | "followUps"
   /** JSON `{ [key]: PendingRecord }`: owner messages still waiting for their answer (telegram.pending.ts). */
-  | "pendingReplies";
+  | "pendingReplies"
+  /** JSON `{ last: { "<hash>": at }, recent: [at] }`: the texts to the owner of the last 10 minutes and hour (telegram.send.ts). */
+  | "textSends";
 
 /** telegram.db access (Group B, telegram.store.ts). All times epoch ms. */
 export interface TelegramStore {

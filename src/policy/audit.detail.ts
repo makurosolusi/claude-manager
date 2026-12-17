@@ -3,6 +3,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { appDir, home } from "../app.paths.ts";
 import { absDir } from "./policy.eval.paths.ts";
 import { shellCalls } from "./policy.shell.ts";
+import { sendAuditCommand } from "./policy.telegram.photo.ts";
 import { deletesFolder } from "./policy.three.ts";
 import type { HookInput } from "./policy.types.ts";
 import { commandSummary, redactSecrets } from "./secret.redact.ts";
@@ -100,7 +101,10 @@ export function auditDetail(input: HookInput, row: string, level: LogDetail, env
   const { path, name } = rawTarget(tool, ti);
   const full = level === "full";
   const target = path ? (full ? cut(shownPath(path, project, cwd)) : basename(path)) : name;
-  const command = full && SHELL_TOOLS.includes(tool) && typeof ti.command === "string" ? commandSummary(ti.command, COMMAND_MAX) : undefined;
+  const shell = SHELL_TOOLS.includes(tool) && typeof ti.command === "string" ? ti.command : undefined;
+  // `telegram send --text …` is the owner's message: only its length is stored, at every level.
+  const sent = shell === undefined ? null : sendAuditCommand(shell, tool === "PowerShell" ? "ps" : "sh");
+  const command = sent ?? (full && shell !== undefined ? commandSummary(shell, COMMAND_MAX) : undefined);
   // A path can carry a secret too (`/tmp/token=…`, a URL host with a login): target and project are redacted like the command.
   const d: AuditDetail = {
     project: project && redactSecrets(full ? cut(project) : basename(project)), agent: agent !== row ? agent : undefined, tool: tool || undefined,

@@ -48,6 +48,18 @@ describe("auditDetail", () => {
     expect(JSON.stringify(d)).not.toContain("abc123");
   });
 
+  test("telegram send keeps only the length of its text, at full and basic", () => {
+    for (const level of ["full", "basic"] as const) {
+      for (const cmd of ['claude-manager telegram send --text "launch plan for friday"', "bunx claude-manager telegram send --text=hello", "cd x && claude-manager telegram send --json --text 'plan b'"]) {
+        const d = auditDetail(bash(cmd), "manager", level, env());
+        expect(d?.command).toMatch(/^claude-manager telegram send \(\d+ chars\)$/);
+        expect(JSON.stringify(d)).not.toMatch(/plan|friday|hello/);
+      }
+    }
+    expect(auditDetail(bash('claude-manager telegram send --text "launch plan for friday"'), "manager", "full", env())?.command).toBe("claude-manager telegram send (22 chars)");
+    expect(auditDetail(bash("ls"), "manager", "full", env())?.command).toBe("ls");
+  });
+
   test("off: nothing", () => {
     expect(auditDetail(bash("rm -rf dist/qa"), "releaser", "off", env())).toBeNull();
   });

@@ -32,6 +32,21 @@ export function sendsToOwner(input: HookInput): boolean {
   return shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh").some((c) => c.argv.some((_, i) => isOwnerSendCli(c.argv.slice(i))));
 }
 
+/**
+ * The audit's command text for a shell command that runs `telegram send`: only the length of its `--text`, at every
+ * detail level (the text is the owner's message, masked or not); null when the command sends nothing.
+ */
+export function sendAuditCommand(command: string, dialect: "sh" | "ps" = "sh"): string | null {
+  for (const c of shellCalls(command, dialect)) {
+    const at = c.argv.findIndex((_, i) => { const w = cliWords(c.argv.slice(i)); return !!w && w[0] === "telegram" && w[1] === "send"; });
+    if (at < 0) continue;
+    const i = c.argv.findIndex((w) => w === "--text" || w.startsWith("--text="));
+    const text = i < 0 ? undefined : c.argv[i]!.startsWith("--text=") ? c.argv[i]!.slice("--text=".length) : c.argv[i + 1];
+    return `claude-manager telegram send (${text === undefined ? "text not stored" : `${text.length} chars`})`;
+  }
+  return null;
+}
+
 /** The deny for a worker that tries to send the owner a text or a screenshot; nothing lifts it. */
 export const workerChannelDeny = (row: string): PolicyResult => ({
   decision: "deny", row, cap: null, rule: "worker:owner-channel",
