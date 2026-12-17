@@ -3,7 +3,7 @@ import type { ApiModule } from "./api.routes.ts";
 import { DOWNLOAD_TTL_MS, mintDownload, redeemDownload } from "./files.download.ts";
 import { applyOp,listDir, rawFile, readText, writeText, type FileOp } from "./workspace.files.ts";
 import { defaultCaller, errorResponse, fail, withMarks, type HostCaller } from "./workspace.http.ts";
-import { rootParam } from "./workspace.api.ts";
+import { rootById, rootParam } from "./workspace.api.ts";
 import { createAutosaveMarks } from "./workspace.autosave.marks.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 
@@ -33,9 +33,9 @@ function raw(root: string, path: string): Response {
 }
 
 /** The download for a token; the log line and any error name the route kind, never the token. */
-function redeemSafely(token: string): Response {
+function redeemSafely(db: Database, token: string): Response {
   try {
-    return redeemDownload(token);
+    return redeemDownload(token, Date.now(), (id) => rootById(db, id));
   } catch (err) {
     return errorResponse(err, "GET files/dl");
   }
@@ -65,7 +65,7 @@ async function write(req: Request, db: Database, pathname: string, session: Writ
     if (kindOf(pathname) === "dl") {
       const path = isObject(checked.body) ? checked.body.path : undefined;
       if (typeof path !== "string") return fail(HTTP.badRequest, "files/dl: path: expected a string");
-      const { token, name, kind, filename } = mintDownload(root, path);
+      const { token, name, kind, filename } = mintDownload(root, path, Date.now(), url.searchParams.get("root")!);
       return Response.json({ url: `${DL_PATH}${token}`, name, kind, filename, expiresInMs: DOWNLOAD_TTL_MS }, { headers: { "Cache-Control": "no-store" } });
     }
     if (kindOf(pathname) === "text") {
@@ -102,7 +102,7 @@ export function makeFilesModule(call: HostCaller, afterMs?: number): ApiModule {
     isWrite: (method, p) => (method === "PUT" && kindOf(p) === "text") || (method === "POST" && (kindOf(p) === "ops" || kindOf(p) === "dl")),
     read(db, url, req, session) {
       const token = dlToken(url.pathname);
-      if (token !== undefined) return redeemSafely(token);
+      if (token !== undefined) return redeemSafely(db, token);
       const denied = checkRead(req, session);
       if (denied) return denied;
       try {

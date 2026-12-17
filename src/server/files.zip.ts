@@ -2,7 +2,19 @@
 // from the bytes actually read (a data descriptor follows each file), so a file that grows while it is sent still yields a
 // valid archive, and nothing is buffered beyond one chunk. No zip64: the caller caps the entry count and total size.
 
-export interface ZipEntry { /** Name inside the archive, "/"-separated; a trailing "/" makes it a folder. */ name: string; /** File to read; absent for a folder. */ abs?: string; mtime: Date }
+export interface ZipEntry {
+  /** Name inside the archive, "/"-separated; a trailing "/" makes it a folder. A backslash is written as "_" (some Windows tools read it as a separator). */
+  name: string;
+  /** File to read; absent for a folder. */
+  abs?: string;
+  /** Bytes the file had when the entry was listed; a file that grows past it makes the archive fail instead of overrunning the caps. */
+  size?: number;
+  mtime: Date;
+}
+/** Asked right before a file is opened; false leaves the file out (it was swapped for a link out of the project, say). */
+export type ZipGuard = (entry: ZipEntry) => boolean;
+
+const MAX_U32 = 0xffffffff;
 
 const SIG = { local: 0x04034b50, descriptor: 0x08074b50, central: 0x02014b50, end: 0x06054b50 } as const;
 const VERSION = 20;
@@ -31,14 +43,15 @@ function record(size: number) {
 interface Done { name: Uint8Array; flags: number; time: number; date: number; crc: number; size: number; offset: number; dir: boolean }
 
 /** The archive as a byte stream: a pull-driven read of one file at a time, so a slow client slows the disk read. */
-export function zipStream(entries: readonly ZipEntry[]): ReadableStream<Uint8Array> {
+export function zipStream(entries: readonly ZipEntry[], guard: ZipGuard = () => true): ReadableStream<Uint8Array> {
   async function* generate(): AsyncGenerator<Uint8Array> {
     const done: Done[] = [];
     let offset = 0;
     const out = (b: Uint8Array) => { offset += b.byteLength; return b; };
     for (const e of entries) {
       const dir = e.abs === undefined;
-      const name = new TextEncoder().encode(e.name);
+      if (!dir && !guard(e)) continue;
+      const name = new TextEncoder().encode(e.name.replaceAll("\\", "_"));
       const { date, time } = dosTime(e.mtime);
       const flags = FLAG_UTF8 | (dir ? 0 : FLAG_DESCRIPTOR);
       const at = offset;
@@ -51,6 +64,7 @@ export function zipStream(entries: readonly ZipEntry[]): ReadableStream<Uint8Arr
           for await (const chunk of Bun.file(e.abs!).stream()) {
             crc = Bun.hash.crc32(chunk, crc);
             size += chunk.byteLength;
+            if (size > (e.size ?? MAX_U32) || offset + chunk.byteLength > MAX_U32) throw new Error(e.size === undefined || size <= e.size ? "the archive is over 4 GiB" : "the file grew while it was being zipped");
             yield out(chunk);
           }
         } catch (cause) {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { downloadUrlValue, FRESH_MS, HOVER_MS, makeDragOut } from "../src/web/lib/workspace.drag.out.ts";
+import { downloadUrlValue, FRESH_MS, HOVER_MS, makeDragOut, RETRY_MS } from "../src/web/lib/workspace.drag.out.ts";
 import { downloadFile, type DownloadLink } from "../src/web/lib/workspace.files.ts";
 
 const link = (path: string, kind: "file" | "dir" = "file"): DownloadLink => ({ url: `/api/workspace/files/dl/${path}`, name: path, filename: kind === "dir" ? `${path}.zip` : path, kind, expiresInMs: 60_000 });
@@ -20,7 +20,7 @@ const dataTransfer = () => { const data = new Map<string, string>(); return { da
 describe("drag out to the Finder", () => {
   test("the DownloadURL value is mime:name:absolute url, and a colon in the name cannot split it", () => {
     expect(downloadUrlValue(link("app.bin"), "http://h:1")).toBe("application/octet-stream:app.bin:http://h:1/api/workspace/files/dl/app.bin");
-    expect(downloadUrlValue({ ...link("a:b", "dir"), filename: "a:b.zip" }, "http://h:1")).toBe("application/zip:a_b.zip:http://h:1/api/workspace/files/dl/a:b");
+    expect(downloadUrlValue({ ...link("a:b"), filename: "a:b.txt" }, "http://h:1")).toBe("application/octet-stream:a_b.txt:http://h:1/api/workspace/files/dl/a:b");
   });
 
   test("a link is minted after the hover delay, handed to one drag, and the next is minted when the drag ends", async () => {
@@ -49,8 +49,8 @@ describe("drag out to the Finder", () => {
   test("leaving the row cancels the mint, a press mints at once, and an old link is not handed out", async () => {
     const { clock, advance } = fakeClock();
     let n = 0;
-    const out = makeDragOut("proj", async () => link(`l${++n}`, "dir"), clock);
-    const item = { path: "a", kind: "dir" as const };
+    const out = makeDragOut("proj", async () => link(`l${++n}`), clock);
+    const item = { path: "a", kind: "file" as const };
     out.hover(item);
     out.leave();
     advance(HOVER_MS * 2);
@@ -62,19 +62,33 @@ describe("drag out to the Finder", () => {
     expect(n).toBe(1);
     const dt = dataTransfer();
     expect(out.apply(dt.dt, item)).toBe(true);
-    expect(dt.data.get("DownloadURL")).toStartWith("application/zip:l1.zip:");
+    expect(dt.data.get("DownloadURL")).toStartWith("application/octet-stream:l1:");
     advance(FRESH_MS);
     expect(out.apply(dataTransfer().dt, item)).toBe(false);
   });
 
-  test("a failed mint and a link out of the project leave the drag without DownloadURL", async () => {
-    const { clock } = fakeClock();
-    const out = makeDragOut("proj", async () => { throw new Error("too big"); }, clock);
-    out.press({ path: "huge", kind: "dir" });
+  test("folders and links out of the project never mint, and a failed mint is not retried until the pause is over", async () => {
+    const { clock, advance } = fakeClock();
+    let calls = 0;
+    const out = makeDragOut("proj", async () => { calls++; throw new Error("gone"); }, clock);
+    out.press({ path: "node_modules", kind: "dir" });
     out.press({ path: "ln", kind: "blocked" });
     await flush();
-    expect(out.apply(dataTransfer().dt, { path: "huge", kind: "dir" })).toBe(false);
-    expect(out.apply(dataTransfer().dt, { path: "ln", kind: "blocked" })).toBe(false);
+    expect(calls).toBe(0);
+    expect(out.apply(dataTransfer().dt, { path: "node_modules", kind: "dir" })).toBe(false);
+    const file = { path: "f", kind: "file" as const };
+    out.press(file);
+    await flush();
+    out.press(file);
+    out.hover(file);
+    advance(HOVER_MS);
+    await flush();
+    expect(calls).toBe(1); // the failure is remembered
+    expect(out.apply(dataTransfer().dt, file)).toBe(false);
+    advance(RETRY_MS);
+    out.press(file);
+    await flush();
+    expect(calls).toBe(2);
   });
 });
 

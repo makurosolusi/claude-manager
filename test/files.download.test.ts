@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { allowlists, checkAccess } from "../src/server/access.guard.ts";
 import { DOWNLOAD_TTL_MS, MAX_ZIP_ENTRIES, mintDownload, redeemDownload } from "../src/server/files.download.ts";
 import { makeFilesModule } from "../src/server/workspace.files.api.ts";
 import { BASE, makeProject, PORT, RW, TOKEN } from "./claude.fixture.ts";
@@ -121,6 +122,86 @@ describe("folder as zip", () => {
     mkdirSync(join(cwd, "many"));
     for (let i = 0; i <= MAX_ZIP_ENTRIES; i++) writeFileSync(join(cwd, "many", `f${i}`), "");
     expect(() => mintDownload(cwd, "many")).toThrow(/too many for one zip/);
+  });
+});
+
+describe("folder zip hardening", () => {
+  test("a link inside the project to a .git file is left out of the zip, and minting it alone is refused", async () => {
+    const cwd = realRoot();
+    writeFileSync(join(cwd, ".git", "config"), "SECRET_TOKEN=abc");
+    mkdirSync(join(cwd, "docs"));
+    writeFileSync(join(cwd, "docs", "ok.txt"), "fine");
+    symlinkSync(join(cwd, ".git", "config"), join(cwd, "docs", "cfg"));
+    expect(() => mintDownload(cwd, "docs/cfg")).toThrow();
+    const buf = await body(dl(mintDownload(cwd, "docs").token));
+    expect(listZip(buf).map((e) => e.name).sort()).toEqual(["docs/", "docs/ok.txt"]);
+    expect(new TextDecoder().decode(buf)).not.toContain("SECRET_TOKEN");
+  });
+
+  test("a file swapped for a link out of the project after the link was redeemed is skipped", async () => {
+    const cwd = realRoot();
+    mkdirSync(join(cwd, "d"));
+    writeFileSync(join(cwd, "d", "a.txt"), "a");
+    writeFileSync(join(cwd, "d", "b.txt"), "b");
+    writeFileSync(join(ctx.home, "outside.txt"), "OUTSIDE_SECRET");
+    const res = dl(mintDownload(cwd, "d").token); // the names are listed here, the bytes are read below
+    unlinkSync(join(cwd, "d", "b.txt"));
+    symlinkSync(join(ctx.home, "outside.txt"), join(cwd, "d", "b.txt"));
+    const buf = await body(res);
+    expect(listZip(buf).map((e) => e.name).sort()).toEqual(["d/", "d/a.txt"]);
+    expect(new TextDecoder().decode(buf)).not.toContain("OUTSIDE_SECRET");
+  });
+
+  test("a backslash in a file name is written as an underscore", async () => {
+    const cwd = realRoot();
+    mkdirSync(join(cwd, "d"));
+    writeFileSync(join(cwd, "d", "..\\..\\evil.bat"), "x");
+    expect(listZip(await body(dl(mintDownload(cwd, "d").token))).map((e) => e.name).sort()).toEqual(["d/", "d/.._.._evil.bat"]);
+  });
+
+  test("a file that grows while it is zipped fails the download instead of overrunning the sizes", async () => {
+    const cwd = realRoot();
+    mkdirSync(join(cwd, "d"));
+    writeFileSync(join(cwd, "d", "log.txt"), "1234");
+    const res = dl(mintDownload(cwd, "d").token);
+    writeFileSync(join(cwd, "d", "log.txt"), "1234567890");
+    await expect(body(res)).rejects.toThrow();
+  });
+
+  test("redeem looks the project up again: a removed project is refused", () => {
+    const cwd = realRoot();
+    writeFileSync(join(cwd, "f.txt"), "x");
+    const { token } = mintDownload(cwd, "f.txt", Date.now(), "proj-id");
+    const asked: string[] = [];
+    expect(() => redeemDownload(token, Date.now(), (id) => { asked.push(id); throw new Error("root: not a known project folder"); })).toThrow(/not a known project/);
+    expect(asked).toEqual(["proj-id"]);
+    expect(dl(token).status).toBe(404); // spent either way
+  });
+});
+
+describe("who can reach a link", () => {
+  const PORT_ = 5757;
+  const LAN = "192.168.1.20";
+  const cfg = { allowedHosts: [], allowedOrigins: [] };
+  const url = "/api/workspace/files/dl/" + "A".repeat(43);
+  const request = (host: string, headers: Record<string, string> = {}) => new Request(`http://${host}${url}`, { headers: { host, ...headers } });
+
+  test("an unpaired LAN device and a proxied request are 401 at the gate; loopback and a paired device pass", () => {
+    expect(checkAccess(request(`${LAN}:${PORT_}`), "192.168.1.30", allowlists(cfg, LAN, PORT_), () => false)?.status).toBe(401);
+    expect(checkAccess(request(`127.0.0.1:${PORT_}`, { "x-forwarded-for": "203.0.113.9" }), "127.0.0.1", allowlists(cfg, "127.0.0.1", PORT_), () => false)?.status).toBe(401);
+    expect(checkAccess(request(`127.0.0.1:${PORT_}`), "127.0.0.1", allowlists(cfg, "127.0.0.1", PORT_), () => false)).toBeUndefined();
+    expect(checkAccess(request(`${LAN}:${PORT_}`), "192.168.1.30", allowlists(cfg, LAN, PORT_), () => true)).toBeUndefined();
+  });
+
+  test("minting from another site is refused", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    writeFileSync(join(cwd, "f.txt"), "x");
+    const u = new URL(`${BASE}/api/workspace/files/dl?${new URLSearchParams({ root: cwd })}`);
+    const mint = (headers: Record<string, string>) => mod.write(new Request(u, { method: "POST", headers: { "x-cm-token": TOKEN, "content-type": "application/json", ...headers }, body: JSON.stringify({ path: "f.txt" }) }), db, u.pathname, RW, PORT);
+    expect((await mint({ origin: "https://evil.example" })).status).toBe(403);
+    expect((await mint({ origin: BASE, "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await mint({})).status).toBe(403); // no Origin at all
+    expect((await mint({ origin: BASE })).status).toBe(200);
   });
 });
 
