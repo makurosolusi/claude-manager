@@ -85,8 +85,9 @@ export async function check(line: string): Promise<string | null> {
     const e = err as { code?: string; message: string };
     if (e.code?.startsWith("ERR_PARSE_ARGS")) return e.message;
     if (!(err instanceof CliError)) return /Reached|reached a process|EPERM|ENOENT|unknown project|assertTest|not running/.test(e.message) ? null : `crashed: ${e.message}`;
+    // The lines run as a manager (the session id above); sleep asks a manager for a reason, which the owner's examples don't carry.
     // "Service mode is not used on Windows": a platform state, like "running from source", not a bad line.
-    if (err.reason !== "invalid" || /running from source|not installed in|: pin is owner-only$|^loop\.checkCmd is owner-only|Service mode is not (?:used|supported) on/.test(err.message)) return null;
+    if (err.reason !== "invalid" || /running from source|not installed in|: pin is owner-only$|^sleep: a manager must give a reason|^loop\.checkCmd is owner-only|Service mode is not (?:used|supported) on/.test(err.message)) return null;
     return err.message;
   } finally {
     process.chdir(tmpdir());

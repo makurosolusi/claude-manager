@@ -15,6 +15,12 @@ export interface ChangesVerbs {
   "changes.mark": { args: { cwd: string; id: string; phase: "before" | "after"; label?: string }; result: { tracked: boolean; entry?: ChangeEntry } };
 }
 
+/** Sleep verb (`host.sleep.ts`). `HostVerbs` extends this, so the verb is in `HOST_VERBS` like the rest. */
+export interface SleepVerbs {
+  /** A sleep change was just logged (`sleep/events.jsonl`): the host re-reads the log and sends one `sleep` event. `sent: false` for a change already sent. */
+  "sleep.changed": { args: Record<string, never>; result: { sent: boolean } };
+}
+
 /** Browser verbs (`browser.attention.ts`). `HostVerbs` extends this, so the verb is in `HOST_VERBS` like the rest. */
 export interface BrowserVerbs {
   /** An agent's browser needs the owner (`browser needs-you` or a detected challenge): told once per session and state. 400 bad id. */

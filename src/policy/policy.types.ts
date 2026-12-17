@@ -80,6 +80,10 @@ export interface SleepConfig {
   maxContinues: number;
   /** Who sleep applies to; absent = "all". */
   scope?: SleepScope;
+  /** Who started it: "manager:<id>" for an agent, "cli" or "dashboard" for the owner; absent on sleeps from older builds (the owner's). */
+  by?: string;
+  /** Why it was started (required of a manager). */
+  reason?: string;
   /** A project-scope policy moved to user scope for the night; undone on wake. Never copied to `lastSleep`. */
   restore?: { scope?: { projectDir: string } };
 }

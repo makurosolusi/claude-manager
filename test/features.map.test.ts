@@ -18,11 +18,11 @@ import { AGENT_CLI, agentCli } from "../src/policy/policy.cli.command.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
-const WORDS_MAX = 250;
+const WORDS_MAX = 260; // the sleep line took it from 250; the 2,000-char cap is the hard limit
 const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
 // test-only fixtures: a set-up laptop and a fresh device
-const LINKED: FeatureState = { role: "laptop", telegram: "linked", machines: ["noc-1", "office"], profiles: ["work"] };
-const FRESH: FeatureState = { role: "laptop", telegram: "not linked", machines: [], profiles: [] };
+const LINKED: FeatureState = { role: "laptop", telegram: "linked", machines: ["noc-1", "office"], profiles: ["work"], sleep: "asleep until 07:00" };
+const FRESH: FeatureState = { role: "laptop", telegram: "not linked", machines: [], profiles: [], sleep: "awake" };
 /** The map with the CLI name put back to `claude-manager`: the map says the installed binary's path when it is not on PATH
  * (CI), so wording checks must not depend on the machine's PATH. */
 const plain = (s: FeatureState) => renderFeatureMap(s).replaceAll(agentCli(), AGENT_CLI);
@@ -44,7 +44,7 @@ describe("coverage: no CLI command or sidebar page without a feature or a stated
 });
 
 describe("the map", () => {
-  test("stays within 250 words and 2,000 chars, on a set-up laptop and a fresh device", () => {
+  test("stays within 260 words and 2,000 chars, on a set-up laptop and a fresh device", () => {
     for (const s of [LINKED, FRESH, { ...LINKED, role: "node" as const }]) {
       const map = plain(s);
       expect(words(map)).toBeLessThanOrEqual(WORDS_MAX);
@@ -62,6 +62,22 @@ describe("the map", () => {
     expect(linked).toContain("Registered: noc-1, office.");
     expect(linked).toContain("Telegram: linked. `claude-manager telegram send --text");
     expect(linked).toContain("Profiles: work.");
+    expect(linked).toContain("claude-manager sleep on --for 8h --reason");
+    expect(linked).toContain("Now: asleep until 07:00.");
+    expect(fresh).toContain("Now: awake.");
+  });
+  test("the sleep probe reads the window from config.json: open → asleep until, past or absent → awake", () => {
+    mkdirSync(appDir(), { recursive: true });
+    const set = (until?: string) => writeFileSync(join(appDir(), "config.json"), JSON.stringify(until ? { policy: { sleep: { until } } } : {}));
+    set(new Date(Date.now() + 3_600_000).toISOString());
+    resetFeatureState();
+    expect(featureState().sleep).toMatch(/^asleep until \d\d:\d\d$/);
+    set(new Date(Date.now() - 3_600_000).toISOString());
+    resetFeatureState();
+    expect(featureState().sleep).toBe("awake");
+    set();
+    resetFeatureState();
+    expect(featureState().sleep).toBe("awake");
   });
   test("every feature has a line and a command in the map", () => {
     const map = plain(FRESH);
