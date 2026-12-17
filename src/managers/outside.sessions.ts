@@ -24,6 +24,8 @@ export interface AgentEntry {
   agent?: string | null;
   /** Ground-truth scan only: last real activity (transcript line or registry status change), ISO. */
   lastActivity?: string;
+  /** Ground-truth scan only: the session was guessed from the cwd's newest transcript, not named by the registry or argv. */
+  guessed?: boolean;
 }
 
 export interface OutsideSession {

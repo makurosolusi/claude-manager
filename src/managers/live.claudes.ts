@@ -50,7 +50,7 @@ export type LiveClaude = AgentEntry & { pid: number; sessionId: string; cwd: str
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** `claude <subcommand>` processes are tools, not sessions. */
-const SUBCOMMANDS = new Set(["agents", "mcp", "update", "doctor", "attach", "stop", "config", "install", "plugin", "setup-token", "migrate-installer", "api-key"]);
+const SUBCOMMANDS = new Set(["agents", "mcp", "update", "doctor", "attach", "stop", "config", "install", "plugin", "setup-token", "migrate-installer", "api-key", "auth", "auto-mode", "accept-program", "gateway", "import", "logs", "purge", "respawn", "rm", "kill", "ultrareview", "upgrade", "plugins"]);
 const WAITING = new Set(["waiting", "blocked", "needs_input", "permission"]);
 
 const tokens = (command: string) => command.split(/\s+/).filter(Boolean);
@@ -110,7 +110,8 @@ export function liveClaudes(x: LiveInputs): LiveClaude[] {
     const cwd = reg?.cwd ?? x.cwdOf(p.pid);
     if (!cwd) continue;
     const asked = flag(args, ["--resume", "-r", "--session-id"]);
-    const sessionId = reg?.sessionId ?? (asked && UUID.test(asked) ? asked : null) ?? x.newestSession(cwd, start, taken);
+    const known = reg?.sessionId ?? (asked && UUID.test(asked) ? asked : null);
+    const sessionId = known ?? x.newestSession(cwd, start, taken);
     // ponytail: an unregistered process (older claude) with no transcript yet can't be linked, so it's left out
     if (!sessionId) continue;
     taken.add(sessionId);
@@ -120,6 +121,8 @@ export function liveClaudes(x: LiveInputs): LiveClaude[] {
     out.push({
       pid: p.pid, sessionId, cwd, agent, startedAt, lastActivity: iso(last), status: liveStatus(reg?.status, last, x.now),
       ...(reg?.name ? { name: reg.name } : {}),
+      // A guess (newest transcript of the cwd) is no proof this process holds the session; heldOutside ignores it.
+      ...(known ? {} : { guessed: true }),
     });
   }
   return out;

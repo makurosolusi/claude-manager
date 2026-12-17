@@ -117,6 +117,17 @@ describe("continue resume", () => {
     expect(s.cmds).toHaveLength(1);
   });
 
+  test("a host manager with no child is returned as is, even when a stray process is guessed onto its session; the next send resumes it", async () => {
+    const agents: { id: string; sessionId: string; status: string }[] = [];
+    const s = setup({ agents });
+    const m = await s.reg.start({ cwd: project() });
+    await s.reg.stop(m.id);
+    agents.push({ id: "ab12", sessionId: m.id, status: "idle" });
+    const again = await s.go({ sessionId: m.id, mode: "resume" });
+    expect(again).toMatchObject({ id: m.id, pid: null });
+    expect(s.cmds).toHaveLength(1);
+  });
+
   test("an unknown session or a non-UUID is a 404; a bad mode is a 400", async () => {
     const s = setup();
     expect(await s.fail({ sessionId: SID, mode: "resume" })).toMatchObject({ reason: "not_found" });
