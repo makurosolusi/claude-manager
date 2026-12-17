@@ -2,10 +2,11 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import type { Command } from "../commands/command.types.ts";
 import { callerOf } from "../control/control.caller.ts";
+import { CHAT_USAGE, CHAT_VERBS, runChat } from "./peers.chat.command.ts";
 import { listContacts } from "./peers.contacts.ts";
 import { showId } from "./peers.crypto.ts";
 import { openPeersDb } from "./peers.db.ts";
-import { ensureIdentity, renameDevice } from "./peers.identity.ts";
+import { ensureIdentity, renameDevice, setHiddenProjects } from "./peers.identity.ts";
 import { createInvite, joinLink } from "./peers.invite.ts";
 import { blockDevice, unblockDevice, unlinkDevice } from "./peers.link.ts";
 import { registerDevice, RelayError, type PeersCtx } from "./peers.relay.ts";
@@ -23,12 +24,14 @@ const USAGE = `Usage: claude-manager peers <subcommand>
   peers block <device>                (owner only) Stop messages from a linked device.
   peers unblock <device>              (owner only) Let it write again.
   peers unlink <device>               (owner only) Remove the link on both sides.
+  peers hide [project...]             (owner only) Linked devices cannot see, call or message these projects (none = show all).
   <device> is its id, the start of its id, or its name.
+${CHAT_USAGE}
 Needs the feedback server at version 0.6.0 or newer; the address is the one feedback already uses.`;
 
 const OPTIONS = { json: { type: "boolean", default: false }, mine: { type: "boolean", default: false } } as const;
-const OWNER_VERBS = new Set(["name", "invite", "join", "block", "unblock", "unlink"]);
-const VERBS = new Set(["whoami", "list", ...OWNER_VERBS]);
+const OWNER_VERBS = new Set(["name", "invite", "join", "block", "unblock", "unlink", "post", "hide"]);
+const VERBS = new Set(["whoami", "list", ...OWNER_VERBS, ...CHAT_VERBS]);
 
 const ownerOnly = (verb: string) => { if (callerOf().agent) throw new CliError(`peers ${verb} is owner-only: run it in your own terminal, not from a manager session`, 1, "conflict"); };
 const one = (rest: string[], verb: string, what: string): string => rest[0] ?? (() => { throw new CliError(`peers ${verb}: expected ${what}\n${USAGE}`); })();
@@ -45,6 +48,7 @@ async function run(args: string[]): Promise<number> {
   if (!verb || verb === "help" || verb === "--help") return console.log(USAGE), 0;
   if (!VERBS.has(verb)) throw new CliError(`unknown peers subcommand "${verb}"\n${USAGE}`);
   if (OWNER_VERBS.has(verb)) ownerOnly(verb);
+  if (CHAT_VERBS.has(verb)) return runChat(verb, rest);
   const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
   const out = (data: unknown, text: string) => console.log(values.json ? JSON.stringify(data) : text);
   const ctx: PeersCtx = {};
@@ -58,6 +62,10 @@ async function run(args: string[]): Promise<number> {
       if (!(err instanceof RelayError)) throw err; // no relay now: it learns the new name at the next register (done again on a 401)
     }
     return out({ name: renamed.name }, `This device is now called ${renamed.name}.`), 0;
+  }
+  if (verb === "hide") {
+    const hidden = (await setHiddenProjects(positionals)).hiddenProjects;
+    return out({ hidden }, hidden.length ? `Linked devices no longer see: ${hidden.join(", ")}.` : "Linked devices see every project."), 0;
   }
   const db = openPeersDb();
   try {

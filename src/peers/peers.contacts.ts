@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { canonicalId } from "./peers.crypto.ts";
+import { cleanDeviceName } from "./peers.identity.ts";
 import type { Trust } from "./peers.types.ts";
 
 // The linked devices this device trusts: a row exists only after an invite was proven end to end. Keys are pinned here.
@@ -8,7 +9,9 @@ import type { Trust } from "./peers.types.ts";
 export interface Contact { deviceId: string; name: string; signPub: string; boxPub: string; trust: Trust; blocked: boolean; lastSeen: number | null }
 interface Row { device_id: string; name: string; sign_pub: string; box_pub: string; trust: Trust; blocked: number; last_seen: number | null }
 
-const toContact = (r: Row): Contact => ({ deviceId: r.device_id, name: r.name, signPub: r.sign_pub, boxPub: r.box_pub, trust: r.trust, blocked: r.blocked === 1, lastSeen: r.last_seen });
+/** A device name as shown: one clean line (a relay or an invite card chose it, never trusted raw). */
+const shownName = (name: string, id: string): string => cleanDeviceName(name) || id.slice(0, 8);
+const toContact = (r: Row): Contact => ({ deviceId: r.device_id, name: shownName(r.name, r.device_id), signPub: r.sign_pub, boxPub: r.box_pub, trust: r.trust, blocked: r.blocked === 1, lastSeen: r.last_seen });
 
 export const getContact = (db: Database, id: string): Contact | null => {
   const r = db.query("SELECT * FROM contacts WHERE device_id = ?").get(id) as Row | null;
@@ -21,7 +24,7 @@ export const listContacts = (db: Database): Contact[] => (db.query("SELECT * FRO
 export function saveContact(db: Database, c: Omit<Contact, "blocked" | "lastSeen"> & { lastSeen?: number | null }): void {
   db.query(`INSERT INTO contacts (device_id, name, sign_pub, box_pub, trust, last_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
     ON CONFLICT(device_id) DO UPDATE SET name = excluded.name, sign_pub = excluded.sign_pub, box_pub = excluded.box_pub, trust = excluded.trust,
-      last_seen = COALESCE(excluded.last_seen, contacts.last_seen)`).run(c.deviceId, c.name, c.signPub, c.boxPub, c.trust, c.lastSeen ?? null);
+      last_seen = COALESCE(excluded.last_seen, contacts.last_seen)`).run(c.deviceId, shownName(c.name, c.deviceId), c.signPub, c.boxPub, c.trust, c.lastSeen ?? null);
 }
 
 export const setBlocked = (db: Database, id: string, blocked: boolean): void => void db.query("UPDATE contacts SET blocked = ? WHERE device_id = ?").run(blocked ? 1 : 0, id);

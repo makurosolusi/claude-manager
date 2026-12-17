@@ -5,6 +5,8 @@ import { ensureIdentity } from "./peers.identity.ts";
 import { acceptJoined } from "./peers.invite.ts";
 import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
 import { recordMessage } from "./peers.db.ts";
+import { routeMessage } from "./peers.thread.ts";
+import { INCOMING_MAX, type ChatMsg } from "./peers.chat.types.ts";
 import { ctxDir, expectOk, INBOX_WAIT_MAX_S, relayCall, type PeersCtx } from "./peers.relay.ts";
 import type { Envelope, Identity } from "./peers.types.ts";
 
@@ -21,6 +23,9 @@ async function relayDevice(ctx: PeersCtx, id: string): Promise<RelayDevice | nul
   return r.body.id === id && (await deviceKeysValid(r.body)) ? (r.body as RelayDevice) : null;
 }
 
+/** True when the ciphertext (base64) is not a string or holds more than INCOMING_MAX bytes of message. */
+export const envelopeTooLarge = (ct: unknown): boolean => typeof ct !== "string" || ct.length > Math.ceil((INCOMING_MAX * 4) / 3) + 64;
+
 const parse = (text: string): Record<string, unknown> | null => {
   try {
     const v = JSON.parse(text) as unknown;
@@ -31,6 +36,7 @@ const parse = (text: string): Record<string, unknown> | null => {
 };
 
 async function handle(ctx: PeersCtx, db: Database, me: Identity, m: Queued, out: PollResult): Promise<void> {
+  if (envelopeTooLarge(m.ct)) return void out.dropped++; // never decrypted or stored
   const c = getContact(db, m.from);
   if (c?.blocked) return void out.dropped++;
   const boxPub = c?.boxPub ?? (await relayDevice(ctx, m.from))?.boxPub;
@@ -55,7 +61,10 @@ async function handle(ctx: PeersCtx, db: Database, me: Identity, m: Queued, out:
     return;
   }
   if (!c) return void out.dropped++; // an unproven device cannot talk to us
-  if (recordMessage(db, { id: m.id, thread: typeof msg.thread === "string" ? msg.thread : "", from: m.from, body: plain, at: m.at })) out.stored++;
+  if (!recordMessage(db, { id: m.id, thread: typeof msg.thread === "string" ? msg.thread : "", from: m.from, body: plain, at: m.at })) return;
+  out.stored++;
+  // Routed only when the id inside is the envelope's: the work it makes finds the stored message by that id.
+  if (msg.id === m.id) routeMessage(db, me.deviceId, m.from, msg as unknown as ChatMsg);
 }
 
 /**
