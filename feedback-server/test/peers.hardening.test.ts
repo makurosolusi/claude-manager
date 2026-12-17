@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { openDb } from "../src/db.ts";
 import { createReplayGuard, deviceIdOf } from "../src/peers.auth.ts";
+import { purgeExpiredRelay } from "../src/peers.queue.ts";
+import { queueTotals } from "../src/peers.totals.ts";
 import type { RelayLimits } from "../src/peers.config.ts";
 import { peerIp } from "../src/peers.ip.ts";
 import { makeServer } from "./helpers.ts";
@@ -65,6 +68,27 @@ describe("invite proof and key binding", () => {
     expect(await crypto.subtle.verify("Ed25519", key, Buffer.from(link.boxSig, "base64"), text)).toBe(true);
   });
 
+  test("running totals match the table after sends, acks, unlinks, expiry and a restart", async () => {
+    const s = server();
+    const { a, b } = await linkedPair(s);
+    const real = () => s.db.query("SELECT COUNT(*) AS messages, COALESCE(SUM(length(n) + length(ct)), 0) AS bytes FROM peer_msg").get() as { messages: number; bytes: number };
+    await a.call("POST", "/v1/peers/messages", { messages: [msg(b.id), msg(b.id, "QUJDREVG")] });
+    await b.call("POST", "/v1/peers/messages", { messages: [msg(a.id)] });
+    expect({ ...queueTotals(s.db) }).toEqual(real());
+    expect({ ...queueTotals(s.db) }.messages).toBe(3);
+    const got = (await b.call("GET", "/v1/peers/inbox")).body.messages;
+    await b.call("POST", "/v1/peers/ack", { seqs: [got[0].seq] });
+    expect({ ...queueTotals(s.db) }).toEqual(real());
+    s.db.query("UPDATE peer_msg SET created_at = 1 WHERE sender = ?").run(b.id);
+    purgeExpiredRelay(s.db, s.cfg.relay);
+    expect({ ...queueTotals(s.db) }).toEqual(real());
+    const reopened = openDb(s.dir); // a restart: totals are recomputed from the table
+    expect({ ...queueTotals(reopened) }).toEqual(real());
+    reopened.close();
+    await a.call("DELETE", `/v1/peers/links/${b.id}`);
+    expect({ ...queueTotals(s.db) }).toEqual({ messages: 0, bytes: 0 });
+  });
+
   test("an invite cannot be overwritten by another device that knows its hash", async () => {
     const s = server();
     const a = await TestDevice.create(s, "alpha");
@@ -98,7 +122,7 @@ describe("replay protection", () => {
     const sig = (n: number) => Buffer.alloc(64, n);
     expect(g.check("d1", sig(1))).toBe("ok");
     expect(g.check("d1", sig(2))).toBe("ok");
-    expect(g.check("d1", sig(3))).toBe("full"); // per-device quota
+    expect(g.check("d1", sig(3))).toBe("device-full"); // per-device quota
     expect(g.check("d2", sig(4))).toBe("ok");
     expect(g.check("d3", sig(5))).toBe("full"); // global cap
     expect(g.check("d1", sig(1))).toBe("replayed"); // still remembered
@@ -114,8 +138,11 @@ describe("replay protection", () => {
     await d.call("GET", "/v1/peers/links");
     await d.call("GET", "/v1/peers/links");
     const r = await d.call("GET", "/v1/peers/links");
-    expect(r.status).toBe(503);
-    expect(r.body.code).toBe("busy");
+    expect(r.status).toBe(429);
+    expect(r.body.code).toBe("quota");
+    // Only that device is refused; another is unaffected.
+    const other = await TestDevice.create(s);
+    expect((await other.register()).status).toBe(200);
   });
 });
 
@@ -181,6 +208,75 @@ describe("long-poll caps and lists", () => {
     expect(page1).toEqual({ blocked: ids.slice(0, 2), next: ids[1] });
     expect((await a.call("GET", `/v1/peers/blocks?after=${page1.next}`)).body).toEqual({ blocked: [ids[2]], next: null });
     expect((await a.call("GET", "/v1/peers/blocks?after=bad")).status).toBe(400);
+  });
+});
+
+describe("per-sender quotas and idle devices", () => {
+  test("a sender over its queued quota gets 429 while others are unaffected", async () => {
+    const s = server({ senderQueuedMax: 2 });
+    const { a, b } = await linkedPair(s);
+    expect(results(await a.call("POST", "/v1/peers/messages", { messages: [msg(b.id), msg(b.id), msg(b.id)] }))).toEqual(["ok", "ok", "sender-quota"]);
+    const over = await a.call("POST", "/v1/peers/messages", { messages: [msg(b.id)] });
+    expect(over.status).toBe(429);
+    expect(results(over)).toEqual(["sender-quota"]);
+    expect((await b.call("POST", "/v1/peers/messages", { messages: [msg(a.id)] })).status).toBe(200);
+  });
+
+  test("a sender's queued bytes across recipients are capped", async () => {
+    const s = server({ senderBytesMax: 100 });
+    const { a, b } = await linkedPair(s);
+    expect(results(await a.call("POST", "/v1/peers/messages", { messages: [msg(b.id, "A".repeat(60)), msg(b.id, "A".repeat(60))] }))).toEqual(["ok", "sender-quota"]);
+    expect(results(await b.call("POST", "/v1/peers/messages", { messages: [msg(a.id, "A".repeat(60))] }))).toEqual(["ok"]);
+  });
+
+  test("messages per day are capped per sender", async () => {
+    const s = server({ senderPerDayMax: 3 });
+    const { a, b } = await linkedPair(s);
+    expect((await a.call("POST", "/v1/peers/messages", { messages: [msg(b.id), msg(b.id), msg(b.id)] })).status).toBe(200);
+    const r = await a.call("POST", "/v1/peers/messages", { messages: [msg(b.id)] });
+    expect(r.status).toBe(429);
+    expect(r.body.code).toBe("daily-quota");
+    expect((await b.call("POST", "/v1/peers/messages", { messages: [msg(a.id)] })).status).toBe(200);
+  });
+
+  test("idle devices that never linked are removed, linked ones stay, and room is freed", async () => {
+    const s = server({ devicesMax: 3 });
+    const { a, b } = await linkedPair(s);
+    const idle = await TestDevice.create(s, "idle");
+    await idle.register();
+    expect((await (await TestDevice.create(s)).register()).status).toBe(503); // cap reached
+    const old = Date.now() - s.cfg.relay.deviceIdleMs - 1000;
+    s.db.query("UPDATE peer_device SET last_seen = ?").run(old);
+    purgeExpiredRelay(s.db, s.cfg.relay);
+    expect(s.db.query("SELECT id FROM peer_device ORDER BY id").all()).toEqual([a.id, b.id].sort().map((id) => ({ id })));
+    expect((await (await TestDevice.create(s)).register()).status).toBe(200);
+  });
+});
+
+describe("client address behind Cloudflare", () => {
+  const sock = (address: string) => ({ requestIP: () => ({ address }) });
+  const via = (xff: string, address = "127.0.0.1") => peerIp(new Request("http://x/", { headers: { "x-forwarded-for": xff } }), sock(address), { trustedIpHeader: null });
+
+  test("cloudflared: the client is the last entry", () => {
+    expect(via("6.6.6.6")).toBe("6.6.6.6");
+    expect(via("5.5.5.5, 6.6.6.6")).toBe("6.6.6.6"); // what the client claimed on the left is never reached
+  });
+
+  test("nginx behind Cloudflare: Cloudflare edge and private addresses are skipped from the right", () => {
+    expect(via("6.6.6.6, 172.70.1.1")).toBe("6.6.6.6");
+    expect(via("5.5.5.5, 6.6.6.6, 2606:4700::1, 10.0.0.1", "192.168.1.5")).toBe("6.6.6.6");
+    expect(via("6.6.6.6, ::ffff:104.16.0.9")).toBe("6.6.6.6");
+    expect(via("2a00:1450::1, 2606:4700::1")).toBe("2a00:1450::1");
+  });
+
+  test("direct: a public socket wins over any header; only proxies in the chain: the socket or unknown", () => {
+    expect(via("1.1.1.1", "8.8.4.4")).toBe("8.8.4.4");
+    expect(via("172.70.1.1, 10.0.0.1")).toBe("127.0.0.1");
+  });
+
+  test("the named header overrides the walk", () => {
+    const r = new Request("http://x/", { headers: { "x-forwarded-for": "6.6.6.6", "cf-connecting-ip": "3.3.3.3" } });
+    expect(peerIp(r, sock("127.0.0.1"), { trustedIpHeader: "cf-connecting-ip" })).toBe("3.3.3.3");
   });
 });
 

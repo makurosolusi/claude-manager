@@ -7,6 +7,7 @@ import { authenticate, createReplayGuard, DEVICE_ID_RE, getDevice, registerDevic
 import { acceptInvite, createInvite } from "./peers.invite.route.ts";
 import { ackMessages, badMessage, enqueue, fetchInbox, type SendResult } from "./peers.queue.ts";
 import { addBlock, areLinked, listBlocks, listLinks, removeBlock, removeLink } from "./peers.store.ts";
+import { createDailyCounter } from "./peers.totals.ts";
 import { createWaiters } from "./peers.wait.ts";
 import { createRateLimiter } from "./rate.limit.ts";
 
@@ -14,6 +15,7 @@ import { createRateLimiter } from "./rate.limit.ts";
 
 const ENVELOPE_SLACK_BYTES = 512;
 const SECOND_MS = 1000;
+const SECONDS_PER_DAY = 86_400;
 /** Retry-After for a refused long-poll: a held wait lasts at most the wait cap, so a few seconds is enough. */
 const WAIT_BUSY_RETRY_MS = 5000;
 const retry = (ms: number) => ({ "retry-after": String(Math.max(Math.ceil(ms / SECOND_MS), 1)) });
@@ -44,12 +46,15 @@ export function createPeersRoute(cfg: Config, db: Database) {
     acceptFails: createRateLimiter(lim.acceptFailPerIpPerHour),
   };
 
+  const daily = createDailyCounter(lim.senderPerDayMax);
+
   async function send(me: PeerDevice, body: string): Promise<Response> {
     let input: { messages?: unknown };
     try { input = JSON.parse(body) as { messages?: unknown }; } catch { return fail(400, "body must be valid JSON"); }
     const list = input?.messages;
     if (!Array.isArray(list) || list.length < 1 || list.length > lim.sendBatchMax) return fail(400, `messages must be a list of 1-${lim.sendBatchMax}`);
     if (ctx.sends.retryAfterMs(me.id) > 0) return fail(429, `rate limit: ${lim.sendPerHour} messages per hour`, "rate-limited", undefined, retry(ctx.sends.retryAfterMs(me.id)));
+    if (!daily.hit(me.id, list.length)) return fail(429, `at most ${lim.senderPerDayMax} messages per day`, "daily-quota", undefined, retry(SECONDS_PER_DAY * SECOND_MS));
     const results: SendResult[] = list.map((m: { to?: unknown; id?: unknown }) => {
       const id = typeof m?.id === "string" ? m.id : "";
       const to = typeof m?.to === "string" ? m.to : "";
@@ -61,7 +66,8 @@ export function createPeersRoute(cfg: Config, db: Database) {
       if (r.stored) ctx.waiters.wake(to);
       return { id, to, ok: true };
     });
-    return json(200, { results });
+    // A sender at its queued quota is refused alone (429); other devices are unaffected.
+    return json(results.every((r) => !r.ok && r.error === "sender-quota") ? 429 : 200, { results });
   }
 
   async function inbox(me: PeerDevice, req: Request, query: URLSearchParams): Promise<Response> {

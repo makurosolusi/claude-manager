@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getDevice, type PeerDevice } from "./peers.auth.ts";
+import { deleteMessages } from "./peers.totals.ts";
 
 // Links, blocks and invites of the peer relay. A link is one row with the two device ids in sorted order.
 
@@ -33,7 +34,7 @@ export function removeLink(db: Database, x: string, y: string): boolean {
   const [a, b] = pair(x, y);
   return db.transaction(() => {
     const gone = db.query("DELETE FROM peer_link WHERE a = ? AND b = ?").run(a, b).changes > 0;
-    db.query("DELETE FROM peer_msg WHERE (sender = ?1 AND recipient = ?2) OR (sender = ?2 AND recipient = ?1)").run(x, y);
+    deleteMessages(db, "(sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)", x, y, y, x);
     return gone;
   })();
 }
@@ -48,7 +49,7 @@ export function addBlock(db: Database, blocker: string, blocked: string, max: nu
     const have = (db.query("SELECT COUNT(*) AS n FROM peer_block WHERE blocker = ?").get(blocker) as { n: number }).n;
     if (have >= max && !isBlocked(db, blocker, blocked)) return false;
     db.query("INSERT OR IGNORE INTO peer_block (blocker, blocked, created_at) VALUES (?,?,?)").run(blocker, blocked, now);
-    db.query("DELETE FROM peer_msg WHERE sender = ? AND recipient = ?").run(blocked, blocker);
+    deleteMessages(db, "sender = ? AND recipient = ?", blocked, blocker);
     return true;
   })();
 }

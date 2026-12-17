@@ -17,6 +17,12 @@ export interface RelayLimits {
   totalBytesMax: number;
   /** Messages one sender may keep queued for one recipient. */
   perSenderQueueMax: number;
+  /** One sender's queued messages and bytes across all recipients, and messages sent per UTC day. */
+  senderQueuedMax: number;
+  senderBytesMax: number;
+  senderPerDayMax: number;
+  /** A device that never linked to anyone is removed after being idle this long. */
+  deviceIdleMs: number;
   /** Registered devices, all together. */
   devicesMax: number;
   /** Parked long-polls per device and in total. */
@@ -51,6 +57,10 @@ export const RELAY_LIMITS: RelayLimits = {
   totalMessagesMax: 20_000,
   totalBytesMax: 128 * 1024 * 1024,
   perSenderQueueMax: 200,
+  senderQueuedMax: 1000,
+  senderBytesMax: 16 * 1024 * 1024,
+  senderPerDayMax: 2000,
+  deviceIdleMs: 7 * 86_400_000,
   devicesMax: 10_000,
   waitsPerDeviceMax: 2,
   waitsGlobalMax: 200,

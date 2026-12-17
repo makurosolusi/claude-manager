@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { RelayLimits } from "./peers.config.ts";
 import { areLinked, isBlocked } from "./peers.store.ts";
+import { deleteMessages, noteInserted, queueTotals } from "./peers.totals.ts";
 
 // The mailbox: opaque messages waiting for a device. The relay never looks inside `ct`.
 
@@ -32,17 +33,21 @@ export function enqueue(db: Database, from: string, to: string, m: Incoming, lim
   const count = (sql: string, ...args: string[]) => (db.query(sql).get(...args) as { n: number }).n;
   if (count("SELECT COUNT(*) AS n FROM peer_msg WHERE recipient = ?", to) >= lim.queueMax) return { ok: false, error: "queue-full" };
   if (count("SELECT COUNT(*) AS n FROM peer_msg WHERE recipient = ? AND sender = ?", to, from) >= lim.perSenderQueueMax) return { ok: false, error: "sender-queue-full" };
-  // Relay-wide cap: when full, expired messages go first; if it is still full the new message is refused (never an unexpired one dropped).
+  // One sender's share of the whole relay, across all recipients: a few linked devices cannot take everyone's room.
   const size = m.n.length + m.ct.length;
+  const mine = db.query("SELECT COUNT(*) AS n, COALESCE(SUM(length(n) + length(ct)), 0) AS bytes FROM peer_msg WHERE sender = ?").get(from) as { n: number; bytes: number };
+  if (mine.n >= lim.senderQueuedMax || mine.bytes + size > lim.senderBytesMax) return { ok: false, error: "sender-quota" };
+  // Relay-wide cap (running totals): when full, expired messages go first; if it is still full the new message is refused (never an unexpired one dropped).
   const full = () => {
-    const t = db.query("SELECT COUNT(*) AS n, COALESCE(SUM(length(n) + length(ct)), 0) AS bytes FROM peer_msg").get() as { n: number; bytes: number };
-    return t.n >= lim.totalMessagesMax || t.bytes + size > lim.totalBytesMax;
+    const t = queueTotals(db);
+    return t.messages >= lim.totalMessagesMax || t.bytes + size > lim.totalBytesMax;
   };
   if (full()) {
     purgeExpiredRelay(db, lim, now);
     if (full()) return { ok: false, error: "relay-full" };
   }
   db.query("INSERT INTO peer_msg (sender, recipient, msg_id, v, n, ct, created_at) VALUES (?,?,?,?,?,?,?)").run(from, to, m.id, m.v, m.n, m.ct, now);
+  noteInserted(db, size);
   return { ok: true, stored: true };
 }
 
@@ -55,12 +60,19 @@ export function fetchInbox(db: Database, to: string, lim: RelayLimits, now = Dat
 
 /** Deletes delivered messages of `to` by sequence number; returns how many. Other devices' messages cannot be acknowledged. */
 export function ackMessages(db: Database, to: string, seqs: number[]): number {
-  const del = db.query("DELETE FROM peer_msg WHERE recipient = ? AND seq = ?");
-  return db.transaction(() => seqs.reduce((n, s) => n + del.run(to, s).changes, 0))();
+  return db.transaction(() => seqs.reduce((n, s) => n + deleteMessages(db, "recipient = ? AND seq = ?", to, s), 0))();
 }
 
-/** Deletes messages and invites past their time to live; returns the number of messages removed. */
+/**
+ * Deletes messages and invites past their time to live, and devices that never linked to anyone and have been idle longer than
+ * `deviceIdleMs` (so abandoned registrations cannot fill the device cap). Returns the number of messages removed.
+ */
 export function purgeExpiredRelay(db: Database, lim: RelayLimits, now = Date.now()): number {
   db.query("DELETE FROM peer_invite WHERE expires_at <= ?").run(now);
-  return db.query("DELETE FROM peer_msg WHERE created_at <= ?").run(now - lim.messageTtlMs).changes;
+  db.query(`DELETE FROM peer_device WHERE last_seen <= ?1
+    AND NOT EXISTS (SELECT 1 FROM peer_link l WHERE l.a = peer_device.id OR l.b = peer_device.id)
+    AND NOT EXISTS (SELECT 1 FROM peer_msg m WHERE m.sender = peer_device.id OR m.recipient = peer_device.id)`).run(now - lim.deviceIdleMs);
+  db.query("DELETE FROM peer_invite WHERE device NOT IN (SELECT id FROM peer_device)").run();
+  db.query("DELETE FROM peer_block WHERE blocker NOT IN (SELECT id FROM peer_device)").run();
+  return deleteMessages(db, "created_at <= ?", now - lim.messageTtlMs);
 }

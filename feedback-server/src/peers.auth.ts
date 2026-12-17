@@ -79,12 +79,14 @@ export function createReplayGuard(ttlMs: number, perDeviceMax: number, globalMax
   };
   return {
     /** `ok` the first time; `replayed` for a repeat; `full` when there is no room to remember it (the request must be refused). */
-    check(device: string, sig: Buffer): "ok" | "replayed" | "full" {
+    check(device: string, sig: Buffer): "ok" | "replayed" | "full" | "device-full" {
       const t = now();
       const key = `${device}:${sig.toString("hex")}`;
       if ((seen.get(key) ?? 0) > t) return "replayed";
       if (seen.size >= globalMax || (perDevice.get(device) ?? 0) >= perDeviceMax) sweep(t);
-      if (seen.size >= globalMax || (perDevice.get(device) ?? 0) >= perDeviceMax) return "full";
+      // A device over its own share is refused alone (429); only a cache truly full of other devices' entries refuses everyone (503).
+      if ((perDevice.get(device) ?? 0) >= perDeviceMax) return "device-full";
+      if (seen.size >= globalMax) return "full";
       if (seen.has(key)) perDevice.set(device, (perDevice.get(device) ?? 1) - 1); // an expired entry being reused
       seen.set(key, t + ttlMs);
       perDevice.set(device, (perDevice.get(device) ?? 0) + 1);
@@ -114,6 +116,7 @@ async function checkSigned(req: Request, body: string, id: string, signPub: stri
   }
   const seen = guard.check(id, sig);
   if (seen === "replayed") return fail(401, "this request was already seen", "replayed");
+  if (seen === "device-full") return fail(429, "this device sent too many requests recently, slow down", "quota", undefined, { "retry-after": "60" });
   return seen === "full" ? fail(503, "too many recent requests from this device, try again shortly", "busy", undefined, { "retry-after": "60" }) : null;
 }
 

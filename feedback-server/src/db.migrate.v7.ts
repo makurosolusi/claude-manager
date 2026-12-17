@@ -47,6 +47,7 @@ const TABLES = `
     UNIQUE (sender, msg_id)
   );
   CREATE INDEX IF NOT EXISTS peer_msg_recipient ON peer_msg(recipient, seq);
+  CREATE INDEX IF NOT EXISTS peer_msg_sender ON peer_msg(sender);
   CREATE INDEX IF NOT EXISTS peer_msg_created ON peer_msg(created_at);
   CREATE INDEX IF NOT EXISTS peer_invite_device ON peer_invite(device);`;
 
