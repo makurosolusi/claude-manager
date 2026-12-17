@@ -36,7 +36,7 @@ See what happens: claude-manager open`;
  * hooks on the downloaded file; the manifest holds the old hook groups, so they are replaced, not duplicated. Only
  * install and update call this: builds never go live. Must run in the binary being promoted (see update.command.ts).
  */
-export async function goLive(src: string, opts: { link?: boolean } = {}, env: NodeJS.ProcessEnv = process.env): Promise<LiveInfo & { protection: string; statusLine: string | null; hostPid: number | null; hostLine: string | null; serviceRestarted: boolean; dashboardLine: string | null; linkLines: string[] }> {
+export async function goLive(src: string, opts: { link?: boolean; dashboard?: boolean } = {}, env: NodeJS.ProcessEnv = process.env): Promise<LiveInfo & { protection: string; statusLine: string | null; hostPid: number | null; hostLine: string | null; serviceRestarted: boolean; dashboardLine: string | null; linkLines: string[] }> {
   const info = await promoteBinary(src);
   await withConfigLock(async () => {
     try {
@@ -51,7 +51,8 @@ export async function goLive(src: string, opts: { link?: boolean } = {}, env: No
   const engine = env[HOST_SESSION_ENV] ? await restartViaHelper(env) : null;
   const host = engine ?? (await restartHostReport());
   const hostLine = host ? restartLine(host.report) : null;
-  const dash = engine ?? (await restartDashboardOrDefer(hostLine)); // the helper (`host restart`) applies the same deferral
+  // The helper (`host restart`) applies the same deferral. `dashboard: false` (the update button) leaves the dashboard to the update helper, which restarts it after the page was told.
+  const dash = opts.dashboard === false ? { serviceRestarted: false, openShells: 0 } : engine ?? (await restartDashboardOrDefer(hostLine));
   const dashboardLine = dash.openShells !== 0 ? deferredDashboardLine(dash.openShells) : null;
   return { ...info, protection, statusLine, hostPid: host?.pid ?? null, hostLine, serviceRestarted: dash.serviceRestarted, dashboardLine, linkLines: opts.link === false ? [] : await linkWithSsh() };
 }

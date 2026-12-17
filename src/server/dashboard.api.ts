@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import pkg from "../../package.json" with { type: "json" };
 import { DEFAULT_TIER_MODELS } from "../config/config.store.ts";
 import * as repo from "../db/dashboard.repository.ts";
 import { costByDayModel, prevFilter, totals, usageBy, type StatsFilter } from "../db/stats.repository.ts";
@@ -120,7 +121,8 @@ export function handleRequest(req: Request, db: Database, port = DEFAULT_DASHBOA
     const denied = guard(req, url, port, hosts);
     if (denied) return denied;
     const local = isLocal(req, url, port);
-    return Response.json({ write: !session.readOnly, token: session.token, local, tunnel: !local && isTunnelRequest(req) }, { headers: { "Cache-Control": "no-store" } });
+    // version: the Update button waits for the restarted dashboard to report the new one.
+    return Response.json({ write: !session.readOnly, token: session.token, local, tunnel: !local && isTunnelRequest(req), version: pkg.version },{ headers: { "Cache-Control": "no-store" } });
   }
   if (url.pathname.startsWith(MONACO_PREFIX)) return guard(req, url, port, hosts) ?? serveMonaco(req); // library files: Host check only, like xterm
   const mod = API_MODULES.find((m) => m.matches(url.pathname));

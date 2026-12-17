@@ -10,20 +10,14 @@ import { assertUpdatableHere } from "../setup/setup.state.ts";
 import { liveAheadMessage, localBuildVerdict, readLive, sameFile } from "../update/update.local.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, releaseVersion } from "../update/update.service.ts";
 import { tccUpdateNote } from "../service/service.manager.ts";
+import { updateHelperMain } from "../update/update.helper.ts";
+import { withUpdateLock } from "../update/update.lock.ts";
 import { stderrProgress } from "../update/update.progress.ts";
+import { FINISH_FLAG, finishIn } from "../update/update.rollback.ts";
 import type { Command } from "./command.types.ts";
 import { goLive } from "./install.command.ts";
 
-/** Internal flag: the new binary runs install's three go-live steps itself, so the snapshot carries its version. */
-const FINISH_FLAG = "finish";
 const LIVE_PROBE_TIMEOUT_MS = 2_000;
-
-/** Runs `<target> update --finish` and fails with its exit code. */
-async function finishIn(target: string, noLink: boolean): Promise<void> {
-  const proc = Bun.spawn([target, "update", `--${FINISH_FLAG}`, ...(noLink ? ["--no-link"] : [])], { stdin: "ignore", stdout: "inherit", stderr: "inherit", env: process.env });
-  const code = await proc.exited;
-  if (code !== 0) throw new CliError(`the new binary is in place, but going live failed (exit ${code}). Fix: run "claude-manager install"`);
-}
 
 export const updateCommand: Command = {
   name: "update",
@@ -40,9 +34,17 @@ Options:
   --no-link  Do not (re)link the binary on PATH to the live binary
   --yes      When this build is newer than the installed one, run its "install" instead of only saying so`,
   async run(args) {
-    const { values } = parseArgs({ args, options: { check: { type: "boolean", default: false }, "no-link": { type: "boolean", default: false }, yes: { type: "boolean", default: false }, [FINISH_FLAG]: { type: "boolean", default: false } } });
+    const { values } = parseArgs({
+      args,
+      options: {
+        check: { type: "boolean", default: false }, "no-link": { type: "boolean", default: false }, yes: { type: "boolean", default: false }, [FINISH_FLAG]: { type: "boolean", default: false },
+        // Internal: --no-dashboard leaves the dashboard to the helper; the rest hand the run to the dashboard's Update button helper (update.helper.ts).
+        "no-dashboard": { type: "boolean", default: false }, "progress-file": { type: "string" }, "await-dashboard": { type: "boolean", default: false }, "probe-url": { type: "string" },
+      },
+    });
+    if (values["progress-file"]) return await updateHelperMain(values["progress-file"], { awaitDashboard: values["await-dashboard"], probeUrl: values["probe-url"] });
     if (values[FINISH_FLAG]) {
-      const live = await goLive(realPath(process.execPath), { link: !values["no-link"] });
+      const live = await goLive(realPath(process.execPath), { link: !values["no-link"], dashboard: !values["no-dashboard"] });
       console.log(`live binary ${live.version}${live.hostPid === null ? "" : `; host restarted (pid ${live.hostPid})`}`);
       if (live.hostLine) console.log(live.hostLine);
       if (live.dashboardLine) console.log(live.dashboardLine);
@@ -96,10 +98,13 @@ Options:
     wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
     // realpath so a symlinked install (e.g. ~/.local/bin -> elsewhere) replaces the real file, not the link.
     const target = realPath(process.execPath);
-    await installRelease(tag, target, assetName(), undefined, ui);
-    // This process still runs the old code: the new binary promotes itself, recompiles the snapshot and restarts the host.
-    ui.step("Restarting host…");
-    await finishIn(target, values["no-link"]);
+    // One update at a time with the dashboard's Update button (update.lock.ts).
+    await withUpdateLock(async () => {
+      await installRelease(tag, target, assetName(), undefined, ui);
+      // This process still runs the old code: the new binary promotes itself, recompiles the snapshot and restarts the host.
+      ui.step("Restarting host…");
+      await finishIn(target, { noLink: values["no-link"] });
+    });
     console.log(`updated ${current} -> ${latest}`);
     const note = tccUpdateNote();
     if (note) console.log(note);

@@ -5,6 +5,7 @@ import { compareVersions } from "./version.compare.ts";
 import { replaceExecutable } from "../install/exec.replace.ts";
 import { exeSuffix, probeVersion } from "../install/live.binary.ts";
 import { mb, type UpdateProgress } from "./update.progress.ts";
+import { keepPrevious } from "./update.rollback.ts";
 import { GITHUB_API, GITHUB_DOWNLOAD, RELEASE_REPO, releaseUrlProblem, SUMS_ASSET } from "./update.config.ts";
 
 export { compareVersions };
@@ -125,7 +126,7 @@ export async function downloadVerified(tag: string, asset: string, path: string,
 }
 
 /** Downloads `asset` of release `tag`, verifies its sha256, checks `--version` prints `tag`, then atomically replaces `target`. */
-export async function installRelease(tag: string, target: string, asset: string, src: ReleaseSource = defaultSource(), ui?: UpdateProgress): Promise<void> {
+export async function installRelease(tag: string, target: string, asset: string, src: ReleaseSource = defaultSource(), ui?: UpdateProgress, opts: { keepPrevious?: boolean } = {}): Promise<void> {
   // Same directory as the target so rename() stays on one filesystem and is atomic.
   const tmp = join(dirname(target), `.${basename(target)}.update-${process.pid}${exeSuffix()}`);
   try {
@@ -136,6 +137,7 @@ export async function installRelease(tag: string, target: string, asset: string,
     // Run it before it replaces anything: a release that can't start (wrong arch, broken build) must leave the old binary.
     const version = await probeVersion(tmp);
     if (compareVersions(version, tag) !== 0) throw new Error(`${asset} reports version ${version}, not ${tag}`);
+    if (opts.keepPrevious) keepPrevious(target); // `<target>.prev`, for a rollback if the new version does not come up
     replaceExecutable(tmp, target);
   } catch (err) {
     rmSync(tmp, { force: true });
