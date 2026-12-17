@@ -10,6 +10,8 @@ const TABLES = `
     sign_pub TEXT NOT NULL,
     box_pub TEXT NOT NULL,
     name TEXT NOT NULL,
+    -- Ed25519 signature by sign_pub over the box_pub binding text (see peers.auth.ts), returned to peers so a relay cannot swap box_pub.
+    box_sig TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     last_seen INTEGER NOT NULL
   );
@@ -20,10 +22,12 @@ const TABLES = `
     PRIMARY KEY (a, b)
   );
   CREATE TABLE IF NOT EXISTS peer_invite (
-    secret_hash TEXT PRIMARY KEY,
+    secret_hash TEXT NOT NULL,
     device TEXT NOT NULL,
     card TEXT NOT NULL,
-    expires_at INTEGER NOT NULL
+    expires_at INTEGER NOT NULL,
+    -- Per device, so one device can never overwrite another's invite.
+    PRIMARY KEY (device, secret_hash)
   );
   CREATE TABLE IF NOT EXISTS peer_block (
     blocker TEXT NOT NULL,

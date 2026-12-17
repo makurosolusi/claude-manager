@@ -34,10 +34,10 @@ describe("invites", () => {
     await c.register();
     const secret = "one-time-secret-123";
     expect((await a.call("POST", "/v1/peers/invites", { secretHash: sha(secret), card: "sealed" })).status).toBe(200);
-    const ok = await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, secret });
+    const ok = await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, proof: b.proof(a.id, secret) });
     expect(ok.status).toBe(200);
-    expect(ok.body).toMatchObject({ card: "sealed", device: { id: a.id, name: "alpha", signPub: a.signPub, boxPub: a.boxPub } });
-    expect((await c.call("POST", "/v1/peers/invites/accept", { inviter: a.id, secret })).body.code).toBe("invalid-invite");
+    expect(ok.body).toMatchObject({ card: "sealed", device: { id: a.id, name: "alpha", signPub: a.signPub, boxPub: a.boxPub, boxSig: await a.boxSig() } });
+    expect((await c.call("POST", "/v1/peers/invites/accept", { inviter: a.id, proof: c.proof(a.id, secret) })).body.code).toBe("invalid-invite");
     expect(JSON.stringify(s.db.query("SELECT * FROM peer_invite").all())).not.toContain(secret);
     expect((await a.call("GET", "/v1/peers/links")).body.links).toHaveLength(1);
   });
@@ -46,18 +46,21 @@ describe("invites", () => {
     const { s, a, b } = await setup();
     const secret = "another-secret-456";
     await a.call("POST", "/v1/peers/invites", { secretHash: sha(secret), card: "sealed" });
-    expect((await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, secret: "wrong-secret-000" })).status).toBe(404);
-    expect((await b.call("POST", "/v1/peers/invites/accept", { inviter: b.id, secret })).status).toBe(404);
-    expect((await a.call("POST", "/v1/peers/invites/accept", { inviter: a.id, secret })).status).toBe(404);
+    expect((await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, proof: b.proof(a.id, "wrong-secret-000") })).status).toBe(404);
+    expect((await b.call("POST", "/v1/peers/invites/accept", { inviter: b.id, proof: b.proof(b.id, secret) })).status).toBe(404);
+    expect((await a.call("POST", "/v1/peers/invites/accept", { inviter: a.id, proof: a.proof(a.id, secret) })).status).toBe(404);
+    // A proof made for another acceptor does not work for this one (it is bound to both ids).
+    expect((await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, proof: a.proof(a.id, secret) })).status).toBe(404);
+    expect((await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, secret })).status).toBe(400); // the raw secret is not an accepted form
     s.db.query("UPDATE peer_invite SET expires_at = ?").run(Date.now() - 1);
-    expect((await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, secret })).status).toBe(404);
+    expect((await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, proof: b.proof(a.id, secret) })).status).toBe(404);
     expect((await b.call("GET", "/v1/peers/links")).body.links).toEqual([]);
   });
 
   test("failed accepts are limited per address, open invites per device", async () => {
     const { s, a, b } = await setup({ acceptFailPerIpPerHour: 2 });
     const codes: number[] = [];
-    for (let i = 0; i < 3; i++) codes.push((await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, secret: `guess-number-${i}` })).status);
+    for (let i = 0; i < 3; i++) codes.push((await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, proof: b.proof(a.id, `guess-number-${i}`) })).status);
     expect(codes).toEqual([404, 404, 429]);
     s.cfg.relay.invitesMax = 2;
     const mk = (i: number) => a.call("POST", "/v1/peers/invites", { secretHash: sha(`s${i}`), card: "c" });

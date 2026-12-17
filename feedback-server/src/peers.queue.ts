@@ -27,10 +27,21 @@ export function badMessage(m: unknown, to: unknown, lim: RelayLimits): string | 
 export function enqueue(db: Database, from: string, to: string, m: Incoming, lim: RelayLimits, now = Date.now()): { ok: true; stored: boolean } | { ok: false; error: string } {
   if (from === to || !areLinked(db, from, to)) return { ok: false, error: "not-linked" };
   if (isBlocked(db, to, from)) return { ok: true, stored: false };
-  const queued = (db.query("SELECT COUNT(*) AS n FROM peer_msg WHERE recipient = ?").get(to) as { n: number }).n;
   const dup = db.query("SELECT 1 FROM peer_msg WHERE sender = ? AND msg_id = ?").get(from, m.id) !== null;
   if (dup) return { ok: true, stored: false };
-  if (queued >= lim.queueMax) return { ok: false, error: "queue-full" };
+  const count = (sql: string, ...args: string[]) => (db.query(sql).get(...args) as { n: number }).n;
+  if (count("SELECT COUNT(*) AS n FROM peer_msg WHERE recipient = ?", to) >= lim.queueMax) return { ok: false, error: "queue-full" };
+  if (count("SELECT COUNT(*) AS n FROM peer_msg WHERE recipient = ? AND sender = ?", to, from) >= lim.perSenderQueueMax) return { ok: false, error: "sender-queue-full" };
+  // Relay-wide cap: when full, expired messages go first; if it is still full the new message is refused (never an unexpired one dropped).
+  const size = m.n.length + m.ct.length;
+  const full = () => {
+    const t = db.query("SELECT COUNT(*) AS n, COALESCE(SUM(length(n) + length(ct)), 0) AS bytes FROM peer_msg").get() as { n: number; bytes: number };
+    return t.n >= lim.totalMessagesMax || t.bytes + size > lim.totalBytesMax;
+  };
+  if (full()) {
+    purgeExpiredRelay(db, lim, now);
+    if (full()) return { ok: false, error: "relay-full" };
+  }
   db.query("INSERT INTO peer_msg (sender, recipient, msg_id, v, n, ct, created_at) VALUES (?,?,?,?,?,?,?)").run(from, to, m.id, m.v, m.n, m.ct, now);
   return { ok: true, stored: true };
 }

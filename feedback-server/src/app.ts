@@ -16,7 +16,9 @@ import { parsePatch, normalizeStatus, STATUSES, LEGACY_STATUSES, type Status } f
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
-const ACTIONS = new Set(["claim", "release", "resolve", "comments"]);
+/** Device ids in relay paths are redacted from the request log: they would record who is linked to whom. */
+const PEER_ID_PATH = /^\/v1\/peers\/(links|blocks|devices)\/[^/]+/;
+const ACTIONS =new Set(["claim", "release", "resolve", "comments"]);
 
 /** Builds the HTTP app. Logs one line per request (method, path, status) and never the query or headers. */
 export function createApp(cfg: Config, db: Database, log: (line: string) => void = console.log) {
@@ -33,7 +35,7 @@ export function createApp(cfg: Config, db: Database, log: (line: string) => void
   // Bun's cap is server-wide, so it must fit an import. Every route reads its body through readCapped/readJson with its own cap
   // (MAX_BODY_BYTES, or IMPORT_MAX_BYTES for the import), which stops reading at the cap, chunked or not.
   return new Elysia({ serve: { maxRequestBodySize: IMPORT_MAX_BYTES } })
-    .onAfterResponse(({ request, path, response, set }) => log(`${request.method} ${path} ${response instanceof Response ? response.status : (set.status ?? 200)}`))
+    .onAfterResponse(({ request, path, response, set }) => log(`${request.method} ${path.replace(PEER_ID_PATH, "/v1/peers/$1/:id")} ${response instanceof Response ? response.status : (set.status ?? 200)}`))
     .onError(({ error, request, path, code }) => {
       if (code === "NOT_FOUND") return fail(404, "not found");
       const status = (error as { status?: number }).status;

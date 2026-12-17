@@ -12,6 +12,22 @@ export interface RelayLimits {
   acceptFailPerIpPerHour: number;
   /** Queued, unacknowledged messages per recipient. */
   queueMax: number;
+  /** Relay-wide: queued messages and their bytes (nonce + ciphertext) across all devices. Keeps the relay from filling the disk feedback intake shares. */
+  totalMessagesMax: number;
+  totalBytesMax: number;
+  /** Messages one sender may keep queued for one recipient. */
+  perSenderQueueMax: number;
+  /** Registered devices, all together. */
+  devicesMax: number;
+  /** Parked long-polls per device and in total. */
+  waitsPerDeviceMax: number;
+  waitsGlobalMax: number;
+  /** Blocks per device, and the page size of the block list. */
+  blocksMax: number;
+  blocksPage: number;
+  /** Remembered signatures per device and in total; when full, new requests are refused rather than evicting (which would allow a replay). */
+  replayPerDeviceMax: number;
+  replayGlobalMax: number;
   /** Messages in one send call. */
   sendBatchMax: number;
   /** One message (nonce + ciphertext, base64 characters). */
@@ -32,6 +48,16 @@ export const RELAY_LIMITS: RelayLimits = {
   registerPerIpPerHour: 20,
   acceptFailPerIpPerHour: 10,
   queueMax: 2000,
+  totalMessagesMax: 20_000,
+  totalBytesMax: 128 * 1024 * 1024,
+  perSenderQueueMax: 200,
+  devicesMax: 10_000,
+  waitsPerDeviceMax: 2,
+  waitsGlobalMax: 200,
+  blocksMax: 200,
+  blocksPage: 100,
+  replayPerDeviceMax: 600,
+  replayGlobalMax: 100_000,
   sendBatchMax: 20,
   messageMaxBytes: 64 * 1024,
   inboxBatchMax: 100,

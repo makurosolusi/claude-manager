@@ -24,22 +24,23 @@ describe("signatures", () => {
   test("a bad signature, a missing header and an unknown device are 401", async () => {
     const s = server();
     const d = await TestDevice.create(s);
-    expect((await d.register({ badSig: true })).body.code).toBe("bad-signature");
+    expect((await d.register({ badSig: true })).body.code).toBe("unauthorized");
     await d.register();
-    expect((await d.call("GET", "/v1/peers/links", undefined, { badSig: true })).body.code).toBe("bad-signature");
+    expect((await d.call("GET", "/v1/peers/links", undefined, { badSig: true })).body.code).toBe("unauthorized");
     const bare = await s.app.handle(new Request("http://localhost/v1/peers/links", { headers: { "x-cm-device": d.id } }));
     expect(bare.status).toBe(401);
     const stranger = await TestDevice.create(s);
     const r = await stranger.call("GET", "/v1/peers/links");
     expect(r.status).toBe(401);
-    expect(r.body.code).toBe("unregistered");
+    // Same answer as a bad signature: the reply never says whether a device id exists.
+    expect(r.body).toEqual((await d.call("GET", "/v1/peers/links", undefined, { badSig: true })).body);
   });
 
   test("a device cannot register under a key that is not its own", async () => {
     const s = server();
     const a = await TestDevice.create(s);
     const b = await TestDevice.create(s);
-    const req = await b.request("POST", "/v1/peers/register", { signPub: a.signPub, boxPub: a.boxPub, name: "x" });
+    const req = await b.request("POST", "/v1/peers/register", { signPub: a.signPub, boxPub: a.boxPub, boxSig: await a.boxSig(), name: "x" });
     expect((await s.app.handle(req)).status).toBe(401);
   });
 

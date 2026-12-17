@@ -65,6 +65,8 @@ export interface Config {
   /** token -> device name */
   devices: Map<string, string>;
   pageToken: string | null;
+  /** Name of the one header the deploy's proxy sets with the real client address (e.g. cf-connecting-ip); null = use the socket / rightmost x-forwarded-for. Relay only. */
+  trustedIpHeader: string | null;
 }
 
 /** Throws a message naming the bad variable (never its value) so a misconfigured site fails loudly at start. */
@@ -88,6 +90,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (port < 1 || port > 65535) throw new Error("PORT must be an integer 1-65535");
   const pageToken = env.FEEDBACK_PAGE_TOKEN?.trim() || null;
   if (pageToken && pageToken.length < MIN_PAGE_TOKEN_LENGTH) throw new Error(`FEEDBACK_PAGE_TOKEN must be at least ${MIN_PAGE_TOKEN_LENGTH} chars when set`);
+  const trustedIpHeader = env.FEEDBACK_TRUSTED_IP_HEADER?.trim().toLowerCase() || null;
+  if (trustedIpHeader && !/^[a-z0-9-]{1,40}$/.test(trustedIpHeader)) throw new Error("FEEDBACK_TRUSTED_IP_HEADER must be a header name (a-z 0-9 -)");
   return {
     limits: { perIpPerHour: SUBMIT_PER_IP_PER_HOUR, dailyCap: DAILY_GLOBAL_CAP },
     relay: { ...RELAY_LIMITS },
@@ -97,5 +101,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     adminToken,
     devices,
     pageToken,
+    trustedIpHeader,
   };
 }

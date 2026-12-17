@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { deviceIdOf } from "../src/peers.auth.ts";
+import { createHash, createHmac } from "node:crypto";
+import { boxBindingText, deviceIdOf } from "../src/peers.auth.ts";
 import { makeServer } from "./helpers.ts";
 
 type Server = ReturnType<typeof makeServer>;
@@ -33,7 +33,7 @@ export class TestDevice {
     const sig = b64(await crypto.subtle.sign("Ed25519", this.priv, new TextEncoder().encode(o.badSig ? canon + "x" : canon)));
     return new Request(`http://localhost${path}`, {
       method,
-      headers: { "x-cm-device": this.id, "x-cm-time": time, "x-cm-sig": sig, "content-type": "application/json", ...(o.ip ? { "cf-connecting-ip": o.ip } : {}) },
+      headers: { "x-cm-device": this.id, "x-cm-time": time, "x-cm-sig": sig, "content-type": "application/json", ...(o.ip ? { "x-forwarded-for": o.ip } : {}) },
       body: text || undefined,
       signal: o.abort,
     });
@@ -44,8 +44,20 @@ export class TestDevice {
     return { status: res.status, body: (await res.json()) as any, res };
   }
 
-  register(o: Parameters<TestDevice["request"]>[3] = {}) {
-    return this.call("POST", "/v1/peers/register", { signPub: this.signPub, boxPub: this.boxPub, name: this.name }, o);
+  /** Signature binding the box key to this identity: `v1|<id>|<boxPub>`. */
+  async boxSig(): Promise<string> {
+    return b64(await crypto.subtle.sign("Ed25519", this.priv, new TextEncoder().encode(boxBindingText(this.id, this.boxPub))));
+  }
+
+  async register(o: Parameters<TestDevice["request"]>[3] = {}) {
+    return this.call("POST", "/v1/peers/register", { signPub: this.signPub, boxPub: this.boxPub, boxSig: await this.boxSig(), name: this.name }, o);
+  }
+
+  /** Invite verifier for `secret`: sha256 hex. */
+  static verifier = (secret: string) => createHash("sha256").update(secret).digest("hex");
+  /** Joiner proof for an invite of `inviter` accepted by this device. */
+  proof(inviter: string, secret: string): string {
+    return createHmac("sha256", TestDevice.verifier(secret)).update(`v1|accept|${inviter}|${this.id}`).digest("hex");
   }
 }
 
@@ -56,8 +68,8 @@ export async function linkedPair(srv: Server) {
   await a.register();
   await b.register();
   const secret = "s3cret-" + Math.random().toString(36).slice(2) + "xxxx";
-  await a.call("POST", "/v1/peers/invites", { secretHash: createHash("sha256").update(secret).digest("hex"), card: "sealed-card" });
-  const r = await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, secret });
+  await a.call("POST", "/v1/peers/invites", { secretHash: TestDevice.verifier(secret), card: "sealed-card" });
+  const r = await b.call("POST", "/v1/peers/invites/accept", { inviter: a.id, proof: b.proof(a.id, secret) });
   if (r.status !== 200) throw new Error(`link failed: ${r.status}`);
   return { a, b, secret };
 }

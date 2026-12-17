@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { MAX_BODY_BYTES, STOP_RETRY_AFTER_S, type Config } from "./config.ts";
 import { fail, intParam, json, readCapped } from "./http.ts";
-import { getIntake, hashValue, ipOf, type IpSource } from "./intake.ts";
+import { getIntake, hashValue, type IpSource } from "./intake.ts";
+import { peerIp } from "./peers.ip.ts";
 import { authenticate, createReplayGuard, DEVICE_ID_RE, getDevice, registerDevice, type PeerDevice } from "./peers.auth.ts";
 import { acceptInvite, createInvite } from "./peers.invite.route.ts";
 import { ackMessages, badMessage, enqueue, fetchInbox, type SendResult } from "./peers.queue.ts";
@@ -13,6 +14,8 @@ import { createRateLimiter } from "./rate.limit.ts";
 
 const ENVELOPE_SLACK_BYTES = 512;
 const SECOND_MS = 1000;
+/** Retry-After for a refused long-poll: a held wait lasts at most the wait cap, so a few seconds is enough. */
+const WAIT_BUSY_RETRY_MS = 5000;
 const retry = (ms: number) => ({ "retry-after": String(Math.max(Math.ceil(ms / SECOND_MS), 1)) });
 
 export interface PeersCtx {
@@ -34,7 +37,7 @@ export function createPeersRoute(cfg: Config, db: Database) {
   const ctx: PeersCtx = {
     cfg,
     db,
-    guard: createReplayGuard(lim.skewMs * 2),
+    guard: createReplayGuard(lim.skewMs * 2, lim.replayPerDeviceMax, lim.replayGlobalMax),
     waiters: createWaiters(),
     sends: createRateLimiter(lim.sendPerHour),
     registers: createRateLimiter(lim.registerPerIpPerHour),
@@ -67,6 +70,7 @@ export function createPeersRoute(cfg: Config, db: Database) {
     const wait = Math.min(asked ?? 0, lim.waitMaxS);
     let messages = fetchInbox(db, me.id, lim);
     if (messages.length === 0 && wait > 0) {
+      if (ctx.waiters.count(me.id) >= lim.waitsPerDeviceMax || ctx.waiters.total() >= lim.waitsGlobalMax) return fail(429, "too many open waits", "too-many-waits", undefined, retry(WAIT_BUSY_RETRY_MS));
       await ctx.waiters.wait(me.id, wait * SECOND_MS, req.signal);
       messages = fetchInbox(db, me.id, lim);
     }
@@ -88,19 +92,23 @@ export function createPeersRoute(cfg: Config, db: Database) {
     }
     if (head === "links" && m === "GET" && !id) return json(200, { links: listLinks(db, me.id) });
     if (head === "links" && m === "DELETE" && id && DEVICE_ID_RE.test(id)) return removeLink(db, me.id, id) ? json(200, { ok: true }) : fail(404, "not linked", "not-linked");
-    if (head === "blocks" && m === "GET" && !id) return json(200, { blocked: listBlocks(db, me.id) });
+    if (head === "blocks" && m === "GET" && !id) {
+      const after = url.searchParams.get("after") ?? "";
+      if (after && !DEVICE_ID_RE.test(after)) return fail(400, "after must be a device id");
+      const blocked = listBlocks(db, me.id, after, lim.blocksPage);
+      return json(200, { blocked, next: blocked.length === lim.blocksPage ? blocked[blocked.length - 1] : null });
+    }
     if (head === "blocks" && (m === "POST" || m === "DELETE") && id && DEVICE_ID_RE.test(id)) {
       if (m === "POST") {
         if (id === me.id) return fail(400, "cannot block yourself");
-        addBlock(db, me.id, id);
-        return json(200, { ok: true });
+        return addBlock(db, me.id, id, lim.blocksMax) ? json(200, { ok: true }) : fail(429, `at most ${lim.blocksMax} blocks`, "too-many-blocks");
       }
       return removeBlock(db, me.id, id) ? json(200, { ok: true }) : fail(404, "not blocked", "not-found");
     }
     // The directory: a device's card, only for itself or a linked device. Anyone else gets the same 404 as an unknown id.
     if (head === "devices" && m === "GET" && id && DEVICE_ID_RE.test(id)) {
       const d = id === me.id || areLinked(db, me.id, id) ? getDevice(db, id) : null;
-      return d ? json(200, { id: d.id, name: d.name, signPub: d.signPub, boxPub: d.boxPub, lastSeen: d.lastSeen }) : fail(404, "not found", "not-found");
+      return d ? json(200, { id: d.id, name: d.name, signPub: d.signPub, boxPub: d.boxPub, boxSig: d.boxSig, lastSeen: d.lastSeen }) : fail(404, "not found", "not-found");
     }
     if (head === "invites" && m === "POST" && !id) return createInvite(ctx, me, body);
     if (head === "invites" && m === "POST" && id === "accept") return acceptInvite(ctx, me, body, ipKey);
@@ -113,7 +121,7 @@ export function createPeersRoute(cfg: Config, db: Database) {
     const cap = seg[0] === "messages" ? lim.sendBatchMax * (lim.messageMaxBytes + ENVELOPE_SLACK_BYTES) : MAX_BODY_BYTES;
     const body = await readCapped(req, cap);
     if (body === null) return fail(413, "body too large", "too-large");
-    const ipKey = hashValue(db, ipOf(req, server));
+    const ipKey = hashValue(db, peerIp(req, server, cfg));
     if (seg[0] === "register" && seg.length === 1 && req.method === "POST") {
       if (!ctx.registers.allow(ipKey)) return fail(429, `rate limit: ${lim.registerPerIpPerHour} registrations per hour`, "rate-limited", undefined, retry(ctx.registers.retryAfterMs(ipKey)));
       return registerDevice(req, body, cfg, db, ctx.guard);

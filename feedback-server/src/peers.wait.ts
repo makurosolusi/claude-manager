@@ -22,6 +22,9 @@ export function createWaiters() {
         else signal?.addEventListener("abort", done, { once: true });
       });
     },
+    /** Parked calls of one device, and of all devices. */
+    count: (device: string): number => parked.get(device)?.size ?? 0,
+    total: (): number => { let n = 0; for (const s of parked.values()) n += s.size; return n; },
     /** Wakes every inbox call parked for `device`. */
     wake(device: string): void {
       for (const done of [...(parked.get(device) ?? [])]) done();
