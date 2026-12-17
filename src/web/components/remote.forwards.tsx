@@ -1,24 +1,24 @@
 import { useState, type FormEvent } from "react";
-import { ExternalLink, TriangleAlert, X } from "lucide-react";
+import { ExternalLink, Pause, Pencil, Play, TriangleAlert, X } from "lucide-react";
 import { CopyButton } from "@/components/agent.copy.tsx";
+import { DEFAULT_REMOTE_HOST, ForwardEditForm, ForwardStatsPanel } from "@/components/remote.forward.stats.tsx";
 import type { Notify } from "@/components/remote.toasts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { couldnt } from "@/lib/error.copy.ts";
-import { addForward, forwardState, forwardUrl, mergeForwards, NOT_LISTENING_HINT, parsePortText, removeForward, useStoredForwards, usePortCheck, type PortCheckState } from "@/lib/remotes.forwards.ts";
+import { addForward, forwardState, forwardUrl, mergeForwards, NOT_LISTENING_HINT, parsePortText, patchForward, removeForward, useStoredForwards, usePortCheck, type PortCheckState } from "@/lib/remotes.forwards.ts";
 import type { ForwardView } from "@/lib/remotes.client.ts";
 
 /** Shown instead of the forwards when the push from the engine has no `forwards` field: an older engine is still running. */
 export const RESTART_NOTICE = "Restart the engine to turn on port forwards.";
-/** What an empty Remote host field means; the server applies the same default. */
-const DEFAULT_REMOTE_HOST = "127.0.0.1";
 const LABEL_MAX = 60;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function ForwardRow({ f, notify, onChanged }: { f: ForwardView; notify: Notify; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   const st = forwardState(f);
   const url = forwardUrl(f.localPort);
   const run = async (what: string, done: string, fn: () => Promise<unknown>) => {
@@ -34,18 +34,26 @@ function ForwardRow({ f, notify, onChanged }: { f: ForwardView; notify: Notify; 
         <span className="text-xs text-muted-foreground">to {f.remoteHost}:{f.remotePort}</span>
         {f.label && <span className="max-w-40 truncate text-xs text-muted-foreground">{f.label}</span>}
         <Badge variant="outline" className={TONE_CLASSES[st.tone].badge}>{st.text}</Badge>
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex flex-wrap items-center gap-1">
           {f.blocked === "port-in-use" && suggested !== null && (
             <Button size="xs" variant="outline" disabled={busy} onClick={() => void run("move the forward", `Forwarding on ${forwardUrl(suggested)} now`, async () => {
               await removeForward(f.node, f.localPort);
               await addForward(f.node, { localPort: suggested, remotePort: f.remotePort, remoteHost: f.remoteHost, ...(f.label ? { label: f.label } : {}) });
             })}>Port in use, use {suggested}</Button>
           )}
+          <Button size="xs" variant="outline" disabled={busy} aria-label={`${f.paused ? "Resume" : "Pause"} forward ${f.localPort}`} onClick={() => void run(f.paused ? "resume the forward" : "pause the forward", `${f.paused ? "Resumed" : "Paused"} forward ${f.localPort}`, () => patchForward(f.node, f.localPort, { paused: !f.paused }))}>{f.paused ? <Play aria-hidden /> : <Pause aria-hidden />}{f.paused ? "Resume" : "Pause"}</Button>
+          <Button size="xs" variant="outline" disabled={busy} aria-label={`Edit forward ${f.localPort}`} aria-expanded={editing} onClick={() => setEditing(!editing)}><Pencil aria-hidden />Edit</Button>
           <Button size="icon-xs" variant="ghost" disabled={busy} aria-label={`Remove forward ${f.localPort}`} onClick={() => void run("remove the forward", `Removed forward ${f.localPort}`, () => removeForward(f.node, f.localPort))}><X aria-hidden /></Button>
         </span>
       </div>
       {f.state === "connected" && f.listening === false && <p className="flex items-start gap-1 text-xs text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-3.5 flex-none" />{NOT_LISTENING_HINT}</p>}
       {f.state !== "connected" && f.reason && <p className="break-words text-xs text-muted-foreground">{f.reason}</p>}
+      {f.stats && <ForwardStatsPanel stats={f.stats} />}
+      {editing && <ForwardEditForm f={f} onCancel={() => setEditing(false)} onSave={async (patch) => {
+        await patchForward(f.node, f.localPort, patch);
+        notify("success", `Saved forward ${patch.localPort ?? f.localPort}`);
+        setEditing(false); onChanged();
+      }} />}
     </li>
   );
 }
@@ -99,7 +107,7 @@ function AddForward({ node, notify, onChanged }: { node: string; notify: Notify;
 
 /** A remote's port forwards: stored rows merged with the live ones (so they show while the host is stopped), each with link, copy, state, warnings and a move to a free port, and a row to add one with the laptop port checked as you type. */
 export function RemoteForwards({ node, forwards, notify }: { node: string; /** null = the engine is older and says nothing about forwards. */ forwards: ForwardView[] | null; notify: Notify }) {
-  const key = forwards ? forwards.map((f) => `${f.localPort}:${f.state}`).join(",") : "none";
+  const key = forwards ? forwards.map((f) => `${f.localPort}:${f.state}:${f.paused ? "p" : ""}`).join(",") : "none";
   const { stored, reload } = useStoredForwards(node, key, (e) => notify("danger", couldnt("read the saved forwards", msg(e))));
   const rows = mergeForwards(forwards, stored);
   return (

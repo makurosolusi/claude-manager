@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import type { ForwardInput, ForwardView, PortCheck } from "../../nodes/nodes.view.types.ts";
+import type { ForwardInput, ForwardPatch, ForwardView, PortCheck } from "../../nodes/nodes.view.types.ts";
 import { sendJson } from "./api.write.ts";
 import type { ToneKey } from "./color.tokens.ts";
+import { fmtRelative } from "./format.ts";
 import { PORT_MAX, PORT_MIN } from "./remotes.edit.ts";
 import { apiJson } from "./workspace.files.ts";
 
@@ -20,11 +21,26 @@ export const removeForward = (node: string, localPort: number) => sendJson<unkno
 /** Whether a laptop port is free, with a free one to suggest. */
 export const checkPort = (port: number) => apiJson<PortCheck>("GET", `/api/remotes/_ports/${port}`);
 
+/** Edits a forward (ports, host, label) or pauses/resumes it; the server answers 400/409 with a message. */
+export const patchForward = (node: string, localPort: number, patch: ForwardPatch) => sendJson<{ forward: ForwardView }>("PATCH", `${base(node)}/${localPort}`, patch, ETAG);
+
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
+const BYTE_STEP = 1024;
+/** Bytes in plain units: 0 → "0 B", 1536 → "1.5 KB". */
+export function fmtBytes(n: number): string {
+  let v = Math.max(0, n), i = 0;
+  while (v >= BYTE_STEP && i < BYTE_UNITS.length - 1) { v /= BYTE_STEP; i++; }
+  return `${i === 0 || v >= 10 ? Math.round(v) : v.toFixed(1)} ${BYTE_UNITS[i]}`;
+}
+/** Time since `at` (ms epoch) as "just now" / "5m ago", "never" when null. */
+export const fmtAgo = (at: number | null, now: number): string => (at === null ? "never" : fmtRelative(new Date(at).toISOString(), now));
+
 /** The link of a forward on this laptop; `localhost` as written, so it works for web apps and shows what the owner typed. */
 export const forwardUrl = (localPort: number): string => `http://localhost:${localPort}`;
 
 /** The state chip of a forward: ssh state, or a warning when ssh is up but nothing answers on the remote port. */
-export function forwardState(f: Pick<ForwardView, "state" | "listening" | "blocked">): { text: string; tone: ToneKey } {
+export function forwardState(f: Pick<ForwardView, "state" | "listening" | "blocked" | "paused">): { text: string; tone: ToneKey } {
+  if (f.paused) return { text: "Paused", tone: "neutral" };
   if (f.blocked === "port-in-use") return { text: "Port in use", tone: "danger" };
   switch (f.state) {
     case "connected": return f.listening === false ? { text: "Not listening", tone: "warning" } : { text: "Forwarding", tone: "success" };
