@@ -2,10 +2,10 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { callPeer, humanSender, managerSender, openAndSend, postMessage, refreshDirectories } from "./peers.chat.ts";
-import { AUTO_TURN_LIMIT, type LocalManager, type Sender } from "./peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, isThreadId, type LocalManager, type Sender } from "./peers.chat.types.ts";
 import { listContacts } from "./peers.contacts.ts";
 import { showId } from "./peers.crypto.ts";
-import { allEntries, findEntries, type Entry } from "./peers.directory.ts";
+import { allEntries, findEntries, quoted, senderLabel, type Entry } from "./peers.directory.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
 import { getThread, listThreads, readThread } from "./peers.thread.ts";
@@ -67,11 +67,12 @@ export async function readText(ctx: PeersCtx, db: Database, threadId: string): P
     const all = listThreads(db);
     return all.length ? all.map((t) => `${t.id}  ${show(t.title, 60) || "(no title)"}  ${t.members.length} members${t.needsOwnerAt ? "  PAUSED: waits for a person to post" : ""}`).join("\n") : "No threads.";
   }
-  const t = getThread(db, threadId);
-  if (!t) throw new CliError(`no thread ${threadId}`, 1, "not_found");
+  const t = isThreadId(threadId) ? getThread(db, threadId) : null;
+  if (!t) throw new CliError("no such thread (a thread id is 16 letters and digits)", 1, "not_found");
   const msgs = readThread(db, threadId, me.deviceId);
-  const head = `Thread ${t.id} ${show(t.title, 60)}${t.autoTurns >= AUTO_TURN_LIMIT ?"  PAUSED: waits for a person to post" : ""}`;
-  return `${head}\n${msgs.map((m) => `${new Date(m.at).toISOString().slice(11, 19)} ${show(m.from.name, 60)}${m.from.human ? " (a person)" : ""}: ${show(m.text, 1500)}`).join("\n") || "(no messages)"}`;
+  const head = `Thread ${t.id} ${show(t.title, 60)}${t.autoTurns >= AUTO_TURN_LIMIT ? "  PAUSED: waits for a person to post" : ""}`;
+  const one = (m: (typeof msgs)[number]) => `${new Date(m.at).toISOString().slice(11, 19)} ${senderLabel(db, me.deviceId, m.device, m.from.handle, m.from.human === true)}:\n${quoted(m.text)}`;
+  return `${head}\n${msgs.map(one).join("\n") || "(no messages)"}`;
 }
 
 /** The manager `managerId` as a sender, or an error naming what is missing. */

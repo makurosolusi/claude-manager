@@ -15,6 +15,18 @@ export const HUMAN_TAIL = "human";
 /** How long `call` and `find` wait for an answer from another device. */
 export const ANSWER_WAIT_MS = 20_000;
 
+/** A thread (and message) id: what `newId` makes. Nothing else is accepted from a peer or typed by a caller. */
+export const THREAD_RE = /^[0-9A-Z]{16}$/;
+export const isThreadId = (s: unknown): s is string => typeof s === "string" && THREAD_RE.test(s);
+/** Largest incoming message (ciphertext in base64, then plaintext) taken in; the relay's own cap is the same 64 KiB. */
+export const INCOMING_MAX = 64 * 1024;
+/** One remote device may start this many threads, and cause this many automatic turns, per hour. */
+export const NEW_THREADS_PER_HOUR = 5;
+export const REMOTE_TURNS_PER_HOUR = AUTO_TURN_LIMIT;
+export const RATE_WINDOW_MS = 3_600_000;
+/** Message bodies and finished work are dropped after this long (message ids stay, so an old envelope is still seen as a replay). */
+export const KEEP_MS = 90 * 24 * 3_600_000;
+
 export type ChatKind = "msg" | "call" | "card" | "dir?" | "dir";
 
 /** Who wrote a message: `handle` is "<deviceId>/<label tail>" for a manager, "<deviceId>/human" for a person. */

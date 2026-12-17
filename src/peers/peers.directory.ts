@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { userInfo } from "node:os";
+import { cleanLine } from "../nodes/nodes.text.ts";
 import { CliError } from "../cli.error.ts";
 import { loadState } from "../host/host.state.ts";
 import { backfillLabels, machineName, projectPart } from "../host/manager.label.ts";
@@ -49,7 +50,54 @@ export function buildDirectory(me: Identity, managers: readonly LocalManager[], 
   return { device: { id: me.deviceId, name: me.name, user: osUser() }, projects: [...by].map(([project, ms]) => ({ project, managers: ms })) };
 }
 
-export const cacheDirectory = (db: Database, deviceId: string, dir: DirData): void =>
+const MAX_PROJECTS = 50;
+const MAX_MANAGERS = 50;
+const txt = (v: unknown, max: number): string | null => (typeof v === "string" ? cleanLine(v, max) : null);
+
+/**
+ * A directory a device sent, checked field by field: only strings of the right kind, every handle on the sending device itself
+ * (so a reply can never point an address at another device or at a local manager). Entries that fail are dropped; null when nothing usable.
+ */
+export function parseDirectory(raw: unknown, fromDevice: string): DirData | null {
+  const o = raw as { device?: { id?: unknown; name?: unknown; user?: unknown }; projects?: unknown } | null;
+  if (!o || typeof o !== "object" || o.device?.id !== fromDevice || !Array.isArray(o.projects)) return null;
+  const projects: DirData["projects"] = [];
+  for (const p of o.projects.slice(0, MAX_PROJECTS) as { project?: unknown; managers?: unknown }[]) {
+    const project = txt(p?.project, 60);
+    if (!project || !Array.isArray(p.managers)) continue;
+    const managers: DirManager[] = [];
+    for (const m of p.managers.slice(0, MAX_MANAGERS) as Record<string, unknown>[]) {
+      const handle = typeof m?.handle === "string" && m.handle.length <= 100 && m.handle.startsWith(`${fromDevice}/`) && !/[\x00-\x1f\x7f]/.test(m.handle) ? m.handle : null;
+      const label = txt(m?.label, 80);
+      const status = txt(m?.status, 20);
+      if (!handle || !label || !status) continue;
+      const name = m.name === undefined ? null : txt(m.name, 60);
+      const task = m.task === undefined ? null : txt(m.task, 120);
+      managers.push({ handle, label, status, ...(name ? { name } : {}), ...(task ? { task } : {}) });
+    }
+    if (managers.length) projects.push({ project, managers });
+  }
+  return { device: { id: fromDevice, name: txt(o.device.name, 40) ?? "", user: txt(o.device.user, 40) ?? "" }, projects };
+}
+
+const QUOTE_LINES = 40;
+
+/** Remote text with every line quoted ("> ") and brackets turned to parentheses, so it cannot imitate an app marker, an owner tag or a header. */
+export const quoted = (text: unknown, max = 1500): string =>
+  String(text ?? "").split("\n").slice(0, QUOTE_LINES).map((l) => `> ${cleanLine(l, 300).replace(/\[/g, "(").replace(/\]/g, ")")}`).join("\n").slice(0, max);
+
+/**
+ * Who wrote a message, as shown to a manager or the owner: the device's own stored name plus the verified handle's tail, never a
+ * name the message carries. Only a person posting on THIS device is shown as the owner; a remote "human" claim is not believed.
+ */
+export function senderLabel(db: Database, me: string, fromDevice: string, handle: string, human: boolean): string {
+  const tail = cleanLine(handle.slice(handle.indexOf("/") + 1), 40);
+  if (fromDevice === me) return human ? "this device's owner" : `local manager ${tail}`;
+  const name = listContacts(db).find((c) => c.deviceId === fromDevice)?.name ?? fromDevice.slice(0, 8);
+  return `${cleanLine(name, 40)}/${tail}`;
+}
+
+export const cacheDirectory =(db: Database, deviceId: string, dir: DirData): void =>
   void db.query("UPDATE contacts SET dir_json = ?, last_seen = ? WHERE device_id = ?").run(JSON.stringify(dir), Date.now(), deviceId);
 
 const flatten = (dir: DirData, local: boolean): Omit<Entry, "address">[] =>
@@ -65,7 +113,8 @@ export function allEntries(db: Database, me: Identity, managers: readonly LocalM
     const raw = (db.query("SELECT dir_json FROM contacts WHERE device_id = ?").get(c.deviceId) as { dir_json: string | null } | null)?.dir_json;
     if (!raw) continue;
     try {
-      rows.push(...flatten(JSON.parse(raw) as DirData, false).map((e) => ({ ...e, deviceName: c.name })));
+      const dir = parseDirectory(JSON.parse(raw), c.deviceId);
+      if (dir) rows.push(...flatten(dir, false).map((e) => ({ ...e, deviceName: c.name })));
     } catch {
       continue; // a damaged cache is only a stale directory: the next directory answer replaces it
     }

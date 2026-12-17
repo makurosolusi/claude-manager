@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { base32 } from "./peers.crypto.ts";
-import { AUTO_TURN_LIMIT, HUMAN_TAIL, MEMBERS_MAX, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
-import { cacheDirectory, deviceOfHandle, type DirData } from "./peers.directory.ts";
+import { AUTO_TURN_LIMIT, HUMAN_TAIL, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, REMOTE_TURNS_PER_HOUR, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
+import { cacheDirectory, deviceOfHandle, parseDirectory } from "./peers.directory.ts";
 import { recordMessage } from "./peers.db.ts";
 import type { Identity } from "./peers.types.ts";
 
@@ -41,31 +41,52 @@ export function openThread(db: Database, opener: string, others: readonly string
   return getThread(db, id)!;
 }
 
+/** Handle of a manager or person: "<device id>/<name>", one clean line. */
+const HANDLE_RE = /^[0-9A-HJKMNP-TV-Z]{16}\/[^\x00-\x1f\x7f-\x9f]{1,80}$/;
+const ASKS_PER_HOUR = 60;
+
+/** True and counted while `key` has fewer than `max` events in the last hour; false (not counted) once it is used up. */
+function allow(db: Database, key: string, max: number, now: number): boolean {
+  db.query("DELETE FROM rate WHERE key = ? AND at <= ?").run(key, now - RATE_WINDOW_MS);
+  const n = (db.query("SELECT COUNT(*) AS n FROM rate WHERE key = ?").get(key) as { n: number }).n;
+  if (n >= max) return false;
+  db.query("INSERT INTO rate (key, at) VALUES (?, ?)").run(key, now);
+  return true;
+}
+
 /**
  * Checks and applies one message on this device: sender really is on `fromDevice`, thread and members, the loop guard, and
  * the work for the host (wake rows for local members, answers for calls and directory requests). False means it was refused.
  */
 export function routeMessage(db: Database, me: string, fromDevice: string, msg: ChatMsg, now = Date.now()): boolean {
   const from = msg.from;
-  if (msg.v !== 1 || typeof msg.id !== "string" || !from || typeof from.handle !== "string" || deviceOfHandle(from.handle) !== fromDevice) return false;
+  if (msg.v !== 1 || !isThreadId(msg.id) || !from || typeof from.handle !== "string" || !HANDLE_RE.test(from.handle) || deviceOfHandle(from.handle) !== fromDevice) return false;
+  const remote = fromDevice !== me;
   if (msg.k === "card") return true; // an answer to a call: stored for the caller who waits for it
   if (msg.k === "dir") {
-    if (fromDevice !== me && msg.data) cacheDirectory(db, fromDevice, msg.data as DirData);
+    const dir = remote ? parseDirectory(msg.data, fromDevice) : null;
+    if (dir) cacheDirectory(db, fromDevice, dir);
     return true;
   }
   if (msg.k === "call" || msg.k === "dir?") {
+    if (remote && !allow(db, `ask:${fromDevice}`, ASKS_PER_HOUR, now)) return false;
     db.query("INSERT INTO work (kind, from_device, msg_id, target, at) VALUES (?, ?, ?, ?, ?)").run(msg.k === "call" ? "call" : "dir", fromDevice, msg.id, typeof msg.to === "string" ? msg.to : null, now);
     return true;
   }
-  if (msg.k !== "msg" || typeof msg.thread !== "string" || msg.thread.length < 1 || msg.thread.length > 64 || !Array.isArray(msg.members) || !msg.members.includes(from.handle) || msg.members.length > MEMBERS_MAX) return false;
-  const members = msg.members.filter((h): h is string => typeof h === "string");
+  if (msg.k !== "msg" || !isThreadId(msg.thread) || !Array.isArray(msg.members) || !msg.members.includes(from.handle) || msg.members.length > MEMBERS_MAX) return false;
+  const members = msg.members.filter((h): h is string => typeof h === "string" && HANDLE_RE.test(h));
+  // "Human" is only believed for a person posting on this very device: a remote device's claim is just a manager's message.
+  const human = from.human === true && !remote;
   const known = getThread(db, msg.thread);
-  if (known && !known.members.includes(from.handle) && from.human !== true) return false; // a stranger cannot write into someone's thread
+  if (known && !known.members.includes(from.handle) && !human) return false; // a stranger cannot write into someone's thread
+  if (!known && remote && !allow(db, `thread:${fromDevice}`, NEW_THREADS_PER_HOUR, now)) return false; // a new thread id is not a fresh 20-turn budget
   upsertThread(db, msg.thread, line(msg.title, TITLE_MAX), known && !known.members.includes(from.handle) ? [from.handle] : members, now);
   const t = getThread(db, msg.thread)!;
   let wake = true;
-  if (from.human === true) db.query("UPDATE threads SET auto_turns = 0, needs_owner_at = NULL WHERE id = ?").run(t.id);
-  else if (t.autoTurns >= AUTO_TURN_LIMIT) {
+  if (human) {
+    db.query("UPDATE threads SET auto_turns = 0, needs_owner_at = NULL WHERE id = ?").run(t.id);
+    db.query("DELETE FROM rate WHERE key LIKE 'turn:%'").run(); // the owner stepped in: every device's hourly turn budget starts again
+  } else if (t.autoTurns >= AUTO_TURN_LIMIT || (remote && !allow(db, `turn:${fromDevice}`, REMOTE_TURNS_PER_HOUR, now))) {
     db.query("UPDATE threads SET needs_owner_at = ? WHERE id = ?").run(now, t.id);
     wake = false;
   } else db.query("UPDATE threads SET auto_turns = auto_turns + 1 WHERE id = ?").run(t.id);
@@ -85,8 +106,8 @@ export function recordLocal(db: Database, me: string, msg: ChatMsg, now = Date.n
 
 /** Builds a thread message after the checks every writer needs: membership, text size, and (for a manager) the loop guard. */
 export function composeMessage(db: Database, threadId: string, from: Sender, text: string): ChatMsg {
-  const t = getThread(db, threadId);
-  if (!t) throw new CliError(`no thread ${threadId} (see \`peers read\`)`, 1, "not_found");
+  const t = isThreadId(threadId) ? getThread(db, threadId) : null;
+  if (!t) throw new CliError("no such thread (a thread id is 16 letters and digits; see `peers read`)", 1, "not_found");
   const body = text.replace(/\r\n/g, "\n").trim();
   if (!body) throw new CliError("the message is empty", 1, "invalid");
   if (body.length > TEXT_MAX) throw new CliError(`a message holds at most ${TEXT_MAX} characters`, 1, "invalid");
@@ -98,7 +119,7 @@ export function composeMessage(db: Database, threadId: string, from: Sender, tex
   return { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: t.title } : {}) };
 }
 
-export interface ThreadMessage { id: string; from: Sender; text: string; at: number; read: boolean; mine: boolean }
+export interface ThreadMessage { id: string; device: string; from: Sender; text: string; at: number; read: boolean; mine: boolean }
 
 /** The messages of a thread, oldest first. `markRead` also marks the ones that arrived from others as read. */
 export function readThread(db: Database, id: string, me: string, markRead = true): ThreadMessage[] {
@@ -112,7 +133,7 @@ export function readThread(db: Database, id: string, me: string, markRead = true
       continue; // not a chat message we wrote or accepted: nothing to show
     }
     if (m.k !== "msg") continue;
-    out.push({ id: r.id, from: m.from, text: line(m.text, TEXT_MAX), at: r.at, read: r.read_at !== null || r.from_device === me, mine: r.from_device === me });
+    out.push({ id: r.id, device: r.from_device, from: m.from, text: line(m.text, TEXT_MAX), at: r.at, read: r.read_at !== null || r.from_device === me, mine: r.from_device === me });
   }
   if (markRead) db.query("UPDATE messages SET read_at = ? WHERE thread_id = ? AND read_at IS NULL").run(Date.now(), id);
   return out;

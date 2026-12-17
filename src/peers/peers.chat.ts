@@ -20,6 +20,9 @@ export const managerSender = (me: Identity, m: LocalManager): Sender => ({ handl
 /** The sender record of this device's owner posting as a person. */
 export const humanSender = (me: Identity): Sender => ({ handle: humanHandle(me.deviceId), name: `${me.name} owner`, user: osUser(), human: true });
 
+/** A shell with no manager session (find and call only ask; this sender never writes in a thread and is never "human"). */
+export const terminalSender = (me: Identity): Sender => ({ handle: `${me.deviceId}/terminal`, name: "terminal", user: osUser() });
+
 export type Delivery = "local" | "sent" | "queued";
 
 /** One message to one device: stored and routed here when it is this device, else sent (or queued) through the relay. */

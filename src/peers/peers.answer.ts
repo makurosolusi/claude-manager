@@ -5,6 +5,7 @@ import { sendRaw } from "./peers.chat.ts";
 import type { ChatCtx, ChatMsg, LocalManager } from "./peers.chat.types.ts";
 import { addressOf, buildDirectory, deviceOfHandle, humanHandle, managerHandle, osUser } from "./peers.directory.ts";
 import { labelTail } from "./peers.handle.ts";
+import { newId } from "./peers.thread.ts";
 import type { Identity } from "./peers.types.ts";
 
 // The host answers calls and directory requests by itself: the model is never woken for them. A call returns the identity
@@ -27,7 +28,7 @@ export async function answerWork(ctx: ChatCtx, db: Database): Promise<number> {
   for (const j of jobs) {
     db.query("UPDATE work SET done = 1 WHERE seq = ?").run(j.seq);
     const remote = j.from_device !== me.deviceId;
-    const out: ChatMsg = { v: 1, k: j.kind === "call" ? "card" : "dir", id: crypto.randomUUID(), thread: j.msg_id, members: [who.handle], from: who, re: j.msg_id };
+    const out: ChatMsg = { v: 1, k: j.kind === "call" ? "card" : "dir", id: newId(), thread: j.msg_id, members: [who.handle], from: who, re: j.msg_id };
     if (j.kind === "dir") out.data = buildDirectory(me, managers, remote);
     else {
       const m = j.target && deviceOfHandle(j.target) === me.deviceId ? managers.find((x) => managerHandle(me.deviceId, x.label) === j.target) : undefined;
