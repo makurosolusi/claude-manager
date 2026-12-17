@@ -9,6 +9,7 @@ import { storageTick } from "../attachments/attachments.clean.ts";
 import { sweepOrphanBlobs } from "../attachments/attachments.trash.ts";
 import { STORAGE_TICK_MS } from "../attachments/storage.types.ts";
 import { sweepUploads, UPLOAD_SWEEP_MS, UPLOAD_TTL_MS } from "./chat.attachments.ts";
+import { DRIVE_TICK_MS, type DriveWake } from "./drive.wake.ts";
 import type { ConnectionWiring } from "./connection.wiring.ts";
 import type { HostBudget } from "./host.budget.ts";
 import { markTick, startLagWatch } from "./host.lag.ts";
@@ -42,6 +43,8 @@ export interface HostTimerDeps {
   conn: ConnectionWiring;
   budget: HostBudget | undefined;
   wake: AutopilotWake;
+  /** Drive: wakes idle managers that still have open tasks. */
+  drive: DriveWake;
   /** The watchdog tick (`watchdogTicker`). */
   watch: () => Promise<void>;
   vaultCopy: (managerId: string) => void;
@@ -49,7 +52,7 @@ export interface HostTimerDeps {
 }
 
 /** Starts every recurring host timer and returns them, so `onStopping` can clear them. */
-export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, watch, vaultCopy, refreshInstalls }: HostTimerDeps): ReturnType<typeof setInterval>[] {
+export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls }: HostTimerDeps): ReturnType<typeof setInterval>[] {
   return [
     setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
     startLagWatch(log),
@@ -61,6 +64,7 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, watch,
     setInterval(() => (markTick("reap"), void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), reg.reconcileTick(), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
     setInterval(() => (markTick("reminders"), conn.expiryTick(), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
+    setInterval(() => (markTick("drive"), void drive.tick().catch((err: unknown) => log(`drive tick failed: ${msg(err)}`))), DRIVE_TICK_MS),
     setInterval(() => (markTick("jobs"), void jobTick({
       registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
       sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,

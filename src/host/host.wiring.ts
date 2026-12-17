@@ -11,6 +11,7 @@ import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
 import { AutopilotWake } from "./autopilot.wake.ts";
+import { DriveWake } from "./drive.wake.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { hostSuspendWatch } from "./crash.cut.ts";
 import { rebaseDue } from "../jobs/job.store.ts";
@@ -233,6 +234,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused });
   // Autopilot: the managers marked above are resumed 30 s after boot; crash loops retry after a cool-down; due project reminders wake their manager.
   const wake = new AutopilotWake({ registry: reg, resumer, log, paused });
+  const drive = new DriveWake({ registry: reg, resumer, log, paused, db: tasks.db });
   // Once every exit hook is wired and before the socket serves: an adopted child that exits reaches them, and no send can spawn a second child.
   const boot: BootReport | undefined = await reg.reattachAll().catch((err: unknown) => void log(`boot: adopting the previous host's children failed: ${msg(err)}`));
   wake.start();
@@ -245,7 +247,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   sweepUploads(log);
   linkMovedChatsOnce(reg.list(), log);
   sweepOrphanBlobs(log, UPLOAD_TTL_MS);
-  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, watch, vaultCopy, refreshInstalls });
+  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls });
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
@@ -253,7 +255,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
-    board, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
+    board, drive, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log,
   });
   const needsYou = needsYouHandler({ notify: (n) => tg?.onBrowserNeedsYou(n), notice, withdraw, mask: maskPaths });
@@ -271,7 +273,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       for (const t of timers) clearInterval(t);
       claude.dispose();
       resumer.dispose(); conn.dispose();
-      wake.dispose();
+      wake.dispose(); drive.dispose();
       brain.beginClose();
       nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); tgStopped = tg?.dispose(); folders.dispose();
     },
