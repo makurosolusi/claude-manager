@@ -193,6 +193,10 @@ export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { for
   };
 }
 
+/** The refusal for a cwd that never answers; only macOS has privacy prompts, so only macOS is told about one. */
+export const cwdUnavailableText = (cwd: string, platform: NodeJS.Platform = process.platform): string =>
+  `manager cwd did not answer (${platform === "darwin" ? "a disconnected drive, or a macOS privacy prompt waiting" : "a disconnected drive or an unreachable network share"}): ${cwd}`;
+
 /** 400 for a cwd that cannot be a folder by its shape alone (relative, a NUL byte); no filesystem look, so it never waits. */
 export function checkCwdShape(cwd: string): void {
   if (!isAbsolute(cwd) || cwd.includes("\0")) throw new CliError(`manager cwd must be an absolute path to an existing directory: ${cwd}`);
@@ -202,7 +206,7 @@ export function checkCwdShape(cwd: string): void {
 export async function checkCwd(cwd: string): Promise<void> {
   checkCwdShape(cwd);
   const st = await safeStat(cwd);
-  if (st && !st.ok && st.reason === "unavailable") throw new CliError(`manager cwd did not answer (a disconnected drive, or a macOS privacy prompt waiting): ${cwd}`);
+  if (st && !st.ok && st.reason === "unavailable") throw new CliError(cwdUnavailableText(cwd));
   if (!st?.ok || st.value.kind !== "dir") throw new CliError(`manager cwd must be an absolute path to an existing directory: ${cwd}`);
 }
 

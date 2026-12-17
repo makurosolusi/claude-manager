@@ -28,6 +28,10 @@ export const LISTING_DEADLINE_MS = 5_000;
 export const unavailableText = (platform: NodeJS.Platform = process.platform): string =>
   `folder did not answer (${platform === "darwin" ? "a disconnected drive, or a privacy prompt waiting in System Settings › Privacy & Security" : "a disconnected drive or an unreachable network share"}); try again in a minute`;
 
+/** Why a folder may refuse us, for this OS: only macOS has a Privacy & Security pane to point at. */
+export const deniedText = (path: string, platform: NodeJS.Platform = process.platform): string =>
+  `${path}: permission denied${platform === "darwin" ? " (on macOS, allow access in System Settings › Privacy & Security)" : ""}`;
+
 /** `unavailable`: not looked at before LISTING_DEADLINE_MS, so `path` is unresolved and `git` unknown. */
 export interface FolderEntry { name: string; path: string; hidden: boolean; git: boolean; unavailable?: boolean }
 export interface Place { name: string; path: string }
@@ -117,7 +121,7 @@ export async function listFolders(input: string | null, hidden: boolean): Promis
   const blocked = await offLimits(path, home);
   if (blocked) throw new FileError(`${path}: ${blocked}`, HTTP.forbidden, "blocked");
   const names = await safeReaddir(path);
-  if (!names.ok) throw folderError(path, names, `${path}: permission denied (on macOS, allow access in System Settings › Privacy & Security)`);
+  if (!names.ok) throw folderError(path, names, deniedText(path));
   const dirs = names.value
     .filter((d) => (d.kind === "dir" || d.kind === "link") && (hidden || !d.name.startsWith(".")))
     .sort(byName);

@@ -52,10 +52,14 @@ export function moveIndex(i: number, key: string, n: number): number | null {
   return to === undefined ? null : Math.max(0, Math.min(n - 1, to));
 }
 
-/** The parent New project… used last, else `DEFAULT_PARENT`. */
-export function readLastParent(store?: Pick<Storage, "getItem">): string {
-  try { return (store ?? localStorage).getItem(PARENT_KEY) || DEFAULT_PARENT; } catch { return DEFAULT_PARENT; }
+/** The parent New project… used last, else `fallback`. */
+export function readLastParent(store?: Pick<Storage, "getItem">, fallback = DEFAULT_PARENT): string {
+  try { return (store ?? localStorage).getItem(PARENT_KEY) || fallback; } catch { return fallback; }
 }
+/** True when New project… has remembered a parent before. */
+export const hasLastParent = (store?: Pick<Storage, "getItem">): boolean => readLastParent(store, "") !== "";
+/** `DEFAULT_PARENT` when the home has a Documents folder (it is among the listing's places), else `~` (a server has none). */
+export const defaultParentFor = (places: { name: string }[]): string => (places.some((p) => p.name === "Documents") ? DEFAULT_PARENT : "~");
 /** Remembers the parent for the next New project…; a storage failure only loses the memory. */
 export function rememberParent(parent: string, store?: Pick<Storage, "setItem">): void {
   try { (store ?? localStorage).setItem(PARENT_KEY, parent); } catch { /* private mode or quota: the location is just not remembered */ }
