@@ -17,7 +17,7 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "af79b34ffca041b3ff362112aa5fb0492322dc729dd2ba11ef204fd07cfb6811"; // re-pinned when the manager prompt's Machines line became "use the features block, no ssh" (df884ee4)
+const MANAGER_MD_SHA = "36a0d17600199a6f0a607ae75bfa179ec2aeaca15845df81e3ca4eb9f35f0f7a"; // re-pinned when the manager prompt learned to park owner-blocked tasks with owner "owner" (171fc518)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
