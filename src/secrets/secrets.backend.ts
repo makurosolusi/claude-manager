@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
+import { isHeadless } from "../machine/machine.headless.ts";
 import { SECRET_SERVICE } from "./secrets.names.ts";
 import { keychain, KeychainUnavailable, keychainProblem, unlockCommand } from "./secrets.keychain.ts";
 import { runTool, scrub } from "./secrets.run.ts";
@@ -157,10 +158,27 @@ export const macStore: Backend = {
   },
 };
 
-/** The store this process writes to now, and why; `platform` and `has` as for pickBackend. */
-export async function secretStoreStatus(platform: NodeJS.Platform = process.platform, has?: (bin: string) => boolean): Promise<SecretStoreStatus> {
+/**
+ * Headless Linux with secret-tool installed (a VPS: no desktop session, so the keyring is locked or absent). Writes go to
+ * the file store. Reads look there first, then the keyring, so a secret saved earlier from a desktop session is still found.
+ * Removing also clears a keyring copy (only when one exists), so a deleted value can never come back through the read order.
+ */
+export const headlessStore: Backend = {
+  label: plainFile.label,
+  put: (name, value) => plainFile.put(name, value),
+  async read(name) {
+    return (await plainFile.read(name)) ?? libsecret.read(name);
+  },
+  async remove(name) {
+    if ((await libsecret.read(name)) !== null) await libsecret.remove(name);
+    await plainFile.remove(name);
+  },
+};
+
+/** The store this process writes to now, and why; `platform`, `has` and `env` as for pickBackend. */
+export async function secretStoreStatus(platform: NodeJS.Platform = process.platform, has?: (bin: string) => boolean, env: Record<string, string | undefined> = process.env): Promise<SecretStoreStatus> {
   if (platform === "darwin") return macStatus();
-  const b = pickBackend(platform, has);
+  const b = pickBackend(platform, has, env);
   return { store: b === libsecret ? "keyring" : "file", label: b.label, reason: null, fix: null };
 }
 
@@ -171,8 +189,9 @@ export const resetSecretStoreFallback = (): void => { checked = null; lastStore 
  * The store for this machine; Windows is not supported yet. `has` tells whether a program is on PATH.
  * PATH is passed explicitly: Bun.which keeps the PATH from process start and ignores later changes to process.env, which runTool does see.
  */
-export function pickBackend(platform: NodeJS.Platform = process.platform, has: (bin: string) => boolean = (b) => Bun.which(b, { PATH: process.env.PATH }) !== null): Backend {
+export function pickBackend(platform: NodeJS.Platform = process.platform, has: (bin: string) => boolean = (b) => Bun.which(b, { PATH: process.env.PATH }) !== null, env: Record<string, string | undefined> = process.env): Backend {
   if (platform === "darwin") return macStore;
   if (platform === "win32") throw new CliError("secret: not supported on Windows yet. Use macOS or Linux.");
-  return has("secret-tool") ? libsecret : plainFile;
+  if (!has("secret-tool")) return plainFile;
+  return isHeadless(platform, env) ? headlessStore : libsecret;
 }

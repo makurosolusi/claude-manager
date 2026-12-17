@@ -19,6 +19,7 @@ export interface BrowserDeps {
   chrome?: () => Promise<ChromeInfo | null>;
   probe?: (bin: string, chrome: ChromeInfo) => Promise<PersistResult>;
   now?: () => number;
+  platform?: NodeJS.Platform;
 }
 
 function checkProfileDir(): DoctorCheck {
@@ -58,9 +59,10 @@ export async function checkBrowser(deps: BrowserDeps = {}): Promise<DoctorCheck[
   if (bin) checks.push({ ok: true, label: `agent-browser ${AGENT_BROWSER_PIN.version} installed` });
   else if (existsSync(agentBrowserPath(AGENT_BROWSER_PIN.version))) checks.push({ ok: "warn", label: `agent-browser at ${agentBrowserPath(AGENT_BROWSER_PIN.version)} does not report the pinned ${AGENT_BROWSER_PIN.version}. ${INSTALL_FIX}` });
   else checks.push({ ok: "warn", label: `agent-browser ${AGENT_BROWSER_PIN.version} not installed yet; the first "browser open" installs it. ${INSTALL_FIX}` });
+  const chromeFix = (deps.platform ?? process.platform) === "linux" ? 'install Google Chrome, or run "claude-manager browser install --with-deps" (needs root or sudo)' : "install Google Chrome";
   checks.push(chrome
     ? { ok: true, label: `Chrome ${chrome.version} found at ${chrome.path}` }
-    : { ok: "warn", label: "no Chrome found: stealth off (sites may treat the browser as a bot). Fix: install Google Chrome" });
+    : { ok: "warn", label: `no Chrome found: stealth off (sites may treat the browser as a bot). Fix: ${chromeFix}` });
   checks.push(checkProfileDir());
   if (bin && chrome) {
     const probe = deps.probe ?? ((b, c) => persistProbe({ bin: b, chrome: c, timeoutMs: PROBE_BUDGET_MS }));

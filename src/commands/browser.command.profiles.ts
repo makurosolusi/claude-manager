@@ -45,8 +45,30 @@ export async function runCheck(io: BrowserIo): Promise<number> {
   return pages.some((p) => p.shot) ? 0 : 1;
 }
 
-/** `browser install`: makes sure the pinned agent-browser is on this machine. */
-export async function runInstall(io: BrowserIo): Promise<number> {
-  io.out(`agent-browser is ready at ${await binary()}`);
+/** Seams for `browser install --with-deps`; defaults run the real binary on this machine. */
+export interface InstallDeps {
+  platform?: NodeJS.Platform;
+  /** Runs `<bin> install --with-deps` with the terminal attached (sudo may ask for a password); returns its exit code. */
+  runWithDeps?: (bin: string) => Promise<number>;
+}
+
+const runAttached = async (bin: string): Promise<number> => Bun.spawn([bin, "install", "--with-deps"], { stdin: "inherit", stdout: "inherit", stderr: "inherit" }).exited;
+
+/**
+ * `browser install [--with-deps]`: makes sure the pinned agent-browser is on this machine. With --with-deps (Linux only)
+ * it also runs the binary's own `install --with-deps`: Chrome for Testing plus the system libraries Chrome needs, through
+ * the package manager as root or sudo. That cannot be done without root, so a failure says to ask an admin.
+ */
+export async function runInstall(io: BrowserIo, args: string[] = [], deps: InstallDeps = {}): Promise<number> {
+  const unknown = args.find((a) => a !== "--with-deps");
+  if (unknown) throw new CliError(`browser install: unknown option "${unknown}". Use --with-deps to install the system libraries too.`, 2);
+  const bin = await binary();
+  io.out(`agent-browser is ready at ${bin}`);
+  if (!args.includes("--with-deps")) return 0;
+  ownerOnly(io.caller, "browser install --with-deps", "install-deps");
+  if ((deps.platform ?? process.platform) !== "linux") throw new CliError("browser install --with-deps: only Linux needs system libraries; on this system run `claude-manager browser install`.", 2);
+  const code = await (deps.runWithDeps ?? runAttached)(bin);
+  if (code !== 0) throw new CliError(`browser install --with-deps: exit ${code}. Installing system libraries needs root or sudo. Run it as root, or ask an admin to run \`${bin} install --with-deps\`.`, 1, "server");
+  io.out("Chrome and its system libraries are installed.");
   return 0;
 }

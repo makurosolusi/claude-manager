@@ -80,6 +80,10 @@ Chrome is the real Google Chrome on your machine (macOS: `/Applications/Google C
 
 `claude-manager browser check` visits three robot-detection pages (bot.sannysoft.com, CreepJS, BrowserScan) and saves screenshots; nothing is scored by the command. It never runs by itself. Reference scores from the build tested (Chrome 159, agent-browser 0.45.1, macOS): sannysoft 0 failed, CreepJS 0% headless (31% "like headless"), BrowserScan "Normal", the same headless and headed. Scores drift as Chrome updates; run `check` again after one.
 
+## On a Linux server
+
+A VPS has no Chrome and often lacks the libraries Chrome needs. `claude-manager browser install --with-deps` (run it yourself, not from an agent) runs the pinned agent-browser's own `install --with-deps`: it downloads Chrome for Testing and installs the system libraries through the package manager, as root or with sudo (agent-browser 0.45.1 documents this in `install --help`). There is no way to install those libraries without root, so if it fails, ask an admin to run the command it prints. `claude-manager doctor` has a Server section on Linux (headless, ssh or container, RAM, swap, root, how many workers fit now).
+
 ## Doctor rows
 
 `claude-manager doctor` has a Browser section: agent-browser installed and equal to the pin, Chrome found (with version), profile folder writable, whether logins persist across restarts (a small local test page sets a cookie, the browser closes, reopens and reads it back), and the age of the last `check`.
