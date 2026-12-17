@@ -92,14 +92,14 @@ describe("a secret never leaves the process in the clear", () => {
 
   const io = (over: Partial<BrowserIo> = {}): BrowserIo => ({ deps: rig.deps, caller: caller(), out: (t) => void said.push(t), err: (t) => void said.push(t), ...over });
   /** Wraps the fake CLI: fill/type go through `batch` on stdin, whose reply echoes the text like a noisy page would. */
-  const spy = () => {
+  const spy = (exit = 1) => {
     const real = rig.deps.run;
     rig.deps.run = async (argv, stdin) => {
       argvSeen.push(argv);
       if (stdin !== undefined) {
         stdinSeen.push(stdin);
         const words = (JSON.parse(stdin) as string[][])[0]!.slice(3).join(" ");
-        return { code: 1, out: `filled ${words}`, err: `x: could not set ${JSON.stringify(words).slice(1, -1)}` };
+        return { code: exit, out: `filled ${words}`, err: `x: could not set ${JSON.stringify(words).slice(1, -1)}` };
       }
       if (argv.includes("attr")) return { code: 0, out: `${fieldType}\n`, err: "" };
       return real(argv);
@@ -124,7 +124,18 @@ describe("a secret never leaves the process in the clear", () => {
     const all = filesText(rig.home);
     expect(all).not.toContain(SECRET);
     expect(all).toContain("fill"); // the audit line is there, without the text
+    // A failed verb is audited by its exit code, never by program output (browser.session.ts execVerb).
+    expect(all).toContain("exit-1");
+  });
+
+  test("--secret-env that succeeds: the audit line is marked `secret` and the value is nowhere in the files", async () => {
+    expect(await runBrowser(["open", `${site.url}/login`], io())).toBe(0);
+    spy(0);
+    expect(await runBrowser(["fill", "@e2", "--secret-env", "PW"], io({ env: { PW: SECRET } }))).toBe(0);
+    const all = filesText(rig.home);
+    expect(all).not.toContain(SECRET);
     expect(all).toContain("secret");
+    expect(all).not.toContain("exit-1");
   });
 
   test("--secret-stdin reads the value from stdin", async () => {

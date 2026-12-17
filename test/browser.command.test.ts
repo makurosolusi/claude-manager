@@ -205,6 +205,6 @@ describe("browser command: refusals are audited without the page address", () =>
     const text = readFileSync(policyAuditFilePath(), "utf8");
     expect(text).not.toContain("sekret-token");
     const denies = text.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.decision === "deny");
-    expect(denies.map((l) => l.detail.command)).toEqual(["open scheme:javascript", "open scheme:file"]);
+    expect(denies.map((l) => l.detail.command)).toEqual(["open scheme:javascript denied", "open scheme:file denied"]);
   });
 });
