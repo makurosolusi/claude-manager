@@ -160,13 +160,14 @@ describe("folder zip hardening", () => {
     expect(listZip(await body(dl(mintDownload(cwd, "d").token))).map((e) => e.name).sort()).toEqual(["d/", "d/.._.._evil.bat"]);
   });
 
-  test("a file that grows while it is zipped fails the download instead of overrunning the sizes", async () => {
+  test("a file that grows while it is zipped is cut at its listed size, and the zip carries a size estimate", async () => {
     const cwd = realRoot();
     mkdirSync(join(cwd, "d"));
     writeFileSync(join(cwd, "d", "log.txt"), "1234");
     const res = dl(mintDownload(cwd, "d").token);
+    expect(Number(res.headers.get("x-total-estimate"))).toBeGreaterThan(4);
     writeFileSync(join(cwd, "d", "log.txt"), "1234567890");
-    await expect(body(res)).rejects.toThrow();
+    expect(listZip(await body(res)).find((e) => e.name === "d/log.txt")!.data).toEqual(new TextEncoder().encode("1234"));
   });
 
   test("redeem looks the project up again: a removed project is refused", () => {

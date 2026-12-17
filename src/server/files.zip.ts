@@ -1,13 +1,13 @@
 // A streaming, store-only (no compression) zip writer for the Workspace "Download folder" action. Sizes and the CRC come
-// from the bytes actually read (a data descriptor follows each file), so a file that grows while it is sent still yields a
-// valid archive, and nothing is buffered beyond one chunk. No zip64: the caller caps the entry count and total size.
+// from the bytes actually read (a data descriptor follows each file), so a file that grows or shrinks while it is sent still
+// yields a valid archive, and nothing is buffered beyond one chunk. No zip64: the caller caps the entry count and total size.
 
 export interface ZipEntry {
   /** Name inside the archive, "/"-separated; a trailing "/" makes it a folder. A backslash is written as "_" (some Windows tools read it as a separator). */
   name: string;
   /** File to read; absent for a folder. */
   abs?: string;
-  /** Bytes the file had when the entry was listed; a file that grows past it makes the archive fail instead of overrunning the caps. */
+  /** Bytes the file had when the entry was listed; exactly that many are read at most, so a file that grows cannot overrun the caps. */
   size?: number;
   mtime: Date;
 }
@@ -42,6 +42,20 @@ function record(size: number) {
 
 interface Done { name: Uint8Array; flags: number; time: number; date: number; crc: number; size: number; offset: number; dir: boolean }
 
+/**
+ * The archive's size if no file changes or is skipped while it is sent (store-only: headers + data + descriptors + directory).
+ * Sent as X-Total-Estimate, not Content-Length: a file that shrinks or is left out by the guard makes the real stream shorter,
+ * and a wrong Content-Length would make the browser fail the download.
+ */
+export function zipEstimate(entries: readonly ZipEntry[]): number {
+  let total = 22;
+  for (const e of entries) {
+    const name = Buffer.byteLength(e.name);
+    total += 30 + name + 46 + name + (e.abs === undefined ? 0 : (e.size ?? 0) + 16);
+  }
+  return total;
+}
+
 /** The archive as a byte stream: a pull-driven read of one file at a time, so a slow client slows the disk read. */
 export function zipStream(entries: readonly ZipEntry[], guard: ZipGuard = () => true): ReadableStream<Uint8Array> {
   async function* generate(): AsyncGenerator<Uint8Array> {
@@ -61,11 +75,16 @@ export function zipStream(entries: readonly ZipEntry[], guard: ZipGuard = () => 
       let size = 0;
       if (!dir) {
         try {
-          for await (const chunk of Bun.file(e.abs!).stream()) {
+          // Read at most the size snapshotted when the entry was listed: a file that grows meanwhile is cut at that size (a
+          // valid archive of its earlier bytes) instead of failing; one that shrinks gives the bytes it still has.
+          const limit = e.size ?? MAX_U32;
+          for await (const whole of Bun.file(e.abs!).stream()) {
+            const chunk = size + whole.byteLength > limit ? whole.subarray(0, limit - size) : whole;
+            if (offset + chunk.byteLength > MAX_U32) throw new Error("the archive is over 4 GiB");
             crc = Bun.hash.crc32(chunk, crc);
             size += chunk.byteLength;
-            if (size > (e.size ?? MAX_U32) || offset + chunk.byteLength > MAX_U32) throw new Error(e.size === undefined || size <= e.size ? "the archive is over 4 GiB" : "the file grew while it was being zipped");
             yield out(chunk);
+            if (size >= limit) break;
           }
         } catch (cause) {
           throw new Error(`zip: cannot read ${e.name}: ${(cause as Error).message}`, { cause });

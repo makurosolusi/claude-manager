@@ -1,16 +1,18 @@
 import type { Database } from "bun:sqlite";
 import type { ApiModule } from "./api.routes.ts";
 import { announceStart, DOWNLOAD_TTL_MS, mintDownload, redeemDownload } from "./files.download.ts";
+import { chmodPath, dirSize, fileInfo, parseMode } from "./files.info.ts";
 import { applyOp,listDir, rawFile, readText, writeText, type FileOp } from "./workspace.files.ts";
 import { defaultCaller, errorResponse, fail, withMarks, type HostCaller } from "./workspace.http.ts";
 import { rootById, rootParam } from "./workspace.api.ts";
 import { createAutosaveMarks } from "./workspace.autosave.marks.ts";
+import { refuseAgent } from "./terminal.api.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 
 // /api/workspace/files/{tree,text,raw,ops} (PLAN/workspace.phase2 routes 1-5). GETs need the token (checkRead), writes the full
 // write gate; every write is bracketed by best-effort Undo marks (a host that is down never blocks a save).
 
-const ROUTE = /^\/api\/workspace\/files\/(tree|text|raw|ops|dl)$/;
+const ROUTE = /^\/api\/workspace\/files\/(tree|text|raw|ops|dl|info|size|chmod)$/;
 /** GET of a minted download: the unguessable token in the path is the credential (a Finder drag or the download manager sends no header). */
 const DL_PATH = "/api/workspace/files/dl/";
 const DL_TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -31,6 +33,10 @@ function raw(root: string, path: string): Response {
   if (image) return new Response(file, { headers: { ...RAW_HEADERS, "Content-Type": image.mediaType } });
   return new Response(file, { headers: { ...RAW_HEADERS, "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename*=UTF-8''${encodeName(name)}` } });
 }
+
+/** JSON of an async answer, with errors mapped like the sync routes (a rejected promise is not caught by the caller's try). */
+const json = (p: Promise<unknown>, what: string): Promise<Response> =>
+  p.then((v) => Response.json(v, { headers: { "Cache-Control": "no-store" } }), (err) => errorResponse(err, what));
 
 /** The download for a token; the log line and any error name the route kind, never the token. */
 function redeemSafely(db: Database, token: string): Response {
@@ -65,8 +71,16 @@ async function write(req: Request, db: Database, pathname: string, session: Writ
     if (kindOf(pathname) === "dl") {
       const path = isObject(checked.body) ? checked.body.path : undefined;
       if (typeof path !== "string") return fail(HTTP.badRequest, "files/dl: path: expected a string");
-      const { token, name, kind, filename } = mintDownload(root, path, Date.now(), url.searchParams.get("root")!);
-      return Response.json({ url: `${DL_PATH}${token}`, name, kind, filename, expiresInMs: DOWNLOAD_TTL_MS }, { headers: { "Cache-Control": "no-store" } });
+      const { token, name, kind, filename, estimate } = mintDownload(root, path, Date.now(), url.searchParams.get("root")!);
+      return Response.json({ url: `${DL_PATH}${token}`, name, kind, filename, estimate, expiresInMs: DOWNLOAD_TTL_MS }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (kindOf(pathname) === "chmod") {
+      const agent = refuseAgent(req); // permissions are the owner's: an agent has its own tools
+      if (agent) return agent;
+      const path = isObject(checked.body) ? checked.body.path : undefined;
+      if (typeof path !== "string") return fail(HTTP.badRequest, "files/chmod: path: expected a string");
+      const mode = parseMode(isObject(checked.body) ? checked.body.mode : undefined);
+      return json(chmodPath(root, path, mode), `${req.method} ${pathname}`); // permission bits are not content: no Undo mark
     }
     if (kindOf(pathname) === "text") {
       const path = str(url, "path");
@@ -99,7 +113,7 @@ export function makeFilesModule(call: HostCaller, afterMs?: number): ApiModule {
   flushers.add(autosave.flush);
   return {
     matches: (p) => ROUTE.test(clean(p)) || DL_TOKEN.test(dlToken(p) ?? ""),
-    isWrite: (method, p) => (method === "PUT" && kindOf(p) === "text") || (method === "POST" && (kindOf(p) === "ops" || kindOf(p) === "dl")),
+    isWrite: (method, p) => (method === "PUT" && kindOf(p) === "text") || (method === "POST" && ["ops", "dl", "chmod"].includes(kindOf(p) ?? "")),
     read(db, url, req, session) {
       const token = dlToken(url.pathname);
       if (token !== undefined) return announceStart(redeemSafely(db, token), url.searchParams.get("t"));
@@ -117,6 +131,8 @@ export function makeFilesModule(call: HostCaller, afterMs?: number): ApiModule {
             const out = readText(root, path);
             return Response.json(out, { headers: { ETag: `"${out.etag}"`, "Cache-Control": "no-store" } });
           }
+          case "info": return json(fileInfo(root, path), `GET ${url.pathname}`);
+          case "size": return json(dirSize(root, path), `GET ${url.pathname}`);
           default: return raw(root, path);
         }
       } catch (err) {

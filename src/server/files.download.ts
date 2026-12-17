@@ -3,7 +3,7 @@ import { basename, join, relative } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { realPath } from "../storage/path.real.ts";
 import { rfc5987 } from "./browser.downloads.api.ts";
-import { zipStream, type ZipEntry } from "./files.zip.ts";
+import { zipEstimate, zipStream, type ZipEntry } from "./files.zip.ts";
 import { FileError, fileAt } from "./workspace.files.ts";
 import { confine, inside, touchesGit } from "./workspace.path.ts";
 
@@ -24,7 +24,8 @@ const grants = new Map<string, { rootId: string; rel: string; expires: number }>
 /** The real folder of a project id now; throws when the project is no longer known. */
 export type RootLookup = (rootId: string) => string;
 
-export interface Minted { token: string; name: string; kind: "file" | "dir"; /** The name the saved file gets (a folder is name.zip). */ filename: string }
+export interface Minted { token: string; name: string; kind: "file" | "dir"; /** The name the saved file gets (a folder is name.zip). */ filename: string;
+  /** A folder only: the zip's size if nothing changes while it is sent (also sent as X-Total-Estimate). */ estimate?: number }
 
 /** One of the project's files or folders as a download source; `.git` and links out of the root are refused or left out. */
 function targetAt(root: string, rel: string): { kind: "file"; abs: string; name: string; size: number } | { kind: "dir"; abs: string; name: string } {
@@ -85,12 +86,12 @@ const stillSafe = (root: string) => (e: ZipEntry): boolean => {
 /** A download URL token for `rel` under `root` (checked now, so a bad path or a too-big folder fails before the browser starts). `rootId` is the project id the page sent; redeem looks it up again. */
 export function mintDownload(root: string, rel: string, now: number = Date.now(), rootId: string = root): Minted {
   const t = targetAt(root, rel);
-  if (t.kind === "dir") collect(root, rel, t.abs, t.name);
+  const estimate = t.kind === "dir" ? zipEstimate(collect(root, rel, t.abs, t.name)) : undefined;
   for (const [k, g] of grants) if (g.expires <= now) grants.delete(k);
   while (grants.size >= MAX_PENDING) grants.delete(grants.keys().next().value!);
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(TOKEN_BYTES))).toString("base64url");
   grants.set(token, { rootId, rel, expires: now + DOWNLOAD_TTL_MS });
-  return { token, name: t.name, kind: t.kind, filename: t.kind === "dir" ? `${t.name}.zip` : t.name };
+  return { token, name: t.name, kind: t.kind, filename: t.kind === "dir" ? `${t.name}.zip` : t.name, ...(estimate === undefined ? {} : { estimate }) };
 }
 
 const GONE = () => Response.json({ error: "This download link expired or was already used. Download it again from the Files panel" }, { status: STATUS.notFound, headers: { "Cache-Control": "no-store" } });
@@ -117,5 +118,5 @@ export function redeemDownload(token: string, now: number = Date.now(), lookup: 
   const t = targetAt(root, grant.rel); // the path may have changed since it was minted
   if (t.kind === "file") return new Response(Bun.file(t.abs), { headers: { ...HEADERS, "Content-Type": "application/octet-stream", "Content-Length": String(t.size), "Content-Disposition": attachment(t.name) } });
   const entries = collect(root, grant.rel, t.abs, t.name);
-  return new Response(zipStream(entries, stillSafe(root)), { headers: { ...HEADERS, "Content-Type": "application/zip", "Content-Disposition": attachment(`${t.name}.zip`) } });
+  return new Response(zipStream(entries, stillSafe(root)), { headers: { ...HEADERS, "Content-Type": "application/zip", "X-Total-Estimate": String(zipEstimate(entries)), "Content-Disposition": attachment(`${t.name}.zip`) } });
 }
