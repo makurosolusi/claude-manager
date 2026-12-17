@@ -33,6 +33,7 @@
 | `hostMaxManagers` | from the machine | Managers the host runs at once (1-16). Absent = half the cores (2 to 8), at most one per 2 GB of RAM; at the cap the oldest quiet manager is suspended to make room (the start result says which); only when every manager is busy is the start refused (409). |
 | `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. None = the system notifier. |
 | `autopilot` | `true` | Managers recover by themselves and clean up after agents. |
+| `drive` | `true` | Drive: a manager that is idle for 10 minutes with open tasks (todo or in progress, not given to `owner`) and nothing running gets an app turn telling it to go on. At most one wake per 20 minutes (doubling while nothing changes), 12 a day, and it stops after 3 wakes with no progress until the task list changes. Needs `autopilot`. |
 | `logDetail` | `full` | What Logs › What happened records per action: `full` (project, file or folder and the command, secrets removed), `basic` (names only, no command) or `off` (who, what kind and the outcome). Owner only. |
 | `marketAgentPublish` | `true` | Let a manager publish to a market with your saved token. Turning it back on after off needs you, not an agent. |
 | `brainMirrorToAutoMemory` | `true` | Also write a short brain summary into Claude Code's auto memory for the project (`claude_manager_brain.md` plus one MEMORY.md index line). |

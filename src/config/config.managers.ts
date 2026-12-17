@@ -26,6 +26,8 @@ export interface ManagersSettings {
   terminalInput: TerminalInput;
   /** Managers recover by themselves and clean up after agents; absent = on. */
   autopilot: boolean;
+  /** Wake an idle manager that still has open tasks (needs `autopilot`); absent = on. */
+  drive: boolean;
   /** Notification sounds (src/sounds): a sound id (`system:Glass`, `custom:ding.mp3`) per event, null = off. */
   soundConfirm: string | null;
   soundTurnEnd: string | null;
@@ -59,6 +61,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   notifyCommand: null,
   terminalInput: "loopback",
   autopilot: true,
+  drive: true,
   soundConfirm: null,
   soundTurnEnd: null,
   soundAllDone: null,

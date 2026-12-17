@@ -45,6 +45,8 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
   if (mirror !== undefined) typeof mirror === "boolean" ? (settings.brainMirrorToAutoMemory = mirror) : bad("brainMirrorToAutoMemory", "must be a boolean");
   const autopilot = raw.autopilot;
   if (autopilot !== undefined) typeof autopilot === "boolean" ? (settings.autopilot = autopilot) : bad("autopilot", "must be a boolean");
+  const drive = raw.drive;
+  if (drive !== undefined) typeof drive === "boolean" ? (settings.drive = drive) : bad("drive", "must be a boolean");
   const host = raw.dashboardHost;
   if (host !== undefined) isStr(host) && isHostName(host.trim()) ? (settings.dashboardHost = host.trim()) : bad("dashboardHost", "must be a host name or an IP address");
   const hosts = raw.allowedHosts;
