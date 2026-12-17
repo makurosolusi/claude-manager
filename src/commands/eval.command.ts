@@ -4,16 +4,20 @@ import { compareRuns, renderComparison, type Comparison } from "../eval/eval.com
 import { ESTIMATE_CONFIRM_USD, estimateRun, MIN_ESTIMATE_TRIALS, renderEstimate } from "../eval/eval.estimate.ts";
 import { DEFAULT_MODEL, runEval } from "../eval/eval.run.ts";
 import { findRun, listRuns } from "../eval/eval.store.ts";
-import { DEFAULT_EVALS_DIR, loadTasks, selectTasks } from "../eval/eval.tasks.ts";
+import { loadSuite } from "../eval/eval.newcomer.tasks.ts";
+import { DEFAULT_EVALS_DIR, selectTasks } from "../eval/eval.tasks.ts";
 import type { RunSummary } from "../eval/eval.types.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 
 const USAGE = `Usage: claude-manager eval <subcommand>
 
-  eval run [--quick] [--role <r>] [--task <id>] [--trials <n>] [--concurrency <n>] [--label <label>] [--model <m>] [--aa-of <id>] [--yes] [--estimate] [--dir ./evals]
+  eval run [--suite <name>] [--quick] [--role <r>] [--task <id>] [--trials <n>] [--concurrency <n>] [--label <label>] [--model <m>] [--aa-of <id>] [--yes] [--estimate] [--dir ./evals]
                                   Run the eval tasks (--task takes a comma list of ids) against this branch's role prompts and save the results
-  eval list [--dir ./evals]       The tasks, then the saved runs
+  eval list [--suite <name>] [--dir ./evals]
+                                  The tasks, then the saved runs
+                                  --suite <name> (only "newcomer"): on demand only; a manager that knows nothing of this machine gets the owner's
+                                  words and must name the right claude-manager command (checked in its final text, no tools run)
   eval compare <id> <id>          Median change of run b against run a, paired by task
 
 Each trial copies the sandbox to a temp folder, runs the role with claude, runs the task's checker and measures
@@ -38,7 +42,7 @@ Examples:
 const OPTIONS = {
   role: { type: "string" }, task: { type: "string" }, trials: { type: "string" }, concurrency: { type: "string", default: "4" },
   label: { type: "string", default: "" }, model: { type: "string", default: DEFAULT_MODEL }, "aa-of": { type: "string" }, dir: { type: "string", default: DEFAULT_EVALS_DIR },
-  quick: { type: "boolean", default: false }, yes: { type: "boolean", default: false }, estimate: { type: "boolean", default: false },
+  suite: { type: "string" }, quick: { type: "boolean", default: false }, yes: { type: "boolean", default: false }, estimate: { type: "boolean", default: false },
 } as const;
 
 function count(name: string, v: string): number {
@@ -53,7 +57,7 @@ async function run(values: ReturnType<typeof parse>["values"]): Promise<number> 
   if (values.quick && values.trials && values.trials !== "1") throw usageError("eval run", "--quick runs 1 trial per task", USAGE);
   const trials = values.quick ? 1 : count("trials", values.trials ?? "3");
   const concurrency = count("concurrency", values.concurrency);
-  const tasks = selectTasks(loadTasks(values.dir), { role: values.role, task: values.task, quick: values.quick });
+  const tasks = selectTasks(loadSuite(values.dir, values.suite), { role: values.role, task: values.task, quick: values.quick });
   const est = estimateRun(tasks, trials, concurrency);
   if (values.estimate || trials >= MIN_ESTIMATE_TRIALS) console.log(renderEstimate(est));
   if (values.estimate) return 0;
@@ -68,7 +72,7 @@ async function run(values: ReturnType<typeof parse>["values"]): Promise<number> 
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
   const s = await runEval({
-    dir: values.dir, role: values.role, task: values.task, trials, concurrency, quick: values.quick, label: values.label, model: values.model, aaOf, signal: stop.signal,
+    dir: values.dir, suite: values.suite, role: values.role, task: values.task, trials, concurrency, quick: values.quick, label: values.label, model: values.model, aaOf, signal: stop.signal,
     onTrial: (r) => console.log(`${r.task} #${r.trial} ${r.pass ? "pass" : "FAIL"} ${r.workTokens} tokens ${(r.wallMs / 1000).toFixed(0)}s ${r.reasons.join("; ").slice(0, 80)}`),
     onProgress: (p) => console.log(`[progress] ${p.done}/${p.total} eta ${p.etaS}s ${p.task}#${p.trial}`),
   }).finally(() => {
@@ -79,8 +83,8 @@ async function run(values: ReturnType<typeof parse>["values"]): Promise<number> 
   return 0;
 }
 
-function list(dir: string): number {
-  const tasks = loadTasks(dir);
+function list(dir: string, suite?: string): number {
+  const tasks = loadSuite(dir, suite);
   console.log([...tasks.map((t) => `${t.id.padEnd(8)} ${t.role.padEnd(12)} ${t.title.slice(0, 70)}`), "", ...listRuns().map((r) => `${r.runId}  ${rate(r)} passed  ${r.trials} trial(s)${r.quick ? " quick" : r.smoke ? " smoke" : ""}${r.aaOf ? ` A/A of ${r.aaOf}` : ""}  ${r.cli}  ${r.model}`)].join("\n").trimEnd());
   return 0;
 }
@@ -116,7 +120,7 @@ export const evalCommand: Command = {
       if (positionals.length) throw usageError("eval run", `unexpected argument "${positionals[0]}"`, USAGE);
       return run(values);
     }
-    if (sub === "list") return list(values.dir);
+    if (sub === "list") return list(values.dir, values.suite);
     if (sub === "compare") {
       if (positionals.length !== 2) throw usageError("eval compare", "expected two runs", USAGE);
       return compare(positionals[0]!, positionals[1]!);
