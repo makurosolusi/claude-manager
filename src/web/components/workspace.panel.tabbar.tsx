@@ -1,5 +1,5 @@
 import type { KeyboardEvent, Ref } from "react";
-import { ArrowLeft, Eye, FileCode, Folder, GitCompareArrows, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, FileCode, Folder, GitCompareArrows, Globe, SquareTerminal, X, type LucideIcon } from "lucide-react";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { PanelTab } from "@/lib/workspace.panel.ts";
@@ -14,7 +14,7 @@ export const PANEL_TABS: { id: PanelTab; label: string; Icon: LucideIcon; hint?:
   { id: "editor", label: "Editor", Icon: FileCode, hint: "Alt+2" },
   { id: "changes", label: "Changes", Icon: GitCompareArrows, hint: "Alt+3" },
   { id: "terminal", label: "Terminal", Icon: SquareTerminal, hint: "Alt+4" },
-  { id: "preview", label: "Preview", Icon: Eye, hint: "Alt+5" },
+  { id: "preview", label: "Browser", Icon: Globe, hint: "Alt+5" },
 ];
 
 /** The tab an arrow / Home / End key moves to from `current`, wrapping at the ends; null for any other key. */
@@ -44,11 +44,13 @@ interface Props {
   previewError: boolean;
   previewUp: boolean;
   unseenShell: boolean;
+  /** The agent's browser shows a page error or a failed request. */
+  browserAlert?: boolean;
   tabs?: typeof PANEL_TABS;
 }
 
 /** Icon-only tabs (roving tabindex, arrows move between them) with a tooltip each, then a divider and the close button. */
-export function PanelTabBar({ panelId, tab, onSelect, onClose, back, listRef, count, openFiles, unsaved, previewError, previewUp, unseenShell, tabs = PANEL_TABS }: Props) {
+export function PanelTabBar({ panelId, tab, onSelect, onClose, back, listRef, count, openFiles, unsaved, previewError, previewUp, unseenShell, browserAlert, tabs = PANEL_TABS }: Props) {
   const onKey = (e: KeyboardEvent) => {
     const to = nextTab(e.key, tab);
     if (!to) return;
@@ -70,7 +72,7 @@ export function PanelTabBar({ panelId, tab, onSelect, onClose, back, listRef, co
                 <Icon aria-hidden className="size-4" />
                 {id === "editor" && openFiles > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary/15 px-1 text-center text-[10px] leading-4 font-medium text-foreground tabular-nums">{openFiles}</span>}
                 {id === "editor" && unsaved && <><span aria-hidden className={`${dot} bottom-1 bg-tone-warning-fg`} /><span className="sr-only">(unsaved changes)</span></>}
-                {id === "preview" && (previewError || (previewUp && !on)) && <><span aria-hidden data-marker={previewError ? "error" : "up"} className={`${dot} top-1 ${previewError ? "bg-tone-danger-fg" : "bg-tone-success-fg"}`} /><span className="sr-only">{previewError ? "(preview error)" : "(preview running)"}</span></>}
+                {id === "preview" && (previewError || browserAlert || (previewUp && !on)) && <><span aria-hidden data-marker={previewError ? "error" : browserAlert ? "alert" : "up"} className={`${dot} top-1 ${previewError || browserAlert ? "bg-tone-danger-fg" : "bg-tone-success-fg"}`} /><span className="sr-only">{previewError ? "(preview error)" : browserAlert ? "(agent browser shows errors)" : "(preview running)"}</span></>}
                 {id === "terminal" && unseenShell && <><span aria-hidden data-marker="activity" className={`${dot} top-1 bg-primary`} /><span className="sr-only">(new output)</span></>}
                 {badge && <span data-badge="changes" className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-medium text-primary-foreground tabular-nums">{count > BADGE_MAX ? `${BADGE_MAX}+` : count}<span className="sr-only"> entries</span></span>}
               </button>

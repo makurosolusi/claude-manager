@@ -2,6 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { WS_CLOSE } from "../../server/managers.types.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, WS_PATH, type SocketLike } from "./managers.socket.ts";
+import type { StepRow } from "../../server/browser.steps.ts";
 import type { BrowserChooserMsg, BrowserClip, BrowserDialogMsg, BrowserDownloadsMsg, BrowserError, BrowserFrame, BrowserNavResult, BrowserOpResult, BrowserSession, BrowserState, NavAction, StageInput, TabAction, ViewMode } from "./browser.view.ts";
 
 const OPEN = 1;
@@ -11,7 +12,10 @@ export const COPY_WAIT_MS = 5000;
 /** Frame rate asked per view: the stage wants smooth motion (the server caps paired devices lower), a thumbnail one picture a second. */
 export const MAX_FPS: Record<ViewMode, number> = { stage: 30, thumb: 1 };
 
-interface Events { frame: BrowserFrame; state: BrowserState; sessions: BrowserSession[]; error: BrowserError; navres: BrowserNavResult; clip: BrowserClip; dialog: BrowserDialogMsg; chooser: BrowserChooserMsg; downloads: BrowserDownloadsMsg; opres: BrowserOpResult; connection: boolean }
+/** One `bstep`: new ledger rows of a watched session, at position `from`; `reset` says to load the list again. */
+export interface BrowserStepFrame { id: string; from: number; rows: StepRow[]; reset?: true }
+
+interface Events { frame: BrowserFrame; state: BrowserState; sessions: BrowserSession[]; steps: BrowserStepFrame; error: BrowserError; navres: BrowserNavResult; clip: BrowserClip; dialog: BrowserDialogMsg; chooser: BrowserChooserMsg; downloads: BrowserDownloadsMsg; opres: BrowserOpResult; connection: boolean }
 type Listener<K extends keyof Events> = (value: Events[K]) => void;
 
 export interface FeedOptions {
@@ -22,7 +26,9 @@ export interface FeedOptions {
 }
 
 /** A subscribe at a mode's frame rate; every v2 viewer acks what it draws (`back`). */
-const bsub = (id: string, mode: ViewMode) => ({ type: "bsub", id, mode, maxFps: MAX_FPS[mode] });
+const bsub = (id: string, w: Want) => ({ type: "bsub", id, mode: w.mode, maxFps: w.fps });
+/** What a viewer asked for a session: a mode and its frame rate. */
+interface Want { mode: ViewMode; fps: number }
 
 const defaultUrl = () => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${WS_PATH}`;
 const defaultToken = async (fresh: boolean) => (fresh || !getSession() ? await loadSession() : getSession()!).token;
@@ -38,8 +44,8 @@ export class BrowserFeed {
   private attempt = 0;
   private tokenRetried = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private readonly wanted = new Map<string, ViewMode>();
-  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), state: new Set(), sessions: new Set(), error: new Set(), navres: new Set(), clip: new Set(), dialog: new Set(), chooser: new Set(), downloads: new Set(), opres: new Set(), connection: new Set() };
+  private readonly wanted = new Map<string, Want>();
+  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), state: new Set(), sessions: new Set(), steps: new Set(), error: new Set(), navres: new Set(), clip: new Set(), dialog: new Set(), chooser: new Set(), downloads: new Set(), opres: new Set(), connection: new Set() };
   private readonly states = new Map<string, BrowserState>();
   /** True while the dashboard socket is up and said ready. */
   get connected(): boolean { return this.ready; }
@@ -52,11 +58,13 @@ export class BrowserFeed {
     return () => void this.listeners[kind].delete(cb);
   }
 
-  /** Watches a session at `mode`; asking again with another mode switches it. */
-  subscribe(id: string, mode: ViewMode): void {
-    if (this.wanted.get(id) === mode) return;
-    this.wanted.set(id, mode);
-    this.send(bsub(id, mode));
+  /** Watches a session at `mode` (at `fps` frames a second, the mode's own rate by default); asking again with another mode or rate switches it. */
+  subscribe(id: string, mode: ViewMode, fps: number = MAX_FPS[mode]): void {
+    const have = this.wanted.get(id);
+    if (have?.mode === mode && have.fps === fps) return;
+    const want = { mode, fps };
+    this.wanted.set(id, want);
+    this.send(bsub(id, want));
   }
 
   unsubscribe(id: string): void {
@@ -149,7 +157,7 @@ export class BrowserFeed {
       this.ready = true;
       this.attempt = 0;
       this.tokenRetried = false;
-      for (const [id, mode] of this.wanted) this.send(bsub(id, mode));
+      for (const [id, want] of this.wanted) this.send(bsub(id, want));
       this.emit("connection", true);
     } else if (f.type === "bframe") this.emit("frame", f as unknown as BrowserFrame);
     else if (f.type === "bstate" && typeof f.id === "string") {
@@ -158,6 +166,7 @@ export class BrowserFeed {
       this.emit("state", s);
     }
     else if (f.type === "bevent" && Array.isArray(f.sessions)) this.emit("sessions", f.sessions as BrowserSession[]);
+    else if (f.type === "bstep" && typeof f.id === "string" && Array.isArray(f.rows)) this.emit("steps", f as unknown as BrowserStepFrame);
     else if (f.type === "bnavres" && typeof f.id === "string") this.emit("navres", f as unknown as BrowserNavResult);
     else if (f.type === "bclip" && typeof f.id === "string" && typeof f.text === "string") this.emit("clip", f as unknown as BrowserClip);
     else if (f.type === "bdialog" && typeof f.id === "string") this.emit("dialog", f as unknown as BrowserDialogMsg);
@@ -198,18 +207,19 @@ export interface BrowserFeedState {
   clearError: () => void;
 }
 
-/** One feed per page mount, closed on unmount. Opens only in an effect, so a static render opens no socket. */
-export function useBrowserFeed(create: () => BrowserFeed = () => new BrowserFeed()): BrowserFeedState {
+/** One feed per page mount, closed on unmount. Opens only in an effect, so a static render opens no socket; `enabled` false keeps it closed (the Workspace panel until the owner watches an agent). */
+export function useBrowserFeed(create: () => BrowserFeed = () => new BrowserFeed(), enabled = true): BrowserFeedState {
   const [feed, setFeed] = useState<BrowserFeed | null>(null);
   const [sessions, setSessions] = useState<BrowserSession[] | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<BrowserError | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     const f = create();
     const stops = [f.on("sessions", setSessions), f.on("connection", setConnected), f.on("error", setError)];
     setFeed(f);
-    return () => { stops.forEach((s) => s()); f.close(); setFeed(null); };
-  }, []);
+    return () => { stops.forEach((s) => s()); f.close(); setFeed(null); setConnected(false); setSessions(null); };
+  }, [enabled]);
   return { feed, sessions, connected, error, clearError: () => setError(null) };
 }
 

@@ -237,6 +237,12 @@ Subscriptions are dropped when the socket closes (`leaveAll`).
 - `PreviewInfo {id: "pv-<8 hex>", kind, target (dev-server port|null), port (the preview's own port), state:"up"|"down", hmr}`.
 - Detect: `scripts` are the `dev`, `start`, `serve`, `preview` entries of `package.json`, in that order; the runner comes from the lockfile (`bun run`, `pnpm run`, `yarn`, else `npm run`). `hmr` is true for vite, next, nuxt, astro, react-scripts, webpack-dev-server, parcel, remix, svelte-kit and vinxi. `staticEntry` is the first of `index.html`, `public/index.html`, `dist/index.html`, `build/index.html`. `ports` are TCP listeners (`lsof`) whose process runs inside the project; none without `lsof` or on Windows.
 
+## Browser tab (the Preview tab, renamed)
+- The tab id stays `preview` (Alt+5); its label is "Browser". `usePanelController` adds `source` (`app` | `agent`, kept in localStorage `cm-workspace-browser-source`), `showApp()`, `showAgent()` and `max` (`src/web/lib/workspace.panel.ts`).
+- The agent source opens its own dashboard feed only while the panel is open on it (`use.workspace.browser.ts`), subscribes with `bsub {mode:"stage", maxFps:10}`, and reads steps from `GET /api/browser/history/:id` plus the `bstep` frames (`use.browser.steps.ts`). A `reset` or a gap in `from` loads the list again.
+- Follow picks the newest session whose `chat` is the open chat; the view then stays 5 s (`FOLLOW_HOLD_MS`). Taking control sends `bcontrol` only; `bresize` goes only with "Fit page to view" (`BrowserCanvas` `resize`).
+- Pop-out opens `#/browser?session=<id>&pop=1`; there Close closes the window.
+
 ## Preview origin and security
 - Each preview is its own `Bun.serve` on `127.0.0.1`, random port, so the previewed page never shares an origin with the dashboard. The iframe `sandbox` is `allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads`.
 - Every request must have a Host on the preview's own loopback names (stops DNS rebinding), an `Origin` that is the preview itself or the dashboard (or none), and not `Sec-Fetch-Site: cross-site`; otherwise 403.

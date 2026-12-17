@@ -13,6 +13,11 @@ export function clampPanelWidth(w: number, avail: number): number {
   return Math.round(Math.max(PANEL_MIN_PX, Math.min(w, avail - CHAT_MIN_PX)));
 }
 
+/** Room the chat keeps beside a maximized panel. */
+export const MAXED_CHAT_PX = 320;
+/** The CSS width of a maximized panel. */
+export const maxedWidth = (): string => `calc(100% - ${MAXED_CHAT_PX}px)`;
+
 function readWidth(key: string, fallback: number): number {
   try { return Number(localStorage.getItem(key)) || fallback; } catch { return fallback; }
 }
@@ -26,7 +31,7 @@ function saveWidth(key: string, w: number): void {
  * Below 1024 px it steps out of the way (`display: contents`) and the panel is its own sheet; the panel is never remounted.
  * `widthKey`/`defaultWidth`: a second split (the Tasks panel) remembers its own width.
  */
-export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, defaultWidth = PANEL_DEFAULT_PX }: { wide: boolean; open: boolean; children: ReactNode; widthKey?: string; defaultWidth?: number }) {
+export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, defaultWidth = PANEL_DEFAULT_PX, max = false }: { wide: boolean; open: boolean; children: ReactNode; widthKey?: string; defaultWidth?: number; /** Maximized: the panel takes all but MAXED_CHAT_PX of the row; the dragged width is kept for when it is restored. */ max?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(() => readWidth(widthKey, defaultWidth));
   const avail = () => box.current?.parentElement?.clientWidth ?? innerWidth;
@@ -59,8 +64,8 @@ export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, d
   };
   // One element tree for both sizes: the slot of `children` never moves, so crossing 1024 px keeps the panel (and its edits) mounted.
   return (
-    <div ref={box} hidden={wide && !open} style={wide ? { width } : undefined} className={wide ? "relative flex min-h-0 max-w-[calc(100%-25rem)] min-w-80 flex-none border-l [&[hidden]]:hidden" : "contents"}>
-      {wide && <div
+    <div ref={box} hidden={wide && !open} style={wide ? { width: max ? maxedWidth() : width } : undefined} className={wide ? `relative flex min-h-0 min-w-80 flex-none border-l [&[hidden]]:hidden ${max ? "max-w-none" : "max-w-[calc(100%-25rem)]"}` : "contents"}>
+      {wide && !max && <div
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize panel"

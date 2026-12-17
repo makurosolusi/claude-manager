@@ -22,7 +22,8 @@ const SESSIONS = "/api/browser/sessions";
 const PROFILES = "/api/browser/profiles";
 /** Hash param naming the session whose stage opens (browser.attention.ts `browserLink`). */
 const SESSION_PARAM = "session";
-const linkedNow = () => (typeof location === "undefined" ? null : parseHash(location.hash).params.get(SESSION_PARAM));
+const POP_PARAM = "pop";
+const linkedNow =() => (typeof location === "undefined" ? null : parseHash(location.hash).params.get(SESSION_PARAM));
 
 /** The `session` param of the hash, kept current on hashchange; null where there is no location (server render). */
 function useLinkedSession(): string | null {
@@ -76,7 +77,8 @@ export function BrowserPage() {
     setOpened(want);
     setStageId(want);
   }, [want, opened, sessions]);
-  const closeStage = useCallback(() => setStageId(null), []);
+  // A window popped out of the Workspace panel (`pop=1`) has nothing behind the view: Close closes the window.
+  const closeStage = useCallback(() => { if (typeof location !== "undefined" && parseHash(location.hash).params.get(POP_PARAM) === "1") window.close(); else setStageId(null); }, []);
 
   const act = async (fn: () => Promise<string>) => {
     setBusy(true);
