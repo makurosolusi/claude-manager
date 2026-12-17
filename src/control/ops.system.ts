@@ -3,6 +3,7 @@ import { EDITABLE_KEYS } from "../claude/settings.keys.ts";
 import type { HooksView } from "../server/claude.settings.api.ts";
 import type { SettingsView } from "../server/claude.types.ts";
 import type { ProcRow, UsageView } from "../server/machine.types.ts";
+import { appsText } from "./ops.text.ts";
 import type { ApiResult, EtagSource, Field, Op, OpRun, Values } from "./control.types.ts";
 
 // Operations of the Claude page (settings, CLAUDE.md, skills, plugins, MCP, hooks) and the Machine page.
@@ -103,7 +104,7 @@ async function scan(_v: Values, { api, dryRun }: OpRun): Promise<ApiResult> {
 const MACHINE: Op[] = [
   { id: "machine.system", method: "GET", path: `${X}/system`, summary: "CPU, memory, swap and disks" },
   { id: "machine.processes", method: "GET", path: `${X}/processes`, summary: "Claude and claude-manager processes" },
-  { id: "machine.apps", method: "GET", path: `${X}/apps`, summary: "Apps using the memory and which idle ones could be closed (read-only)" },
+  { id: "machine.apps", method: "GET", path: `${X}/apps`, text: appsText, summary: "Apps using the memory and which idle ones could be closed (read-only)" },
   { id: "machine.usage", method: "GET", path: `${X}/usage`, summary: "Disk use at the last scan (cold: starts one)" },
   { id: "machine.scan", method: "POST", path: `${X}/scan`, summary: "Measure disk use now", run: scan },
   { id: "machine.trash", method: "GET", path: `${X}/trash`, summary: "Cleanup batches that can be restored" },

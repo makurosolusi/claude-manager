@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import type { Command } from "../commands/command.types.ts";
-import { type Feature, routeOf, UNKNOWN_STATE } from "../features/features.registry.ts";
+import { featureState } from "../features/features.map.ts";
+import { type Feature, routeOf } from "../features/features.registry.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
 import type { GuideState, RowFacts } from "./guide.state.ts";
 import { ACT_RULE, INTENTS, MOST_USED, TOPICS, topicOf } from "./guide.topics.ts";
@@ -89,7 +90,7 @@ export interface GuidePage { name: string; summary: string; text: string[]; exam
 
 /** The page of a feature found by the owner's words (the registry's glossary): its static line, its words and its commands. */
 function featurePage(f: Feature, cli: string): GuidePage {
-  const line = f.line(UNKNOWN_STATE).replaceAll("claude-manager ", `${cli} `);
+  const line = f.line(featureState()).replaceAll("claude-manager ", `${cli} `);
   const commands = [...line.matchAll(/`([^`]+)`/g)].map((m) => m[1]!).filter((c) => c.startsWith(`${cli} `));
   return { name: f.id, summary: `owner words: ${f.words.join(", ")}`, text: [line], examples: commands };
 }

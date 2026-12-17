@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { PROFILE_NAME_RE, profilesDir } from "../browser/browser.paths.ts";
@@ -31,8 +31,16 @@ function probe<T>(what: string, read: () => T): T | null {
   }
 }
 
-/** Paired to the owner's Telegram: reads one row of the channel's database, read-only; bun:sqlite loads here, on demand. */
+/** `telegram.enabled` from config.json (on unless the owner switched it off); read directly, the config store is not in the hook's graph. */
+function telegramEnabled(): boolean {
+  const path = join(appDir(), "config.json");
+  if (!existsSync(path)) return true;
+  return (JSON.parse(readFileSync(path, "utf8")) as { telegram?: { enabled?: unknown } }).telegram?.enabled !== false;
+}
+
+/** Linked = paired to the owner's Telegram (one row of the channel's database, read-only; bun:sqlite loads here, on demand) and switched on. */
 function telegramState(): FeatureState["telegram"] {
+  if (!telegramEnabled()) return "not linked";
   const path = join(appDir(), "telegram", "telegram.db"); // the path of telegram.db.ts, kept free of its bun:sqlite import for the hook
   if (!existsSync(path)) return "not linked";
   const { Database } = process.getBuiltinModule(["bun", "sqlite"].join(":")) as typeof import("bun:sqlite");

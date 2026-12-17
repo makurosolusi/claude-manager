@@ -29,6 +29,27 @@ export function agentsListText(result: unknown): string {
   return [rows.length ? columns(rows) : "No agents.", ...(warnings ?? []).map((w) => `warning: ${typeof w === "string" ? w : JSON.stringify(w)}`)].join("\n");
 }
 
+const APPS_SHOWN = 10;
+const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+const size = (b: number) => (b >= GB ? `${(b / GB).toFixed(1)} GB` : `${Math.round(b / MB)} MB`);
+
+/** The memory advisor as `machine apps` prints it: the top apps, each with its size, idle time and whether closing it is suggested or why it is protected. Nothing is closed. */
+export function appsText(result: unknown): string {
+  const v = result as { supported?: boolean; apps?: Row[]; availableBytes?: number; error?: string; privacy?: boolean };
+  if (v.privacy) return "Hidden: privacy mode is on.";
+  if (v.supported === false) return "Not available on this system (macOS only).";
+  if (v.error) return v.error;
+  const apps = v.apps ?? [];
+  const rows = apps.slice(0, APPS_SHOWN).map((a) => {
+    const idle = typeof a.idleMin === "number" ? `idle ${a.idleMin >= 60 ? `${Math.floor(a.idleMin / 60)}h` : `${a.idleMin}m`}` : "idle ?";
+    const s = a.suggest as { why?: string } | null;
+    const verdict = s ? `suggested to close: ${s.why ?? ""}` : a.protected ? `protected: ${String(a.protected)}` : "";
+    return [String(a.name), size(Number(a.memBytes)), idle, verdict];
+  });
+  return [`Memory available: ${size(Number(v.availableBytes ?? 0))}. Nothing here is closed; the owner decides.`, rows.length ? columns(rows) : "No apps listed."].join("\n");
+}
+
 /** One line per manager and per live session outside the host; a waiting manager's line ends with what it waits on. */
 export function managersListText(result: unknown, now = Date.now()): string {
   const r = result as { managers?: Row[]; others?: Row[]; max?: number; hostDown?: boolean; error?: string; hostStoppedByOwner?: boolean };

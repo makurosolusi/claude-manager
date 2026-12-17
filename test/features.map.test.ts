@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
 import { profilesDir } from "../src/browser/browser.paths.ts";
+import { appsText } from "../src/control/ops.text.ts";
+import { openTelegramDb } from "../src/telegram/telegram.db.ts";
 import { commands } from "../src/commands/commands.registry.ts";
 import { handleLifecycle } from "../src/commands/hook.lifecycle.ts";
 import { FEATURE_MAP_MAX_CHARS, FEATURE_PROBE_BUDGET_MS, featureMapBlock, featureState, renderFeatureMap, resetFeatureState } from "../src/features/features.map.ts";
@@ -123,6 +125,26 @@ describe("the probes", () => {
     const s = fresh();
     expect(performance.now() - t0).toBeLessThan(FEATURE_PROBE_BUDGET_MS);
     expect(s).toMatchObject({ telegram: "linked", machines: ["noc-1", "office"], profiles: ["work"] });
+  });
+  test("a real paired install (WAL database kept open by the host) reads linked in the probe and in `guide`; switched off reads not linked", () => {
+    const tg = openTelegramDb(); // the host's own opener: schema, WAL, 0600
+    tg.run("INSERT INTO tg_state (key, value) VALUES ('ownerUserId', '1'), ('chatId', '1')");
+    expect(fresh().telegram).toBe("linked");
+    const page = pageOf(["kirim", "telegram"], "claude-manager", commands);
+    expect(page.text[0]).toContain("Telegram: linked.");
+    expect(page.text[0]).not.toContain("unknown");
+    writeFileSync(join(appDir(), "config.json"), JSON.stringify({ telegram: { enabled: false } }));
+    expect(fresh().telegram).toBe("not linked");
+    tg.close();
+  });
+  test("`machine apps` prints a name, size, idle time and verdict per app, top 10", () => {
+    const app = (i: number, over: object = {}) => ({ name: `App${i}`, memBytes: (i + 1) * 1024 ** 3 / 2, idleMin: 125, protected: null, suggest: null, ...over });
+    const out = appsText({ supported: true, availableBytes: 2 * 1024 ** 3, apps: [app(0, { suggest: { why: "unused for 2h" } }), app(1, { protected: "front app" }), ...Array.from({ length: 12 }, (_, i) => app(i + 2))] });
+    expect(out).toContain("Memory available: 2.0 GB");
+    expect(out).toMatch(/App0\s+512 MB\s+idle 2h\s+suggested to close: unused for 2h/);
+    expect(out).toMatch(/App1\s+1\.0 GB\s+idle 2h\s+protected: front app/);
+    expect(out).not.toContain("App10");
+    expect(out).not.toContain("{");
   });
   test("an unreadable store is unknown, never a throw, and the map still renders", () => {
     mkdirSync(join(appDir(), "telegram"), { recursive: true });
