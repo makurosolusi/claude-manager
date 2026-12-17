@@ -115,7 +115,8 @@ claude-manager policy audit --since 7d                      # what was asked, de
 claude-manager sleep on --until 07:00                       # managers the host starts
 claude-manager sleep on --all                               # every Claude Code session on this machine
 claude-manager sleep on --for 8h --reason "why"            # a manager too: managers scope, at most 24 h, reason required
-claude-manager sleep status | off [--reason "why"]
+claude-manager sleep off [--reason "why"]                   # a manager may wake any sleep
+claude-manager sleep status
 claude-manager sleep report [--last]
 claude-manager decisions list [--project] [--decision <d>] [--limit 20]
 claude-manager decisions add --worker <row> --decision <d> --reason "<why, 10+ chars>" --risk <level> \
