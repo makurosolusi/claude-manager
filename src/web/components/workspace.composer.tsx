@@ -12,6 +12,7 @@ import { filterSlash, slashItems, slashQuery, slashStep, type SlashItem } from "
 import type { ChatMeta } from "@/lib/workspace.meta.ts";
 import { withMentions, type Mention } from "@/lib/workspace.mention.ts";
 import { Z } from "@/lib/layers.ts";
+import { initialDraftText, useChatDraft } from "@/lib/chat.draft.use.ts";
 
 /** From the Files panel: `text` goes in at the cursor (one `@path` mention), `items` become chips (a selection); `n` changes on every one. */
 export type ComposerInsert = { n: number } & ({ text: string } | { items: Mention[] });
@@ -62,12 +63,14 @@ function useDropFiles(onFiles: (files: File[]) => void): boolean {
 
 interface Props {
   /** Sends the text (files already named in it) with the staged image ids. */
-  onSend: (text: string, images: { id: string; name?: string }[]) => void;
+  onSend: (text: string, images: { id: string; name?: string }[]) => void | Promise<boolean>;
+  /** Where this box keeps its unsent text (`chatDraftKey`, `newChatDraftKey`): it survives leaving the page and reloads; cleared when `onSend` resolves true (or returns nothing). */
+  draftKey?: string;
   /** A turn is running: Send goes to the manager at once, Stop and "Send now" appear, and Esc stops. */
   working: boolean;
   onStop: () => void;
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
-  onSendNow?: (text: string, images: { id: string; name?: string }[]) => void;
+  onSendNow?: (text: string, images: { id: string; name?: string }[]) => void | Promise<boolean>;
   /** `/clear`. */
   onNewChat: () => void;
   meta: ChatMeta;
@@ -96,8 +99,9 @@ export interface ComposerFill { text: string; n: number; prefix?: boolean }
 export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix">): string => (fill.prefix && cur.trim() ? `${fill.text}${cur.trimStart()}` : fill.text);
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
-export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft }: Props) {
-  const [text, setText] = useState("");
+export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft }: Props) {
+  const [text, setText] = useState(() => initialDraftText(draftKey));
+  const draft = useChatDraft(draftKey, text, attach);
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -158,7 +162,10 @@ export function WorkspaceComposer({ onSend, working, onStop, onSendNow, onNewCha
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
     const done = attach.items.filter((a) => a.status === "done");
-    (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id!, name: a.name })));
+    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id!, name: a.name })));
+    draft.hold();
+    // The saved draft goes only once the send was accepted; a failed (or rejected) send keeps it for the next visit.
+    void Promise.resolve(result).then((ok) => { if (ok !== false) draft.sent(); }, () => undefined);
     setText("");
     attach.clear();
     mentions.clear();
