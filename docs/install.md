@@ -14,6 +14,7 @@ The script prints one step per stage (detecting the platform, resolving the vers
 | `-V`, `--version X` | `CLAUDE_MANAGER_VERSION` | Release to install (default `latest`) |
 | `-f`, `--force` | `CLAUDE_MANAGER_FORCE=1` | Reinstall when up to date; replace a file that is not claude-manager |
 | `-q`, `--quiet` | `CLAUDE_MANAGER_QUIET=1` | Print only warnings and errors |
+| `--no-service` | `CLAUDE_MANAGER_NO_SERVICE=1` | Do not install the user service |
 | `-h`, `--help` | | Usage |
 | | `CLAUDE_MANAGER_INSTALL_DIR` | Destination directory (default `~/.local/bin`) |
 
@@ -23,9 +24,9 @@ Behavior:
 - It checks write permission and free space first, downloads into a temp directory next to the destination, verifies the checksum, then renames the file into place. The temp directory is removed on failure, Ctrl-C and `SIGTERM`. A checksum mismatch deletes the download and installs nothing. Without `sha256sum` or `shasum` it refuses to install.
 - Transient network errors are retried three times and a partial download is resumed. It honors `HTTPS_PROXY`. It uses `curl`, or `wget` when curl is missing.
 - It refuses unsupported systems with the reason: Windows (use [`install.ps1`](#windows)), musl Linux (Alpine) and unknown architectures. On an Intel shell under Rosetta it installs the native arm64 build.
-- It never uses `sudo`, never edits shell profiles and never runs `claude-manager install` for you. It ends with the next steps: a PATH line when needed, `claude-manager install` and `claude-manager doctor`. Over ssh on Linux with no display (a server) it adds `claude-manager service install`, to keep the dashboard running after you log out.
+- It never uses `sudo`. After the download it does the setup itself, three steps that each print their own one-line fix when they fail and never stop the others: it puts the install folder on your PATH when needed (one marked line in `~/.zshenv`, `~/.bashrc` on Linux bash, `~/.bash_profile`, the fish `conf.d` folder or `~/.profile`; re-running adds nothing twice), runs `claude-manager install`, and installs the user service (launchd agent or `systemd --user` unit, never system-wide) so the dashboard outlives the terminal. The service is skipped, with the reason printed and no failure, when no user service manager answers (containers, CI, ssh without a login session) or when you run as root. Opt out with `--no-service` or `CLAUDE_MANAGER_NO_SERVICE=1`.
 - CI runs this script on a headless server: the `linux-vps` job installs a fresh build in bare Ubuntu 24.04 (non-root, under `/home`) and Debian 12 (root) containers, then checks `doctor`, `service status` and a folder listing of the home (`scripts/ci.linux.smoke.sh`).
-- If `<dir>/claude-manager` is a link to the live binary (`claude-manager install` creates it), the script replaces the link with the downloaded file and warns that hooks keep running the old version until you run `claude-manager install`, which relinks it. "Already up to date" compares with the version behind the link.
+- If `<dir>/claude-manager` is a link to the live binary (`claude-manager install` creates it), the script replaces the link with the downloaded file, then runs `claude-manager install`, which relinks it. "Already up to date" compares with the version behind the link.
 - A file at the destination that does not print a version is left alone unless you pass `--force`. A directory is never replaced.
 
 ## Windows
