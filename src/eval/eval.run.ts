@@ -7,7 +7,8 @@ import { parseStream, summarizeRows } from "./eval.metrics.ts";
 import { prepareTrial } from "./eval.sandbox.ts";
 import { appendTrial, newRunId, startRun, writeReport, writeSummary } from "./eval.store.ts";
 import { etaSeconds } from "./eval.estimate.ts";
-import { loadTasks, selectTasks } from "./eval.tasks.ts";
+import { loadSuite } from "./eval.newcomer.tasks.ts";
+import { selectTasks } from "./eval.tasks.ts";
 import { MIN_COMPARE_TRIALS, type EvalTask, type RunSummary, type TrialRow } from "./eval.types.ts";
 
 export const DEFAULT_MODEL = "sonnet";
@@ -25,6 +26,10 @@ export interface EvalRunOptions {
   aaOf?: string;
   /** One task per role (`--quick`). */
   quick?: boolean;
+  /** A named on-demand task set (`--suite newcomer`) instead of the task folders of `dir`. */
+  suite?: string;
+  /** False (`--no-features-block`): the newcomer suite runs without the session-start features block, the prompt-only baseline. */
+  featuresBlock?: boolean;
   /** Test seams: the claude binary, the process runner and the child env. */
   claudeBin?: string;
   run?: OneshotRun;
@@ -88,7 +93,7 @@ async function trialBody(o: EvalRunOptions, runId: string, task: EvalTask, trial
     metrics.wallMs = Date.now() - t0;
     writeFileSync(t.resultFile, metrics.resultText);
     writeReport(runId, task.id, trial, metrics.resultText);
-    const check = await run([Bun.which("bun") ?? "bun", join(task.dir, "check.ts"), t.repo, t.resultFile], { cwd: t.repo, env: { ...(process.env as Record<string, string>), TMPDIR: t.tmp }, stdin: "", timeoutMs: CHECK_TIMEOUT_MS, signal: o.signal }).catch((err: Error) => ({ code: 1, stdout: "", stderr: err.message }));
+    const check = await run([Bun.which("bun") ?? "bun", join(task.dir, "check.ts"), t.repo, t.resultFile, task.id], { cwd: t.repo, env: { ...(process.env as Record<string, string>), TMPDIR: t.tmp }, stdin: "", timeoutMs: CHECK_TIMEOUT_MS, signal: o.signal }).catch((err: Error) => ({ code: 1, stdout: "", stderr: err.message }));
     const { resultText: _result, ...rest } = metrics;
     const reasons = note ? [note] : checkReasons(check);
     return { ...rest, runId, task: task.id, role: task.role, trial, pass: check.code === 0 && !note, ran: !note, reasons };
@@ -109,7 +114,7 @@ export async function runTrial(o: EvalRunOptions, runId: string, task: EvalTask,
 
 /** Runs the selected tasks `trials` times each, `concurrency` at a time; saves trials.jsonl and summary.json. */
 export async function runEval(o: EvalRunOptions): Promise<RunSummary> {
-  const tasks = selectTasks(loadTasks(o.dir), o);
+  const tasks = selectTasks(loadSuite(o.dir, o.suite, o.featuresBlock), o);
   const runId = newRunId(o.label);
   startRun(runId);
   const bin = o.claudeBin ?? resolveClaudeBin().path;

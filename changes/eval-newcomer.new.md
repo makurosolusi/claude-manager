@@ -1,0 +1,1 @@
+`claude-manager eval run --suite newcomer` checks, on demand, that a fresh manager turns your words ("buka browser", "kirim telegram", "ingatkan aku") into the right claude-manager command, and prints its cost estimate first.
