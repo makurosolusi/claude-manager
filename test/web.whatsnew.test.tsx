@@ -226,8 +226,9 @@ describe("whatsnew unread dot and toast", () => {
     expect(html).toMatch(/<a href="#\/whatsnew"[^>]*>View<\/a>/);
   });
 
-  test("the toast stack is top-right under the header, never at the bottom over the composer", () => {
-    expect(TOASTER_REGION).toContain("top-14");
+  test("the toast stack is top-right below the header and the page's action row, never at the bottom over the composer", () => {
+    expect(TOASTER_REGION).toContain("top-28");
+    expect(TOASTER_REGION).not.toContain("top-14");
     expect(TOASTER_REGION).toContain("bottom-auto");
     expect(TOASTER_REGION).not.toMatch(/(^|\s)bottom-4/);
   });

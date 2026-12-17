@@ -1,1 +1,1 @@
-**Update from the dashboard.** The server can now download, check and install the latest release by itself, keep your chats and workers running, restart the dashboard, and go back to the old version if the new one does not come up within a minute.
+Update claude-manager from the dashboard with one click: the sidebar and Settings › About show an Update button, a progress bar, and the page reloads on the new version. Notifications now sit below the page's buttons.
