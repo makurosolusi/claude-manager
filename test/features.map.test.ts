@@ -14,6 +14,7 @@ import { FEATURES, NOT_FEATURES, routeOf, type FeatureState } from "../src/featu
 import { pageOf } from "../src/guide/guide.render.ts";
 import { nodesDir } from "../src/nodes/nodes.paths.ts";
 import { NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
+import { AGENT_CLI, agentCli } from "../src/policy/policy.cli.command.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -22,6 +23,9 @@ const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
 // test-only fixtures: a set-up laptop and a fresh device
 const LINKED: FeatureState = { role: "laptop", telegram: "linked", machines: ["noc-1", "office"], profiles: ["work"] };
 const FRESH: FeatureState = { role: "laptop", telegram: "not linked", machines: [], profiles: [] };
+/** The map with the CLI name put back to `claude-manager`: the map says the installed binary's path when it is not on PATH
+ * (CI), so wording checks must not depend on the machine's PATH. */
+const plain = (s: FeatureState) => renderFeatureMap(s).replaceAll(agentCli(), AGENT_CLI);
 
 const pages = [...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.path)), SETTINGS_NAV.path, ...OFF_NAV_PAGES.map((p) => p.path)];
 const names = commands.map((c) => c.name);
@@ -42,25 +46,25 @@ describe("coverage: no CLI command or sidebar page without a feature or a stated
 describe("the map", () => {
   test("stays within 250 words and 2,000 chars, on a set-up laptop and a fresh device", () => {
     for (const s of [LINKED, FRESH, { ...LINKED, role: "node" as const }]) {
-      const map = renderFeatureMap(s);
+      const map = plain(s);
       expect(words(map)).toBeLessThanOrEqual(WORDS_MAX);
       expect(map.length).toBeLessThanOrEqual(FEATURE_MAP_MAX_CHARS);
     }
   });
   test("a fresh device is told what to run and what the owner does; machines and Telegram show their state", () => {
-    const fresh = renderFeatureMap(FRESH);
+    const fresh = plain(FRESH);
     expect(fresh).toContain("None registered: the owner adds one with `claude-manager nodes add <name> --ssh <addr>`");
     expect(fresh).toContain("Never ssh or git remote");
     expect(fresh).toContain("Telegram: not linked; the owner links it in Settings › Telegram");
     expect(fresh).toContain("claude-manager browser open <url> --profile <profile> --task \"<why>\"");
     expect(fresh).toContain("claude-manager machine apps");
-    const linked = renderFeatureMap(LINKED);
+    const linked = plain(LINKED);
     expect(linked).toContain("Registered: noc-1, office.");
     expect(linked).toContain("Telegram: linked. `claude-manager telegram send --text");
     expect(linked).toContain("Profiles: work.");
   });
   test("every feature has a line and a command in the map", () => {
-    const map = renderFeatureMap(FRESH);
+    const map = plain(FRESH);
     for (const f of FEATURES) expect(map).toContain(f.line(FRESH));
     expect(FEATURES.every((f) => /claude-manager |tool/.test(f.line(FRESH)))).toBe(true);
   });

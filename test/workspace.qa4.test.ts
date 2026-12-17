@@ -9,9 +9,10 @@ describe("QA: the Preview tab is a tab panel, not part of a tab button", () => {
   // Found in Chromium: the Preview toolbar and iframe draw on top of the tab strip (toolbar at y=7 over the tabs at y=8, "Fill" iframe
   // 0 px wide), and clicking the Preview tab hits the toolbar's "Close preview" trash can, which stops the preview.
   // workspace.panel.tsx renders <PreviewTab> inside the TABS.map that builds the tab buttons; the pane loop has no preview pane.
-  test("<PreviewTab> is rendered inside the Preview tabpanel, after the tab strip", async () => {
+  // The tab is now "Browser" (id `preview`, 627bf937) and its content is <WorkspaceBrowser>, still rendered in the pane loop.
+  test("<WorkspaceBrowser> is rendered inside the preview tabpanel, after the tab strip", async () => {
     const src = await Bun.file(new URL("../src/web/components/workspace.panel.tsx", import.meta.url)).text();
-    const at = src.indexOf("<PreviewTab");
+    const at = src.indexOf("<WorkspaceBrowser");
     expect(at).toBeGreaterThan(-1);
     expect(at).toBeGreaterThan(src.indexOf("-pane-${t.id}"));
   });
@@ -44,8 +45,10 @@ describe("QA: a dev server killed by a signal is reported as stopped", () => {
     expect(out.flatMap((s) => s.actions.map((a) => a.label))).toContain("Restart");
   });
   test("the crash toast also fires for a signal exit", async () => {
-    const src = await Bun.file(new URL("../src/web/components/workspace.panel.tsx", import.meta.url)).text();
-    const effect = src.slice(src.indexOf("Only a shell watched running"), src.indexOf("stopped with code"));
-    expect(effect).toContain("signal");
+    // The effect lives in useShellCrashToast (workspace.panel.notices.ts) since the panel was split.
+    const src = await Bun.file(new URL("../src/web/lib/workspace.panel.notices.ts", import.meta.url)).text();
+    const at = src.indexOf("useEffect(");
+    expect(at).toBeGreaterThan(-1);
+    expect(src.slice(at, src.indexOf("toast({", at))).toContain("exit?.signal");
   });
 });
