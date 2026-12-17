@@ -4,6 +4,7 @@ import { CliError } from "../src/cli.error.ts";
 import { chatArgv, CHAT_BASE_ARGV } from "../src/host/chat.argv.ts";
 import { mapLine, newMapState, publicEvent, TOOL_RESULT_PREVIEW_MAX, type UiEvent } from "../src/host/chat.events.ts";
 import { parsePermissionRequest, permissionResponse } from "../src/host/chat.permission.ts";
+import { mapUser } from "../src/host/chat.events.map.ts";
 import { OpenCalls, Ring } from "../src/host/chat.ring.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures", "stream-json");
@@ -71,6 +72,15 @@ describe("mapLine on every fixture line", () => {
     expect(events.find((e) => e?.type === "tool_result")).toEqual({ type: "tool_result", toolUseId: "toolu_1", isError: true, preview: "Interrupted by user" });
     expect(events.find((e) => e?.type === "notice")).toEqual({ type: "notice", text: "[Request interrupted by user]" });
     expect(events.at(-1)).toMatchObject({ type: "turn_end", isError: true, terminalReason: "interrupted" });
+  });
+
+  test("the harness's image resize hint is no notice; a real notice still is", () => {
+    const hint = "[Image: original 390x2976, displayed at 262x2000. Multiply coordinates by 1.49 to map to original image.]";
+    const st = newMapState();
+    expect(mapUser({ message: { content: hint } }, st)).toBeNull();
+    expect(mapUser({ message: { content: [{ type: "text", text: `${hint}\n${hint}` }] } }, st)).toBeNull();
+    expect(mapUser({ message: { content: "[Request interrupted by user]" } }, st)).toEqual({ type: "notice", text: "[Request interrupted by user]" });
+    expect(mapUser({ message: { content: `${hint}\nsomething else` } }, st)).toEqual({ type: "notice", text: `${hint}\nsomething else` });
   });
 
   test("resume-missing maps to an errored turn_end with no terminal reason", async () => {

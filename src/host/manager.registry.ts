@@ -204,10 +204,15 @@ export class ManagerRegistry extends RegistrySwitch {
    * Crash recovery's verdict on an ended (or, at boot, interrupted) manager: its exit, restarts, status and note. The
    * note is appended to a pending one, so an owner note queued for the next turn survives the crash.
    */
-  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; status?: ManagerStatus; note?: string; resumeAt?: string }): ManagerRecord {
+  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; hostResume?: string; status?: ManagerStatus; note?: string; resumeAt?: string }): ManagerRecord {
     const rec = this.get(id);
     const { restarts, note, resumeAt } = patch;
     Object.assign(rec, { exit: patch.exit, ...(restarts ? { restarts } : {}), ...(note ? { note: appendNote(rec.note, note) } : {}), ...(resumeAt ? { resumeAt } : {}) });
+    if (restarts || patch.hostResume) {
+      // `hostResumes` only ever names entries still in `restarts` (the crash window prunes both together).
+      const kept = [...(rec.hostResumes ?? []), ...(patch.hostResume ? [patch.hostResume] : [])].filter((t) => rec.restarts.includes(t));
+      if (kept.length || rec.hostResumes) rec.hostResumes = kept;
+    }
     this.setStatus(rec, patch.status ?? rec.status, true);
     return { ...rec };
   }

@@ -57,6 +57,8 @@ export interface ManagerRecord {
   } | null;
   /** ISO times of crashes, pruned to the crash window; each earlier one was followed by a resume (automatic or the owner's). */
   restarts: string[];
+  /** The entries of `restarts` that were a resume after a host restart (autopilot's boot wake), not a crash: the chat labels them as a restart, not a crash. */
+  hostResumes?: string[];
   /** When the pending automatic crash resume fires (§7.3), for the UI countdown; unset when none is pending. */
   resumeAt?: string;
   /** Session a `continue { mode: "fork" }` branched from. */

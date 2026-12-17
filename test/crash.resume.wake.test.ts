@@ -56,6 +56,7 @@ describe("CrashResumer.wake", () => {
     expect(s.sent.at(-1)).toBe(HOST_RESTART_NOTE);
     expect(s.sent.at(-1)!.startsWith(APP_MARK)).toBe(true); // the app's mark: never read as an owner order
     expect(s.rec().restarts).toHaveLength(1);
+    expect(s.rec().hostResumes).toEqual(s.rec().restarts); // a resume after a host restart: counted, but not labelled a crash in the chat
     expect(s.logs).toContain(`manager ${s.id}: autopilot resumed after a host restart`);
   });
 
