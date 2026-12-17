@@ -4,6 +4,7 @@ import { auditBrowser } from "./browser.audit.ts";
 import { closeSession, sweepLeftovers } from "./browser.close.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { sweepDownloads } from "./browser.downloads.ts";
+import { purgeHistory } from "./browser.history.ts";
 import { shotsDir } from "./browser.paths.ts";
 import { readSessions, type StoredSession } from "./browser.registry.ts";
 
@@ -71,6 +72,8 @@ export interface ReapResult {
   shots: number;
   /** Downloads folders of sessions gone for 7 days, removed this pass. */
   downloads: number;
+  /** History folders (ledger and thumbnails) past `browserHistoryDays`, removed this pass. */
+  history: number;
 }
 
 /**
@@ -94,5 +97,5 @@ export async function reap(deps: BrowserDeps): Promise<ReapResult> {
   const live = readSessions().map((s) => s.id);
   sweepOrphanFiles(new Set(live), deps);
   await deps.profiles.sweepClones(live);
-  return { closed, failed, shots: sweepShots(deps), downloads: sweepDownloads(new Set(live), deps.now()) };
+  return { closed, failed, shots: sweepShots(deps), downloads: sweepDownloads(new Set(live), deps.now()), history: await purgeHistory(new Set(live), deps.now()) };
 }

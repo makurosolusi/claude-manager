@@ -38,6 +38,8 @@ export interface ManagersSettings {
   managerApprovals: boolean;
   /** Minutes a worker's prompt waits for its manager while the owner sleeps before it is denied (`managerApprovals` on). */
   managerApprovalGraceMin: number;
+  /** Days a closed browser session's log and page thumbnails are kept (src/browser/browser.history.ts). */
+  browserHistoryDays: number;
 }
 
 export type TerminalInput = "loopback" | "paired";
@@ -64,6 +66,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   ownerLanguage: null,
   managerApprovals: true,
   managerApprovalGraceMin: 2,
+  browserHistoryDays: 30,
 };
 
 /** 2-40 letters, spaces or hyphens: a BCP-47 tag or a plain name, never text that could carry instructions. */
@@ -73,6 +76,7 @@ export const OWNER_LANGUAGE_RE = /^(?=.{2,40}$)[\p{L}\p{M}]+(?:[ -][\p{L}\p{M}]+
 export const MANAGERS_RANGES = {
   hostMaxManagers: [1, 16],
   managerApprovalGraceMin: [1, 10],
+  browserHistoryDays: [1, 365],
 } as const;
 
 /** Fixed since 2.0.0: an old config.json may still carry these keys; they load and are ignored. */

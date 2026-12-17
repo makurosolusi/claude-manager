@@ -26,6 +26,8 @@ export interface BrowserAudit {
   note?: string;
   /** How it ended; absent = ok for an allow, denied for a deny. An error carries its exit code as `exit-<n>` in `note`, never program output. */
   result?: LedgerResult;
+  /** Thumbnail file name of the page after a navigation (browser.history.ts). */
+  thumb?: string | null;
 }
 
 /** The note for a verb that exited non-zero: the code only, since program output can quote the page or typed text. */
@@ -57,7 +59,7 @@ export function auditBrowser(a: BrowserAudit, now = new Date()): string | null {
     ...(target ? { target } : {}),
     command: [verb, a.profile, a.session, note, result === "ok" ? "" : result].filter(Boolean).join(" "),
   };
-  const ledgerErr = appendLedger({ ts: now.getTime(), session: a.session, agent: a.agent, profile: a.profile, target, verb, decision: a.decision, result, ...(note ? { reason: note } : {}) });
+  const ledgerErr = appendLedger({ ts: now.getTime(), session: a.session, agent: a.agent, profile: a.profile, target, verb, decision: a.decision, result, ...(note ? { reason: note } : {}), ...(a.thumb ? { thumb: a.thumb } : {}) });
   const auditErr = appendAudit({
     ts: now.toISOString(), session_id: safe(a.callerId), agent_id: null, role: ROLE, tool: TOOL, cap: BROWSER_CAP,
     decision: a.decision, rule: `browser:${verb}`, mode: null, detail,

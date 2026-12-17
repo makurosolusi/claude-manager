@@ -21,6 +21,8 @@ export interface LedgerRow {
   result: LedgerResult;
   /** Short code, e.g. "exit-1" or "paused"; never program output. */
   reason?: string;
+  /** File name of the page thumbnail taken after this action (a navigation), under history/<session>/thumbs/. */
+  thumb?: string;
 }
 
 export interface LedgerFilter {
@@ -33,7 +35,8 @@ export interface LedgerFilter {
 }
 export const LEDGER_PAGE_DEFAULT = 50;
 export const LEDGER_PAGE_MAX = 200;
-const FILE = "ledger.jsonl";
+export const LEDGER_FILE = "ledger.jsonl";
+const FILE = LEDGER_FILE;
 const PRIVATE_DIR = 0o700;
 
 /** Appends one row; returns an error text instead of throwing (the ledger never changes an action). */

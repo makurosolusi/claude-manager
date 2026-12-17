@@ -48,6 +48,7 @@ const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[n
   ownerLanguage: { type: "text", nullable: true, summary: "Language managers and workers use toward you, such as id or Indonesian (none = follow your messages)", applies: "now", ownerOnly: "the dashboard" },
   managerApprovals: { type: "bool", summary: "A manager may answer its own workers' permission prompts, with a reason (each answer is logged)", applies: "now", ownerOnly: "the dashboard" },
   managerApprovalGraceMin: { type: "int", summary: "Minutes a worker's prompt waits for its manager while you sleep before it is denied (1-10)", applies: "now", ownerOnly: "the dashboard" },
+  browserHistoryDays: { type: "int", summary: "Days a closed browser session's log and page thumbnails are kept (1-365)", applies: "now" },
   terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD },
 };
 const managers = (Object.keys(MANAGER_KEYS) as (keyof typeof MANAGER_KEYS)[]).map((key): Setting => ({
