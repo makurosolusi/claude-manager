@@ -328,6 +328,11 @@ next_steps() {
     printf '  %s. Put %s on your PATH%s:  %s\n' "$n" "$INSTALL_DIR" "${profile:+ (add to $profile)}" "$path_line"; n=$((n + 1))
   fi
   printf '  %s. %s doctor     (checks the setup)\n' "$n" "$cmd"
+  n=$((n + 1))
+  # Over ssh with no display this is a server: the dashboard should outlive the login.
+  if [ "$os" = linux ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ] && { [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_TTY:-}" ]; }; then
+    printf '  %s. %s service install    (keeps the dashboard running after you log out)\n' "$n" "$cmd"
+  fi
 }
 
 main() {
