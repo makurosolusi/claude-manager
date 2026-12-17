@@ -12,6 +12,7 @@ import { startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts"
 import { buildHandlers } from "../src/host/host.dispatch.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { contextWindow } from "../src/server/context.window.ts";
+import { featureMapBlock } from "../src/features/features.map.ts";
 import { brainFixture, CTX, disposers, FAKE, KEY, seed, T0 } from "./host.brain.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -36,7 +37,8 @@ describe("injection", () => {
     expect(first).toEndWith("\n\nhello");
     expect(store.readMeta(KEY).injected).toEqual({ etag: view.etag, at: new Date(T0).toISOString() });
     const again = brain.firstTurn(m, "again"); // a resumed session with an unchanged brain: no summary, but still its identity
-    expect(again).toBe(`${identityLine(m)}\n\nagain`);
+    expect(again).toBe(`${identityLine(m)}\n\n${featureMapBlock()}\n\nagain`); // and the feature map: a manager always knows its own features
+    expect(first).toContain(featureMapBlock());
   });
 
   test("with lifecycle hooks the turn is unchanged and meta.injected is written at the child's init", async () => {

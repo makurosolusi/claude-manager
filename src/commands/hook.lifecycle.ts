@@ -19,6 +19,7 @@ import { pidAlive } from "../storage/file.lock.owner.ts";
 import { appendAudit, auditLine } from "./hook.audit.ts";
 import { readStdin } from "./hook.command.ts";
 import { loadSnapshot } from "./hook.snapshot.blocks.ts";
+import { featureMapBlock } from "../features/features.map.ts";
 import { nodesBlock } from "../nodes/nodes.context.ts";
 import { feedbackBlock } from "../feedback/feedback.context.ts";
 import { capsuleCheckpoint, preCompactText } from "./hook.compact.ts";
@@ -155,7 +156,9 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
   const blocks = [manager ? identityLine({ cwd: cwdOf(input, env) }) : "", ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager)];
-  return startOutput(startTitle(input, env), fitContext(blocks, managerIdentity(loadSnapshot(), env)));
+  // The feature map rides in the protected tail with the identity, so a long brain never cuts it.
+  const tail = [manager ? featureMapBlock() : "", managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n");
+  return startOutput(startTitle(input, env), fitContext(blocks, tail));
 }
 
 /** The blocks then `tail` (who this session is), within `max`: the blocks are cut to make room, never `tail`. */

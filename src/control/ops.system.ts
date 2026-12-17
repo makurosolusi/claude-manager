@@ -103,6 +103,7 @@ async function scan(_v: Values, { api, dryRun }: OpRun): Promise<ApiResult> {
 const MACHINE: Op[] = [
   { id: "machine.system", method: "GET", path: `${X}/system`, summary: "CPU, memory, swap and disks" },
   { id: "machine.processes", method: "GET", path: `${X}/processes`, summary: "Claude and claude-manager processes" },
+  { id: "machine.apps", method: "GET", path: `${X}/apps`, summary: "Apps using the memory and which idle ones could be closed (read-only)" },
   { id: "machine.usage", method: "GET", path: `${X}/usage`, summary: "Disk use at the last scan (cold: starts one)" },
   { id: "machine.scan", method: "POST", path: `${X}/scan`, summary: "Measure disk use now", run: scan },
   { id: "machine.trash", method: "GET", path: `${X}/trash`, summary: "Cleanup batches that can be restored" },

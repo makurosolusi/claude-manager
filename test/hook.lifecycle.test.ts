@@ -103,15 +103,15 @@ describe("session-start", () => {
 
   test("resume with an unchanged etag prints nothing; startup and a changed brain inject again", () => {
     const cwd = project();
-    const key = seed(cwd, { goal: ["A"] });
-    expect(run("session-start", input(cwd, { source: "startup" }))).toContain("- A");
+    const key = seed(cwd, { goal: ["Alpha goal"] });
+    expect(run("session-start", input(cwd, { source: "startup" }))).toContain("- Alpha goal");
     writeMeta(key, { ...readMeta(key), injected: { etag: readBrain(key).etag, at: "2026-11-28T00:00:00Z" } }); // as the host records it
-    expect(run("session-start", input(cwd, { source: "resume" }))).not.toContain("- A");
-    expect(run("session-start", input(cwd, { source: "startup" }))).toContain("- A");
+    expect(run("session-start", input(cwd, { source: "resume" }))).not.toContain("- Alpha goal");
+    expect(run("session-start", input(cwd, { source: "startup" }))).toContain("- Alpha goal");
     const view = readBrain(key);
-    view.sections.goal.push(item(9, "B"));
+    view.sections.goal.push(item(9, "Bravo goal"));
     writeBrain(key, view, view.etag);
-    expect(run("session-start", input(cwd, { source: "resume" }))).toContain("- B");
+    expect(run("session-start", input(cwd, { source: "resume" }))).toContain("- Bravo goal");
   });
 
   test("a manager's start context says who it is, on startup and on resume", () => {
