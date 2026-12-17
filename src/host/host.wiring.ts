@@ -18,7 +18,7 @@ import { health, orphansWarning, stateCorruptWarning, type Warning } from "./hea
 import { wireConnections, type ConnectionWiring } from "./connection.wiring.ts";
 import { healthContext, type HostFacts } from "./health.context.ts";
 import { hostAuthStatus } from "../claude/claude.auth.ts";
-import { knownFolders } from "../claude/claude.projects.ts";
+import { hostProjects } from "./host.projects.ts";
 import type { ClaudeRun } from "./claude.update.ts";
 import { afterClaudeCheck, HostClaudeVersion } from "./claude.version.host.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
@@ -257,7 +257,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     stopping: () => shuttingDown, log,
   });
   const needsYou = needsYouHandler({ notify: (n) => tg?.onBrowserNeedsYou(n), notice, withdraw, mask: maskPaths });
-  tg = startTelegram({ reg, projects: () => (tasks.db ? knownFolders(tasks.db) : []), handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
+  const folders = hostProjects();
+  tg = startTelegram({ reg, projects: folders.folders,handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   return {
     handlers: { ...dispatch, ...policy, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb },
@@ -272,7 +273,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       resumer.dispose(); conn.dispose();
       wake.dispose();
       brain.beginClose();
-      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); tgStopped = tg?.dispose();
+      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); tgStopped = tg?.dispose(); folders.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();

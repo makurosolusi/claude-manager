@@ -46,7 +46,16 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
   const recent: number[] = [];
   const read = (path: string) => {
     const s = d.settings();
-    return readScreenshot(path, s.screenshotDirs, { defaults: s.screenshotDefaults, projects: s.screenshotDefaults ? d.projects?.() : undefined, appDir: d.appDir, home: d.home, log: d.log });
+    return readScreenshot(path, s.screenshotDirs, { defaults: s.screenshotDefaults, projects: s.screenshotDefaults ? projectFolders() : undefined, appDir: d.appDir, home: d.home, log: d.log });
+  };
+  // The project list is a bonus on top of the other default folders: when it cannot be read, say so once and send from the rest.
+  const projectFolders = (): string[] | undefined => {
+    try {
+      return d.projects?.();
+    } catch (err) {
+      d.log(`telegram: project folders skipped for this screenshot: ${msg(err)}`);
+      return undefined;
+    }
   };
 
   /** Refuses when screenshots are off or there is nobody to send to. */
