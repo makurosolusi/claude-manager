@@ -38,6 +38,7 @@ const ALLOWED: Record<string, [number, string]> = {
   "src/host/host.sleep.ts": [1, "later: realpath of a sleeping project's folder"],
   "src/host/shells.progress.ts": [3, "later: the CLI's task output files under the temp folders"],
   "src/server/brain.keys.ts": [1, "the brain folder in the claude-manager home"],
+  "src/server/browser.steps.ts": [1, "a session's ledger file in the claude-manager browser history folder (the id is checked by HISTORY_ID_RE)"],
   "src/server/dashboard.registry.ts": [1, "the dashboards folder in the claude-manager home"],
   "src/server/devices.store.ts": [1, "the paired-devices file in the claude-manager home"],
   "src/server/nodes.read.api.ts": [1, "the nodes database in the claude-manager home"],

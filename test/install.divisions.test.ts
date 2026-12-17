@@ -17,7 +17,7 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "2dc460e76d3e569504085f246296b8acada3d90006faf63367dd50d101b528ee"; // re-pinned when seo joined the roster the manager file lists
+const MANAGER_MD_SHA = "af79b34ffca041b3ff362112aa5fb0492322dc729dd2ba11ef204fd07cfb6811"; // re-pinned when the manager prompt's Machines line became "use the features block, no ssh" (df884ee4)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
