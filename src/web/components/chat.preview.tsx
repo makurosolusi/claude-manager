@@ -68,7 +68,7 @@ function Body({ info, loaded }: { info: FileInfo; loaded: Loaded }) {
   const n = name(info);
   switch (info.preview) {
     case "image": return <img src={loaded.url} alt={n} className="max-h-60 max-w-full object-contain" />;
-    case "pdf": return <iframe src={loaded.url} title={n} className="h-96 w-full" />;
+    case "pdf": return <iframe src={loaded.url} title={n} className="h-64 w-full" />;
     case "audio": return <audio controls preload="metadata" src={loaded.url} aria-label={n} className="w-full" />;
     default: return <video controls preload="metadata" src={loaded.url} aria-label={n} className="max-h-72 w-full" />;
   }

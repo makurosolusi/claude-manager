@@ -1,9 +1,10 @@
-import { useContext, useState } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { ExternalLink, FolderSearch, PanelRight } from "lucide-react";
+import { PathPreviews } from "@/components/chat.preview.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { getSession } from "@/lib/api.write.ts";
-import type { PathPart } from "@/lib/chat.paths.ts";
-import { PathContext } from "@/lib/chat.paths.context.ts";
+import { previewFiles, splitPaths, type PathPart } from "@/lib/chat.paths.ts";
+import { PathContext, PathInfosContext, useFileInfos } from "@/lib/chat.paths.context.ts";
 import { hostOpen, type FileInfo } from "@/lib/chat.paths.lookup.ts";
 
 const ITEM = "flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent focus-ring-inset max-sm:min-h-touch disabled:opacity-50";
@@ -57,6 +58,24 @@ export function PathedText({ parts, infos }: { parts: readonly PathPart[]; infos
     if (p.kind === "text") return p.text;
     return info ? <ChatPath key={i} info={info} label={p.label} line={p.line} /> : p.label;
   })}</>;
+}
+
+/** A piece of markdown text (plain or inline code) whose paths link when a PathsProvider above found them; elsewhere it is just the text. */
+export function PathText({ text }: { text: string }) {
+  const infos = useContext(PathInfosContext);
+  return infos.size ? <PathedText parts={splitPaths(text)} infos={infos} /> : text;
+}
+
+/** Looks up the paths of a markdown reply once, lets its text link them (PathText) and shows its previews after it. A streaming reply is not looked up. */
+export function PathsProvider({ text, caret = false, children }: { text: string; caret?: boolean; children: ReactNode }) {
+  const parts = splitPaths(text);
+  const infos = useFileInfos(parts, useContext(PathContext).root, !caret);
+  return (
+    <PathInfosContext.Provider value={infos}>
+      {children}
+      <PathPreviews infos={previewFiles(parts, infos)} />
+    </PathInfosContext.Provider>
+  );
 }
 
 /** A file path in a chat message that exists under a folder claude-manager serves: a button that opens the menu. With nothing to offer here it is plain text. */

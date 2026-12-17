@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ChatPath, PathedText, PathMenu, pathActions } from "../src/web/components/chat.path.tsx";
+import { ChatPath, PathedText, PathMenu, pathActions, PathText } from "../src/web/components/chat.path.tsx";
+import { Markdown } from "../src/web/components/claude.md.preview.tsx";
 import { firstLines, PathPreview, PathPreviews, tooBig, PREVIEW_MAX_BYTES } from "../src/web/components/chat.preview.tsx";
 import { MessageText } from "../src/web/components/manager.chat.text.tsx";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
-import { PathContext } from "../src/web/lib/chat.paths.context.ts";
+import { PathContext, PathInfosContext } from "../src/web/lib/chat.paths.context.ts";
 import { authedFetch, lookupPath, resetPathCache, type FileInfo } from "../src/web/lib/chat.paths.lookup.ts";
 import { candidatePaths, MAX_PATH_PREVIEWS, previewFiles, splitPaths } from "../src/web/lib/chat.paths.ts";
 
@@ -135,6 +136,26 @@ describe("the menu", () => {
     expect(html).toContain(">src/a.ts</button>");
     expect(html).toContain("src/none.ts");
     expect(html).not.toContain(">src/none.ts</button>");
+  });
+});
+
+describe("markdown replies (the Workspace chat)", () => {
+  const ctx = { root: "/p/proj", onOpenFile: () => undefined };
+  const infos = new Map([["src/a.ts", info()]]);
+  const within = (node: React.ReactNode) => renderToStaticMarkup(<PathContext.Provider value={ctx}><PathInfosContext.Provider value={infos}>{node}</PathInfosContext.Provider></PathContext.Provider>);
+
+  test("a path in text or inline code links under a provider that found it, and stays text without one", () => {
+    expect(renderToStaticMarkup(<Markdown text="edit `src/a.ts` or src/a.ts now" />)).not.toContain("<button");
+    const html = within(<Markdown text="edit `src/a.ts` or src/a.ts now" />);
+    expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(2); // one menu trigger per path
+    expect(html).toContain("<code");
+    expect(within(<PathText text="no path" />)).toBe("no path");
+  });
+
+  test("markup in a reply is still text", () => {
+    const html = within(<Markdown text={'src/a.ts <img src=x onerror=alert(1)>'} />);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
   });
 });
 

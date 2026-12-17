@@ -9,6 +9,8 @@ export interface PathContextValue {
 }
 
 export const PathContext = createContext<PathContextValue>({ root: undefined });
+/** The files found among the paths of the markdown being rendered (empty outside a PathsProvider: paths stay plain text). */
+export const PathInfosContext = createContext<ReadonlyMap<string, FileInfo>>(new Map());
 
 /**
  * The files among a message's paths: asks the server once for all of them (a streaming message is not asked: its last path is still being typed).
