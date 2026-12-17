@@ -18,6 +18,9 @@ export function withObserve(rest: string[], verb: string, verbAt: number): strin
   return [...rest.slice(0, at), OBSERVE_FLAG, ...rest.slice(at)];
 }
 
+/** How agent-browser's observation block says the page went: "full", "unchanged" or a delta; null when the output has none. */
+export const observationKind = (out: string): string | null => OBSERVATION_RE.exec(out)?.[1] ?? null;
+
 /** The title from the "✓ <title>" line a launch `open` prints; undefined when there is none (the caller then asks `get title`). */
 export const openedTitle = (out: string): string | undefined => /^✓ (.+)$/m.exec(out)?.[1]?.trim();
 

@@ -10,15 +10,40 @@ export type BatchStep = { command: string[]; error: string | null; result: Recor
 const obsFile = (id: string) => join(sdir(), `${id}.obs.json`);
 const fieldsFile = (id: string) => join(sdir(), `${id}.fields.json`);
 
-/** What `--observe` appends after a page-changing verb: the revision, whether the page changed, and the tree when it did. */
-export function observation(id: string): string {
+/** The page as a tree: its text, then every filled field with the value it holds (what `snapshot` and `--observe` print). */
+export function tree(id: string): string {
   const page = readFileSync(join(sdir(), `${id}.page.txt`), "utf8");
   const fields = Object.entries(readJson<Record<string, string>>(fieldsFile(id), {}));
-  const tree = [page, ...fields.map(([sel, v]) => `- textbox [ref=${sel.replace(/^@/, "")}]: ${v}`)].join("\n");
+  return [page, ...fields.map(([sel, v]) => `- textbox [ref=${sel.replace(/^@/, "")}]: ${v}`)].join("\n");
+}
+
+/** The value a filled field holds; "" when it was never filled. */
+export const fieldValue = (id: string, selector: string): string => readJson<Record<string, string>>(fieldsFile(id), {})[selector] ?? "";
+
+/** What `--observe` appends after a page-changing verb: the revision, whether the page changed, and the tree when it did. */
+export function observation(id: string): string {
+  const tree_ = tree(id);
   const last = readJson<Obs>(obsFile(id), { rev: 0, text: "" });
-  const kind = last.text === tree ? "unchanged" : "full";
-  writeFileSync(obsFile(id), JSON.stringify({ rev: last.rev + 1, text: tree }));
-  return `observation r${last.rev + 1} ${kind}${kind === "full" ? `\n${tree}` : ""}`;
+  const kind = last.text === tree_ ? "unchanged" : "full";
+  writeFileSync(obsFile(id), JSON.stringify({ rev: last.rev + 1, text: tree_ }));
+  return `observation r${last.rev + 1} ${kind}${kind === "full" ? `\n${tree_}` : ""}`;
+}
+
+const WAIT_SLEEP_CAP_MS = 300;
+
+/** `wait`: null when the condition holds, else the timeout error the real CLI prints. A `#missing` selector never appears. */
+export async function waitVerb(s: SessionState, args: string[]): Promise<string | null> {
+  const at = args.indexOf("--timeout");
+  const ms = at >= 0 ? Number(args[at + 1]) : 25_000;
+  const value = (flag: string) => args[args.indexOf(flag) + 1] ?? "";
+  const page = readFileSync(join(sdir(), `${s.id}.page.txt`), "utf8");
+  let held = true;
+  if (args.includes("--text")) held = page.includes(value("--text"));
+  else if (args.includes("--url")) held = s.url.includes(value("--url").replace(/\*/g, ""));
+  else if (!args.includes("--load")) held = args[0] !== "#missing";
+  if (held) return null;
+  await Bun.sleep(Math.min(ms, WAIT_SLEEP_CAP_MS));
+  return `Timeout ${ms}ms exceeded.`;
 }
 
 /** Runs the steps of a `batch` (get url, get title, fill) in order; stops at the first failure like --bail. */

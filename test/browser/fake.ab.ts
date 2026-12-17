@@ -3,7 +3,7 @@
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tabVerb } from "./fake.ab.tabs";
-import { batchSteps, observation } from "./fake.ab.verbs";
+import { batchSteps, fieldValue, observation, tree, waitVerb } from "./fake.ab.verbs";
 import { daemon, knobs, readJson, sdir, type SessionState, sfile, stateDir } from "./fake.ab.daemon";
 
 export { homeDir, type Knobs, type SessionState, TINY_JPEG, writeJsonAtomic } from "./fake.ab.daemon";
@@ -120,13 +120,15 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     console.log(verb);
   } else if (verb === "snapshot") {
     state();
-    console.log(readFileSync(join(sdir(), `${p.session}.page.txt`), "utf8"));
+    console.log(tree(p.session));
   } else if (verb === "get") {
     const s = state();
     const text = readFileSync(join(sdir(), `${s.id}.page.txt`), "utf8");
     if (args[0] === "url") ok({ url: s.url }, s.url);
     else if (args[0] === "title") ok({ title: "test page" }, "test page");
     else if (args[0] === "text") ok({ text: args[1] ? text : fail("get text requires a selector") }, text);
+    else if (args[0] === "attr") { const v = args[1]?.startsWith("@pw") && args[2] === "type" ? "password" : "text"; ok({ value: v }, v); } // a selector starting @pw is a password field
+    else if (args[0] === "value") ok({ value: fieldValue(s.id, args[1] ?? "") }, fieldValue(s.id, args[1] ?? ""));
     else if (args[0] === "cdp-url") { const u = readJson<string | null>(join(sdir(), `${s.id}.cdpurl.json`), null) ?? FAKE_CDP_URL; ok({ cdpUrl: u }, u); }
     else fail(`Unknown get subcommand: ${args[0]}`);
   } else if (verb === "tab") {
@@ -136,6 +138,11 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     const s = state();
     appendFileSync(join(sdir(), `${p.session}.click.jsonl`), `${JSON.stringify({ target: args[0] })}\n`);
     if (p.observe) console.log(`✓ Done\n${observation(s.id)}`);
+  } else if (verb === "wait") {
+    const s = state();
+    const timedOut = await waitVerb(s, args);
+    if (timedOut) fail(timedOut);
+    console.log(`✓ Done${p.observe ? `\n${observation(s.id)}` : ""}`);
   } else if (verb === "batch") {
     const s = state();
     const steps = batchSteps(s, JSON.parse(await Bun.stdin.text()));

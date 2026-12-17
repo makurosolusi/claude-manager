@@ -36,6 +36,12 @@ describe("ledger rows", () => {
     expect(rows.map((r) => [r.verb, r.result, r.reason])).toEqual([["fill", "denied", "paused"], ["click", "error", "exit-3"]]);
   });
 
+  test("a call refused as a loop is a deny row with reason loop", async () => {
+    put("screenshot", { decision: "deny", note: "loop" }, T0 + 3);
+    const { rows } = await readLedger({});
+    expect(rows[0]).toMatchObject({ verb: "screenshot", decision: "deny", result: "denied", reason: "loop" });
+  });
+
   test("typed text, secrets and URL queries appear in neither the ledger nor the audit line", () => {
     put("fill hunter2 --password", { target: "https://example.com/pay?token=SECRET123&q=hunter2#frag", note: "my secret text" });
     put("type", { target: "example.com/a?card=4111111111111111" });

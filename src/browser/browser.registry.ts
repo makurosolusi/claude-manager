@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { LoopState } from "./browser.loop.ts";
+import type { SecretVault } from "./browser.mask.ts";
 import { withFileLock } from "./browser.lock.ts";
 import { sessionId, sessionsDir } from "./browser.paths.ts";
 import type { SessionRec } from "./browser.types.ts";
@@ -20,6 +22,10 @@ export type StoredSession = SessionRec & {
   needsYouAt?: number | null;
   /** The page (host+path) auto-detection last flagged, so the same challenge page is flagged once per session. */
   needsYouPage?: string | null;
+  /** Identical-call counts since the last page change (browser.loop.ts); hashes only. */
+  loop?: LoopState | null;
+  /** Salted hashes of the secrets typed here, so later output stays masked (browser.mask.ts); never the values. */
+  secrets?: SecretVault | null;
 };
 
 const ID_RE = /^b-[a-z0-9]{1,8}-\d+$/;

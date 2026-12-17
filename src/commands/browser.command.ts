@@ -1,15 +1,15 @@
 import { parseArgs } from "node:util";
-import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { isReadOnly } from "../browser/browser.control.ts";
-import { shotsDir } from "../browser/browser.paths.ts";
+import { withNext } from "../browser/browser.hints.ts";
 import { reap } from "../browser/browser.reap.ts";
 import { readSessions } from "../browser/browser.registry.ts";
 import { closeById, closeMine, execVerb, openSession } from "../browser/browser.session.ts";
 import { parseVerb } from "../browser/browser.verb.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
-import { defaultSession, realIo, sessionIdArg, takeSecret, type BrowserIo } from "./browser.command.io.ts";
+import { defaultSession, printFail, realIo, sessionIdArg, takeSecret, type BrowserIo } from "./browser.command.io.ts";
+import { runShot } from "./browser.command.shot.ts";
 import { guardVerb } from "./browser.command.guard.ts";
 import { checkPage, runNeedsYou, runWait } from "./browser.command.attention.ts";
 import { runDownloads } from "./browser.command.downloads.ts";
@@ -31,10 +31,14 @@ on the dashboard's Browser page. Anything not listed below goes to agent-browser
                                  control it exits 75; run "browser wait", then snapshot again
   browser list                   Every open browser: id, profile, agent, who has control, page, task
   browser close [id|--mine]      Close one session (default: your newest), or all of yours
-  browser shot [--session id]    Save a screenshot under browser/shots/ and print its path
+  browser shot [--session id]    Save a screenshot under browser/shots/; prints its path and size, open it with Read
+                                 (evidence only: to see what a click changed, read what the click printed)
   browser downloads [--session id] [--json]
                                  What the page downloaded (never into ~/Downloads): size, time and a path you can read
   browser upload <ref> <file>    Put a file (or several) into a file input; the page's own chooser does nothing for you
+  browser wait --text "Saved" [--timeout 10]
+                                 Wait for the page (seconds, 60 at most); prints the page line and what matched
+  browser wait --selector "#x" [--state hidden]    or    browser wait --url "**/done"    or    browser wait --idle
   browser wait [--session id]    Block (10 minutes at most) while the owner has control or is asked to take over
   browser needs-you "a CAPTCHA" [--session id]
                                  A CAPTCHA, login wall or anything a person must do: tells the owner; then run wait
@@ -48,7 +52,6 @@ on the dashboard's Browser page. Anything not listed below goes to agent-browser
 Sessions you open are yours: the id is b-<your session>-<n>. At most a few run at once; idle ones are closed after 15 minutes.`;
 
 const usage = (problem: string) => usageError("browser", problem, USAGE);
-const FLAG_SESSION = { session: { type: "string" } } as const;
 
 const parse = (args: string[], options: Record<string, { type: "string" | "boolean" }>, maxPositionals: number, name: string) => {
   const r = parseArgs({ args, options, allowPositionals: true });
@@ -86,29 +89,13 @@ async function close(args: string[], io: BrowserIo): Promise<number> {
   return 0;
 }
 
-async function shot(args: string[], io: BrowserIo): Promise<number> {
-  const id = sessionIdArg((parse(args, FLAG_SESSION, 0, "shot").values.session as string | undefined) ?? defaultSession(io.caller), io.caller, "shot");
-  const path = join(shotsDir(), `${id}-${new Date(io.deps.now()).toISOString().replace(/[:.]/g, "-")}.png`);
-  const r = await execVerb(id, ["screenshot", path], io.caller, io.deps);
-  if (r.code !== 0) return fail(r, io);
-  io.out(path);
-  return 0;
-}
-
-/** Prints what a failed verb said and returns its exit code. */
-function fail(r: { code: number; out: string; err: string }, io: BrowserIo): number {
-  if (r.out.trim()) io.out(r.out);
-  if (r.err.trim()) io.err(r.err);
-  return r.code;
-}
-
 /** Everything else goes to agent-browser in a session: lock check, audit and the session default included. */
 async function passthrough(all: string[], io: BrowserIo): Promise<number> {
   const { args, secret } = await takeSecret(all, io);
   guardVerb(args, io.caller);
   const id = sessionIdArg(parseVerb(args).sessions[0] ?? defaultSession(io.caller), io.caller, parseVerb(args).verb || "other");
   const r = await execVerb(id, args, io.caller, io.deps, secret);
-  const code = fail(r, io);
+  const code = printFail(r, io);
   if (r.code === 0 && !isReadOnly(parseVerb(args).verb)) await checkPage(id, io, r.title); // a click or goto may have loaded a check page
   return code;
 }
@@ -122,11 +109,19 @@ export async function runBrowser(args: string[], io?: BrowserIo): Promise<number
   }
   const use = io ?? realIo();
   await reap(use.deps, { throttleSweeps: true });
+  try {
+    return await dispatch(verb, rest, args, use);
+  } catch (e) {
+    throw e instanceof CliError && !e.message.includes("Next:") ? new CliError(withNext(e.message), e.exitCode, e.reason, e.code) : e; // every error says what to do next
+  }
+}
+
+async function dispatch(verb: string, rest: string[], args: string[], use: BrowserIo): Promise<number> {
   switch (verb) {
     case "open": return open(rest, use);
     case "list": return list(use);
     case "close": return close(rest, use);
-    case "shot": return shot(rest, use);
+    case "shot": return runShot(rest, use, usage);
     case "downloads": return runDownloads(rest, use, usage);
     case "wait": return runWait(rest, use, usage);
     case "needs-you": return runNeedsYou(rest, use, usage);

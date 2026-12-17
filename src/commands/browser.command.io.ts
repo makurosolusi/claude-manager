@@ -40,7 +40,14 @@ export async function takeSecret(args: string[], io: SecretIo): Promise<{ args: 
   return { args: rest, secret: value };
 }
 
-export const realIo = (): BrowserIo => ({
+/** Prints what a failed verb said and returns its exit code. */
+export function printFail(r: { code: number; out: string; err: string }, io: BrowserIo): number {
+  if (r.out.trim()) io.out(r.out);
+  if (r.err.trim()) io.err(r.err);
+  return r.code;
+}
+
+export const realIo =(): BrowserIo => ({
   deps: realDeps(),
   caller: callerOf(),
   out: (t) => console.log(t.replace(/\n$/, "")),
