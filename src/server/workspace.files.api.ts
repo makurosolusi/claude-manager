@@ -1,21 +1,26 @@
 import type { Database } from "bun:sqlite";
 import type { ApiModule } from "./api.routes.ts";
-import { applyOp, listDir, rawFile, readText, writeText, type FileOp } from "./workspace.files.ts";
+import { DOWNLOAD_TTL_MS, mintDownload, redeemDownload } from "./files.download.ts";
+import { applyOp,listDir, rawFile, readText, writeText, type FileOp } from "./workspace.files.ts";
 import { defaultCaller, errorResponse, fail, withMarks, type HostCaller } from "./workspace.http.ts";
-import { rootParam } from "./workspace.api.ts";
+import { rootById, rootParam } from "./workspace.api.ts";
 import { createAutosaveMarks } from "./workspace.autosave.marks.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 
 // /api/workspace/files/{tree,text,raw,ops} (PLAN/workspace.phase2 routes 1-5). GETs need the token (checkRead), writes the full
 // write gate; every write is bracketed by best-effort Undo marks (a host that is down never blocks a save).
 
-const ROUTE = /^\/api\/workspace\/files\/(tree|text|raw|ops)$/;
+const ROUTE = /^\/api\/workspace\/files\/(tree|text|raw|ops|dl)$/;
+/** GET of a minted download: the unguessable token in the path is the credential (a Finder drag or the download manager sends no header). */
+const DL_PATH = "/api/workspace/files/dl/";
+const DL_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const HTTP = { ok: 200, created: 201, badRequest: 400, forbidden: 403 } as const;
 const RAW_HEADERS = { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'", "Cache-Control": "no-store" };
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const kindOf = (p: string) => ROUTE.exec(clean(p))?.[1];
+const dlToken = (p: string) => (p.startsWith(DL_PATH) ? p.slice(DL_PATH.length) : undefined);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (url: URL, key: string) => url.searchParams.get(key) ?? "";
 /** RFC 5987 file name: encodeURIComponent plus the characters it leaves that the grammar does not allow. */
@@ -25,6 +30,15 @@ function raw(root: string, path: string): Response {
   const { file, name, image } = rawFile(root, path);
   if (image) return new Response(file, { headers: { ...RAW_HEADERS, "Content-Type": image.mediaType } });
   return new Response(file, { headers: { ...RAW_HEADERS, "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename*=UTF-8''${encodeName(name)}` } });
+}
+
+/** The download for a token; the log line and any error name the route kind, never the token. */
+function redeemSafely(db: Database, token: string): Response {
+  try {
+    return redeemDownload(token, Date.now(), (id) => rootById(db, id));
+  } catch (err) {
+    return errorResponse(err, "GET files/dl");
+  }
 }
 
 function parseOp(body: unknown): FileOp {
@@ -48,6 +62,12 @@ async function write(req: Request, db: Database, pathname: string, session: Writ
   const url = new URL(req.url);
   try {
     const root = rootParam(db, url);
+    if (kindOf(pathname) === "dl") {
+      const path = isObject(checked.body) ? checked.body.path : undefined;
+      if (typeof path !== "string") return fail(HTTP.badRequest, "files/dl: path: expected a string");
+      const { token, name, kind, filename } = mintDownload(root, path, Date.now(), url.searchParams.get("root")!);
+      return Response.json({ url: `${DL_PATH}${token}`, name, kind, filename, expiresInMs: DOWNLOAD_TTL_MS }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (kindOf(pathname) === "text") {
       const path = str(url, "path");
       const match = req.headers.get("if-match")?.replace(/^W\//, "").replace(/^"|"$/g, "");
@@ -78,9 +98,11 @@ export function makeFilesModule(call: HostCaller, afterMs?: number): ApiModule {
   const autosave = createAutosaveMarks(call, afterMs);
   flushers.add(autosave.flush);
   return {
-    matches: (p) => ROUTE.test(clean(p)),
-    isWrite: (method, p) => (method === "PUT" && kindOf(p) === "text") || (method === "POST" && kindOf(p) === "ops"),
+    matches: (p) => ROUTE.test(clean(p)) || DL_TOKEN.test(dlToken(p) ?? ""),
+    isWrite: (method, p) => (method === "PUT" && kindOf(p) === "text") || (method === "POST" && (kindOf(p) === "ops" || kindOf(p) === "dl")),
     read(db, url, req, session) {
+      const token = dlToken(url.pathname);
+      if (token !== undefined) return redeemSafely(db, token);
       const denied = checkRead(req, session);
       if (denied) return denied;
       try {

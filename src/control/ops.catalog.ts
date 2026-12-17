@@ -105,6 +105,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/workspace/upload", reason: "dashboard only: the browser sends raw file bytes (a dropped file or pasted image); an agent writes files with its own tools" },
   { method: "PUT", path: "/api/workspace/files/text", reason: "dashboard only: the Workspace editor saves a file with an etag check; an agent edits files with its own tools" },
   { method: "POST", path: "/api/workspace/files/ops", reason: "dashboard only: the Workspace file tree creates, renames and deletes with the owner's click and confirmation; an agent uses its own tools" },
+  { method: "POST", path: "/api/workspace/files/dl", reason: "dashboard only: mints the one-use link a browser download or a drag to the desktop follows; an agent reads files with its own tools" },
   { method: "POST", path: "/api/workspace/changes/undo", reason: "dashboard only: Undo restores the owner's files from the shadow history after the owner has seen the diff; an agent must not roll back files itself" },
   { method: "POST", path: "/api/workspace/open", reason: "dashboard only: the browser's Open folder dialog on this computer; from Terminal `claude-manager projects add <dir>` does the same" },
   { method: "POST", path: "/api/workspace/create", reason: "dashboard only: New project creates a folder the owner named and picked on this computer; an agent creates folders with its own tools" },

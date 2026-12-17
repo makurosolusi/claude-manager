@@ -8,6 +8,7 @@ import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { UploadList, useTreeOps, useUploads } from "@/components/workspace.tree.ops.tsx";
 import { SelectionBar, useTreeSelection } from "@/components/workspace.tree.select.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
+import { makeDragOut } from "@/lib/workspace.drag.out.ts";
 import { downloadFile, parentOf, readText, whyFailed, type TreeItem } from "@/lib/workspace.files.ts";
 import type { Mention } from "@/lib/workspace.mention.ts";
 import { DEFAULT_IGNORED, filterRows, flatten, parseIgnore, useTreeState, type Row } from "@/lib/workspace.tree.ts";
@@ -60,6 +61,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ item: TreeItem; x: number; y: number } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const dragOut = useMemo(() => makeDragOut(root), [root]);
 
   const uploads = useUploads(root, (d, name) => { tree.load(d); onToast(`Uploaded ${name}`); });
 
@@ -113,6 +115,23 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
     }
   };
 
+  /** The selection's row props plus the drag-out to Finder: a link is minted on hover or press, and a drag of just this row carries it as `DownloadURL`. */
+  const rowProps = (item: TreeItem, open: () => void, menu: (e: MouseEvent) => void) => {
+    const base = sel.rowProps(item, open, menu);
+    if (!("onDragStart" in base)) return base; // a link out of the project: nothing to drag
+    return {
+      ...base,
+      onMouseEnter: () => dragOut.hover(item),
+      onMouseLeave: dragOut.leave,
+      onMouseDown: () => dragOut.press(item),
+      onDragStart: (e: DragEvent) => {
+        base.onDragStart(e);
+        if (!(sel.sel.keys.has(item.path) && sel.selected.length > 1)) dragOut.apply(e.dataTransfer, item); // Chromium saves one item per drag
+      },
+      onDragEnd: () => { base.onDragEnd(); dragOut.done(item); },
+    };
+  };
+
   const menuItems = (item: TreeItem): MenuItem[] => {
     const mentionPath = item.kind === "dir" ? `${item.path}/` : item.path;
     const copy = () => navigator.clipboard.writeText(item.path).then(() => onToast("Copied path"), (e: unknown) => ops.say(`Could not copy the path: ${whyFailed(e)}`));
@@ -122,7 +141,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
         : { id: "open", label: tree.open.has(item.path) ? "Collapse" : "Expand", icon: <ChevronRight />, onSelect: () => tree.expand(item.path, !tree.open.has(item.path)) },
       { id: "mention", label: "Mention in chat", icon: <AtSign />, onSelect: () => onMention(mentionPath) },
       { id: "copy", label: "Copy path", icon: <Copy />, onSelect: () => void copy() },
-      ...(item.kind === "file" ? [{ id: "download", label: "Download", icon: <Download />, onSelect: () => void downloadFile(root, item.path).catch((e: unknown) => ops.say(whyFailed(e))) }] : []),
+      { id: "download", label: item.kind === "dir" ? "Download as zip" : "Download", icon: <Download />, onSelect: () => void downloadFile(root, item.path).catch((e: unknown) => ops.say(whyFailed(e))) },
       { id: "rename", label: "Rename", hint: "F2", icon: <Pencil />, onSelect: () => ops.ask({ kind: "rename", item }) },
       { id: "delete", label: "Delete", hint: "Del", icon: <Trash2 />, danger: true, onSelect: () => ops.ask({ kind: "delete", items: [item] }) },
     ];
@@ -194,7 +213,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
                 data-dir={item.kind === "dir" ? item.path : r.parent} tabIndex={selected ? 0 : -1}
                 title={usable ? item.path : "This item points outside the project, so it can't be opened."}
                 onFocus={() => setFocus(key)}
-                {...sel.rowProps(item, () => activate(r), (e: MouseEvent) => openMenu(item, e.clientX, e.clientY))}
+                {...rowProps(item, () => activate(r), (e: MouseEvent) => openMenu(item, e.clientX, e.clientY))}
                 style={indent(r.depth)}
                 className={`${base} ${picked ? "bg-primary/15 text-foreground" : isCurrent ? "bg-accent font-medium text-foreground" : "hover:bg-accent/60"} ${isCurrent ? "font-medium" : ""} ${item.kind === "dir" && dropDir === item.path ? "bg-primary/10 ring-1 ring-primary ring-inset" : ""} ${r.ignored || !usable ? "text-muted-foreground" : ""}`}
               >

@@ -73,12 +73,18 @@ export const saveText = (root: string, path: string, text: string, etag: string,
 export const fileOp = (root: string, op: FileOp) => apiJson<{ path: string; tracked: boolean }>("POST", `${BASE}/files/ops?${query(root)}`, { json: op });
 export const fetchRaw = async (root: string, path: string): Promise<Blob> => (await send("GET", `${BASE}/files/raw?${query(root, { path })}`)).blob();
 
-/** Saves the file through the browser (the raw route sends it as an attachment, and a plain link could not carry the token). */
+/** A single-use link to a file, or to a folder as a zip, valid for `expiresInMs` (the server answers it as an attachment, with no token header needed). */
+export interface DownloadLink { url: string; name: string; filename: string; kind: "file" | "dir"; expiresInMs: number }
+export const mintDownload = (root: string, path: string) => apiJson<DownloadLink>("POST", `${BASE}/files/dl?${query(root)}`, { json: { path } });
+
+/** Saves a file, or a folder as a zip, through the browser. The bytes stream from the dashboard to the browser's own download
+ *  (nothing is held in the page), so size does not matter, and the link is not revoked behind the browser's back. */
 export async function downloadFile(root: string, path: string): Promise<void> {
-  const url = URL.createObjectURL(await fetchRaw(root, path));
-  const a = Object.assign(document.createElement("a"), { href: url, download: path.split("/").pop() ?? "file" });
+  const { url, filename } = await mintDownload(root, path);
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename, hidden: true });
+  document.body.append(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  a.remove();
 }
 
 export const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
