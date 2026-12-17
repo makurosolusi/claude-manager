@@ -113,6 +113,16 @@ describe("doctor host section", () => {
     expect((await labels(LAN, false)).some((l) => l.includes("policy guard") || l.includes("devices pair"))).toBe(false);
   });
 
+  test("a public bind without a proxy name warns about plain http; a proxy name, a private or a loopback bind do not", async () => {
+    const cfg = (dashboardHost: string, allowedHosts: string[] = []) => ({ dashboardHost, allowedHosts }) as unknown as Config;
+    const warn = (await labels(cfg("203.0.113.9"), false)).find((l) => l.includes("public address")); // test-only: documentation range
+    expect(warn).toStartWith("warn dashboard is bound to public address 203.0.113.9 over plain http");
+    expect(warn).toContain("Caddy");
+    for (const c of [cfg("203.0.113.9", ["dash.example.com"]), cfg("192.168.1.20"), cfg("100.101.102.103"), cfg("127.0.0.1"), LOCAL]) {
+      expect((await labels(c, false)).some((l) => l.includes("public address"))).toBe(false);
+    }
+  });
+
   test("a LAN bind with no paired device hints devices pair; a paired device silences it; loopback never hints", async () => {
     withManager();
     expect(await labels(LAN, true)).toContain('ok dashboard binds 0.0.0.0 but no phone is paired; to pair one, run "claude-manager devices pair"');

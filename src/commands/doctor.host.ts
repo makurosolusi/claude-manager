@@ -5,7 +5,8 @@ import { pingHost } from "../host/host.client.ts";
 import { hostDir, hostSockPath } from "../host/host.paths.ts";
 import { loadState, readPid, removePidIf } from "../host/host.state.ts";
 import { vaultSize } from "../host/vault.ts";
-import { isLoopbackBind } from "../server/access.guard.ts";
+import { bindAddresses, isLoopbackBind } from "../server/access.guard.ts";
+import { isPublicAddress } from "../server/dashboard.reach.ts";
 import { listDevices } from "../server/devices.store.ts";
 import { readTcc, tccMessage, tccPendingMessage } from "../service/service.manager.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
@@ -32,6 +33,17 @@ function checkModes(): DoctorCheck[] {
     out.push({ ok: false, label: `host socket ${hostSockPath()} is mode ${sock.toString(8)}, expected 600; the host recreates it on its next start. ${fixRun("claude-manager host stop")}` });
   }
   return out;
+}
+
+/** Warns when the dashboard is bound to a public address with no proxy name configured: plain http, reachable from the internet. */
+export function checkPublicBind(config: Config): DoctorCheck[] {
+  const { dashboardHost: bind, allowedHosts } = managersSettings(config).settings;
+  const exposed = isLoopbackBind(bind) || allowedHosts.length > 0 ? [] : bindAddresses(bind).filter(isPublicAddress);
+  if (exposed.length === 0) return [];
+  return [{
+    ok: "warn",
+    label: `dashboard is bound to public address ${exposed[0]} over plain http. Fix: bind 127.0.0.1 (dashboardHost) and put Caddy in front with its name in allowedHosts, or reach it with ssh -L (claude-manager open prints the command)`,
+  }];
 }
 
 const CORRUPT_STATE = "host state is corrupt: the host renames it to state.json.corrupt-<ts> on next start";
@@ -65,6 +77,7 @@ async function hostChecks(config: Config, fix: boolean): Promise<DoctorCheck[]> 
       ? { ok: true, label: `host running (pid ${live.pid}, ${live.managers} manager${live.managers === 1 ? "" : "s"})` }
       : { ok: true, label: "host not running (starts on demand with claude-manager run)" },
     ...checkModes(),
+    ...checkPublicBind(config),
     ...(live ? await checkHostClaude() : []),
   ];
   const pid = readPid();

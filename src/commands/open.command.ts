@@ -7,8 +7,10 @@ import { runningDashboard } from "../control/control.call.ts";
 import { type CliDeps, jsonErrors } from "../control/control.cli.ts";
 import { linkFor, linkMap } from "../control/open.links.ts";
 import { openDb } from "../db/db.schema.ts";
+import { isHeadless } from "../machine/machine.headless.ts";
 import { hookCommand } from "../policy/policy.hook.ts";
 import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
+import { tunnelHint } from "../server/dashboard.reach.ts";
 import { serviceOp, serviceStatus } from "../service/service.manager.ts";
 import type { Command } from "./command.types.ts";
 
@@ -36,12 +38,25 @@ const START_WAIT_MS = 15_000;
 const POLL_MS = 200;
 
 /** Seams for tests: the browser, and starting the dashboard. */
-export interface OpenDeps extends CliDeps { browse?: (url: string) => void; start?: () => Promise<void>; running?: typeof runningDashboard }
+export interface OpenDeps extends CliDeps { browse?: (url: string) => boolean | void; start?: () => Promise<void>; running?: typeof runningDashboard }
 
-/** The OS default browser, detached; the address is an argument, never shell text. */
-export function browse(url: string): void {
-  const argv = process.platform === "darwin" ? ["open", url] : process.platform === "win32" ? ["explorer", url] : ["xdg-open", url];
-  Bun.spawn(argv, { stdio: ["ignore", "ignore", "ignore"], ...hidden() }).unref();
+/** Seams for `browse`: platform, environment, the spawn and where a headless hint goes (stderr, so --json stays clean). */
+export interface BrowseIo { platform?: NodeJS.Platform; env?: Record<string, string | undefined>; spawn?: (argv: string[]) => void; out?: (line: string) => void }
+
+/**
+ * The OS default browser, detached; the address is an argument, never shell text. On a headless machine nothing is spawned
+ * (xdg-open has no display): the ssh tunnel hint is printed instead. Returns whether a browser was launched.
+ */
+export function browse(url: string, io: BrowseIo = {}): boolean {
+  const platform = io.platform ?? process.platform;
+  const env = io.env ?? process.env;
+  if (isHeadless(platform, env)) {
+    for (const line of tunnelHint(Number(new URL(url).port), env)) (io.out ?? console.error)(line);
+    return false;
+  }
+  const argv = platform === "darwin" ? ["open", url] : platform === "win32" ? ["explorer", url] : ["xdg-open", url];
+  (io.spawn ?? ((a) => Bun.spawn(a, { stdio: ["ignore", "ignore", "ignore"], ...hidden() }).unref()))(argv);
+  return true;
 }
 
 /** The installed service when there is one, else a dashboard in its own session (Windows: launchHidden); returns once it has registered. */
@@ -93,8 +108,7 @@ export async function runOpen(args: string[], deps: OpenDeps = {}): Promise<numb
       entry = running();
     }
     const url = `http://127.0.0.1:${entry?.port ?? (await loadConfig()).dashboardPort ?? DEFAULT_DASHBOARD_PORT}/${hash}`;
-    const opened = !v.print && entry !== null;
-    if (opened) (deps.browse ?? browse)(url);
+    const opened = !v.print && entry !== null && (deps.browse ?? browse)(url) !== false;
     if (v.json) out(JSON.stringify({ ok: true, url, running: entry !== null, opened }));
     else {
       out(url);

@@ -98,7 +98,7 @@ describe("GET /api/remotes/:name/forwards", () => {
 
   test("needs the token and the owner's own page", async () => {
     expect((await call(req("GET", "/api/remotes/r1/forwards"))).status).toBe(403);
-    expect((await call(req("GET", "/api/remotes/r1/forwards", undefined, { ...T, "x-forwarded-for": "10.0.0.2" }))).status).toBe(403);
+    expect((await call(req("GET", "/api/remotes/r1/forwards", undefined, { ...T, "x-forwarded-for": "10.0.0.2" }))).status).toBe(401); // the access gate: a proxied request must pair first
     expect((await call(req("GET", "/api/remotes/_ports/3000"))).status).toBe(403);
   });
 });
@@ -136,7 +136,7 @@ describe("who may write", () => {
     const agent = req("POST", "/api/remotes/r1/forwards", body); markActor(agent, "manager:abc");
     expect((await call(agent)).status).toBe(403);
     expect((await call(req("POST", "/api/remotes/r1/forwards", body, { "x-cm-token": "" }))).status).toBe(403);
-    expect((await call(req("POST", "/api/remotes/r1/forwards", body, { "x-forwarded-for": "10.0.0.2" }))).status).toBe(403);
+    expect((await call(req("POST", "/api/remotes/r1/forwards", body, { "x-forwarded-for": "10.0.0.2" }))).status).toBe(401);
     const tunnelled = new Request("http://localhost:5858/api/remotes/r1/forwards", {
       method: "POST", body: JSON.stringify(body),
       headers: { host: "localhost:5858", origin: "http://localhost:5858", "x-cm-token": TOKEN, "content-type": "application/json", "sec-fetch-site": "same-origin" },

@@ -62,7 +62,7 @@ describe("who may use /api/feedback", () => {
 
   test("another machine (LAN, refused before or at the route) or a proxied request is refused", async () => {
     for (const [m, p, b] of ROUTES) {
-      expect([m, p, (await call(req(m, p, b, { "x-forwarded-for": "10.0.0.2" }))).status]).toEqual([m, p, 403]);
+      expect([m, p, (await call(req(m, p, b, { "x-forwarded-for": "10.0.0.2" }))).status]).toEqual([m, p, 401]); // the access gate: a proxied request must pair first
       const lan = req(m, p, b, { host: `${LAN}:5757`, ...(m === "GET" ? {} : { origin: `http://${LAN}:5757` }) });
       expect([401, 403]).toContain((await call(lan, LAN_SESSION, "192.168.1.30")).status);
     }

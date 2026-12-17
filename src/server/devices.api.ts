@@ -22,8 +22,10 @@ export function isDevicesWriteRoute(method: string, p: string): boolean {
 /**
  * The pair URL a phone opens; the first network address when the bind has one, else loopback. The code rides in the
  * fragment, which browsers never send, so it stays out of server and proxy access logs and Referer headers.
+ * With a proxy name configured (`allowedHosts`) the URL is that name over https, as the proxy serves it.
  */
-export function pairUrl(bind: string, port: number, code: string): string {
+export function pairUrl(bind: string, port: number, code: string, proxyHost?: string): string {
+  if (proxyHost) return `https://${proxyHost}${PAIR_PAGE}#c=${code}`;
   const urls = boundUrls(bind, port);
   return `${urls.find((u) => !u.startsWith("http://127.")) ?? urls[0]}${PAIR_PAGE}#c=${code}`;
 }
@@ -76,7 +78,7 @@ export async function routeDevicesWrite(req: Request, pathname: string, session:
   if (path === PAIR_CODE_API) {
     if (!requestInfo(req).loopback) return fail(HTTP.forbidden, "pair new devices from the laptop running the dashboard");
     const c = await pairCode();
-    return Response.json({ ...c, url: pairUrl(session.access?.bind ?? "127.0.0.1", port, c.code) }, { status: HTTP.created });
+    return Response.json({ ...c, url: pairUrl(session.access?.bind ?? "127.0.0.1", port, c.code, session.access?.proxyHosts[0]) }, { status: HTTP.created });
   }
   const id = ID_RE.exec(path)![1]!;
   return (await revoke(id)).length ? Response.json({ revoked: id }, { status: HTTP.ok }) : fail(HTTP.notFound, `device ${id} not found`);

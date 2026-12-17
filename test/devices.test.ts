@@ -6,6 +6,7 @@ import { run } from "../src/cli.ts";
 import { allowlists } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
+import { pairUrl } from "../src/server/devices.api.ts";
 import {
   deviceOf, devicesPath, LAST_SEEN_WRITE_MS, listDevices, MAX_LIVE_CODES, onRevoke, pair, pairCode, PAIR_CODE_TTL_MS, PAIR_FAILURE_WINDOW_MS,
   PAIR_GLOBAL_MAX_FAILURES, PAIR_LOCKOUT_MS, PAIR_MAX_FAILURES, resetPairLimits, revoke,
@@ -196,7 +197,10 @@ describe("routes", () => {
     const mk = (host: string) => new Request(`http://${host}/api/devices/pair-code`, { method: "POST", headers: { host, origin: `http://${host}`, "x-cm-token": TOKEN, "content-type": "application/json" }, body: "{}" });
     const ok = await call(mk(`127.0.0.1:${PORT}`), "127.0.0.1");
     expect(ok.status).toBe(201);
-    expect(((await ok.json()) as { url: string }).url).toMatch(new RegExp(`^http://${LAN}:5757/pair#c=[0-9A-Z]{8}$`));
+    // allowedHosts is set, so the link is the proxy's https name, not the LAN address
+    expect(((await ok.json()) as { url: string }).url).toMatch(/^https:\/\/box\.tail\.ts\.net\/pair#c=[0-9A-Z]{8}$/);
+    expect(pairUrl(LAN, PORT, "ABCD2345")).toBe(`http://${LAN}:5757/pair#c=ABCD2345`);
+    expect(pairUrl("127.0.0.1", PORT, "ABCD2345", "dash.example.com")).toBe("https://dash.example.com/pair#c=ABCD2345");
     const r = await pair((await pairCode()).code, "p", IP);
     if (!r.ok) throw new Error(r.error);
     expect((await call(new Request(mk(HOST), { headers: { ...Object.fromEntries(mk(HOST).headers), cookie: `cm_device=${r.token}` } }))).status).toBe(403);
