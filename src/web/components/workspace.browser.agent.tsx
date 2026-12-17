@@ -4,6 +4,9 @@ import { AddressBar } from "@/components/browser.addressbar.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { BrowserSessionMenu } from "@/components/browser.session.menu.tsx";
 import { BrowserSteps } from "@/components/browser.steps.tsx";
+import { PinnedStep } from "@/components/browser.pin.tsx";
+import type { StepRow } from "../../server/browser.steps.ts";
+import { BLANK_MS } from "../../browser/browser.signals.ts";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { TabStrip } from "@/components/browser.tabs.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -27,13 +30,14 @@ export function NoAgentBrowser() {
   );
 }
 
-/** The signals worth a glance: page errors and failed requests only. */
-function Badges({ net, pageErr }: { net: number; pageErr: number }) {
+/** The signals worth a glance: page errors, failed requests and a blank page. */
+function Badges({ net, pageErr, blank }: { net: number; pageErr: number; blank: boolean }) {
   const cls = "rounded px-1.5 py-0.5 text-xs font-medium bg-tone-danger-bg text-tone-danger-fg";
   return (
     <>
       {pageErr > 0 && <span className={cls}>{pageErr} page {pageErr === 1 ? "error" : "errors"}</span>}
       {net > 0 && <span className={cls}>{net} failed {net === 1 ? "request" : "requests"}</span>}
+      {blank && <span className="rounded px-1.5 py-0.5 text-xs font-medium bg-tone-warning-bg text-tone-warning-fg">Blank page</span>}
     </>
   );
 }
@@ -57,8 +61,11 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
   const stage = useRef<HTMLDivElement>(null);
   const address = useRef<HTMLInputElement>(null);
   const [fit, setFit] = useState(false);
+  const [pin, setPin] = useState<StepRow | null>(null);
+  const [flat, setBlank] = useState(false);
   const id = viewed?.id ?? null;
   const steps = useBrowserSteps(feed, id);
+  useEffect(() => { setPin(null); setBlank(false); }, [id]);
   useEffect(() => {
     if (!feed || !id || !visible) return;
     feed.subscribe(id, "stage", PANEL_FPS);
@@ -77,7 +84,7 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
         <div className="min-w-0 flex-1 basis-40"><BrowserSessionMenu sessions={list} viewed={viewed} chat={chatId} onPick={pick} onEnd={endIt} /></div>
         <IconButton label={follow ? "Following this chat's agent" : "Follow this chat's agent"} pressed={follow} onClick={() => setFollow(!follow)}><LocateFixed aria-hidden className="size-4" /></IconButton>
         <StatusPill status={statusOf(viewed)} />
-        <Badges net={signals?.net ?? 0} pageErr={signals?.pageErr ?? 0} />
+        <Badges net={signals?.net ?? 0} pageErr={signals?.pageErr ?? 0} blank={flat || (signals?.blankSince != null && Date.now() - signals.blankSince >= BLANK_MS)} />
         <span className="flex-1" />
         {driving && <IconButton label="Fit page to view" pressed={fit} onClick={() => setFit(!fit)}><Scaling aria-hidden className="size-4" /></IconButton>}
         {mine ? <Button size="sm" variant="secondary" onClick={() => feed?.control(id, false)}><Hand aria-hidden />Hand back</Button> : <Button size="sm" onClick={() => feed?.control(id, true)}><Hand aria-hidden />Take control</Button>}
@@ -86,12 +93,13 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
       </div>
       {viewed.needsYou && <p role="status" className="flex-none border-b bg-tone-warning-bg px-3 py-1 text-xs font-medium text-tone-warning-fg">Needs you: {viewed.needsYou.reason}</p>}
       {driving
-        ? <div className="flex flex-none flex-col gap-1 bg-neutral-950 p-1.5 text-white"><TabStrip feed={feed} id={id} enabled /><AddressBar feed={feed} id={id} fallbackUrl={viewed.url} enabled inputRef={address} /></div>
+        ? <div className="flex flex-none flex-col gap-1 border-b bg-card p-1.5 text-card-foreground"><TabStrip feed={feed} id={id} enabled /><AddressBar feed={feed} id={id} fallbackUrl={viewed.url} enabled inputRef={address} /></div>
         : <WatchUrl url={viewed.url} />}
-      <div ref={stage} className="min-h-0 flex-1 bg-background">
-        <BrowserCanvas feed={feed} id={id} connected={connected} input={driving} variant="stage" resize={fit} fullscreenRef={stage} className="bg-muted" label={`Live view of ${viewed.url || "the page"}`} placeholder="Waiting for a picture…" onShortcut={onShortcut} />
+      <div ref={stage} className="relative min-h-0 flex-1 bg-background">
+        <BrowserCanvas feed={feed} id={id} connected={connected} input={driving && !pin} variant="stage" resize={fit} fullscreenRef={stage} className="bg-muted" label={`Live view of ${viewed.url || "the page"}`} placeholder="Waiting for a picture…" onShortcut={onShortcut} onBlank={setBlank} />
+        {pin && <PinnedStep row={pin} onLive={() => setPin(null)} />}
       </div>
-      <div className="flex h-2/5 min-h-24 flex-none flex-col border-t"><BrowserSteps rows={steps.rows} loading={steps.loading} error={steps.error} /></div>
+      <div className="flex h-2/5 min-h-24 flex-none flex-col border-t"><BrowserSteps rows={steps.rows} loading={steps.loading} error={steps.error} onPin={setPin} pinned={pin?.n ?? null} /></div>
     </>
   );
 }

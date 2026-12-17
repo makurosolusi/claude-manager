@@ -86,11 +86,20 @@ describe("address bar view", () => {
     expect(html).not.toContain(TAKE_OVER_FIRST);
   });
 
-  test("without control the buttons are disabled, the field is read-only and the tooltip says take over first", () => {
+  test("without control Back, Forward and Reload are left out, the field is read-only and the tooltip says take over first", () => {
     const html = view({ enabled: false });
-    expect(html.match(/disabled=""/g)?.length).toBe(3);
+    expect(html).not.toContain('aria-label="Back"');
+    expect(html).not.toContain('aria-label="Forward"');
+    expect(html).not.toContain('aria-label="Reload"');
+    expect(html).not.toContain('disabled=""');
     expect(html).toContain("readOnly");
     expect(html).toContain(`title="${TAKE_OVER_FIRST}"`);
+  });
+
+  test("the bar follows the theme; only the black stage asks for white", () => {
+    expect(view()).toContain("text-foreground");
+    expect(view()).not.toContain("text-white");
+    expect(view({ onDark: true })).toContain("text-white");
   });
 
   test("while editing it shows the draft instead of the url", () => {

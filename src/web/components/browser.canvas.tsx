@@ -4,6 +4,8 @@ import { cn } from "@/lib/cn.ts";
 import type { NavShortcut } from "@/lib/browser.keys.ts";
 import { COPY_FAILED, writeClip } from "@/lib/browser.clip.ts";
 import { useCanvasInput } from "@/lib/use.canvas.input.ts";
+import { useBlankWatch } from "@/lib/browser.flat.ts";
+import { usePinchZoom } from "@/lib/use.pinch.zoom.ts";
 import { useBrowserCanvas, useStageResize, VIEW_STATUS_LABEL, type ViewStatus } from "@/lib/use.browser.canvas.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 
@@ -36,13 +38,15 @@ export interface BrowserCanvasProps {
   chip?: boolean;
   /** Extra classes on the box around the picture (the panel gives it the theme's own background instead of black). */
   className?: string;
+  /** Called with true when the picture has been one flat colour for 5 s, and with false when it is not any more. */
+  onBlank?: (blank: boolean) => void;
 }
 
 /** Whether the view asks the page to fit its size: only on a stage that holds control and was told to (taking control alone keeps the page as the agent had it). */
 export const fitsPage = (variant: BrowserCanvasProps["variant"], input: boolean, resize: boolean): boolean => variant === "stage" && input && resize;
 
 /** A live session drawn on a canvas, with a status chip; on the stage, also fullscreen and (for the control holder) input. */
-export function BrowserCanvas({ feed, id, connected, input, variant, label, placeholder, onShortcut, resize = false, fullscreenRef, chip = true, className }: BrowserCanvasProps) {
+export function BrowserCanvas({ feed, id, connected, input, variant, label, placeholder, onShortcut, resize = false, fullscreenRef, chip = true, className, onBlank }: BrowserCanvasProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
@@ -62,6 +66,8 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
   }, [note]);
   useCanvasInput({ on: input && view.size !== null, canvas, keys, size: view.size, send: (ev) => void feed?.input(id, ev), setFocused, onShortcut, onCopy });
   useStageResize(feed, id, wrap, fitsPage(variant, input, resize));
+  usePinchZoom(wrap, canvas, stage && !input, id);
+  useBlankWatch(id, !!onBlank && view.size !== null, onBlank);
   const fullscreen = () => {
     const el = fullscreenRef?.current ?? wrap.current;
     if (!el) return;
