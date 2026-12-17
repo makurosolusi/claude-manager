@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.24.1] - 2026-12-17
+
+### Added
+- **Every agent browser action is on record.** The Browser page keeps a log and page thumbnails for each session, also after it closes, and warns when an agent opens a browser outside our path. [Open Browser](#/browser)
+- **Links in chat are clickable.** A link in a message opens a menu to view it in the claude-manager browser or your default browser, and image links show a preview you can enlarge. [Open Browser](#/browser)
+- **Minimize a chat.** The Minimize button in the chat header (or ⌥M) puts the chat in a tray under the chat box with its name, machine · project, status dot, a "Needs you" or "New" badge and its last activity; click it to come back, X closes the view while the manager keeps working, and extra chats fold into a "+N" menu (a bottom-sheet handle on phones). [Open Workspace](#/workspace)
+- **File paths in chat open and preview.** A path in a reply opens a menu (Files panel, Reveal in Finder, Open), and PDFs, audio, video and text show right under the message. [Open Chat](#/workspace)
+
+### Changed
+- **A compact chats column when projects are minimized.** The chats column beside the project chips shrinks to an icon rail (project chip, New chat, Archived, Tasks, a connection dot, all with tooltips) so the chat gets the room; press ⌥L or the button to widen it, and it collapses by itself on narrow windows. [Open Workspace](#/workspace)
+
 ## [3.24.0] - 2026-12-17
 
 ### Added

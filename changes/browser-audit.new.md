@@ -1,1 +1,0 @@
-**Every agent browser action is on record.** The Browser page keeps a log and page thumbnails for each session, also after it closes, and warns when an agent opens a browser outside our path. [Open Browser](#/browser)

@@ -1,1 +1,0 @@
-**Links in chat are clickable.** A link in a message opens a menu to view it in the claude-manager browser or your default browser, and image links show a preview you can enlarge. [Open Browser](#/browser)

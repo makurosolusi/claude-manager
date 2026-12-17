@@ -1,1 +1,0 @@
-**A compact chats column when projects are minimized.** The chats column beside the project chips shrinks to an icon rail (project chip, New chat, Archived, Tasks, a connection dot, all with tooltips) so the chat gets the room; press ⌥L or the button to widen it, and it collapses by itself on narrow windows. [Open Workspace](#/workspace)
