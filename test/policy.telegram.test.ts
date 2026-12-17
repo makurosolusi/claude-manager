@@ -212,7 +212,7 @@ describe("the owner channel is denied to agents", () => {
     const snap = snapshotFor("off");
     for (const input of [MAIN, WORKER]) {
       expect(hook({ tool_name: "mcp__cm__app_change", tool_input: { op: "telegram.pair" }, ...input }, snap).rule).toBe(RULE);
-      expect(hook({ tool_name: "mcp__cm__telegram_send", tool_input: {}, ...input }, snap).rule).toBe(RULE);
+      expect(hook({ tool_name: "mcp__cm__telegram_test", tool_input: {}, ...input }, snap).rule).toBe(RULE);
       expect(hook({ tool_name: "mcp__cm__app_change", tool_input: { op: "tasks.add" }, ...input }, snap).rule).not.toBe(RULE);
     }
   });

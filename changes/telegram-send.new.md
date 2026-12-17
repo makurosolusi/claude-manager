@@ -1,0 +1,1 @@
+**Managers can text you on Telegram.** Ask a manager to send a test or a result and it messages your linked Telegram (`telegram send`); if Telegram isn't linked it tells you to link it in Settings. [Open Settings](#/settings)
