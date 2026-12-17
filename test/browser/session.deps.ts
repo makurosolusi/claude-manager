@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "../../src/control/control.caller.ts";
 import type { BrowserDeps } from "../../src/browser/browser.deps.ts";
+import { setHolderCheck } from "../../src/browser/browser.profiles.ts";
 import { writeFakeAb, type FakeAb } from "./fake.ab.helper";
 import { homeDir } from "./fake.ab";
 
@@ -25,6 +26,8 @@ export const caller = (id: string | null = "abcdef123456", managerAgent?: string
 
 /** Points CLAUDE_MANAGER_HOME at a fresh temp dir and builds deps over the fake CLI; stop() undoes it. */
 export function makeRig(over: Partial<BrowserDeps> = {}): Rig {
+  // The holder check is module state in browser.profiles that realDeps() sets and bun shares across test files: start from the default (every holder live).
+  setHolderCheck(null);
   const home = mkdtempSync(join(tmpdir(), "bsess-"));
   const saved = process.env.CLAUDE_MANAGER_HOME;
   process.env.CLAUDE_MANAGER_HOME = join(home, "app");
@@ -58,6 +61,7 @@ export function makeRig(over: Partial<BrowserDeps> = {}): Rig {
     fake, deps, home, released, swept, acquired,
     stop() {
       fake.stopAll();
+      setHolderCheck(null);
       if (saved === undefined) delete process.env.CLAUDE_MANAGER_HOME; else process.env.CLAUDE_MANAGER_HOME = saved;
       rmSync(home, { recursive: true, force: true });
     },
