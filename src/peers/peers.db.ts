@@ -1,0 +1,49 @@
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { appDir, assertTestWriteSafe } from "../app.paths.ts";
+import { ensurePeersDir } from "./peers.identity.ts";
+
+// Local store of manager-to-manager chat: contacts, threads, members, messages, outbox, meta. Own file (0600), not data.db.
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS contacts (
+  device_id TEXT PRIMARY KEY, name TEXT NOT NULL, sign_pub TEXT NOT NULL, box_pub TEXT NOT NULL,
+  trust TEXT NOT NULL DEFAULT 'contact', blocked INTEGER NOT NULL DEFAULT 0, relay TEXT,
+  dir_json TEXT, last_seen INTEGER);
+CREATE TABLE IF NOT EXISTS threads (
+  id TEXT PRIMARY KEY, title TEXT, auto_turns INTEGER NOT NULL DEFAULT 0, needs_owner_at INTEGER, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS members (
+  thread_id TEXT NOT NULL REFERENCES threads(id), handle TEXT NOT NULL, PRIMARY KEY (thread_id, handle));
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT NOT NULL, thread_id TEXT NOT NULL, from_device TEXT NOT NULL, body TEXT NOT NULL,
+  at INTEGER NOT NULL, read_at INTEGER, PRIMARY KEY (from_device, id));
+CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id, at);
+CREATE TABLE IF NOT EXISTS outbox (
+  id TEXT PRIMARY KEY, to_device TEXT NOT NULL, envelope TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+`;
+
+export const peersDbPath = (dir = appDir()): string => join(dir, "peers", "peers.db");
+
+/** Opens (and on first use creates) the peers database under `dir`: WAL, file mode 0600, tables made with IF NOT EXISTS. */
+export function openPeersDb(dir = appDir()): Database {
+  const path = peersDbPath(dir);
+  assertTestWriteSafe(path);
+  ensurePeersDir(dir);
+  const fresh = !existsSync(path);
+  const db = new Database(path, { create: true });
+  if (fresh) chmodSync(path, 0o600);
+  db.run("PRAGMA journal_mode = WAL");
+  db.run("PRAGMA foreign_keys = ON");
+  db.exec(SCHEMA);
+  return db;
+}
+
+/**
+ * Stores a received message once per (sender, id). False means this id was seen before (a replayed envelope): the caller drops it.
+ */
+export function recordMessage(db: Database, m: { id: string; thread: string; from: string; body: string; at: number }): boolean {
+  const r = db.query("INSERT OR IGNORE INTO messages (id, thread_id, from_device, body, at) VALUES (?, ?, ?, ?, ?)").run(m.id, m.thread, m.from, m.body, m.at);
+  return r.changes === 1;
+}
