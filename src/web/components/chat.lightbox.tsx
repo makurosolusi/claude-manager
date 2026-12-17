@@ -7,7 +7,7 @@ import { Z } from "@/lib/layers.ts";
 import { lightboxAct, shownIndex, stepIndex } from "@/lib/lightbox.keys.ts";
 
 /** One image the lightbox can show. */
-export interface LightboxImage { key: string; mime: string; label: string; size?: number; /** Names this image in its list (two entries can share a file); the viewer follows it when the list changes. Default: `key`. */ id?: string }
+export interface LightboxImage { key: string; mime: string; label: string; size?: number; /** Names this image in its list (two entries can share a file); the viewer follows it when the list changes. Default: `key`. */ id?: string; /** A remote http(s) address to show instead of the stored attachment `key` names. */ src?: string }
 
 const ZOOM = { min: 1, max: 8, step: 1.5, double: 2.5 } as const;
 /** How long a status note ("Copied") stays, in ms. */
@@ -93,7 +93,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
   const onMove = (e: ReactPointerEvent) => { if (drag.current) setPan({ x: e.clientX - drag.current.x, y: e.clientY - drag.current.y }); };
   // Every hook is above: an emptied list renders nothing while the effect closes the viewer.
   if (!image || index === null) return null;
-  const url = attachmentUrl(image.key);
+  const url = image.src ?? attachmentUrl(image.key);
   const copy = () => copyImage(url).then(() => say("Copied"), (e: unknown) => say(`Could not copy: ${(e as Error).message}`));
   const many = images.length > 1;
 
@@ -114,7 +114,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
       <div className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden" onWheel={onWheel} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => (drag.current = null)}
         onClick={(e) => e.target === e.currentTarget && onClose()}>
         {failed ? <ImagePlaceholder label={image.label} why={LOAD_FAILED} className="size-64 border-white/30 bg-white/5 text-white/80" /> : (
-          <img key={image.key} src={url} alt={image.label} draggable={false} onError={() => setFailed(true)} onDoubleClick={() => zoomTo(zoom > 1 ? 1 : ZOOM.double)}
+          <img key={image.key} src={url} alt={image.label} draggable={false} referrerPolicy={image.src ? "no-referrer" : undefined} onError={() => setFailed(true)} onDoubleClick={() => zoomTo(zoom > 1 ? 1 : ZOOM.double)}
             style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
             className={`max-h-full max-w-full object-contain select-none ${zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`} />
         )}
