@@ -1,4 +1,7 @@
+import { useEffect, useState } from "react";
 import type { LedgerResult, LedgerRow } from "../../browser/browser.ledger.ts";
+import { SkeletonBar } from "@/components/ui/skeleton.tsx";
+import { getSession, loadSession } from "@/lib/api.write.ts";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
 
@@ -10,6 +13,29 @@ const RESULT_VARIANT: Record<LedgerResult, "secondary" | "destructive" | "outlin
 
 /** HH:MM:SS of an epoch ms in the viewer's zone. */
 export const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour12: false });
+
+/**
+ * A thumbnail. The route needs the dashboard token, which an <img> cannot send, so the picture is fetched with it and shown
+ * from a blob link (freed on unmount); until then, or when the fetch fails, a grey box stands in (`data-thumb` names the route).
+ */
+export function Thumb({ url, alt }: { url: string; alt: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let made: string | null = null;
+    let live = true;
+    void (async () => {
+      const token = (getSession() ?? (await loadSession())).token;
+      const res = await fetch(url, { headers: token ? { "X-CM-Token": token } : {} });
+      if (!res.ok || !live) return;
+      made = URL.createObjectURL(await res.blob());
+      setSrc(made);
+    })().catch(() => { /* no picture: the grey box stays, the row still reads */ });
+    return () => { live = false; if (made) URL.revokeObjectURL(made); };
+  }, [url]);
+  return src
+    ? <a href={src} target="_blank" rel="noreferrer" className="shrink-0"><img src={src} alt={alt} className="h-14 w-24 rounded border object-cover object-top" /></a>
+    : <SkeletonBar className="h-14 w-24 shrink-0 border" />;
+}
 
 /** One action: its time, verb and result, the page, and the picture taken after a navigation. */
 export function TimelineRow({ row }: { row: LedgerRow }) {
@@ -25,9 +51,7 @@ export function TimelineRow({ row }: { row: LedgerRow }) {
         {row.target && <Truncate className="text-xs text-muted-foreground">{row.target}</Truncate>}
       </div>
       {row.thumb && (
-        <a href={thumbUrl(row.session, row.thumb)} target="_blank" rel="noreferrer" className="shrink-0" aria-label={`Page after ${row.verb} at ${clock(row.ts)}`}>
-          <img src={thumbUrl(row.session, row.thumb)} alt={`${row.target || "Page"} after ${row.verb}`} loading="lazy" className="h-14 w-24 rounded border object-cover object-top" />
-        </a>
+        <Thumb url={thumbUrl(row.session, row.thumb)} alt={`${row.target || "Page"} after ${row.verb}`} />
       )}
     </li>
   );

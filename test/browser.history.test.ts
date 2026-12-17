@@ -37,8 +37,10 @@ afterEach(async () => {
   rig.stop();
 });
 
-const get = async (path: string) => {
-  const res = await browserModule.read(undefined as never, new URL(`${BASE}${path}`));
+const TOKEN = "t".repeat(64); // test-only
+const get = async (path: string, auth = true) => {
+  const req = new Request(`${BASE}${path}`, { headers: auth ? { "x-cm-token": TOKEN } : {} });
+  const res = await browserModule.read(undefined as never, new URL(`${BASE}${path}`), req, { token: TOKEN, readOnly: false });
   return res!;
 };
 
@@ -104,6 +106,12 @@ describe("history listing and reads", () => {
     const img = await get("/api/browser/history/b-aaaa-1/thumbs/1700000000000.jpg");
     expect(img.headers.get("content-type")).toBe("image/jpeg");
     expect(await img.text()).toBe("jpegbytes");
+    // A picture of the page needs the dashboard token like the downloads route: none, a wrong one, or no session context is refused.
+    expect((await get("/api/browser/history/b-aaaa-1/thumbs/1700000000000.jpg", false)).status).toBe(403);
+    const bad = new Request(`${BASE}/api/browser/history/b-aaaa-1/thumbs/1700000000000.jpg`, { headers: { "x-cm-token": "x".repeat(64) } });
+    expect((await browserModule.read(undefined as never, new URL(bad.url), bad, { token: TOKEN, readOnly: false }))!.status).toBe(403);
+    expect((await browserModule.read(undefined as never, new URL(bad.url)))!.status).toBe(403);
+    expect((await browserModule.read(undefined as never, new URL(bad.url), bad, { token: null, readOnly: true }))!.status).toBe(403);
     expect((await get("/api/browser/history/b-aaaa-1/thumbs/..%2F..%2Fledger.jsonl")).status).toBe(400);
     expect((await get("/api/browser/history/b-aaaa-1/thumbs/5.jpg")).status).toBe(400);
     expect((await get("/api/browser/history/..%2Fx")).status).toBe(400);

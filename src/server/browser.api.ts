@@ -75,7 +75,7 @@ const isWrite = (method: string, p: string) => (method === "POST" && (p === SESS
 function read(url: URL, req?: Request, session?: WriteSession): Response | Promise<Response> {
   const path = trim(url.pathname);
   if (path === LEDGER_PATH) return ledgerResponse(url);
-  if (isHistoryRead(path)) return historyResponse(path, url, req);
+  if (isHistoryRead(path)) return historyResponse(path, url, req, session);
   if (isDownloadsRead(path)) {
     if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
     return checkRead(req, session) ?? readDownloads(path, url);

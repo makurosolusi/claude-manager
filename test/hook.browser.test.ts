@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { TESTER_PROMPT } from "../src/roles/prompts/tester.prompt.ts";
 import { outOfBandIn, outOfBandResult } from "../src/policy/browser.outofband.ts";
 import { hookEnv, runHookProc } from "./hook.fixture.ts";
 
@@ -13,14 +14,14 @@ const FLAGGED: [string, string, string][] = [
   ["/Users/me/.claude-manager/browser/bin/agent-browser-0.45.1 click @e1", "agent-browser", "browser click …"],
   ["npx agent-browser snapshot", "agent-browser", "browser snapshot …"],
   ["cd app && AB=1 agent-browser snapshot", "agent-browser", "browser snapshot …"],
-  ["npx playwright test", "playwright", "browser open"],
+  ["npx playwright open https://example.com", "playwright", "browser open"],
   ["bunx playwright screenshot https://example.com out.png", "playwright", "browser open"],
   ["npx -y playwright codegen example.com", "playwright", "browser open"],
-  ["npx @playwright/test test", "playwright", "browser open"],
-  ["pnpm dlx playwright test", "playwright", "browser open"],
-  ["npm exec playwright -- test", "playwright", "browser open"],
-  ["yarn playwright test", "playwright", "browser open"],
-  ["bash -c 'npx playwright test'", "playwright", "browser open"],
+  ["npx @playwright/test pdf https://example.com", "playwright", "browser open"],
+  ["pnpm dlx playwright codegen", "playwright", "browser open"],
+  ["npm exec playwright -- open example.com", "playwright", "browser open"],
+  ["yarn playwright screenshot example.com a.png", "playwright", "browser open"],
+  ["bash -c 'npx playwright open example.com'", "playwright", "browser open"],
   [`node -e "const { chromium } = require('playwright'); chromium.launch()"`, "playwright-script", "browser open"],
   [`bun -e "import { chromium } from 'playwright'; await chromium.launch()"`, "playwright-script", "browser open"],
   ["node --input-type=module <<'EOF'\nimport { chromium } from 'playwright-core';\nawait chromium.launch();\nEOF", "playwright-script", "browser open"],
@@ -74,8 +75,8 @@ describe("outOfBandResult: Bash forms", () => {
   });
 
   test("Monitor and PowerShell are read like Bash; other tools are left alone", () => {
-    expect(outOfBandResult(bash("npx playwright test", { tool_name: "Monitor" }))).not.toBeNull();
-    expect(outOfBandResult(bash("npx playwright test", { tool_name: "PowerShell" }))).not.toBeNull();
+    expect(outOfBandResult(bash("npx playwright codegen", { tool_name: "Monitor" }))!.decision).toBe("deny");
+    expect(outOfBandResult(bash("npx playwright codegen", { tool_name: "PowerShell" }))!.decision).toBe("deny");
     expect(outOfBandResult({ tool_name: "Read", tool_input: { file_path: "/x/playwright.config.ts" } })).toBeNull();
     expect(outOfBandResult({ tool_name: "Write", tool_input: { file_path: "a.ts", content: "import 'playwright'" } })).toBeNull();
   });
@@ -83,6 +84,50 @@ describe("outOfBandResult: Bash forms", () => {
   test("a command with none of the marker words is not parsed at all", () => {
     expect(outOfBandIn("ls -la && git status")).toBeNull();
   });
+});
+
+// A project's own Playwright test run: allowed, flagged, with a note pointing at `claude-manager browser` for ad-hoc browsing.
+const TEST_RUNS: [string, string][] = [
+  ["npx playwright test", "playwright-test"],
+  ["bunx playwright test e2e/login.spec.ts --headed", "playwright-test"],
+  ["bun x playwright test", "playwright-test"],
+  ["npx -y playwright test --project=chromium", "playwright-test"],
+  ["npx @playwright/test test", "playwright-test"],
+  ["pnpm dlx playwright test", "playwright-test"],
+  ["npm exec playwright -- test", "playwright-test"],
+  ["yarn playwright test", "playwright-test"],
+  ["bash -c 'npx playwright test'", "playwright-test"],
+  ["npx playwright show-report", "playwright-test"],
+  ["node e2e/run.mjs # import 'playwright'", "playwright-test-script"],
+  ["bun tests/browser/smoke.ts # import { chromium } from 'playwright'", "playwright-test-script"],
+  ["bun test e2e/login.spec.ts # import { test } from '@playwright/test'", "playwright-test-script"],
+];
+
+describe("outOfBandResult: the project's own Playwright test run", () => {
+  for (const [command, form] of TEST_RUNS) {
+    test(`allowed, flagged and noted: ${command.slice(0, 60)}`, () => {
+      const r = outOfBandResult(bash(command))!;
+      expect(r).toMatchObject({ decision: "default", notice: true, rule: `browser:outofband:${form}`, row: "tester" });
+      expect(r.reason).toContain("allowed");
+      expect(r.reason).toContain("browser open <url>");
+    });
+  }
+
+  test("a one-off script is still ad-hoc browsing even if it names a tests folder", () => {
+    for (const command of [
+      `node -e "require('playwright'); require('./e2e/x')"`,
+      "bun -e \"import { chromium } from 'playwright'\" tests/x.ts",
+      "node <<'EOF'\nimport 'playwright'; // tests/\nEOF",
+      "node /tmp/shot.mjs # import { chromium } from 'playwright'",
+    ]) expect(outOfBandResult(bash(command))).toMatchObject({ decision: "deny", rule: "browser:outofband:playwright-script" });
+  });
+});
+
+test("the tester role names the tool and refuses the direct ones", () => {
+  expect(TESTER_PROMPT).toContain("claude-manager browser");
+  expect(TESTER_PROMPT).toContain("claude-manager guide browser");
+  expect(TESTER_PROMPT).toContain("never agent-browser, Playwright or Chrome directly");
+  expect(TESTER_PROMPT).toContain("never ~/Pictures");
 });
 
 describe("outOfBandResult: Playwright MCP", () => {
@@ -120,6 +165,17 @@ describe("hook pre-tool-use end to end", () => {
     const ours = await runHookProc(CLI, e.env, JSON.stringify({ ...bash("claude-manager browser open https://example.com"), cwd: e.project }));
     expect(ours.stdout).not.toContain("opens a browser the owner cannot see");
     expect(e.auditLines().map((l) => JSON.parse(l).rule).filter((r: string) => r.startsWith("browser:outofband"))).toEqual(["browser:outofband:agent-browser"]);
+  });
+
+  test("a Playwright test run is not denied: the call goes on with a note and one flagged notice row", async () => {
+    e = hookEnv();
+    const r = await runHookProc(CLI, e.env, JSON.stringify({ ...bash("npx playwright test e2e/a.spec.ts"), cwd: e.project }));
+    const out = JSON.parse(r.stdout).hookSpecificOutput;
+    expect(out.permissionDecision).toBeUndefined();
+    expect(out.additionalContext).toContain("claude-manager browser");
+    expect(out.additionalContext).toContain("allowed");
+    const rows = e.auditLines().map((l) => JSON.parse(l)).filter((l) => l.rule.startsWith("browser:outofband"));
+    expect(rows).toMatchObject([{ decision: "notice", rule: "browser:outofband:playwright-test", tool: "Bash", role: "tester" }]);
   });
 
   test("the Playwright MCP tool is denied and logged the same way", async () => {

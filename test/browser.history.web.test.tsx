@@ -15,12 +15,14 @@ describe("timeline", () => {
     const html = renderToStaticMarkup(<HistoryTimeline rows={[row({ thumb: "1700000000000.jpg" }), row({ ts: T0 + 1, verb: "click", result: "error", reason: "exit-1", target: "" }), row({ ts: T0 + 2, verb: "fill", decision: "deny", result: "denied", reason: "paused" })]} />);
     expect(html).toContain("open");
     expect(html).toContain("example.com/login");
-    expect(html).toContain(`src="${thumbUrl("b-aaaa-1", "1700000000000.jpg")}"`);
+    // The picture needs the token, so it is fetched after mount; first paint is one grey box per thumbnail and never an unauthenticated <img>.
+    expect(html.match(/animate-pulse/g)).toHaveLength(1);
+    expect(thumbUrl("b-aaaa-1", "1700000000000.jpg")).toBe("/api/browser/history/b-aaaa-1/thumbs/1700000000000.jpg");
     expect(html).toContain("error");
     expect(html).toContain("exit-1");
     expect(html).toContain("refused");
     expect(html).toContain("paused");
-    expect(html.match(/<img/g)).toHaveLength(1);
+    expect(html).not.toContain("<img");
   });
 });
 

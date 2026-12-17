@@ -5,6 +5,7 @@ import { isHistoryName } from "../browser/browser.paths.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import { filterOf, intOf } from "./browser.ledger.api.ts";
 import { fail, STATUS } from "./policy.api.ts";
+import { checkRead, type WriteSession } from "./write.guard.ts";
 
 // The History tab's reads (owner's page; the ledger itself is browser.ledger.api.ts):
 //   GET /api/browser/history                            -> { sessions: (HistorySession & { live })[], total, limit, offset }  filters agent, profile, from, to
@@ -17,7 +18,7 @@ const FORBIDDEN = 403;
 export const isHistoryRead = (p: string) => p === HISTORY_PATH || ROUTE_RE.test(p);
 
 /** The answer to one History read. */
-export async function historyResponse(path: string, url: URL, req?: Request): Promise<Response> {
+export async function historyResponse(path: string, url: URL, req?: Request, session?: WriteSession): Promise<Response> {
   const live = new Set(readSessions().map((s) => s.id));
   if (path === HISTORY_PATH) {
     const f = filterOf(url.searchParams);
@@ -32,7 +33,10 @@ export async function historyResponse(path: string, url: URL, req?: Request): Pr
   const [, id = "", thumb] = ROUTE_RE.exec(path) ?? [];
   if (!isHistoryName(id)) return fail(STATUS.badRequest, "id: expected a browser session id (b-...)");
   if (thumb === undefined) return Response.json({ id, live: live.has(id), rows: await sessionTimeline(id) });
+  // A picture of the page: owner only, with the dashboard token and the same origin, like the downloads route.
   if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, "Only the owner's page reads browser thumbnails.");
+  const denied = checkRead(req, session);
+  if (denied) return denied;
   if (!THUMB_NAME_RE.test(thumb)) return fail(STATUS.badRequest, "name: expected <time>.jpg");
   const file = Bun.file(thumbPath(id, thumb));
   if (!(await file.exists())) return fail(STATUS.notFound, `no thumbnail ${thumb} in ${id}`);
