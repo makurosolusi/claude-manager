@@ -1,5 +1,7 @@
 import { loadConfig } from "../config/config.store.ts";
 import { APPS_SAMPLE_MS, sampleFront } from "../machine/apps.activity.ts";
+import { scanApps } from "../machine/apps.scan.ts";
+import { holdAlertTick } from "./apps.alert.ts";
 import { lessonsTick } from "../lessons/lessons.learn.ts";
 import { refreshPacks } from "../pack/pack.build.ts";
 import { cleanProjectsTick } from "../projects/projects.clean.run.ts";
@@ -49,10 +51,12 @@ export interface HostTimerDeps {
   watch: () => Promise<void>;
   vaultCopy: (managerId: string) => void;
   refreshInstalls: () => Promise<void>;
+  /** The owner's Telegram alert (a no-op result when no channel is paired). */
+  ownerAlert: (title: string, body: string) => string | undefined;
 }
 
 /** Starts every recurring host timer and returns them, so `onStopping` can clear them. */
-export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls }: HostTimerDeps): ReturnType<typeof setInterval>[] {
+export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, ownerAlert }: HostTimerDeps): ReturnType<typeof setInterval>[] {
   return [
     setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
     startLagWatch(log),
@@ -73,7 +77,8 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
     setInterval(() => (markTick("market"), void marketRefreshTick({
       log, notify: (text) => void runNotify(notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),
     })), MARKET_REFRESH_INTERVAL_MS),
-    setInterval(() => (markTick("apps"), void sampleFront(Date.now()).catch((err: unknown) => logOnce(log, `front-app sample failed: ${msg(err)}`))), APPS_SAMPLE_MS), // no-op off macOS
+    setInterval(() => (markTick("apps"), void sampleFront(Date.now()).catch((err: unknown) => logOnce(log, `front-app sample failed: ${msg(err)}`)),
+      void holdAlertTick({ ownerAlert, scan: scanApps, log }).catch((err: unknown) => log(`memory hold alert tick failed: ${msg(err)}`))), APPS_SAMPLE_MS), // both do nothing off macOS
     setInterval(() => {
       markTick("vault.copy");
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
