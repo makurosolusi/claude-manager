@@ -54,7 +54,7 @@ const realpathOrNull = (p: string) => {
 };
 
 /** The regular file at `rel` (symlinks to a file inside the root count); 404 when absent, 400 when it is not a file. */
-function fileAt(root: string, rel: string) {
+export function fileAt(root: string, rel: string) {
   if (touchesGit(rel)) throw new FileError(`${rel}: .git is not readable here`, STATUS.badRequest); // its config can hold a remote token
   const target = confine(root, rel, false);
   const real = realpathOrNull(target);
