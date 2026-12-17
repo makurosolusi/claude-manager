@@ -35,7 +35,7 @@ export async function applyPeers(ctx: PeersCtx, db: Database, verb: string, body
   if (missing) return fail(BAD_REQUEST, `${missing} is required`);
   const text = str(body[MAIN_FIELD[verb] ?? "device"]);
   if (verb === "invite") return Response.json(await createInvite(ctx, db, body.mine === true ? "mine" : "contact"));
-  if (verb === "join") return Response.json({ contact: await joinLink(ctx, db, text) });
+  if (verb === "join") return Response.json({ contact: await joinLink(ctx, db, text, { mine: body.mine === true }) });
   if (verb === "name") return rename(ctx, text);
   if (verb === "hide") {
     const list = Array.isArray(body.projects) ? body.projects.filter((p): p is string => typeof p === "string").slice(0, MAX_HIDDEN) : null;

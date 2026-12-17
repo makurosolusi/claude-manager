@@ -47,18 +47,28 @@ describe("invite, join, link", () => {
     expect(await syncLinks(a.ctx, a.db)).toBe(1);
   });
 
-  test("a link made with --mine marks both sides as own devices; the link works once", async () => {
+  test("a link made with --mine and joined with --mine marks both sides as own devices; the link works once", async () => {
     const r = await relay();
     const a = await makeDevice("alpha", r.url, dirs);
     const b = await makeDevice("beta", r.url, dirs);
     const c = await makeDevice("gamma", r.url, dirs);
     const { link } = await createInvite(a.ctx, a.db, "mine");
-    await joinLink(b.ctx, b.db, link);
+    await joinLink(b.ctx, b.db, link, { mine: true });
     await pollOnce(a.ctx, a.db);
     expect(listContacts(a.db).map((x) => x.trust)).toEqual(["mine"]);
     expect(listContacts(b.db).map((x) => x.trust)).toEqual(["mine"]);
     await expect(joinLink(c.ctx, c.db, link)).rejects.toThrow(/not valid/);
     expect(listContacts(c.db)).toEqual([]);
+  });
+
+  test("an inviter's card that claims mine does not make the joiner store it as mine", async () => {
+    const r = await relay();
+    const a = await makeDevice("alpha", r.url, dirs);
+    const b = await makeDevice("beta", r.url, dirs);
+    const { link } = await createInvite(a.ctx, a.db, "mine"); // the card says trust: "mine"
+    const c = await joinLink(b.ctx, b.db, link);
+    expect(c.trust).toBe("contact");
+    expect(listContacts(b.db).map((x) => x.trust)).toEqual(["contact"]);
   });
 
   test("messages flow both ways and are stored once per id", async () => {

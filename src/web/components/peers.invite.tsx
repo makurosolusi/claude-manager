@@ -46,6 +46,7 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
 /** Joins the device that made a code. */
 export function JoinPanel({ onJoined, onClose }: { onJoined: (name: string) => void; onClose: () => void }) {
   const [link, setLink] = useState("");
+  const [mine, setMine] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
@@ -54,7 +55,7 @@ export function JoinPanel({ onJoined, onClose }: { onJoined: (name: string) => v
     setBusy(true);
     setError(null);
     try {
-      onJoined((await joinWithLink(link.trim())).contact.name);
+      onJoined((await joinWithLink(link.trim(), mine)).contact.name);
     } catch (err) {
       setError(couldnt("join with this code", msg(err)));
     } finally {
@@ -71,6 +72,7 @@ export function JoinPanel({ onJoined, onClose }: { onJoined: (name: string) => v
         <Input aria-label="Invite code" placeholder="cm-link:…" value={link} onChange={(e) => setLink(e.target.value)} className="min-w-0 flex-1 font-mono" />
         <Button type="submit" size="sm" disabled={busy || !link.trim()}>{busy ? "Joining…" : "Join"}</Button>
       </form>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> This is one of my devices</label>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
     </section>
   );

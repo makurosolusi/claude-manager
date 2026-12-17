@@ -130,7 +130,7 @@ describe("contacts", () => {
     expect((await call(req("POST", "/api/peers/hide", { projects: ["app"] }))).body).toEqual({ hidden: ["app"] });
     expect((await call(req("POST", "/api/peers/hide", { projects: "app" }))).status).toBe(400);
     const made = await createInvite(other.ctx, other.db, "mine");
-    const joined = await call(req("POST", "/api/peers/join", { link: made.link }));
+    const joined = await call(req("POST", "/api/peers/join", { link: made.link, mine: true })); // the owner's own flag, not the card's claim
     expect(joined).toMatchObject({ status: 200, body: { contact: { name: "phone", trust: "mine" } } });
     const invite = await call(req("POST", "/api/peers/invite", { mine: true }));
     expect(invite.body.link).toMatch(/^cm-link:/);

@@ -1,4 +1,5 @@
 // Laptop-side helpers of the remotes supervisor: the tunnel probe, its latency filter and the orphaned-ssh cleanup.
+import { processCommandOf } from "../system/proc.info.ts";
 
 /** One probe's timeout. */
 export const PROBE_TIMEOUT_MS = 3_000;
@@ -42,7 +43,7 @@ export function isTunnelCommand(command: string, localPort: number, needles: rea
 /** Seams of `killOrphanTunnel`: the process's command line (null = gone), and the signal. */
 export interface OrphanOps { command(pid: number): string | null; kill(pid: number): void }
 const realOrphanOps: OrphanOps = {
-  command: (pid) => { const ps = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)]); return ps.exitCode === 0 ? ps.stdout.toString() : null; },
+  command: (pid) => processCommandOf(pid),
   kill: (pid) => process.kill(pid, "SIGTERM"),
 };
 

@@ -47,7 +47,7 @@ export function createAutoLinker(d: AutoLinkDeps): AutoLinker {
     if (typeof link !== "string") throw new Error("did not make an invite");
     // The invite must come from the device that just named itself: a node must not slip in another device's code.
     if (parseLink(link)?.inviter !== id) throw new Error("its invite is from another device than the node itself: not joined");
-    await joinLink(ctx, db, link);
+    await joinLink(ctx, db, link, { mine: true }); // the inviter id was checked above: this is the owner's own node
   }
 
   return {

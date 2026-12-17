@@ -5,6 +5,7 @@ import { autopilotOn, recordAutopilot } from "../policy/autopilot.record.ts";
 import { canApplyHook, DEV_POLICY_ENV, hookCommand } from "../policy/policy.hook.ts";
 import { launchHidden } from "../machine/launch.win.ts";
 import { winProcess, type WinProcRun } from "../machine/process.list.win.ts";
+import { processCommandOf } from "../system/proc.info.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { HostDownError, pingHost } from "./host.client.ts";
@@ -47,8 +48,7 @@ export function isHostProcess(pid: number, platform: string = process.platform, 
       return true;
     }
   }
-  const out = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
-  return new TextDecoder().decode(out.stdout).includes(SERVE_ARGS.join(" "));
+  return processCommandOf(pid)?.includes(SERVE_ARGS.join(" ")) ?? false;
 }
 
 function withCause(text: string): string {

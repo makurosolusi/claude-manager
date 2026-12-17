@@ -1,0 +1,1 @@
+**Works on Linux without `ps`.** On minimal Debian and Ubuntu images claude-manager now reads `/proc` for process checks, and `claude-manager doctor` warns "ps not found; using /proc" with the fix `sudo apt install procps`.
