@@ -26,12 +26,12 @@ Options:
   --tab <tab>           A tab of the page, e.g. open claude --tab memory
   --show <name=value>   A view of the page, e.g. open protection --show view=advanced
   --project <dir>       Filter the page to a project
-  --print               Only print the address; open nothing
-  --start               Start the dashboard first when it is not running
-  --list                Every page: what is there, where in the sidebar, which command does the same
+  --print               Only print the address; open nothing, and start nothing unless --start is also given
+  --start               Start the dashboard when it is not running (the default, except with --print)
+  --list               Every page: what is there, where in the sidebar, which command does the same
   --json                {"ok":true,"url":...,"running":...,"opened":...}
 
-Without --start nothing is started: the address is printed with how to start the dashboard.
+When the dashboard is not running it is started first (one line says so); with --print alone nothing is started.
 Exit codes: 0 done, 1 not found or not started, 2 wrong usage.`;
 
 const START_WAIT_MS = 15_000;
@@ -103,16 +103,19 @@ export async function runOpen(args: string[], deps: OpenDeps = {}): Promise<numb
       db.close();
     }
     let entry = running();
-    if (!entry && v.start) {
+    let started = false;
+    if (!entry && (!v.print || v.start)) { // --print alone never starts anything; --print --start still does (the native app relies on it)
       await (deps.start ?? (() => startDashboard(running)))();
       entry = running();
+      started = true;
     }
     const url = `http://127.0.0.1:${entry?.port ?? (await loadConfig()).dashboardPort ?? DEFAULT_DASHBOARD_PORT}/${hash}`;
     const opened = !v.print && entry !== null && (deps.browse ?? browse)(url) !== false;
     if (v.json) out(JSON.stringify({ ok: true, url, running: entry !== null, opened }));
     else {
+      if (started) out("The dashboard was not running; started it.");
       out(url);
-      if (!entry) out("The dashboard is not running. Add --start, or start it with: claude-manager dashboard");
+      if (!entry) out("The dashboard is not running. Start it with: claude-manager dashboard");
     }
     return 0;
   });

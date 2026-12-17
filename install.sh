@@ -3,7 +3,7 @@
 #   curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/download/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- --version 2.3.1 --quiet
 # Env: CLAUDE_MANAGER_VERSION (default latest), CLAUDE_MANAGER_INSTALL_DIR (default ~/.local/bin),
-#      CLAUDE_MANAGER_QUIET=1, CLAUDE_MANAGER_FORCE=1, NO_COLOR, HTTPS_PROXY.
+#      CLAUDE_MANAGER_QUIET=1, CLAUDE_MANAGER_FORCE=1, CLAUDE_MANAGER_NO_SERVICE=1, NO_COLOR, HTTPS_PROXY.
 # Everything lives in functions and `main` is called on the last line, so a truncated download runs nothing.
 set -eu
 
@@ -23,10 +23,14 @@ Usage: install.sh [options]
   -V, --version X   install release X (default: latest)
   -f, --force       reinstall even when up to date, and replace a file that is not claude-manager
   -q, --quiet       print only warnings and errors
+      --no-service  do not install the user service (the dashboard at login)
   -h, --help        show this help
 
+After the download it puts the install folder on your PATH, runs "claude-manager install" and installs the user
+service (skipped where no user service manager is available).
+
 Env: CLAUDE_MANAGER_VERSION, CLAUDE_MANAGER_INSTALL_DIR (default ~/.local/bin), CLAUDE_MANAGER_QUIET=1,
-     CLAUDE_MANAGER_FORCE=1, NO_COLOR, HTTPS_PROXY
+     CLAUDE_MANAGER_FORCE=1, CLAUDE_MANAGER_NO_SERVICE=1, NO_COLOR, HTTPS_PROXY
 EOF
 }
 
@@ -216,6 +220,7 @@ parse_args() {
       -h | --help) usage; exit 0 ;;
       -q | --quiet) QUIET=1 ;;
       -f | --force) FORCE=1 ;;
+      --no-service) NO_SERVICE=1 ;;
       -V | --version)
         [ $# -ge 2 ] || fail "$1 needs a value" "Example: --version 2.3.1"
         VERSION="$2"; shift ;;
@@ -296,43 +301,71 @@ verify() {
   fi
 }
 
-next_steps() {
+# run_cm ARGS...: runs the installed binary. stdin is closed (under `curl | sh` it is this script); --quiet hides its stdout.
+run_cm() {
+  if [ "$QUIET" = 1 ]; then "$dest" "$@" </dev/null >/dev/null; else "$dest" "$@" </dev/null; fi
+}
+
+# Puts INSTALL_DIR on PATH for new shells. zsh and bash (Linux) get the marked block that `claude-manager install` writes
+# (src/install/ssh.path.ts); any other shell gets one marked line from here. Re-running adds nothing twice.
+setup_path() {
+  case ":$PATH:" in *":$INSTALL_DIR:"*) return 0 ;; esac
+  path_line="export PATH=\"$INSTALL_DIR:\$PATH\""
+  path_mark="# claude-manager PATH (install.sh)"
+  block_rc=""; rc=""
+  case "$(basename "${SHELL:-sh}"):$os" in
+    zsh:*) block_rc="$HOME/.zshenv"; rc="$block_rc" ;;
+    bash:linux) block_rc="$HOME/.bashrc"; rc="$block_rc" ;;
+    bash:*) rc="$HOME/.bash_profile" ;;
+    fish:*) rc="$HOME/.config/fish/conf.d/claude-manager.fish"; path_line="fish_add_path $INSTALL_DIR" ;;
+    *) rc="$HOME/.profile" ;;
+  esac
+  if [ -n "$block_rc" ] && grep -qF ">>> claude-manager PATH >>>" "$block_rc" 2>/dev/null; then
+    info "PATH: $INSTALL_DIR is added in $block_rc; open a new terminal"
+    return 0
+  fi
+  if grep -qF "$path_mark" "$rc" 2>/dev/null; then
+    info "PATH: $INSTALL_DIR is already added in $rc; open a new terminal"
+    return 0
+  fi
+  if mkdir -p "$(dirname "$rc")" 2>/dev/null && printf '\n%s\n%s\n' "$path_mark" "$path_line" >>"$rc" 2>/dev/null; then
+    info "PATH: added $INSTALL_DIR to $rc; open a new terminal"
+  else
+    warn "could not edit $rc. Fix: add this line to your shell profile: $path_line"
+  fi
+}
+
+# The user service (launchd agent or systemd --user unit, never root or system-wide), so the dashboard outlives the terminal.
+# Skipped, with the reason, where no user service manager answers (containers, CI, ssh without a session).
+setup_service() {
+  if [ "$NO_SERVICE" = 1 ]; then info "service: skipped (--no-service or CLAUDE_MANAGER_NO_SERVICE)"; return 0; fi
+  uid="$(id -u 2>/dev/null || true)"
+  if [ "$uid" = 0 ]; then info "service: skipped, running as root (the service is per user; run this as your own user)"; return 0; fi
+  if [ "$os" = darwin ]; then
+    if ! command -v launchctl >/dev/null 2>&1 || ! launchctl print "gui/$uid" >/dev/null 2>&1; then
+      info "service: skipped, launchd has no login session for you here (headless or ssh); later: $dest service install"; return 0
+    fi
+  elif ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
+    info "service: skipped, no systemd --user session (container, CI or su); later: $dest service install"; return 0
+  fi
+  step "Installing the user service (keeps the dashboard running after you log out)"
+  if ! run_cm service install; then
+    warn "the service was not installed. Fix: run: $dest service install   (opt out with --no-service)"
+  fi
+}
+
+# What the manual steps used to be: PATH, `install`, `service install`. Each reports its own failure and the others still run.
+setup_after() {
   on_path=1
   case ":$PATH:" in *":$INSTALL_DIR:"*) ;; *) on_path=0 ;; esac
-  cmd="$BIN"
-  [ "$on_path" = 1 ] || cmd="$dest"
-  if [ "$on_path" = 0 ]; then
-    warn "$INSTALL_DIR is not in PATH"
+  [ "$on_path" = 1 ] || warn "$INSTALL_DIR is not in PATH"
+  step "Setting up (claude-manager install)"
+  if ! run_cm install; then
+    warn "claude-manager install failed (hooks still run ${old_version:-the previous version}). Fix: run: $dest install"
   fi
-  if [ "$QUIET" = 1 ]; then return 0; fi
-  path_line="export PATH=\"$INSTALL_DIR:\$PATH\""
-  # shellcheck disable=SC2088 # the tilde is printed for the user to read, not expanded
-  case "$(basename "${SHELL:-sh}")" in
-    zsh) profile="~/.zshrc" ;;
-    bash) profile="~/.bashrc" ;;
-    fish) profile=""; path_line="fish_add_path $INSTALL_DIR" ;;
-    *) profile="your shell profile" ;;
-  esac
-  n=1
-  printf '\nNext steps:\n'
-  if [ "$on_path" = 0 ] && [ "$mismatch" = 0 ]; then
-    printf '  %s. Put %s on your PATH%s:  %s\n' "$n" "$INSTALL_DIR" "${profile:+ (add to $profile)}" "$path_line"; n=$((n + 1))
-  fi
-  if [ "$mismatch" = 1 ]; then
-    printf '  %s. %s install    (hooks still run %s until you do; this relinks the live copy)\n' "$n" "$cmd" "${old_version:-the previous version}"
-  else
-    printf '  %s. %s install    (sets up roles, hooks and policy)\n' "$n" "$cmd"
-  fi
-  n=$((n + 1))
-  if [ "$on_path" = 0 ] && [ "$mismatch" = 1 ]; then
-    printf '  %s. Put %s on your PATH%s:  %s\n' "$n" "$INSTALL_DIR" "${profile:+ (add to $profile)}" "$path_line"; n=$((n + 1))
-  fi
-  printf '  %s. %s doctor     (checks the setup)\n' "$n" "$cmd"
-  n=$((n + 1))
-  # Over ssh with no display this is a server: the dashboard should outlive the login.
-  if [ "$os" = linux ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ] && { [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_TTY:-}" ]; }; then
-    printf '  %s. %s service install    (keeps the dashboard running after you log out)\n' "$n" "$cmd"
-  fi
+  setup_path
+  setup_service
+  [ "$QUIET" = 1 ] || printf '\nDone. Check the setup any time with: %s doctor\n' "$dest"
 }
 
 main() {
@@ -342,6 +375,7 @@ main() {
   INSTALL_DIR="${CLAUDE_MANAGER_INSTALL_DIR:-${HOME:-}/.local/bin}"
   QUIET=0; [ -z "${CLAUDE_MANAGER_QUIET:-}" ] || [ "${CLAUDE_MANAGER_QUIET:-}" = 0 ] || QUIET=1
   FORCE=0; [ -z "${CLAUDE_MANAGER_FORCE:-}" ] || [ "${CLAUDE_MANAGER_FORCE:-}" = 0 ] || FORCE=1
+  NO_SERVICE=0; [ -z "${CLAUDE_MANAGER_NO_SERVICE:-}" ] || [ "${CLAUDE_MANAGER_NO_SERVICE:-}" = 0 ] || NO_SERVICE=1
   RETRIES=3
   RETRY_DELAY="${CLAUDE_MANAGER_RETRY_DELAY:-2}"
   ROSETTA=0
@@ -394,12 +428,11 @@ main() {
   # Replace the link itself, never write through it: the live copy hooks run is promoted only by `claude-manager install`.
   chmod 755 "$TMP/$asset"
   mv -f "$TMP/$asset" "$dest"
-  mismatch=0; [ "$was_link" = 0 ] || mismatch=1
   good "Installed claude-manager $new_version"
-  if [ "$mismatch" = 1 ]; then
-    warn "$dest was a link to ${link_target:-the live copy}; it is now a regular file. Hooks still run ${old_version:-the previous version} until you run: $BIN install"
+  if [ "$was_link" = 1 ]; then
+    info "$dest was a link to ${link_target:-the live copy}; it is now a regular file, and the install step below relinks the live copy"
   fi
-  next_steps
+  setup_after
 }
 
 main "$@"

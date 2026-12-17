@@ -149,10 +149,27 @@ describe("list, open, tunnel, rm", () => {
     expect(err[0]).toMatch(/does not resolve noc\.localhost.*Safari on a Mac whose resolver lacks \*\.localhost/);
   });
 
-  test("open refuses an unknown remote and a stopped tunnel", async () => {
+  test("open refuses an unknown remote, and --print refuses a stopped tunnel", async () => {
     await expect(run(["open", "ghost"])).rejects.toThrow(/not found/);
     await run(["tunnel", "down", "noc"]);
-    await expect(run(["open", "noc"])).rejects.toThrow(/tunnel of noc is off/);
+    await expect(run(["open", "noc", "--print"])).rejects.toThrow(/tunnel of noc is off/);
+    expect(tunnels()[0]).toMatchObject({ tunnelOn: 0 });
+  });
+
+  test("open turns a stopped tunnel on, then opens", async () => {
+    await run(["tunnel", "down", "noc"]);
+    opened = [];
+    await run(["open", "noc"]);
+    expect(tunnels()[0]).toMatchObject({ tunnelOn: 1 });
+    expect(opened).toHaveLength(1);
+    expect(err[0]).toMatch(/tunnel of noc was off; turning it on/);
+  });
+
+  test("open shows the real error when the tunnel cannot start", async () => {
+    await run(["tunnel", "down", "noc"]);
+    status = JSON.stringify({ protocol: 1, nodeVersion: "3.1.0", claudeSignedIn: true });
+    await expect(run(["open", "noc"])).rejects.toThrow(/does not report its dashboard port/);
+    expect(tunnels()[0]).toMatchObject({ tunnelOn: 0 });
   });
 
   test("tunnel down keeps the port, up refreshes the remote port and both kick the host", async () => {

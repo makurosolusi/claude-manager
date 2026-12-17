@@ -100,7 +100,7 @@ async function install(opts: Parameters<typeof spawnInstall>[0] = {}) {
 
 for (const sh of shells) {
   unix.describe(`install.sh under ${sh}`, () => {
-    test("fresh install: steps, mode 755, PATH warning, next steps in order", async () => {
+    test("fresh install: steps, mode 755, PATH warning, then setup in order", async () => {
       serveOk();
       const r = await install({ sh });
       expect(r.code).toBe(0);
@@ -110,29 +110,12 @@ for (const sh of shells) {
       for (const s of ["Detecting platform", "Resolving version", "Installing claude-manager 1.2.3", "Downloading", "Verifying checksum", "Installing to"]) {
         expect(r.out).toContain(s);
       }
-      const at = ["Put ", " install ", " doctor "].map((s) => r.out.indexOf(s, r.out.indexOf("Next steps")));
+      const at = ["Setting up (claude-manager install)", "PATH:", "Done."].map((s) => r.out.indexOf(s));
       expect(at[0]).toBeGreaterThan(0);
       expect(at[1]).toBeGreaterThan(at[0]!);
       expect(at[2]).toBeGreaterThan(at[1]!);
+      expect(r.out).not.toContain("Next steps");
       expect(readdirSync(bindir)).toEqual(["claude-manager"]); // no temp leftovers
-    });
-
-    test("service install is a next step only on Linux over ssh with no display", async () => {
-      serveOk();
-      const ssh = { SSH_CONNECTION: "10.0.0.2 50000 10.0.0.1 22" }; // test-only
-      const cases: [Record<string, string>, boolean][] = [
-        [ssh, process.platform === "linux"],
-        [{ ...ssh, DISPLAY: ":0" }, false],
-        [{ ...ssh, WAYLAND_DISPLAY: "wayland-0" }, false],
-        [{}, false],
-      ];
-      for (const [env, shown] of cases) {
-        rmSync(bindir, { recursive: true, force: true });
-        const r = await install({ sh, env });
-        expect(r.code).toBe(0);
-        expect(r.out.includes("service install")).toBe(shown);
-        if (shown) expect(r.out.indexOf("service install")).toBeGreaterThan(r.out.indexOf(" doctor "));
-      }
     });
 
     test("update shows what it replaces", async () => {
@@ -313,6 +296,18 @@ unix.test("--quiet and CLAUDE_MANAGER_QUIET=1 print nothing on success", async (
   expect(b.code).toBe(0);
 });
 
+unix.test("--no-service and CLAUDE_MANAGER_NO_SERVICE=1 skip the service; CLAUDE_MANAGER_NO_SERVICE=0 does not", async () => {
+  serveOk();
+  const a = await install({ args: ["--no-service"] });
+  expect(a.out).toContain("service: skipped (--no-service or CLAUDE_MANAGER_NO_SERVICE)");
+  rmSync(bindir, { recursive: true });
+  const b = await install({ env: { CLAUDE_MANAGER_NO_SERVICE: "1" } });
+  expect(b.out).toContain("service: skipped (--no-service or CLAUDE_MANAGER_NO_SERVICE)");
+  rmSync(bindir, { recursive: true });
+  const c = await install({ env: { CLAUDE_MANAGER_NO_SERVICE: "0" } });
+  expect(c.out).not.toContain("--no-service or");
+});
+
 unix.test("works piped into `sh -s -- --quiet` (the curl | sh form)", async () => {
   serveOk();
   const proc = Bun.spawn(["sh", "-s", "--", "--quiet"], {
@@ -349,7 +344,7 @@ unix.test("a truncated script runs nothing", async () => {
 });
 
 unix.describe("an existing claude-manager at the destination", () => {
-  test("a symlink to the live binary is replaced by the file, with a clear hooks warning first in the next steps", async () => {
+  test("a symlink to the live binary is replaced by the file, and the install step relinks the live copy", async () => {
     serveOk();
     const live = join(dir, "live", "claude-manager");
     mkdirSync(join(dir, "live"));
@@ -361,9 +356,9 @@ unix.describe("an existing claude-manager at the destination", () => {
     expect(() => readlinkSync(r.bin)).toThrow(); // no longer a link
     expect(readFileSync(r.bin, "utf8")).toBe(BIN);
     expect(readFileSync(live, "utf8")).toBe(binFor("1.0.0")); // never written through
-    expect(r.err).toContain("Hooks still run 1.0.0");
+    expect(r.out).toContain("it is now a regular file");
     expect(r.out).toContain("Updating 1.0.0 -> 1.2.3");
-    expect(r.out).toMatch(/Next steps:\n {2}1\. \S*claude-manager install\s+\(hooks still run 1\.0\.0/);
+    expect(r.out).toContain("Setting up (claude-manager install)");
   });
 
   test("up to date compares with the live version behind the link", async () => {
