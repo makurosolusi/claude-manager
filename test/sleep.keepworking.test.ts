@@ -32,6 +32,7 @@ describe("stopDecision: the marker with open tasks", () => {
     if (r.decision !== "block") throw new Error("expected block");
     expect(r.nextCount).toBe(1);
     expect(r.reason).toContain("Your report says done, but these tasks are still open: Task number 1 to finish; Task number 2 to finish;");
+    expect(r.reason).toContain('TaskUpdate it with owner "owner"');
     expect(r.reason).toContain("Task number 5 to finish");
     expect(r.reason).not.toContain("Task number 6");
     // same open set again (no progress): the stop is accepted

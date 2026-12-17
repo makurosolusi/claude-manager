@@ -32,5 +32,6 @@ export function uncoveredTasks(message: string, tasks: readonly OpenTask[]): Ope
 export function openTasksReason(open: readonly OpenTask[]): string {
   const titles = open.slice(0, SHOWN_MAX).map((t) => t.text.slice(0, TITLE_MAX)).join("; ");
   return `Your report says done, but these tasks are still open: ${titles}. Pick the next one that is not blocked by the owner and keep going. ` +
+    `A task that waits on the owner's answer or decision: TaskUpdate it with owner "owner". ` +
     `Stop only when every remaining task is marked owner-blocked in your report under 'Queued for the owner', then write the report again.`;
 }
