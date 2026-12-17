@@ -1,6 +1,6 @@
 // The Work board's shapes (workboard-spec §1, re-based on tasks by tasks-plan §12). Types and constants only, no node imports.
 
-export type StepState = "done" | "doing" | "next" | "blocked";
+export type StepState = "done" | "doing" | "review" | "next" | "blocked";
 
 /** One checklist row: a task of this manager. `id` = `T-<task id>`; `owner` = assignee name, else role; `why` = the task's why. */
 export interface Step {

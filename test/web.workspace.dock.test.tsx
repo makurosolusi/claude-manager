@@ -121,11 +121,14 @@ describe("compact team card", () => {
     expect(out).toContain('aria-label="Bots at work"');
     expect(out).toContain(">Working<");
     expect(out).toContain("9 idle");
+    expect(out).toContain("+3"); // six faces and the rest as a chip, so the count and the faces agree
+    expect(out).not.toContain("the rest quiet");
     expect(out).toContain("max-h-56");
   });
   test("an all-idle team is one quiet row", () => {
     const out = dock(true, { team: { team, bots: [bot("a", "idle"), bot("b", "idle")], managerId: "m1", workers: null, readOnly: false } });
-    expect(out).toContain("2 bots · all quiet");
+    expect(out).toContain(">2 bots<");
+    expect(out).toContain('title="The whole team is quiet"');
   });
 });
 
@@ -138,6 +141,7 @@ describe("work summary", () => {
     const later = workSummary(board(steps.map((s) => (s.id === "T-1" ? { ...s, state: "doing" as const } : s))));
     expect(later.top.map((s) => s.id)).toEqual(["T-1", "T-3", "T-4"]); // a state change keeps the row in place
     expect(workMeta(board(steps))).toBe("1 doing · 3 next · 1 blocked");
+    expect(workMeta(board([step("T-7", "doing"), step("T-8", "review"), step("T-9", "review")]))).toBe("1 doing · 2 in review"); // reported work is not "doing"
     expect(workMeta(board())).toBe("No open tasks");
     expect(workMeta(null)).toBe("");
   });

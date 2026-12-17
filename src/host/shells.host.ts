@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import { listTasks } from "../tasks/tasks.store.ts";
+import { listTasks, openRuns } from "../tasks/tasks.store.ts";
 import type { HostHandlers } from "./host.socket.ts";
 import type { ShellInfo } from "./shells.types.ts";
 import type { ShellTracker } from "./workers.shells.ts";
@@ -38,9 +38,15 @@ export function shellHandlers(d: ShellsDeps): HostHandlers {
     if (typeof a.taskId !== "string" || !tracker?.has(a.taskId)) throw notFound(`manager ${rec.id} has no background shell ${String(a.taskId).slice(0, 40)}`);
     return { tracker, taskId: a.taskId };
   };
-  /** The manager's task in progress, when it has exactly one: with several the shell's own task is not known, so none is claimed. */
+  /**
+   * The task a worker runs for the manager right now, when exactly one does: with several the shell's own task is not known, so none is
+   * claimed. A task is "in progress" also after its worker ended (the row stays until someone moves it), so only a task with an open
+   * run counts; else a finished task's name would sit on a shell the live worker started.
+   */
   const taskOf = (managerId: string): ShellInfo["task"] => {
-    const open = d.db ? listTasks(d.db, { managerId, status: ["in_progress"], limit: 2 }).items : [];
+    if (!d.db) return undefined;
+    const live = new Set(openRuns(d.db, managerId).map((r) => r.taskId));
+    const open = listTasks(d.db, { managerId, status: ["in_progress", "review"], limit: 200 }).items.filter((t) => live.has(t.id));
     const t = open.length === 1 ? open[0] : undefined;
     return t ? { ref: `T-${t.id}`, title: t.title } : undefined;
   };

@@ -16,11 +16,16 @@ describe("steps", () => {
     const b = buildBoard(input({ tasks: [
       task(5, "todo", { priority: 1 }), task(2, "todo", { priority: 1 }), task(4, "blocked", { why: "needs key" }), task(3, "review", { assigneeRole: "coder" }),
       task(1, "in_progress", { assigneeName: "ann", assigneeRole: "coder" }), task(6, "cancelled"), task(7, "backlog"),
-    ] }));
-    expect(b.steps.map((s) => `${s.id}:${s.state}`)).toEqual(["T-1:doing", "T-3:doing", "T-4:blocked", "T-2:next", "T-5:next", "T-7:next"]);
+    ], runs: [{ taskId: 1, workerKey: "ann" }] }));
+    expect(b.steps.map((s) => `${s.id}:${s.state}`)).toEqual(["T-1:doing", "T-3:review", "T-4:blocked", "T-2:next", "T-5:next", "T-7:next"]);
     expect(b.steps[0]?.owner).toBe("ann");
     expect(b.steps[1]?.owner).toBe("coder");
     expect(b.steps[2]?.why).toBe("needs key");
+  });
+  test("Doing is live work only: a worker that ended leaves its task out of Doing", () => {
+    const tasks = [task(1, "in_progress"), task(2, "in_progress"), task(3, "review"), task(4, "review")];
+    const b = buildBoard(input({ tasks, runs: [{ taskId: 1, workerKey: "w1" }, { taskId: 4, workerKey: "w4" }] }));
+    expect(b.steps.map((s) => `${s.id}:${s.state}`)).toEqual(["T-1:doing", "T-2:next", "T-3:review", "T-4:doing"]);
   });
   test("done tasks show only when done after the previous card", () => {
     const prevCard = { at: new Date(NOW - 1000).toISOString(), state: "done" as const, done: [], debt: [], next: [], open: 0 };

@@ -16,7 +16,7 @@ import { Z } from "@/lib/layers.ts";
 import { Portal } from "@/components/ui/portal.tsx";
 
 const STATE_LABEL: Record<StepState, { label: string; tone: ToneKey }> = {
-  doing: { label: "Doing", tone: "info" }, next: { label: "Next", tone: "neutral" }, blocked: { label: "Blocked", tone: "danger" }, done: { label: "Done", tone: "success" },
+  doing: { label: "Doing", tone: "info" }, review: { label: "Review", tone: "warning" }, next: { label: "Next", tone: "neutral" }, blocked: { label: "Blocked", tone: "danger" }, done: { label: "Done", tone: "success" },
 };
 /** Plain label of a debt kind. */
 export const DEBT_LABEL: Record<Debt["kind"], string> = {
@@ -58,12 +58,14 @@ export function NowItem({ row, onOpen }: { row: NowRow; /** A shell row opens it
   );
 }
 
+const taskMeta = (s: Step) => [s.owner, s.state === "blocked" ? s.why : undefined].filter(Boolean).join(" · ");
+
 /** One task as a link to the Tasks tab: state badge, id, text, owner and why it is blocked. */
 export const StepItem = ({ step: s }: { step: Step }) => (
   <li className="min-w-0">
     <a href={taskHref(s.id)} className={`flex min-h-8 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>
-      <span className="flex items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone}>{STATE_LABEL[s.state].label}</ToneBadge><span className={`truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{stripTaskId(s.text)}</span></span>
-      {(s.owner || (s.state === "blocked" && s.why)) && <span className="truncate pl-1 text-xs text-muted-foreground">{[s.owner, s.state === "blocked" ? s.why : undefined].filter(Boolean).join(" · ")}</span>}
+      <span className="flex min-w-0 items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone} className="shrink-0">{STATE_LABEL[s.state].label}</ToneBadge><span title={stripTaskId(s.text)} className={`min-w-0 truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{stripTaskId(s.text)}</span></span>
+      {(s.owner || (s.state === "blocked" && s.why)) && <span title={taskMeta(s)} className="truncate pl-1 text-xs text-muted-foreground">{taskMeta(s)}</span>}
     </a>
   </li>
 );
