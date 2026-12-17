@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { commands } from "../src/commands/commands.registry.ts";
+import { linkMap } from "../src/control/open.links.ts";
 
 // Every `claude-manager <cmd> [<sub>]` hint in src/ must name a real command (and subcommand), so a rename can't leave
 // the owner a fix that fails. Prose such as "managed by claude-manager wrote" is skipped: a hint is quoted, follows "run",
@@ -38,9 +39,12 @@ test("the scan finds the hints it is meant to check", async () => {
 
 test("every hinted command exists, and every hinted subcommand appears in that command's usage", async () => {
   const bad: string[] = [];
+  // `open <page>`: pages are listed by `open --list`, not in the usage text, so check them against the page map.
+  const pages = new Set((await linkMap()).map((r) => r.page));
   for (const h of await hints()) {
     const usage = usageOf(h.cmd);
     if (usage === undefined) bad.push(`${h.file}: unknown command in "${h.text}"`);
+    else if (h.cmd === "open" && h.sub) { if (!pages.has(h.sub) && !new RegExp(`\\b${h.sub}\\b`).test(usage)) bad.push(`${h.file}: "${h.sub}" is no page of "open" ("${h.text}")`); }
     else if (h.sub && h.cmd !== "hook" && !new RegExp(`\\b${h.sub}\\b`).test(usage)) bad.push(`${h.file}: "${h.sub}" is not in "${h.cmd}" usage ("${h.text}")`);
   }
   expect(bad).toEqual([]);
